@@ -559,3 +559,32 @@ test('no effect definition declares the reserved parameter _seed', async () => {
         }
     }
 })
+
+test('the construct and statement names are contextual: a let may take any of them', () => {
+    for (const name of ['part', 'use', 'maybe', 'rand', 'randInt', 'pick', 'chance', 'choices', 'randColor']) {
+        const c = compile(`search synth\nlet ${name} = 2\nnoise(scaleX: ${name}).write(o0)`)
+        assert.deepEqual(errors(c), [], name)
+        assert.equal(plain(args(c).scaleX), 2, name)
+    }
+})
+
+test('pick() flattens a choices() list and keeps a vector or an array as one candidate', () => {
+    const geometry = 'synth.sacredGeometry@sacredGeometry_1/geometry'
+    const names = Object.keys(sacredGeometry.globals.geometry.choices)
+    const listed = compile('search synth\nseed 3\nsacredGeometry(geometry: pick(choices(sacredGeometry, geometry), 2)).write(o0)')
+    assert.deepEqual(errors(listed), [])
+    const candidates = [...names.map(name => sacredGeometry.globals.geometry.choices[name]), 2]
+    assert.equal(args(listed).geometry, candidates[pickIndex(drawU32(3, geometry), names.length + 1)])
+
+    const color = 'filter.tint@tint_1/color'
+    for (const [source, values] of [
+        ['pick(vec3(1, 0, 0), vec3(0, 1, 0))', [[1, 0, 0], [0, 1, 0]]],
+        ['pick([1, 0, 0], [0, 0, 1])', [[1, 0, 0], [0, 0, 1]]]
+    ]) {
+        for (const seed of [1, 2, 3, 4]) {
+            const c = compile(`search synth, filter\nseed ${seed}\nnoise().tint(color: ${source}).write(o0)`)
+            assert.deepEqual(errors(c), [], source)
+            assert.deepEqual(args(c, 0, 1).color.slice(0, 3), values[pickIndex(drawU32(seed, color), 2)], `${source} seed ${seed}`)
+        }
+    }
+})
