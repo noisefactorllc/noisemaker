@@ -136,3 +136,18 @@ test('an effect passed as a value in an authored statement is written as authore
         assert.equal(unparse(compile(text)), text)
     }
 })
+
+test('from() and import get no new meaning: from() picks a namespace in a part as outside it, and reaches no part', () => {
+    const allSteps = plans => plans.flatMap(p => [...(p.chain || []), ...allSteps([...(p.then || []), ...(p.else || [])])])
+    const scaleX = c => allSteps(c.plans).find(s => s.op === 'synth.noise').args.scaleX
+    const outside = compile('search filter, synth\nseed 3\nfrom(synth, noise(scaleX: rand(1, 9))).write(o0)')
+    assert.deepEqual(errors(outside), [])
+    assert.equal(scaleX(outside), randFrom(drawU32(3, 'synth.noise@noise_1/scaleX'), 1, 9))
+    const inPart = compile('search filter, synth\nseed 3\npart p {\n    from(synth, noise(scaleX: rand(1, 9))).write(o0)\n}\nuse(p)')
+    assert.deepEqual(errors(inPart), [])
+    assert.equal(scaleX(inPart), randFrom(drawU32(3, 'use@use_1/synth.noise@noise_1/scaleX'), 1, 9))
+    assert.throws(() => compile(`${HEAD}${EDGE}noise().use(from(synth, edgePass)).write(o0)`), /'from' second argument must be a call expression/)
+    assert.throws(() => compile(`${HEAD}${EDGE}import edgePass\nnoise().write(o0)`), /Expect '\('/)
+    const named = compile(`${HEAD}let import = 2\nnoise(scaleX: import).write(o0)`)
+    assert.deepEqual(errors(named), [])
+})

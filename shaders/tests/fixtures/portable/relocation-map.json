@@ -498,6 +498,9 @@
         "shaders/tests/test_seeded_draw_agreement.mjs": {
             "role": "generated-module"
         },
+        "shaders/tests/test_seeded_draw_changes.mjs": {
+            "role": "generated-module"
+        },
         "shaders/tests/test_seeded_ids.mjs": {
             "role": "generated-module"
         },
@@ -511,6 +514,9 @@
             "role": "generated-module"
         },
         "shaders/tests/test_seeded_program_state.mjs": {
+            "role": "generated-module"
+        },
+        "shaders/tests/test_seeded_programs.mjs": {
             "role": "generated-module"
         },
         "shaders/tests/test_seeded_scopes.mjs": {
