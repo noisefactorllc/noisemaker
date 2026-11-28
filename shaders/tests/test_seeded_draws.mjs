@@ -169,20 +169,39 @@ test('keys join their segments with / and leave out empty ones', () => {
     }
 })
 
+test('a vector draws each random component at its own component key', () => {
+    for (const { seed, key, components } of vectors.vector) {
+        for (const component of components) {
+            if ('literal' in component) continue
+            assert.equal(joinKey(key, `c${component.index}`), component.key)
+            const u = drawU32(seed, component.key)
+            assert.equal(u, component.u, component.key)
+            assert.equal(big.draw(seed, component.key), component.u, `reference ${component.key}`)
+            const value = component.call === 'rand'
+                ? randFrom(u, component.min, component.max)
+                : randIntFrom(u, component.min, component.max)
+            assert.equal(value, component.value, component.key)
+        }
+    }
+})
+
+// The file holds NaN and Infinity as strings, since JSON cannot hold them.
+const fromJson = value => {
+    if (value === 'NaN') return NaN
+    if (value === 'Infinity') return Infinity
+    if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, fromJson(item)]))
+    }
+    return value
+}
+const calls = { drawU32, randInt: randIntFrom, rand: randFrom, pick: pickIndex, chance: chanceFrom, randColor: randColorFrom }
+const errorTypes = { RangeError, TypeError }
+
 test('invalid arguments are errors', () => {
-    assert.throws(() => drawU32(-1, 'k'), RangeError)
-    assert.throws(() => drawU32(2 ** 32, 'k'), RangeError)
-    assert.throws(() => drawU32(1.5, 'k'), RangeError)
-    assert.throws(() => drawU32(1, 7), TypeError)
-    assert.throws(() => randIntFrom(0, 1.5, 3), RangeError)
-    assert.throws(() => randIntFrom(0, -2147483649, 3), RangeError)
-    assert.throws(() => randIntFrom(0, 0, 2147483648), RangeError)
-    assert.throws(() => randFrom(0, 0, Infinity), RangeError)
-    assert.throws(() => pickIndex(0, 0), RangeError)
-    assert.throws(() => chanceFrom(0, -0.1), RangeError)
-    assert.throws(() => chanceFrom(0, 1.1), RangeError)
-    assert.throws(() => chanceFrom(0, NaN), RangeError)
-    assert.throws(() => randColorFrom(0, { s: 1.5 }), RangeError)
-    assert.throws(() => randColorFrom(0, { v: -0.1 }), RangeError)
-    assert.throws(() => randColorFrom(0, { h: NaN }), RangeError)
+    assert.ok(vectors.errors.length > 0)
+    for (const { call, args, error } of vectors.errors) {
+        assert.ok(calls[call], `a known call: ${call}`)
+        assert.ok(errorTypes[error], `a known error: ${error}`)
+        assert.throws(() => calls[call](...args.map(fromJson)), errorTypes[error], `${call}(${JSON.stringify(args)})`)
+    }
 })

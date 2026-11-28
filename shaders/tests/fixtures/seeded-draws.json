@@ -1437,5 +1437,187 @@
       ],
       "key": "maybe_1/p/a2"
     }
+  ],
+  "vector": [
+    {
+      "seed": 7,
+      "key": "filter.tint@tint_1/color",
+      "components": [
+        {
+          "index": 0,
+          "key": "filter.tint@tint_1/color/c0",
+          "call": "rand",
+          "min": 0,
+          "max": 1,
+          "u": 562000046,
+          "value": 0.13085079193115234
+        },
+        {
+          "index": 1,
+          "key": "filter.tint@tint_1/color/c1",
+          "call": "randInt",
+          "min": 0,
+          "max": 255,
+          "u": 2411214981,
+          "value": 133
+        },
+        {
+          "index": 2,
+          "literal": 0.5
+        }
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "call": "drawU32",
+      "args": [
+        -1,
+        "k"
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "drawU32",
+      "args": [
+        4294967296,
+        "k"
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "drawU32",
+      "args": [
+        1.5,
+        "k"
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "drawU32",
+      "args": [
+        1,
+        7
+      ],
+      "error": "TypeError"
+    },
+    {
+      "call": "randInt",
+      "args": [
+        0,
+        1.5,
+        3
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "randInt",
+      "args": [
+        0,
+        -2147483649,
+        3
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "randInt",
+      "args": [
+        0,
+        0,
+        2147483648
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "rand",
+      "args": [
+        0,
+        0,
+        "Infinity"
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "pick",
+      "args": [
+        0,
+        0
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "chance",
+      "args": [
+        0,
+        -0.1
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "chance",
+      "args": [
+        0,
+        1.1
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "chance",
+      "args": [
+        0,
+        "NaN"
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "randColor",
+      "args": [
+        0,
+        {
+          "s": 1.5
+        }
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "randColor",
+      "args": [
+        0,
+        {
+          "s": -0.1
+        }
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "randColor",
+      "args": [
+        0,
+        {
+          "v": 1.5
+        }
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "randColor",
+      "args": [
+        0,
+        {
+          "v": -0.1
+        }
+      ],
+      "error": "RangeError"
+    },
+    {
+      "call": "randColor",
+      "args": [
+        0,
+        {
+          "h": "NaN"
+        }
+      ],
+      "error": "RangeError"
+    }
   ]
 }
