@@ -333,11 +333,13 @@ statement, declares that a program's colors may leave sRGB. The unparser writes
 it on its own line after ``search``. Its
 value is ``p3``. On a Display P3 canvas (the renderer's ``colorOutput:
 'display-p3'``), the present step then skips its sRGB clamp, so the program's
-colors outside sRGB reach the display. Its media also decode in Display P3, so
-a Display P3 photo keeps its colors outside sRGB, and a frame export with a
-``display-p3`` descriptor skips the sRGB clamp too. Every other program keeps
-the clamp and shows the colors it shows on an srgb canvas, and uploads media as
-before. A program has at most one ``gamut`` directive.
+colors outside sRGB reach the display. When the browser can decode a photo in
+Display P3, the program keeps its colors outside sRGB. A frame export with a
+``display-p3`` descriptor skips the sRGB clamp too. Other programs decode photos
+in sRGB and keep the display clamp. On WebGL2 without ``unpackColorSpace``, the
+renderer can use a 2D canvas to decode a photo in either color space. A browser
+that cannot decode the photo in Display P3 uses its default upload. A program
+has at most one ``gamut`` directive.
 
 .. code-block:: none
 

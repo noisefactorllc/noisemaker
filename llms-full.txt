@@ -2556,14 +2556,16 @@ gets, so a 2D context created there would lock out a later WebGPU or WebGL2
 context. Any other canvas takes the `copyExternalImageToTexture()` path. A
 canvas with no rendering context has no pixels to copy; WebGPU catches the
 copy's `OperationError` and writes transparent black, as WebGL2 uploads it.
-In a program that declares `gamut p3`, a source decodes in Display P3 instead:
-WebGL2 uploads it with `unpackColorSpace = 'display-p3'`, restored afterwards,
-and WebGPU with a `'display-p3'` destination, or, for a willReadFrequently 2D
-canvas in Display P3, `getImageData()` in `'display-p3'`. A pass converts it to
-extended sRGB in a 16-bit float texture, so colors outside sRGB stay. Camera
-`VideoFrame`s, a 2D canvas whose context is srgb (when the caller passes it as
-`options.context2d`), and a WebGL2 context without `unpackColorSpace` keep the
-default upload. After a compile that changes the gamut directive,
+In a program that declares `gamut p3`, WebGL2 can upload in Display P3 with
+`unpackColorSpace = 'display-p3'`, restored afterwards. Without that setting,
+it can use a 2D canvas to decode photos in Display P3, or in sRGB for a program
+without that directive. WebGPU can upload still photos and willReadFrequently
+Display P3 canvases from Display P3 pixel data. It uses a `'display-p3'` external
+copy for other suitable sources. A pass converts the staged values to extended
+sRGB in a 16-bit float texture, so colors outside sRGB stay. Camera
+`VideoFrame`s, a 2D canvas whose context is srgb (when passed as
+`options.context2d`), and a WebGL2 source that cannot be decoded in Display P3
+use the default upload. After a compile that changes the gamut directive,
 `CanvasRenderer` uploads each media texture's last source again; a source that
 can no longer be read, such as a closed `ImageBitmap`, keeps its old decode.
 Unknown or zero-sized sources return zero dimensions. Canvas/media callers may

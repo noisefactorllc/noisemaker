@@ -16,7 +16,7 @@ import {
 } from '../default-shaders.js'
 import { WebGPUFrameExportAdapter } from './webgpu-frame-export.js'
 import { DISPLAY_P3, SRGB, configureWebGPUCanvas, gamutQuery, refuseScreenOutput } from '../color-output.js'
-import { DISPLAY_P3_WGSL, MEDIA_DISPLAY_P3_WGSL, decodesInDisplayP3 } from '../display-p3-conversion.js'
+import { DISPLAY_P3_WGSL, MEDIA_DISPLAY_P3_WGSL, decodesInDisplayP3, decodePhotoRgba8, rgba8UploadBytes } from '../display-p3-conversion.js'
 import {
     DIAGNOSTIC_CODES,
     DiagnosticCollector,
@@ -861,24 +861,23 @@ export class WebGPUBackend extends Backend {
 
     /**
      * Upload a source in Display P3, for a program that declares `gamut p3`.
-     * The browser decodes it into a staging texture in Display P3:
-     * copyExternalImageToTexture with a 'display-p3' destination, or, for a
-     * willReadFrequently 2D canvas, getImageData in 'display-p3'. A render
-     * pass then converts it to extended sRGB in the media texture, which is
-     * 16-bit float, so colors outside sRGB stay.
+     * Stage still images and willReadFrequently canvases using decoded
+     * Display P3 pixels. Other sources use an external image copy. A render
+     * pass converts the staging texture to extended sRGB in the 16-bit float
+     * media texture so colors outside sRGB stay.
      * @private
      */
     _uploadDisplayP3(id, source, width, height, flipY, context2d) {
-        const bytes = !!context2d?.getContextAttributes?.().willReadFrequently
-        // The canvas's own space, Display P3 here, read before any texture
-        // changes: a browser that answers in another space keeps the default
-        // upload, with the media texture as it was.
-        let image = null
-        if (bytes) {
-            image = context2d.getImageData(0, 0, width, height, { colorSpace: 'display-p3' })
-            if (image.colorSpace !== 'display-p3') return null
+        let pixels
+        if (context2d?.getContextAttributes?.().willReadFrequently) {
+            const image = context2d.getImageData(0, 0, width, height, { colorSpace: DISPLAY_P3 })
+            if (image.colorSpace !== DISPLAY_P3) return null
+            pixels = image.data
+        } else {
+            // An external copy can clip a photo to sRGB before converting it.
+            pixels = decodePhotoRgba8(source, width, height, DISPLAY_P3)
         }
-        const stagingFormat = bytes ? 'rgba8unorm' : 'rgba16float'
+        const stagingFormat = pixels ? 'rgba8unorm' : 'rgba16float'
         let tex = this.textures.get(id)
         if (!tex || tex.width !== width || tex.height !== height || tex.displayP3?.stagingFormat !== stagingFormat) {
             if (tex) this.destroyTexture(id)
@@ -899,18 +898,9 @@ export class WebGPUBackend extends Backend {
         }
 
         const { staging } = tex.displayP3
-        if (bytes) {
-            const pixels = image.data
-            const rowBytes = width * 4
-            let data = pixels
-            if (flipY) {
-                data = new Uint8Array(pixels.length)
-                for (let row = 0; row < height; row++) {
-                    const from = (height - 1 - row) * rowBytes
-                    data.set(pixels.subarray(from, from + rowBytes), row * rowBytes)
-                }
-            }
-            this.device.queue.writeTexture({ texture: staging }, data, { bytesPerRow: rowBytes, rowsPerImage: height }, { width, height })
+        if (pixels) {
+            const data = rgba8UploadBytes(pixels, width, height, flipY)
+            this.device.queue.writeTexture({ texture: staging }, data, { bytesPerRow: width * 4, rowsPerImage: height }, { width, height })
         } else {
             try {
                 this.device.queue.copyExternalImageToTexture(

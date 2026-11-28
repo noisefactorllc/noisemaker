@@ -11,7 +11,7 @@ import {
 } from '../default-shaders.js'
 import { WebGL2FrameExportAdapter } from './webgl2-frame-export.js'
 import { DISPLAY_P3, SRGB, configureWebGL2Canvas, gamutQuery, refuseScreenOutput } from '../color-output.js'
-import { DISPLAY_P3_GLSL, MEDIA_DISPLAY_P3_GLSL, decodesInDisplayP3 } from '../display-p3-conversion.js'
+import { DISPLAY_P3_GLSL, MEDIA_DISPLAY_P3_GLSL, decodesInDisplayP3, decodePhotoRgba8, rgba8UploadBytes } from '../display-p3-conversion.js'
 
 import { DIAGNOSTIC_CODES, DiagnosticCollector, ShaderDiagnostic, parseGLSLInfoLog } from './diagnostics.js'
 
@@ -749,13 +749,18 @@ ${DISPLAY_P3_GLSL}
             return { width: 0, height: 0 }
         }
 
-        // A program that declares `gamut p3` decodes its media in Display P3
-        // (gamutOf, which the pipeline sets). Camera frames, a 2D canvas
-        // whose context is srgb, and a browser that cannot decode in Display
-        // P3 keep the default upload.
-        if (this.gamutOf?.() === 'p3' && decodesInDisplayP3(source, options.context2d) && this._canDecodeDisplayP3()) {
-            return this._uploadDisplayP3(id, source, width, height, flipY)
+        const nativeDecode = 'unpackColorSpace' in gl
+        const canDecodePhoto = this.capabilities?.colorBufferFloat &&
+            typeof HTMLImageElement === 'function' && source instanceof HTMLImageElement
+        if (this.gamutOf?.() === 'p3' && decodesInDisplayP3(source, options.context2d) &&
+            (nativeDecode || canDecodePhoto) && this._canConvertDisplayP3()) {
+            const pixels = nativeDecode ? null : decodePhotoRgba8(source, width, height, DISPLAY_P3)
+            if (nativeDecode || pixels) return this._uploadDisplayP3(id, source, width, height, flipY, pixels)
         }
+
+        // Without unpackColorSpace, the native upload can read tagged photo
+        // bytes as sRGB without converting them. Decode them first.
+        const pixels = nativeDecode ? null : decodePhotoRgba8(source, width, height, SRGB)
 
         // Create texture if it doesn't exist, if dimensions changed, or if a
         // Display P3 upload left a float texture in its place
@@ -789,33 +794,30 @@ ${DISPLAY_P3_GLSL}
         }
 
         gl.bindTexture(gl.TEXTURE_2D, tex.handle)
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flipY)
-
-        // Upload the source to the texture
-        gl.texImage2D(
-            gl.TEXTURE_2D,
-            0,
-            gl.RGBA,
-            gl.RGBA,
-            gl.UNSIGNED_BYTE,
-            source
-        )
-
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
-        gl.bindTexture(gl.TEXTURE_2D, null)
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !pixels && flipY)
+        try {
+            if (pixels) {
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+                    rgba8UploadBytes(pixels, width, height, flipY))
+            } else {
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+            }
+        } finally {
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+            gl.bindTexture(gl.TEXTURE_2D, null)
+        }
 
         return { width, height }
     }
 
     /**
      * Upload a source in Display P3, for a program that declares `gamut p3`:
-     * the browser decodes it into a 16-bit float staging texture with
-     * unpackColorSpace 'display-p3', which is restored afterwards, and a draw
-     * converts it to extended sRGB in the media texture, so colors outside
-     * sRGB stay. The media texture is 16-bit float.
+     * stage browser-decoded pixels or upload with unpackColorSpace set to
+     * 'display-p3'. A draw converts the staged values to extended sRGB in a
+     * 16-bit float media texture so colors outside sRGB stay.
      * @private
      */
-    _uploadDisplayP3(id, source, width, height, flipY) {
+    _uploadDisplayP3(id, source, width, height, flipY, pixels) {
         const gl = this.gl
         let tex = this.textures.get(id)
         if (!tex || tex.width !== width || tex.height !== height || !tex.displayP3) {
@@ -847,17 +849,21 @@ ${DISPLAY_P3_GLSL}
             this.textures.set(id, tex)
         }
 
-        // The decode, in Display P3. unpackColorSpace is context state, so it
-        // is put back for every later upload.
-        const previousSpace = gl.unpackColorSpace
         gl.bindTexture(gl.TEXTURE_2D, tex.displayP3.staging)
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flipY)
-        gl.unpackColorSpace = 'display-p3'
-        try {
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, source)
-        } finally {
-            gl.unpackColorSpace = previousSpace
+        if (pixels) {
             gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+                rgba8UploadBytes(pixels, width, height, flipY))
+        } else {
+            const previousSpace = gl.unpackColorSpace
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flipY)
+            gl.unpackColorSpace = DISPLAY_P3
+            try {
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, source)
+            } finally {
+                gl.unpackColorSpace = previousSpace
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+            }
         }
 
         // The conversion to extended sRGB, texel for texel.
@@ -877,14 +883,10 @@ ${DISPLAY_P3_GLSL}
     }
 
     /**
-     * Whether this context can decode media in Display P3: it has
-     * unpackColorSpace, tested before it is set, as for
-     * drawingBufferColorSpace, and the conversion program links. A program
-     * that does not link is not tried again.
+     * Whether the conversion program links. A failed link is cached.
      * @private
      */
-    _canDecodeDisplayP3() {
-        if (!('unpackColorSpace' in this.gl)) return false
+    _canConvertDisplayP3() {
         if (this._mediaDisplayP3Program === undefined) {
             try {
                 this._mediaDisplayP3Program = this._linkMediaDisplayP3Program()

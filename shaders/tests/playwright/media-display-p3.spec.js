@@ -31,9 +31,19 @@ const SRGB_IMAGE_DATA = () => {
     CanvasRenderingContext2D.prototype.getImageData = function (x, y, w, h) { return getImageData.call(this, x, y, w, h, { colorSpace: 'srgb' }) }
 }
 
-async function open(page, extra = null) {
+const SRGB_EXTERNAL_IMAGE_COPY = () => {
+    const copy = GPUQueue.prototype.copyExternalImageToTexture
+    GPUQueue.prototype.copyExternalImageToTexture = function (source, destination, size) {
+        if (source.source instanceof HTMLImageElement && destination.colorSpace === 'display-p3') {
+            destination = { ...destination, colorSpace: 'srgb' }
+        }
+        return copy.call(this, source, destination, size)
+    }
+}
+
+async function open(page, ...setup) {
     await page.addInitScript(STUB_P3)
-    if (extra) await page.addInitScript(extra)
+    for (const script of setup) await page.addInitScript(script)
     await page.route('**/__media-display-p3__', route => route.fulfill({
         contentType: 'text/html',
         body: `<!doctype html><link rel="icon" href="data:,"><canvas id="c" width="${WIDTH}" height="1"></canvas>`
@@ -180,13 +190,37 @@ for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
     })
 
     if (name === 'WebGL2') {
-        test('WebGL2: a context without unpackColorSpace keeps the default upload in a declared program', async ({ page }) => {
+        test('WebGL2: a tagged photo keeps its declared colors without unpackColorSpace', async ({ page }) => {
             await open(page, NO_UNPACK_COLOR_SPACE)
+            const expected = await page.evaluate(async colors => {
+                const { displayP3ToSrgb } = await import('/shaders/src/runtime/display-p3-conversion.js')
+                return colors.map(displayP3ToSrgb)
+            }, P3_COLORS)
+            const result = await run(page, { dsl: program(true) })
+            expect(result.textureFormat).toBe('rgba16f')
+            expectP3Colors(result.shown, expected)
+            const plain = await run(page, { dsl: program(false), upload: null })
+            expect(plain.surfaceBytes).toEqual(plain.srgbDecode)
+        })
+
+        test('WebGL2: a context without either Display P3 decode keeps the default upload', async ({ page }) => {
+            await open(page, NO_UNPACK_COLOR_SPACE, SRGB_IMAGE_DATA)
             const result = await run(page, { dsl: program(true) })
             expect(result.textureFormat).toBe('rgba8')
             expect(result.surfaceBytes).toEqual(result.srgbDecode)
         })
     } else {
+        test('WebGPU: a tagged photo keeps its declared colors when external copies give sRGB', async ({ page }) => {
+            await open(page, SRGB_EXTERNAL_IMAGE_COPY)
+            const expected = await page.evaluate(async colors => {
+                const { displayP3ToSrgb } = await import('/shaders/src/runtime/display-p3-conversion.js')
+                return colors.map(displayP3ToSrgb)
+            }, P3_COLORS)
+            const result = await run(page, { dsl: program(true) })
+            expect(result.textureFormat).toBe('rgba16f')
+            expectP3Colors(result.shown, expected)
+        })
+
         test('WebGPU: a getImageData() that answers in srgb keeps the default upload, upload after upload', async ({ page }) => {
             await open(page, SRGB_IMAGE_DATA)
             await run(page, { dsl: program(false) })

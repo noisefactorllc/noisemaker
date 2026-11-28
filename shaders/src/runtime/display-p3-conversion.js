@@ -296,3 +296,29 @@ export function decodesInDisplayP3(source, context2d) {
     }
     return true
 }
+
+/** Decode a still image before a GPU upload can reinterpret or clip its colors. */
+export function decodePhotoRgba8(source, width, height, colorSpace) {
+    if (typeof HTMLImageElement !== 'function' || !(source instanceof HTMLImageElement)) return null
+    const canvas = source.ownerDocument.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d', { colorSpace, willReadFrequently: true })
+    if (!context || (colorSpace === 'display-p3' && context.getContextAttributes?.()?.colorSpace !== colorSpace)) return null
+    context.drawImage(source, 0, 0, width, height)
+    const image = context.getImageData(0, 0, width, height, { colorSpace })
+    return image.colorSpace === colorSpace ? image.data : null
+}
+
+/** Order straight RGBA8 rows for a typed upload without browser pixel transforms. */
+export function rgba8UploadBytes(pixels, width, height, flipY) {
+    const bytes = new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength)
+    if (!flipY) return bytes
+    const rowBytes = width * 4
+    const flipped = new Uint8Array(bytes.length)
+    for (let row = 0; row < height; row++) {
+        const from = (height - 1 - row) * rowBytes
+        flipped.set(bytes.subarray(from, from + rowBytes), row * rowBytes)
+    }
+    return flipped
+}
