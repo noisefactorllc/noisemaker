@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { CanvasRenderer, compile, registerStarterOps } from '../src/index.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
-import { chanceFrom, drawU32 } from '../src/lang/draws.js'
+import { chanceFrom, drawU32, randFrom } from '../src/lang/draws.js'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 
 const renderer = new CanvasRenderer()
@@ -200,4 +200,29 @@ test('an undo of a reseed that changed a compile-time define asks for a recompil
     assert.equal(host.currentDsl, snapshot.dsl)
     assert.equal(value(state, 'type'), type)
     assert.deepEqual(events.map(e => e[0]), ['recompileNeeded'])
+})
+
+test('a parameter whose expression holds a random call is random, arithmetic included', () => {
+    const { state } = stateFor('search synth\nseed 7\nnoise(scaleY: rand(1, 3) * 3, scaleX: 20 + -rand(1, 2), octaves: 3).write(o0)')
+    assert.deepEqual(state.getBinding('step_0', 'scaleY'), { kind: 'random' })
+    assert.deepEqual(state.getBinding('step_0', 'scaleX'), { kind: 'random' })
+    assert.equal(value(state, 'scaleY'), randFrom(drawU32(7, 'synth.noise@noise_1/scaleY/o0'), 1, 3) * 3)
+    state.setValue('step_0', 'octaves', 4)
+    const saved = state.toDsl()
+    assert.match(saved, /scaleY: rand\(1, 3\) \* 3/)
+    assert.match(saved, /scaleX: 20 \+ -rand\(1, 2\)/)
+    const before = value(state, 'scaleY')
+    state.setSeed(8)
+    assert.notEqual(value(state, 'scaleY'), before)
+    assert.match(stateFor('search synth\nseed 7\nnoise(scaleY: rand(1, 3) * 3).write(o0)').state.pin('step_0', 'scaleY'), /scaleY: rand\(1, 3, seed: \d+\) \* 3/)
+})
+
+test('pinning a literal parameter changes neither its value nor the source', () => {
+    const source = 'search synth\nseed 7\nnoise(scaleY: rand(1, 10), octaves: 3).write(o0)'
+    const { state } = stateFor(source)
+    const before = state.toDsl()
+    assert.throws(() => state.pin('step_0', 'octaves'), /'octaves' of step_0 is not randomized/)
+    assert.equal(value(state, 'octaves'), 3)
+    assert.equal(state.getBinding('step_0', 'octaves'), null)
+    assert.equal(state.toDsl(), before)
 })
