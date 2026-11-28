@@ -1497,10 +1497,7 @@ export class WebGPUBackend extends Backend {
             bindings,  // Store parsed bindings for bind group creation
             samplerTextureNames: this.parseSamplerTextureUses(source),
             // True if the source contains any `@binding` declarations at all,
-            // even ones we filtered out as dead. Used by createBindGroup to
-            // distinguish "modern shader, all bindings filtered as dead" (use
-            // empty bind group) from "legacy shader, no bindings declared"
-            // (fall back to legacy entry builder).
+            // even ones filtered out as dead.
             _sourceHasBindings: this.hasShaderBindings(source),
             // Use definition-provided uniformLayout if available, fall back to shader parsing
             packedUniformLayout: spec.uniformLayout || this.parsePackedUniformLayout(source),
@@ -3272,7 +3269,8 @@ export class WebGPUBackend extends Backend {
      */
     createBindGroup(pass, program, state, pipeline = null) {
         const entries = []
-        let bindings = program.bindings || []
+        const hasReflectedBindings = Array.isArray(program.bindings)
+        let bindings = hasReflectedBindings ? program.bindings : []
 
         // Use the passed pipeline or fall back to program's default pipeline
         const targetPipeline = pipeline || program.pipeline
@@ -3566,20 +3564,17 @@ export class WebGPUBackend extends Backend {
             }
         }
 
-        // If no bindings were parsed AND the shader source has zero `@binding`
-        // declarations at all, the shader uses the older format — fall back to
-        // the legacy entry builder. But if the shader DOES declare bindings and
-        // the parsed list is just empty (because parseShaderBindings filtered
-        // all of them out as dead), we want an empty bind group, NOT the
-        // legacy fallback. The legacy fallback would blindly add entries from
-        // pass.inputs + a uniform buffer, which would mismatch the empty
-        // auto-generated layout.
+        // Fall back to the legacy entry builder only when the program carries
+        // no reflected binding metadata at all. Compiled WGSL shaders always
+        // record an explicit `bindings` array — empty when the shader declares
+        // no resources or when all declared bindings were filtered out as dead
+        // or unused by the selected entry point — so their auto-generated
+        // group-0 layout is empty and must receive an empty bind group on
+        // `targetPipeline`.
         if (bindings.length === 0) {
-            const sourceHasBindings = program.module && program._sourceHasBindings
-            if (!sourceHasBindings) {
+            if (!hasReflectedBindings) {
                 return this.createLegacyBindGroup(pass, program, state)
             }
-            // Shader declared bindings but they're all dead — empty bind group is correct.
             return this.device.createBindGroup({
                 layout: targetPipeline.getBindGroupLayout(0),
                 entries: []

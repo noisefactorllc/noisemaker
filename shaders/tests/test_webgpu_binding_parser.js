@@ -331,3 +331,159 @@ fn writeVolume() { ${statement} }
         }
     }
 })
+
+async function testAsync(name, fn) {
+    try {
+        console.log(`Running test: ${name}`)
+        await fn()
+        console.log(`PASS: ${name}`)
+    } catch (error) {
+        console.error(`FAIL: ${name}`)
+        console.error(error)
+        process.exit(1)
+    }
+}
+
+function createStubBindingBackend() {
+    const bindGroupCalls = []
+    const backend = Object.create(WebGPUBackend.prototype)
+    backend.programs = new Map()
+    backend.textures = new Map([['tex_in', { view: { label: 'input-view' } }]])
+    backend.samplers = new Map([['default', { label: 'linear-sampler' }], ['nearest', { label: 'nearest-sampler' }]])
+    backend.dummyTextureView = { label: 'dummy-view' }
+    backend.activeUniformBuffers = []
+    backend._mergedUniforms = {}
+    backend._mergedUniformKeys = []
+    backend.device = {
+        createShaderModule(desc) {
+            return { desc, async getCompilationInfo() { return { messages: [] } } }
+        },
+        createRenderPipeline(desc) {
+            return { label: 'default-render-pipeline', desc, getBindGroupLayout: (group) => ({ pipeline: 'default-render', group }) }
+        },
+        createComputePipeline(desc) {
+            return { label: 'default-compute-pipeline', desc, getBindGroupLayout: (group) => ({ pipeline: 'default-compute', group }) }
+        },
+        createBindGroup(desc) {
+            bindGroupCalls.push(desc)
+            return desc
+        }
+    }
+    backend.createUniformBuffer = () => ({ label: 'legacy-uniform-buffer' })
+    return { backend, bindGroupCalls }
+}
+
+await testAsync('compiled resource-free fragment shader uses empty bind group on selected pipeline', async () => {
+    const { backend, bindGroupCalls } = createStubBindingBackend()
+    let legacyCalls = 0
+    backend.createLegacyBindGroup = () => {
+        legacyCalls++
+        throw new Error('compiled resource-free fragment shader must not enter legacy bind group fallback')
+    }
+    const source = `
+@fragment fn main() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 1.0, 1.0);
+}
+`
+    const program = await backend.compileRenderProgram('blue', source, {})
+    if (!Array.isArray(program.bindings) || program.bindings.length !== 0) {
+        throw new Error(`expected empty reflected bindings array, got ${JSON.stringify(program.bindings)}`)
+    }
+    if (program._sourceHasBindings !== false) {
+        throw new Error(`expected _sourceHasBindings=false, got ${program._sourceHasBindings}`)
+    }
+    const selectedPipeline = { getBindGroupLayout: (group) => ({ pipeline: 'selected-render', group }) }
+    const pass = { program: 'blue', inputs: { inputTex: 'tex_in' }, uniforms: { gain: 1 } }
+    const group = backend.createBindGroup(pass, program, { globalUniforms: { time: 0, resolution: [64, 64] } }, selectedPipeline)
+    if (legacyCalls !== 0) {
+        throw new Error(`unexpected legacy fallback calls: ${legacyCalls}`)
+    }
+    if (bindGroupCalls.length !== 1 || group.entries.length !== 0) {
+        throw new Error(`expected one empty bind group, got ${JSON.stringify(bindGroupCalls)}`)
+    }
+    if (group.layout.pipeline !== 'selected-render' || group.layout.group !== 0) {
+        throw new Error(`expected layout from selected pipeline group 0, got ${JSON.stringify(group.layout)}`)
+    }
+})
+
+await testAsync('compiled resource-free compute shader uses empty bind group on selected pipeline', async () => {
+    const { backend, bindGroupCalls } = createStubBindingBackend()
+    backend.createLegacyBindGroup = () => {
+        throw new Error('compiled resource-free compute shader must not enter legacy bind group fallback')
+    }
+    const source = `
+@compute @workgroup_size(1)
+fn main() {}
+`
+    const program = await backend.compileComputeProgram('noop_compute', source, {})
+    if (!Array.isArray(program.bindings) || program.bindings.length !== 0) {
+        throw new Error(`expected empty reflected bindings array, got ${JSON.stringify(program.bindings)}`)
+    }
+    const selectedPipeline = { getBindGroupLayout: (group) => ({ pipeline: 'selected-compute', group }) }
+    const group = backend.createBindGroup(
+        { program: 'noop_compute', entryPoint: 'main' },
+        program,
+        { globalUniforms: { time: 0 } },
+        selectedPipeline
+    )
+    if (bindGroupCalls.length !== 1 || group.entries.length !== 0) {
+        throw new Error(`expected one empty bind group, got ${JSON.stringify(bindGroupCalls)}`)
+    }
+    if (group.layout.pipeline !== 'selected-compute' || group.layout.group !== 0) {
+        throw new Error(`expected layout from selected compute pipeline group 0, got ${JSON.stringify(group.layout)}`)
+    }
+})
+
+await testAsync('compiled shader whose declared bindings are all dead uses empty bind group on selected pipeline', async () => {
+    const { backend, bindGroupCalls } = createStubBindingBackend()
+    backend.createLegacyBindGroup = () => {
+        throw new Error('dead-binding shader must not enter legacy bind group fallback')
+    }
+    const source = `
+@group(0) @binding(0) var<uniform> gain: f32;
+@fragment fn main() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 1.0, 1.0);
+}
+`
+    const program = await backend.compileRenderProgram('blue_unused', source, {})
+    if (!Array.isArray(program.bindings) || program.bindings.length !== 0 || program._sourceHasBindings !== true) {
+        throw new Error(`unexpected dead-binding reflection: bindings=${JSON.stringify(program.bindings)} has=${program._sourceHasBindings}`)
+    }
+    const selectedPipeline = { getBindGroupLayout: (group) => ({ pipeline: 'selected-dead', group }) }
+    const group = backend.createBindGroup(
+        { program: 'blue_unused' },
+        program,
+        { globalUniforms: { time: 0 } },
+        selectedPipeline
+    )
+    if (bindGroupCalls.length !== 1 || group.entries.length !== 0 || group.layout.pipeline !== 'selected-dead') {
+        throw new Error(`expected empty bind group on selected pipeline, got ${JSON.stringify(group)}`)
+    }
+})
+
+await testAsync('legacy program without reflected bindings metadata preserves legacy bind group fallback', async () => {
+    for (const legacyProgram of [
+        { pipeline: { getBindGroupLayout: (group) => ({ pipeline: 'legacy-undefined', group }) } },
+        { pipeline: { getBindGroupLayout: (group) => ({ pipeline: 'legacy-null', group }) }, bindings: null }
+    ]) {
+        const { backend } = createStubBindingBackend()
+        const selectedPipeline = { getBindGroupLayout: (group) => ({ pipeline: 'ignored-selected', group }) }
+        const pass = { program: 'legacy', inputs: { inputTex: 'tex_in' } }
+        const group = backend.createBindGroup(pass, legacyProgram, { globalUniforms: { time: 0 } }, selectedPipeline)
+        if (!group.layout.pipeline.startsWith('legacy-')) {
+            throw new Error(`expected legacy pipeline layout, got ${JSON.stringify(group.layout)}`)
+        }
+        if (group.entries.length !== 3) {
+            throw new Error(`expected legacy texture + sampler + uniform entries, got ${JSON.stringify(group.entries)}`)
+        }
+        if (group.entries[0].binding !== 0 || group.entries[0].resource.label !== 'input-view') {
+            throw new Error(`unexpected legacy texture entry: ${JSON.stringify(group.entries[0])}`)
+        }
+        if (group.entries[1].binding !== 1 || group.entries[1].resource.label !== 'nearest-sampler') {
+            throw new Error(`unexpected legacy sampler entry: ${JSON.stringify(group.entries[1])}`)
+        }
+        if (group.entries[2].binding !== 2 || group.entries[2].resource.buffer.label !== 'legacy-uniform-buffer') {
+            throw new Error(`unexpected legacy uniform entry: ${JSON.stringify(group.entries[2])}`)
+        }
+    }
+})
