@@ -423,7 +423,7 @@ const effectsDir = path.join(repoRoot, 'shaders/effects')
 process.env.SHADE_EFFECTS_DIR = effectsDir
 process.env.SHADE_PROJECT_ROOT = repoRoot
 const { acquireServer, releaseServer } = await import('../vendor/shade-mcp/harness/index.js')
-const baseUrl = await acquireServer(undefined, repoRoot, effectsDir)
+const baseUrl = await acquireServer(0, repoRoot, effectsDir)
 let browser
 
 try {

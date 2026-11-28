@@ -581,11 +581,48 @@ test('Shade\'s vendored reader keeps every field of a version 2 catalog definiti
         }
     }
     const projections = JSON.parse(fs.readFileSync(path.join(ROOT, 'shaders/tests/fixtures/portable/consumers/shade-projection.json'), 'utf8'))
-    for (const id of ['synth/noise', 'classicNoisedeck/cellNoise', 'filter3d/flow3d']) {
-        const legacy = await loadEffectDefinition(path.join(EFFECTS_ROOT, ...id.split('/')))
-        const { effectDir, ...projection } = legacy
-        assert.ok(effectDir, `${id} reads from its directory`)
-        assert.deepEqual(JSON.parse(JSON.stringify(projection)), projections[id], `${id}: the 1.x definition.js reads as Task 1's fixture recorded it`)
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-shade-legacy-'))
+    const legacyRoot = path.join(scratch, 'effects')
+    try {
+        for (const id of ['synth/noise', 'classicNoisedeck/cellNoise', 'filter3d/flow3d']) {
+            const dir = legacyEffect(legacyRoot, id)
+            assert.equal(fs.existsSync(path.join(dir, 'definition.json')), false, `${id}: pinned legacy baseline has no definition.json`)
+            const legacy = await loadEffectDefinition(dir)
+            const { effectDir, ...projection } = legacy
+            assert.ok(effectDir, `${id} reads from its directory`)
+            assert.deepEqual(JSON.parse(JSON.stringify(projection)), projections[id], `${id}: the 1.x definition.js reads as Task 1's fixture recorded it`)
+        }
+    } finally {
+        fs.rmSync(scratch, { recursive: true, force: true })
+    }
+})
+
+test('Shade\'s 1.x legacy-reader fixture stays pinned to the baseline after a named effect is converted', async () => {
+    const { loadEffectDefinition } = await import('../../vendor/shade-mcp/formats/index.js')
+    const projections = JSON.parse(fs.readFileSync(path.join(ROOT, 'shaders/tests/fixtures/portable/consumers/shade-projection.json'), 'utf8'))
+    const { shapes } = baselineExportShapes()
+    const { root, effectsRoot } = engineTree('portable-shade-converted-')
+    try {
+        const id = 'synth/noise'
+        const convertedDir = copyEffect(effectsRoot, id, path.join(EFFECTS_ROOT, ...id.split('/')))
+        if (!fs.existsSync(path.join(convertedDir, 'definition.json'))) {
+            assert.deepEqual(await convertEffects([id], { effectsRoot, shapes }), [id])
+        }
+        const converted = await loadEffectDefinition(convertedDir)
+        const { effectDir: convertedEffectDir, ...convertedProjection } = converted
+        assert.ok(convertedEffectDir, `${id}: converted directory reads from its directory`)
+        assert.equal(convertedProjection.format, 'json', `${id}: converted directory reads as native definition.json`)
+        assert.notDeepEqual(JSON.parse(JSON.stringify(convertedProjection)), projections[id],
+            `${id}: converted definition.json differs from the 1.x JS projection fixture`)
+
+        const pinnedDir = legacyEffect(path.join(root, 'pinned-legacy'), id)
+        assert.equal(fs.existsSync(path.join(pinnedDir, 'definition.json')), false, `${id}: pinned legacy copy has no definition.json`)
+        const { effectDir, ...projection } = await loadEffectDefinition(pinnedDir)
+        assert.ok(effectDir, `${id} reads from its pinned legacy directory`)
+        assert.deepEqual(JSON.parse(JSON.stringify(projection)), projections[id],
+            `${id}: pinned 1.x legacy definition.js still matches Task 1's fixture after conversion`)
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true })
     }
 })
 

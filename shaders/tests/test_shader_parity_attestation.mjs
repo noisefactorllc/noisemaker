@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import {
     affectedParityEffectIds,
@@ -205,6 +205,66 @@ try {
     assert.match(recorder, /\(\$\{feedMidiInputs\.toString\(\)\}\)\(renderer, /, 'the recorder runs feedMidiInputs in its page')
     assert.match(recorder, /midiNoteOnMessages\(\[midiInput\]\)/, 'the recorder feeds each midi input through midiNoteOnMessages')
     assert.doesNotMatch(recorder, /\.noteOn\(/, 'the recorder does not write channel state directly')
+
+    // The recorder must request dynamic port selection (port 0) so the harness
+    // honors NM_TS_PORT and its fixed loopback fallback ports instead of forcing
+    // an unconstrained ephemeral bind.
+    const harnessUrl = pathToFileURL(path.join(repoRoot, 'vendor/shade-mcp/harness/index.js')).href
+    const recorderScript = path.join(repoRoot, 'scripts/attest-shader-parity.mjs')
+    const portProbe = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import { register } from 'node:module'
+        import { pathToFileURL } from 'node:url'
+        const harnessUrl = process.argv[1]
+        const scriptPath = process.argv[2]
+        const scriptUrl = pathToFileURL(scriptPath).href
+        const stub = 'data:text/javascript,' + encodeURIComponent(
+            'export async function acquireServer(port) {' +
+            '  console.log("ACQUIRE_PORT=" + JSON.stringify(port));' +
+            '  throw new Error("PORT_PROBE_STOP");' +
+            '}' +
+            'export function releaseServer() {}'
+        )
+        const hook = 'data:text/javascript,' + encodeURIComponent(
+            'let target, replacement;' +
+            'export function initialize(data) { target = data.target; replacement = data.replacement; }' +
+            'export async function resolve(specifier, context, next) {' +
+            '  const resolved = await next(specifier, context);' +
+            '  return resolved.url === target ? { url: replacement, shortCircuit: true } : resolved;' +
+            '}'
+        )
+        register(hook, scriptUrl, { data: { target: harnessUrl, replacement: stub } })
+        process.argv = [process.execPath, scriptPath, 'synth/noise']
+        try {
+            await import(scriptUrl)
+        } catch (error) {
+            if (error?.message !== 'PORT_PROBE_STOP') throw error
+        }
+    `, harnessUrl, recorderScript], { cwd: repoRoot, encoding: 'utf8' })
+    assert.equal(portProbe.status, 0,
+        `attest-shader-parity port probe failed:\n${portProbe.stdout}${portProbe.stderr}`)
+    const portMatch = portProbe.stdout.match(/^ACQUIRE_PORT=(.+)$/m)
+    assert.ok(portMatch, `attest-shader-parity must call acquireServer:\n${portProbe.stdout}${portProbe.stderr}`)
+    assert.equal(portMatch[1], '0',
+        `attest-shader-parity must pass port 0 to acquireServer (got ${portMatch[1]})`)
+
+    const { acquireServer, releaseServer } = await import(harnessUrl)
+    const priorPort = process.env.NM_TS_PORT
+    delete process.env.NM_TS_PORT
+    try {
+        const dynamicUrl = await acquireServer(0, repoRoot, path.join(repoRoot, 'shaders/effects'))
+        const dynamicPort = Number(new URL(dynamicUrl).port)
+        assert.ok(dynamicPort > 0, 'acquireServer(0, ...) must bind a positive port')
+        releaseServer()
+
+        process.env.NM_TS_PORT = String(dynamicPort)
+        const overrideUrl = await acquireServer(0, repoRoot, path.join(repoRoot, 'shaders/effects'))
+        assert.equal(Number(new URL(overrideUrl).port), dynamicPort,
+            'acquireServer(0, ...) must honor NM_TS_PORT for dynamic port selection')
+    } finally {
+        releaseServer()
+        if (priorPort === undefined) delete process.env.NM_TS_PORT
+        else process.env.NM_TS_PORT = priorPort
+    }
     assert.deepEqual(validateParityCase({ ...completeParityCase, tiles: { size: [4, 8], renderScale: 2 } }, 'filter/example'), [])
     for (const tiles of [{ size: [3, 8] }, { size: [8, 8] }, { size: [4] }, { size: [0, 8] }, { size: [4, 4], renderScale: 0 },
         { size: [4, 4], renderScale: 'x' }, null]) {
