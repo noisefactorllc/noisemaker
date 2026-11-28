@@ -560,6 +560,9 @@
         "shaders/tests/test_volumesize_runtime_update.js": {
             "role": "generated-module"
         },
+        "shaders/tests/test_webgpu_empty_bindings_render.mjs": {
+            "role": "portable-package"
+        },
         "shaders/tests/test_wind_halftone_geometry.mjs": {
             "role": "generated-module",
             "note": "also scans the text for another product name, which either form carries alike"
