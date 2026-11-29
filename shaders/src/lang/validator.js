@@ -427,10 +427,13 @@ export function validate(ast) {
         if (!def) {
             throw new RandomCallError(param, `choices(): effect '${effectName}' has no parameter named '${param.name}'`)
         }
-        if (!def.choices || typeof def.choices !== 'object') {
+        const names = def.choices && typeof def.choices === 'object'
+            ? Object.keys(def.choices).filter(name => !name.endsWith(':'))
+            : []
+        if (names.length === 0) {
             throw new RandomCallError(param, `choices(): parameter '${param.name}' of '${effectName}' has no choices`)
         }
-        return Object.keys(def.choices)
+        return names
     }
 
     // Whether the program draws anything: a random call, a maybe decision

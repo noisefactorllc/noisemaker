@@ -618,3 +618,57 @@ test('unparse() preserves random and arithmetic AST nodes in arrays, vec calls, 
     const defaultMidi = unparse(compile('search synth\nseed 7\nlet m = midi(channel: 1, mode: 4)\nnoise(scaleX: m).write(o0)'))
     assert.doesNotMatch(defaultMidi, /mode:/, defaultMidi)
 })
+
+test('choices() excludes UI group header labels ending in :', async () => {
+    const loopKey = 'synth.noise@noise_1/loopOffset'
+    const selectable = Object.entries(noise.globals.loopOffset.choices).filter(([name]) => !name.endsWith(':'))
+    assert.ok(Object.keys(noise.globals.loopOffset.choices).length > selectable.length, 'synth/noise.loopOffset has group headers')
+
+    for (const seed of [0, 1, 6, 12, 26, 31]) {
+        const c = compile(`search synth\nseed ${seed}\nnoise(loopOffset: pick(choices(noise, loopOffset))).write(o0)`)
+        assert.deepEqual(errors(c), [], `noise loopOffset seed ${seed}`)
+        const expected = selectable[pickIndex(drawU32(seed, loopKey), selectable.length)][1]
+        assert.equal(args(c).loopOffset, expected, `noise loopOffset value at seed ${seed}`)
+    }
+
+    // Verify every catalog parameter whose choices include ":" group headers compiles cleanly across seeds
+    const root = new URL('../effects/', import.meta.url)
+    let headerParamCount = 0
+    for (const ns of readdirSync(root, { withFileTypes: true }).filter(d => d.isDirectory())) {
+        for (const effect of readdirSync(new URL(`${ns.name}/`, root), { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('_'))) {
+            const mod = await import(new URL(`${ns.name}/${effect.name}/definition.js`, root))
+            const instance = typeof mod.default === 'function' ? new mod.default() : mod.default
+            const headerParams = Object.entries(instance?.globals || {})
+                .filter(([, spec]) => spec?.choices && Object.keys(spec.choices).some(k => k.endsWith(':')))
+            if (headerParams.length === 0) continue
+
+            const reg = renderer.registerEffectWithRuntime({ namespace: ns.name, name: effect.name, instance })
+            if (reg && Object.keys(reg).length > 0) await mergeIntoEnums(reg)
+            renderer.registerStarterOpForEffect({ namespace: ns.name, name: effect.name, instance })
+            const is3d = ns.name === 'synth3d'
+            const isStarter = instance.starter ?? (instance.passes || []).every(
+                p => !Object.values(p.inputs || {}).some(v => v === 'inputTex' || v === 'inputTex3d')
+            )
+
+            for (const [param, spec] of headerParams) {
+                headerParamCount++
+                const items = Object.entries(spec.choices).filter(([k]) => !k.endsWith(':'))
+                const qualified = `${ns.name}.${instance.func}`
+                const target = `${qualified}@${instance.func}_1/${param}`
+                for (const seed of [1, 4, 6, 13, 26]) {
+                    const chain = is3d
+                        ? `${instance.func}(${param}: pick(choices(${qualified}, ${param}))).write3d(vol0, geo0)`
+                        : isStarter
+                            ? `${instance.func}(${param}: pick(choices(${qualified}, ${param}))).write(o0)`
+                            : `from(synth, noise()).${instance.func}(${param}: pick(choices(${qualified}, ${param}))).write(o0)`
+                    const c = compile(`search ${ns.name}\nseed ${seed}\n${chain}`)
+                    assert.deepEqual(errors(c), [], `${ns.name}/${effect.name}.${param} seed ${seed}`)
+                    const step = isStarter || is3d ? args(c, 0, 0) : args(c, 0, 1)
+                    const expected = items[pickIndex(drawU32(seed, target), items.length)][1]
+                    assert.equal(step[param], expected, `${ns.name}/${effect.name}.${param} seed ${seed}`)
+                }
+            }
+        }
+    }
+    assert.ok(headerParamCount >= 11, `expected at least 11 header-bearing choice parameters, got ${headerParamCount}`)
+})
