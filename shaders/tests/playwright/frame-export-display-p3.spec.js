@@ -43,6 +43,8 @@ async function open(page) {
 // keyed 'colorSpace/alphaMode', with the descriptor the sink received.
 const RUN = async ({ dsl, preferWebGPU, width, height, photo, colorOutput, exports, readCanvas = false, shaderOverrides = null }) => {
     const { CanvasRenderer } = await import('/shaders/src/index.js')
+    const webgpuAvailable = typeof navigator !== 'undefined' && Boolean(navigator.gpu) &&
+        await navigator.gpu.requestAdapter().then(Boolean, () => false)
     const canvas = document.getElementById('c')
     canvas.width = width
     canvas.height = height
@@ -115,7 +117,7 @@ const RUN = async ({ dsl, preferWebGPU, width, height, photo, colorOutput, expor
             ? Array.from(new Uint16Array(canvasCopy.data.buffer, canvasCopy.data.byteOffset, 4), half)
             : Array.from(new Float32Array(canvasCopy.data.buffer, canvasCopy.data.byteOffset, 4))
     }
-    const result = { backend: backend.getName(), colorOutput: renderer.colorOutput, descriptors, frames, errors, photoP3, canvasPixel }
+    const result = { backend: backend.getName(), webgpuAvailable, colorOutput: renderer.colorOutput, descriptors, frames, errors, photoP3, canvasPixel }
     removeSink()
     return result
 }
@@ -126,6 +128,19 @@ const near = (actual, expected, label) => {
 }
 const fill = (pixel, count) => Array(count).fill(pixel).flat()
 
+// The WebGPU-enabled project must always execute on real WebGPU. The plain
+// Chromium project launches without --enable-unsafe-webgpu, so preferWebGPU
+// asserts its actual WebGL2 fallback when no adapter is exposed (and real
+// WebGPU if the browser exposes an adapter).
+const expectedBackendFor = (name, projectName, webgpuAvailable) => {
+    if (name === 'WebGL2') return 'WebGL2'
+    if (projectName === 'shaders-chromium-webgpu') {
+        expect(webgpuAvailable, 'shaders-chromium-webgpu must expose a WebGPU adapter').toBe(true)
+        return 'WebGPU'
+    }
+    return webgpuAvailable ? 'WebGPU' : 'WebGL2'
+}
+
 // exportDisplayP3 of a stored premultiplied extended sRGB pixel.
 const expectedP3 = (page, rgba, { clampToSrgb = true, alphaMode = 'straight' } = {}) => page.evaluate(async ({ rgba, clampToSrgb, alphaMode }) => {
     const { exportDisplayP3 } = await import('/shaders/src/runtime/display-p3-conversion.js')
@@ -133,12 +148,17 @@ const expectedP3 = (page, rgba, { clampToSrgb = true, alphaMode = 'straight' } =
 }, { rgba, clampToSrgb, alphaMode })
 
 for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
-    const run = (page, options) => page.evaluate(RUN, { preferWebGPU, colorOutput: 'srgb', exports: STRAIGHT, ...options })
+    const run = async (page, options) => {
+        const result = await page.evaluate(RUN, { preferWebGPU, colorOutput: 'srgb', exports: STRAIGHT, ...options })
+        const expected = expectedBackendFor(name, test.info().project.name, result.webgpuAvailable)
+        expect(result.backend, `${test.info().project.name} (${name}) backend`).toBe(expected)
+        return result
+    }
 
     test(`${name}: display-p3 frame export of a declared P3 red holds P3 red, and the frame names display-p3`, async ({ page }) => {
         await open(page)
         const result = await run(page, { dsl: solidProgram(true, P3_RED), width: 4, height: 2 })
-        expect([result.backend, result.errors]).toEqual([name, []])
+        expect(result.errors).toEqual([])
         const { 'srgb/straight': srgb, 'display-p3/straight': p3 } = result.frames
         expect([p3?.colorSpace, srgb?.colorSpace]).toEqual(['display-p3', 'srgb'])
         near(p3.data, fill([255, 0, 0, 255], 8), 'display-p3')
@@ -182,7 +202,7 @@ for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
             dsl: solidProgram(true, [0.5, 0.25, 0.125], 0.5), width: 4, height: 2,
             colorOutput: 'display-p3', readCanvas: true, exports: allExports,
         })
-        expect([halfExact.backend, halfExact.colorOutput, halfExact.errors]).toEqual([name, 'display-p3', []])
+        expect([halfExact.colorOutput, halfExact.errors]).toEqual(['display-p3', []])
         const halfCanvas = canvasBytes(halfExact.canvasPixel)
         near(halfExact.frames['display-p3/premultiplied'].data, fill(halfCanvas, 8), 'exact half premultiplied vs canvas')
         near(halfExact.frames['display-p3/opaque'].data, fill([...halfCanvas.slice(0, 3), 255], 8), 'exact half opaque vs canvas over black')
@@ -194,7 +214,7 @@ for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
             dsl: solidProgram(false, [0.8, 0.4, 0.2], 0.5), width: 4, height: 2,
             colorOutput: 'display-p3', readCanvas: true, exports: allExports,
         })
-        expect([clamped.backend, clamped.colorOutput, clamped.errors]).toEqual([name, 'display-p3', []])
+        expect([clamped.colorOutput, clamped.errors]).toEqual(['display-p3', []])
         const clampedCanvas = canvasBytes(clamped.canvasPixel)
         near(clamped.frames['display-p3/premultiplied'].data, fill(clampedCanvas, 8), 'clamped premultiplied vs canvas')
         near(clamped.frames['display-p3/opaque'].data, fill([...clampedCanvas.slice(0, 3), 255], 8), 'clamped opaque vs canvas over black')
@@ -237,7 +257,7 @@ for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
             dsl: solidProgram(true, extendedSrgb, 0.5), width: 4, height: 2,
             colorOutput: 'display-p3', readCanvas: true, exports: allExports,
         })
-        expect([extended.backend, extended.colorOutput, extended.errors]).toEqual([name, 'display-p3', []])
+        expect([extended.colorOutput, extended.errors]).toEqual(['display-p3', []])
         const extendedCanvas = extended.canvasPixel.map(byte)
         expect(extendedCanvas[0]).toBeGreaterThan(170)
         near(extended.frames['display-p3/premultiplied'].data, fill(extendedCanvas, 8), 'extended premultiplied vs canvas')
@@ -258,7 +278,7 @@ for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
             dsl: solidProgram(true, [0.25, 0.125, 0.0625], 0), width: 4, height: 2,
             colorOutput: 'display-p3', readCanvas: true, exports: allExports, shaderOverrides: zeroAlphaOverrides,
         })
-        expect([zeroAlpha.backend, zeroAlpha.colorOutput, zeroAlpha.errors]).toEqual([name, 'display-p3', []])
+        expect([zeroAlpha.colorOutput, zeroAlpha.errors]).toEqual(['display-p3', []])
         const zeroCanvas = zeroAlpha.canvasPixel.map(byte)
         near(zeroCanvas, [59, 33, 19, 0], 'zero-alpha canvas')
         near(zeroAlpha.frames['display-p3/straight'].data, fill(zeroCanvas, 8), 'zero-alpha straight vs canvas')
