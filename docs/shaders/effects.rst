@@ -835,7 +835,7 @@ The following schema summarizes the consumed authoring shape. Regular expression
            "countUniform": { "type": "string" },
            "repeat": { "type": ["integer", "string"] },
            "blend": {},
-           "clear": { "type": "boolean", "description": "Whether to clear output attachments before pass execution (WebGPU render-pass loadOp)" },
+           "clear": { "type": "boolean", "description": "Whether to clear render-pass colour output attachments to transparent black before pass execution (WebGL2 and WebGPU)" },
            "samplerTypes": { "type": "object", "additionalProperties": { "type": "string", "enum": ["nearest", "linear"] }, "description": "Per-binding sampler filtering selection (WebGPU)" },
            "viewport": {
              "type": "object",
