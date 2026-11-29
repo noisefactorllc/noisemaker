@@ -1,10 +1,10 @@
 /**
- * WebGL2 backend: the pass fields that only a scene pass may set.
+ * WebGL2 backend: pass clear, culling, and depth-clear state handling.
  *
- * In 1.x the WebGL2 backend does not read a pass's `clear` or `cullMode`: it
- * culls the back faces of every triangle pass and clears depth before each.
- * A pass of an effect definition keeps that behaviour. A pass of the scene
- * renderer, whose frame state carries `scenePasses`, has the fields applied.
+ * Colour clearing (`clear: true`) applies to both effect and scene passes on
+ * WebGL2, matching WebGPU's render-pass colour loadOp. Triangle back-face
+ * culling (`cullMode`) and opting out of depth clears (`clear: false`) remain
+ * scoped to scene passes (`state.scenePasses`).
  */
 
 import assert from 'assert'
@@ -79,9 +79,63 @@ const SCENE_STATE = { ...EFFECT_STATE, scenePasses: true }
 const tests = []
 const test = (name, fn) => tests.push({ name, fn })
 
-test('a pass of an effect definition that sets clear does not clear its colour target', async () => {
+test('a pass of an effect definition that sets clear clears its colour target', async () => {
     const { gl, calls } = await callsOf({ clear: true }, EFFECT_STATE)
-    assert.ok(!has(calls, 'clear', gl.COLOR_BUFFER_BIT), 'as in 1.x, WebGL2 does not read `clear` for this pass')
+    assert.ok(has(calls, 'clearColor', 0, 0, 0, 0))
+    assert.ok(has(calls, 'clear', gl.COLOR_BUFFER_BIT))
+    const bindFbo = calls.findIndex(([name]) => name === 'bindFramebuffer')
+    const clearColor = calls.findIndex(([name]) => name === 'clearColor')
+    const clearCall = calls.findIndex(([name, mask]) => name === 'clear' && mask === gl.COLOR_BUFFER_BIT)
+    const draw = calls.findIndex(([name]) => name === 'drawArrays')
+    assert.ok(bindFbo >= 0 && bindFbo < clearColor && clearColor < clearCall && clearCall < draw)
+})
+
+test('a pass of an effect definition with clear false or omitted keeps its colour target', async () => {
+    for (const pass of [{ clear: false }, {}]) {
+        const { gl, calls } = await callsOf(pass, EFFECT_STATE)
+        assert.ok(!has(calls, 'clear', gl.COLOR_BUFFER_BIT), `clear ${pass.clear}: must not clear colour`)
+    }
+})
+
+test('an MRT effect pass with clear binds drawBuffers before clearing colour', async () => {
+    const { gl, calls } = createRecordingGL()
+    const backend = new WebGL2Backend(gl, null)
+    await backend.compileProgram('prog0', { source: 'void main() {}' })
+    backend.textures.set('texA', { handle: { id: 'a' }, width: 8, height: 8 })
+    backend.textures.set('texB', { handle: { id: 'b' }, width: 8, height: 8 })
+    calls.length = 0
+    backend.executePass({
+        id: 'p_mrt',
+        program: 'prog0',
+        clear: true,
+        outputs: { outA: 'texA', outB: 'texB' }
+    }, EFFECT_STATE)
+    const draw = calls.findIndex(([name]) => name === 'drawArrays')
+    const seq = calls.slice(0, draw + 1)
+    const drawBuffersIdx = seq.findIndex(([name]) => name === 'drawBuffers')
+    const clearIdx = seq.findIndex(([name, mask]) => name === 'clear' && mask === gl.COLOR_BUFFER_BIT)
+    assert.ok(drawBuffersIdx >= 0 && clearIdx > drawBuffersIdx && clearIdx < draw)
+})
+
+test('a cube-face effect pass with clear selects its face before clearing colour', async () => {
+    const { gl, calls } = createRecordingGL()
+    const backend = new WebGL2Backend(gl, null)
+    await backend.compileProgram('prog0', { source: 'void main() {}' })
+    backend.textures.set('cubeTex', { handle: { id: 'c' }, width: 8, height: 8, cube: true })
+    backend.fbos.set('cubeTex', { id: 'fbo_c' })
+    calls.length = 0
+    backend.executePass({
+        id: 'p_cube',
+        program: 'prog0',
+        clear: true,
+        cubeFace: 2,
+        outputs: { color: 'cubeTex' }
+    }, EFFECT_STATE)
+    const draw = calls.findIndex(([name]) => name === 'drawArrays')
+    const seq = calls.slice(0, draw + 1)
+    const faceIdx = seq.findIndex(([name]) => name === 'framebufferTexture2D')
+    const clearIdx = seq.findIndex(([name, mask]) => name === 'clear' && mask === gl.COLOR_BUFFER_BIT)
+    assert.ok(faceIdx >= 0 && clearIdx > faceIdx && clearIdx < draw)
 })
 
 test('a scene pass that sets clear clears its colour target', async () => {

@@ -45,7 +45,7 @@ const PASS = {
     uniforms: [BOTH, 'Shader uniform to a global name, or to a numeric literal.'],
     inputs: [BOTH, `Sampler name to texture: a pipeline input (${grammar.PIPELINE_INPUTS.filter(name => !grammar.INERT_PIPELINE_INPUTS.includes(name)).map(name => `\`\`${name}\`\``).join(', ')}), \`\`o0\`\` to \`\`o7\`\`, a \`\`global_\`\` surface, a declared texture, a global, or the \`\`externalTexture\`\` name. Version 2 refuses ${grammar.INERT_PIPELINE_INPUTS.map(name => `\`\`${name}\`\``).join(', ')}, which nothing writes.`],
     outputs: [BOTH, `Fragment output to texture: a pipeline output (${grammar.PIPELINE_OUTPUTS.map(name => `\`\`${name}\`\``).join(', ')}), a \`\`${grammar.FEEDBACK_PREFIX}\`\` texture, a \`\`global_\`\` surface, or a declared texture. Writing to a chain input writes the value back to it.`],
-    clear: ['WebGPU', 'Clears the target before the pass. WebGL2 effect passes do not clear.'],
+    clear: [BOTH, 'Clears render-pass colour output attachments to transparent black before the pass. Real WebGPU compute dispatches have no colour attachment loadOp.'],
     samplerTypes: ['WebGPU', 'WGSL sampler binding name to ``default`` (linear), ``nearest``, ``repeat`` or ``mipmap``. Without it WebGPU samples nearest, an uploaded texture with ``default``, a mipmapped input with ``mipmap`` and a 3D input with its filter. WebGL2 samples 2D textures nearest, and mipmapped textures with linear mipmap filtering.'],
 }
 

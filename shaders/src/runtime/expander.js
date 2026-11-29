@@ -847,9 +847,10 @@ export function expand(compilationResult, options = {}) {
                     // copied verbatim. `name`/`type` stay queryable metadata
                     // (backend shader-kind dispatch remains source-derived);
                     // `viewport` is resolved to backend x/y/w/h numbers by
-                    // Pipeline.resolvePassViewport(); `clear` drives the
-                    // WebGPU render-pass loadOp; `samplerTypes` selects
-                    // per-binding samplers in the WebGPU backend.
+                    // Pipeline.resolvePassViewport(); `clear` clears render-pass
+                    // colour output attachments to transparent black on both
+                    // WebGL2 and WebGPU; `samplerTypes` selects per-binding
+                    // samplers in the WebGPU backend.
                     name: passDef.name,
                     type: passDef.type,
                     clear: passDef.clear,

@@ -7,7 +7,8 @@
  *     stays source-derived);
  *   - `viewport`: per-pass viewport spec (numbers or dimension expressions),
  *     resolved to backend {x, y, w, h} numbers at execution time;
- *   - `clear`: per-pass clear flag consumed by the WebGPU render-pass loadOp;
+ *   - `clear`: per-pass clear flag clearing render-pass colour attachments
+ *     before execution on WebGL2 and WebGPU;
  *   - `samplerTypes`: per-binding sampler selection consumed by the WebGPU
  *     backend.
  *

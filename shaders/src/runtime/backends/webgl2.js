@@ -1656,10 +1656,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
             }
         }
 
-        // Clear the colour target when a scene pass asks for it. A pass of an
-        // effect definition does not clear here: for it this backend does not
-        // read `clear`, which is the stable behaviour.
-        if (scenePass && effectivePass.clear) {
+        // Clear bound colour attachments to transparent black when requested,
+        // matching WebGPU's render-pass colour loadOp for both effect and scene passes.
+        if (effectivePass.clear) {
             gl.clearColor(0, 0, 0, 0)
             gl.clear(gl.COLOR_BUFFER_BIT)
         }

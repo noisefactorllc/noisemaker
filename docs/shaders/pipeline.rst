@@ -610,8 +610,9 @@ The effect expander copies authored pass fields (``name``, ``type``, ``clear``,
 
 * ``name`` and ``type`` remain queryable pass labels on the expanded pass
   (backend shader-kind dispatch remains source-derived).
-* ``clear`` reaches the WebGPU render-pass loadOp to clear attachments before
-  execution when true.
+* ``clear`` clears render-pass colour output attachments to transparent black
+  before execution when true on both WebGL2 and WebGPU (real WebGPU compute
+  dispatches have no colour attachment loadOp).
 * ``samplerTypes`` directs WebGPU per-binding sampler selection (e.g. nearest
   vs. linear sampling).
 * ``viewport`` specifies an authored viewport box. The Pipeline evaluates

@@ -780,8 +780,8 @@ carry the lifecycle functions of Section 5 (``onInit``, ``onUpdate``,
    * - pass ``drawBuffers``
      - Integer, at least 1.
    * - pass ``clear``
-     - Whether to clear output attachments before pass execution (WebGPU
-       render-pass ``loadOp``).
+     - Whether to clear render-pass colour output attachments to transparent
+       black before pass execution (WebGL2 and WebGPU).
    * - pass ``samplerTypes``
      - Per-binding sampler selection on WebGPU: ``default``, ``nearest``,
        ``repeat`` or ``mipmap``. WebGL2 ignores it.

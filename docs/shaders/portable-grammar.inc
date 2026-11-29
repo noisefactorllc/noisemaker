@@ -87,8 +87,8 @@
      - Fragment output to texture: a pipeline output (``outputTex``, ``outputTex3d``, ``outputXyz``, ``outputVel``, ``outputRgba``, ``inputTex3d``, ``inputGeo``, ``inputXyz``, ``inputVel``, ``inputRgba``), a ``feedback_`` texture, a ``global_`` surface, or a declared texture. Writing to a chain input writes the value back to it.
    * - ``clear``
      - boolean
-     - WebGPU
-     - Clears the target before the pass. WebGL2 effect passes do not clear.
+     - WebGL2, WebGPU
+     - Clears render-pass colour output attachments to transparent black before the pass. Real WebGPU compute dispatches have no colour attachment loadOp.
    * - ``samplerTypes``
      - object of names to: ``"default"``, ``"nearest"``, ``"repeat"``, ``"mipmap"``
      - WebGPU
