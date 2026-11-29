@@ -1141,7 +1141,7 @@ work, verify it, then update the checkpoint and append a log line.
 
 ## AI development contract (llms-full.txt)
 
-- **Checkpoint:** noisemaker `688794aca5998d9573afa5601c2b9b023c896007` / shade-mcp `5fdbd18368002545dbaea41950f97b1b65e7752c`, 2026-11-27
+- **Checkpoint:** noisemaker `3d79815078ffa15d72d775cf403617df68c83cac` / shade-mcp `5fdbd18368002545dbaea41950f97b1b65e7752c`, 2026-11-29
 - **Scope:** compatibility between Noisemaker and Shade MCP, recorded in
   this shared ledger and the hand-authored agent contract `llms-full.txt` — the
   executable-source companion served at the site root that describes
@@ -1225,6 +1225,47 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
+  - 2026-11-29 — completed delivery pair: Noisemaker
+    `3d79815078ffa15d72d775cf403617df68c83cac` and Shade MCP
+    `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
+    identities: the Noisemaker source `3d79815`; the Shade MCP source
+    `5fdbd18`; the configured immutable pin, also `5fdbd18`; and the vendor
+    delivery, release v0.7.1 (tag target `5fdbd18`). This pass audited the
+    checkpoint-to-head drift since `688794a`: `e9b3713` limits lexer
+    keywords to own properties (#444), so prototype-property names
+    (`constructor`, `toString`, `__proto__`, and their peers) now lex as
+    identifiers; the contract never described the old behavior, so it needs
+    no correction. The pass-viewport and pass-clear work
+    (`26a4958`, `a3d53a4`, `96f336c`) changed two behaviors the contract did
+    describe: authored pass viewports now apply to texture-output passes on
+    both backends, and `viewportResolved`/`viewport` outrank the target
+    texture's dimensions; `clear: true` now clears the bound colour
+    attachments on WebGL2 effect and scene passes, matching the WebGPU
+    colour loadOp. Contract corrections in `llms-full.txt`: the PassDefinition
+    viewport and clear field comments, the expanded-pass field paragraph,
+    and the frame-lifetime clear bullets, plus the snapshot block's
+    Noisemaker line, which advances to `3d79815`. `3d79815` pins isometric
+    voxel ray arithmetic in `renderLandscape3d` for backend parity and
+    touches no contract statement. The landscape test commits and the
+    `filter/text` field removal touch no described behavior. Upstream Shade
+    MCP advanced one commit past `5fdbd18`: `cc0d96a` changes
+    `scripts/seed-smoke.mjs` only, so the runtime source is unchanged and
+    the v0.7.1 pin and vendor delivery stay. Verified on this tree: the
+    `NM_CHANGED_FILES` selection of `node scripts/run-js-tests.js
+    --skip-parity` (the four delivery-pair guard tests), `node --test
+    test/mcp-config.test.js`, and `npm run lint` all passed. One session at
+    the pinned server: initialized `shade-mcp` 0.7.1 / protocol
+    `2025-06-18`, listed 24 tools, and the worked `checkEffectStructure`
+    call on `synth/noise` returned `outcome: "ok"` with empty naming,
+    collision, parity, and required-uniform issues. At the pinned Shade
+    source, `npm run typecheck` and `npm test` passed. The viewer smoke test
+    (`node scripts/browser-smoke.mjs` with `NOISEMAKER` set to this
+    checkout) passed all 13 executable checks, including the WebGL2 render
+    and DSL calls; the two genuine-WebGPU checks skipped because this
+    container has no WebGPU adapter, and the smoke script counts a missing
+    adapter as a failed check, so its exit code is 1. The genuine-WebGPU
+    smoke leg and exact-source CI on the published commit remain pending;
+    the repository's GPU CI covers the WebGPU suites at the published head.
   - 2026-11-27 — completed delivery pair: Noisemaker
     `688794aca5998d9573afa5601c2b9b023c896007` and Shade MCP
     `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four

@@ -13,7 +13,7 @@ and WebGPU backends and must not be cited as evidence for an external port.
 
 Source snapshots used for this contract:
 
-- Noisemaker: `688794aca5998d9573afa5601c2b9b023c896007`.
+- Noisemaker: `3d79815078ffa15d72d775cf403617df68c83cac`.
 - Shade MCP: `5fdbd18368002545dbaea41950f97b1b65e7752c`.
 - Shade MCP protocol: server name `shade-mcp`, server version `0.7.1`. Its
   lockfile pins `@modelcontextprotocol/sdk` 1.32.2; the `npx` install below
@@ -2043,15 +2043,16 @@ interface PassSpec {
   // x/y/w/h/width/height keys) into `viewportResolved` {x, y, w, h} numbers,
   // cached per pass and re-resolved each frame from the pass uniforms; the
   // authored spec stays queryable on `viewport`. Backends prefer
-  // `viewportResolved` and otherwise keep the legacy manual-pass direct read
-  // of `viewport`; an output texture's own dimensions still take priority in
-  // both backends.
+  // `viewportResolved`, then the legacy manual-pass direct read of `viewport`;
+  // with neither set they fall back to the target texture dimensions (WebGL2)
+  // or the target texture and then the screen canvas (WebGPU).
   viewport?: { x: number, y: number, w: number, h: number }
 
   // Copied onto the expanded pass verbatim and consumed at execution:
-  // `clear` drives the WebGPU render-pass loadOp (WebGL passes do not clear
-  // color targets before a normal draw); `samplerTypes` selects per-binding
-  // samplers in the WebGPU backend.
+  // `clear` clears the bound colour output attachments to transparent black
+  // before the pass draws on both WebGL2 and WebGPU (the WebGPU render-pass
+  // colour loadOp and a matching WebGL2 clear); `samplerTypes` selects
+  // per-binding samplers in the WebGPU backend.
   clear?: boolean
   samplerTypes?: Record<string, "default" | "nearest" | "repeat" | "mipmap">
 }
@@ -2272,9 +2273,11 @@ this round's per-`viewMode`/`blendMode` pass-cloning pattern relies on to
 select which cloned pass variant actually runs). `viewport` is resolved per
 frame into `viewportResolved` {x, y, w, h} numbers by
 `Pipeline.resolvePassViewport()` (the authored spec stays on `viewport`), and
-the backends prefer the resolved numbers with output-texture dimensions still
-taking priority. `clear` reaches the WebGPU render-pass loadOp and
-`samplerTypes` the WebGPU per-binding sampler selection. `name` and `type`
+the backends prefer the resolved numbers, then the raw spec, before falling
+back to the target texture's dimensions. `clear` clears bound colour output
+attachments to transparent black before the pass draws on both backends (the
+WebGPU render-pass colour loadOp and a matching WebGL2 clear) and
+`samplerTypes` selects the WebGPU per-binding samplers. `name` and `type`
 are queryable pass labels: backend shader-kind dispatch remains
 source-derived, so `type` has no behavioral consumer on the expanded pass.
 `inputOverride` on dimension specs is accepted but unconsumed.
@@ -2616,10 +2619,12 @@ Frame lifetime is behavior, not an authoring flag:
 
 - Backend texture objects survive frames until resize, recompilation/recreation,
   or `dispose()`.
-- WebGL passes do not clear color targets before a normal draw.
-- WebGPU normal render attachments use `loadOp:"load"` unless `pass.clear`;
-  authored pass-level `clear` is copied onto the expanded pass and reaches
-  this loadOp.
+- With `clear: true`, both backends clear the bound colour output attachments
+  to transparent black before the pass draws: the WebGPU render-pass colour
+  loadOp and a matching WebGL2 clear.
+- Without `clear`, WebGL2 keeps the target's previous contents and WebGPU
+  normal render attachments use `loadOp:"load"`; authored pass-level `clear`
+  is copied onto the expanded pass and reaches both paths.
 - Global surfaces are double-buffered. Display surfaces swap at frame end.
   Names classified as state (`xyz`, `vel`, `rgba`, `trail`, suffix variants,
   names containing `state`, scoped particle state) preserve final frame-local
