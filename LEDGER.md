@@ -1260,12 +1260,11 @@ work, verify it, then update the checkpoint and append a log line.
     collision, parity, and required-uniform issues. At the pinned Shade
     source, `npm run typecheck` and `npm test` passed. The viewer smoke test
     (`node scripts/browser-smoke.mjs` with `NOISEMAKER` set to this
-    checkout) passed all 13 executable checks, including the WebGL2 render
-    and DSL calls; the two genuine-WebGPU checks skipped because this
-    container has no WebGPU adapter, and the smoke script counts a missing
-    adapter as a failed check, so its exit code is 1. The genuine-WebGPU
-    smoke leg and exact-source CI on the published commit remain pending;
-    the repository's GPU CI covers the WebGPU suites at the published head.
+    checkout) passed all checks, exit code 0, including the WebGL2 render
+    and DSL calls and the genuine-WebGPU render and orientation checks; the
+    WebGPU checks ran on a software Vulkan adapter because no hardware GPU
+    was present. Pending: exact-source CI on the published commit and a full
+    live readback of `llms-full.txt`.
   - 2026-11-27 — completed delivery pair: Noisemaker
     `688794aca5998d9573afa5601c2b9b023c896007` and Shade MCP
     `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four

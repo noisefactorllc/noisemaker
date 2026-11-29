@@ -106,7 +106,7 @@ test('texture-output passes honor authored viewport boxes with omitted origins a
                     const GAIN_GLOBAL = { gain: { type: 'float', default: 1, uniform: 'gain', min: 0, max: 1 } }
                     const fillShader = (r, g, b) => ({
                         glsl: `#version 300 es\nprecision highp float;\nuniform float gain;\nout vec4 fragColor;\nvoid main() { fragColor = vec4(${r}, ${g}, ${b}, 1.0) * gain; }\n`,
-                        wgsl: `struct Params { gain: f32, };\n@group(0) @binding(0) var<uniform> params: Params;\n@fragment\nfn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> { return vec4<f32>(${r}, ${g}, ${b}, 1.0) * params.gain; }\n`
+                        wgsl: `struct Params { gain: f32, }\n@group(0) @binding(0) var<uniform> params: Params;\n@fragment\nfn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> { return vec4<f32>(${r}, ${g}, ${b}, 1.0) * params.gain; }\n`
                     })
 
                     // Case 1: bottom-left { x: 0, y: 0, w: 32, h: 32 } over blue base.
@@ -149,7 +149,7 @@ test('texture-output passes honor authored viewport boxes with omitted origins a
                     const box4 = { x: 4, y: 6, w: 16, h: 12 }
                     const mrtShader = {
                         glsl: '#version 300 es\nprecision highp float;\nuniform float gain;\nlayout(location = 0) out vec4 out0;\nlayout(location = 1) out vec4 out1;\nvoid main() { out0 = vec4(1.0, 0.0, 0.0, 1.0) * gain; out1 = vec4(1.0, 1.0, 0.0, 1.0) * gain; }\n',
-                        wgsl: 'struct Params { gain: f32, };\n@group(0) @binding(0) var<uniform> params: Params;\nstruct Out { @location(0) o0: vec4<f32>, @location(1) o1: vec4<f32> };\n@fragment\nfn main(@builtin(position) pos: vec4<f32>) -> Out { return Out(vec4<f32>(1.0, 0.0, 0.0, 1.0) * params.gain, vec4<f32>(1.0, 1.0, 0.0, 1.0) * params.gain); }\n'
+                        wgsl: 'struct Params { gain: f32, }\n@group(0) @binding(0) var<uniform> params: Params;\nstruct Out { @location(0) o0: vec4<f32>, @location(1) o1: vec4<f32>, }\n@fragment\nfn main(@builtin(position) pos: vec4<f32>) -> Out { return Out(vec4<f32>(1.0, 0.0, 0.0, 1.0) * params.gain, vec4<f32>(1.0, 1.0, 0.0, 1.0) * params.gain); }\n'
                     }
                     const copyShader = {
                         glsl: '#version 300 es\nprecision highp float;\nuniform sampler2D src;\nout vec4 fragColor;\nvoid main() { fragColor = texelFetch(src, ivec2(gl_FragCoord.xy), 0); }\n',
