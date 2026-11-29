@@ -1,5 +1,7 @@
 # Noisemaker
 
+> You're looking at Noisemaker's `2.x` branch (unstable). For the stable 1.x release, see `main`.
+
 [Noisemaker](https://noisemaker.app) is a composable shader art engine for web, desktop, and mobile. It renders real-time generative art and visual effects on WebGL2, WebGPU, and [more](https://demos.noisemaker.app). It includes 100+ composable effects and a compact declarative DSL to connect them. It requires no build step or dependencies.
 
 - [Noisedeck](https://noisedeck.app) is a shader art studio built on Noisemaker.
