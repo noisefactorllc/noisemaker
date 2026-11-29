@@ -20,6 +20,7 @@ const A1 = [
 ]
 const A2 = ['filter/fibers', 'render/meshRender', 'render/pointsRender', 'render/render3d', 'synth/media']
 const A = new Set([...A1, ...A2])
+const B1 = ['synth/noise', 'synth/testPattern']
 const E = new Set(['filter/scratches', 'filter/strayHair'])
 const B = new Set(['filter', 'mixer', 'synth'])
 const C = new Set(['synth3d', 'filter3d', 'points', 'render'])
@@ -87,6 +88,9 @@ test('the tracked waves match the baseline and bound the live conversion set', (
     }
     // With batch 2, every Wave A ID is converted.
     for (const id of readJson(WAVES_RELATIVE).waves.A) assert.ok(converted.has(id), `${id}: a Wave A ID is not converted`)
+    for (const id of B1) {
+        if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 1 is missing its definition.json`)
+    }
 })
 
 // The two Wave A effects whose behavior is a provider's declare it in their definition.json,

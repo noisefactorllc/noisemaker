@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "effect": "filter/fibers",
-  "sourceHash": "6dd2fe1bd885f108d098139a1e5a7a6a45aad94ae76084e7b50ee53cd4211141",
+  "sourceHash": "2eecfaa88eab9ab3a3a086b3f97f18e21981abfc8eed140d470a6d5c312aa4fb",
   "caseHash": "cac4c67ec5186aed3e796121103ec17e3601863ae2e10a0398233617d8680401",
   "resolution": [
     64,
