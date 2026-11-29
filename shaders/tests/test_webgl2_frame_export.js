@@ -419,11 +419,11 @@ test('a display-p3 slot resolves through the Display P3 conversion in its own pr
     assert.equal(fragments.length, 2)
     const [srgbFragment, p3Fragment] = fragments
     assert.doesNotMatch(srgbFragment, /nmExportDisplayP3|u_clampToSrgb/)
-    // The conversion runs on the straight value, before the alpha mode.
-    const conversion = p3Fragment.indexOf('color.rgb = nmExportDisplayP3(color.rgb, u_clampToSrgb)')
-    assert.ok(conversion > 0)
-    assert.ok(conversion < p3Fragment.indexOf('color.rgb *= color.a'))
-    assert.ok(conversion < p3Fragment.indexOf('color.a = 1.0'))
+    // Display P3 reads stored premultiplied surface values: straight recovers unpremultiplied P3,
+    // premultiplied matches canvas presentation, and opaque preserves premultiplied RGB over black.
+    assert.match(p3Fragment, /nmExportDisplayP3Straight\(color, u_clampToSrgb\)/)
+    assert.match(p3Fragment, /nmExportDisplayP3Premultiplied\(color, u_clampToSrgb\)/)
+    assert.match(p3Fragment, /u_alphaMode == 1 \? vec4\(premultiplied\.rgb, 1\.0\) : premultiplied/)
     assert.match(p3Fragment, /uniform bool u_clampToSrgb;/)
 
     assert.deepEqual([srgb, p3, p3Again].map(slot => slot.frame.colorSpace), ['srgb', 'display-p3', 'display-p3'])

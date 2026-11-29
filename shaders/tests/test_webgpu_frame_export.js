@@ -658,8 +658,9 @@ test('a display-p3 slot resolves through the Display P3 conversion in its own pi
     const [srgbCode, p3Code] = device.created.shaderModules.map(module => module.descriptor.code)
     assert.doesNotMatch(srgbCode, /nmExportDisplayP3|NM_CLAMP_TO_SRGB/)
     assert.match(p3Code, /override NM_CLAMP_TO_SRGB: bool = true;/)
-    assert.match(p3Code, /nmExportDisplayP3\(color\.rgb, NM_CLAMP_TO_SRGB\)/)
-    assert.match(p3Code, /fn premultiplied_main[\s\S]*color\.rgb \* color\.a/)
+    assert.match(p3Code, /fn straight_main[\s\S]*nmExportDisplayP3Straight\(loadColor\(input\.position\), NM_CLAMP_TO_SRGB\)/)
+    assert.match(p3Code, /fn opaque_main[\s\S]*nmExportDisplayP3Premultiplied\(loadColor\(input\.position\), NM_CLAMP_TO_SRGB\)[\s\S]*vec4<f32>\(premultiplied\.rgb, 1\.0\)/)
+    assert.match(p3Code, /fn premultiplied_main[\s\S]*nmExportDisplayP3Premultiplied\(loadColor\(input\.position\), NM_CLAMP_TO_SRGB\)/)
     const p3Pipelines = device.created.renderPipelines.filter(pipeline => pipeline.descriptor.fragment.module === device.created.shaderModules[1])
     assert.deepEqual(
         p3Pipelines.map(pipeline => [pipeline.descriptor.fragment.entryPoint, pipeline.descriptor.fragment.constants]),

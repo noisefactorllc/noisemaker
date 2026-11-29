@@ -198,38 +198,88 @@ fn nmPresentDisplayP3Unclamped(c: vec4<f32>) -> vec4<f32> {
 `
 
 /**
- * The frame export conversion of one straight color, in JavaScript: steps 1,
- * 3, 4 and 5 of the present conversion, then a clamp to 0 to 1. Frame export
- * reads surface values as straight alpha, so nothing is unpremultiplied, and
- * its alpha mode runs after the conversion.
- * @param {number[]} rgb - Straight extended sRGB, as frame export reads a surface
+ * The frame export conversion of one premultiplied surface pixel, in
+ * JavaScript: reads the stored surface pixel as premultiplied extended sRGB
+ * (as canvas presentation does), clamps stored RGB to sRGB unless the program
+ * declares `gamut p3`, recovers straight color when alpha > 0, converts to
+ * Display P3, and applies the requested alpha mode. Premultiplied and opaque
+ * multiply by alpha before the final [0, 1] clamp so they match canvas
+ * presentation (and canvas composited over black for opaque).
+ * @param {number[]} rgba - Premultiplied extended sRGB, as a surface holds it
  * @param {object} [options]
  * @param {boolean} [options.clampToSrgb=true] - false for a program that declares `gamut p3`
- * @returns {number[]} Straight Display P3, 0 to 1
+ * @param {'straight'|'opaque'|'premultiplied'} [options.alphaMode='straight']
+ * @returns {number[]} Display P3 RGBA in the requested alpha mode, 0 to 1
  */
-export function exportDisplayP3(rgb, { clampToSrgb = true } = {}) {
+export function exportDisplayP3([r, g, b, a], { clampToSrgb = true, alphaMode = 'straight' } = {}) {
+    if (alphaMode !== 'straight' && alphaMode !== 'opaque' && alphaMode !== 'premultiplied') {
+        throw new TypeError("Display P3 frame export alphaMode must be 'opaque', 'straight', or 'premultiplied'")
+    }
+    const alpha = clamp01(a)
     const first = clampToSrgb ? clamp01 : c => c
-    return apply3(SRGB_TO_DISPLAY_P3, rgb.map(c => decodeSrgb(first(c)))).map(c => clamp01(encodeSrgb(c)))
+    if (alpha <= 0) {
+        const shown = apply3(SRGB_TO_DISPLAY_P3, [r, g, b].map(c => decodeSrgb(first(c)))).map(c => clamp01(encodeSrgb(c)))
+        return [...shown, alphaMode === 'opaque' ? 1 : 0]
+    }
+    const straight = [r, g, b].map(c => first(c) / alpha)
+    const p3 = apply3(SRGB_TO_DISPLAY_P3, straight.map(decodeSrgb)).map(encodeSrgb)
+    if (alphaMode === 'straight') return [...p3.map(clamp01), alpha]
+    const premultiplied = p3.map(c => clamp01(c * alpha))
+    return [...premultiplied, alphaMode === 'opaque' ? 1 : alpha]
 }
 
 /**
- * The frame export conversion in GLSL ES 3.00: nmExportDisplayP3(vec3, bool)
- * -> vec3, on a straight color. The bool is false for a program that declares
- * `gamut p3`, which skips the sRGB clamp.
+ * The frame export conversion in GLSL ES 3.00:
+ * - nmExportDisplayP3Straight(vec4, bool) -> vec4: recovers straight Display P3
+ *   from a premultiplied surface pixel and clamps RGB to 0 to 1.
+ * - nmExportDisplayP3Premultiplied(vec4, bool) -> vec4: matches canvas
+ *   presentation, multiplying by alpha before clamping to 0 to 1.
+ * The bool is false for a program that declares `gamut p3`, which skips the
+ * sRGB clamp.
  */
-export const EXPORT_DISPLAY_P3_GLSL = `${CURVES_GLSL}vec3 nmExportDisplayP3(vec3 straight, bool clampToSrgb) {
-    vec3 c = clampToSrgb ? clamp(straight, 0.0, 1.0) : straight;
-    return clamp(nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(c)), 0.0, 1.0);
+export const EXPORT_DISPLAY_P3_GLSL = `${CURVES_GLSL}vec4 nmExportDisplayP3Straight(vec4 c, bool clampToSrgb) {
+    float a = clamp(c.a, 0.0, 1.0);
+    vec3 premultiplied = clampToSrgb ? clamp(c.rgb, 0.0, 1.0) : c.rgb;
+    if (a <= 0.0) {
+        return vec4(clamp(nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied)), 0.0, 1.0), 0.0);
+    }
+    vec3 rgb = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied / a));
+    return vec4(clamp(rgb, 0.0, 1.0), a);
+}
+vec4 nmExportDisplayP3Premultiplied(vec4 c, bool clampToSrgb) {
+    float a = clamp(c.a, 0.0, 1.0);
+    vec3 premultiplied = clampToSrgb ? clamp(c.rgb, 0.0, 1.0) : c.rgb;
+    if (a <= 0.0) {
+        return vec4(clamp(nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied)), 0.0, 1.0), 0.0);
+    }
+    vec3 rgb = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied / a));
+    return vec4(clamp(rgb * a, 0.0, 1.0), a);
 }
 `
 
 /**
- * The frame export conversion in WGSL: nmExportDisplayP3(vec3f, bool) ->
- * vec3f, on a straight color, as in GLSL.
+ * The frame export conversion in WGSL: nmExportDisplayP3Straight(vec4f, bool)
+ * and nmExportDisplayP3Premultiplied(vec4f, bool), as in GLSL.
  */
-export const EXPORT_DISPLAY_P3_WGSL = `${CURVES_WGSL}fn nmExportDisplayP3(straight: vec3<f32>, clampToSrgb: bool) -> vec3<f32> {
-    let c = select(straight, clamp(straight, vec3<f32>(0.0), vec3<f32>(1.0)), clampToSrgb);
-    return clamp(nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(c)), vec3<f32>(0.0), vec3<f32>(1.0));
+export const EXPORT_DISPLAY_P3_WGSL = `${CURVES_WGSL}fn nmExportDisplayP3Straight(c: vec4<f32>, clampToSrgb: bool) -> vec4<f32> {
+    let a = clamp(c.a, 0.0, 1.0);
+    let premultiplied = select(c.rgb, clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), clampToSrgb);
+    if (a <= 0.0) {
+        let shown = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied));
+        return vec4<f32>(clamp(shown, vec3<f32>(0.0), vec3<f32>(1.0)), 0.0);
+    }
+    let rgb = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied / a));
+    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), a);
+}
+fn nmExportDisplayP3Premultiplied(c: vec4<f32>, clampToSrgb: bool) -> vec4<f32> {
+    let a = clamp(c.a, 0.0, 1.0);
+    let premultiplied = select(c.rgb, clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), clampToSrgb);
+    if (a <= 0.0) {
+        let shown = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied));
+        return vec4<f32>(clamp(shown, vec3<f32>(0.0), vec3<f32>(1.0)), 0.0);
+    }
+    let rgb = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied / a));
+    return vec4<f32>(clamp(rgb * a, vec3<f32>(0.0), vec3<f32>(1.0)), a);
 }
 `
 

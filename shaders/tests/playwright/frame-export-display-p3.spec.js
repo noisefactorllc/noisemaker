@@ -41,7 +41,7 @@ async function open(page) {
 // register a host sink that exports each submitted frame through one queue
 // per [colorSpace, alphaMode] of `exports`, render, and return each frame,
 // keyed 'colorSpace/alphaMode', with the descriptor the sink received.
-const RUN = async ({ dsl, preferWebGPU, width, height, photo, colorOutput, exports }) => {
+const RUN = async ({ dsl, preferWebGPU, width, height, photo, colorOutput, exports, readCanvas = false, shaderOverrides = null }) => {
     const { CanvasRenderer } = await import('/shaders/src/index.js')
     const canvas = document.getElementById('c')
     canvas.width = width
@@ -49,7 +49,7 @@ const RUN = async ({ dsl, preferWebGPU, width, height, photo, colorOutput, expor
     const renderer = new CanvasRenderer({ canvas, width, height, basePath: '/shaders', preferWebGPU, colorOutput })
     await renderer.loadManifest()
     await renderer.loadEffects(['synth/solid', 'synth/media'])
-    await renderer.compile(dsl)
+    await renderer.compile(dsl, shaderOverrides ? { shaderOverrides } : {})
     renderer.stop()
     let photoP3 = null
     if (photo) {
@@ -86,15 +86,36 @@ const RUN = async ({ dsl, preferWebGPU, width, height, photo, colorOutput, expor
         }
     })
     await renderer.render(0)
-    capture = true
-    await renderer.render(0)
-    capture = false
+    let canvasCopy = null
+    const backend = renderer.pipeline.backend
+    if (readCanvas && backend.getName() === 'WebGPU') {
+        const pending = backend.readCanvasCopy()
+        capture = true
+        await renderer.render(0)
+        capture = false
+        canvasCopy = await pending
+    } else {
+        capture = true
+        await renderer.render(0)
+        capture = false
+        if (readCanvas) canvasCopy = await backend.readCanvasCopy()
+    }
     const deadline = performance.now() + 5000
     while (Object.keys(frames).length < exports.length && performance.now() < deadline) {
         for (const queue of queues) queue.poll()
         await new Promise(resolve => setTimeout(resolve, 10))
     }
-    const result = { backend: renderer.pipeline.backend.getName(), colorOutput: renderer.colorOutput, descriptors, frames, errors, photoP3 }
+    let canvasPixel = null
+    if (canvasCopy) {
+        const half = bits => {
+            const e = (bits >> 10) & 31, f = bits & 1023, s = bits >> 15 ? -1 : 1
+            return s * (e === 0 ? f * 2 ** -24 : (1 + f / 1024) * 2 ** (e - 15))
+        }
+        canvasPixel = canvasCopy.format === 'rgba16float'
+            ? Array.from(new Uint16Array(canvasCopy.data.buffer, canvasCopy.data.byteOffset, 4), half)
+            : Array.from(new Float32Array(canvasCopy.data.buffer, canvasCopy.data.byteOffset, 4))
+    }
+    const result = { backend: backend.getName(), colorOutput: renderer.colorOutput, descriptors, frames, errors, photoP3, canvasPixel }
     removeSink()
     return result
 }
@@ -105,11 +126,11 @@ const near = (actual, expected, label) => {
 }
 const fill = (pixel, count) => Array(count).fill(pixel).flat()
 
-// exportDisplayP3 of a straight extended sRGB color, in 8-bit values.
-const expectedP3 = (page, rgb, clampToSrgb) => page.evaluate(async ({ rgb, clampToSrgb }) => {
+// exportDisplayP3 of a stored premultiplied extended sRGB pixel.
+const expectedP3 = (page, rgba, { clampToSrgb = true, alphaMode = 'straight' } = {}) => page.evaluate(async ({ rgba, clampToSrgb, alphaMode }) => {
     const { exportDisplayP3 } = await import('/shaders/src/runtime/display-p3-conversion.js')
-    return exportDisplayP3(rgb, { clampToSrgb })
-}, { rgb, clampToSrgb })
+    return exportDisplayP3(rgba, { clampToSrgb, alphaMode })
+}, { rgba, clampToSrgb, alphaMode })
 
 for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
     const run = (page, options) => page.evaluate(RUN, { preferWebGPU, colorOutput: 'srgb', exports: STRAIGHT, ...options })
@@ -138,27 +159,112 @@ for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
         await open(page)
         const result = await run(page, { dsl: solidProgram(false, P3_RED), width: 4, height: 2 })
         expect(result.errors).toEqual([])
-        const expected = (await expectedP3(page, [1, 0, 0], true)).map(c => Math.round(c * 255))
-        // sRGB red in Display P3, about (234, 51, 35).
-        near(result.frames['display-p3/straight'].data, fill([...expected, 255], 8), 'display-p3')
+        const expected = (await expectedP3(page, [1, 0, 0, 1], { clampToSrgb: true, alphaMode: 'straight' })).map(c => Math.round(c * 255))
+        // sRGB red in Display P3, about (234, 51, 35, 255).
+        near(result.frames['display-p3/straight'].data, fill(expected, 8), 'display-p3')
         expect(result.frames['srgb/straight'].data).toEqual(fill([255, 0, 0, 255], 8))
     })
 
-    test(`${name}: display-p3 frame export converts before the opaque and premultiplied alpha modes`, async ({ page }) => {
+    test(`${name}: display-p3 frame export aligns translucent values with canvas presentation across all alpha modes while keeping srgb/straight fixed`, async ({ page }) => {
         await open(page)
-        const modes = ['straight', 'opaque', 'premultiplied']
-        const result = await run(page, {
-            dsl: solidProgram(true, P3_ORANGE_RED, 0.5), width: 4, height: 2,
-            exports: modes.map(alphaMode => ['display-p3', alphaMode]),
-        })
-        expect(result.errors).toEqual([])
-        // solid() writes premultiplied values, which frame export reads as straight.
-        const p3 = await expectedP3(page, P3_ORANGE_RED.map(c => c * 0.5), false)
+        const allExports = [
+            ['display-p3', 'straight'],
+            ['display-p3', 'opaque'],
+            ['display-p3', 'premultiplied'],
+            ['srgb', 'straight'],
+        ]
         const byte = c => Math.round(c * 255)
-        near(result.frames['display-p3/straight'].data, fill([...p3.map(byte), 128], 8), 'straight')
-        near(result.frames['display-p3/opaque'].data, fill([...p3.map(byte), 255], 8), 'opaque')
-        near(result.frames['display-p3/premultiplied'].data, fill([...p3.map(c => byte(c * 0.5)), 128], 8), 'premultiplied')
-        for (const mode of modes) expect(result.frames[`display-p3/${mode}`].colorSpace).toBe('display-p3')
+        const canvasBytes = pixel => pixel.map(byte)
+        const canvasStraightBytes = pixel => [...pixel.slice(0, 3).map(c => byte(Math.min(1, Math.max(0, c / pixel[3])))), byte(pixel[3])]
+
+        // Exact half-float stored translucent pixel [0.25, 0.125, 0.0625, 0.5] with gamut p3.
+        const halfExact = await run(page, {
+            dsl: solidProgram(true, [0.5, 0.25, 0.125], 0.5), width: 4, height: 2,
+            colorOutput: 'display-p3', readCanvas: true, exports: allExports,
+        })
+        expect([halfExact.backend, halfExact.colorOutput, halfExact.errors]).toEqual([name, 'display-p3', []])
+        const halfCanvas = canvasBytes(halfExact.canvasPixel)
+        near(halfExact.frames['display-p3/premultiplied'].data, fill(halfCanvas, 8), 'exact half premultiplied vs canvas')
+        near(halfExact.frames['display-p3/opaque'].data, fill([...halfCanvas.slice(0, 3), 255], 8), 'exact half opaque vs canvas over black')
+        near(halfExact.frames['display-p3/straight'].data, fill(canvasStraightBytes(halfExact.canvasPixel), 8), 'exact half straight vs unpremultiplied canvas')
+        near(halfExact.frames['srgb/straight'].data, fill([64, 32, 16, 128], 8), 'exact half srgb/straight unchanged')
+
+        // Clamped sRGB translucent surface (0.4, 0.2, 0.1, 0.5) without gamut p3.
+        const clamped = await run(page, {
+            dsl: solidProgram(false, [0.8, 0.4, 0.2], 0.5), width: 4, height: 2,
+            colorOutput: 'display-p3', readCanvas: true, exports: allExports,
+        })
+        expect([clamped.backend, clamped.colorOutput, clamped.errors]).toEqual([name, 'display-p3', []])
+        const clampedCanvas = canvasBytes(clamped.canvasPixel)
+        near(clamped.frames['display-p3/premultiplied'].data, fill(clampedCanvas, 8), 'clamped premultiplied vs canvas')
+        near(clamped.frames['display-p3/opaque'].data, fill([...clampedCanvas.slice(0, 3), 255], 8), 'clamped opaque vs canvas over black')
+        near(clamped.frames['display-p3/straight'].data, fill(canvasStraightBytes(clamped.canvasPixel), 8), 'clamped straight vs unpremultiplied canvas')
+        near(clamped.frames['srgb/straight'].data, fill([102, 51, 25, 128], 8), 'clamped srgb/straight unchanged')
+
+        // Declared out-of-sRGB Display P3 (0.9, 0.2, 0.1) at alpha 0.5.
+        const p3Orange = await run(page, {
+            dsl: solidProgram(true, P3_ORANGE_RED, 0.5), width: 4, height: 2,
+            colorOutput: 'display-p3', readCanvas: true, exports: allExports,
+        })
+        expect(p3Orange.errors).toEqual([])
+        const p3OrangeCanvas = canvasBytes(p3Orange.canvasPixel)
+        const expectedStraight = (await expectedP3(page, [...P3_ORANGE_RED.map(c => c * 0.5), 0.5], { clampToSrgb: false, alphaMode: 'straight' })).map(byte)
+        near(p3Orange.frames['display-p3/straight'].data, fill(expectedStraight, 8), 'P3 orange straight')
+        near(p3Orange.frames['display-p3/premultiplied'].data, fill(p3OrangeCanvas, 8), 'P3 orange premultiplied vs canvas')
+        near(p3Orange.frames['display-p3/opaque'].data, fill([...p3OrangeCanvas.slice(0, 3), 255], 8), 'P3 orange opaque vs canvas over black')
+        for (const mode of ['straight', 'opaque', 'premultiplied']) {
+            expect(p3Orange.frames[`display-p3/${mode}`].colorSpace).toBe('display-p3')
+        }
+    })
+
+    test(`${name}: display-p3 premultiplied and opaque multiply before clamping on extended colors and preserve zero-alpha hidden RGB`, async ({ page }) => {
+        await open(page)
+        const allExports = [
+            ['display-p3', 'straight'],
+            ['display-p3', 'opaque'],
+            ['display-p3', 'premultiplied'],
+            ['srgb', 'straight'],
+        ]
+        const byte = c => Math.round(c * 255)
+
+        // Straight Display P3 [1.4, 0.1, 0.2] at alpha 0.5: premultiplied/opaque must match canvas [178, 13, 25],
+        // not [128, 13, 25] from clamping straight RGB before multiplying by alpha.
+        const extendedSrgb = await page.evaluate(async () => {
+            const { displayP3ToSrgb } = await import('/shaders/src/runtime/display-p3-conversion.js')
+            return displayP3ToSrgb([1.4, 0.1, 0.2])
+        })
+        const extended = await run(page, {
+            dsl: solidProgram(true, extendedSrgb, 0.5), width: 4, height: 2,
+            colorOutput: 'display-p3', readCanvas: true, exports: allExports,
+        })
+        expect([extended.backend, extended.colorOutput, extended.errors]).toEqual([name, 'display-p3', []])
+        const extendedCanvas = extended.canvasPixel.map(byte)
+        expect(extendedCanvas[0]).toBeGreaterThan(170)
+        near(extended.frames['display-p3/premultiplied'].data, fill(extendedCanvas, 8), 'extended premultiplied vs canvas')
+        near(extended.frames['display-p3/opaque'].data, fill([...extendedCanvas.slice(0, 3), 255], 8), 'extended opaque vs canvas over black')
+        near(extended.frames['display-p3/straight'].data, fill([255, 25, 51, 128], 8), 'extended straight clamped')
+
+        // Literal nonzero-RGB / zero-alpha surface value [0.25, 0.125, 0.0625, 0.0]:
+        // converts stored RGB without division, matching canvas presentation; opaque forces alpha 255.
+        const zeroAlphaOverrides = {
+            0: {
+                solid: {
+                    glsl: '#version 300 es\nprecision highp float;\nuniform vec3 color;\nuniform float alpha;\nout vec4 fragColor;\nvoid main() { fragColor = vec4(color, alpha); }\n',
+                    wgsl: '@group(0) @binding(0) var<uniform> color: vec3<f32>;\n@group(0) @binding(1) var<uniform> alpha: f32;\n@fragment\nfn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {\n    return vec4<f32>(color, alpha);\n}\n',
+                }
+            }
+        }
+        const zeroAlpha = await run(page, {
+            dsl: solidProgram(true, [0.25, 0.125, 0.0625], 0), width: 4, height: 2,
+            colorOutput: 'display-p3', readCanvas: true, exports: allExports, shaderOverrides: zeroAlphaOverrides,
+        })
+        expect([zeroAlpha.backend, zeroAlpha.colorOutput, zeroAlpha.errors]).toEqual([name, 'display-p3', []])
+        const zeroCanvas = zeroAlpha.canvasPixel.map(byte)
+        near(zeroCanvas, [59, 33, 19, 0], 'zero-alpha canvas')
+        near(zeroAlpha.frames['display-p3/straight'].data, fill(zeroCanvas, 8), 'zero-alpha straight vs canvas')
+        near(zeroAlpha.frames['display-p3/premultiplied'].data, fill(zeroCanvas, 8), 'zero-alpha premultiplied vs canvas')
+        near(zeroAlpha.frames['display-p3/opaque'].data, fill([...zeroCanvas.slice(0, 3), 255], 8), 'zero-alpha opaque vs canvas over black')
+        near(zeroAlpha.frames['srgb/straight'].data, fill([64, 32, 16, 0], 8), 'zero-alpha srgb/straight unchanged')
     })
 
     test(`${name}: display-p3 frame export of the Display P3 photo holds its P3 colors, while the sink descriptor stays srgb`, async ({ page }) => {

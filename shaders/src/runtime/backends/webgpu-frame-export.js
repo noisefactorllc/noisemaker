@@ -54,32 +54,28 @@ fn premultiplied_main(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 `
 
-// A display-p3 descriptor converts the straight surface value to Display P3
-// before the alpha mode: clamped to sRGB first, unless the program declares
-// `gamut p3` (the pipeline whose NM_CLAMP_TO_SRGB is false).
+// A display-p3 descriptor reads the stored surface value as premultiplied,
+// matching canvas presentation: clamped to sRGB first unless the program
+// declares `gamut p3` (NM_CLAMP_TO_SRGB false), unpremultiplied for the
+// curves, then resolved to straight, premultiplied, or opaque (canvas over
+// black).
 const DISPLAY_P3_RESOLVE_SHADER = `
 override NM_CLAMP_TO_SRGB: bool = true;
 ${EXPORT_DISPLAY_P3_WGSL}${RESOLVE_SOURCE}
-fn loadDisplayP3(position: vec4<f32>) -> vec4<f32> {
-    let color = loadColor(position);
-    return vec4<f32>(nmExportDisplayP3(color.rgb, NM_CLAMP_TO_SRGB), color.a);
-}
-
 @fragment
 fn straight_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    return loadDisplayP3(input.position);
+    return nmExportDisplayP3Straight(loadColor(input.position), NM_CLAMP_TO_SRGB);
 }
 
 @fragment
 fn opaque_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    let color = loadDisplayP3(input.position);
-    return vec4<f32>(color.rgb, 1.0);
+    let premultiplied = nmExportDisplayP3Premultiplied(loadColor(input.position), NM_CLAMP_TO_SRGB);
+    return vec4<f32>(premultiplied.rgb, 1.0);
 }
 
 @fragment
 fn premultiplied_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    let color = loadDisplayP3(input.position);
-    return vec4<f32>(color.rgb * color.a, color.a);
+    return nmExportDisplayP3Premultiplied(loadColor(input.position), NM_CLAMP_TO_SRGB);
 }
 `
 

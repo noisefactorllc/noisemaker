@@ -109,25 +109,76 @@ test('the media conversion carries the inverse matrix in GLSL and WGSL, column b
     assert.ok(red[0] > 1 && red[1] < 0 && red[2] < 0)
 })
 
-test('the frame export conversion takes a straight color to Display P3, clamped to sRGB unless the program declares gamut p3', () => {
-    // sRGB red, and Display P3 red in extended sRGB clamped to sRGB red first.
-    close(exportDisplayP3([1, 0, 0]), [0.9175, 0.2003, 0.1386], 1e-4, 'sRGB red')
+test('the frame export conversion reads stored surface values as premultiplied and aligns with present across all alpha modes', () => {
+    // Opaque colors match presentDisplayP3 across every alpha mode.
     const p3Red = displayP3ToSrgb([1, 0, 0])
-    close(exportDisplayP3(p3Red), [0.9175, 0.2003, 0.1386], 1e-4, 'P3 red, clamped')
-    close(exportDisplayP3(p3Red, { clampToSrgb: false }), [1, 0, 0], 1e-4, 'P3 red, declared')
-    // A color inside sRGB is the same either way.
     const orange = displayP3ToSrgb([0.8, 0.4, 0.2])
-    close(exportDisplayP3(orange), [0.8, 0.4, 0.2], 1e-6, 'orange')
-    close(exportDisplayP3(orange, { clampToSrgb: false }), [0.8, 0.4, 0.2], 1e-6, 'orange, declared')
-    // A color outside Display P3 is clamped to 0 to 1.
-    for (const c of exportDisplayP3([2, -1, 0.5], { clampToSrgb: false })) assert.ok(c >= 0 && c <= 1)
+    for (const alphaMode of ['straight', 'opaque', 'premultiplied']) {
+        close(exportDisplayP3([1, 0, 0, 1], { alphaMode }), [0.9175, 0.2003, 0.1386, 1], 1e-4, `sRGB red (${alphaMode})`)
+        close(exportDisplayP3([...p3Red, 1], { alphaMode }), [0.9175, 0.2003, 0.1386, 1], 1e-4, `P3 red clamped (${alphaMode})`)
+        close(exportDisplayP3([...p3Red, 1], { clampToSrgb: false, alphaMode }), [1, 0, 0, 1], 1e-4, `P3 red declared (${alphaMode})`)
+        close(exportDisplayP3([...orange, 1], { alphaMode }), [0.8, 0.4, 0.2, 1], 1e-6, `orange (${alphaMode})`)
+        close(exportDisplayP3([...orange, 1], { clampToSrgb: false, alphaMode }), [0.8, 0.4, 0.2, 1], 1e-6, `orange declared (${alphaMode})`)
+        for (const c of exportDisplayP3([2, -1, 0.5, 1], { clampToSrgb: false, alphaMode }).slice(0, 3)) {
+            assert.ok(c >= 0 && c <= 1)
+        }
+    }
+
+    // Translucent stored surface value (0.4, 0.2, 0.1, 0.5) represents straight sRGB (0.8, 0.4, 0.2) at alpha 0.5.
+    const translucent = [0.4, 0.2, 0.1, 0.5]
+    const presented = presentDisplayP3(translucent)
+    close(exportDisplayP3(translucent, { alphaMode: 'premultiplied' }), presented, 0, 'premultiplied matches present')
+    close(exportDisplayP3(translucent, { alphaMode: 'opaque' }), [...presented.slice(0, 3), 1], 0, 'opaque matches canvas over black')
+    close(
+        exportDisplayP3(translucent, { alphaMode: 'straight' }),
+        [...presented.slice(0, 3).map(c => c / presented[3]), presented[3]],
+        1e-12,
+        'straight recovers unpremultiplied canvas color'
+    )
+
+    // Translucent declared P3 red: premultiplied surface holds P3_RED * 0.5.
+    const p3RedHalf = [...p3Red.map(c => c * 0.5), 0.5]
+    const p3RedPresented = presentDisplayP3(p3RedHalf, { clampToSrgb: false })
+    close(exportDisplayP3(p3RedHalf, { clampToSrgb: false, alphaMode: 'straight' }), [1, 0, 0, 0.5], 1e-4, 'P3 red half straight')
+    close(exportDisplayP3(p3RedHalf, { clampToSrgb: false, alphaMode: 'premultiplied' }), p3RedPresented, 0, 'P3 red half premultiplied')
+    close(exportDisplayP3(p3RedHalf, { clampToSrgb: false, alphaMode: 'opaque' }), [...p3RedPresented.slice(0, 3), 1], 0, 'P3 red half opaque')
+
+    // Extended translucent color: premultiplied and opaque multiply by alpha before the final [0, 1] clamp,
+    // matching presentDisplayP3 rather than clamping straight RGB to [0, 1] first.
+    const extendedHalf = [...displayP3ToSrgb([1.4, 0.1, 0.2]).map(c => c * 0.5), 0.5]
+    const extendedPresented = presentDisplayP3(extendedHalf, { clampToSrgb: false })
+    close(extendedPresented, [0.7, 0.05, 0.1, 0.5], 1e-6, 'extended present reference')
+    close(exportDisplayP3(extendedHalf, { clampToSrgb: false, alphaMode: 'premultiplied' }), extendedPresented, 0, 'extended premultiplied matches present')
+    close(exportDisplayP3(extendedHalf, { clampToSrgb: false, alphaMode: 'opaque' }), [...extendedPresented.slice(0, 3), 1], 0, 'extended opaque matches canvas over black')
+    close(exportDisplayP3(extendedHalf, { clampToSrgb: false, alphaMode: 'straight' }), [1, 0.1, 0.2, 0.5], 1e-6, 'extended straight clamps to [0, 1]')
+
+    // Super-luminous clamped surface pixel (premultiplied RGB > alpha): premultiplied and opaque match presentDisplayP3.
+    const superLuminous = [0.75, 0, 0, 0.5]
+    const superPresented = presentDisplayP3(superLuminous)
+    close(exportDisplayP3(superLuminous, { alphaMode: 'premultiplied' }), superPresented, 0, 'super-luminous premultiplied')
+    close(exportDisplayP3(superLuminous, { alphaMode: 'opaque' }), [...superPresented.slice(0, 3), 1], 0, 'super-luminous opaque')
+
+    // Zero and negative alpha preserve converted hidden RGB without division, and opaque forces alpha to 1.
+    const zeroAlpha = [0.25, 0.125, 0.0625, 0]
+    const zeroPresented = presentDisplayP3(zeroAlpha)
+    close(exportDisplayP3(zeroAlpha, { alphaMode: 'straight' }), zeroPresented, 0, 'alpha 0 straight')
+    close(exportDisplayP3(zeroAlpha, { alphaMode: 'premultiplied' }), zeroPresented, 0, 'alpha 0 premultiplied')
+    close(exportDisplayP3(zeroAlpha, { alphaMode: 'opaque' }), [...zeroPresented.slice(0, 3), 1], 0, 'alpha 0 opaque')
+    for (const alphaMode of ['straight', 'premultiplied', 'opaque']) {
+        close(exportDisplayP3([0.25, 0.125, 0.0625, -0.25], { alphaMode }), exportDisplayP3(zeroAlpha, { alphaMode }), 0, `negative alpha (${alphaMode})`)
+    }
+    close(exportDisplayP3([0.5, 0.25, 0.125, 1.5], { alphaMode: 'premultiplied' }), presentDisplayP3([0.5, 0.25, 0.125, 1]), 0, 'alpha clamps to 1')
+
+    assert.throws(() => exportDisplayP3([0.5, 0.5, 0.5, 1], { alphaMode: 'invalid' }), TypeError)
 })
 
-test('the frame export shaders share the present curves and carry nmExportDisplayP3', () => {
+test('the frame export shaders share the present curves and carry straight and premultiplied Display P3 helpers', () => {
     const shared = source => source.slice(0, source.indexOf('vec4 nmConvertDisplayP3') === -1 ? source.indexOf('fn nmConvertDisplayP3') : source.indexOf('vec4 nmConvertDisplayP3'))
     assert.ok(EXPORT_DISPLAY_P3_GLSL.startsWith(shared(DISPLAY_P3_GLSL)))
     assert.ok(EXPORT_DISPLAY_P3_WGSL.startsWith(shared(DISPLAY_P3_WGSL)))
-    assert.match(EXPORT_DISPLAY_P3_GLSL, /vec3 nmExportDisplayP3\(vec3 straight, bool clampToSrgb\)/)
-    assert.match(EXPORT_DISPLAY_P3_WGSL, /fn nmExportDisplayP3\(straight: vec3<f32>, clampToSrgb: bool\) -> vec3<f32>/)
+    assert.match(EXPORT_DISPLAY_P3_GLSL, /vec4 nmExportDisplayP3Straight\(vec4 c, bool clampToSrgb\)/)
+    assert.match(EXPORT_DISPLAY_P3_GLSL, /vec4 nmExportDisplayP3Premultiplied\(vec4 c, bool clampToSrgb\)/)
+    assert.match(EXPORT_DISPLAY_P3_WGSL, /fn nmExportDisplayP3Straight\(c: vec4<f32>, clampToSrgb: bool\) -> vec4<f32>/)
+    assert.match(EXPORT_DISPLAY_P3_WGSL, /fn nmExportDisplayP3Premultiplied\(c: vec4<f32>, clampToSrgb: bool\) -> vec4<f32>/)
     assert.doesNotMatch(EXPORT_DISPLAY_P3_GLSL, /nmConvertDisplayP3/)
 })

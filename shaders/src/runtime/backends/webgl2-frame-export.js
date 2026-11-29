@@ -34,9 +34,10 @@ void main() {
 }
 `
 
-// A display-p3 descriptor converts the straight surface value to Display P3
-// before the alpha mode: clamped to sRGB first, unless the program declares
-// `gamut p3` (u_clampToSrgb false).
+// A display-p3 descriptor reads the stored surface value as premultiplied,
+// matching canvas presentation: clamped to sRGB first unless the program
+// declares `gamut p3` (u_clampToSrgb false), unpremultiplied for the curves,
+// then resolved to straight, premultiplied, or opaque (canvas over black).
 const DISPLAY_P3_RESOLVE_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 precision highp int;
@@ -53,13 +54,12 @@ void main() {
         sourceSize.y - 1 - int(gl_FragCoord.y)
     );
     vec4 color = texelFetch(u_texture, sourceCoord, 0);
-    color.rgb = nmExportDisplayP3(color.rgb, u_clampToSrgb);
-    if (u_alphaMode == 1) {
-        color.a = 1.0;
-    } else if (u_alphaMode == 2) {
-        color.rgb *= color.a;
+    if (u_alphaMode == 0) {
+        fragColor = nmExportDisplayP3Straight(color, u_clampToSrgb);
+    } else {
+        vec4 premultiplied = nmExportDisplayP3Premultiplied(color, u_clampToSrgb);
+        fragColor = u_alphaMode == 1 ? vec4(premultiplied.rgb, 1.0) : premultiplied;
     }
-    fragColor = color;
 }
 `
 
