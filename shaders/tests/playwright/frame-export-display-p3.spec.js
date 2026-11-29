@@ -187,7 +187,7 @@ for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
         near(halfExact.frames['display-p3/premultiplied'].data, fill(halfCanvas, 8), 'exact half premultiplied vs canvas')
         near(halfExact.frames['display-p3/opaque'].data, fill([...halfCanvas.slice(0, 3), 255], 8), 'exact half opaque vs canvas over black')
         near(halfExact.frames['display-p3/straight'].data, fill(canvasStraightBytes(halfExact.canvasPixel), 8), 'exact half straight vs unpremultiplied canvas')
-        near(halfExact.frames['srgb/straight'].data, fill([64, 32, 16, 128], 8), 'exact half srgb/straight unchanged')
+        expect(halfExact.frames['srgb/straight'].data).toEqual(fill([64, 32, 16, 128], 8))
 
         // Clamped sRGB translucent surface (0.4, 0.2, 0.1, 0.5) without gamut p3.
         const clamped = await run(page, {
@@ -199,7 +199,7 @@ for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
         near(clamped.frames['display-p3/premultiplied'].data, fill(clampedCanvas, 8), 'clamped premultiplied vs canvas')
         near(clamped.frames['display-p3/opaque'].data, fill([...clampedCanvas.slice(0, 3), 255], 8), 'clamped opaque vs canvas over black')
         near(clamped.frames['display-p3/straight'].data, fill(canvasStraightBytes(clamped.canvasPixel), 8), 'clamped straight vs unpremultiplied canvas')
-        near(clamped.frames['srgb/straight'].data, fill([102, 51, 25, 128], 8), 'clamped srgb/straight unchanged')
+        expect(clamped.frames['srgb/straight'].data).toEqual(fill([102, 51, 25, 128], 8))
 
         // Declared out-of-sRGB Display P3 (0.9, 0.2, 0.1) at alpha 0.5.
         const p3Orange = await run(page, {
@@ -264,7 +264,7 @@ for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
         near(zeroAlpha.frames['display-p3/straight'].data, fill(zeroCanvas, 8), 'zero-alpha straight vs canvas')
         near(zeroAlpha.frames['display-p3/premultiplied'].data, fill(zeroCanvas, 8), 'zero-alpha premultiplied vs canvas')
         near(zeroAlpha.frames['display-p3/opaque'].data, fill([...zeroCanvas.slice(0, 3), 255], 8), 'zero-alpha opaque vs canvas over black')
-        near(zeroAlpha.frames['srgb/straight'].data, fill([64, 32, 16, 0], 8), 'zero-alpha srgb/straight unchanged')
+        expect(zeroAlpha.frames['srgb/straight'].data).toEqual(fill([64, 32, 16, 0], 8))
     })
 
     test(`${name}: display-p3 frame export of the Display P3 photo holds its P3 colors, while the sink descriptor stays srgb`, async ({ page }) => {
