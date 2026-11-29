@@ -245,3 +245,20 @@ test('ProgramState.setSeed() and pin() work on random array literals and vec3 ca
     assert.notDeepEqual(value(vecState, 'color', 'step_1'), beforeVec)
     assert.doesNotMatch(vecState.toDsl(), /object Object/)
 })
+
+test('ProgramState.setValue() preserves edits on chains following use() or maybe() plans', () => {
+    for (const [label, source] of [
+        ['use', 'search synth, filter\nseed 3\npart e {\n    edge()\n}\nnoise().use(e).write(o0)\nnoise(scaleX: 10).write(o1)\nrender(o1)'],
+        ['maybe', 'search synth, filter\nseed 3\nnoise()\nmaybe(1) {\n    .edge()\n}\n.write(o0)\nnoise(scaleX: 10).write(o1)\nrender(o1)'],
+    ]) {
+        const { state } = stateFor(source)
+        const originalSeed3 = value(state, 'seed', 'step_3')
+        const originalSeed0 = value(state, 'seed', 'step_0')
+        assert.notEqual(originalSeed3, originalSeed0, label)
+        state.setValue('step_3', 'scaleX', 42)
+        const saved = state.toDsl()
+        const recompiled = compile(saved)
+        assert.equal(recompiled.plans[1].chain[0].args.scaleX, 42, `${label}:\n${saved}`)
+        assert.equal(recompiled.plans[1].chain[0].args.seed, originalSeed3, `${label} must not overwrite step_3 seed:\n${saved}`)
+    }
+})

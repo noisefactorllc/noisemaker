@@ -1455,6 +1455,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
         if (hasStructure(plan.source)) {
             lines.push(formatSourceStatement(plan.source, options))
             if (planIndex < plans.length - 1) lines.push('')
+            globalStepIndex += plan.chain?.length || 0
             continue
         }
         if (!plan.chain) {

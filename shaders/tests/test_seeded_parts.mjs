@@ -151,3 +151,19 @@ test('from() and import get no new meaning: from() picks a namespace in a part a
     const named = compile(`${HEAD}let import = 2\nnoise(scaleX: import).write(o0)`)
     assert.deepEqual(errors(named), [])
 })
+
+test('unparse() advances globalStepIndex past structured use() and maybe() plans', () => {
+    for (const [label, src] of [
+        ['use', `${HEAD}${EDGE}noise().use(edgePass).write(o0)\nnoise(scaleX: 10).write(o1)\nrender(o1)`],
+        ['maybe', `${HEAD}noise()\nmaybe(1) {\n    .edge()\n}\n.write(o0)\nnoise(scaleX: 10).write(o1)\nrender(o1)`],
+    ]) {
+        const compiled = compile(src)
+        assert.deepEqual(errors(compiled), [], label)
+        assert.equal(compiled.plans[0].chain.length, 3, label)
+        assert.equal(compiled.plans[1].chain[0].op, 'synth.noise', label)
+        const edited = unparse(compiled, { 3: { scaleX: 42 } })
+        const recompiled = compile(edited)
+        assert.deepEqual(errors(recompiled), [], `${label}:\n${edited}`)
+        assert.equal(recompiled.plans[1].chain[0].args.scaleX, 42, `${label}:\n${edited}`)
+    }
+})
