@@ -1407,6 +1407,12 @@ export function validate(ast) {
     // `pendingLets` holds the names of the lets that come after the current
     // statement.
     const topLevelVars = Array.isArray(ast.vars) ? ast.vars : []
+    function readsRandomLet(node) {
+        if (!node || typeof node !== 'object') return false
+        if (Array.isArray(node)) return node.some(readsRandomLet)
+        if (node.type === 'Ident' && symbolLets.has(node.name)) return true
+        return Object.entries(node).some(([key, value]) => key !== 'loc' && readsRandomLet(value))
+    }
     let nextVar = 0
     let pendingLets = new Set()
     function declareVarsBefore(planIndex) {
@@ -2214,6 +2220,14 @@ export function validate(ast) {
                             randomSources = randomSources || {}
                             randomSources[argKey] = source
                         }
+                    } else if (node && readsRandomLet(binding.node) && (
+                        ['color', 'boolean', 'vec2', 'vec3', 'vec4'].includes(def.type) ||
+                        ['Oscillator', 'Midi', 'Audio'].includes(node.type)
+                    )) {
+                        // A random let was already drawn at its declaration.
+                        // Keep the authored expression beside the runtime value.
+                        randomSources = randomSources || {}
+                        randomSources[argKey] = binding.node
                     }
                     // Array literal — additive input form. Only fires when
                     // the source contains a literal `[…]`. Existing programs

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CanvasRenderer, compile, registerStarterOps } from '../src/index.js'
+import { CanvasRenderer, compile, registerStarterOps, unparse } from '../src/index.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
 import { chanceFrom, drawU32, randFrom } from '../src/lang/draws.js'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
@@ -74,6 +74,96 @@ test('getBinding names random and inherited parameters', () => {
     assert.deepEqual(state.getBinding('step_0', 'scaleX'), { kind: 'random', let: 's' })
     assert.equal(state.getBinding('step_0', 'seed').kind, 'inherited-seed')
     assert.equal(state.getBinding('step_0', 'octaves'), null)
+})
+
+test('a random color let keeps its binding through save, reseed, pin, and unpin', () => {
+    const src = 'search synth\nseed 7\nlet c = randColor()\nsolid(color: c).write(o0)'
+    assert.match(unparse(compile(src)), /solid\(color: c\)/)
+    const { state } = stateFor(src)
+    assert.deepEqual(state.getBinding('step_0', 'color'), { kind: 'random', let: 'c' })
+    const before = value(state, 'color')
+    assert.match(state.setSeed(8), /solid\(color: c\)/)
+    assert.notDeepEqual(value(state, 'color'), before)
+    const pinned = value(state, 'color')
+    assert.match(state.pin('step_0', 'color'), /let c = randColor\(seed: \d+\)/)
+    state.setSeed(9)
+    assert.deepEqual(value(state, 'color'), pinned)
+    assert.doesNotMatch(state.unpin('step_0', 'color'), /randColor\(seed: \d+\)/)
+})
+
+test('a random color let also survives a filter binding and reseed', () => {
+    const src = 'search synth, filter\nseed 7\nlet c = randColor()\nsolid().tint(color: c).write(o0)'
+    const { state } = stateFor(src)
+    assert.match(unparse(compile(src)), /tint\(color: c\)/)
+    assert.deepEqual(state.getBinding('step_1', 'color'), { kind: 'random', let: 'c' })
+    const before = value(state, 'color', 'step_1')
+    assert.match(state.setSeed(8), /tint\(color: c\)/)
+    assert.notDeepEqual(value(state, 'color', 'step_1'), before)
+})
+
+test('a default-valued random boolean let stays in source and can be pinned', () => {
+    const src = 'search synth\nseed 7\nlet r = chance(0.5)\nnoise(ridges: r).write(o0)'
+    const { state } = stateFor(src)
+    assert.equal(value(state, 'ridges'), false)
+    assert.match(unparse(compile(src)), /noise\(ridges: r\)/)
+    assert.deepEqual(state.getBinding('step_0', 'ridges'), { kind: 'random', let: 'r' })
+    assert.match(state.setSeed(8), /noise\(ridges: r\)/)
+    const pinned = value(state, 'ridges')
+    assert.match(state.pin('step_0', 'ridges'), /let r = chance\(0\.5, seed: \d+\)/)
+    state.setSeed(9)
+    assert.equal(value(state, 'ridges'), pinned)
+    assert.doesNotMatch(state.unpin('step_0', 'ridges'), /chance\(0\.5, seed: \d+\)/)
+})
+
+test('a vector constructor keeps its nested random let through save and reseed', () => {
+    const src = 'search synth\nseed 7\nlet r = rand(0, 1)\nsolid(color: vec3(r, 0, 0)).write(o0)'
+    const { state } = stateFor(src)
+    assert.match(unparse(compile(src)), /solid\(color: vec3\(r, 0, 0\)\)/)
+    assert.equal(state.getBinding('step_0', 'color')?.kind, 'random')
+    const before = value(state, 'color')
+    assert.match(state.setSeed(8), /solid\(color: vec3\(r, 0, 0\)\)/)
+    assert.notDeepEqual(value(state, 'color'), before)
+    assert.match(state.pin('step_0', 'color'), /let r = rand\(0, 1, seed: \d+\)/)
+    const pinned = value(state, 'color')
+    state.setSeed(9)
+    assert.deepEqual(value(state, 'color'), pinned)
+    assert.doesNotMatch(state.unpin('step_0', 'color'), /rand\(0, 1, seed: \d+\)/)
+})
+
+test('automation with a random let reports its binding and pins that let', () => {
+    const src = 'search synth\nseed 7\nlet lo = rand(0, 0.5)\nnoise(scaleY: osc(sine, min: lo)).write(o0)'
+    const { state } = stateFor(src)
+    assert.match(unparse(compile(src)), /scaleY: osc\(type: sine, min: lo\)/)
+    assert.equal(state.getBinding('step_0', 'scaleY')?.kind, 'random')
+    assert.match(state.pin('step_0', 'scaleY'), /let lo = rand\(0, 0\.5, seed: \d+\)/)
+    const pinned = value(state, 'scaleY').min
+    state.setSeed(99)
+    assert.equal(value(state, 'scaleY').min, pinned)
+    assert.doesNotMatch(state.unpin('step_0', 'scaleY'), /rand\(0, 0\.5, seed: \d+\)/)
+})
+
+test('a part-local let does not hide a later top-level random color binding', () => {
+    const src = 'search synth\nseed 7\nlet c = randColor()\npart p {\n  let c = #112233\n  solid(color: c).write(o1)\n}\nuse(p)\nsolid(color: c).write(o0)'
+    const { state } = stateFor(src)
+    const saved = unparse(compile(src))
+    assert.ok(saved.lastIndexOf('solid(color: c)') > saved.indexOf('use(p)'), saved)
+    assert.deepEqual(state.getBinding('step_0', 'color'), { kind: 'random', let: 'c' })
+    assert.match(state.setSeed(8), /solid\(color: c\)/)
+})
+
+test('a part-local random color let keeps its binding and pins in that part', () => {
+    const src = 'search synth\nseed 7\npart p {\n  let c = randColor()\n  solid(color: c)\n}\nuse(p).write(o0)'
+    const { state } = stateFor(src)
+    assert.deepEqual(state.getBinding('step_0', 'color'), { kind: 'random', let: 'c' })
+    const before = value(state, 'color')
+    assert.match(state.pin('step_0', 'color'), /part p \{\n\s*let c = randColor\(seed: \d+\)/)
+    state.setSeed(99)
+    assert.deepEqual(value(state, 'color'), before)
+    assert.doesNotMatch(state.unpin('step_0', 'color'), /randColor\(seed: \d+\)/)
+
+    const shared = stateFor(src + '\nuse(p).write(o1)').state
+    assert.deepEqual(shared.getBinding('step_0', 'color'), { kind: 'random', let: 'c' })
+    assert.throws(() => shared.pin('step_0', 'color'), /used more than once/)
 })
 
 test('a pinned value stays through reseeds, and unpinning lets it draw again', () => {

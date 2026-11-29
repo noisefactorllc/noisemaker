@@ -42,7 +42,13 @@ export function bindingOf(compiled, stepIndex, param) {
     const found = stepAt(compiled, stepIndex)
     if (!found) return null
     const { step, planIndex } = found
-    if (step.randomSources?.[param]) return { kind: 'random', source: step.randomSources[param] }
+    const source = step.randomSources?.[param]
+    if (source) {
+        if (source.type === 'Ident' && letBindingFor(compiled, step, source.name, planIndex)) {
+            return { kind: 'random', let: source.name, source }
+        }
+        return { kind: 'random', source }
+    }
     const value = step.args?.[param]
     if (value && typeof value === 'object' && value._varRef && letBindingFor(compiled, step, value._varRef, planIndex)) {
         return { kind: 'random', let: value._varRef }
