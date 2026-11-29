@@ -393,6 +393,10 @@ export function validate(ast) {
     const valueAbsolute = []
     // The substituted source of each random `let`, by its parser node.
     const letSources = new Map()
+    // Active random `let` binding per visible name, for scope-accurate pinning.
+    const symbolLets = new Map()
+    let partUseCounter = 0
+    const partUseIds = []
     // The seeds of the enclosing `_seed:` scopes, innermost last.
     const seedScopes = []
     const scopeSeed = () => (seedScopes.length ? seedScopes[seedScopes.length - 1] : programSeed)
@@ -544,11 +548,26 @@ export function validate(ast) {
             }
         }
         const overrides = new Map()
+        const overrideBindings = new Map()
+        const outerUseKey = partUseIds.length ? partUseIds.join('/') : null
+        const outerScope = new Map(symbolLets)
         for (const [name, value] of Object.entries(use.kwargs || {})) {
             if (name.startsWith('_')) continue
             let resolved = substitute(clone(value))
-            if (containsRandom(resolved)) resolved = resolveRandomAt(resolved, joinKey(useKey, `arg:${name}`))
-            if (resolved !== undefined) overrides.set(name, resolved)
+            let binding = null
+            if (containsRandom(resolved)) {
+                const drawn = resolved
+                resolved = resolveRandomAt(resolved, joinKey(useKey, `arg:${name}`))
+                if (resolved !== undefined) {
+                    binding = { decl: null, written: value, drawn, useKey: outerUseKey, scope: outerScope }
+                }
+            } else if (value?.type === 'Ident' && outerScope.has(value.name)) {
+                binding = outerScope.get(value.name)
+            }
+            if (resolved !== undefined) {
+                overrides.set(name, resolved)
+                overrideBindings.set(name, binding)
+            }
         }
         const savedScope = keyScope.splice(0)
         if (ownSeed !== null) keyScope.push(`part:${decl.name}`)
@@ -574,9 +593,15 @@ export function validate(ast) {
         const shadowed = new Map()
         for (const item of decl.body) {
             if (item.type === 'VarAssign' && !shadowed.has(item.name)) {
-                shadowed.set(item.name, symbols.has(item.name) ? { value: symbols.get(item.name) } : null)
+                shadowed.set(item.name, {
+                    hasSymbol: symbols.has(item.name),
+                    symbol: symbols.get(item.name),
+                    hasLet: symbolLets.has(item.name),
+                    letBinding: symbolLets.get(item.name)
+                })
             }
         }
+        partUseIds.push(++partUseCounter)
         partStack.push(decl.name)
         try {
             body(item => {
@@ -613,13 +638,19 @@ export function validate(ast) {
                         nameLetElements(own, letKeys.get(item))
                     }
                     symbols.set(item.name, value)
+                    const overrideBinding = overrideBindings.get(item.name)
+                    if (overrideBinding) symbolLets.set(item.name, overrideBinding)
+                    else symbolLets.delete(item.name)
                 }
             })
         } finally {
             partStack.pop()
+            partUseIds.pop()
             for (const [name, previous] of shadowed) {
-                if (previous) symbols.set(name, previous.value)
+                if (previous.hasSymbol) symbols.set(name, previous.symbol)
                 else symbols.delete(name)
+                if (previous.hasLet) symbolLets.set(name, previous.letBinding)
+                else symbolLets.delete(name)
             }
             occurrenceCounts = savedCounts
             partScopes.pop()
@@ -1311,6 +1342,8 @@ export function validate(ast) {
     function declareVar(v) {
         letKeys.delete(v)
         recordLetCalls(v.expr)
+        const outerScope = new Map(symbolLets)
+        let nextLetBinding = null
         let expr = substitute(clone(v.expr), [v.name])
         if (expr && (expr.type === 'Chain' || expr.type === 'Call') && !(expr.type === 'Call' && /^vec[234]$/.test(expr.name))) {
             if (callsHaveRandom(expr)) {
@@ -1328,7 +1361,16 @@ export function validate(ast) {
             if (resolved === undefined) return
             // The substituted source, with each call's draw, for pinning.
             letSources.set(v, expr)
+            nextLetBinding = {
+                decl: v,
+                written: v.expr,
+                drawn: expr,
+                useKey: partUseIds.length ? partUseIds.join('/') : null,
+                scope: outerScope
+            }
             expr = resolved
+        } else if (v.expr?.type === 'Ident' && outerScope.has(v.expr.name)) {
+            nextLetBinding = outerScope.get(v.expr.name)
         }
         markLetIds(expr)
         if (expr && isStarterChain(expr)) {
@@ -1357,6 +1399,8 @@ export function validate(ast) {
         } else {
             symbols.set(v.name, expr)
         }
+        if (nextLetBinding) symbolLets.set(v.name, nextLetBinding)
+        else symbolLets.delete(v.name)
     }
 
     // Top-level lets are declared in statement order (see the plan loop).
@@ -2773,6 +2817,12 @@ export function validate(ast) {
                 if (step.letCall) {
                     Object.defineProperty(step, 'letCallArgs', { value: Object.fromEntries(Object.entries(args).map(([key, value]) => [key, argValueKey(value)])) })
                 }
+                if (symbolLets.size > 0 || letSources.size > 0) {
+                    Object.defineProperty(step, 'letBindings', { value: new Map(symbolLets) })
+                }
+                if (partUseIds.length > 0) {
+                    Object.defineProperty(step, 'partUseKey', { value: partUseIds.join('/') })
+                }
                 chain.push(step)
                 current = idx
             }
@@ -2798,7 +2848,12 @@ export function validate(ast) {
         for (const s of body || []) {
             if (s.type === 'VarAssign') {
                 if (!shadowed.has(s.name)) {
-                    shadowed.set(s.name, symbols.has(s.name) ? { value: symbols.get(s.name) } : null)
+                    shadowed.set(s.name, {
+                        hasSymbol: symbols.has(s.name),
+                        symbol: symbols.get(s.name),
+                        hasLet: symbolLets.has(s.name),
+                        letBinding: symbolLets.get(s.name)
+                    })
                 }
                 declareVar(s)
                 // Kept as the parser node, like the top-level `vars` entries
@@ -2809,8 +2864,10 @@ export function validate(ast) {
             if (compiled) result.push(compiled)
         }
         for (const [name, previous] of shadowed) {
-            if (previous) symbols.set(name, previous.value)
+            if (previous.hasSymbol) symbols.set(name, previous.symbol)
             else symbols.delete(name)
+            if (previous.hasLet) symbolLets.set(name, previous.letBinding)
+            else symbolLets.delete(name)
         }
         return result
     }

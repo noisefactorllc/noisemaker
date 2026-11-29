@@ -41,10 +41,10 @@ export function setProgramSeed(compiled, seed) {
 export function bindingOf(compiled, stepIndex, param) {
     const found = stepAt(compiled, stepIndex)
     if (!found) return null
-    const { step } = found
+    const { step, planIndex } = found
     if (step.randomSources?.[param]) return { kind: 'random', source: step.randomSources[param] }
     const value = step.args?.[param]
-    if (value && typeof value === 'object' && value._varRef && letFor(compiled, value._varRef, found.planIndex)) {
+    if (value && typeof value === 'object' && value._varRef && letBindingFor(compiled, step, value._varRef, planIndex)) {
         return { kind: 'random', let: value._varRef }
     }
     if (step.inheritedSeeds?.[param]) return { kind: 'inherited-seed' }
@@ -61,61 +61,117 @@ function letFor(compiled, name, planIndex) {
     return found && compiled.letSources?.has(found) ? found : null
 }
 
+// The random `let` binding visible to `step` (or to an enclosing let's `scope`),
+// preserving part-local and block-local shadowing.
+function letBindingFor(compiled, step, name, planIndex, scope = null) {
+    if (scope instanceof Map) return scope.get(name) || null
+    if (step && Object.hasOwn(step, 'letBindings')) return step.letBindings.get(name) || null
+    const v = letFor(compiled, name, planIndex)
+    if (!v) return null
+    return { decl: v, written: v.expr, drawn: compiled.letSources.get(v), useKey: null, scope: null }
+}
+
 // Pairs of (node to write, node that drew) for every random call a value
 // depends on: the calls written in it, and those of the random lets it reads.
-function randomCalls(compiled, written, drawn, planIndex, pairs, seenLets) {
+function randomCalls(compiled, step, written, drawn, planIndex, pairs, seenLets, scope = null, useKey = null) {
     if (!written || typeof written !== 'object') return
     if (Array.isArray(written)) {
-        written.forEach((w, i) => randomCalls(compiled, w, drawn?.[i], planIndex, pairs, seenLets))
+        written.forEach((w, i) => randomCalls(compiled, step, w, drawn?.[i], planIndex, pairs, seenLets, scope, useKey))
         return
     }
     const letName = written.type === 'Ident' ? written.name : drawn?._varRef
     if (letName && (written.type === 'Ident' || drawn?._varRef)) {
-        const v = letFor(compiled, letName, planIndex)
-        if (v && !seenLets.has(v)) {
-            seenLets.add(v)
-            randomCalls(compiled, v.expr, compiled.letSources.get(v), planIndex, pairs, seenLets)
+        const binding = letBindingFor(compiled, step, letName, planIndex, scope)
+        if (binding && !seenLets.has(binding)) {
+            seenLets.add(binding)
+            randomCalls(compiled, step, binding.written, binding.drawn, planIndex, pairs, seenLets, binding.scope, binding.useKey)
         }
         if (written.type === 'Ident') return
     }
-    if (written.type === 'Random') pairs.push({ written, drawn: drawn || written, origin: written._origin || written })
+    if (written.type === 'Random') pairs.push({ written, drawn: drawn || written, origin: written._origin || written, useKey })
     for (const key of Object.keys(written)) {
         if (key === 'loc' || key === '_varRef') continue
         const child = written[key]
-        if (child && typeof child === 'object') randomCalls(compiled, child, drawn?.[key], planIndex, pairs, seenLets)
+        if (child && typeof child === 'object') randomCalls(compiled, step, child, drawn?.[key], planIndex, pairs, seenLets, scope, useKey)
     }
+}
+
+function stepCallsOf(compiled, step, planIndex, param) {
+    const pairs = []
+    const stepUseKey = step.partUseKey ?? null
+    const source = step.randomSources?.[param]
+    if (source) {
+        randomCalls(compiled, step, source, source, planIndex, pairs, new Set(), null, stepUseKey)
+    } else {
+        const value = step.args?.[param]
+        if (value && typeof value === 'object' && value._varRef) {
+            randomCalls(compiled, step, { type: 'Ident', name: value._varRef }, null, planIndex, pairs, new Set(), null, stepUseKey)
+        }
+    }
+    return pairs
 }
 
 function callsOf(compiled, stepIndex, param) {
     const found = stepAt(compiled, stepIndex)
     if (!found) throw new RangeError(`No step ${stepIndex}`)
     const { step, planIndex } = found
-    const pairs = []
-    const source = step.randomSources?.[param]
-    if (source) {
-        randomCalls(compiled, source, source, planIndex, pairs, new Set())
-    } else {
-        const value = step.args?.[param]
-        if (value && typeof value === 'object' && value._varRef) {
-            randomCalls(compiled, { type: 'Ident', name: value._varRef }, null, planIndex, pairs, new Set())
+    return { step, pairs: stepCallsOf(compiled, step, planIndex, param) }
+}
+
+function containsNode(root, target, seen = new Set()) {
+    if (!root || typeof root !== 'object') return false
+    if (root === target) return true
+    if (seen.has(root)) return false
+    seen.add(root)
+    if (Array.isArray(root)) {
+        for (const item of root) {
+            if (containsNode(item, target, seen)) return true
         }
+        return false
     }
-    return { step, pairs }
+    for (const key of Object.keys(root)) {
+        if (key === 'loc') continue
+        if (containsNode(root[key], target, seen)) return true
+    }
+    return false
+}
+
+function visitPlanSteps(plans, planIndex, visit) {
+    for (let i = 0; i < (plans || []).length; i++) {
+        const plan = plans[i]
+        const idx = planIndex === null ? i : planIndex
+        for (const step of plan.chain || []) visit(step, idx)
+        if (plan.then) visitPlanSteps(plan.then, idx, visit)
+        for (const branch of plan.elif || []) visitPlanSteps(branch.then, idx, visit)
+        if (plan.else) visitPlanSteps(plan.else, idx, visit)
+    }
 }
 
 // A random call written in a part body is shared by every use of the part.
 function sharedByUses(compiled, origin) {
-    let uses = 0
-    for (const plan of compiled.plans || []) {
-        for (const step of plan.chain || []) {
-            for (const source of Object.values(step.randomSources || {})) {
-                const found = []
-                randomCalls(compiled, source, source, Infinity, found, new Set())
-                if (found.some(pair => pair.origin === origin)) uses++
+    if (!compiled.parts?.length || !containsNode(compiled.parts, origin)) return false
+    const uses = new Set()
+    visitPlanSteps(compiled.plans, null, (step, planIndex) => {
+        const stepUseKey = step.partUseKey ?? null
+        for (const source of Object.values(step.randomSources || {})) {
+            const found = []
+            randomCalls(compiled, step, source, source, planIndex, found, new Set(), null, stepUseKey)
+            for (const pair of found) {
+                if (pair.origin === origin) uses.add(pair.useKey ?? stepUseKey ?? '')
             }
         }
-    }
-    return uses > 1
+        for (const [param, value] of Object.entries(step.args || {})) {
+            if (step.randomSources?.[param]) continue
+            if (value && typeof value === 'object' && value._varRef) {
+                const found = []
+                randomCalls(compiled, step, { type: 'Ident', name: value._varRef }, null, planIndex, found, new Set(), null, stepUseKey)
+                for (const pair of found) {
+                    if (pair.origin === origin) uses.add(pair.useKey ?? stepUseKey ?? '')
+                }
+            }
+        }
+    })
+    return uses.size > 1
 }
 
 /**

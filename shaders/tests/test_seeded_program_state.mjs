@@ -6,12 +6,12 @@ import { chanceFrom, drawU32, randFrom } from '../src/lang/draws.js'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 
 const renderer = new CanvasRenderer()
-for (const [namespace, name, path] of [['synth', 'Noise', 'synth/noise'], ['synth', 'Solid', 'synth/solid'], ['filter', 'Edge', 'filter/edge'], ['filter', 'Posterize', 'filter/posterize'], ['filter', 'Tint', 'filter/tint']]) {
+for (const [namespace, name, path] of [['synth', 'Noise', 'synth/noise'], ['synth', 'Solid', 'synth/solid'], ['synth', 'Cell', 'synth/cell'], ['filter', 'Edge', 'filter/edge'], ['filter', 'Posterize', 'filter/posterize'], ['filter', 'Tint', 'filter/tint']]) {
     const instance = (await import(`../effects/${path}/definition.js`)).default
     const choices = renderer.registerEffectWithRuntime({ namespace, name, instance })
     if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
 }
-registerStarterOps(['synth.noise', 'synth.solid'])
+registerStarterOps(['synth.noise', 'synth.solid', 'synth.cell'])
 
 // ProgramState with a host that holds the DSL and has no running pipeline.
 function stateFor(dsl) {
@@ -260,5 +260,97 @@ test('ProgramState.setValue() preserves edits on chains following use() or maybe
         const recompiled = compile(saved)
         assert.equal(recompiled.plans[1].chain[0].args.scaleX, 42, `${label}:\n${saved}`)
         assert.equal(recompiled.plans[1].chain[0].args.seed, originalSeed3, `${label} must not overwrite step_3 seed:\n${saved}`)
+    }
+})
+
+test('shared and redeclared top-level lets pin without false multi-use part errors', () => {
+    // Shared top-level let inside random expressions on two parameters
+    {
+        const { state } = stateFor('search synth\nseed 7\nlet s = rand(2, 10)\nnoise(scaleX: s + rand(0, 1), scaleY: s + rand(0, 1)).write(o0)')
+        const beforeX = value(state, 'scaleX')
+        const dsl = state.pin('step_0', 'scaleX')
+        assert.match(dsl, /let s = rand\(2, 10, seed: \d+\)/)
+        state.setSeed(99)
+        assert.equal(value(state, 'scaleX'), beforeX)
+    }
+    // Shared top-level let used as a random argument bound across two parameters
+    {
+        const { state } = stateFor('search synth\nseed 7\nlet a = rand(1, 5)\nnoise(scaleX: rand(0, a), scaleY: rand(0, a)).write(o0)')
+        const beforeX = value(state, 'scaleX')
+        const dsl = state.pin('step_0', 'scaleX')
+        assert.match(dsl, /let a = rand\(1, 5, seed: \d+\)/)
+        state.setSeed(99)
+        assert.equal(value(state, 'scaleX'), beforeX)
+    }
+    // Redeclared top-level let across two chains
+    {
+        const src = 'search synth\nseed 7\nlet s = rand(2, 10)\nnoise(scaleX: s + rand(0, 1)).write(o0)\nlet s = rand(20, 30)\nnoise(scaleX: s + rand(0, 1)).write(o1)'
+        const { state } = stateFor(src)
+        const before0 = value(state, 'scaleX', 'step_0')
+        const before2 = value(state, 'scaleX', 'step_2')
+        const dsl = state.pin('step_2', 'scaleX')
+        assert.match(dsl, /let s = rand\(2, 10\)\n/)
+        assert.match(dsl, /let s = rand\(20, 30, seed: \d+\)/)
+        state.setSeed(99)
+        assert.notEqual(value(state, 'scaleX', 'step_0'), before0)
+        assert.equal(value(state, 'scaleX', 'step_2'), before2)
+    }
+})
+
+test('part-local random lets report bindings, pin in their own scope, and refuse multi-use parts', () => {
+    // Single-use part-local random let
+    {
+        const dsl = 'search synth\nseed 7\npart cellBase {\n    let scale = randInt(40, 90)\n    cell(scale: scale)\n}\nuse(cellBase).write(o0)'
+        const { state } = stateFor(dsl)
+        const before = value(state, 'scale')
+        assert.deepEqual(state.getBinding('step_0', 'scale'), { kind: 'random', let: 'scale' })
+        const pinned = state.pin('step_0', 'scale')
+        assert.match(pinned, /part cellBase \{\n    let scale = randInt\(40, 90, seed: \d+\)/)
+        state.setSeed(99)
+        assert.equal(value(state, 'scale'), before)
+    }
+    // Shadowed top-level let stays untouched when pinning the part-local let
+    {
+        const dsl = 'search synth\nseed 7\nlet scale = randInt(1, 5)\npart cellBase {\n    let scale = randInt(40, 90)\n    cell(scale: scale)\n}\nuse(cellBase).write(o0)'
+        const { state } = stateFor(dsl)
+        const before = value(state, 'scale')
+        assert.deepEqual(state.getBinding('step_0', 'scale'), { kind: 'random', let: 'scale' })
+        const pinned = state.pin('step_0', 'scale')
+        assert.match(pinned, /let scale = randInt\(1, 5\)\n/)
+        assert.match(pinned, /part cellBase \{\n    let scale = randInt\(40, 90, seed: \d+\)/)
+        state.setSeed(99)
+        assert.equal(value(state, 'scale'), before)
+    }
+    // Multi-use part-local random let is refused
+    {
+        const dsl = 'search synth\nseed 7\npart cellBase {\n    let scale = randInt(40, 90)\n    cell(scale: scale)\n}\nuse(cellBase).write(o0)\nuse(cellBase).write(o1)'
+        const { state } = stateFor(dsl)
+        assert.deepEqual(state.getBinding('step_0', 'scale'), { kind: 'random', let: 'scale' })
+        assert.throws(() => state.pin('step_0', 'scale'), /used more than once/)
+    }
+    // Literal use argument overriding a part-local random let is not randomized
+    {
+        const dsl = 'search synth\nseed 7\npart cellBase {\n    let scale = randInt(40, 90)\n    cell(scale: scale)\n}\nuse(cellBase, scale: 70).write(o0)'
+        const { state } = stateFor(dsl)
+        assert.equal(state.getBinding('step_0', 'scale'), null)
+        assert.throws(() => state.pin('step_0', 'scale'), /not randomized/)
+    }
+    // Literal part-local let shadowing a random top-level let is not randomized
+    {
+        const dsl = 'search synth\nseed 7\nlet scale = randInt(1, 5)\npart cellBase {\n    let scale = 70\n    cell(scale: scale)\n}\nuse(cellBase).write(o0)'
+        const { state } = stateFor(dsl)
+        assert.equal(state.getBinding('step_0', 'scale'), null)
+        assert.throws(() => state.pin('step_0', 'scale'), /not randomized/)
+    }
+    // Random use argument overriding a part-local random let pins the use argument, not the part
+    {
+        const dsl = 'search synth\nseed 7\npart cellBase {\n    let scale = randInt(40, 90)\n    cell(scale: scale)\n}\nuse(cellBase, scale: randInt(1, 10)).write(o0)'
+        const { state } = stateFor(dsl)
+        const before = value(state, 'scale')
+        const pinned = state.pin('step_0', 'scale')
+        assert.match(pinned, /let scale = randInt\(40, 90\)\n/)
+        assert.match(pinned, /use\(cellBase, scale: randInt\(1, 10, seed: \d+\)\)/)
+        state.setSeed(99)
+        assert.equal(value(state, 'scale'), before)
     }
 })
