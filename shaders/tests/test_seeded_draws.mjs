@@ -51,6 +51,12 @@ const big = {
     fraction(u) {
         return Number(BigInt(u) >> 8n) / 2 ** 24
     },
+    rand(u, min, max) {
+        const f = big.fraction(u)
+        const d = max - min
+        const m = f * d
+        return min + m
+    },
     chance(u, p) {
         // floor(p * 2^32) taken from p's exact binary value.
         const view = new DataView(new ArrayBuffer(8))
@@ -63,6 +69,32 @@ const big = {
         const shift = exponent - 1075 + 32
         const threshold = shift >= 0 ? significand << BigInt(shift) : significand >> BigInt(-shift)
         return BigInt(u) < threshold
+    },
+    colorComponent(u, name) {
+        return big.mix32(Number(BigInt(u) ^ BigInt(big.fnv1a32(name))))
+    },
+    randColor(u, given = {}) {
+        const h = given.h !== undefined ? given.h : big.fraction(big.colorComponent(u, 'h'))
+        const s = given.s !== undefined ? given.s : big.fraction(big.colorComponent(u, 's'))
+        const v = given.v !== undefined ? given.v : big.fraction(big.colorComponent(u, 'v'))
+        const hw = h - Math.floor(h)
+        const channel = (n) => {
+            let k = n + 6 * hw
+            if (k >= 6) k -= 6
+            const m = Math.max(0, Math.min(k, 4 - k, 1))
+            const c = v - (v * s) * m
+            const byte = Math.min(255, Math.max(0, Math.floor(255 * c + 0.5)))
+            return byte.toString(16).padStart(2, '0')
+        }
+        return `#${channel(5)}${channel(3)}${channel(1)}`
+    },
+    joinKey(segments) {
+        let joined = ''
+        for (const segment of segments) {
+            if (segment === undefined || segment === null || segment === '') continue
+            joined = joined === '' ? segment : `${joined}/${segment}`
+        }
+        return joined
     }
 }
 
@@ -71,6 +103,8 @@ test('mix32 and unmix32 match the vectors and invert each other', () => {
         assert.equal(mix32(x), expected, `mix32(${x})`)
         assert.equal(big.mix32(x), expected, `reference mix32(${x})`)
         assert.equal(unmix32(x), inverse, `unmix32(${x})`)
+        assert.ok(Number.isInteger(inverse) && inverse >= 0 && inverse <= 0xFFFFFFFF, `reference unmix32 uint32(${x})`)
+        assert.equal(big.mix32(inverse), x, `reference mix32(unmix32(${x}))`)
         assert.equal(mix32(inverse), x, `mix32(unmix32(${x}))`)
         assert.equal(unmix32(mix32(x)), x, `unmix32(mix32(${x}))`)
     }
@@ -142,11 +176,12 @@ test('chance matches the vectors at the ends of its range', () => {
 test('randColor matches the vectors and derives its components from one draw', () => {
     for (const { u, given, components, value } of vectors.randColor) {
         for (const name of ['h', 's', 'v']) {
-            const expected = big.mix32(Number(BigInt(u) ^ BigInt(big.fnv1a32(name))))
+            const expected = big.colorComponent(u, name)
             assert.equal(colorComponentDraw(u, name), expected, `component ${name} of ${u}`)
             assert.equal(components[name], expected)
         }
         assert.equal(randColorFrom(u, given), value, `randColor ${u} ${JSON.stringify(given)}`)
+        assert.equal(big.randColor(u, given), value, `reference randColor ${u} ${JSON.stringify(given)}`)
         assert.match(value, /^#[0-9a-f]{6}$/)
     }
     assert.equal(randColorFrom(0, { h: 1.2, s: 1, v: 1 }), randColorFrom(0, { h: 0.2, s: 1, v: 1 }), 'h wraps')
@@ -156,16 +191,19 @@ test('randColor matches the vectors and derives its components from one draw', (
 })
 
 test('a pin seed reproduces its draw under the constant key', () => {
+    assert.equal(PIN_KEY, 'pin')
     for (const { u, seed } of vectors.pin) {
         assert.equal(pinSeed(u), seed)
         assert.equal(drawU32(seed, PIN_KEY), u)
         assert.equal(big.draw(seed, PIN_KEY), u)
+        assert.equal(big.draw(seed, 'pin'), u, `reference pin ${u}`)
     }
 })
 
 test('keys join their segments with / and leave out empty ones', () => {
     for (const { segments, key } of vectors.keys) {
         assert.equal(joinKey(...segments), key)
+        assert.equal(big.joinKey(segments), key, `reference key ${JSON.stringify(segments)}`)
     }
 })
 
@@ -174,13 +212,19 @@ test('a vector draws each random component at its own component key', () => {
         for (const component of components) {
             if ('literal' in component) continue
             assert.equal(joinKey(key, `c${component.index}`), component.key)
+            assert.equal(big.joinKey([key, `c${component.index}`]), component.key, `reference key ${component.key}`)
             const u = drawU32(seed, component.key)
+            const referenceU = big.draw(seed, component.key)
             assert.equal(u, component.u, component.key)
-            assert.equal(big.draw(seed, component.key), component.u, `reference ${component.key}`)
+            assert.equal(referenceU, component.u, `reference ${component.key}`)
             const value = component.call === 'rand'
                 ? randFrom(u, component.min, component.max)
                 : randIntFrom(u, component.min, component.max)
             assert.equal(value, component.value, component.key)
+            const referenceValue = component.call === 'rand'
+                ? big.rand(referenceU, component.min, component.max)
+                : big.randInt(referenceU, component.min, component.max)
+            assert.equal(referenceValue, component.value, `reference value ${component.key}`)
         }
     }
 })
