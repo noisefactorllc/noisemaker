@@ -2615,9 +2615,10 @@ export class WebGPUBackend extends Backend {
         }
         const passEncoder = this.commandEncoder.beginRenderPass(mrtDescriptor)
 
-        // Set viewport from first output texture
-        if (viewportTex) {
-            passEncoder.setViewport(0, 0, viewportTex.width, viewportTex.height, 0, 1)
+        // Set viewport (honoring authored pass viewport when declared, else first output texture)
+        const viewport = this.resolveViewport(pass, viewportTex)
+        if (viewport) {
+            passEncoder.setViewport(viewport.x, viewport.y, viewport.w, viewport.h, 0, 1)
         }
 
         // Create bind group for this pass
@@ -2879,16 +2880,18 @@ export class WebGPUBackend extends Backend {
     }
 
     resolveViewport(pass, tex) {
-        if (tex?.width && tex?.height) {
-            return { x: 0, y: 0, w: tex.width, h: tex.height }
-        }
-
         // Authored viewport resolution: the pipeline-resolved
         // numbers take precedence over a raw spec; a manually supplied
-        // numeric viewport keeps its legacy direct read.
+        // numeric viewport keeps its legacy direct read. Applies to both
+        // texture targets and screen (authored y=0 addresses the bottom row
+        // of the presented image).
         const viewport = pass.viewportResolved || pass.viewport
         if (viewport) {
             return { x: viewport.x, y: viewport.y, w: viewport.w, h: viewport.h }
+        }
+
+        if (tex?.width && tex?.height) {
+            return { x: 0, y: 0, w: tex.width, h: tex.height }
         }
 
         if (this.context?.canvas) {

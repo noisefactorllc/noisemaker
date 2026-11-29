@@ -318,6 +318,104 @@ await test('oscillator uniform resolution keeps the resolved viewport', async ()
         'the oscillator pass proxy must carry samplerTypes')
 })
 
+await test('resolvePassViewport resolves omitted and explicit zero origins to 0', async () => {
+    const graph = compileGraph('search synth\nplainPassProbe().write(o0)\nrender(o0)')
+    graph.renderSurface = null
+    const backend = new RecordingBackend()
+    const pipeline = new Pipeline(graph, backend)
+    await pipeline.init(64, 64)
+
+    const cases = [
+        [{ width: 32, height: 32 }, {}, { x: 0, y: 0, w: 32, h: 32 }],
+        [{ x: 0, y: 0, width: 32, height: 32 }, {}, { x: 0, y: 0, w: 32, h: 32 }],
+        [{ w: 24, h: 20 }, {}, { x: 0, y: 0, w: 24, h: 20 }],
+        [{ x: '0%', y: '25%', width: '50%', height: '50%' }, {}, { x: 0, y: 16, w: 32, h: 32 }],
+        [{ x: -4, y: -2, width: 16, height: 16 }, {}, { x: 0, y: 0, w: 16, h: 16 }],
+        [{ width: { param: 'volumeSize', default: 32 }, height: { param: 'volumeSize', power: 2, default: 1024 } }, { volumeSize: 32 }, { x: 0, y: 0, w: 32, h: 1024 }],
+        [{ x: { param: 'ox', paramDefault: 0 }, y: { param: 'oy', paramDefault: 0 }, width: 16, height: 12 }, { ox: 0, oy: 0 }, { x: 0, y: 0, w: 16, h: 12 }],
+    ]
+    for (const [viewport, uniforms, expected] of cases) {
+        const pass = { viewport, uniforms }
+        pipeline.resolvePassViewport(pass)
+        assert.deepEqual(pass.viewportResolved, expected, `viewport ${JSON.stringify(viewport)}`)
+    }
+})
+
+await test('WebGPUBackend.resolveViewport prefers pass.viewportResolved over target texture dimensions', async () => {
+    const { WebGPUBackend } = await import('../src/runtime/backends/webgpu.js')
+    const tex = { width: 64, height: 64 }
+    assert.deepEqual(
+        WebGPUBackend.prototype.resolveViewport.call({}, { viewportResolved: { x: 8, y: 12, w: 24, h: 20 } }, tex),
+        { x: 8, y: 12, w: 24, h: 20 }
+    )
+    assert.deepEqual(
+        WebGPUBackend.prototype.resolveViewport.call({}, { viewport: { x: 4, y: 6, w: 16, h: 12 } }, tex),
+        { x: 4, y: 6, w: 16, h: 12 }
+    )
+    assert.deepEqual(
+        WebGPUBackend.prototype.resolveViewport.call({}, {}, tex),
+        { x: 0, y: 0, w: 64, h: 64 }
+    )
+})
+
+await test('WebGL2Backend.executePass honors pass viewport on texture-output passes and falls back to texture dimensions', async () => {
+    const { WebGL2Backend } = await import('../src/runtime/backends/webgl2.js')
+    const calls = []
+    const cache = new Map()
+    let nextConst = 1
+    const gl = new Proxy({}, {
+        get(_target, prop) {
+            if (cache.has(prop)) return cache.get(prop)
+            let value
+            if (prop === 'NO_ERROR') value = 0
+            else if (prop === 'getShaderParameter') value = () => true
+            else if (prop === 'getProgramParameter') value = (_p, pname) => (pname === cache.get('LINK_STATUS') ? true : 0)
+            else if (prop === 'getAttribLocation' || prop === 'getUniformLocation') value = () => -1
+            else if (prop === 'checkFramebufferStatus') value = () => gl.FRAMEBUFFER_COMPLETE
+            else if (prop === 'getError') value = () => 0
+            else if (prop === 'createProgram' || prop === 'createShader' || prop === 'createBuffer' || prop === 'createVertexArray' || prop === 'createFramebuffer') value = () => ({})
+            else if (prop === 'canvas') value = null
+            else if (prop === 'drawingBufferWidth' || prop === 'drawingBufferHeight') value = 128
+            else if (typeof prop === 'string' && /^[A-Z][A-Z0-9_]*$/.test(prop)) value = nextConst++
+            else value = (...args) => { calls.push([prop, ...args]) }
+            cache.set(prop, value)
+            return value
+        }
+    })
+    void gl.LINK_STATUS
+
+    const backend = new WebGL2Backend(gl, null)
+    await backend.compileProgram('prog0', { source: 'void main() {}' })
+    backend.textures.set('targetA', { handle: {}, width: 64, height: 64, format: 'rgba8' })
+    backend.textures.set('targetB', { handle: {}, width: 64, height: 64, format: 'rgba8' })
+    backend.fbos.set('targetA', {})
+    backend.fbos.set('targetB', {})
+    const state = { globalUniforms: {}, surfaces: {} }
+
+    calls.length = 0
+    backend.executePass({
+        id: 'p_single', program: 'prog0', outputs: { color: 'targetA' },
+        viewportResolved: { x: 8, y: 12, w: 24, h: 20 }
+    }, state)
+    assert.deepEqual(calls.filter(([name]) => name === 'viewport'), [['viewport', 8, 12, 24, 20]],
+        'single-target texture pass must pass resolved viewport to gl.viewport')
+
+    calls.length = 0
+    backend.executePass({
+        id: 'p_mrt', program: 'prog0', drawBuffers: 2, outputs: { out0: 'targetA', out1: 'targetB' },
+        viewportResolved: { x: 4, y: 6, w: 16, h: 12 }
+    }, state)
+    assert.deepEqual(calls.filter(([name]) => name === 'viewport'), [['viewport', 4, 6, 16, 12]],
+        'MRT texture pass must pass resolved viewport to gl.viewport')
+
+    calls.length = 0
+    backend.executePass({
+        id: 'p_default', program: 'prog0', outputs: { color: 'targetA' }
+    }, state)
+    assert.deepEqual(calls.filter(([name]) => name === 'viewport'), [['viewport', 0, 0, 64, 64]],
+        'texture pass without viewport must fall back to full target texture dimensions')
+})
+
 // ---------------------------------------------------------------------------
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -847,7 +847,7 @@ The following schema summarizes the consumed authoring shape. Regular expression
                "width": { "$ref": "#/definitions/dimensionSpec" },
                "height": { "$ref": "#/definitions/dimensionSpec" }
              },
-             "description": "Per-pass viewport box. Dimension specifications resolve against current uniforms and screen dimensions per frame."
+             "description": "Per-pass viewport box honored by WebGL2 and WebGPU for texture and screen outputs. Omitted x and y resolve to 0; y: 0 addresses the bottom row of the presented image. Dimension specifications resolve against current uniforms and screen dimensions per frame."
            },
            "conditions": {
              "type": "object",

@@ -1447,19 +1447,16 @@ export class WebGL2Backend extends Backend {
             gl.drawBuffers(drawBuffers)
         }
 
-        // Set viewport
-        if (viewportTex) {
+        // Set viewport: honor authored pass viewport (pipeline-resolved numbers
+        // take precedence over a raw spec) for both texture outputs and screen,
+        // falling back to target texture dimensions or the drawing buffer.
+        const viewport = effectivePass.viewportResolved || effectivePass.viewport
+        if (viewport) {
+            gl.viewport(viewport.x, viewport.y, viewport.w, viewport.h)
+        } else if (viewportTex) {
             gl.viewport(0, 0, viewportTex.width, viewportTex.height)
         } else {
-            // Authored viewport resolution: the pipeline-resolved
-            // numbers take precedence over a raw spec; a manually supplied
-            // numeric viewport keeps its legacy direct read.
-            const viewport = effectivePass.viewportResolved || effectivePass.viewport
-            if (viewport) {
-                gl.viewport(viewport.x, viewport.y, viewport.w, viewport.h)
-            } else {
-                gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
-            }
+            gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
         }
 
         // Clear bound colour attachments to transparent black when requested,
