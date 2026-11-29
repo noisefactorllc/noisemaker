@@ -5,7 +5,7 @@ import { mergeIntoEnums } from '../src/lang/enums.js'
 import { chanceFrom, drawU32, pickIndex, randFrom, randIntFrom } from '../src/lang/draws.js'
 
 const renderer = new CanvasRenderer()
-for (const [namespace, name, path] of [['synth', 'Noise', 'synth/noise'], ['synth', 'Cell', 'synth/cell'], ['filter', 'Posterize', 'filter/posterize'], ['filter', 'Edge', 'filter/edge'], ['synth', 'ReactionDiffusion', 'synth/reactionDiffusion'], ['mixer', 'BlendMode', 'mixer/blendMode']]) {
+for (const [namespace, name, path] of [['synth', 'Noise', 'synth/noise'], ['synth', 'Cell', 'synth/cell'], ['filter', 'Posterize', 'filter/posterize'], ['filter', 'Edge', 'filter/edge'], ['synth', 'ReactionDiffusion', 'synth/reactionDiffusion'], ['mixer', 'BlendMode', 'mixer/blendMode'], ['render', 'Render3d', 'render/render3d']]) {
     const instance = (await import(`../effects/${path}/definition.js`)).default
     const choices = renderer.registerEffectWithRuntime({ namespace, name, instance })
     if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
@@ -165,5 +165,89 @@ test('unparse() advances globalStepIndex past structured use() and maybe() plans
         const recompiled = compile(edited)
         assert.deepEqual(errors(recompiled), [], `${label}:\n${edited}`)
         assert.equal(recompiled.plans[1].chain[0].args.scaleX, 42, `${label}:\n${edited}`)
+    }
+})
+
+test('formatSourceStatement preserves from() wrappers, read3d(), and read/write _id and _skip', () => {
+    const allSteps = plans => plans.flatMap(p => [...(p.chain || []), ...allSteps([...(p.then || []), ...(p.else || [])])])
+    const stripLoc = v => JSON.parse(JSON.stringify(v, (k, val) => (k === 'loc' ? undefined : val)))
+
+    // 1. from(synth, ...) inside use(), part, and maybe() under search filter
+    for (const [label, src] of [
+        ['use-from', `search filter\nseed 3\n${EDGE}from(synth, noise(scaleX: rand(1, 9))).use(edgePass).write(o0)`],
+        ['part-from', 'search filter\nseed 3\npart p {\n    from(synth, noise(scaleX: rand(1, 9))).write(o0)\n}\nuse(p)'],
+        ['maybe-from', 'search filter\nseed 3\nmaybe(1) {\n    from(synth, noise(scaleX: rand(1, 9))).write(o0)\n}'],
+    ]) {
+        const first = compile(src)
+        assert.deepEqual(errors(first), [], label)
+        const text = unparse(first)
+        assert.ok(text.includes('from(synth, noise(scaleX: rand(1, 9)))'), `${label}:\n${text}`)
+        const second = compile(text)
+        assert.deepEqual(errors(second), [], `${label}:\n${text}`)
+        assert.deepEqual(
+            allSteps(second.plans).map(s => stripLoc(s.args)),
+            allSteps(first.plans).map(s => stripLoc(s.args)),
+            label,
+        )
+        assert.equal(unparse(second), text, label)
+    }
+
+    // 2. read3d(vol0, geo0) inside a structured chain
+    {
+        const src = `search synth3d, render, filter\nseed 3\n${EDGE}read3d(vol0, geo0).render3d().use(edgePass).write(o0)`
+        const first = compile(src)
+        assert.deepEqual(errors(first), [])
+        const text = unparse(first)
+        assert.ok(text.includes('read3d(vol0, geo0)'), text)
+        assert.doesNotMatch(text, /undefined\(/, text)
+        const second = compile(text)
+        assert.deepEqual(errors(second), [], text)
+        assert.equal(unparse(second), text)
+    }
+
+    // 3. _id and _skip on read(), read3d(), write(), and write3d() inside structured chains
+    {
+        const src = `search synth, filter\nseed 3\n${EDGE}read(_id: "r1", surface: o0, _skip: true).use(edgePass).write(o1, _id: "w1")`
+        const first = compile(src)
+        assert.deepEqual(errors(first), [])
+        const text = unparse(first)
+        assert.ok(text.includes('read(_id: "r1", surface: o0, _skip: true)'), text)
+        assert.ok(text.includes('write(o1, _id: "w1")'), text)
+        const second = compile(text)
+        assert.deepEqual(errors(second), [], text)
+        assert.equal(second.plans[0].chain[0].args._id, 'r1')
+        assert.equal(second.plans[0].chain[0].args._skip, true)
+        assert.equal(second.plans[0].chain.at(-1).args._id, 'w1')
+        assert.equal(unparse(second), text)
+    }
+    {
+        const src = `search synth3d, render, filter\nseed 3\n${EDGE}read3d(_id: "r3", tex3d: vol0, geo: geo0, _skip: true).write3d(vol1, geo1, _id: "w3").render3d().use(edgePass).write(o0)`
+        const first = compile(src)
+        assert.deepEqual(errors(first), [])
+        const text = unparse(first)
+        assert.ok(text.includes('read3d(_id: "r3", tex3d: vol0, geo: geo0, _skip: true)'), text)
+        assert.ok(text.includes('write3d(vol1, geo1, _id: "w3")'), text)
+        const second = compile(text)
+        assert.deepEqual(errors(second), [], text)
+        assert.equal(second.plans[0].chain[0].args._id, 'r3')
+        assert.equal(second.plans[0].chain[0].args._skip, true)
+        assert.equal(second.plans[0].chain[1].args._id, 'w3')
+        assert.equal(unparse(second), text)
+    }
+    // 4. Nested from() call value inside a part body
+    {
+        const src = 'search filter, mixer, synth\nseed 3\npart p {\n    .blendMode(tex: from(synth, noise(scaleX: rand(1, 9))))\n}\nfrom(synth, cell()).use(p).write(o0)'
+        const first = compile(src)
+        assert.deepEqual(errors(first), [])
+        const text = unparse(first)
+        assert.ok(text.includes('from(synth, noise(scaleX: rand(1, 9)))'), text)
+        assert.ok(text.includes('from(synth, cell())'), text)
+        const second = compile(text)
+        assert.deepEqual(errors(second), [], text)
+        assert.deepEqual(
+            allSteps(second.plans).map(s => stripLoc(s.args)),
+            allSteps(first.plans).map(s => stripLoc(s.args)),
+        )
+        assert.equal(unparse(second), text)
     }
 })

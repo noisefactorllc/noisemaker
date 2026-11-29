@@ -1247,8 +1247,18 @@ function formatSourceStatement(node, options = {}, indent = '') {
     const comments = (node.leadingComments || []).map(c => `${indent}${c}\n`).join('')
     // A value is a parser node. An effect or chain passed as a value is
     // written here, as authored; unparseCall() formats compiled values.
+    const wrapFrom = (call, text) => {
+        const ns = call?.namespace?.fromOverride ? (call.namespace.resolved || call.namespace.name) : null
+        return ns ? `from(${ns}, ${text})` : text
+    }
+    const idPart = el => {
+        const id = elementIdValue(el._id)
+        if (id !== undefined) return `_id: ${formatStringLiteral(id)}`
+        if (el._id !== undefined) return `_id: ${expr(el._id)}`
+        return null
+    }
     const expr = value => {
-        if (value?.type === 'Call' && !value._varRef) return callText(value.name, value.args, value.kwargs)
+        if (value?.type === 'Call' && !value._varRef) return wrapFrom(value, callText(value.name, value.args, value.kwargs))
         if (value?.type === 'Chain' && !value._varRef) return value.chain.map(el => element(el, indent)).join('.')
         return formatLetExpr(value, options)
     }
@@ -1261,12 +1271,42 @@ function formatSourceStatement(node, options = {}, indent = '') {
         switch (el.type) {
             case 'Use':
                 return callText('use', [el.target], el.kwargs)
-            case 'Write':
-                return `write(${el.surface?.name ?? el.surface})`
-            case 'Write3D':
-                return `write3d(${el.tex3d?.name ?? el.tex3d}, ${el.geo?.name ?? el.geo})`
-            case 'Read':
-                return `read(${el.surface?.name ?? expr(el.surface)})`
+            case 'Write': {
+                const id = idPart(el)
+                return `write(${el.surface?.name ?? el.surface}${id ? `, ${id}` : ''})`
+            }
+            case 'Write3D': {
+                const id = idPart(el)
+                return `write3d(${el.tex3d?.name ?? el.tex3d}, ${el.geo?.name ?? el.geo}${id ? `, ${id}` : ''})`
+            }
+            case 'Read': {
+                const surface = el.surface?.name ?? expr(el.surface)
+                const id = idPart(el)
+                const isSkipped = el._skip === true
+                if (id || isSkipped) {
+                    const parts = []
+                    if (id) parts.push(id)
+                    parts.push(`surface: ${surface}`)
+                    if (isSkipped) parts.push('_skip: true')
+                    return `read(${parts.join(', ')})`
+                }
+                return `read(${surface})`
+            }
+            case 'Read3D': {
+                const tex3d = el.tex3d?.name ?? expr(el.tex3d)
+                const geo = el.geo ? (el.geo?.name ?? expr(el.geo)) : null
+                const id = idPart(el)
+                const isSkipped = el._skip === true
+                if (id || isSkipped) {
+                    const parts = []
+                    if (id) parts.push(id)
+                    parts.push(`tex3d: ${tex3d}`)
+                    if (geo !== null) parts.push(`geo: ${geo}`)
+                    if (isSkipped) parts.push('_skip: true')
+                    return `read3d(${parts.join(', ')})`
+                }
+                return geo !== null ? `read3d(${tex3d}, ${geo})` : `read3d(${tex3d})`
+            }
             case 'MaybeTail':
                 return `maybe(${expr(el.probability)}) {\n${tail(el.body, lineIndent + '    ')}\n${lineIndent}}`
             case 'Subchain': {
@@ -1276,7 +1316,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 return `subchain(${meta.join(', ')}) {\n${(el.body || []).map(c => `${lineIndent}    .${element(c, lineIndent + '    ')}`).join('\n')}\n${lineIndent}}`
             }
             default:
-                return callText(el.name, el.args, el.kwargs)
+                return wrapFrom(el, callText(el.name, el.args, el.kwargs))
         }
     }
     // A chain fragment that continues another chain: one element per line.
