@@ -2872,8 +2872,8 @@ export class Pipeline {
 
         const box = cacheHolder._viewportBox
         const uniforms = pass.uniforms || {}
-        box.x = spec.x !== undefined ? this.resolveDimension(spec.x, this.width, uniforms, { min: 0 }) : 0
-        box.y = spec.y !== undefined ? this.resolveDimension(spec.y, this.height, uniforms, { min: 0 }) : 0
+        box.x = this.resolveDimension(spec.x ?? 0, this.width, uniforms, { min: 0 })
+        box.y = this.resolveDimension(spec.y ?? 0, this.height, uniforms, { min: 0 })
         const widthSpec = spec.w ?? spec.width
         const heightSpec = spec.h ?? spec.height
         box.w = widthSpec !== undefined ? this.resolveDimension(widthSpec, this.width, uniforms) : this.width

@@ -328,6 +328,11 @@ await test('resolvePassViewport resolves omitted and explicit zero origins to 0'
     const cases = [
         [{ width: 32, height: 32 }, {}, { x: 0, y: 0, w: 32, h: 32 }],
         [{ x: 0, y: 0, width: 32, height: 32 }, {}, { x: 0, y: 0, w: 32, h: 32 }],
+        [{ x: null, width: 16, height: 12 }, {}, { x: 0, y: 0, w: 16, h: 12 }],
+        [{ y: null, width: 16, height: 12 }, {}, { x: 0, y: 0, w: 16, h: 12 }],
+        [{ x: null, y: null, width: 16, height: 12 }, {}, { x: 0, y: 0, w: 16, h: 12 }],
+        [{ x: null, y: 4, width: 16, height: 12 }, {}, { x: 0, y: 4, w: 16, h: 12 }],
+        [{ x: 4, y: null, width: 16, height: 12 }, {}, { x: 4, y: 0, w: 16, h: 12 }],
         [{ w: 24, h: 20 }, {}, { x: 0, y: 0, w: 24, h: 20 }],
         [{ x: '0%', y: '25%', width: '50%', height: '50%' }, {}, { x: 0, y: 16, w: 32, h: 32 }],
         [{ x: -4, y: -2, width: 16, height: 16 }, {}, { x: 0, y: 0, w: 16, h: 16 }],
