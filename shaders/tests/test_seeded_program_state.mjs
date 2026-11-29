@@ -6,12 +6,12 @@ import { chanceFrom, drawU32, randFrom } from '../src/lang/draws.js'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 
 const renderer = new CanvasRenderer()
-for (const [namespace, name, path] of [['synth', 'Noise', 'synth/noise'], ['filter', 'Edge', 'filter/edge'], ['filter', 'Posterize', 'filter/posterize']]) {
+for (const [namespace, name, path] of [['synth', 'Noise', 'synth/noise'], ['synth', 'Solid', 'synth/solid'], ['filter', 'Edge', 'filter/edge'], ['filter', 'Posterize', 'filter/posterize'], ['filter', 'Tint', 'filter/tint']]) {
     const instance = (await import(`../effects/${path}/definition.js`)).default
     const choices = renderer.registerEffectWithRuntime({ namespace, name, instance })
     if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
 }
-registerStarterOps(['synth.noise'])
+registerStarterOps(['synth.noise', 'synth.solid'])
 
 // ProgramState with a host that holds the DSL and has no running pipeline.
 function stateFor(dsl) {
@@ -225,4 +225,23 @@ test('pinning a literal parameter changes neither its value nor the source', () 
     assert.equal(value(state, 'octaves'), 3)
     assert.equal(state.getBinding('step_0', 'octaves'), null)
     assert.equal(state.toDsl(), before)
+})
+
+test('ProgramState.setSeed() and pin() work on random array literals and vec3 calls', () => {
+    const arrSource = 'search synth, filter\nseed 7\nnoise().tint(color: [rand(0, 1), 0, 0]).write(o0)'
+    const { state: arrState } = stateFor(arrSource)
+    const beforeArr = value(arrState, 'color', 'step_1')
+    arrState.setSeed(8)
+    assert.equal(arrState.getSeed(), 8)
+    assert.notDeepEqual(value(arrState, 'color', 'step_1'), beforeArr)
+    const pinnedArr = arrState.pin('step_1', 'color')
+    assert.match(pinnedArr, /color: \[rand\(0, 1, seed: \d+\), 0, 0\]/)
+
+    const vecSource = 'search synth, filter\nseed 7\nnoise().tint(color: vec3(rand(0, 1), 0, 0)).write(o0)'
+    const { state: vecState } = stateFor(vecSource)
+    const beforeVec = value(vecState, 'color', 'step_1')
+    vecState.setSeed(8)
+    assert.equal(vecState.getSeed(), 8)
+    assert.notDeepEqual(value(vecState, 'color', 'step_1'), beforeVec)
+    assert.doesNotMatch(vecState.toDsl(), /object Object/)
 })

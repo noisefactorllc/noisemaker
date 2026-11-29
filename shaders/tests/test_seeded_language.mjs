@@ -588,3 +588,33 @@ test('pick() flattens a choices() list and keeps a vector or an array as one can
         }
     }
 })
+
+test('unparse() preserves random and arithmetic AST nodes in arrays, vec calls, osc(), and midi()', () => {
+    const stripLoc = (v) => JSON.parse(JSON.stringify(v, (k, val) => (k === 'loc' ? undefined : val)))
+    for (const src of [
+        'search synth, filter\nseed 7\nnoise().tint(color: [rand(0, 1), 0, 0]).write(o0)',
+        'search synth, filter\nseed 7\nnoise().tint(color: [1 + rand(0, 0.5), -rand(0, 0.5), 0]).write(o0)',
+        'search synth, filter\nseed 7\nlet c = [rand(0, 1), 0, 0]\nnoise().tint(color: c).write(o0)',
+        'search synth, filter\nseed 7\nnoise().tint(color: vec3(rand(0, 1), 0, 0)).write(o0)',
+        'search synth, filter\nseed 7\nlet c = vec3(rand(0, 1), 0, 0)\nnoise().tint(color: c).write(o0)',
+        'search synth\nseed 7\nnoise(scaleX: osc(pick(sine, tri), min: rand(0, 0.5))).write(o0)',
+        'search synth\nseed 7\nnoise(scaleX: midi(channel: 1, mode: pick(velocity, cc), min: rand(0, 0.5))).write(o0)',
+        'search synth\nseed 7\nlet m = midi(channel: 1, mode: pick(velocity, cc))\nnoise(scaleX: m).write(o0)',
+    ]) {
+        const first = compile(src)
+        assert.deepEqual(errors(first), [], src)
+        const text = unparse(first)
+        assert.doesNotMatch(text, /object Object/, text)
+        const second = compile(text)
+        assert.deepEqual(errors(second), [], text)
+        assert.deepEqual(
+            allSteps(second.plans).map(s => stripLoc(plain(s.args))),
+            allSteps(first.plans).map(s => stripLoc(plain(s.args))),
+            text,
+        )
+        assert.equal(unparse(second), text, `second unparse must stabilize:\n${text}`)
+    }
+    // Midi default mode (4 / velocity) remains omitted when non-random
+    const defaultMidi = unparse(compile('search synth\nseed 7\nlet m = midi(channel: 1, mode: 4)\nnoise(scaleX: m).write(o0)'))
+    assert.doesNotMatch(defaultMidi, /mode:/, defaultMidi)
+})

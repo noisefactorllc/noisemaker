@@ -979,7 +979,7 @@ function unparseCall(call, options = {}) {
             // A value drawn by a random call is written as the call.
             const randomSource = call.randomSources?.[key]
             if (randomSource) {
-                parts.push(`${key}: ${formatLetExpr(randomSource, options)}`)
+                parts.push(`${key}: ${formatLetExpr(randomSource, { ...options, letArguments: true })}`)
                 continue
             }
 
@@ -1038,11 +1038,20 @@ function unparseChain(chain, options = {}) {
 
 // An effect expression in a binding needs the AST writer for the whole chain,
 // including sibling arguments. Keep ordinary bindings on the host formatter.
+function isLetAstExpression(arg) {
+    return arg?.type === 'Call' || arg?.type === 'Chain' || arg?.type === 'Ident' ||
+        arg?.type === 'Random' || arg?.type === 'Binary' || arg?.type === 'Unary' ||
+        arg?.type === 'ArrayLiteral'
+}
+
+function callHasLetAstExpression(call) {
+    return call?.type === 'Call' &&
+        (call.args?.some(isLetAstExpression) || Object.values(call.kwargs || {}).some(isLetAstExpression))
+}
+
 function formatLetBinding(expr, options) {
     const calls = expr?.type === 'Chain' ? expr.chain : [expr]
-    const isExpression = arg => arg?.type === 'Call' || arg?.type === 'Chain' || arg?.type === 'Ident'
-    const hasExpression = calls.some(call => call?.type === 'Call' &&
-        (call.args?.some(isExpression) || Object.values(call.kwargs || {}).some(isExpression)))
+    const hasExpression = calls.some(callHasLetAstExpression)
     return formatLetExpr(expr, hasExpression ? { ...options, letArguments: true } : options)
 }
 
@@ -1106,8 +1115,10 @@ function formatLetExpr(expr, options = {}) {
             return expr.path.join('.')
         case 'ArrayLiteral':
             // Without a case here an array binding fell to formatValue and
-            // stringified as `let p = [object Object]`.
-            return formatSceneAst(expr)
+            // stringified as `let p = [object Object]`. Format each element
+            // with formatLetExpr so Random, Binary, Unary, and nested values
+            // round-trip without failing in the scene-only AST emitter.
+            return `[${(expr.elements || []).map(el => formatLetExpr(el, options)).join(', ')}]`
         case 'Object':
             // Object literals were added to serve scene(), but they are a
             // general expression form and can appear in a let binding, where
@@ -1130,6 +1141,8 @@ function formatLetExpr(expr, options = {}) {
                 Number.isInteger(expr.oscType.value) && expr.oscType.value >= 0 &&
                 expr.oscType.value < oscKindNames.length) {
                 typeStr = `oscKind.${oscKindNames[expr.oscType.value]}`
+            } else if (expr.oscType) {
+                typeStr = formatLetExpr(expr.oscType, options)
             }
             const parts = [`type: ${typeStr}`]
             const pushIfNonDefault = (name, node, def) => {
@@ -1155,8 +1168,10 @@ function formatLetExpr(expr, options = {}) {
                 if (name !== 'velocity') modeStr = `midiMode.${name}`
             } else if (expr.mode?.type === 'Ident') {
                 modeStr = expr.mode.name  // variable reference, no prefix
-            } else if (expr.mode?.type === 'Number' && expr.mode.value !== 4) {
-                modeStr = String(expr.mode.value)
+            } else if (expr.mode?.type === 'Number') {
+                if (expr.mode.value !== 4) modeStr = String(expr.mode.value)
+            } else if (expr.mode) {
+                modeStr = formatLetExpr(expr.mode, options)
             }
             if (modeStr) parts.push(`mode: ${modeStr}`)
             const pushMidiField = (name, node, def) => {
@@ -1207,7 +1222,7 @@ function formatLetExpr(expr, options = {}) {
             return `audio(${parts.join(', ')})`
         }
         case 'Call':
-            return unparseCall(expr, options)
+            return unparseCall(expr, callHasLetAstExpression(expr) ? { ...options, letArguments: true } : options)
         case 'Chain':
             return unparseChain(expr.chain, options)
         case 'Func':
