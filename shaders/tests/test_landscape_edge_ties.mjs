@@ -28,11 +28,41 @@ const browser = await chromium.launch(shaderTestBrowserOptions())
 // `shows` is the value of that face where it was measured.
 const measured = {
     width: 257, height: 129, x: 128, y: 82, shows: [181, 205, 168],
+    // Vertical pan offsets near -0.18 whose isometric rays graze voxel edges on
+    // this 257 by 129 frame; both backends must match across the entire frame.
+    panSweep: [
+        -0.18000094592571259,
+        -0.18000093102455139,
+        -0.1800009161233902,
+        -0.180000901222229,
+        -0.18000002205371857,
+        -0.18000000715255737,
+        -0.17999999225139618,
+        -0.17999997735023499,
+        -0.1799999624490738,
+        -0.1799999475479126
+    ],
     dsl: `search synth, synth3d, render
 
 noise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)
 gradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)
 heightmap3d(heightTex: read(o1), tex: read(o2), volumeSize: x128).renderLandscape3d(panY: -0.18).write(o0)
+render(o0)`
+}
+
+// Portrait framing of the same program exercises the width-fit branch of the
+// isometric span calculation across both backends.
+const portraitMeasured = {
+    width: 129, height: 257,
+    dsl: measured.dsl
+}
+
+// Portrait tiled rendering at non-unit zoom exercises nonzero tileOffset,
+// fullResolution, width-fit division, and zoom scaling on both backends.
+const portraitTiled = {
+    width: 64, height: 96, tileWidth: 32, tileHeight: 48,
+    dsl: `search synth3d, render
+shape3d(volumeSize: x32).renderLandscape3d(zoom: 1.25, panY: -0.18).write(o0)
 render(o0)`
 }
 
@@ -63,7 +93,7 @@ async function openRenderer(backend, { width, height }) {
         window.tieRenderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width, height,
             basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
         await tieRenderer.loadManifest()
-        await tieRenderer.loadEffects(['synth/noise', 'synth/gradient', 'synth/solid', 'synth3d/heightmap3d', 'render/renderLandscape3d'])
+        await tieRenderer.loadEffects(['synth/noise', 'synth/gradient', 'synth/solid', 'synth3d/heightmap3d', 'synth3d/shape3d', 'render/renderLandscape3d'])
     }, { baseUrl, backend, width, height })
     const shown = async () => PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true }))
     const pixel = (frame, x, y) => Array.from(frame.data.subarray((y * frame.width + x) * 4, (y * frame.width + x) * 4 + 4)).join(',')
@@ -90,8 +120,31 @@ async function openRenderer(backend, { width, height }) {
 
 // Every backend and view is checked before the verdict, so one run shows each failure.
 const failures = []
+function diffPixels(a, b) {
+    assert.equal(a.width, b.width)
+    assert.equal(a.height, b.height)
+    const diffs = []
+    for (let y = 0; y < a.height; y++) {
+        for (let x = 0; x < a.width; x++) {
+            const o = (y * a.width + x) * 4
+            if (a.data[o] !== b.data[o] || a.data[o + 1] !== b.data[o + 1]
+                || a.data[o + 2] !== b.data[o + 2] || a.data[o + 3] !== b.data[o + 3]) {
+                diffs.push({
+                    x, y,
+                    webgl2: Array.from(a.data.subarray(o, o + 4)).join(','),
+                    webgpu: Array.from(b.data.subarray(o, o + 4)).join(',')
+                })
+            }
+        }
+    }
+    return diffs
+}
 try {
     const centerColumns = {}
+    const wholeFrames = {}
+    const portraitFrames = {}
+    const tiledUntiledFrames = {}
+    const sweepFrames = { webgl2: [], webgpu: [] }
     for (const backend of ['webgl2', 'webgpu']) {
         // The measured program. On the rows where the pixels on both sides of
         // the center column show one lit wall, the column shows that wall too.
@@ -104,6 +157,7 @@ try {
         }, measured.dsl)
         assert.equal(name, backend, 'requested backend must execute')
         const wholeFrame = await whole.shown()
+        wholeFrames[backend] = wholeFrame
         const column = (measured.width - 1) / 2
         const rgb = (x, y) => whole.pixel(wholeFrame, x, y).split(',').slice(0, 3).map(Number)
         const rows = Array.from({ length: measured.height }, (_, y) => y)
@@ -129,8 +183,74 @@ try {
             failures.push(`${backend}: the measured pixel ${measured.x},${measured.y} looks at the lit wall through a voxel edge, and shows ${whole.pixel(wholeFrame, measured.x, measured.y)}, not its +z face ${measured.shows.join(',')}`)
         }
         centerColumns[backend] = rows.map(y => whole.pixel(wholeFrame, column, y)).join(' ')
+        for (const panY of measured.panSweep) {
+            await whole.page.evaluate(async panY => {
+                const r = tieRenderer
+                const step = r.pipeline.graph.passes.find(p => p.effectFunc === 'renderLandscape3d').stepIndex
+                r.applyStepParameterValues({ [`step_${step}`]: { panY: Math.fround(panY) } })
+                r.render(0); r.render(0)
+                await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
+            }, panY)
+            sweepFrames[backend].push({ panY, frame: await whole.shown() })
+        }
         assert.deepEqual(whole.errors, [], `${backend} console errors`)
         await whole.page.close()
+
+        const portrait = await openRenderer(backend, portraitMeasured)
+        const portraitBackend = await portrait.page.evaluate(async dsl => {
+            const r = tieRenderer
+            await r.compile(dsl); r.stop(); r.render(0); r.render(0); r.render(0)
+            await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
+            return r.pipeline.backend.getName().toLowerCase()
+        }, portraitMeasured.dsl)
+        assert.equal(portraitBackend, backend, 'requested backend must execute')
+        portraitFrames[backend] = await portrait.shown()
+        assert.deepEqual(portrait.errors, [], `${backend} portrait console errors`)
+        await portrait.page.close()
+
+        const untiled = await openRenderer(backend, portraitTiled)
+        const untiledBackend = await untiled.page.evaluate(async dsl => {
+            const r = tieRenderer
+            await r.compile(dsl); r.stop(); r.render(0); r.render(0)
+            await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
+            return r.pipeline.backend.getName().toLowerCase()
+        }, portraitTiled.dsl)
+        assert.equal(untiledBackend, backend, 'requested backend must execute')
+        const untiledFrame = await untiled.shown()
+        tiledUntiledFrames[backend] = untiledFrame
+        assert.deepEqual(untiled.errors, [], `${backend} untiled portrait console errors`)
+        await untiled.page.close()
+
+        const tiled = await openRenderer(backend, { width: portraitTiled.tileWidth, height: portraitTiled.tileHeight })
+        const tiledBackend = await tiled.page.evaluate(async dsl => {
+            const r = tieRenderer
+            await r.compile(dsl); r.stop()
+            return r.pipeline.backend.getName().toLowerCase()
+        }, portraitTiled.dsl)
+        assert.equal(tiledBackend, backend, 'requested backend must execute')
+        const stitched = { width: portraitTiled.width, height: portraitTiled.height, data: Buffer.alloc(portraitTiled.width * portraitTiled.height * 4) }
+        for (const offset of [[0, 0], [portraitTiled.tileWidth, 0], [0, portraitTiled.tileHeight], [portraitTiled.tileWidth, portraitTiled.tileHeight]]) {
+            await tiled.page.evaluate(async ({ offset, fullResolution }) => {
+                const r = tieRenderer
+                r.setTileRegion({ offset, fullResolution, renderScale: 1 })
+                r.render(0); r.render(0)
+                await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
+            }, { offset, fullResolution: [portraitTiled.width, portraitTiled.height] })
+            const tileFrame = await tiled.shown()
+            for (let row = 0; row < portraitTiled.tileHeight; row++) {
+                const fullRow = portraitTiled.height - offset[1] - portraitTiled.tileHeight + row
+                const dstOffset = (fullRow * portraitTiled.width + offset[0]) * 4
+                const srcOffset = row * portraitTiled.tileWidth * 4
+                tileFrame.data.copy(stitched.data, dstOffset, srcOffset, srcOffset + portraitTiled.tileWidth * 4)
+            }
+        }
+        const stitchDiffs = diffPixels(untiledFrame, stitched)
+        if (stitchDiffs.length) {
+            const first = stitchDiffs[0]
+            failures.push(`${backend}: portrait tiled render mismatch vs untiled: ${stitchDiffs.length} differing pixel(s), first at (${first.x},${first.y}) untiled=${first.webgl2} tiled=${first.webgpu}`)
+        }
+        assert.deepEqual(tiled.errors, [], `${backend} tiled portrait console errors`)
+        await tiled.page.close()
 
         // Orthographic view, on every compiler. Where the pixels on both sides
         // of the center column look at the cliff face, so does the column.
@@ -162,6 +282,28 @@ try {
     }
     if (centerColumns.webgpu !== centerColumns.webgl2) {
         failures.push('both backends must show the same center column in the measured program')
+    }
+    const wholeDiffs = diffPixels(wholeFrames.webgl2, wholeFrames.webgpu)
+    if (wholeDiffs.length) {
+        const first = wholeDiffs[0]
+        failures.push(`measured program full-frame mismatch between webgl2 and webgpu: ${wholeDiffs.length} differing pixel(s), first at (${first.x},${first.y}) webgl2=${first.webgl2} webgpu=${first.webgpu}`)
+    }
+    for (let i = 0; i < measured.panSweep.length; i++) {
+        const diffs = diffPixels(sweepFrames.webgl2[i].frame, sweepFrames.webgpu[i].frame)
+        if (diffs.length) {
+            const sample = diffs.slice(0, 4).map(d => `(${d.x},${d.y}) webgl2=${d.webgl2} webgpu=${d.webgpu}`).join('; ')
+            failures.push(`panY=${measured.panSweep[i]} full-frame mismatch between webgl2 and webgpu: ${diffs.length} differing pixel(s): ${sample}`)
+        }
+    }
+    const portraitDiffs = diffPixels(portraitFrames.webgl2, portraitFrames.webgpu)
+    if (portraitDiffs.length) {
+        const first = portraitDiffs[0]
+        failures.push(`portrait measured program full-frame mismatch between webgl2 and webgpu: ${portraitDiffs.length} differing pixel(s), first at (${first.x},${first.y}) webgl2=${first.webgl2} webgpu=${first.webgpu}`)
+    }
+    const tiledCrossDiffs = diffPixels(tiledUntiledFrames.webgl2, tiledUntiledFrames.webgpu)
+    if (tiledCrossDiffs.length) {
+        const first = tiledCrossDiffs[0]
+        failures.push(`portrait zoomed program full-frame mismatch between webgl2 and webgpu: ${tiledCrossDiffs.length} differing pixel(s), first at (${first.x},${first.y}) webgl2=${first.webgl2} webgpu=${first.webgpu}`)
     }
     assert.deepEqual(failures, [])
     console.log('PASS a voxel ray through an edge shows the face the neighboring voxels leave exposed, in both views and on both backends')
