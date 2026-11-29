@@ -230,11 +230,29 @@ test('removing a literal pick() argument before a random call changes that call\
 })
 
 test('an engine change to a seed parameter\'s range changes its inherited seeds', () => {
-    const compiled = run('seed 3\nnoise().write(o0)')
-    const u = compiled.draws.get('synth.noise@noise_1/seed/inherit')
-    const { min, max } = definitions['synth/noise'].globals.seed
-    assert.equal(compiled.arg(0, 'seed'), randIntFrom(u, Math.ceil(min), Math.floor(max)))
-    assert.notEqual(randIntFrom(u, Math.ceil(min), Math.floor(max) + 1), compiled.arg(0, 'seed'), 'the same draw over a wider range gives another seed')
+    const noise = definitions['synth/noise']
+    const { min, max } = noise.globals.seed
+    const before = run('seed 3\nnoise().write(o0)')
+    const u = before.draws.get('synth.noise@noise_1/seed/inherit')
+    assert.equal(before.arg(0, 'seed'), randIntFrom(u, Math.ceil(min), Math.floor(max)))
+
+    const widened = {
+        ...noise,
+        globals: {
+            ...noise.globals,
+            seed: { ...noise.globals.seed, max: max + 1 }
+        }
+    }
+    renderer.registerEffectWithRuntime({ namespace: 'synth', name: noise.name, instance: widened })
+    try {
+        const after = run('seed 3\nnoise().write(o0)')
+        assert.deepEqual(changed(before, after), [])
+        assert.equal(after.draws.get('synth.noise@noise_1/seed/inherit'), u)
+        assert.equal(after.arg(0, 'seed'), randIntFrom(u, Math.ceil(min), Math.floor(max) + 1))
+        assert.notEqual(after.arg(0, 'seed'), before.arg(0, 'seed'), 'the same draw over a wider range gives another seed')
+    } finally {
+        renderer.registerEffectWithRuntime({ namespace: 'synth', name: noise.name, instance: noise })
+    }
 })
 
 test('adding an _id: equal to the occurrence name changes no draw', () => {
@@ -264,9 +282,41 @@ test('another _id: on a use changes every draw under that use', () => {
 })
 
 test('keys name the op and the parameter, so a renamed effect or parameter draws anew', () => {
-    const compiled = run('seed 3\nnoise().tint(alpha: rand()).write(o0)')
-    assert.ok(compiled.draws.has('filter.tint@tint_1/alpha'))
-    assert.ok([...compiled.draws.keys()].every(key => key.includes('synth.noise@') || key.includes('filter.tint@')))
+    const tint = definitions['filter/tint']
+    const before = run('seed 3\nnoise().tint(alpha: rand()).write(o0)')
+    assert.ok(before.draws.has('filter.tint@tint_1/alpha'))
+    assert.ok([...before.draws.keys()].every(key => key.includes('synth.noise@') || key.includes('filter.tint@')))
+
+    const renamedParamGlobals = {}
+    for (const [key, spec] of Object.entries(tint.globals)) {
+        renamedParamGlobals[key === 'alpha' ? 'opacity' : key] = spec
+    }
+    const renamedParamTint = { ...tint, globals: renamedParamGlobals }
+    renderer.registerEffectWithRuntime({ namespace: 'filter', name: tint.name, instance: renamedParamTint })
+    try {
+        const afterParam = run('seed 3\nnoise().tint(opacity: rand()).write(o0)')
+        assert.deepEqual(changed(before, afterParam), [
+            'filter.tint@tint_1/alpha',
+            'filter.tint@tint_1/opacity'
+        ])
+        assert.ok(afterParam.draws.has('filter.tint@tint_1/opacity'))
+        assert.ok(!afterParam.draws.has('filter.tint@tint_1/alpha'))
+        assert.notEqual(afterParam.arg(1, 'opacity'), before.arg(1, 'alpha'), 'a renamed parameter draws a new value')
+        assert.equal(afterParam.arg(0, 'seed'), before.arg(0, 'seed'), 'unrelated draws stay unchanged')
+    } finally {
+        renderer.registerEffectWithRuntime({ namespace: 'filter', name: tint.name, instance: tint })
+    }
+
+    const renamedEffect = { ...tint, name: 'Wash', func: 'wash' }
+    renderer.registerEffectWithRuntime({ namespace: 'filter', name: renamedEffect.name, instance: renamedEffect })
+    const afterEffect = run('seed 3\nnoise().wash(alpha: rand()).write(o0)')
+    assert.deepEqual(changed(before, afterEffect), [
+        'filter.tint@tint_1/alpha',
+        'filter.wash@wash_1/alpha'
+    ])
+    assert.ok(afterEffect.draws.has('filter.wash@wash_1/alpha'))
+    assert.notEqual(afterEffect.arg(1, 'alpha'), before.arg(1, 'alpha'), 'a renamed effect draws a new value')
+    assert.equal(afterEffect.arg(0, 'seed'), before.arg(0, 'seed'), 'unrelated draws stay unchanged')
 })
 
 test('a save and a reopen change no draw', () => {
