@@ -786,9 +786,12 @@ carry the lifecycle functions of Section 5 (``onInit``, ``onUpdate``,
      - Per-binding sampler selection on WebGPU: ``default``, ``nearest``,
        ``repeat`` or ``mipmap``. WebGL2 ignores it.
    * - pass ``viewport``
-     - Per-pass viewport box: ``x``, ``y``, ``w`` and ``h`` numbers, or
-       ``width`` and ``height`` dimension specifications that resolve against
-       current uniforms and screen dimensions per frame.
+     - Per-pass viewport box honored by WebGL2 and WebGPU for texture and
+       screen outputs: ``x``, ``y``, ``w`` and ``h`` numbers, or ``width`` and
+       ``height`` dimension specifications that resolve against current
+       uniforms and screen dimensions per frame. Omitted ``x`` and ``y``
+       resolve to ``0``; ``y: 0`` addresses the bottom row of the presented
+       image.
    * - pass ``conditions``
      - ``runIf`` and ``skipIf`` predicates, evaluated per frame before
        dispatch.

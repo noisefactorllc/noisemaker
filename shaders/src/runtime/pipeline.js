@@ -2948,9 +2948,9 @@ export class Pipeline {
      * @param {number} screenSize - Screen dimension for relative specs
      * @param {object} [uniforms] - Current uniform values for param references
      */
-    resolveDimension(spec, screenSize, uniforms = {}) {
+    resolveDimension(spec, screenSize, uniforms = {}, { min = 1 } = {}) {
         if (typeof spec === 'number') {
-            return Math.max(1, Math.floor(spec))
+            return Math.max(min, Math.floor(spec))
         }
 
         // 'input' and 'resolution' are validator-accepted dimension keywords
@@ -2963,7 +2963,7 @@ export class Pipeline {
 
         if (typeof spec === 'string' && spec.endsWith('%')) {
             const percent = parseFloat(spec)
-            return Math.max(1, Math.floor(screenSize * percent / 100))
+            return Math.max(min, Math.floor(screenSize * percent / 100))
         }
 
         if (typeof spec === 'object') {
@@ -3009,7 +3009,7 @@ export class Pipeline {
                     }
                 }
 
-                return Math.max(1, Math.floor(value))
+                return Math.max(min, Math.floor(value))
             }
 
             // Handle screen-divide spec: { screenDivide: 'zoom' }
@@ -3017,7 +3017,7 @@ export class Pipeline {
             if (spec.screenDivide !== undefined) {
                 let divisor = uniforms[spec.screenDivide] ?? spec.default ?? 1
                 if (!Number.isFinite(Number(divisor))) divisor = spec.default ?? 1
-                return Math.max(1, Math.round(screenSize / divisor))
+                return Math.max(min, Math.round(screenSize / divisor))
             }
 
             // Handle scale-based spec
@@ -3031,7 +3031,7 @@ export class Pipeline {
                         computed = Math.min(spec.clamp.max, computed)
                     }
                 }
-                return Math.max(1, computed)
+                return Math.max(min, computed)
             }
         }
 
@@ -3668,8 +3668,8 @@ export class Pipeline {
 
         const box = cacheHolder._viewportBox
         const uniforms = pass.uniforms || {}
-        box.x = this.resolveDimension(spec.x ?? 0, this.width, uniforms)
-        box.y = this.resolveDimension(spec.y ?? 0, this.height, uniforms)
+        box.x = this.resolveDimension(spec.x ?? 0, this.width, uniforms, { min: 0 })
+        box.y = this.resolveDimension(spec.y ?? 0, this.height, uniforms, { min: 0 })
         const widthSpec = spec.w ?? spec.width
         const heightSpec = spec.h ?? spec.height
         box.w = widthSpec !== undefined ? this.resolveDimension(widthSpec, this.width, uniforms) : this.width

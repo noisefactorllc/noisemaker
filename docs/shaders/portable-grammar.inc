@@ -64,7 +64,7 @@
    * - ``viewport``
      - object with ``x``, ``y``, ``w``, ``h``, ``width``, ``height``
      - WebGL2, WebGPU
-     - The pass region: ``x``, ``y``, ``w`` and ``h`` in pixels, or ``width`` and ``height`` in the size grammar. When the pass writes a texture, both backends render to the full size of that texture.
+     - The pass region: ``x``, ``y``, ``w`` and ``h`` in pixels, or ``width`` and ``height`` in the size grammar. Honored on both texture and screen outputs; omitted ``x`` and ``y`` resolve to ``0`` and ``y: 0`` addresses the bottom row of the presented image.
    * - ``conditions``
      - object with ``runIf``, ``skipIf``
      - WebGL2, WebGPU

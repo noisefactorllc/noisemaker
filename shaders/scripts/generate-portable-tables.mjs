@@ -39,7 +39,7 @@ const PASS = {
     workgroups: ['WebGPU', 'The compute dispatch size in workgroups, for each dimension. A legacy definition may also give a uniform name, which has no effect; version 2 refuses one.'],
     storageBuffers: ['none', 'Legacy only. It has no effect: the WebGPU backend allocates storage buffers from the shader bindings. Version 2 refuses it.'],
     storageTextures: [BOTH, 'Storage binding name to the texture a compute pass writes: ``outputTex``, a texture the effect declares or a ``global_`` surface. WebGL2 runs the pass\'s GLSL program as a fragment pass that writes the same texture (Limitations below).'],
-    viewport: [BOTH, 'The pass region: ``x``, ``y``, ``w`` and ``h`` in pixels, or ``width`` and ``height`` in the size grammar. When the pass writes a texture, both backends render to the full size of that texture.'],
+    viewport: [BOTH, 'The pass region: ``x``, ``y``, ``w`` and ``h`` in pixels, or ``width`` and ``height`` in the size grammar. Honored on both texture and screen outputs; omitted ``x`` and ``y`` resolve to ``0`` and ``y: 0`` addresses the bottom row of the presented image.'],
     conditions: [BOTH, '``runIf`` and ``skipIf``: lists of ``{ "uniform", "equals" }``. Each compares a declared global with its value by strict equality, each frame.'],
     defines: [BOTH, 'Preprocessor definitions. The pass runs its own build of its program with them.'],
     uniforms: [BOTH, 'Shader uniform to a global name, or to a numeric literal.'],

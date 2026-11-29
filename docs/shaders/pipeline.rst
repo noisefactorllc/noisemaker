@@ -619,10 +619,12 @@ The effect expander copies authored pass fields (``name``, ``type``, ``clear``,
   ``Pipeline.resolvePassViewport()`` per frame, resolving dimension expressions
   (numbers, percentages, ``screen``, and ``{param}`` / ``{screenDivide}`` /
   ``{scale, clamp}`` objects on ``width`` and ``height`` keys, alongside numeric
-  ``x``, ``y``, ``w``, and ``h`` offsets) against current pass uniforms and screen dimensions
-  into a cached ``viewportResolved`` ``{x, y, w, h}`` rectangle that tracks
-  uniform updates without per-frame allocations. The WebGPU and WebGL2
-  backends prefer ``viewportResolved`` in their fallback viewport paths, while
+  ``x``, ``y``, ``w``, and ``h`` offsets; omitted ``x`` and ``y`` resolve to 0)
+  against current pass uniforms and screen dimensions into a cached
+  ``viewportResolved`` ``{x, y, w, h}`` rectangle that tracks uniform updates
+  without per-frame allocations. Both WebGL2 and WebGPU honor
+  ``viewportResolved`` (or raw ``pass.viewport``) for texture-output and screen
+  passes, with ``y: 0`` addressing the bottom row of the presented image, while
   the authored specification remains queryable on ``pass.viewport`` and fully
   numeric viewports pass through unchanged.
 
