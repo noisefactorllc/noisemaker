@@ -1362,14 +1362,17 @@ export class AudioInputManager {
      * Disable audio input
      */
     disable() {
-        const wasActive = this._enabled || !!this._enablePromise ||
+        const wasEnabled = this._enabled
+        const wasActive = wasEnabled || !!this._enablePromise ||
             !!this._stream || !!this._audioContext || !!this._animationId || this._captures.size > 0
         this._generation++
         this._enablePromise = null
         if (!wasActive) return
 
         this._releaseResources()
-        this._notifyStatus('Audio input disabled')
+        if (wasEnabled) {
+            this._notifyStatus('Audio input disabled')
+        }
     }
 
     _releaseResources() {

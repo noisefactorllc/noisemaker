@@ -1567,7 +1567,7 @@ await asyncTest('AudioInputManager disable cancels a pending getUserMedia reques
         assertEqual(contextConstructs, 0, 'cancelled request must not construct AudioContext')
         assertEqual(stateCalls, 0, 'cancelled request must not install renderer audio state')
         assertEqual(rafCallbacks.length, 0, 'cancelled request must not start update loop')
-        assert(!statuses.includes('Audio input enabled'), 'cancelled request must not emit enabled status')
+        assertEqual(statuses.length, 0, 'cancelling a pending enable must not emit status notifications')
     })
 })
 
@@ -1624,7 +1624,7 @@ await asyncTest('AudioInputManager disable cancels an in-flight enable during ca
         assertEqual(audioState.getDeviceChannelState({ id: 'fixture-device', channel: 1 }), null,
             'disable during _syncCaptures must disconnect the registered device')
         assertEqual(rafCallbacks.length, 0, 'cancelled enable must not start the update loop')
-        assert(!statuses.includes('Audio input enabled'), 'cancelled enable must not emit enabled status')
+        assertEqual(statuses.length, 0, 'cancelling enable during capture sync must not emit status notifications')
     })
 })
 
