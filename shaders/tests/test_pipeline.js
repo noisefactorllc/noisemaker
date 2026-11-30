@@ -1468,4 +1468,115 @@ test('Pipeline - A rejected candidate graph leaves the accepted programs in the 
     }
 })
 
+test('Pipeline - recreateTexturePreserving cleans up temporary preserve texture on copy or create failure', () => {
+    const makeHarness = ({ failOn, failDestroyTmp = false } = {}) => {
+        const calls = []
+        const textures = new Map([
+            ['buf', { width: 16, height: 16, format: 'rgba16f', is3D: false, persistent: true }]
+        ])
+        const backend = {
+            textures,
+            createTexture(id, spec) {
+                calls.push(`create:${id}`)
+                if (failOn === 'createTmp' && id === 'buf__preserve_tmp') throw new Error('create tmp failed')
+                if (failOn === 'createTarget' && id === 'buf') throw new Error('create target failed')
+                textures.set(id, { ...spec, is3D: false })
+            },
+            copyTexture(src, dst) {
+                calls.push(`copy:${src}->${dst}`)
+                if (failOn === 'copyOut' && dst === 'buf__preserve_tmp') throw new Error('copy out failed')
+                if (failOn === 'copyBack' && src === 'buf__preserve_tmp') throw new Error('copy back failed')
+            },
+            destroyTexture(id) {
+                calls.push(`destroy:${id}`)
+                textures.delete(id)
+                if (failDestroyTmp && id === 'buf__preserve_tmp') throw new Error('destroy tmp failed')
+            }
+        }
+        const pipeline = new Pipeline({ passes: [], textures: new Map() }, backend)
+        return { backend, pipeline, calls }
+    }
+
+    // Normal persistent preservation sequence
+    {
+        const { backend, pipeline, calls } = makeHarness()
+        pipeline.recreateTexturePreserving('buf', { width: 32, height: 32, format: 'rgba16f', persistent: true })
+        const expected = [
+            'create:buf__preserve_tmp',
+            'copy:buf->buf__preserve_tmp',
+            'destroy:buf',
+            'create:buf',
+            'copy:buf__preserve_tmp->buf',
+            'destroy:buf__preserve_tmp'
+        ]
+        if (calls.join() !== expected.join()) {
+            throw new Error(`Unexpected normal preserve call sequence: ${calls.join(', ')}`)
+        }
+        if (backend.textures.has('buf__preserve_tmp')) {
+            throw new Error('Temporary preserve texture must not remain after normal recreate')
+        }
+    }
+
+    // Failure after temp texture allocation must always destroy buf__preserve_tmp
+    for (const [failOn, expectedMsg] of [
+        ['copyOut', 'copy out failed'],
+        ['createTarget', 'create target failed'],
+        ['copyBack', 'copy back failed']
+    ]) {
+        const { backend, pipeline, calls } = makeHarness({ failOn })
+        let caught = null
+        try {
+            pipeline.recreateTexturePreserving('buf', { width: 32, height: 32, format: 'rgba16f', persistent: true })
+        } catch (err) {
+            caught = err
+        }
+        if (caught?.message !== expectedMsg) {
+            throw new Error(`${failOn}: expected ${expectedMsg}, got ${caught?.message}`)
+        }
+        if (backend.textures.has('buf__preserve_tmp')) {
+            throw new Error(`${failOn}: leaked buf__preserve_tmp in backend.textures`)
+        }
+        if (!calls.includes('destroy:buf__preserve_tmp')) {
+            throw new Error(`${failOn}: expected destroy:buf__preserve_tmp, calls=${calls.join(', ')}`)
+        }
+    }
+
+    // Failure while allocating buf__preserve_tmp must not call destroyTexture on it
+    {
+        const { backend, pipeline, calls } = makeHarness({ failOn: 'createTmp' })
+        let caught = null
+        try {
+            pipeline.recreateTexturePreserving('buf', { width: 32, height: 32, format: 'rgba16f', persistent: true })
+        } catch (err) {
+            caught = err
+        }
+        if (caught?.message !== 'create tmp failed') {
+            throw new Error(`createTmp: expected create tmp failed, got ${caught?.message}`)
+        }
+        if (calls.includes('destroy:buf__preserve_tmp')) {
+            throw new Error(`createTmp: must not destroy uncreated temp texture, calls=${calls.join(', ')}`)
+        }
+        if (!backend.textures.has('buf')) {
+            throw new Error('createTmp: original texture must remain intact')
+        }
+    }
+
+    // Cleanup throw during unwinding must not mask the original error
+    {
+        const { backend, pipeline } = makeHarness({ failOn: 'copyOut', failDestroyTmp: true })
+        let caught = null
+        try {
+            pipeline.recreateTexturePreserving('buf', { width: 32, height: 32, format: 'rgba16f', persistent: true })
+        } catch (err) {
+            caught = err
+        }
+        if (caught?.message !== 'copy out failed') {
+            throw new Error(`Expected original error to propagate, got ${caught?.message}`)
+        }
+        if (backend.textures.has('buf__preserve_tmp')) {
+            throw new Error('Temporary preserve texture must be removed even when destroy throws')
+        }
+    }
+})
+
 runTests()

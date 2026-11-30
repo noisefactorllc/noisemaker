@@ -1664,8 +1664,8 @@ export class Pipeline {
         const existingTex = this.backend.textures?.get?.(texId)
         let preserveId = null
         if (existingTex && !existingTex.is3D && existingTex.persistent) {
-            preserveId = `${texId}__preserve_tmp`
-            this.backend.createTexture(preserveId, {
+            const tmpId = `${texId}__preserve_tmp`
+            this.backend.createTexture(tmpId, {
                 width: existingTex.width,
                 height: existingTex.height,
                 format: existingTex.format,
@@ -1673,13 +1673,29 @@ export class Pipeline {
                 // path even when this temporary has the same dimensions.
                 usage: ['render', 'sample', 'copySrc', 'copyDst']
             })
-            this.backend.copyTexture(texId, preserveId)
+            preserveId = tmpId
         }
-        this.backend.destroyTexture(texId)
-        this.backend.createTexture(texId, spec)
-        if (preserveId) {
-            this.backend.copyTexture(preserveId, texId)
-            this.backend.destroyTexture(preserveId)
+        let failed = false
+        try {
+            if (preserveId) {
+                this.backend.copyTexture(texId, preserveId)
+            }
+            this.backend.destroyTexture(texId)
+            this.backend.createTexture(texId, spec)
+            if (preserveId) {
+                this.backend.copyTexture(preserveId, texId)
+            }
+        } catch (err) {
+            failed = true
+            throw err
+        } finally {
+            if (preserveId) {
+                if (failed) {
+                    try { this.backend.destroyTexture(preserveId) } catch { /* preserve original error */ }
+                } else {
+                    this.backend.destroyTexture(preserveId)
+                }
+            }
         }
     }
 
