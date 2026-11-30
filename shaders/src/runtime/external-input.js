@@ -1263,8 +1263,8 @@ export class AudioInputManager {
      * @returns {Promise<boolean>} Whether audio was successfully enabled
      */
     enable() {
-        if (this._enabled) return Promise.resolve(true)
         if (this._enablePromise) return this._enablePromise
+        if (this._enabled) return Promise.resolve(true)
 
         if (!AudioInputManager.isSupported()) {
             console.warn('Web Audio API or getUserMedia not supported')
@@ -1338,13 +1338,15 @@ export class AudioInputManager {
                 defaultChannels: true
             })
 
-            // Sync selected captures before marking enabled and starting the loop
+            // Mark enabled before syncing selected captures so disable() and
+            // toggle() during capture enumeration preserve baseline disable
+            // semantics, then re-check generation before starting the loop.
+            this._enabled = true
             this._requirementsCheckTick = 0
             this._lastUnmetWarning = ''
             await this._syncCaptures()
             if (generation !== this._generation) return false
 
-            this._enabled = true
             this._updateLoop()
 
             this._notifyStatus('Audio input enabled')

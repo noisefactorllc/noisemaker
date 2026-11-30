@@ -1624,7 +1624,65 @@ await asyncTest('AudioInputManager disable cancels an in-flight enable during ca
         assertEqual(audioState.getDeviceChannelState({ id: 'fixture-device', channel: 1 }), null,
             'disable during _syncCaptures must disconnect the registered device')
         assertEqual(rafCallbacks.length, 0, 'cancelled enable must not start the update loop')
-        assertEqual(statuses.length, 0, 'cancelling enable during capture sync must not emit status notifications')
+        assertEqual(statuses.length, 1, 'disable during capture sync should emit only disabled status')
+        assertEqual(statuses[0], 'Audio input disabled',
+            'disable during capture sync should preserve baseline disabled status notification')
+    })
+})
+
+await asyncTest('AudioInputManager toggle disables an in-flight enable during capture sync', async () => {
+    let resolveDevices
+    const devicesPromise = new Promise(resolve => { resolveDevices = resolve })
+    let trackStops = 0
+    let contextCloses = 0
+    const statuses = []
+    const audioState = new AudioState()
+    const manager = new AudioInputManager({
+        setAudioState: () => audioState,
+        pipeline: {
+            getAudioInputRequirements: () => ({
+                needsLegacy: true,
+                needsLegacyRaw: false,
+                selected: []
+            })
+        }
+    })
+    manager.onStatusChange(status => statuses.push(status))
+
+    await withAudioManagerEnvironment({
+        getUserMedia: async () => {
+            const track = {
+                label: 'Fixture Microphone',
+                getSettings: () => ({ deviceId: 'fixture-device', channelCount: 2 }),
+                stop: () => { trackStops++ }
+            }
+            return { getAudioTracks: () => [track], getTracks: () => [track] }
+        },
+        enumerateDevices: () => devicesPromise
+    }, async ({ rafCallbacks }) => {
+        const BaseAudioContext = globalThis.AudioContext
+        globalThis.AudioContext = class TrackingAudioContext extends BaseAudioContext {
+            close() {
+                contextCloses++
+                super.close()
+            }
+        }
+
+        const enabling = manager.enable()
+        await Promise.resolve()
+        await Promise.resolve()
+        const toggled = await manager.toggle()
+        resolveDevices([])
+
+        assertEqual(toggled, false, 'toggle during capture sync must disable and return false')
+        assertEqual(await enabling, false, 'enable cancelled by toggle must resolve to false')
+        assertEqual(manager.enabled, false, 'manager must remain disabled after toggle off')
+        assertEqual(trackStops, 1, 'toggle off during capture sync must stop stream tracks')
+        assertEqual(contextCloses, 1, 'toggle off during capture sync must close AudioContext')
+        assertEqual(rafCallbacks.length, 0, 'toggle off during capture sync must not start update loop')
+        assertEqual(statuses.length, 1, 'toggle off during capture sync should emit only disabled status')
+        assertEqual(statuses[0], 'Audio input disabled',
+            'toggle off during capture sync should preserve baseline disabled status notification')
     })
 })
 
