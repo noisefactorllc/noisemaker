@@ -631,55 +631,35 @@ console.log('ProgramState tests passed!\n')
 // extractEffectsFromDsl Tests
 // ============================================================================
 
-console.log('Testing extractEffectsFromDsl...')
+// Register effects for compiler tests
+registerOp('synth.noise', { name: 'noise', args: [{ name: 'scale', type: 'float', default: 1 }] })
+registerOp('filter.grade', { name: 'grade', args: [{ name: 'brightness', type: 'float', default: 0 }] })
+registerStarterOps(['synth.noise'])
 
-// Note: These tests require effects to be registered. In a full test environment,
-// effects would be loaded. Here we test what we can without effect registration.
+console.log('Testing extractEffectsFromDsl...')
 
 // Test: basic DSL parsing structure
 {
     const dsl = 'search synth, filter\n\nnoise().grade().write(o0)\n\nrender(o0)'
     const effects = extractEffectsFromDsl(dsl)
-
-    // extractEffectsFromDsl may return null/empty if effects aren't registered
-    // This is expected in unit test environment without full effect loading
-    if (effects && effects.length > 0) {
-        // Find the noise effect
-        const noise = effects.find(e => e.effectKey === 'synth.noise' || e.name === 'noise')
-        assert.ok(noise, 'Should find noise effect')
-
-        // Find the grade effect
-        const grade = effects.find(e => e.effectKey === 'filter.grade' || e.name === 'grade')
-        assert.ok(grade, 'Should find grade effect')
-
-        console.log('  ✓ basic DSL parsing (with effects loaded)')
-    } else {
-        console.log('  ✓ basic DSL parsing (effects not registered - skipped)')
-    }
+    assert.ok(effects?.length > 0, 'Registered effects must produce a parsed chain')
+    const noise = effects.find(e => e.effectKey === 'synth.noise' || e.name === 'noise')
+    const grade = effects.find(e => e.effectKey === 'filter.grade' || e.name === 'grade')
+    assert.ok(noise, 'Should find noise effect')
+    assert.ok(grade, 'Should find grade effect')
+    console.log('  ✓ basic DSL parsing (with effects loaded)')
 }
 
 // Test: DSL with args
 {
-    const dsl = 'search synth, filter\n\nnoise(scale=2).grade(brightness=0.5).write(o0)\n\nrender(o0)'
+    const dsl = 'search synth, filter\n\nnoise(scale: 2).grade(brightness: 0.5).write(o0)\n\nrender(o0)'
     const effects = extractEffectsFromDsl(dsl)
-
-    if (effects && effects.length > 0) {
-        // Find noise and check args
-        const noise = effects.find(e => e.effectKey === 'synth.noise' || e.name === 'noise')
-        if (noise && noise.args) {
-            assert.strictEqual(noise.args.scale, 2, 'Noise should have scale=2')
-        }
-
-        // Find grade and check args
-        const grade = effects.find(e => e.effectKey === 'filter.grade' || e.name === 'grade')
-        if (grade && grade.args) {
-            assert.strictEqual(grade.args.brightness, 0.5, 'Grade should have brightness=0.5')
-        }
-
-        console.log('  ✓ DSL with args (with effects loaded)')
-    } else {
-        console.log('  ✓ DSL with args (effects not registered - skipped)')
-    }
+    assert.ok(effects?.length > 0, 'Registered effects must produce a parsed chain')
+    const noise = effects.find(e => e.effectKey === 'synth.noise' || e.name === 'noise')
+    const grade = effects.find(e => e.effectKey === 'filter.grade' || e.name === 'grade')
+    assert.strictEqual(noise?.args?.scale, 2, 'Noise should have scale=2')
+    assert.strictEqual(grade?.args?.brightness, 0.5, 'Grade should have brightness=0.5')
+    console.log('  ✓ DSL with args (with effects loaded)')
 }
 
 // Test: invalid DSL returns null or empty
@@ -802,11 +782,6 @@ console.log('Testing _skip leak on structure change...')
 
     console.log('  ✓ _skip does not leak across occurrences on structure change')
 }
-
-// Register effects for compiler tests
-registerOp('synth.noise', { name: 'noise', args: [{ name: 'scale', type: 'float', default: 1 }] })
-registerOp('filter.grade', { name: 'grade', args: [{ name: 'brightness', type: 'float', default: 0 }] })
-registerStarterOps(['synth.noise'])
 
 // Test: setWriteTarget override updates terminal _write step for unparse roundtrip
 {
