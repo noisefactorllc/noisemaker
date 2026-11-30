@@ -527,6 +527,7 @@ export class CanvasRenderer {
             // The restored context made resources owned by the old backend
             // invalid. Close its sinks and cancel CPU work without issuing GPU
             // cleanup calls against that dead backend.
+            this._clearSceneState({ disposeRenderer: false })
             const deadPipeline = this._pipeline
             this._pipeline = null
             this._uniformBindings = new Map()
@@ -1687,6 +1688,30 @@ export class CanvasRenderer {
         this._setupContextLossHandlers()
     }
 
+    /** @private Clear scene state, optionally disposing the live SceneRenderer. */
+    _clearSceneState({ disposeRenderer = false } = {}) {
+        const sceneRenderer = this._sceneRenderer
+        this._isScene = false
+        this._sceneTree = null
+        this._sceneRenderer = null
+        // A disposed or context-lost scene's in-flight render must not be handed
+        // to the first frame of whatever is compiled next: that tree was never
+        // ticked or bound for it, and its textures may be gone.
+        this._sceneRenderPending = null
+        this._sceneBindings = null
+        if (this._clock) {
+            this._clock.reset()
+            this._clock = null
+        }
+        if (disposeRenderer && sceneRenderer) {
+            try {
+                sceneRenderer.dispose?.()
+            } catch (err) {
+                console.warn('Failed to dispose scene renderer', err)
+            }
+        }
+    }
+
     /**
      * Dispose of the current pipeline
      * @param {object} [options] - Disposal options
@@ -1699,18 +1724,15 @@ export class CanvasRenderer {
         this._clearContextRecovery()
         this._advanceLifecycle({ backendLost: loseContext || resetCanvas })
 
-        // Clean up scene rendering state
-        this._isScene = false
-        this._sceneTree = null
-        this._sceneRenderer = null
-        // A disposed scene's in-flight render must not be handed to the first
-        // frame of whatever is compiled next: that tree was never ticked or
-        // bound for it, and its textures may be gone.
-        this._sceneRenderPending = null
-        if (this._clock) {
-            this._clock.reset()
-            this._clock = null
-        }
+        // Clean up scene rendering state (skip GPU texture destruction when
+        // the backend is lost or being forced lost).
+        const sceneBackendLost = Boolean(
+            loseContext ||
+            this._isContextLost ||
+            this._pipeline?.backend?.isContextLost ||
+            this._sceneRenderer?.backend?.isContextLost
+        )
+        this._clearSceneState({ disposeRenderer: !sceneBackendLost })
 
         if (!this._pipeline) {
             if (resetCanvas) {
@@ -1990,26 +2012,59 @@ export class CanvasRenderer {
             this._sceneBindings = nextSceneBindings
             this._clock = nextClock
         } else {
-            this._isScene = false
-            this._sceneTree = null
-            this._sceneRenderer?.dispose()
-            this._sceneRenderer = null
-            this._sceneRenderPending = null
-            this._sceneBindings = null
-            this._clock = null
+            this._clearSceneState({ disposeRenderer: true })
         }
 
         // The scene renderer needs the pipeline's backend, so it is built (or
         // rebuilt, after a backend swap) once the pipeline is in place.
         if (this._isScene && this._pipeline?.backend) {
             const { SceneRenderer } = await loadSceneModules()
+            if (!this._isLifecycleCurrent(lifecycleGeneration) ||
+                this._pipeline !== compiledPipeline ||
+                !this._isScene ||
+                !this._pipeline?.backend) {
+                return null
+            }
             if (this._sceneRenderer?.backend !== this._pipeline.backend) {
-                this._sceneRenderer?.dispose?.()
+                const previousSceneRenderer = this._sceneRenderer
+                this._sceneRenderer = null
                 // The retired renderer's in-flight promise belongs to a tree
                 // and a set of textures this one does not share.
                 this._sceneRenderPending = null
-                this._sceneRenderer = new SceneRenderer(this._pipeline.backend, this._pipeline)
-                await this._sceneRenderer.initialize(this._width, this._height)
+                try {
+                    previousSceneRenderer?.dispose?.()
+                } catch (err) {
+                    console.warn('Failed to dispose previous scene renderer', err)
+                }
+                const nextSceneRenderer = new SceneRenderer(this._pipeline.backend, this._pipeline)
+                try {
+                    await nextSceneRenderer.initialize(this._width, this._height)
+                } catch (err) {
+                    const backendLost = (this._lastBackendInvalidationGeneration ?? -1) > lifecycleGeneration
+                    if (!backendLost) {
+                        try {
+                            nextSceneRenderer.dispose?.()
+                        } catch (disposeErr) {
+                            console.warn('Failed to dispose failed scene renderer', disposeErr)
+                        }
+                    }
+                    if (!this._isLifecycleCurrent(lifecycleGeneration)) return null
+                    throw err
+                }
+                if (!this._isLifecycleCurrent(lifecycleGeneration) ||
+                    this._pipeline !== compiledPipeline ||
+                    !this._isScene) {
+                    const backendLost = (this._lastBackendInvalidationGeneration ?? -1) > lifecycleGeneration
+                    if (!backendLost) {
+                        try {
+                            nextSceneRenderer.dispose?.()
+                        } catch (disposeErr) {
+                            console.warn('Failed to dispose stale scene renderer', disposeErr)
+                        }
+                    }
+                    return null
+                }
+                this._sceneRenderer = nextSceneRenderer
             } else {
                 // Same backend, same renderer, new tree. Geometry textures are
                 // cached by mesh type and params and never evicted on their
@@ -2020,7 +2075,8 @@ export class CanvasRenderer {
                 // whatever the new tree declares.
                 if (this._sceneRenderPending) await this._sceneRenderPending
                 if (!this._isLifecycleCurrent(lifecycleGeneration) ||
-                    this._pipeline !== compiledPipeline) {
+                    this._pipeline !== compiledPipeline ||
+                    !this._isScene) {
                     return null
                 }
                 this._sceneRenderer.releaseGeometry()
@@ -2090,6 +2146,7 @@ export class CanvasRenderer {
      */
     async _replaceLostContext(generation) {
         this._clearContextRecovery()
+        this._clearSceneState({ disposeRenderer: false })
         const deadPipeline = this._pipeline
         this._pipeline = null
         this._uniformBindings = new Map()

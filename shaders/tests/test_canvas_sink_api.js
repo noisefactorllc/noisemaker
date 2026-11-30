@@ -1193,6 +1193,262 @@ test('loadEffects resolves with the loaded effects, an empty failed list, and on
     assert.deepEqual((await renderer.loadEffects([])).failed, [], 'an empty request lists no failures')
 })
 
+const SCENE_LIFECYCLE_DSL = 'search synth\nscene(camera(), mesh("box")).write(o0)\nrender(o0)'
+
+function sceneLifecycleCanvas(listeners = new Map()) {
+    const makeCanvas = () => ({
+        id: 'scene-canvas',
+        width: 64,
+        height: 64,
+        parentNode: null,
+        getAttribute: () => '64',
+        cloneNode() { return makeCanvas() },
+        addEventListener(type, fn) { listeners.set(type, fn) },
+        removeEventListener(type) { listeners.delete(type) },
+        getContext() { return {} }
+    })
+    return makeCanvas()
+}
+
+function makeSceneBackendStub(hooks = {}) {
+    return {
+        getName: () => 'WebGL2',
+        destroyTexture(id) { hooks.onDestroyTexture?.(id) },
+        createTexture(id) { hooks.onCreateTexture?.(id) },
+        createProgram() {},
+        compileProgram() { return {} },
+        uploadTexture() {},
+        clearTexture() {},
+        registerTexture() {}
+    }
+}
+
+function makeScenePipelineStub(backend, overrides = {}) {
+    return {
+        backend,
+        width: 64,
+        height: 64,
+        hasSimulation: false,
+        dispose() {},
+        setLoopDuration() {},
+        setLoopRunning() {},
+        setMidiState() {},
+        setAudioState() {},
+        registerTexture() {},
+        ...overrides
+    }
+}
+
+test('context restore and _replaceLostContext abandon dead-backend SceneRenderer without destroying lost GPU textures', async () => {
+    // 1. webglcontextrestored with no rebuild still clears dead SceneRenderer
+    {
+        const listeners = new Map()
+        const deadDestroyCalls = []
+        const deadBackend = makeSceneBackendStub({ onDestroyTexture: (id) => deadDestroyCalls.push(id) })
+        const r = Object.create(CanvasRenderer.prototype)
+        Object.assign(r, {
+            _canvas: sceneLifecycleCanvas(listeners), _canvasContainer: null, _width: 64, _height: 64,
+            _isDisposed: false, _isContextLost: false, _wasRunningBeforeContextLoss: false,
+            _contextLostBeforeSecondFrame: false, _contextRecoveryTimer: null,
+            _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
+            _currentDsl: '', _pipeline: makeScenePipelineStub(deadBackend),
+            _sceneRenderer: { backend: deadBackend, dispose() { deadBackend.destroyTexture('scene_color') } },
+            _sceneTree: {}, _isScene: true, _uniformBindings: new Map(), _meshCache: new Map(),
+            _setupCanvasObserver() {}
+        })
+        r._setupContextLossHandlers()
+
+        await withSilencedConsole(() => listeners.get('webglcontextrestored')())
+        assert.equal(r.sceneRenderer, null, 'context restore must clear dead-backend SceneRenderer')
+        assert.equal(r._isScene, false, 'context restore must clear scene state')
+        assert.deepEqual(deadDestroyCalls, [], 'context restore must not destroy textures on dead backend')
+    }
+
+    // 2. _replaceLostContext followed by compiling a scene on the fresh backend must not touch deadBackend
+    {
+        const deadDestroyCalls = []
+        const deadBackend = makeSceneBackendStub({ onDestroyTexture: (id) => deadDestroyCalls.push(id) })
+        const freshBackend = makeSceneBackendStub()
+        const r = Object.create(CanvasRenderer.prototype)
+        Object.assign(r, {
+            _canvas: sceneLifecycleCanvas(), _canvasContainer: null, _width: 64, _height: 64,
+            _preferWebGPU: false, _isDisposed: false, _isContextLost: true,
+            _wasRunningBeforeContextLoss: false, _contextLostBeforeSecondFrame: false,
+            _contextRecoveryTimer: null, _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
+            _currentDsl: SCENE_LIFECYCLE_DSL, _pipeline: makeScenePipelineStub(deadBackend),
+            _sceneRenderer: { backend: deadBackend, dispose() { deadBackend.destroyTexture('scene_color') } },
+            _sceneTree: {}, _isScene: true, _uniformBindings: new Map(), _meshCache: new Map(),
+            _loadedEffects: new Map(), _manifest: {}, _setupCanvasObserver() {},
+            async _loadDependencies() {}, _uploadMediaAgainForGamut() {},
+            _createRuntime: async () => makeScenePipelineStub(freshBackend)
+        })
+
+        await withSilencedConsole(() => r.compile(SCENE_LIFECYCLE_DSL))
+        assert.deepEqual(deadDestroyCalls, [], 'scene compile after lost-context replacement must not destroy textures on dead backend')
+        assert.equal(r.sceneRenderer?.backend, freshBackend, 'fresh SceneRenderer should be installed for the new backend')
+    }
+})
+
+test('CanvasRenderer.dispose disposes live SceneRenderer and skips GPU destruction on lost backends', async () => {
+    // Normal disposal disposes SceneRenderer before pipeline disposal
+    {
+        const events = []
+        const r = Object.create(CanvasRenderer.prototype)
+        Object.assign(r, {
+            _isDisposed: false, _isContextLost: false, _contextRecoveryTimer: null,
+            _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
+            _isScene: true, _sceneTree: {}, _uniformBindings: new Map(),
+            _sceneRenderer: { backend: { isContextLost: false }, dispose() { events.push('scene dispose') } },
+            _pipeline: { backend: { isContextLost: false }, dispose(opts) { events.push(['pipeline dispose', opts]) } }
+        })
+
+        await r.dispose({ loseContext: false })
+        assert.equal(r.sceneRenderer, null)
+        assert.deepEqual(events, ['scene dispose', ['pipeline dispose', { loseContext: false }]])
+    }
+
+    // loseContext: true abandons SceneRenderer without GPU texture destruction
+    {
+        let sceneDisposed = 0
+        const r = Object.create(CanvasRenderer.prototype)
+        Object.assign(r, {
+            _isDisposed: false, _isContextLost: false, _contextRecoveryTimer: null,
+            _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
+            _isScene: true, _sceneTree: {}, _uniformBindings: new Map(),
+            _sceneRenderer: { backend: { isContextLost: false }, dispose() { sceneDisposed++ } },
+            _pipeline: { backend: { isContextLost: false }, dispose() {} }
+        })
+
+        await r.dispose({ loseContext: true })
+        assert.equal(sceneDisposed, 0)
+        assert.equal(r.sceneRenderer, null)
+    }
+
+    // Already-lost context abandons SceneRenderer even when dispose() uses default loseContext: false
+    {
+        let sceneDisposed = 0
+        const r = Object.create(CanvasRenderer.prototype)
+        Object.assign(r, {
+            _isDisposed: false, _isContextLost: true, _contextRecoveryTimer: null,
+            _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
+            _isScene: true, _sceneTree: {}, _uniformBindings: new Map(),
+            _sceneRenderer: { backend: { isContextLost: true }, dispose() { sceneDisposed++ } },
+            _pipeline: { backend: { isContextLost: true }, dispose() {} }
+        })
+
+        await r.dispose()
+        assert.equal(sceneDisposed, 0)
+        assert.equal(r.sceneRenderer, null)
+    }
+})
+
+test('dispose during await loadSceneModules cancels scene compilation cleanly', async () => {
+    const backend = makeSceneBackendStub()
+    const r = Object.create(CanvasRenderer.prototype)
+    let startedCount = 0
+    let uploadedCount = 0
+    Object.assign(r, {
+        _canvas: sceneLifecycleCanvas(), _canvasContainer: null, _width: 64, _height: 64,
+        _preferWebGPU: false, _isDisposed: false, _isContextLost: false,
+        _wasRunningBeforeContextLoss: true, _contextLostBeforeSecondFrame: false,
+        _contextRecoveryTimer: null, _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
+        _currentDsl: '', _pipeline: null, _sceneRenderer: null, _sceneTree: null,
+        _isScene: false, _isRunning: false, _uniformBindings: new Map(), _meshCache: new Map(),
+        _loadedEffects: new Map(), _manifest: {}, _setupCanvasObserver() {},
+        async _loadDependencies() {},
+        start() { startedCount++; r._isRunning = true },
+        _uploadMediaAgainForGamut() { uploadedCount++ },
+        _createRuntime: async () => makeScenePipelineStub(backend),
+        async _reuploadCachedMeshes() {
+            Promise.resolve().then(() => Promise.resolve().then(() => r.dispose()))
+        }
+    })
+
+    const result = await r.compile(SCENE_LIFECYCLE_DSL)
+    assert.equal(result, null, 'disposed scene compile must resolve to null instead of throwing')
+    assert.equal(r.pipeline, null)
+    assert.equal(r.sceneRenderer, null)
+    assert.equal(startedCount, 0)
+    assert.equal(uploadedCount, 0)
+})
+
+test('dispose during SceneRenderer.initialize cancels completion and respects backendLost', async () => {
+    for (const loseContext of [false, true]) {
+        let triggered = false
+        let startedCount = 0
+        let uploadedCount = 0
+        let onRestoredCount = 0
+        const destroyed = []
+        const r = Object.create(CanvasRenderer.prototype)
+        const backend = makeSceneBackendStub({
+            onCreateTexture() {
+                if (!triggered) {
+                    triggered = true
+                    r.dispose({ loseContext })
+                }
+            },
+            onDestroyTexture(id) { destroyed.push(id) }
+        })
+        Object.assign(r, {
+            _canvas: sceneLifecycleCanvas(), _canvasContainer: null, _width: 64, _height: 64,
+            _preferWebGPU: false, _isDisposed: false, _isContextLost: false,
+            _wasRunningBeforeContextLoss: true, _contextLostBeforeSecondFrame: false,
+            _contextRecoveryTimer: null, _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
+            _currentDsl: '', _pipeline: null, _sceneRenderer: null, _sceneTree: null,
+            _isScene: false, _isRunning: false, _uniformBindings: new Map(), _meshCache: new Map(),
+            _loadedEffects: new Map(), _manifest: {}, _setupCanvasObserver() {},
+            async _loadDependencies() {},
+            start() { startedCount++; r._isRunning = true },
+            _onContextRestored() { onRestoredCount++ },
+            _uploadMediaAgainForGamut() { uploadedCount++ },
+            _createRuntime: async () => makeScenePipelineStub(backend)
+        })
+
+        const result = await r.compile(SCENE_LIFECYCLE_DSL)
+        assert.equal(result, null, `loseContext=${loseContext}: stale scene compile must return null`)
+        assert.equal(r._isDisposed, true)
+        assert.equal(r._isRunning, false)
+        assert.equal(r.pipeline, null)
+        assert.equal(r.sceneRenderer, null)
+        assert.equal(startedCount, 0)
+        assert.equal(uploadedCount, 0)
+        assert.equal(onRestoredCount, 0)
+        if (loseContext) {
+            assert.deepEqual(destroyed, [], 'loseContext=true must not destroy textures on lost backend')
+        } else {
+            assert.ok(destroyed.length > 0, 'loseContext=false should dispose textures created by stale SceneRenderer')
+        }
+    }
+})
+
+test('failed SceneRenderer.initialize disposes partial textures and leaves sceneRenderer null', async () => {
+    let createdCount = 0
+    const destroyed = []
+    const backend = makeSceneBackendStub({
+        onCreateTexture() {
+            createdCount++
+            if (createdCount === 2) throw new Error('scene target alloc failed')
+        },
+        onDestroyTexture(id) { destroyed.push(id) }
+    })
+    const r = Object.create(CanvasRenderer.prototype)
+    Object.assign(r, {
+        _canvas: sceneLifecycleCanvas(), _canvasContainer: null, _width: 64, _height: 64,
+        _preferWebGPU: false, _isDisposed: false, _isContextLost: false,
+        _wasRunningBeforeContextLoss: false, _contextLostBeforeSecondFrame: false,
+        _contextRecoveryTimer: null, _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
+        _currentDsl: '', _pipeline: null, _sceneRenderer: null, _sceneTree: null,
+        _isScene: false, _isRunning: false, _uniformBindings: new Map(), _meshCache: new Map(),
+        _loadedEffects: new Map(), _manifest: {}, _setupCanvasObserver() {},
+        async _loadDependencies() {}, _uploadMediaAgainForGamut() {},
+        _createRuntime: async () => makeScenePipelineStub(backend)
+    })
+
+    await assert.rejects(r.compile(SCENE_LIFECYCLE_DSL), /scene target alloc failed/)
+    assert.equal(r.sceneRenderer, null, 'failed SceneRenderer.initialize must not leave a broken renderer installed')
+    assert.ok(destroyed.length > 0, 'failed SceneRenderer.initialize must clean up partial scene textures')
+})
+
 for (const { name, fn } of tests) {
     try {
         await fn()
