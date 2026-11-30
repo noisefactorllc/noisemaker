@@ -673,7 +673,11 @@ export class WebGPUBackend extends Backend {
             }
         } catch (err) {
             for (const handle of createdHandles) {
-                try { handle.destroy() } catch (_) {}
+                try {
+                    handle.destroy()
+                } catch {
+                    // Preserve original mesh upload error.
+                }
             }
             throw err
         }
@@ -726,7 +730,11 @@ export class WebGPUBackend extends Backend {
                     { width, height }
                 )
             } catch (err) {
-                try { handle.destroy() } catch (_) {}
+                try {
+                    handle.destroy()
+                } catch {
+                    // Preserve original data texture upload error.
+                }
                 throw err
             }
             if (existing) existing.handle.destroy()
@@ -823,7 +831,6 @@ export class WebGPUBackend extends Backend {
         const existing = tex
         const needsCreate = !existing || existing.width !== width || existing.height !== height || existing.displayP3
         let newTexture = null
-        let targetTex = existing
 
         try {
             if (needsCreate) {
@@ -837,7 +844,7 @@ export class WebGPUBackend extends Backend {
 
                 const view = newTexture.createView()
 
-                targetTex = {
+                tex = {
                     handle: newTexture,
                     view,
                     width,
@@ -873,7 +880,7 @@ export class WebGPUBackend extends Backend {
                     }
                 }
                 this.device.queue.writeTexture(
-                    { texture: targetTex.handle },
+                    { texture: tex.handle },
                     data,
                     { bytesPerRow: rowBytes, rowsPerImage: height },
                     { width, height }
@@ -883,7 +890,7 @@ export class WebGPUBackend extends Backend {
                 try {
                     this.device.queue.copyExternalImageToTexture(
                         { source, flipY },
-                        { texture: targetTex.handle },
+                        { texture: tex.handle },
                         { width, height }
                     )
                 } catch (err) {
@@ -891,7 +898,7 @@ export class WebGPUBackend extends Backend {
                     // be copied. WebGL2 uploads it as transparent black; so does this.
                     if (!(source instanceof HTMLCanvasElement) || err?.name !== 'OperationError') throw err
                     this.device.queue.writeTexture(
-                        { texture: targetTex.handle },
+                        { texture: tex.handle },
                         new Uint8Array(width * height * 4),
                         { bytesPerRow: width * 4, rowsPerImage: height },
                         { width, height }
@@ -900,14 +907,18 @@ export class WebGPUBackend extends Backend {
             }
         } catch (err) {
             if (newTexture) {
-                try { newTexture.destroy() } catch (_) {}
+                try {
+                    newTexture.destroy()
+                } catch {
+                    // Preserve original source texture upload error.
+                }
             }
             throw err
         }
 
         if (needsCreate) {
             if (existing) this.destroyTexture(id)
-            this.textures.set(id, targetTex)
+            this.textures.set(id, tex)
         }
 
         return { width, height }
@@ -993,10 +1004,18 @@ export class WebGPUBackend extends Backend {
             this.queue.submit([encoder.finish()])
         } catch (err) {
             if (newStaging) {
-                try { newStaging.destroy() } catch (_) {}
+                try {
+                    newStaging.destroy()
+                } catch {
+                    // Preserve original Display P3 upload error.
+                }
             }
             if (newHandle) {
-                try { newHandle.destroy() } catch (_) {}
+                try {
+                    newHandle.destroy()
+                } catch {
+                    // Preserve original Display P3 upload error.
+                }
             }
             throw err
         }

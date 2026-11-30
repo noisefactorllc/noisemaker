@@ -478,6 +478,92 @@ test('updateTextureFromSource and _uploadDisplayP3 destroy staged textures and p
     }
 })
 
+test('updateTextureFromSource uploads willReadFrequently 2D canvases via getImageData and queue.writeTexture with staged rollback on error', () => {
+    class FakeCanvas { constructor(w, h) { this.width = w; this.height = h } }
+    const origCanvas = globalThis.HTMLCanvasElement
+    const origVideo = globalThis.HTMLVideoElement
+    const origImage = globalThis.HTMLImageElement
+    const origBitmap = globalThis.ImageBitmap
+    globalThis.HTMLCanvasElement = FakeCanvas
+    globalThis.HTMLVideoElement = class FakeVideo {}
+    globalThis.HTMLImageElement = class FakeImage {}
+    globalThis.ImageBitmap = class FakeBitmap {}
+
+    try {
+        const writes = []
+        let copyCalls = 0
+        let failWrite = false
+        const { device, liveTextures, doubleDestroys } = createTrackingDevice({
+            writeTextureImpl: (dest, data, layout, size) => {
+                if (failWrite) throw new Error('mock writeTexture failure')
+                writes.push({ texture: dest.texture, data: new Uint8Array(data), layout, size })
+            },
+            copyExternalImageToTextureImpl: () => {
+                copyCalls++
+            }
+        })
+        const backend = new WebGPUBackend(device, null)
+        const canvas = new FakeCanvas(2, 2)
+        // Row 0 = red/green, Row 1 = blue/white
+        const rawPixels = new Uint8Array([
+            255, 0, 0, 255,   0, 255, 0, 255,
+            0, 0, 255, 255,   255, 255, 255, 128
+        ])
+        let getImageDataCalls = 0
+        const context2d = {
+            canvas,
+            getContextAttributes: () => ({ willReadFrequently: true }),
+            getImageData: (x, y, w, h) => {
+                getImageDataCalls++
+                assertEqual(x, 0, 'getImageData x')
+                assertEqual(y, 0, 'getImageData y')
+                assertEqual(w, 2, 'getImageData width')
+                assertEqual(h, 2, 'getImageData height')
+                return { data: rawPixels }
+            }
+        }
+
+        // flipY=true uploads row 1 first, row 0 second, via queue.writeTexture (not copyExternalImageToTexture).
+        backend.updateTextureFromSource('overlay0', canvas, { flipY: true, context2d })
+        assertEqual(getImageDataCalls, 1, 'willReadFrequently must read pixels via getImageData')
+        assertEqual(copyCalls, 0, 'willReadFrequently must not use copyExternalImageToTexture')
+        assertEqual(writes.length, 1, 'willReadFrequently must upload via queue.writeTexture')
+        const installed = backend.textures.get('overlay0').handle
+        assertEqual(writes[0].texture, installed, 'queue.writeTexture must target the installed texture handle')
+        assertEqual(writes[0].data[0], 0, 'flipped row 0 pixel 0 R (was row 1 blue)')
+        assertEqual(writes[0].data[2], 255, 'flipped row 0 pixel 0 B (was row 1 blue)')
+        assertEqual(writes[0].data[8], 255, 'flipped row 1 pixel 0 R (was row 0 red)')
+
+        // Resize failure on queue.writeTexture destroys staged replacement and preserves existing texture.
+        const resizedCanvas = new FakeCanvas(4, 4)
+        const resizedCtx = {
+            canvas: resizedCanvas,
+            getContextAttributes: () => ({ willReadFrequently: true }),
+            getImageData: () => ({ data: new Uint8Array(4 * 4 * 4) })
+        }
+        failWrite = true
+        let threw = false
+        try {
+            backend.updateTextureFromSource('overlay0', resizedCanvas, { flipY: true, context2d: resizedCtx })
+        } catch (err) {
+            threw = /mock writeTexture failure/.test(err.message)
+        }
+        assert(threw, 'failed willReadFrequently resize must propagate writeTexture failure')
+        assertEqual(liveTextures.size, 1, 'failed willReadFrequently resize must destroy staged texture')
+        assertEqual(backend.textures.get('overlay0').handle, installed, 'existing overlay texture must stay registered')
+        assert(liveTextures.has(installed), 'existing overlay texture must remain live')
+
+        backend.destroy()
+        assertEqual(liveTextures.size, 0, 'all textures destroyed on backend.destroy()')
+        assertEqual(doubleDestroys.length, 0, 'no double destroys on willReadFrequently upload path')
+    } finally {
+        globalThis.HTMLCanvasElement = origCanvas
+        globalThis.HTMLVideoElement = origVideo
+        globalThis.HTMLImageElement = origImage
+        globalThis.ImageBitmap = origBitmap
+    }
+})
+
 async function runTests() {
     console.log('\n=== Running WebGPU Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {
