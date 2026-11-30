@@ -32,6 +32,7 @@ export class FrameExportQueue {
         }
         this._configured = false
         this._closed = false
+        this._backendLost = false
         this.stats = { accepted: 0, dropped: 0, completed: 0, failed: 0 }
     }
 
@@ -58,15 +59,19 @@ export class FrameExportQueue {
                 const record = this._slots[i]
                 const adapterSlot = adapter.createSlot(i, descriptor)
                 if (this._closed) {
-                    adapter.destroySlot(adapterSlot)
+                    if (!this._backendLost) {
+                        adapter.destroySlot(adapterSlot)
+                    }
                     return
                 }
                 record.adapterSlot = adapterSlot
                 record.created = true
             }
         } catch (error) {
-            const cleanupError = this._destroySlots()
-            if (cleanupError) this._report(cleanupError)
+            if (!this._closed) {
+                const cleanupError = this._destroySlots()
+                if (cleanupError) this._report(cleanupError)
+            }
             throw error
         }
         this._configured = true
@@ -162,9 +167,10 @@ export class FrameExportQueue {
         if (this._closed) return
 
         this._closed = true
+        this._backendLost = options.backendLost === true
         this._configured = false
         let destroyError
-        if (options.backendLost === true) {
+        if (this._backendLost) {
             this._abandonSlots()
         } else {
             destroyError = this._destroySlots()

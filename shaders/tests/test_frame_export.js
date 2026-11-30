@@ -427,6 +427,29 @@ test('FrameExportQueue destroys just-created slot and stops when createSlot re-e
     assert.deepEqual(events, [['create', 0], ['destroy', 0]])
     assert.equal(queue.adapter, null)
     assert.equal(queue.available, false)
+
+    const lostEvents = []
+    let lostQueue
+    const lostAdapter = {
+        createSlot(index) {
+            lostEvents.push(['create', index])
+            if (index === 1) {
+                lostQueue.close({ backendLost: true })
+            }
+            return { index }
+        },
+        begin() {},
+        poll() { return false },
+        read() { return null },
+        destroySlot(slot) { lostEvents.push(['destroy', slot.index]) }
+    }
+    lostQueue = new FrameExportQueue(lostAdapter, { slots: 2 })
+
+    lostQueue.configure({ width: 4, height: 4 })
+
+    assert.deepEqual(lostEvents, [['create', 0], ['create', 1]])
+    assert.equal(lostQueue.adapter, null)
+    assert.equal(lostQueue.available, false)
 })
 
 test('FrameExportQueue stops reconfigure when destroySlot re-entrantly closes queue', () => {
