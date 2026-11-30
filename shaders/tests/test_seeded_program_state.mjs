@@ -688,3 +688,137 @@ test('ProgramState pins and _seed: scopes survive toDsl/fromDsl and reseed acros
         assert.equal(stateFor(reopened.toDsl()).state.toDsl(), reopened.toDsl())
     }
 })
+
+test('setSeed, unpin, and undo recompile when an osc(), midi(), or audio() argument draw changes', () => {
+    // 1. Inline osc(), midi(), audio(), and let-bound osc() argument draws trigger recompile on reseed
+    for (const [label, src] of [
+        ['osc', 'search synth\nseed 7\nnoise(scaleY: osc(min: rand(0.1, 0.4), max: 0.9)).write(o0)'],
+        ['midi', 'search synth\nseed 7\nnoise(scaleY: midi(channel: 1, min: rand(0, 0.3), max: 1)).write(o0)'],
+        ['audio', 'search synth\nseed 7\nnoise(scaleY: audio(band: audioBand.low, min: rand(0, 0.3), max: 1)).write(o0)'],
+        ['let osc', 'search synth\nseed 7\nlet lfo = osc(min: rand(0.1, 0.4), max: 0.9)\nnoise(scaleY: lfo).write(o0)'],
+    ]) {
+        const { state, events } = stateFor(src)
+        const snap = state.serialize()
+        state.setSeed(8)
+        assert.ok(events.some(e => e[0] === 'recompileNeeded'), `${label}: setSeed must emit recompileNeeded`)
+        assert.equal(events.find(e => e[0] === 'seedchange')[1].recompile, true, `${label}: seedchange.recompile must be true`)
+
+        events.length = 0
+        state.deserialize(snap)
+        assert.deepEqual(events.map(e => e[0]), ['recompileNeeded'], `${label}: undo across automation reseed must emit recompileNeeded`)
+    }
+
+    // 2. Pinning an automation draw needs no recompile; reseed while pinned needs no recompile; unpin under a new seed recompiles
+    {
+        const src = 'search synth\nseed 7\nnoise(scaleY: osc(min: rand(0.1, 0.4), max: 0.9)).write(o0)'
+        const { state, events } = stateFor(src)
+        state.pin('step_0', 'scaleY')
+        assert.equal(events.some(e => e[0] === 'recompileNeeded'), false, 'pin keeps the same draw and needs no recompile')
+        assert.equal(events.find(e => e[0] === 'seedchange')[1].recompile, false)
+
+        events.length = 0
+        state.setSeed(99)
+        assert.equal(events.some(e => e[0] === 'recompileNeeded'), false, 'reseed while automation draw is pinned needs no recompile')
+        assert.equal(events.find(e => e[0] === 'seedchange')[1].recompile, false)
+
+        events.length = 0
+        state.unpin('step_0', 'scaleY')
+        assert.ok(events.some(e => e[0] === 'recompileNeeded'), 'unpin under new seed changes automation draw and must recompile')
+        assert.equal(events.find(e => e[0] === 'seedchange')[1].recompile, true)
+    }
+
+    // 3. Constant automation alongside a uniform draw stays uniform-only even when seed width shifts source columns
+    {
+        const src = 'search synth\nseed 7\nnoise(scaleX: rand(1, 10), scaleY: osc(min: 0.2, max: 0.8)).write(o0)'
+        const { state, events } = stateFor(src)
+        state.setSeed(1000)
+        assert.deepEqual(events.map(e => e[0]), ['seedchange'])
+        assert.equal(events[0][1].recompile, false)
+    }
+})
+
+test('setSeed and undo recompile when use(pick(...)) or maybe() decisions change with matching effect names', () => {
+    // 1. use(pick(a, b)) switching between two parts that both contain noise()
+    {
+        const src = 'search synth\nseed 1\npart a {\n    noise(scaleX: rand(1, 5), octaves: 2)\n}\npart b {\n    noise(scaleX: rand(6, 10), octaves: 4)\n}\nuse(pick(a, b)).write(o0)'
+        const chosenOctaves = s => compile(src.replace('seed 1', `seed ${s}`)).plans[0].chain[0].args.octaves
+        const firstOctaves = chosenOctaves(1)
+        let samePartSeed = 2
+        while (chosenOctaves(samePartSeed) !== firstOctaves) samePartSeed++
+        let otherPartSeed = 2
+        while (chosenOctaves(otherPartSeed) === firstOctaves) otherPartSeed++
+
+        const { state, events } = stateFor(src)
+        state.setSeed(samePartSeed)
+        assert.deepEqual(events.map(e => e[0]), ['seedchange'], 'same chosen part with only uniform draw changes needs no recompile')
+        assert.equal(events[0][1].recompile, false)
+
+        const snap = state.serialize()
+        events.length = 0
+        state.setSeed(otherPartSeed)
+        assert.ok(events.some(e => e[0] === 'recompileNeeded'), 'switching picked part must emit recompileNeeded')
+        assert.equal(events.find(e => e[0] === 'seedchange')[1].recompile, true)
+
+        events.length = 0
+        state.deserialize(snap)
+        assert.deepEqual(events.map(e => e[0]), ['recompileNeeded'], 'undo across picked-part switch must emit recompileNeeded')
+    }
+
+    // 2. Two maybe() blocks flipping (true, false) <-> (false, true) keep [noise, tint] effect names yet change decisions
+    {
+        const src = 'search synth, filter\nseed 0\nnoise().maybe(0.5) {\n    .tint(alpha: 0.2)\n}.maybe(0.5) {\n    .tint(alpha: 0.8)\n}.write(o0)'
+        const pair = s => [chanceFrom(drawU32(s, 'maybe_1/decide'), 0.5), chanceFrom(drawU32(s, 'maybe_2/decide'), 0.5)]
+        let seedA = 0
+        while (!(pair(seedA)[0] && !pair(seedA)[1])) seedA++
+        let seedB = 0
+        while (!(!pair(seedB)[0] && pair(seedB)[1])) seedB++
+
+        const { state, events } = stateFor(src.replace('seed 0', `seed ${seedA}`))
+        const snap = state.serialize()
+        state.setSeed(seedB)
+        assert.ok(events.some(e => e[0] === 'recompileNeeded'), 'swapping maybe decisions must emit recompileNeeded')
+        assert.equal(events.find(e => e[0] === 'seedchange')[1].recompile, true)
+
+        events.length = 0
+        state.deserialize(snap)
+        assert.deepEqual(events.map(e => e[0]), ['recompileNeeded'], 'undo across swapped maybe decisions must emit recompileNeeded')
+    }
+
+    // 3. An untaken maybe(0) body containing use(pick(a, b)) must not force spurious recompiles
+    {
+        const src = 'search synth, filter\nseed 1\npart a {\n    .tint(alpha: 0.2)\n}\npart b {\n    .tint(alpha: 0.8)\n}\nnoise(scaleY: rand(1, 10)).maybe(0) {\n    .use(pick(a, b))\n}.write(o0)'
+        const { state, events } = stateFor(src)
+        state.setSeed(2)
+        assert.deepEqual(events.map(e => e[0]), ['seedchange'])
+        assert.equal(events[0][1].recompile, false)
+    }
+})
+
+test('setSeed and undo recompile when an if condition draw changes and ignore untaken-branch draws', () => {
+    // 1. if (chance(0.5)) flipping between two branches with identical effect op names
+    {
+        const src = 'search synth\nseed 1\nif (chance(0.5)) {\n    noise(scaleX: 2, _id: "a").write(o0)\n} else {\n    noise(scaleX: 8, _id: "b").write(o0)\n}'
+        const firstCond = compile(src).plans[0].cond
+        let otherSeed = 2
+        while (compile(src.replace('seed 1', `seed ${otherSeed}`)).plans[0].cond === firstCond) otherSeed++
+
+        const { state, events } = stateFor(src)
+        const snap = state.serialize()
+        state.setSeed(otherSeed)
+        assert.ok(events.some(e => e[0] === 'recompileNeeded'), 'flipped if condition draw must emit recompileNeeded')
+        assert.equal(events.find(e => e[0] === 'seedchange')[1].recompile, true)
+
+        events.length = 0
+        state.deserialize(snap)
+        assert.deepEqual(events.map(e => e[0]), ['recompileNeeded'], 'undo across flipped if condition must emit recompileNeeded')
+    }
+
+    // 2. Untaken if (false) branch holding a maybe(0.5) must not force a recompile when only top-level uniforms draw
+    {
+        const src = 'search synth\nseed 1\nif (false) {\n    maybe(0.5) {\n        noise().write(o1)\n    }\n}\nnoise(scaleY: rand(1, 10)).write(o0)'
+        const { state, events } = stateFor(src)
+        state.setSeed(2)
+        assert.deepEqual(events.map(e => e[0]), ['seedchange'])
+        assert.equal(events[0][1].recompile, false)
+    }
+})

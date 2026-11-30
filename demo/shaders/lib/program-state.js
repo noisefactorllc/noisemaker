@@ -12,7 +12,7 @@ import { expandPalette } from '../../../shaders/src/runtime/palette-expansion.js
 import { writeUniformAliases } from '../../../shaders/src/runtime/uniform-aliases.js'
 import { extractEffectsFromDsl } from './dsl-utils.js'
 import { compile, unparse, formatValue } from '../../../shaders/src/lang/index.js'
-import { bindingOf, pinParameter, setProgramSeed, unpinParameter } from '../../../shaders/src/lang/seeding.js'
+import { bindingOf, compiledRecompileKey, pinParameter, setProgramSeed, unpinParameter } from '../../../shaders/src/lang/seeding.js'
 import { getEffect, isStarterEffect } from '../../../shaders/src/renderer/canvas.js'
 
 /**
@@ -499,14 +499,26 @@ export class ProgramState extends Emitter {
         return index
     }
 
+    _tryCompile(dslText) {
+        if (!dslText) return null
+        try {
+            return compile(dslText)
+        } catch {
+            return null
+        }
+    }
+
     /**
      * Apply a seed edit: rewrite the DSL, hand it to the renderer, and update
      * the values. A change that alters only values updates uniforms; a
-     * change of structure or of a compile-time define asks for a recompile.
+     * change of structure, control flow, chosen part, automation binding, or
+     * compile-time define asks for a recompile.
      * @private
      */
     _applySeedEdit(edit) {
         if (!this._renderer) throw new Error('ProgramState has no renderer')
+        const compiledBefore = this._tryCompile(this._renderer.currentDsl)
+        const recompileKeyBefore = compiledBefore ? compiledRecompileKey(compiledBefore) : null
         let failure = null
         const dsl = this._rewriteDsl(compiled => {
             try {
@@ -520,7 +532,9 @@ export class ProgramState extends Emitter {
         const definesBefore = this._defineValues()
         this._renderer.currentDsl = dsl
         this.fromDsl(dsl)
-        const recompile = structureChanged || this._defineValues() !== definesBefore
+        const recompileKeyAfter = this._compiled ? compiledRecompileKey(this._compiled) : null
+        const compiledChanged = recompileKeyBefore !== recompileKeyAfter
+        const recompile = structureChanged || compiledChanged || this._defineValues() !== definesBefore
         if (recompile) this.emit('recompileNeeded', { reason: 'seed' })
         this.emit('seedchange', { seed: this.getSeed(), dsl, recompile })
         return dsl
@@ -1374,11 +1388,17 @@ export class ProgramState extends Emitter {
         // restored when its structure or a compile-time define differs.
         let programChanged = false
         let definesBefore = null
+        let recompileKeyBefore = null
         if (data.dsl) {
             if (this._renderer && this._renderer.currentDsl !== data.dsl) {
-                const compiled = extractEffectsFromDsl(this._renderer.currentDsl || '') || []
+                const currentDsl = this._renderer.currentDsl || ''
+                const compiled = extractEffectsFromDsl(currentDsl) || []
                 programChanged = !this._structuresMatch(compiled, extractEffectsFromDsl(data.dsl) || [])
-                if (!programChanged) definesBefore = this._defineValues()
+                if (!programChanged) {
+                    definesBefore = this._defineValues()
+                    const currentCompiled = this._tryCompile(currentDsl)
+                    recompileKeyBefore = currentCompiled ? compiledRecompileKey(currentCompiled) : null
+                }
                 this._renderer.currentDsl = data.dsl
             }
             this.fromDsl(data.dsl)
@@ -1393,6 +1413,10 @@ export class ProgramState extends Emitter {
         }
 
         if (definesBefore !== null && this._defineValues() !== definesBefore) programChanged = true
+        if (recompileKeyBefore !== null) {
+            const recompileKeyAfter = this._compiled ? compiledRecompileKey(this._compiled) : null
+            if (recompileKeyAfter !== recompileKeyBefore) programChanged = true
+        }
 
         this._applyToPipeline()
         this.emit('load', { structure: this._structure })

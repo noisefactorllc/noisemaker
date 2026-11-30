@@ -395,6 +395,9 @@ export function validate(ast) {
     const letSources = new Map()
     // Active random `let` binding per visible name, for scope-accurate pinning.
     const symbolLets = new Map()
+    // Active compile-time control-flow and part-selection decisions, for
+    // reseed recompile detection without exposing extra fields on plans.
+    const compileDecisions = []
     let partUseCounter = 0
     const partUseIds = []
     // The seeds of the enclosing `_seed:` scopes, innermost last.
@@ -1774,17 +1777,19 @@ export function validate(ast) {
                 if (original.type === 'MaybeTail') {
                     const maybeKey = nextOccurrence('maybe')
                     const taken = maybeDecision(original, maybeKey)
+                    compileDecisions.push(['maybe', joinKey(...keyScope, maybeKey), taken])
                     keyScope.push(maybeKey)
                     try {
                         if (taken) {
                             current = processChain(original.body, current, options)
                         } else {
                             // Validated, then dropped.
-                            const saved = {chain: chain.length, states: states.length, temp: tempIndex}
+                            const saved = {chain: chain.length, states: states.length, temp: tempIndex, decisions: compileDecisions.length}
                             processChain(original.body, current, options)
                             chain.length = saved.chain
                             states.length = saved.states
                             tempIndex = saved.temp
+                            compileDecisions.length = saved.decisions
                         }
                     } finally {
                         keyScope.pop()
@@ -1794,6 +1799,7 @@ export function validate(ast) {
                 if (original.type === 'Use') {
                     const useKey = `use@${useKeyName(original)}`
                     const decl = resolvePartTarget(original, useKey)
+                    compileDecisions.push(['use', joinKey(...keyScope, useKey), decl?.name ?? null])
                     if (!decl) continue
                     withPart(decl, original, useKey, declare => {
                         for (const item of decl.body) {
@@ -2935,15 +2941,28 @@ export function validate(ast) {
             }
             reportReadsBeforeLet(stmt.condition)
             const cond = evalCondition(resolveCondition(stmt.condition, 0))
+            const ifEntry = ['if', joinKey(...keyScope, ifKey), cond]
+            compileDecisions.push(ifEntry)
+            let takenBranch = cond ? 0 : -1
+            const beforeThen = compileDecisions.length
             const thenBranch = inBranch(0, stmt.then)
+            if (takenBranch !== 0) compileDecisions.length = beforeThen
             const elif = []
             let branch = 0
             for (const e of stmt.elif || []) {
                 branch++
                 reportReadsBeforeLet(e.condition)
-                elif.push({cond: evalCondition(resolveCondition(e.condition, branch)), then: inBranch(branch, e.then)})
+                const eCond = evalCondition(resolveCondition(e.condition, branch))
+                ifEntry.push(eCond)
+                if (takenBranch === -1 && eCond) takenBranch = branch
+                const beforeElif = compileDecisions.length
+                const eThen = inBranch(branch, e.then)
+                if (takenBranch !== branch) compileDecisions.length = beforeElif
+                elif.push({cond: eCond, then: eThen})
             }
+            const beforeElse = compileDecisions.length
             const elseBranch = inBranch(branch + 1, stmt.else)
+            if (takenBranch !== -1) compileDecisions.length = beforeElse
             return withSource({type:'Branch', cond, then: thenBranch, elif, else: elseBranch}, stmt)
         }
         if (stmt.type === 'Break') {
@@ -2963,7 +2982,9 @@ export function validate(ast) {
         if (stmt.type === 'MaybeStmt') {
             const maybeKey = nextOccurrence('maybe')
             const taken = maybeDecision(stmt, maybeKey)
+            compileDecisions.push(['maybe', joinKey(...keyScope, maybeKey), taken])
             const savedTemp = tempIndex
+            const savedDecisions = compileDecisions.length
             keyScope.push(maybeKey)
             let body
             try {
@@ -2971,13 +2992,17 @@ export function validate(ast) {
             } finally {
                 keyScope.pop()
             }
-            if (!taken) tempIndex = savedTemp
+            if (!taken) {
+                tempIndex = savedTemp
+                compileDecisions.length = savedDecisions
+            }
             return withSource({type: 'Branch', cond: evalCondition({type: 'Boolean', value: taken}), then: taken ? body : [], elif: [], else: []}, stmt)
         }
         if (stmt.chain?.length === 1 && stmt.chain[0].type === 'Use' && !stmt.write && !stmt.write3d) {
             const use = stmt.chain[0]
             const useKey = `use@${useKeyName(use)}`
             const decl = resolvePartTarget(use, useKey)
+            compileDecisions.push(['use', joinKey(...keyScope, useKey), decl?.name ?? null])
             const body = []
             if (decl) {
                 withPart(decl, use, useKey, declare => {
@@ -3029,6 +3054,7 @@ export function validate(ast) {
     if (ast.gamut) { result.gamut = ast.gamut.value }
     if (ast.parts) { result.parts = ast.parts }
     Object.defineProperty(result, 'letSources', { value: letSources, enumerable: false })
+    Object.defineProperty(result, 'compileDecisions', { value: compileDecisions, enumerable: false })
     // Recorded only for a program that draws, so the compiled output of
     // every other program is unchanged, and kept by a copy.
     if (draws) result.draws = true

@@ -334,3 +334,112 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
     }
     return changed
 }
+
+function isAutomationValue(value) {
+    return !!(value && typeof value === 'object' && (
+        value.type === 'Oscillator' ||
+        value.type === 'Midi' ||
+        value.type === 'Audio'
+    ))
+}
+
+function normalizeAstValue(node) {
+    if (!node || typeof node !== 'object') return node
+    if (Array.isArray(node)) return node.map(normalizeAstValue)
+    const out = {}
+    for (const key of Object.keys(node).sort()) {
+        if (key === 'loc' || key === '_origin' || key === '_draw' || key === '_varRef') continue
+        out[key] = normalizeAstValue(node[key])
+    }
+    return out
+}
+
+function normalizeAutomation(value) {
+    if (!value || typeof value !== 'object') return value
+    if (Array.isArray(value)) return value.map(normalizeAutomation)
+    const out = {}
+    for (const key of Object.keys(value).sort()) {
+        if (key === '_varRef' || key === 'loc' || key === '_origin' || key === '_draw') continue
+        out[key] = key === '_ast' ? normalizeAstValue(value._ast) : normalizeAutomation(value[key])
+    }
+    return out
+}
+
+function summarizeSteps(steps) {
+    const out = []
+    for (const step of steps || []) {
+        if (!step || typeof step !== 'object') continue
+        const args = step.args || {}
+        const automations = []
+        const subchains = []
+        for (const key of Object.keys(args).sort()) {
+            const val = args[key]
+            if (isAutomationValue(val)) {
+                automations.push([key, normalizeAutomation(val)])
+            } else if (val && typeof val === 'object' && val.type === 'subchain' && Array.isArray(val.steps)) {
+                subchains.push([key, summarizeSteps(val.steps)])
+            }
+        }
+        const entry = {
+            op: step.op,
+            builtin: step.builtin === true,
+            id: args._id ?? null,
+            skip: args._skip === true,
+            automations,
+            subchains,
+        }
+        if (step.builtin) {
+            entry.tex = args.tex ?? null
+            entry.tex3d = args.tex3d ?? null
+            entry.geo = args.geo ?? null
+        }
+        out.push(entry)
+    }
+    return out
+}
+
+function summarizeActivePlans(plans) {
+    const out = []
+    for (const plan of plans || []) {
+        if (!plan || typeof plan !== 'object') continue
+        if (plan.type === 'Branch') {
+            let active = plan.else || []
+            if (plan.cond) {
+                active = plan.then || []
+            } else {
+                for (const branch of plan.elif || []) {
+                    if (branch.cond) {
+                        active = branch.then || []
+                        break
+                    }
+                }
+            }
+            out.push({ type: 'Branch', active: summarizeActivePlans(active) })
+            continue
+        }
+        if (Array.isArray(plan.chain)) {
+            out.push({
+                write: plan.write ?? null,
+                write3d: plan.write3d ?? null,
+                chain: summarizeSteps(plan.chain),
+            })
+        }
+    }
+    return out
+}
+
+/**
+ * Canonical signature of compile-time structure, control-flow/part decisions,
+ * and automation bindings on a compiled program. Changes between two compiled
+ * programs indicate that a pipeline recompile is required even when top-level
+ * effect names and scalar uniforms stay the same.
+ */
+export function compiledRecompileKey(compiled) {
+    if (!compiled || typeof compiled !== 'object') return null
+    return JSON.stringify({
+        decisions: compiled.compileDecisions ?? [],
+        render: compiled.render ?? null,
+        gamut: compiled.gamut ?? null,
+        plans: summarizeActivePlans(compiled.plans),
+    })
+}
