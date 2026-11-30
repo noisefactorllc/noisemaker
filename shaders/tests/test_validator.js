@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { compile } from '../src/lang/index.js'
+import { compile, lex, parse } from '../src/lang/index.js'
+import { readFileSync } from 'node:fs'
+import { compileScene } from '../src/rendering/scene-compiler.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
 
@@ -878,3 +880,134 @@ test('a let that holds a call written in the mixed form keeps that binding',
     'search synth\nlet n = slotprobe(first: 3, 7)\nnoise().n(8).write(o0)', (result) => {
         expectSlots(result, [3, 7, 8])
     })
+
+
+// Observe ownership and traversal on the real validator without adding a
+// testing interface to the browser module.
+const validatorUrl = new URL('../src/lang/validator.js', import.meta.url)
+const observedSource = readFileSync(validatorUrl, 'utf8')
+    .replace(/from '(\.[^']+)'/g, (_, path) => `from '${new URL(path, validatorUrl).href}'`)
+    .replace('    return result\n}', `    Object.defineProperty(result, 'observation', {
+        value: { symbols, clone, useResolvedElements }
+    })
+    return result
+}`)
+const observedValidator = await import(`data:text/javascript,${encodeURIComponent(observedSource + '\n//# sourceURL=validator-observation.js')}`)
+observedValidator.registerStarterOps(['synth.noise'])
+const observe = source => observedValidator.validate(parse(lex(source)))
+
+function objectsIn(value, seen = new Set()) {
+    if (!value || typeof value !== 'object' || seen.has(value)) return seen
+    seen.add(value)
+    for (const child of Object.values(value)) objectsIn(child, seen)
+    return seen
+}
+
+test('eager copies preserve internal references and JSON field normalization with fresh ownership', 'search synth', () => {
+    const { clone } = observe('search synth').observation
+    const child = { type: 'Number', value: -0, absent: undefined, nan: NaN, infinity: Infinity }
+    Object.defineProperty(child, 'heldByLet', { value: true })
+    const source = { first: child, second: child, array: [undefined, NaN, -Infinity, -0], omitted: undefined }
+    Object.defineProperty(source, '__proto__', { value: { plain: true }, enumerable: true })
+    const first = clone(source)
+    const second = clone(source)
+    assert.strictEqual(first.first, first.second)
+    assert.deepEqual(first, JSON.parse(JSON.stringify(source)))
+    assert.equal(Object.getPrototypeOf(first), Object.prototype)
+    assert.equal(Object.is(first.first.value, -0), false)
+    assert.equal(Object.hasOwn(first.first, 'heldByLet'), false)
+    for (const object of objectsIn(first)) {
+        assert.equal(objectsIn(source).has(object), false)
+        assert.equal(objectsIn(second).has(object), false)
+    }
+    first.first.value = 9
+    assert.equal(Object.is(source.first.value, -0), true)
+    assert.equal(second.first.value, 0)
+})
+
+test('resolved scene arrays do not traverse their discarded written elements', 'search synth', () => {
+    const { useResolvedElements } = observe('search synth').observation
+    const discarded = { type: 'Number' }
+    Object.defineProperty(discarded, 'value', { enumerable: true, get() { throw new Error('visited discarded element') } })
+    const actual = useResolvedElements({ type: 'ArrayLiteral', elements: [discarded], _resolvedElements: [{ type: 'Number', value: 7 }] })
+    assert.deepEqual(actual, { type: 'ArrayLiteral', elements: [{ type: 'Number', value: 7 }] })
+})
+
+test('a read of a written nested array keeps linear physical ownership', 'search synth', () => {
+    for (const depth of [8, 32, 64]) {
+        const source = `search synth\nlet scene = noise(3)\nlet a = ${'['.repeat(depth)}0${']'.repeat(depth)}\nlet b = a\nscene().write(o0)`
+        const { symbols } = observe(source).observation
+        const a = objectsIn(symbols.get('a'))
+        const b = objectsIn(symbols.get('b'))
+        assert.equal([...b].filter(node => typeof node.type === 'string').length, depth * 2)
+        for (const node of b) assert.equal(a.has(node), false)
+    }
+})
+
+const literalLimitMessage = 'Array too large for scene(): the lets it names hold more than 4096 nodes'
+
+function expectLiteralLimit(source, line, col) {
+    const result = compile(source)
+    assert.deepEqual(result.diagnostics, [])
+    assert.throws(() => compileScene(result), {
+        name: 'SyntaxError', message: `${literalLimitMessage} at line ${line} col ${col}`
+    })
+    return result
+}
+
+test('stored call incorporation counts both copies of resolved array nodes at the literal boundary', 'search synth', () => {
+    for (const size of [1023, 1024]) {
+        const source = `search synth\nlet k = noise(scale: [${Array(size).fill('0').join(',')}])\nlet p = [k(), k()]\nscene(camera(pos: p)).write(o0)`
+        if (size === 1023) {
+            const p = observe(source).observation.symbols.get('p')
+            assert.equal(p._resolvedElements.length, 2)
+        } else {
+            expectLiteralLimit(source, 4, 19)
+        }
+    }
+})
+
+test('a saturated logical count rejects a physically shared nested value', 'search synth', () => {
+    const source = `search synth\nlet a = ${'['.repeat(90)}0${']'.repeat(90)}\nlet p = [a]\nscene(camera(pos: p)).write(o0)`
+    expectLiteralLimit(source, 4, 19)
+})
+
+test('over-limit arrays remain written outside scene and retain their refusal after rebinding', 'search synth', () => {
+    const declarations = `search synth\nlet scene = noise(3)\nlet k = noise(scale: [${Array(1024).fill('0').join(',')}])\nlet p = [k(), k()]\nlet k = 1\nlet q = p`
+    const result = observe(`${declarations}\nreturn q`)
+    assert.deepEqual(result.diagnostics, [])
+    assert.equal(result.observation.symbols.get('p')._resolvedElements, undefined)
+    assert.equal(result.observation.symbols.get('q')._resolvedElements, undefined)
+    assert.deepEqual(result.plans[0].value.elements.map(node => node.name), ['k', 'k'])
+    assert.equal(JSON.stringify(result.plans).includes('_sceneLiteral'), false)
+    expectLiteralLimit(`${declarations.replace('let scene = noise(3)\n', '')}\nscene(camera(pos: q)).write(o0)`, 6, 19)
+})
+
+test('object literal reads share the outer budget and report only on scene consumption', 'search synth', () => {
+    const declarations = `search synth\nlet k = noise(scale: [${Array(1024).fill('0').join(',')}])\nlet p = { x: k(), y: k() }`
+    expectLiteralLimit(`${declarations}\nscene(camera(pos: p)).write(o0)`, 4, 19)
+    const result = compile(`${declarations}\nlet scene = noise(3)\nscene().write(o0)\nreturn p`)
+    assert.deepEqual(result.diagnostics, [])
+    assert.deepEqual(Object.values(result.plans[1].value.properties).map(node => node.name), ['k', 'k'])
+})
+
+test('nested literals share the outer read budget and mark the written argument', 'search synth', () => {
+    const source = `search synth\nlet k = noise(scale: [${Array(1024).fill('0').join(',')}])\nscene(camera(pos: [[k()], [k()]])).write(o0)`
+    expectLiteralLimit(source, 3, 19)
+})
+
+test('separate outer literals in one let each keep the complete allowed result', 'search synth', () => {
+    const meshes = Array(1400).fill('mesh("box", pos: [x, x, x])').join(', ')
+    const valid = compile(`search synth\nlet x = 1\nlet assembly = group(${meshes})\nscene(camera(), assembly).write(o0)`)
+    assert.deepEqual(valid.diagnostics, [])
+    const ir = compileScene(valid)
+    assert.equal(ir.nodes.length, 1401)
+    for (const mesh of ir.nodes.slice(1)) assert.deepEqual(mesh.transform.position, [1, 1, 1])
+    const source = `search synth\nlet k = noise(scale: [${Array(1023).fill('0').join(',')}])\nlet c = group(pos: [k(), k()], scale: [k(), k()])\nlet tooLarge = [c]\nscene(camera(), mesh("sphere", pos: tooLarge)).write(o0)`
+    const c = observe(source).observation.symbols.get('c')
+    assert.equal(c.kwargs.pos._resolvedElements.length, 2)
+    assert.equal(c.kwargs.scale._resolvedElements.length, 2)
+    assert.equal(c.kwargs.pos._resolvedElements[0].kwargs.scale.elements.length, 1023)
+    assert.equal(c.kwargs.scale._resolvedElements[1].kwargs.scale.elements.length, 1023)
+    expectLiteralLimit(source, 5, 37)
+})

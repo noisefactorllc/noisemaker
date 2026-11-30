@@ -1009,6 +1009,15 @@ Limits
 
 - One ``scene()`` per program, one ``reflector()`` per scene, one
   ``environment()``.
+- Resolving an outermost array or object literal may read at most 4096
+  syntax nodes from ``let`` values, including stored call arguments. Every
+  number, name, call and list counts, including repeated occurrences and
+  both written and resolved array elements. Nested literals share the count;
+  separate outer literals start their own count. Above the limit the literal
+  stays as written and is never resolved again. Other calls still compile;
+  a ``scene()`` that consumes it raises ``SyntaxError`` at the consuming
+  argument: ``Array too large for scene(): the lets it names hold more than
+  4096 nodes at line N col M``.
 - Primitives only; no loaded models inside ``scene()``.
 - No cast shadows.
 - The camera cannot be animated from the DSL; a light's position and direction

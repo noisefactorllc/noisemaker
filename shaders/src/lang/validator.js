@@ -756,8 +756,48 @@ export function validate(ast) {
         return typeof resolved === 'number'
     }
 
+    // Private positions survive an eager copy without changing its AST fields.
+    const literalSources = new WeakMap()
+    function literalSource(node) {
+        return literalSources.get(node) ?? (node.position
+            ? { line: node.position.line, col: node.position.column } : node.loc)
+    }
+
+    // Each read owns its entire graph. Repeated references within that value
+    // stay repeated references, without expanding them into a copied tree.
+    // AST fields keep the normalization of the former JSON round trip.
     function clone(node) {
-        return node && typeof node === 'object' ? JSON.parse(JSON.stringify(node)) : node
+        if (!node || typeof node !== 'object') return node
+        const copies = new Map()
+        function copy(value) {
+            if (typeof value === 'number') return Number.isFinite(value) ? value || 0 : null
+            if (typeof value === 'bigint') throw new TypeError('Cannot copy a BigInt AST field')
+            if (typeof value === 'undefined' || typeof value === 'function' || typeof value === 'symbol') return undefined
+            if (!value || typeof value !== 'object') return value
+            if (copies.has(value)) return copies.get(value)
+            const out = Array.isArray(value) ? [] : {}
+            copies.set(value, out)
+            if (value.type === 'Ident') {
+                const source = literalSource(value)
+                if (source) literalSources.set(out, source)
+            }
+            if (Array.isArray(value)) {
+                for (let i = 0; i < value.length; i++) out.push(copy(value[i]) ?? null)
+            } else {
+                for (const key of Object.keys(value)) {
+                    const child = copy(value[key])
+                    if (child !== undefined) {
+                        if (key === '__proto__') {
+                            Object.defineProperty(out, key, { value: child, enumerable: true, writable: true, configurable: true })
+                        } else {
+                            out[key] = child
+                        }
+                    }
+                }
+            }
+            return out
+        }
+        return copy(node)
     }
 
     function canResolveOpName(name) {
@@ -798,6 +838,7 @@ export function validate(ast) {
                 return renamed
             }
             if (val.type === 'Call') {
+                chargeLiteralRead(val)
                 const mergedArgs = val.args ? val.args.slice() : []
                 // Merge positional args: call-site args override stored args by index?
                 // Actually, partial application usually appends?
@@ -850,6 +891,9 @@ export function validate(ast) {
                 // a `let`-aliased call reported "line 0 col 0".
                 const loc = call.loc ?? val.loc
                 if (loc) merged.loc = loc
+                if (inScene && merged.name !== 'scene' && call.loc) {
+                    literalSources.set(merged, call.loc)
+                }
                 if (mergedKw) merged.kwargs = mergedKw
                 if (call.namespace) {
                     merged.namespace = {...call.namespace}
@@ -929,8 +973,48 @@ export function validate(ast) {
     // (innermost last), the depth of the array and object literals around the
     // node, and whether the node belongs to the scene() call being compiled.
     const expanding = []
+    const expandingNames = new Set()
     let literalDepth = 0
     let inScene = false
+    const literalReadLimit = 4096
+    const literalLimitReached = Symbol('literal read limit')
+    let literalReadCount = 0
+    const storedSizes = new WeakMap()
+
+    // Cache each distinct object's weight, but add it at every occurrence:
+    // physical sharing never discounts the tree-expanded logical charge.
+    // Saturation avoids counting an already over-limit value without a bound.
+    function storedSize(node) {
+        if (!node || typeof node !== 'object') return { size: 0, limited: false }
+        if (storedSizes.has(node)) return storedSizes.get(node)
+        const result = {
+            size: typeof node.type === 'string' ? 1 : 0,
+            limited: (node.type === 'ArrayLiteral' || node.type === 'Object') && !!node._sceneLiteralLimit
+        }
+        for (const key of Object.keys(node)) {
+            if (key === 'loc') continue
+            const value = node[key]
+            if (!value || typeof value !== 'object') continue
+            const child = storedSize(value)
+            result.size = Math.min(literalReadLimit + 1, result.size + child.size)
+            result.limited ||= child.limited
+        }
+        storedSizes.set(node, result)
+        return result
+    }
+
+    function chargeLiteralRead(value) {
+        if (!sceneProgram || literalDepth === 0) return
+        const { size, limited } = storedSize(value)
+        if (limited || size > literalReadLimit - literalReadCount) throw literalLimitReached
+        literalReadCount += size
+    }
+
+    function limitedLiteral(node) {
+        const result = { ...node, _sceneLiteralLimit: true }
+        delete result._resolvedElements
+        return result
+    }
 
     // Resolve one element of an array literal. An element substitute() cannot
     // read, such as a chain that starts with read(), stays as it is written:
@@ -945,15 +1029,15 @@ export function validate(ast) {
         }
     }
 
-    function substitute(node, resolving = []) {
+    function substitute(node, resolving = { path: [], names: new Set() }) {
         if (!node) return node
-        if (node.type === 'Ident' && resolving.includes(node.name)) {
+        if (node.type === 'Ident' && resolving.names.has(node.name)) {
             // Outside scene() nothing reads the resolved elements of an array
             // literal, and the stable language reports nothing for a name
             // there. The name stays a name.
             if (literalDepth > 0 && !inScene) return node
-            const cycleStart = resolving.indexOf(node.name)
-            const cycle = [...resolving.slice(cycleStart), node.name]
+            const cycleStart = resolving.path.indexOf(node.name)
+            const cycle = [...resolving.path.slice(cycleStart), node.name]
             const cycleKey = cycle.join(' -> ')
             if (!reportedAutomationCycles.has(cycleKey)) {
                 reportedAutomationCycles.add(cycleKey)
@@ -964,16 +1048,24 @@ export function validate(ast) {
         if (node.type === 'Ident' && symbols.has(node.name)) {
             // Inside a literal, a name that leads back to the `let` being read
             // stays a name: reading it again would never end.
-            if (literalDepth > 0 && expanding.includes(node.name)) return node
+            if (literalDepth > 0 && expandingNames.has(node.name)) return node
+            chargeLiteralRead(symbols.get(node.name))
             expanding.push(node.name)
+            expandingNames.add(node.name)
+            resolving.path.push(node.name)
+            resolving.names.add(node.name)
             let result
             try {
-                result = substitute(clone(symbols.get(node.name)), [...resolving, node.name])
+                result = substitute(clone(symbols.get(node.name)), resolving)
             } finally {
+                resolving.path.pop()
+                resolving.names.delete(node.name)
                 expanding.pop()
+                expandingNames.delete(node.name)
             }
             if (result && typeof result === 'object') {
                 result._varRef = node.name
+                if (inScene && literalSource(node)) literalSources.set(result, literalSource(node))
             }
             return result
         }
@@ -1018,7 +1110,7 @@ export function validate(ast) {
                 // let. Not enumerable, so the compiled output is unchanged. The
                 // mark stays when the call is substituted again, as an argument
                 // value is.
-                if (resolving.length > 0 || c.heldByLet) Object.defineProperty(mappedCall, 'heldByLet', { value: true })
+                if (resolving.path.length > 0 || c.heldByLet) Object.defineProperty(mappedCall, 'heldByLet', { value: true })
                 if (c.kwargs) {
                     const kw = {}
                     for (const [k,v] of Object.entries(c.kwargs)) kw[k] = substitute(v, resolving)
@@ -1037,7 +1129,7 @@ export function validate(ast) {
             copyLetMarks(node, mappedCall)
             // A call held by a let: its element is written in the let. Not
             // enumerable. The mark stays when the call is substituted again.
-            if (resolving.length > 0 || node.heldByLet) Object.defineProperty(mappedCall, 'heldByLet', { value: true })
+            if (resolving.path.length > 0 || node.heldByLet) Object.defineProperty(mappedCall, 'heldByLet', { value: true })
             if (node.kwargs) {
                 const kw = {}
                 for (const [k,v] of Object.entries(node.kwargs)) kw[k] = substitute(v, resolving)
@@ -1054,29 +1146,33 @@ export function validate(ast) {
         // (see useResolvedElements). They are resolved again each time the
         // literal is substituted, so a name takes the value it has at the
         // literal's `let`, or at the first later use where it has one.
-        if (node.type === 'ArrayLiteral') {
-            if (!sceneProgram) return node
-            literalDepth++
-            try {
-                return {
-                    ...node,
-                    _resolvedElements: (node._resolvedElements ?? node.elements).map(resolveElement)
-                }
-            } finally {
-                literalDepth--
+        if (node.type === 'ArrayLiteral' || node.type === 'Object') {
+            if (node.type === 'ArrayLiteral' && !sceneProgram) return node
+            if (node._sceneLiteralLimit) {
+                if (literalDepth > 0 && sceneProgram) throw literalLimitReached
+                return node
             }
-        }
-        if (node.type === 'Object') {
-            const properties = {}
+            const outermost = literalDepth === 0
+            if (outermost) literalReadCount = 0
             literalDepth++
             try {
+                if (node.type === 'ArrayLiteral') {
+                    return {
+                        ...node,
+                        _resolvedElements: (node._resolvedElements ?? node.elements).map(resolveElement)
+                    }
+                }
+                const properties = {}
                 for (const [key, value] of Object.entries(node.properties || {})) {
                     properties[key] = substitute(value)
                 }
+                return { ...node, properties }
+            } catch (error) {
+                if (error !== literalLimitReached || !outermost) throw error
+                return limitedLiteral(node)
             } finally {
                 literalDepth--
             }
-            return { ...node, properties }
         }
         // The three animation descriptors carry their arguments as named
         // fields rather than in `args`, so a generic walk misses them and the
@@ -1122,16 +1218,19 @@ export function validate(ast) {
     // Give scene() the resolved elements of every array literal in its
     // arguments. They are bound where each literal was written, so a `let`
     // that holds a literal keeps the values its names had at that `let`.
-    function useResolvedElements(node) {
+    function useResolvedElements(node, source) {
         if (!node || typeof node !== 'object') return node
-        if (Array.isArray(node)) return node.map(useResolvedElements)
+        source ??= literalSources.get(node)
+        if (Array.isArray(node)) return node.map(value => useResolvedElements(value, source))
         const mapped = {}
-        for (const [key, value] of Object.entries(node)) {
-            if (key === '_resolvedElements' && node.type === 'ArrayLiteral') continue
-            mapped[key] = useResolvedElements(value)
+        for (const key of Object.keys(node)) {
+            if (node.type === 'ArrayLiteral' && key === '_resolvedElements') continue
+            const value = node.type === 'ArrayLiteral' && key === 'elements'
+                ? node._resolvedElements ?? node.elements : node[key]
+            mapped[key] = useResolvedElements(value, source)
         }
-        if (node.type === 'ArrayLiteral' && node._resolvedElements) {
-            mapped.elements = useResolvedElements(node._resolvedElements)
+        if ((node.type === 'ArrayLiteral' || node.type === 'Object') && node._sceneLiteralLimit) {
+            mapped._sceneLiteralLimit = source ?? node.loc ?? {}
         }
         return mapped
     }
@@ -1151,6 +1250,7 @@ export function validate(ast) {
             for (const mark of LET_MARKS) delete node[mark]
         }
         if (node.type === 'ArrayLiteral') delete node._resolvedElements
+        if ((node.type === 'ArrayLiteral' || node.type === 'Object') && node._sceneLiteralLimit === true) delete node._sceneLiteralLimit
         delete node._letIdOrigin
         for (const value of Object.values(node)) dropMarks(value)
     }
@@ -1352,7 +1452,7 @@ export function validate(ast) {
         recordLetCalls(v.expr)
         const outerScope = new Map(symbolLets)
         let nextLetBinding = null
-        let expr = substitute(clone(v.expr), [v.name])
+        let expr = substitute(clone(v.expr), { path: [v.name], names: new Set([v.name]) })
         if (expr && (expr.type === 'Chain' || expr.type === 'Call') && !(expr.type === 'Call' && /^vec[234]$/.test(expr.name))) {
             if (callsHaveRandom(expr)) {
                 pushDiag('S013', v, `Random calls in an effect held by a let are not supported yet: '${v.name}'`)
@@ -1407,6 +1507,7 @@ export function validate(ast) {
         } else {
             symbols.set(v.name, expr)
         }
+        if (sceneProgram) storedSize(symbols.get(v.name))
         if (nextLetBinding) symbolLets.set(v.name, nextLetBinding)
         else symbolLets.delete(v.name)
     }

@@ -1054,6 +1054,17 @@ export function compileScene(compilationResult) {
         )
     }
     const sceneAst = sceneSteps[0].args?._ast
+    function checkLiteralLimit(node) {
+        if (!node || typeof node !== 'object') return
+        if ((node.type === 'ArrayLiteral' || node.type === 'Object') && node._sceneLiteralLimit) {
+            throw sceneError(
+                'Array too large for scene(): the lets it names hold more than 4096 nodes',
+                { loc: node._sceneLiteralLimit }
+            )
+        }
+        for (const value of Object.values(node)) checkLiteralLimit(value)
+    }
+    checkLiteralLimit(sceneAst)
 
     const settings = {}
     for (const [key, val] of Object.entries(sceneAst.kwargs ?? {})) {
