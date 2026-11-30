@@ -619,6 +619,28 @@ test('unparse() preserves random and arithmetic AST nodes in arrays, vec calls, 
     assert.doesNotMatch(defaultMidi, /mode:/, defaultMidi)
 })
 
+test('a newline-leading chain tail in a part is not consumed by the preceding let expression', () => {
+    const cases = [
+        ['identifier', 'let x = 0.5\npart p {\n    let y = x\n    .tint(alpha: y)\n}', 'alpha'],
+        ['enum member', 'part p {\n    let wave = oscKind.sine\n    .tint(alpha: 0.5)\n}', 'alpha'],
+        ['vec call', 'part p {\n    let color = vec3(1, 0, 0)\n    .tint(color: color)\n}', 'color'],
+        ['osc call', 'part p {\n    let level = osc(min: 0, max: 1)\n    .tint(alpha: level)\n}', 'alpha'],
+        ['midi call', 'part p {\n    let level = midi(channel: 1)\n    .tint(alpha: level)\n}', 'alpha'],
+        ['audio call', 'part p {\n    let level = audio(band: audioBand.low)\n    .tint(alpha: level)\n}', 'alpha']
+    ]
+
+    for (const [name, declarations, parameter] of cases) {
+        const src = `search synth, filter\n${declarations}\nnoise().use(p).write(o0)`
+        const compiled = compile(src)
+        assert.deepEqual(errors(compiled), [], name)
+        assert.deepEqual(compiled.plans[0].chain.map(step => step.op), ['synth.noise', 'filter.tint', '_write'], name)
+        assert.ok(parameter in compiled.plans[0].chain[1].args, name)
+        const once = unparse(compiled)
+        assert.match(once, /part p \{[\s\S]*\n\s*\.tint\(/, name)
+        assert.equal(unparse(compile(once)), once, name)
+    }
+})
+
 test('choices() excludes UI group header labels ending in :', async () => {
     const loopKey = 'synth.noise@noise_1/loopOffset'
     const selectable = Object.entries(noise.globals.loopOffset.choices).filter(([name]) => !name.endsWith(':'))
