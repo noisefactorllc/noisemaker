@@ -2843,6 +2843,24 @@ export function validate(ast) {
                 if (partUseIds.length > 0) {
                     Object.defineProperty(step, 'partUseKey', { value: partUseIds.join('/') })
                 }
+                if (original) {
+                    Object.defineProperty(step, 'sourceCall', { value: original })
+                    if (original.args?.length > 0) {
+                        const positionalMap = new Map()
+                        for (const b of bindings) {
+                            if (b.node !== undefined) {
+                                const posIdx = original.args.indexOf(b.node)
+                                if (posIdx !== -1) {
+                                    if (!positionalMap.has(posIdx)) positionalMap.set(posIdx, [])
+                                    positionalMap.get(posIdx).push(b.def.name)
+                                }
+                            }
+                        }
+                        if (positionalMap.size > 0) {
+                            Object.defineProperty(step, 'sourcePositionalParams', { value: positionalMap })
+                        }
+                    }
+                }
                 chain.push(step)
                 current = idx
             }

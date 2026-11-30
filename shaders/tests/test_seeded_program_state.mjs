@@ -6,7 +6,7 @@ import { chanceFrom, drawU32, randFrom } from '../src/lang/draws.js'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 
 const renderer = new CanvasRenderer()
-for (const [namespace, name, path] of [['synth', 'Noise', 'synth/noise'], ['synth', 'Solid', 'synth/solid'], ['synth', 'Cell', 'synth/cell'], ['filter', 'Edge', 'filter/edge'], ['filter', 'Posterize', 'filter/posterize'], ['filter', 'Tint', 'filter/tint']]) {
+for (const [namespace, name, path] of [['synth', 'Noise', 'synth/noise'], ['synth', 'Solid', 'synth/solid'], ['synth', 'Cell', 'synth/cell'], ['filter', 'Edge', 'filter/edge'], ['filter', 'Posterize', 'filter/posterize'], ['filter', 'Tint', 'filter/tint'], ['filter', 'Stipple', 'filter/stipple']]) {
     const instance = (await import(`../effects/${path}/definition.js`)).default
     const choices = renderer.registerEffectWithRuntime({ namespace, name, instance })
     if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
@@ -442,5 +442,249 @@ test('part-local random lets report bindings, pin in their own scope, and refuse
         assert.match(pinned, /use\(cellBase, scale: randInt\(1, 10, seed: \d+\)\)/)
         state.setSeed(99)
         assert.equal(value(state, 'scale'), before)
+    }
+})
+
+test('ProgramState.pin() writes and preserves inherited effect seeds across use() and maybe() chains', () => {
+    // 1. Top-level starter and post-use filter in a chain containing use(p)
+    {
+        const dsl = 'search synth, filter\nseed 7\npart p {\n    .tint(alpha: rand())\n}\nnoise().use(p).stipple(density: rand(0.1, 0.9)).write(o0)'
+        const { state } = stateFor(dsl)
+        const seed0 = value(state, 'seed', 'step_0')
+        const seed2 = value(state, 'seed', 'step_2')
+        const density2 = value(state, 'density', 'step_2')
+        state.pin('step_0', 'seed')
+        state.pin('step_2', 'density')
+        const pinned = state.pin('step_2', 'seed')
+        assert.match(pinned, new RegExp(`noise\\(seed: ${seed0}\\)`))
+        assert.match(pinned, new RegExp(`\\.stipple\\(density: rand\\(0\\.1, 0\\.9, seed: \\d+\\), seed: ${seed2}\\)`))
+        assert.equal(state.getBinding('step_0', 'seed'), null)
+        assert.equal(state.getBinding('step_2', 'seed'), null)
+        state.setSeed(99)
+        assert.equal(value(state, 'seed', 'step_0'), seed0)
+        assert.equal(value(state, 'seed', 'step_2'), seed2)
+        assert.equal(value(state, 'density', 'step_2'), density2)
+        const reopened = stateFor(state.toDsl()).state
+        assert.equal(value(reopened, 'seed', 'step_0'), seed0)
+        assert.equal(value(reopened, 'seed', 'step_2'), seed2)
+        assert.equal(reopened.toDsl(), state.toDsl())
+    }
+
+    // 2. Top-level starter and body filter inside mid-chain maybe(1)
+    {
+        const dsl = 'search synth, filter\nseed 7\nnoise().maybe(1) {\n    .stipple()\n}.write(o0)'
+        const { state } = stateFor(dsl)
+        const seed0 = value(state, 'seed', 'step_0')
+        const seed1 = value(state, 'seed', 'step_1')
+        state.pin('step_0', 'seed')
+        const pinned = state.pin('step_1', 'seed')
+        assert.match(pinned, new RegExp(`noise\\(seed: ${seed0}\\)`))
+        assert.match(pinned, new RegExp(`\\.stipple\\(seed: ${seed1}\\)`))
+        state.setSeed(99)
+        assert.equal(value(state, 'seed', 'step_0'), seed0)
+        assert.equal(value(state, 'seed', 'step_1'), seed1)
+        const reopened = stateFor(state.toDsl()).state
+        assert.equal(value(reopened, 'seed', 'step_1'), seed1)
+        assert.equal(reopened.toDsl(), state.toDsl())
+    }
+
+    // 3. Single-use part (both starter and filter) pins inherited seed into the part body
+    {
+        const starterPart = 'search synth\nseed 7\npart p {\n    noise()\n}\nuse(p).write(o0)'
+        const { state: s0 } = stateFor(starterPart)
+        const seed0 = value(s0, 'seed', 'step_0')
+        const pinned0 = s0.pin('step_0', 'seed')
+        assert.match(pinned0, new RegExp(`part p \\{\\n    noise\\(seed: ${seed0}\\)\\n\\}`))
+        s0.setSeed(99)
+        assert.equal(value(s0, 'seed', 'step_0'), seed0)
+
+        const filterPart = 'search synth, filter\nseed 7\npart p {\n    .stipple()\n}\nnoise().use(p).write(o0)'
+        const { state: s1 } = stateFor(filterPart)
+        const seed1 = value(s1, 'seed', 'step_1')
+        const pinned1 = s1.pin('step_1', 'seed')
+        assert.match(pinned1, new RegExp(`part p \\{\\n    \\.stipple\\(seed: ${seed1}\\)\\n\\}`))
+        s1.setSeed(99)
+        assert.equal(value(s1, 'seed', 'step_1'), seed1)
+    }
+})
+
+test('multi-use part refusal counts through enclosing parts, untaken maybe(), and use(pick()) for both random calls and inherited seeds', () => {
+    // Direct multi-use part refuses inherited-seed pin
+    {
+        const dsl = 'search synth, filter\nseed 7\npart p {\n    .stipple()\n}\nnoise().use(p).write(o0)\nnoise().use(p).write(o1)'
+        const { state } = stateFor(dsl)
+        assert.throws(() => state.pin('step_1', 'seed'), /used more than once/)
+    }
+
+    // Nested multi-use part refuses inherited-seed and random pins
+    {
+        const dsl = 'search synth, filter\nseed 7\npart inner {\n    .stipple()\n    .tint(alpha: rand())\n}\npart outer {\n    .use(inner)\n}\nnoise().use(outer).write(o0)\nnoise().use(outer).write(o1)'
+        const { state } = stateFor(dsl)
+        assert.throws(() => state.pin('step_1', 'seed'), /used more than once/)
+        assert.throws(() => state.pin('step_2', 'alpha'), /used more than once/)
+    }
+
+    // Second use inside an untaken maybe(0) still counts as a second instance
+    {
+        const dsl = 'search synth, filter\nseed 7\npart p {\n    .tint(alpha: rand())\n    .stipple()\n}\nnoise().use(p).write(o0)\nnoise().maybe(0) {\n    .use(p)\n}.write(o1)'
+        const { state } = stateFor(dsl)
+        assert.throws(() => state.pin('step_1', 'alpha'), /used more than once/)
+        assert.throws(() => state.pin('step_2', 'seed'), /used more than once/)
+    }
+
+    // Second reference inside use(pick(p, q)) counts as a second instance
+    {
+        const dsl = 'search synth, filter\nseed 7\npart p {\n    .tint(alpha: rand())\n}\npart q {\n    .edge()\n}\nnoise().use(p).write(o0)\nnoise().use(pick(p, q)).write(o1)'
+        const { state } = stateFor(dsl)
+        assert.throws(() => state.pin('step_1', 'alpha'), /used more than once/)
+    }
+
+    // Unused enclosing part does not inflate the live instance count
+    {
+        const dsl = 'search synth, filter\nseed 7\npart p {\n    .tint(alpha: rand())\n}\npart unused {\n    .use(p)\n}\nnoise().use(p).write(o0)'
+        const { state } = stateFor(dsl)
+        const before = value(state, 'alpha', 'step_1')
+        assert.match(state.pin('step_1', 'alpha'), /rand\(seed: \d+\)/)
+        state.setSeed(99)
+        assert.equal(value(state, 'alpha', 'step_1'), before)
+    }
+})
+
+test('ProgramState.setValue(), pin(), toDsl(), and fromDsl() preserve edits and keep untouched random draws across use() and maybe()', () => {
+    // 1. Top-level setValue before use(p) survives toDsl(), pin(), and fromDsl(), while random sibling draws stay live
+    {
+        const dsl = 'search synth, filter\nseed 7\npart p {\n    .tint(alpha: rand(), color: [rand(), 0, 0])\n}\nnoise(scaleY: rand(1, 3) * 3, octaves: 2).use(p).maybe(1) {\n    .edge(amount: rand(1, 5))\n}.write(o0)'
+        const { state } = stateFor(dsl)
+        state.setValue('step_0', 'octaves', 5)
+        const saved = state.toDsl()
+        assert.match(saved, /scaleY: rand\(1, 3\) \* 3/)
+        assert.match(saved, /octaves: 5/)
+        assert.match(saved, /color: \[rand\(\), 0, 0\]/)
+
+        const pinnedAlpha = value(state, 'alpha', 'step_1')
+        const pinned = state.pin('step_1', 'alpha')
+        assert.match(pinned, /octaves: 5/)
+        assert.equal(value(state, 'octaves', 'step_0'), 5)
+        state.setSeed(99)
+        assert.equal(value(state, 'octaves', 'step_0'), 5)
+        assert.equal(value(state, 'alpha', 'step_1'), pinnedAlpha)
+
+        // Editing a random call in a single-use part and in maybe(1) persists through toDsl/fromDsl
+        state.setValue('step_1', 'alpha', 0.25)
+        state.setValue('step_2', 'amount', 3.5)
+        const edited = state.toDsl()
+        const reopened = stateFor(edited).state
+        assert.equal(value(reopened, 'alpha', 'step_1'), 0.25)
+        assert.equal(value(reopened, 'amount', 'step_2'), 3.5)
+        assert.equal(reopened.toDsl(), edited)
+    }
+
+    // 2. Editing an inherited seed to the effect default keeps seed: explicit
+    {
+        const dsl = 'search synth, filter\nseed 7\npart p {\n    .tint(alpha: rand())\n}\nnoise().use(p).write(o0)'
+        const { state } = stateFor(dsl)
+        state.setValue('step_0', 'seed', 1)
+        const saved = state.toDsl()
+        assert.match(saved, /noise\(seed: 1\)/)
+        assert.equal(value(stateFor(saved).state, 'seed', 'step_0'), 1)
+    }
+
+    // 3. Editing a positional argument on a direct call or let call promotes cleanly without duplicate bindings
+    {
+        const directDsl = 'search synth, filter\nseed 7\npart p {\n    .tint(alpha: rand())\n}\nnoise(2).use(p).write(o0)'
+        const { state: sDirect } = stateFor(directDsl)
+        sDirect.setValue('step_0', 'type', 4)
+        const directSaved = sDirect.toDsl()
+        const directCompiled = compile(directSaved)
+        assert.deepEqual(directCompiled.diagnostics, [], directSaved)
+        assert.equal(directCompiled.plans[0].chain[0].args.type, 4)
+
+        const letDsl = 'search synth, filter\nseed 7\nlet n = noise(2)\npart p {\n    .tint(alpha: rand())\n}\nn(3).use(p).write(o0)'
+        const { state: sLet } = stateFor(letDsl)
+        sLet.setValue('step_0', 'octaves', 5)
+        const letSaved = sLet.toDsl()
+        assert.match(letSaved, /n\(octaves: 5\)/, letSaved)
+        assert.doesNotMatch(letSaved, /n\(3,/, letSaved)
+        const letCompiled = compile(letSaved)
+        assert.deepEqual(letCompiled.diagnostics, [], letSaved)
+        assert.equal(letCompiled.plans[0].chain[0].args.type, 2)
+        assert.equal(letCompiled.plans[0].chain[0].args.octaves, 5)
+    }
+
+    // 4. Multi-use part body is never mutated by a single step's setValue override
+    {
+        const dsl = 'search synth, filter\nseed 7\npart p {\n    .tint(alpha: rand())\n}\nnoise().use(p).write(o0)\nnoise().use(p).write(o1)'
+        const { state } = stateFor(dsl)
+        const secondAlpha = value(state, 'alpha', 'step_4')
+        state.setValue('step_1', 'alpha', 0.25)
+        const saved = state.toDsl()
+        assert.match(saved, /\.tint\(alpha: rand\(\)\)/)
+        assert.equal(value(stateFor(saved).state, 'alpha', 'step_4'), secondAlpha)
+    }
+
+    // 5. Single-use part with a skipping effect let un-skipped in place writes _skip: false
+    {
+        const dsl = 'search synth, filter\nseed 5\npart p {\n    let t = tint(_skip: true)\n    noise(scaleX: rand(1, 9)).t().write(o0)\n}\nuse(p)'
+        const compiled = compile(dsl)
+        delete compiled.plans[0].then[0].chain[1].args._skip
+        const saved = unparse(compiled)
+        assert.match(saved, /\.t\(_skip: false\)/, saved)
+        const again = compile(saved)
+        assert.deepEqual(again.diagnostics, [], saved)
+        assert.equal(again.plans[0].then[0].chain[1].args._skip, false)
+        assert.equal(unparse(again), saved)
+    }
+})
+
+test('ProgramState pins and _seed: scopes survive toDsl/fromDsl and reseed across single-use part and maybe()', () => {
+    // 1. Single-use part + mid-chain maybe(1) pins hold through save, reopen, reseed, and second reopen
+    {
+        const dsl = 'search synth, filter\nseed 7\npart p {\n    .tint(alpha: rand())\n}\nnoise(scaleX: rand(1, 9), scaleY: rand(1, 9), octaves: randInt(1, 8)).use(p).maybe(1) {\n    .tint(alpha: rand(), color: [rand(), 0, 0])\n}.write(o0)'
+        const { state } = stateFor(dsl)
+        const before = {
+            scaleX: value(state, 'scaleX', 'step_0'),
+            scaleY: value(state, 'scaleY', 'step_0'),
+            partAlpha: value(state, 'alpha', 'step_1'),
+            maybeAlpha: value(state, 'alpha', 'step_2'),
+        }
+        state.pin('step_0', 'scaleY')
+        state.pin('step_1', 'alpha')
+        state.pin('step_2', 'alpha')
+        const saved1 = state.toDsl()
+        const reopened1 = stateFor(saved1).state
+        reopened1.setSeed(99)
+        assert.equal(value(reopened1, 'scaleY', 'step_0'), before.scaleY)
+        assert.equal(value(reopened1, 'alpha', 'step_1'), before.partAlpha)
+        assert.equal(value(reopened1, 'alpha', 'step_2'), before.maybeAlpha)
+        assert.notEqual(value(reopened1, 'scaleX', 'step_0'), before.scaleX)
+        const saved2 = reopened1.toDsl()
+        assert.equal(stateFor(saved2).state.toDsl(), saved2)
+    }
+
+    // 2. Scoped use(p, _seed: 3) isolates draws from program seed changes while pinned outer draws hold
+    {
+        const dsl = 'search synth, filter\nseed 7\npart p {\n    .tint(alpha: rand(), color: [rand(), 0, 0])\n}\nnoise(scaleX: rand(1, 9)).use(p, _seed: 3).write(o0)\nnoise(scaleY: rand(1, 9)).use(p).write(o1)\nrender(o0)'
+        const { state } = stateFor(dsl)
+        const v0 = {
+            outerX: value(state, 'scaleX', 'step_0'),
+            scopedAlpha: value(state, 'alpha', 'step_1'),
+            outerY: value(state, 'scaleY', 'step_3'),
+            unscopedAlpha: value(state, 'alpha', 'step_4'),
+        }
+        assert.throws(() => state.pin('step_1', 'alpha'), /used more than once/)
+        state.pin('step_0', 'scaleX')
+        state.setSeed(8)
+        assert.equal(value(state, 'scaleX', 'step_0'), v0.outerX)
+        assert.equal(value(state, 'alpha', 'step_1'), v0.scopedAlpha)
+        assert.notEqual(value(state, 'scaleY', 'step_3'), v0.outerY)
+        assert.notEqual(value(state, 'alpha', 'step_4'), v0.unscopedAlpha)
+
+        const edited = state.toDsl().replace('_seed: 3', '_seed: 4')
+        const reopened = stateFor(edited).state
+        assert.equal(value(reopened, 'scaleX', 'step_0'), v0.outerX)
+        assert.notEqual(value(reopened, 'alpha', 'step_1'), v0.scopedAlpha)
+        assert.equal(value(reopened, 'scaleY', 'step_3'), value(state, 'scaleY', 'step_3'))
+        assert.equal(value(reopened, 'alpha', 'step_4'), value(state, 'alpha', 'step_4'))
+        assert.equal(stateFor(reopened.toDsl()).state.toDsl(), reopened.toDsl())
     }
 })

@@ -9,6 +9,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { argValueKey } from './argValues.js'
+import { owningPart, partInstanceCount } from './seeding.js'
 
 /**
  * Map oscillator type number to oscKind enum name
@@ -1258,6 +1259,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
         return null
     }
     const expr = value => {
+        if (value?.type === '_RawDsl') return value.text
         if (value?.type === 'Call' && !value._varRef) return wrapFrom(value, callText(value.name, value.args, value.kwargs))
         if (value?.type === 'Chain' && !value._varRef) return value.chain.map(el => element(el, indent)).join('.')
         return formatLetExpr(value, options)
@@ -1315,8 +1317,10 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 if (el.id) meta.push(`id: ${formatStringLiteral(el.id)}`)
                 return `subchain(${meta.join(', ')}) {\n${(el.body || []).map(c => `${lineIndent}    .${element(c, lineIndent + '    ')}`).join('\n')}\n${lineIndent}}`
             }
-            default:
-                return wrapFrom(el, callText(el.name, el.args, el.kwargs))
+            default: {
+                const edit = options.sourceCallEdits?.get(el)
+                return wrapFrom(el, callText(el.name, edit ? edit.args : el.args, edit ? edit.kwargs : el.kwargs))
+            }
         }
     }
     // A chain fragment that continues another chain: one element per line.
@@ -1354,6 +1358,208 @@ function formatSourceStatement(node, options = {}, indent = '') {
 
 const hasStructure = node => node?.type === 'MaybeStmt' ||
     (node?.chain || []).some(el => el && (el.type === 'Use' || el.type === 'MaybeTail'))
+
+/**
+ * Collect per-Call edits for steps serialized via `formatSourceStatement`
+ * (structured chains with `use`/`maybe`, and single-instance `part` bodies).
+ * Multi-use part bodies are never mutated from a single step's overrides.
+ * Returns a Map from parser Call node to `{ args, kwargs }` without mutating
+ * the parser AST.
+ */
+function buildSourceCallEdits(compiled, overrides, options) {
+    const entriesByCall = new Map()
+    const recordStep = (step, stepIndex, inStructured) => {
+        if (!step?.sourceCall) return
+        if (!entriesByCall.has(step.sourceCall)) entriesByCall.set(step.sourceCall, [])
+        entriesByCall.get(step.sourceCall).push({ step, stepIndex, inStructured })
+    }
+    const visitBranchPlans = (branchPlans) => {
+        for (const sub of branchPlans || []) {
+            if (sub.chain) {
+                for (const step of sub.chain) recordStep(step, null, true)
+            } else {
+                visitBranchPlans(sub.then)
+                for (const b of sub.elif || []) visitBranchPlans(b.then)
+                visitBranchPlans(sub.else)
+            }
+        }
+    }
+    let stepIndex = 0
+    for (const plan of compiled.plans || []) {
+        if (plan.chain) {
+            const structured = hasStructure(plan.source)
+            for (const step of plan.chain) {
+                recordStep(step, stepIndex, structured)
+                stepIndex++
+            }
+        } else {
+            visitBranchPlans(plan.then)
+            for (const b of plan.elif || []) visitBranchPlans(b.then)
+            visitBranchPlans(plan.else)
+        }
+    }
+
+    const editsByCall = new Map()
+    const getEffectDef = options.getEffectDef || null
+    const normalizeSurface = v => (v && typeof v === 'object' && v.kind && v.kind !== 'temp') ? v.name : v
+
+    for (const [sourceCall, entries] of entriesByCall) {
+        if (entries.length !== 1) continue
+        const { step, stepIndex: idx, inStructured } = entries[0]
+        const part = owningPart(compiled, sourceCall)
+        if (!inStructured && !part) continue
+        if (part && partInstanceCount(compiled, part.name) > 1) continue
+
+        let effectDef = null
+        if (getEffectDef) {
+            const namespace = step.namespace?.namespace || step.namespace?.resolved || null
+            effectDef = getEffectDef(step.op, namespace)
+        }
+        const specs = effectDef?.globals || {}
+        const opSpec = ops[step.op]
+        const schemaSpecs = {}
+        if (!effectDef && opSpec?.args) {
+            for (const arg of opSpec.args) {
+                if (arg?.name && specs[arg.name] === undefined) schemaSpecs[arg.name] = arg
+            }
+        }
+
+        const stepOverrides = idx !== null ? (overrides[idx] || {}) : {}
+        const changed = new Map()
+
+        // In-place host edits/deletions on let-call steps (e.g. deleting _skip).
+        if (step.letCall && step.letCallArgs) {
+            for (const [key, compiledKey] of Object.entries(step.letCallArgs)) {
+                if (!Object.hasOwn(step.args || {}, key)) {
+                    if (key === '_skip') {
+                        if (step.letSkips) changed.set('_skip', false)
+                    } else {
+                        const defSpec = specs[key] ?? schemaSpecs[key]
+                        if (defSpec?.default !== undefined) changed.set(key, defSpec.default)
+                    }
+                } else if (argValueKey(step.args[key]) !== compiledKey) {
+                    changed.set(key, normalizeSurface(step.args[key]))
+                }
+            }
+        }
+
+        for (const [key, rawOverride] of Object.entries(stepOverrides)) {
+            if (key === 'from' || key === 'temp') continue
+            if (key.startsWith('_') && key !== '_skip' && key !== '_id') continue
+            if (key === 'volumeSize' && specs.volumeSize?.ui?.control === false) continue
+            if (!key.startsWith('_') && effectDef && specs[key] === undefined) continue
+            if (step.args?.[key]?.kind === 'temp') continue
+
+            const compiledVal = normalizeSurface(step.args?.[key])
+            const nextVal = normalizeSurface(rawOverride)
+
+            if (key === '_skip') {
+                const compiledSkip = compiledVal === true
+                const nextSkip = nextVal === true
+                if (compiledSkip === nextSkip) continue
+                changed.set('_skip', nextSkip)
+                continue
+            }
+
+            if (nextVal && typeof nextVal === 'object' && nextVal._varRef) {
+                if (compiledVal?._varRef === nextVal._varRef) continue
+                if (sourceCall.kwargs?.[key]?.type === 'Ident' && sourceCall.kwargs[key].name === nextVal._varRef) continue
+            }
+
+            if (formatValue(nextVal) === formatValue(compiledVal)) continue
+            changed.set(key, nextVal)
+        }
+
+        for (const key of step.pinnedSeeds || []) {
+            if (!changed.has(key) && sourceCall.kwargs?.[key] === undefined && step.args?.[key] !== undefined) {
+                changed.set(key, step.args[key])
+            }
+        }
+
+        if (changed.size === 0) continue
+
+        let nextArgs = (sourceCall.args || []).slice()
+        const nextKwargs = { ...(sourceCall.kwargs || {}) }
+
+        // If an edited key was bound by a positional argument, promote existing
+        // positional arguments to named kwargs so we never emit duplicate bindings.
+        if (nextArgs.length > 0) {
+            const positionalMap = step.sourcePositionalParams
+            let collidesPositional = false
+            if (positionalMap) {
+                for (const names of positionalMap.values()) {
+                    if (names.some(n => changed.has(n))) {
+                        collidesPositional = true
+                        break
+                    }
+                }
+            } else if (opSpec?.args) {
+                const positionalNames = opSpec.args.slice(0, nextArgs.length).map(a => a?.name)
+                collidesPositional = [...changed.keys()].some(k => positionalNames.includes(k))
+            }
+            if (collidesPositional) {
+                for (let i = 0; i < nextArgs.length; i++) {
+                    const names = positionalMap?.get(i) || (opSpec?.args?.[i]?.name ? [opSpec.args[i].name] : [])
+                    if (names.length === 1) {
+                        const paramName = names[0]
+                        if (paramName && !Object.hasOwn(nextKwargs, paramName)) {
+                            nextKwargs[paramName] = nextArgs[i]
+                        }
+                    } else if (names.length > 1) {
+                        for (const paramName of names) {
+                            if (!Object.hasOwn(nextKwargs, paramName) && !changed.has(paramName) && step.args?.[paramName] !== undefined) {
+                                const spec = specs[paramName] || null
+                                nextKwargs[paramName] = { type: '_RawDsl', text: formatValue(step.args[paramName], spec, options, step.argSources?.[paramName]) }
+                            }
+                        }
+                    }
+                }
+                nextArgs = []
+            }
+        }
+
+        for (const [key, val] of changed) {
+            if (key === '_skip') {
+                if (val === true) {
+                    nextKwargs._skip = { type: '_RawDsl', text: 'true' }
+                } else if (step.letSkips) {
+                    nextKwargs._skip = { type: '_RawDsl', text: 'false' }
+                } else {
+                    delete nextKwargs._skip
+                }
+                continue
+            }
+            if (key === '_id') {
+                if (val === null || val === undefined) delete nextKwargs._id
+                else nextKwargs._id = { type: '_RawDsl', text: formatStringLiteral(String(val)) }
+                continue
+            }
+
+            const spec = specs[key] || null
+            const defaultSpec = spec || schemaSpecs[key] || null
+            const sourceForm = step.argSources?.[key]
+            const formatted = formatValue(val, spec, options, sourceForm)
+            const keepExplicit = step.letCall ||
+                step.authoredSeeds?.includes(key) ||
+                step.pinnedSeeds?.includes(key) ||
+                step.inheritedSeeds?.[key]
+
+            if (defaultSpec && defaultSpec.default !== undefined && !keepExplicit) {
+                const formattedDefault = formatValue(defaultSpec.default, spec, options)
+                const isExplicitNone = spec?.type === 'surface' && formatted === 'none' && formattedDefault !== 'none'
+                if (formatted === formattedDefault && !isExplicitNone) {
+                    delete nextKwargs[key]
+                    continue
+                }
+            }
+            nextKwargs[key] = { type: '_RawDsl', text: formatted }
+        }
+
+        editsByCall.set(sourceCall, { args: nextArgs, kwargs: nextKwargs })
+    }
+
+    return editsByCall
+}
 
 /**
  * Unparse a compiled control-flow plan (Branch, Break, Continue or Return),
@@ -1421,6 +1627,10 @@ export function unparse(compiled, overrides = {}, options = {}) {
     // would draw as an element of the body.
     const keepLetNames = options.keepLetNames ?? programDraws(compiled)
     options = { ...options, enums: options.enums || stdEnums, visibleLets, keepLetNames }
+    const sourceCallEdits = buildSourceCallEdits(compiled, overrides, options)
+    if (sourceCallEdits.size > 0) {
+        options = { ...options, sourceCallEdits }
+    }
     const lines = []
     const getEffectDef = options.getEffectDef || null
     const searchNamespaces = compiled.searchNamespaces || []

@@ -153,12 +153,101 @@ function visitPlanSteps(plans, planIndex, visit) {
     }
 }
 
-// A random call written in a part body is shared by every use of the part.
+function collectReferencedPartNames(node, partNames, out, seen = new Set()) {
+    if (!node || typeof node !== 'object' || seen.has(node)) return
+    seen.add(node)
+    if (Array.isArray(node)) {
+        for (const item of node) collectReferencedPartNames(item, partNames, out, seen)
+        return
+    }
+    if (node.type === 'Ident' && partNames.has(node.name)) {
+        out.add(node.name)
+        return
+    }
+    for (const key of Object.keys(node)) {
+        if (key === 'loc') continue
+        collectReferencedPartNames(node[key], partNames, out, seen)
+    }
+}
+
+function collectUseCounts(node, partNames, counts, seen = new Set()) {
+    if (!node || typeof node !== 'object' || seen.has(node)) return
+    seen.add(node)
+    if (Array.isArray(node)) {
+        for (const item of node) collectUseCounts(item, partNames, counts, seen)
+        return
+    }
+    if (node.type === 'PartDecl') return
+    if (node.type === 'Use') {
+        const targets = new Set()
+        collectReferencedPartNames(node.target, partNames, targets)
+        for (const name of targets) counts.set(name, (counts.get(name) || 0) + 1)
+    }
+    for (const key of Object.keys(node)) {
+        if (key === 'loc') continue
+        collectUseCounts(node[key], partNames, counts, seen)
+    }
+}
+
+/**
+ * The PartDecl in `compiled.parts` that contains `target`, or null.
+ */
+export function owningPart(compiled, target) {
+    if (!target || !compiled?.parts?.length) return null
+    for (const part of compiled.parts) {
+        if (containsNode(part, target)) return part
+    }
+    return null
+}
+
+/**
+ * Static instance count of `partName`, counted through every enclosing part
+ * and through conditional (`maybe` / `if`) branches in the program source.
+ */
+export function partInstanceCount(compiled, partName) {
+    const parts = compiled?.parts || []
+    if (!parts.length) return 0
+    const partNames = new Set(parts.map(p => p.name))
+    if (!partNames.has(partName)) return 0
+
+    const topCounts = new Map()
+    const sources = (compiled.planOrder || compiled.plans || []).map(p => p?.source).filter(Boolean)
+    collectUseCounts(sources, partNames, topCounts)
+
+    const partCounts = new Map()
+    for (const part of parts) {
+        const counts = new Map()
+        collectUseCounts(part.body, partNames, counts)
+        partCounts.set(part.name, counts)
+    }
+
+    const memo = new Map()
+    const countOf = (name, visiting) => {
+        if (memo.has(name)) return memo.get(name)
+        if (visiting.has(name)) return 0
+        visiting.add(name)
+        let total = topCounts.get(name) || 0
+        for (const [outerName, innerCounts] of partCounts) {
+            const direct = innerCounts.get(name) || 0
+            if (direct > 0) total += direct * countOf(outerName, visiting)
+        }
+        visiting.delete(name)
+        memo.set(name, total)
+        return total
+    }
+    return countOf(partName, new Set())
+}
+
+// A random call or inherited seed written in a part body is shared by every
+// instance of that part, counted through enclosing parts and branches.
 function sharedByUses(compiled, origin) {
-    if (!compiled.parts?.length || !containsNode(compiled.parts, origin)) return false
+    const part = owningPart(compiled, origin)
+    if (!part) return false
+    if (partInstanceCount(compiled, part.name) > 1) return true
     const uses = new Set()
     visitPlanSteps(compiled.plans, null, (step, planIndex) => {
         const stepUseKey = step.partUseKey ?? null
+        if (step.sourceCall === origin) uses.add(stepUseKey ?? '')
         for (const source of Object.values(step.randomSources || {})) {
             const found = []
             randomCalls(compiled, step, source, source, planIndex, found, new Set(), null, stepUseKey)
@@ -190,10 +279,17 @@ export function pinParameter(compiled, stepIndex, param) {
     const { step, pairs } = callsOf(compiled, stepIndex, param)
     if (pairs.length === 0) {
         if (!step.inheritedSeeds?.[param]) return false
+        const sourceCall = step.sourceCall
+        if (sourceCall && sharedByUses(compiled, sourceCall)) {
+            throw new Error(`'${param}' draws in a part that is used more than once; pin it at the use instead`)
+        }
         delete step.inheritedSeeds[param]
         step.authoredSeeds = [...(step.authoredSeeds || []), param]
         // Pinned here, on this element: a save writes it where a let is called.
         step.pinnedSeeds = [...(step.pinnedSeeds || []), param]
+        if (sourceCall) {
+            sourceCall.kwargs = { ...(sourceCall.kwargs || {}), [param]: { type: 'Number', value: step.args[param] } }
+        }
         return true
     }
     for (const { origin } of pairs) {
