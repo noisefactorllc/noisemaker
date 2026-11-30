@@ -751,6 +751,96 @@ await asyncTest('MIDI reconnect using the same port object supersedes its pendin
     }
 })
 
+await asyncTest('MIDI enable failure after opening inputs detaches listeners and disconnects ports', async () => {
+    const input = {
+        id: 'fail-in',
+        name: 'Synth',
+        type: 'input',
+        state: 'connected',
+        connection: 'closed',
+        onmidimessage: null,
+        async open() { this.connection = 'open'; return this }
+    }
+    const access = { inputs: new Map([[input.id, input]]), onstatechange: null }
+    const previousNavigator = globalThis.navigator
+    const previousError = console.error
+    console.error = () => {}
+    Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { requestMIDIAccess: async () => access }
+    })
+    const midi = new MidiState()
+    const manager = new MidiInputManager({ setMidiState: () => midi })
+    try {
+        let portCalls = 0
+        let capturedStateChange = null
+        let capturedMidiHandler = null
+        manager.onPortsChange(() => {
+            portCalls++
+            if (portCalls === 1) capturedStateChange = access.onstatechange
+            if (portCalls === 2) {
+                capturedMidiHandler = input.onmidimessage
+                throw new Error('ports callback failed after open')
+            }
+        })
+        assertEqual(await manager.enable(), false, 'failed enable must resolve false')
+        assertEqual(manager.enabled, false, 'failed enable must leave manager disabled')
+        assertEqual(access.onstatechange, null, 'failed enable must detach onstatechange')
+        assertEqual(input.onmidimessage, null, 'failed enable must detach opened input handler')
+        assertEqual(midi.getPortState({ id: input.id }), null, 'failed enable must disconnect port state')
+        assertEqual(manager.getStatus().state, 'error', 'failed enable must report error status')
+
+        // Stale references captured before failure must stay inert.
+        assert(typeof capturedMidiHandler === 'function', 'input handler existed before failure')
+        capturedMidiHandler({ data: new Uint8Array([0x90, 60, 100]) })
+        assertEqual(midi.getChannel(1).key, 0, 'stale onmidimessage after failed enable must not mutate state')
+        assert(typeof capturedStateChange === 'function', 'onstatechange existed before failure')
+        await capturedStateChange({ port: input })
+        assertEqual(input.onmidimessage, null, 'stale onstatechange after failed enable must not reattach input')
+    } finally {
+        console.error = previousError
+        manager.disable()
+        Object.defineProperty(globalThis, 'navigator', { configurable: true, value: previousNavigator })
+    }
+})
+
+await asyncTest('MIDI enable failure inside enabled status callback resets enabled and tears down listeners', async () => {
+    const input = {
+        id: 'status-fail-in',
+        name: 'Synth',
+        type: 'input',
+        state: 'connected',
+        connection: 'closed',
+        onmidimessage: null,
+        async open() { this.connection = 'open'; return this }
+    }
+    const access = { inputs: new Map([[input.id, input]]), onstatechange: null }
+    const previousNavigator = globalThis.navigator
+    const previousError = console.error
+    console.error = () => {}
+    Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { requestMIDIAccess: async () => access }
+    })
+    const midi = new MidiState()
+    const manager = new MidiInputManager({ setMidiState: () => midi })
+    try {
+        manager.onStatusChange((_message, detail) => {
+            if (detail.state === 'enabled') throw new Error('status callback failed')
+        })
+        assertEqual(await manager.enable(), false, 'status callback failure must fail enable')
+        assertEqual(manager.enabled, false, 'enabled flag must be reset after status callback failure')
+        assertEqual(access.onstatechange, null, 'onstatechange must be detached after status callback failure')
+        assertEqual(input.onmidimessage, null, 'input handler must be detached after status callback failure')
+        assertEqual(midi.getPortState({ id: input.id }), null, 'port must be disconnected after status callback failure')
+        assertEqual(manager.getStatus().state, 'error', 'error status must be recorded')
+    } finally {
+        console.error = previousError
+        manager.disable()
+        Object.defineProperty(globalThis, 'navigator', { configurable: true, value: previousNavigator })
+    }
+})
+
 // ============================================================================
 // AudioState Tests
 // ============================================================================

@@ -1030,6 +1030,7 @@ export class MidiInputManager {
             return true
         } catch (err) {
             if (generation !== this._generation) return false
+            this._teardownMidiAccess()
             const denied = err?.name === 'NotAllowedError' || err?.name === 'SecurityError'
             const message = denied ? 'MIDI access denied' : 'MIDI access failed'
             console.error(`${message}:`, err)
@@ -1039,9 +1040,10 @@ export class MidiInputManager {
     }
 
     /**
-     * Disable MIDI input
+     * Detach active MIDI listeners, invalidate pending port opens, and mark
+     * known ports disconnected without firing host notifications.
      */
-    disable() {
+    _teardownMidiAccess() {
         this._generation++
         this._enablePromise = null
         this._portOperationTokens.clear()
@@ -1054,11 +1056,25 @@ export class MidiInputManager {
                 this._midiState?.disconnectPort(input.id)
                 this._portInventory.set(input.id, { id: input.id, name: input.name || '', connected: false })
             }
+            try {
+                for (const input of this._midiAccess.inputs?.values?.() || []) {
+                    input.onmidimessage = null
+                }
+            } catch {
+                // Ignore broken mock/host inputs map during error teardown.
+            }
             this._midiAccess.onstatechange = null
             this._midiState?.setPortInventory(this.getPorts())
         }
 
         this._enabled = false
+    }
+
+    /**
+     * Disable MIDI input
+     */
+    disable() {
+        this._teardownMidiAccess()
         this._notifyPortsChange()
         this._notifyStatus('MIDI disabled', { state: 'disabled', deviceCount: 0 })
     }
