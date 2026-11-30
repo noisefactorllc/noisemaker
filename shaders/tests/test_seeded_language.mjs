@@ -645,6 +645,21 @@ test('a newline-leading chain tail in a part is not consumed by the preceding le
     assert.deepEqual(errors(sameLine), [])
     assert.deepEqual(sameLine.parts[0].body[0].expr.chain.map(node => node.name), ['noise', 'tint'])
     assert.deepEqual(sameLine.plans[0].chain.map(step => step.op), ['synth.noise', 'filter.tint', '_write'])
+
+    const nested = [
+        'let mixed = blendMode(\n        tex: noise()\n            .tint(alpha: 0.5)\n    )',
+        'let selected = pick(\n        noise()\n            .tint(alpha: 0.5),\n        sacredGeometry()\n    )',
+        'let selected = (\n        noise()\n            .tint(alpha: 0.5)\n    )',
+        'let items = [\n        noise()\n            .tint(alpha: 0.5)\n    ]',
+        'let level = osc(\n        type: oscKind\n            .sine,\n        min: 0,\n        max: 1\n    )'
+    ]
+    for (const declaration of nested) {
+        const src = `search synth, filter, mixer\npart p {\n    ${declaration}\n    .tint(alpha: 0.5)\n}\nnoise().use(p).write(o0)`
+        const compiled = compile(src)
+        assert.deepEqual(errors(compiled), [], declaration)
+        assert.deepEqual(compiled.plans[0].chain.map(step => step.op), ['synth.noise', 'filter.tint', '_write'], declaration)
+        assert.equal(unparse(compile(unparse(compiled))), unparse(compiled), declaration)
+    }
 })
 
 test('choices() excludes UI group header labels ending in :', async () => {

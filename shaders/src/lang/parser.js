@@ -82,6 +82,7 @@ import diagnostics from './diagnostics.js'
 export function parse(tokens, options = {}) {
     let current = 0
     let parsingPartLetExpression = false
+    let partLetExpressionStart = null
     // Opt-in strict subchain-argument validation. Default parsing
     // acceptance is unchanged; strict mode rejects unknown keys, duplicate
     // keys, and missing separators with stable diagnostic codes.
@@ -525,6 +526,12 @@ export function parse(tokens, options = {}) {
 
     function isPartLetTailDot(index) {
         if (!parsingPartLetExpression || tokens[index]?.type !== 'DOT') return false
+        let depth = 0
+        for (let i = partLetExpressionStart; i < index; i++) {
+            if (tokens[i]?.type === 'LPAREN' || tokens[i]?.type === 'LBRACKET' || tokens[i]?.type === 'LBRACE') depth++
+            else if (tokens[i]?.type === 'RPAREN' || tokens[i]?.type === 'RBRACKET' || tokens[i]?.type === 'RBRACE') depth--
+        }
+        if (depth !== 0) return false
         let previous = index - 1
         while (tokens[previous]?.type === 'COMMENT') previous--
         const line = tokens[index].position?.line ?? tokens[index].line
@@ -826,12 +833,15 @@ export function parse(tokens, options = {}) {
                 throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)
             }
             const previousPartLetExpression = parsingPartLetExpression
+            const previousPartLetExpressionStart = partLetExpressionStart
             parsingPartLetExpression = inPartBody
+            partLetExpressionStart = inPartBody ? current : null
             let expr
             try {
                 expr = parseAdditive()
             } finally {
                 parsingPartLetExpression = previousPartLetExpression
+                partLetExpressionStart = previousPartLetExpressionStart
             }
             return {type: 'VarAssign', name, expr}
         }
