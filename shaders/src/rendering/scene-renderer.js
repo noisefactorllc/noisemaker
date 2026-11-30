@@ -74,6 +74,16 @@ const PROBE_GBUF_TEXTURES = [
   { id: 'scene_probe_gbuf_depth', format: 'r32f' }
 ]
 
+const SCENE_PROGRAM_IDS = [
+  'scene_mesh_gbuf',
+  'scene_volume_gbuf',
+  'scene_present',
+  'scene_tonemap_present',
+  'scene_ssao',
+  'scene_ssr',
+  'scene_lighting'
+]
+
 /**
  * Zero the four targets of a G-buffer.
  *
@@ -512,61 +522,84 @@ export class SceneRenderer {
       return
     }
 
-    // Create G-buffer and work textures
-    for (const tex of ALL_TEXTURES) {
-      this.backend.createTexture(tex.id, {
-        width,
-        height,
-        format: tex.format,
-        usage: ['render', 'sample', 'copySrc']
+    const createdTextures = []
+    const compiledPrograms = []
+    try {
+      // Create G-buffer and work textures
+      for (const tex of ALL_TEXTURES) {
+        this.backend.createTexture(tex.id, {
+          width,
+          height,
+          format: tex.format,
+          usage: ['render', 'sample', 'copySrc']
+        })
+        createdTextures.push(tex.id)
+      }
+      if (typeof this.backend.createCubeTexture === 'function') {
+        this.backend.createCubeTexture(REFLECTION_PROBE_FALLBACK, {
+          size: 1,
+          format: 'rgba8',
+          usage: ['sample']
+        })
+        createdTextures.push(REFLECTION_PROBE_FALLBACK)
+      }
+
+      // Compile static shaders. perBindingUniforms opts scene programs into
+      // the WebGPU backend's per-binding struct packing — the mesh pass binds
+      // two different uniform structs (vertex matrices + fragment material),
+      // and lighting carries an array of light structs; the default shared
+      // program-wide buffer can represent neither.
+      const lang = this._shaderLang
+      const meshShaderSpec = lang === 'wgsl'
+        ? { vertexWGSL: this.gbufferConfig.getMeshVertexShader(lang), fragment: this.gbufferConfig.getMeshFragmentShader(lang), perBindingUniforms: true }
+        : { vertex: this.gbufferConfig.getMeshVertexShader(lang), fragment: this.gbufferConfig.getMeshFragmentShader(lang) }
+      await this.backend.compileProgram('scene_mesh_gbuf', meshShaderSpec)
+      compiledPrograms.push('scene_mesh_gbuf')
+
+      // Volume nodes rasterize their bounding box with the SAME vertex shader and
+      // fill the SAME four targets; only the fragment stage differs, marching the
+      // density atlas instead of shading an interpolated surface.
+      const volumeShaderSpec = lang === 'wgsl'
+        ? { vertexWGSL: this.gbufferConfig.getMeshVertexShader(lang), fragment: volumeFragmentWGSL(), perBindingUniforms: true }
+        : { vertex: this.gbufferConfig.getMeshVertexShader(lang), fragment: volumeFragmentGLSL() }
+      await this.backend.compileProgram('scene_volume_gbuf', volumeShaderSpec)
+      compiledPrograms.push('scene_volume_gbuf')
+
+      await this.backend.compileProgram('scene_present', {
+        fragment: presentShader(lang),
+        perBindingUniforms: true
       })
+      compiledPrograms.push('scene_present')
+
+      await this.backend.compileProgram('scene_tonemap_present', {
+        fragment: tonemapPresentShader(lang),
+        perBindingUniforms: true
+      })
+      compiledPrograms.push('scene_tonemap_present')
+
+      await this.backend.compileProgram('scene_ssao', {
+        fragment: this.gbufferConfig.getSSAOShader(lang),
+        perBindingUniforms: true
+      })
+      compiledPrograms.push('scene_ssao')
+
+      await this.backend.compileProgram('scene_ssr', {
+        fragment: this.gbufferConfig.getSSRShader(lang),
+        perBindingUniforms: true
+      })
+      compiledPrograms.push('scene_ssr')
+
+      this._initialized = true
+    } catch (error) {
+      this._initialized = false
+      for (const id of compiledPrograms) {
+        try { this._releaseProgram(id) } catch { /* preserve original init error */ }
+      }
+      for (const id of createdTextures) {
+        try { this.backend.destroyTexture(id) } catch { /* preserve original init error */ }
+      }
+      throw error
     }
-    this.backend.createCubeTexture?.(REFLECTION_PROBE_FALLBACK, {
-      size: 1,
-      format: 'rgba8',
-      usage: ['sample']
-    })
-
-    // Compile static shaders. perBindingUniforms opts scene programs into
-    // the WebGPU backend's per-binding struct packing — the mesh pass binds
-    // two different uniform structs (vertex matrices + fragment material),
-    // and lighting carries an array of light structs; the default shared
-    // program-wide buffer can represent neither.
-    const lang = this._shaderLang
-    const meshShaderSpec = lang === 'wgsl'
-      ? { vertexWGSL: this.gbufferConfig.getMeshVertexShader(lang), fragment: this.gbufferConfig.getMeshFragmentShader(lang), perBindingUniforms: true }
-      : { vertex: this.gbufferConfig.getMeshVertexShader(lang), fragment: this.gbufferConfig.getMeshFragmentShader(lang) }
-    await this.backend.compileProgram('scene_mesh_gbuf', meshShaderSpec)
-
-    // Volume nodes rasterize their bounding box with the SAME vertex shader and
-    // fill the SAME four targets; only the fragment stage differs, marching the
-    // density atlas instead of shading an interpolated surface.
-    const volumeShaderSpec = lang === 'wgsl'
-      ? { vertexWGSL: this.gbufferConfig.getMeshVertexShader(lang), fragment: volumeFragmentWGSL(), perBindingUniforms: true }
-      : { vertex: this.gbufferConfig.getMeshVertexShader(lang), fragment: volumeFragmentGLSL() }
-    await this.backend.compileProgram('scene_volume_gbuf', volumeShaderSpec)
-
-    await this.backend.compileProgram('scene_present', {
-      fragment: presentShader(lang),
-      perBindingUniforms: true
-    })
-
-    await this.backend.compileProgram('scene_tonemap_present', {
-      fragment: tonemapPresentShader(lang),
-      perBindingUniforms: true
-    })
-
-    await this.backend.compileProgram('scene_ssao', {
-      fragment: this.gbufferConfig.getSSAOShader(lang),
-      perBindingUniforms: true
-    })
-
-    await this.backend.compileProgram('scene_ssr', {
-      fragment: this.gbufferConfig.getSSRShader(lang),
-      perBindingUniforms: true
-    })
-
-    this._initialized = true
   }
 
   resize(width, height) {
@@ -969,20 +1002,36 @@ export class SceneRenderer {
     if (this._probeSize > 0) {
       for (const tex of PROBE_GBUF_TEXTURES) this.backend.destroyTexture(tex.id)
       this.backend.destroyTexture(REFLECTION_PROBE_TEXTURE)
+      this._probeSize = 0
+      this._probeInitialized = false
+      this._probeNextFace = 0
     }
-    for (const tex of PROBE_GBUF_TEXTURES) {
-      this.backend.createTexture(tex.id, {
-        width: size,
-        height: size,
-        format: tex.format,
+    const created = []
+    try {
+      for (const tex of PROBE_GBUF_TEXTURES) {
+        this.backend.createTexture(tex.id, {
+          width: size,
+          height: size,
+          format: tex.format,
+          usage: ['render', 'sample']
+        })
+        created.push(tex.id)
+      }
+      this.backend.createCubeTexture(REFLECTION_PROBE_TEXTURE, {
+        size,
+        format: 'rgba16f',
         usage: ['render', 'sample']
       })
+      created.push(REFLECTION_PROBE_TEXTURE)
+    } catch (error) {
+      for (const id of created) {
+        try { this.backend.destroyTexture(id) } catch { /* preserve original error */ }
+      }
+      this._probeSize = 0
+      this._probeInitialized = false
+      this._probeNextFace = 0
+      throw error
     }
-    this.backend.createCubeTexture(REFLECTION_PROBE_TEXTURE, {
-      size,
-      format: 'rgba16f',
-      usage: ['render', 'sample']
-    })
     this._probeSize = size
     this._probeInitialized = false
     this._probeNextFace = 0
@@ -1304,7 +1353,25 @@ export class SceneRenderer {
     if (this.meshRenderer) this.meshRenderer.dispose()
   }
 
+  _releaseProgram(id) {
+    const programs = this.backend?.programs
+    if (!programs) return
+    if (typeof programs.get === 'function') {
+      const program = programs.get(id)
+      if (!program) return
+      programs.delete?.(id)
+      this.backend.releaseProgram?.(program)
+    } else if (typeof programs.delete === 'function') {
+      programs.delete(id)
+    }
+  }
+
   dispose() {
+    this._initialized = false
+    this._probeSize = 0
+    this._probeInitialized = false
+    this._probeNextFace = 0
+    this._lastLightCount = undefined
     if (!this.backend) return
     for (const tex of ALL_TEXTURES) {
       this.backend.destroyTexture(tex.id)
@@ -1314,6 +1381,9 @@ export class SceneRenderer {
     }
     this.backend.destroyTexture(REFLECTION_PROBE_TEXTURE)
     this.backend.destroyTexture(REFLECTION_PROBE_FALLBACK)
+    for (const id of SCENE_PROGRAM_IDS) {
+      this._releaseProgram(id)
+    }
     // Mesh geometry lives in textures the mesh renderer owns — including the
     // bounding box the volume renderer draws, which shares that cache.
     if (this.volumeRenderer) this.volumeRenderer.dispose()

@@ -2524,4 +2524,112 @@ function recordingBackend() {
   assert.ok(backend.textures.has('scene_gbuf_albedo_metallic'), 'initialization proceeds')
 }
 
+// GAP-106: initialize() rolls back created textures and compiled programs on error,
+// dispose() releases all scene programs and resets lifecycle state, and
+// _ensureReflectionProbeResources() rolls back partial probe textures on error.
+{
+  const makeLifecycleBackend = ({ failProgram = null, failCube = null } = {}) => {
+    const textures = new Map()
+    const programs = new Map()
+    const released = []
+    return {
+      textures,
+      programs,
+      released,
+      createTexture(id, spec) { textures.set(id, spec) },
+      createCubeTexture(id, spec) {
+        if (failCube === id) throw new Error(`cube ${id} failed`)
+        textures.set(id, spec)
+      },
+      destroyTexture(id) { textures.delete(id) },
+      async compileProgram(id, spec) {
+        if (failProgram === id) throw new Error(`program ${id} failed`)
+        programs.set(id, { id, spec })
+      },
+      releaseProgram(program) { released.push(program.id) }
+    }
+  }
+
+  // 1. Mid-initialize failure cleans up all created textures and compiled programs.
+  {
+    const backend = makeLifecycleBackend({ failProgram: 'scene_present' })
+    const renderer = new SceneRenderer(backend, null)
+    await assert.rejects(() => renderer.initialize(64, 64), /program scene_present failed/)
+    assert.strictEqual(backend.textures.size, 0, 'mid-init failure must destroy all created textures')
+    assert.strictEqual(backend.programs.size, 0, 'mid-init failure must delete compiled scene programs')
+    assert.deepStrictEqual(
+      backend.released.sort(),
+      ['scene_mesh_gbuf', 'scene_volume_gbuf'],
+      'mid-init failure must release already-compiled scene programs'
+    )
+    assert.strictEqual(renderer._initialized, false, 'mid-init failure must leave _initialized false')
+  }
+
+  // 2. dispose() releases all 7 scene programs and resets lifecycle flags.
+  {
+    const backend = makeLifecycleBackend()
+    const renderer = new SceneRenderer(backend, null)
+    await renderer.initialize(64, 64)
+    await renderer._ensureLightingShader(2)
+    renderer._ensureReflectionProbeResources(32)
+    renderer.dispose()
+    assert.strictEqual(backend.textures.size, 0, 'dispose must destroy all scene and probe textures')
+    assert.strictEqual(backend.programs.size, 0, 'dispose must remove all scene programs from backend')
+    assert.deepStrictEqual(
+      backend.released.sort(),
+      [
+        'scene_lighting',
+        'scene_mesh_gbuf',
+        'scene_present',
+        'scene_ssao',
+        'scene_ssr',
+        'scene_tonemap_present',
+        'scene_volume_gbuf'
+      ],
+      'dispose must release all 7 scene programs'
+    )
+    assert.strictEqual(renderer._initialized, false, 'dispose must reset _initialized')
+    assert.strictEqual(renderer._probeSize, 0, 'dispose must reset _probeSize')
+    assert.strictEqual(renderer._probeInitialized, false, 'dispose must reset _probeInitialized')
+    assert.strictEqual(renderer._probeNextFace, 0, 'dispose must reset _probeNextFace')
+    assert.strictEqual(renderer._lastLightCount, undefined, 'dispose must reset _lastLightCount')
+  }
+
+  // 3. _ensureReflectionProbeResources() rolls back partial probe textures on initial and resize failure.
+  {
+    let failCube = null
+    const backend = makeLifecycleBackend()
+    const origCreateCube = backend.createCubeTexture.bind(backend)
+    backend.createCubeTexture = (id, spec) => {
+      if (failCube === id) throw new Error(`cube ${id} failed`)
+      return origCreateCube(id, spec)
+    }
+    const renderer = new SceneRenderer(backend, null)
+    await renderer.initialize(64, 64)
+
+    // Initial probe allocation fails at cubemap creation.
+    failCube = 'scene_reflection_probe'
+    assert.throws(() => renderer._ensureReflectionProbeResources(64), /cube scene_reflection_probe failed/)
+    assert.deepStrictEqual(
+      [...backend.textures.keys()].filter(k => k.startsWith('scene_probe_') || k === 'scene_reflection_probe'),
+      [],
+      'initial probe failure must destroy partially created probe G-buffer textures'
+    )
+    assert.strictEqual(renderer._probeSize, 0, 'initial probe failure must leave _probeSize at 0')
+
+    // Succeed at 64, then fail resizing to 128.
+    failCube = null
+    renderer._ensureReflectionProbeResources(64)
+    assert.strictEqual(renderer._probeSize, 64)
+    failCube = 'scene_reflection_probe'
+    assert.throws(() => renderer._ensureReflectionProbeResources(128), /cube scene_reflection_probe failed/)
+    assert.deepStrictEqual(
+      [...backend.textures.keys()].filter(k => k.startsWith('scene_probe_') || k === 'scene_reflection_probe'),
+      [],
+      'probe resize failure must leave no orphaned probe textures'
+    )
+    assert.strictEqual(renderer._probeSize, 0, 'probe resize failure must reset _probeSize to 0')
+  }
+}
+
 console.log('Scene renderer tests passed')
