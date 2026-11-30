@@ -39,9 +39,16 @@ function createTrackingGL(options = {}) {
         failReadPixels = false,
         failBlitFramebuffer = false,
         onTexImage2D = null,
+        onTexImage3D = null,
         onBindTexture = null,
         onBindFramebuffer = null,
+        onBindRenderbuffer = null,
+        onFramebufferTexture2D = null,
+        onDrawBuffers = null,
+        onRenderbufferStorage = null,
+        onFramebufferRenderbuffer = null,
         onDrawArrays = null,
+        getFramebufferBinding = null,
         activeUniformBlocks = 0,
         uniformBlockSizes = [],
         maxUniformBlockSize = 16384
@@ -105,6 +112,7 @@ function createTrackingGL(options = {}) {
                     if (pname === gl.MAX_DRAW_BUFFERS) return 4
                     if (pname === gl.MAX_TEXTURE_SIZE) return 4096
                     if (pname === gl.MAX_UNIFORM_BLOCK_SIZE) return maxUniformBlockSize
+                    if (pname === gl.FRAMEBUFFER_BINDING && getFramebufferBinding) return getFramebufferBinding()
                     return 0
                 }
             } else if (prop === 'createShader') {
@@ -149,6 +157,10 @@ function createTrackingGL(options = {}) {
                 value = (...args) => {
                     if (onTexImage2D) onTexImage2D(...args)
                 }
+            } else if (prop === 'texImage3D') {
+                value = (...args) => {
+                    if (onTexImage3D) onTexImage3D(...args)
+                }
             } else if (prop === 'bindTexture') {
                 value = (...args) => {
                     if (onBindTexture) onBindTexture(...args)
@@ -156,6 +168,26 @@ function createTrackingGL(options = {}) {
             } else if (prop === 'bindFramebuffer') {
                 value = (...args) => {
                     if (onBindFramebuffer) onBindFramebuffer(...args)
+                }
+            } else if (prop === 'bindRenderbuffer') {
+                value = (...args) => {
+                    if (onBindRenderbuffer) onBindRenderbuffer(...args)
+                }
+            } else if (prop === 'framebufferTexture2D') {
+                value = (...args) => {
+                    if (onFramebufferTexture2D) onFramebufferTexture2D(...args)
+                }
+            } else if (prop === 'drawBuffers') {
+                value = (...args) => {
+                    if (onDrawBuffers) onDrawBuffers(...args)
+                }
+            } else if (prop === 'renderbufferStorage') {
+                value = (...args) => {
+                    if (onRenderbufferStorage) onRenderbufferStorage(...args)
+                }
+            } else if (prop === 'framebufferRenderbuffer') {
+                value = (...args) => {
+                    if (onFramebufferRenderbuffer) onFramebufferRenderbuffer(...args)
                 }
             } else if (prop === 'drawArrays') {
                 value = (...args) => {
@@ -769,6 +801,177 @@ test('updateTextureFromSource and _uploadDisplayP3 clean up staged resources and
         globalThis.HTMLImageElement = origImage
         globalThis.ImageBitmap = origBitmap
     }
+})
+
+test('createTexture, createTexture3D, createCubeTexture, createFBO, createMRTFBO, and ensureDepthBuffer clean up and preserve state on error', async () => {
+    let failTex2D = false
+    let failTex3D = false
+    let failFboAttach = false
+    let failDrawBuffers = false
+    let failRbStorage = false
+    let failFboRbAttach = false
+    let boundTex = null
+    let boundFbo = null
+    let boundRb = null
+
+    const { gl, live, doubleDeletes } = createTrackingGL({
+        onTexImage2D: () => { if (failTex2D) throw new Error('mock texImage2D error') },
+        onTexImage3D: () => { if (failTex3D) throw new Error('mock texImage3D error') },
+        onFramebufferTexture2D: () => { if (failFboAttach) throw new Error('mock framebufferTexture2D error') },
+        onDrawBuffers: () => { if (failDrawBuffers) throw new Error('mock drawBuffers error') },
+        onRenderbufferStorage: () => { if (failRbStorage) throw new Error('mock renderbufferStorage error') },
+        onFramebufferRenderbuffer: () => { if (failFboRbAttach) throw new Error('mock framebufferRenderbuffer error') },
+        onBindTexture: (_t, h) => { boundTex = h },
+        onBindFramebuffer: (_t, f) => { boundFbo = f },
+        onBindRenderbuffer: (_t, r) => { boundRb = r },
+        getFramebufferBinding: () => boundFbo
+    })
+    const backend = new WebGL2Backend(gl, null)
+    await backend.init()
+
+    const baselineTex = live.textures.size
+    const baselineFbo = live.framebuffers.size
+    const baselineRb = live.renderbuffers.size
+
+    // 1. createTexture failure during texImage2D deletes staged texture and unbinds TEXTURE_2D.
+    failTex2D = true
+    let threw = false
+    try {
+        backend.createTexture('t2d', { width: 4, height: 4, format: 'rgba8', usage: ['render'] })
+    } catch (err) {
+        threw = /mock texImage2D error/.test(err.message)
+    }
+    assert(threw, 'createTexture must propagate texImage2D failure')
+    assertEqual(live.textures.size, baselineTex, 'failed createTexture must not leak texture')
+    assert(!backend.textures.has('t2d'), 'failed createTexture must not register entry')
+    assertEqual(boundTex, null, 'TEXTURE_2D must be unbound after createTexture failure')
+
+    // 2. Replacing an existing render target when FBO attach throws preserves prior texture & FBO and leaks neither new handle.
+    failTex2D = false
+    const origTex = backend.createTexture('t2d', { width: 4, height: 4, format: 'rgba8', usage: ['render'] })
+    const origFbo = backend.fbos.get('t2d')
+    failFboAttach = true
+    threw = false
+    try {
+        backend.createTexture('t2d', { width: 8, height: 8, format: 'rgba8', usage: ['render'] })
+    } catch (err) {
+        threw = /mock framebufferTexture2D error/.test(err.message)
+    }
+    assert(threw, 'replacement createTexture must propagate FBO attachment failure')
+    assertEqual(live.textures.size, baselineTex + 1, 'failed replacement createTexture must delete staged texture')
+    assertEqual(live.framebuffers.size, baselineFbo + 1, 'failed replacement createTexture must delete staged FBO')
+    assertEqual(backend.textures.get('t2d').handle, origTex, 'prior texture must remain registered on replacement failure')
+    assertEqual(backend.fbos.get('t2d'), origFbo, 'prior FBO must remain registered on replacement failure')
+    assert(live.textures.has(origTex) && live.framebuffers.has(origFbo), 'prior texture and FBO must remain live')
+    assertEqual(boundFbo, null, 'FRAMEBUFFER must be unbound after failed FBO attach')
+
+    // 3. Direct createFBO failure leaks no FBO and keeps previous FBO intact.
+    threw = false
+    try {
+        backend.createFBO('t2d', origTex)
+    } catch (err) {
+        threw = /mock framebufferTexture2D error/.test(err.message)
+    }
+    assert(threw, 'createFBO must propagate attachment failure')
+    assertEqual(live.framebuffers.size, baselineFbo + 1, 'failed createFBO must delete staged FBO')
+    assertEqual(backend.fbos.get('t2d'), origFbo, 'prior FBO must remain intact after failed createFBO')
+    assertEqual(boundFbo, null, 'FRAMEBUFFER must be unbound after failed createFBO')
+    failFboAttach = false
+
+    // 4. createTexture3D failure deletes staged 3D texture and unbinds TEXTURE_3D.
+    failTex3D = true
+    threw = false
+    try {
+        backend.createTexture3D('vol0', { width: 4, height: 4, depth: 4, format: 'rgba8' })
+    } catch (err) {
+        threw = /mock texImage3D error/.test(err.message)
+    }
+    assert(threw, 'createTexture3D must propagate texImage3D failure')
+    assertEqual(live.textures.size, baselineTex + 1, 'failed createTexture3D must not leak texture')
+    assert(!backend.textures.has('vol0'), 'failed createTexture3D must not register entry')
+    assertEqual(boundTex, null, 'TEXTURE_3D must be unbound after createTexture3D failure')
+    failTex3D = false
+
+    // 5. createCubeTexture failure on FBO attachment cleans up both cube texture and FBO and preserves any existing cube.
+    const origCube = backend.createCubeTexture('cube0', { size: 4, usage: ['render'] })
+    const origCubeFbo = backend.fbos.get('cube0')
+    failFboAttach = true
+    threw = false
+    try {
+        backend.createCubeTexture('cube0', { size: 8, usage: ['render'] })
+    } catch (err) {
+        threw = /mock framebufferTexture2D error/.test(err.message)
+    }
+    assert(threw, 'createCubeTexture must propagate FBO attachment failure')
+    assertEqual(live.textures.size, baselineTex + 2, 'failed createCubeTexture must delete staged cube texture')
+    assertEqual(live.framebuffers.size, baselineFbo + 2, 'failed createCubeTexture must delete staged cube FBO')
+    assertEqual(backend.textures.get('cube0').handle, origCube.handle, 'prior cube texture must remain registered')
+    assertEqual(backend.fbos.get('cube0'), origCubeFbo, 'prior cube FBO must remain registered')
+    assertEqual(boundFbo, null, 'FRAMEBUFFER must be unbound after createCubeTexture failure')
+    failFboAttach = false
+
+    // 6. createMRTFBO failure deletes staged MRT FBO and unbinds FRAMEBUFFER.
+    failDrawBuffers = true
+    threw = false
+    try {
+        backend.createMRTFBO('mrt0', [origTex, origCube.handle])
+    } catch (err) {
+        threw = /mock drawBuffers error/.test(err.message)
+    }
+    assert(threw, 'createMRTFBO must propagate drawBuffers failure')
+    assertEqual(live.framebuffers.size, baselineFbo + 2, 'failed createMRTFBO must delete staged FBO')
+    assert(!backend.fbos.has('mrt0'), 'failed createMRTFBO must not register entry')
+    assertEqual(boundFbo, null, 'FRAMEBUFFER must be unbound after createMRTFBO failure')
+    failDrawBuffers = false
+
+    // 7. ensureDepthBuffer failures delete staged renderbuffer, unbind RENDERBUFFER, and restore caller FRAMEBUFFER.
+    boundFbo = origCubeFbo
+    failRbStorage = true
+    threw = false
+    try {
+        backend.ensureDepthBuffer(origFbo, 4, 4)
+    } catch (err) {
+        threw = /mock renderbufferStorage error/.test(err.message)
+    }
+    assert(threw, 'ensureDepthBuffer must propagate renderbufferStorage failure')
+    assertEqual(live.renderbuffers.size, baselineRb, 'failed ensureDepthBuffer must delete renderbuffer')
+    assert(!backend.depthBuffers.has(origFbo), 'failed ensureDepthBuffer must not register depth entry')
+    assertEqual(boundRb, null, 'RENDERBUFFER must be unbound after renderbufferStorage failure')
+    assertEqual(boundFbo, origCubeFbo, 'previous FRAMEBUFFER binding must be restored after renderbufferStorage failure')
+    failRbStorage = false
+
+    failFboRbAttach = true
+    threw = false
+    try {
+        backend.ensureDepthBuffer(origFbo, 4, 4)
+    } catch (err) {
+        threw = /mock framebufferRenderbuffer error/.test(err.message)
+    }
+    assert(threw, 'ensureDepthBuffer must propagate framebufferRenderbuffer failure')
+    assertEqual(live.renderbuffers.size, baselineRb, 'failed depth attach must delete renderbuffer')
+    assert(!backend.depthBuffers.has(origFbo), 'failed depth attach must not register depth entry')
+    assertEqual(boundRb, null, 'RENDERBUFFER must be unbound after depth attach failure')
+    assertEqual(boundFbo, origCubeFbo, 'previous FRAMEBUFFER binding must be restored after depth attach failure')
+    failFboRbAttach = false
+
+    // Succeed initial ensureDepthBuffer, then fail resize: RENDERBUFFER unbound and dimensions preserved.
+    backend.ensureDepthBuffer(origFbo, 4, 4)
+    failRbStorage = true
+    threw = false
+    try {
+        backend.ensureDepthBuffer(origFbo, 8, 8)
+    } catch (err) {
+        threw = /mock renderbufferStorage error/.test(err.message)
+    }
+    assert(threw, 'ensureDepthBuffer resize must propagate renderbufferStorage failure')
+    assertEqual(boundRb, null, 'RENDERBUFFER must be unbound after resize failure')
+    assertEqual(backend.depthBuffers.get(origFbo).width, 4, 'depth buffer width must not update on failed resize')
+    assertEqual(backend.depthBuffers.get(origFbo).height, 4, 'depth buffer height must not update on failed resize')
+    failRbStorage = false
+    boundFbo = null
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'texture/FBO/depth creation error cleanup + destroy')
 })
 
 async function runTests() {

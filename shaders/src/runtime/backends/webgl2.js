@@ -387,60 +387,88 @@ ${DISPLAY_P3_GLSL}
 
     createTexture(id, spec) {
         const gl = this.gl
-        const texture = gl.createTexture()
-
-        gl.bindTexture(gl.TEXTURE_2D, texture)
-
-        // Resolve format
         const glFormat = this.resolveFormat(spec.format)
-
-        // Allocate texture storage. With an opt-in mip chain, allocate every
-        // level up front: sampling an unallocated chain returns black and the
-        // per-level blits in generateMipmaps() would run against incomplete
-        // framebuffers, so the chain must exist before the first regeneration.
         const mipLevels = spec.mipmaps ? mipLevelCount(spec.width, spec.height) : 1
-        if (mipLevels > 1) {
-            for (let level = 0; level < mipLevels; level++) {
-                gl.texImage2D(
-                    gl.TEXTURE_2D,
-                    level,
-                    glFormat.internalFormat,
-                    mipLevelSize(spec.width, level),
-                    mipLevelSize(spec.height, level),
-                    0,
-                    glFormat.format,
-                    glFormat.type,
-                    null
-                )
+        const texture = gl.createTexture()
+        let fbo = null
+
+        try {
+            try {
+                gl.bindTexture(gl.TEXTURE_2D, texture)
+
+                // Allocate texture storage. With an opt-in mip chain, allocate every
+                // level up front: sampling an unallocated chain returns black and the
+                // per-level blits in generateMipmaps() would run against incomplete
+                // framebuffers, so the chain must exist before the first regeneration.
+                if (mipLevels > 1) {
+                    for (let level = 0; level < mipLevels; level++) {
+                        gl.texImage2D(
+                            gl.TEXTURE_2D,
+                            level,
+                            glFormat.internalFormat,
+                            mipLevelSize(spec.width, level),
+                            mipLevelSize(spec.height, level),
+                            0,
+                            glFormat.format,
+                            glFormat.type,
+                            null
+                        )
+                    }
+                } else {
+                    gl.texImage2D(
+                        gl.TEXTURE_2D,
+                        0,
+                        glFormat.internalFormat,
+                        spec.width,
+                        spec.height,
+                        0,
+                        glFormat.format,
+                        glFormat.type,
+                        null
+                    )
+                }
+
+                // Set texture parameters
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+
+                // Opt-in mip chain: regenerate it from level 0 after each frame that
+                // renders to the texture (Pipeline calls generateMipmaps() with the
+                // mipmapped texture ids).
+                if (mipLevels > 1) {
+                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+                }
+            } finally {
+                try {
+                    gl.bindTexture(gl.TEXTURE_2D, null)
+                } catch {
+                    // Preserve any active allocation error.
+                }
             }
-        } else {
-            gl.texImage2D(
-                gl.TEXTURE_2D,
-                0,
-                glFormat.internalFormat,
-                spec.width,
-                spec.height,
-                0,
-                glFormat.format,
-                glFormat.type,
-                null
-            )
+
+            // Stage FBO before replacing any existing texture/FBO for id
+            if (spec.usage && spec.usage.includes('render')) {
+                fbo = this._buildFBO(id, texture, spec.width, spec.height)
+            }
+        } catch (error) {
+            if (fbo) {
+                try {
+                    gl.deleteFramebuffer(fbo)
+                } catch {
+                    // Preserve original creation error.
+                }
+            }
+            if (texture) {
+                try {
+                    gl.deleteTexture(texture)
+                } catch {
+                    // Preserve original creation error.
+                }
+            }
+            throw error
         }
-
-        // Set texture parameters
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-
-        // Opt-in mip chain: regenerate it from level 0 after each frame that
-        // renders to the texture (Pipeline calls generateMipmaps() with the
-        // mipmapped texture ids).
-        if (mipLevels > 1) {
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
-        }
-
-        gl.bindTexture(gl.TEXTURE_2D, null)
 
         if (this.textures.has(id) || this.fbos.has(id)) {
             this.destroyTexture(id)
@@ -457,9 +485,8 @@ ${DISPLAY_P3_GLSL}
             persistent: !!spec.persistent
         })
 
-        // Create FBO if this will be a render target
-        if (spec.usage && spec.usage.includes('render')) {
-            this.createFBO(id, texture)
+        if (fbo) {
+            this.fbos.set(id, fbo)
         }
 
         // Fresh allocations (initial build, resize, graph changes) are the
@@ -473,36 +500,57 @@ ${DISPLAY_P3_GLSL}
         return texture
     }
 
-    createFBO(id, texture) {
+    _buildFBO(id, texture, width, height) {
         const gl = this.gl
         const fbo = gl.createFramebuffer()
 
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
-        gl.framebufferTexture2D(
-            gl.FRAMEBUFFER,
-            gl.COLOR_ATTACHMENT0,
-            gl.TEXTURE_2D,
-            texture,
-            0
-        )
+        try {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+            gl.framebufferTexture2D(
+                gl.FRAMEBUFFER,
+                gl.COLOR_ATTACHMENT0,
+                gl.TEXTURE_2D,
+                texture,
+                0
+            )
 
-        // Check FBO status
-        const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
-        if (status !== gl.FRAMEBUFFER_COMPLETE) {
-            console.error(`FBO incomplete for texture ${id}: ${status}`)
+            // Check FBO status
+            const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
+            if (status !== gl.FRAMEBUFFER_COMPLETE) {
+                console.error(`FBO incomplete for texture ${id}: ${status}`)
+            }
+
+            // Clear FBO to transparent black to initialize it
+            // This prevents GL_INVALID_VALUE errors on some implementations
+            // that don't like rendering to uninitialized framebuffers
+            if (width !== undefined && height !== undefined) {
+                gl.viewport(0, 0, width, height)
+                gl.clearColor(0, 0, 0, 0)
+                gl.clear(gl.COLOR_BUFFER_BIT)
+            }
+            return fbo
+        } catch (error) {
+            if (fbo) {
+                try {
+                    gl.deleteFramebuffer(fbo)
+                } catch {
+                    // Preserve original FBO setup error.
+                }
+            }
+            throw error
+        } finally {
+            try {
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            } catch {
+                // Preserve any active error.
+            }
         }
+    }
 
-        // Clear FBO to transparent black to initialize it
-        // This prevents GL_INVALID_VALUE errors on some implementations
-        // that don't like rendering to uninitialized framebuffers
+    createFBO(id, texture) {
+        const gl = this.gl
         const tex = this.textures.get(id)
-        if (tex) {
-            gl.viewport(0, 0, tex.width, tex.height)
-            gl.clearColor(0, 0, 0, 0)
-            gl.clear(gl.COLOR_BUFFER_BIT)
-        }
-
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        const fbo = this._buildFBO(id, texture, tex?.width, tex?.height)
         const previousFbo = this.fbos.get(id)
         if (previousFbo && previousFbo !== fbo) {
             this.releaseDepthBuffer(previousFbo)
@@ -526,9 +574,16 @@ ${DISPLAY_P3_GLSL}
             const existing = this.depthBuffers.get(fbo)
             // Resize if dimensions changed
             if (existing.width !== width || existing.height !== height) {
-                gl.bindRenderbuffer(gl.RENDERBUFFER, existing.buffer)
-                gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height)
-                gl.bindRenderbuffer(gl.RENDERBUFFER, null)
+                try {
+                    gl.bindRenderbuffer(gl.RENDERBUFFER, existing.buffer)
+                    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height)
+                } finally {
+                    try {
+                        gl.bindRenderbuffer(gl.RENDERBUFFER, null)
+                    } catch {
+                        // Preserve resize error.
+                    }
+                }
                 existing.width = width
                 existing.height = height
             }
@@ -542,21 +597,40 @@ ${DISPLAY_P3_GLSL}
 
         // Create new depth renderbuffer
         const depthBuffer = gl.createRenderbuffer()
-        gl.bindRenderbuffer(gl.RENDERBUFFER, depthBuffer)
-        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height)
+        try {
+            gl.bindRenderbuffer(gl.RENDERBUFFER, depthBuffer)
+            gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height)
 
-        // Attach to FBO
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthBuffer)
+            // Attach to FBO
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+            gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthBuffer)
 
-        // Verify FBO is still complete
-        const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
-        if (status !== gl.FRAMEBUFFER_COMPLETE) {
-            console.warn(`[ensureDepthBuffer] FBO incomplete after adding depth: ${status}`)
+            // Verify FBO is still complete
+            const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
+            if (status !== gl.FRAMEBUFFER_COMPLETE) {
+                console.warn(`[ensureDepthBuffer] FBO incomplete after adding depth: ${status}`)
+            }
+        } catch (error) {
+            if (depthBuffer) {
+                try {
+                    gl.deleteRenderbuffer(depthBuffer)
+                } catch {
+                    // Preserve original depth renderbuffer error.
+                }
+            }
+            throw error
+        } finally {
+            try {
+                gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer)
+            } catch {
+                // Preserve any active error.
+            }
+            try {
+                gl.bindRenderbuffer(gl.RENDERBUFFER, null)
+            } catch {
+                // Preserve any active error.
+            }
         }
-
-        gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer)
-        gl.bindRenderbuffer(gl.RENDERBUFFER, null)
 
         this.depthBuffers.set(fbo, { buffer: depthBuffer, width, height })
     }
@@ -576,31 +650,47 @@ ${DISPLAY_P3_GLSL}
         }
 
         const fbo = gl.createFramebuffer()
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+        try {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
 
-        const drawBuffers = []
-        for (let i = 0; i < textures.length; i++) {
-            const attachment = gl.COLOR_ATTACHMENT0 + i
-            gl.framebufferTexture2D(
-                gl.FRAMEBUFFER,
-                attachment,
-                gl.TEXTURE_2D,
-                textures[i],
-                0
-            )
-            drawBuffers.push(attachment)
+            const drawBuffers = []
+            for (let i = 0; i < textures.length; i++) {
+                const attachment = gl.COLOR_ATTACHMENT0 + i
+                gl.framebufferTexture2D(
+                    gl.FRAMEBUFFER,
+                    attachment,
+                    gl.TEXTURE_2D,
+                    textures[i],
+                    0
+                )
+                drawBuffers.push(attachment)
+            }
+
+            // Enable all color attachments for writing
+            gl.drawBuffers(drawBuffers)
+
+            // Check FBO status
+            const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
+            if (status !== gl.FRAMEBUFFER_COMPLETE) {
+                console.error(`MRT FBO incomplete for ${id}: ${status}`)
+            }
+        } catch (error) {
+            if (fbo) {
+                try {
+                    gl.deleteFramebuffer(fbo)
+                } catch {
+                    // Preserve original MRT FBO error.
+                }
+            }
+            throw error
+        } finally {
+            try {
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            } catch {
+                // Preserve any active error.
+            }
         }
 
-        // Enable all color attachments for writing
-        gl.drawBuffers(drawBuffers)
-
-        // Check FBO status
-        const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
-        if (status !== gl.FRAMEBUFFER_COMPLETE) {
-            console.error(`MRT FBO incomplete for ${id}: ${status}`)
-        }
-
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
         const previousFbo = this.fbos.get(id)
         if (previousFbo && previousFbo !== fbo) {
             this.releaseDepthBuffer(previousFbo)
@@ -617,36 +707,49 @@ ${DISPLAY_P3_GLSL}
      */
     createTexture3D(id, spec) {
         const gl = this.gl
+        const glFormat = this.resolveFormat(spec.format)
         const texture = gl.createTexture()
 
-        gl.bindTexture(gl.TEXTURE_3D, texture)
+        try {
+            gl.bindTexture(gl.TEXTURE_3D, texture)
 
-        // Resolve format
-        const glFormat = this.resolveFormat(spec.format)
+            // Allocate 3D texture storage
+            gl.texImage3D(
+                gl.TEXTURE_3D,
+                0,
+                glFormat.internalFormat,
+                spec.width,
+                spec.height,
+                spec.depth,
+                0,
+                glFormat.format,
+                glFormat.type,
+                null
+            )
 
-        // Allocate 3D texture storage
-        gl.texImage3D(
-            gl.TEXTURE_3D,
-            0,
-            glFormat.internalFormat,
-            spec.width,
-            spec.height,
-            spec.depth,
-            0,
-            glFormat.format,
-            glFormat.type,
-            null
-        )
-
-        // Set texture parameters - use LINEAR for trilinear filtering support
-        const filterMode = spec.filter === 'nearest' ? gl.NEAREST : gl.LINEAR
-        gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, filterMode)
-        gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, filterMode)
-        gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-        gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-        gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-
-        gl.bindTexture(gl.TEXTURE_3D, null)
+            // Set texture parameters - use LINEAR for trilinear filtering support
+            const filterMode = spec.filter === 'nearest' ? gl.NEAREST : gl.LINEAR
+            gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, filterMode)
+            gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, filterMode)
+            gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+            gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+            gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
+        } catch (error) {
+            if (texture) {
+                try {
+                    gl.deleteTexture(texture)
+                } catch {
+                    // Preserve original 3D texture error.
+                }
+            }
+            throw error
+        } finally {
+            try {
+                gl.bindTexture(gl.TEXTURE_3D, null)
+            } catch {
+                // Preserve any active error.
+            }
+        }
 
         if (this.textures.has(id) || this.fbos.has(id)) {
             this.destroyTexture(id)
@@ -673,28 +776,75 @@ ${DISPLAY_P3_GLSL}
      */
     createCubeTexture(id, { size, format = 'rgba8', usage = [] }) {
         const gl = this.gl
-        const handle = gl.createTexture()
         const glFormat = this.resolveFormat(format)
-        gl.bindTexture(gl.TEXTURE_CUBE_MAP, handle)
-        for (let f = 0; f < 6; f++) {
-            gl.texImage2D(
-                gl.TEXTURE_CUBE_MAP_POSITIVE_X + f,
-                0,
-                glFormat.internalFormat,
-                size,
-                size,
-                0,
-                glFormat.format,
-                glFormat.type,
-                null
-            )
+        const handle = gl.createTexture()
+        let fbo = null
+
+        try {
+            try {
+                gl.bindTexture(gl.TEXTURE_CUBE_MAP, handle)
+                for (let f = 0; f < 6; f++) {
+                    gl.texImage2D(
+                        gl.TEXTURE_CUBE_MAP_POSITIVE_X + f,
+                        0,
+                        glFormat.internalFormat,
+                        size,
+                        size,
+                        0,
+                        glFormat.format,
+                        glFormat.type,
+                        null
+                    )
+                }
+                gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+                gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+                gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+                gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+                gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
+            } finally {
+                try {
+                    gl.bindTexture(gl.TEXTURE_CUBE_MAP, null)
+                } catch {
+                    // Preserve any active error.
+                }
+            }
+
+            if (usage.includes('render')) {
+                fbo = gl.createFramebuffer()
+                try {
+                    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+                    gl.framebufferTexture2D(
+                        gl.FRAMEBUFFER,
+                        gl.COLOR_ATTACHMENT0,
+                        gl.TEXTURE_CUBE_MAP_POSITIVE_X,
+                        handle,
+                        0
+                    )
+                } finally {
+                    try {
+                        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+                    } catch {
+                        // Preserve any active error.
+                    }
+                }
+            }
+        } catch (error) {
+            if (fbo) {
+                try {
+                    gl.deleteFramebuffer(fbo)
+                } catch {
+                    // Preserve original cube texture error.
+                }
+            }
+            if (handle) {
+                try {
+                    gl.deleteTexture(handle)
+                } catch {
+                    // Preserve original cube texture error.
+                }
+            }
+            throw error
         }
-        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-        gl.bindTexture(gl.TEXTURE_CUBE_MAP, null)
 
         if (this.textures.has(id) || this.fbos.has(id)) {
             this.destroyTexture(id)
@@ -709,17 +859,7 @@ ${DISPLAY_P3_GLSL}
             cube: true
         })
 
-        if (usage.includes('render')) {
-            const fbo = gl.createFramebuffer()
-            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
-            gl.framebufferTexture2D(
-                gl.FRAMEBUFFER,
-                gl.COLOR_ATTACHMENT0,
-                gl.TEXTURE_CUBE_MAP_POSITIVE_X,
-                handle,
-                0
-            )
-            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        if (fbo) {
             this.fbos.set(id, fbo)
         }
 

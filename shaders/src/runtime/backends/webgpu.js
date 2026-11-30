@@ -461,14 +461,24 @@ export class WebGPUBackend extends Backend {
             usage
         })
 
-        const view = texture.createView()
-
-        // Per-level single-mip views: level 0 is the render/compute write
-        // target (WebGPU render and storage bindings require exactly one mip
-        // level per view); the default view stays the full chain for sampling.
+        let view
         const mipViews = []
-        for (let level = 0; level < mipLevels; level++) {
-            mipViews.push(texture.createView({ baseMipLevel: level, mipLevelCount: 1 }))
+        try {
+            view = texture.createView()
+
+            // Per-level single-mip views: level 0 is the render/compute write
+            // target (WebGPU render and storage bindings require exactly one mip
+            // level per view); the default view stays the full chain for sampling.
+            for (let level = 0; level < mipLevels; level++) {
+                mipViews.push(texture.createView({ baseMipLevel: level, mipLevelCount: 1 }))
+            }
+        } catch (error) {
+            try {
+                texture?.destroy?.()
+            } catch {
+                // Preserve original view creation error.
+            }
+            throw error
         }
 
         const previous = this.textures.get(id)
@@ -515,7 +525,17 @@ export class WebGPUBackend extends Backend {
             usage
         })
 
-        const view = texture.createView({ dimension: '3d' })
+        let view
+        try {
+            view = texture.createView({ dimension: '3d' })
+        } catch (error) {
+            try {
+                texture?.destroy?.()
+            } catch {
+                // Preserve original view creation error.
+            }
+            throw error
+        }
 
         const previous = this.textures.get(id)
         this.textures.set(id, {
@@ -563,16 +583,26 @@ export class WebGPUBackend extends Backend {
             dimension: '2d',
             usage
         })
-        const view = handle.createView({ dimension: 'cube' })
+        let view
         const faceViews = []
-        if (requestedUsage.includes('render')) {
-            for (let face = 0; face < 6; face++) {
-                faceViews.push(handle.createView({
-                    dimension: '2d',
-                    baseArrayLayer: face,
-                    arrayLayerCount: 1
-                }))
+        try {
+            view = handle.createView({ dimension: 'cube' })
+            if (requestedUsage.includes('render')) {
+                for (let face = 0; face < 6; face++) {
+                    faceViews.push(handle.createView({
+                        dimension: '2d',
+                        baseArrayLayer: face,
+                        arrayLayerCount: 1
+                    }))
+                }
             }
+        } catch (error) {
+            try {
+                handle?.destroy?.()
+            } catch {
+                // Preserve original view creation error.
+            }
+            throw error
         }
         const previous = this.textures.get(id)
         this.textures.set(id, {

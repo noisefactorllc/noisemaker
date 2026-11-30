@@ -694,6 +694,80 @@ test('present/_encodeCanvasCopy, retireDepthTexture, endFrame, and createStorage
     }
 })
 
+test('createTexture, createTexture3D, and createCubeTexture destroy textures when createView throws', () => {
+    let viewCalls = 0
+    let failViewAt = 0
+    const { device, liveTextures, doubleDestroys } = createTrackingDevice({
+        createViewImpl: (tex) => {
+            viewCalls++
+            if (failViewAt > 0 && viewCalls === failViewAt) {
+                throw new Error(`mock createView failure #${viewCalls}`)
+            }
+            return { viewOf: tex.id }
+        }
+    })
+    const backend = new WebGPUBackend(device, null)
+
+    // 1. createTexture (mipmapped): fail on 2nd createView (mip level 0) -> destroy texture, preserve nothing broken.
+    viewCalls = 0
+    failViewAt = 2
+    let threw = false
+    try {
+        backend.createTexture('t2d', { width: 4, height: 4, mipmaps: true, format: 'rgba8' })
+    } catch (err) {
+        threw = /mock createView failure #2/.test(err.message)
+    }
+    assert(threw, 'createTexture must propagate createView failure')
+    assertEqual(liveTextures.size, 0, 'failed createTexture must destroy staged texture')
+    assert(!backend.textures.has('t2d'), 'failed createTexture must not register entry')
+
+    // Succeed initial createTexture, then fail replacement createView: old texture stays intact.
+    failViewAt = 0
+    const orig2d = backend.createTexture('t2d', { width: 4, height: 4, format: 'rgba8' })
+    viewCalls = 0
+    failViewAt = 1
+    threw = false
+    try {
+        backend.createTexture('t2d', { width: 8, height: 8, format: 'rgba8' })
+    } catch (err) {
+        threw = /mock createView failure #1/.test(err.message)
+    }
+    assert(threw, 'replacement createTexture must propagate createView failure')
+    assertEqual(liveTextures.size, 1, 'failed replacement createTexture must destroy staged texture')
+    assertEqual(backend.textures.get('t2d').handle, orig2d, 'prior 2D texture must remain registered')
+    assert(liveTextures.has(orig2d), 'prior 2D texture must remain live')
+
+    // 2. createTexture3D: fail createView -> destroy 3D texture, do not register.
+    viewCalls = 0
+    failViewAt = 1
+    threw = false
+    try {
+        backend.createTexture3D('vol0', { width: 4, height: 4, depth: 4, format: 'rgba8' })
+    } catch (err) {
+        threw = /mock createView failure #1/.test(err.message)
+    }
+    assert(threw, 'createTexture3D must propagate createView failure')
+    assertEqual(liveTextures.size, 1, 'failed createTexture3D must destroy staged texture')
+    assert(!backend.textures.has('vol0'), 'failed createTexture3D must not register entry')
+
+    // 3. createCubeTexture: fail on 3rd createView (face view) -> destroy cube texture, do not register.
+    viewCalls = 0
+    failViewAt = 3
+    threw = false
+    try {
+        backend.createCubeTexture('cube0', { size: 4, usage: ['render'] })
+    } catch (err) {
+        threw = /mock createView failure #3/.test(err.message)
+    }
+    assert(threw, 'createCubeTexture must propagate face createView failure')
+    assertEqual(liveTextures.size, 1, 'failed createCubeTexture must destroy staged cube texture')
+    assert(!backend.textures.has('cube0'), 'failed createCubeTexture must not register entry')
+
+    backend.destroy()
+    assertEqual(liveTextures.size, 0, 'all textures destroyed on backend.destroy()')
+    assertEqual(doubleDestroys.length, 0, 'no double destroys across createView error cleanup')
+})
+
 async function runTests() {
     console.log('\n=== Running WebGPU Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {
