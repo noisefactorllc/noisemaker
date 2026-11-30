@@ -1470,6 +1470,221 @@ await asyncTest('AudioInputManager disable clears default channels, devices, and
     })
 })
 
+await asyncTest('AudioInputManager cleans up stream tracks and AudioContext when enable fails mid-setup', async () => {
+    const audioState = new AudioState()
+    const manager = new AudioInputManager({ setAudioState: () => audioState })
+    const statuses = []
+    manager.onStatusChange(status => statuses.push(status))
+    let trackStops = 0
+    let contextCloses = 0
+    let shouldFailSource = true
+
+    const previousError = console.error
+    console.error = () => {}
+    try {
+        await withAudioManagerEnvironment({
+            getUserMedia: async () => {
+                const track = {
+                    label: 'Fixture Microphone',
+                    getSettings: () => ({ deviceId: 'fixture-device', channelCount: 2 }),
+                    stop: () => { trackStops++ }
+                }
+                return { getAudioTracks: () => [track], getTracks: () => [track] }
+            }
+        }, async ({ rafCallbacks }) => {
+            const BaseAudioContext = globalThis.AudioContext
+            globalThis.AudioContext = class FailingSourceAudioContext extends BaseAudioContext {
+                createMediaStreamSource(stream) {
+                    if (shouldFailSource) throw new Error('source creation failed')
+                    return super.createMediaStreamSource(stream)
+                }
+
+                close() {
+                    contextCloses++
+                    super.close()
+                    return Promise.reject(new Error('already closing'))
+                }
+            }
+
+            assertEqual(await manager.enable(), false, 'failed setup should return false')
+            assertEqual(manager.enabled, false, 'manager must remain disabled after setup failure')
+            assertEqual(trackStops, 1, 'setup failure must stop acquired MediaStream tracks')
+            assertEqual(contextCloses, 1, 'setup failure must close created AudioContext')
+            assertEqual(manager._stream, null, 'setup failure must clear _stream')
+            assertEqual(manager._audioContext, null, 'setup failure must clear _audioContext')
+            assertEqual(rafCallbacks.length, 0, 'setup failure must not start update loop')
+            assertEqual(statuses[statuses.length - 1], 'Audio access denied',
+                'setup failure should preserve existing denied status notification')
+
+            shouldFailSource = false
+            assertEqual(await manager.enable(), true, 'manager should recover on subsequent enable')
+            assertEqual(manager.enabled, true, 'manager should report enabled after recovery')
+            manager.disable()
+            assertEqual(trackStops, 2, 'disable after recovery should stop the new stream tracks')
+            assertEqual(contextCloses, 2, 'disable after recovery should close the new AudioContext')
+        })
+    } finally {
+        console.error = previousError
+    }
+})
+
+await asyncTest('AudioInputManager disable cancels a pending getUserMedia request and stops late tracks', async () => {
+    let resolveMedia
+    const mediaPromise = new Promise(resolve => { resolveMedia = resolve })
+    let trackStops = 0
+    let contextConstructs = 0
+    let stateCalls = 0
+    const statuses = []
+    const manager = new AudioInputManager({
+        setAudioState: () => { stateCalls++; return new AudioState() }
+    })
+    manager.onStatusChange(status => statuses.push(status))
+
+    await withAudioManagerEnvironment({
+        getUserMedia: () => mediaPromise
+    }, async ({ rafCallbacks }) => {
+        const BaseAudioContext = globalThis.AudioContext
+        globalThis.AudioContext = class CountingAudioContext extends BaseAudioContext {
+            constructor() {
+                super()
+                contextConstructs++
+            }
+        }
+
+        const enabling = manager.enable()
+        manager.disable()
+
+        const track = {
+            label: 'Late Microphone',
+            getSettings: () => ({ deviceId: 'late-device', channelCount: 1 }),
+            stop: () => { trackStops++ }
+        }
+        resolveMedia({ getAudioTracks: () => [track], getTracks: () => [track] })
+
+        assertEqual(await enabling, false, 'cancelled enable should resolve to false')
+        assertEqual(manager.enabled, false, 'manager must remain disabled')
+        assertEqual(trackStops, 1, 'late-resolved MediaStream tracks must be stopped immediately')
+        assertEqual(contextConstructs, 0, 'cancelled request must not construct AudioContext')
+        assertEqual(stateCalls, 0, 'cancelled request must not install renderer audio state')
+        assertEqual(rafCallbacks.length, 0, 'cancelled request must not start update loop')
+        assert(!statuses.includes('Audio input enabled'), 'cancelled request must not emit enabled status')
+    })
+})
+
+await asyncTest('AudioInputManager disable cancels an in-flight enable during capture sync', async () => {
+    let resolveDevices
+    const devicesPromise = new Promise(resolve => { resolveDevices = resolve })
+    let trackStops = 0
+    let contextCloses = 0
+    const statuses = []
+    const audioState = new AudioState()
+    const manager = new AudioInputManager({
+        setAudioState: () => audioState,
+        pipeline: {
+            getAudioInputRequirements: () => ({
+                needsLegacy: true,
+                needsLegacyRaw: false,
+                selected: []
+            })
+        }
+    })
+    manager.onStatusChange(status => statuses.push(status))
+
+    await withAudioManagerEnvironment({
+        getUserMedia: async () => {
+            const track = {
+                label: 'Fixture Microphone',
+                getSettings: () => ({ deviceId: 'fixture-device', channelCount: 2 }),
+                stop: () => { trackStops++ }
+            }
+            return { getAudioTracks: () => [track], getTracks: () => [track] }
+        },
+        enumerateDevices: () => devicesPromise
+    }, async ({ rafCallbacks }) => {
+        const BaseAudioContext = globalThis.AudioContext
+        globalThis.AudioContext = class TrackingAudioContext extends BaseAudioContext {
+            close() {
+                contextCloses++
+                super.close()
+            }
+        }
+
+        const enabling = manager.enable()
+        await Promise.resolve()
+        await Promise.resolve()
+        manager.disable()
+        resolveDevices([])
+
+        assertEqual(await enabling, false, 'enable cancelled during _syncCaptures should resolve to false')
+        assertEqual(manager.enabled, false, 'manager must remain disabled')
+        assertEqual(trackStops, 1, 'disable during _syncCaptures must stop stream tracks')
+        assertEqual(contextCloses, 1, 'disable during _syncCaptures must close AudioContext')
+        assertEqual(audioState.getDefaultChannelState(1), null,
+            'disable during _syncCaptures must clear default-channel availability')
+        assertEqual(audioState.getDeviceChannelState({ id: 'fixture-device', channel: 1 }), null,
+            'disable during _syncCaptures must disconnect the registered device')
+        assertEqual(rafCallbacks.length, 0, 'cancelled enable must not start the update loop')
+        assert(!statuses.includes('Audio input enabled'), 'cancelled enable must not emit enabled status')
+    })
+})
+
+await asyncTest('AudioInputManager coalesces concurrent enable requests and isolates superseded generations', async () => {
+    let mediaCalls = 0
+    const pendingResolvers = []
+    const stopCounts = []
+    let contextConstructs = 0
+    const manager = new AudioInputManager({ setAudioState: () => new AudioState() })
+
+    await withAudioManagerEnvironment({
+        getUserMedia: () => {
+            const index = mediaCalls++
+            stopCounts.push(0)
+            return new Promise(resolve => {
+                pendingResolvers.push(() => {
+                    const track = {
+                        label: `Mic ${index}`,
+                        getSettings: () => ({ deviceId: `dev-${index}`, channelCount: 1 }),
+                        stop: () => { stopCounts[index]++ }
+                    }
+                    resolve({ getAudioTracks: () => [track], getTracks: () => [track] })
+                })
+            })
+        }
+    }, async ({ rafCallbacks }) => {
+        const BaseAudioContext = globalThis.AudioContext
+        globalThis.AudioContext = class CountingAudioContext extends BaseAudioContext {
+            constructor() {
+                super()
+                contextConstructs++
+            }
+        }
+
+        const first = manager.enable()
+        const second = manager.enable()
+        assertEqual(mediaCalls, 1, 'concurrent callers should share one getUserMedia request')
+
+        manager.disable()
+        const third = manager.enable()
+        assertEqual(mediaCalls, 2, 'enable after disable should start a fresh generation')
+
+        // Resolve the newer generation first, then the superseded first stream.
+        pendingResolvers[1]()
+        assertEqual(await third, true, 'newer generation should enable cleanly')
+        pendingResolvers[0]()
+        assertEqual(await first, false, 'cancelled first caller should resolve to false')
+        assertEqual(await second, false, 'coalesced cancelled caller should resolve to false')
+
+        assertEqual(stopCounts[0], 1, 'superseded stream must be stopped when it resolves late')
+        assertEqual(stopCounts[1], 0, 'active newer generation stream must remain live')
+        assertEqual(contextConstructs, 1, 'only the active generation should construct AudioContext')
+        assertEqual(manager.enabled, true, 'superseded resolution must not disturb active generation')
+        assertEqual(rafCallbacks.length, 1, 'active generation should have one update loop scheduled')
+
+        manager.disable()
+        assertEqual(stopCounts[1], 1, 'final disable should stop the active generation stream')
+    })
+})
+
 // ============================================================================
 // Summary
 // ============================================================================

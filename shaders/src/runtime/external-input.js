@@ -1233,8 +1233,11 @@ export class AudioInputManager {
         this._source = null
         this._stream = null
         this._fftData = null
+        this._timeDomainData = null
         this._animationId = null
         this._enabled = false
+        this._generation = 0
+        this._enablePromise = null
         this._onStatusChange = null
         this._smoothing = 0.8
         this._deviceId = null
@@ -1259,24 +1262,44 @@ export class AudioInputManager {
      * Enable audio input (requests microphone permission)
      * @returns {Promise<boolean>} Whether audio was successfully enabled
      */
-    async enable() {
-        if (this._enabled) return true
+    enable() {
+        if (this._enabled) return Promise.resolve(true)
+        if (this._enablePromise) return this._enablePromise
 
         if (!AudioInputManager.isSupported()) {
             console.warn('Web Audio API or getUserMedia not supported')
             this._notifyStatus('Audio input not supported')
-            return false
+            return Promise.resolve(false)
         }
 
+        const generation = ++this._generation
+        const operation = this._enable(generation)
+        let wrapped
+        wrapped = operation.finally(() => {
+            if (this._enablePromise === wrapped) {
+                this._enablePromise = null
+            }
+        })
+        this._enablePromise = wrapped
+        return wrapped
+    }
+
+    async _enable(generation) {
         try {
             // Request microphone access
-            this._stream = await navigator.mediaDevices.getUserMedia({
+            const stream = await navigator.mediaDevices.getUserMedia({
                 audio: {
                     echoCancellation: false,
                     noiseSuppression: false,
                     autoGainControl: false
                 }
             })
+            if (generation !== this._generation) {
+                stream?.getTracks?.().forEach(track => track.stop())
+                return false
+            }
+
+            this._stream = stream
 
             // Create audio context and analyser
             this._audioContext = new AudioContext()
@@ -1305,6 +1328,7 @@ export class AudioInputManager {
 
             // Set up audio state
             this._audioState = this._renderer.setAudioState()
+            if (generation !== this._generation) return false
 
             // Register the browser-selected capture device and its independent
             // default-input channels so channel-only, named-channel, and raw
@@ -1314,16 +1338,20 @@ export class AudioInputManager {
                 defaultChannels: true
             })
 
-            // Start update loop
-            this._enabled = true
+            // Sync selected captures before marking enabled and starting the loop
             this._requirementsCheckTick = 0
             this._lastUnmetWarning = ''
             await this._syncCaptures()
+            if (generation !== this._generation) return false
+
+            this._enabled = true
             this._updateLoop()
 
             this._notifyStatus('Audio input enabled')
             return true
         } catch (err) {
+            if (generation !== this._generation) return false
+            this._releaseResources()
             console.error('Audio access denied:', err)
             this._notifyStatus('Audio access denied')
             return false
@@ -1334,8 +1362,17 @@ export class AudioInputManager {
      * Disable audio input
      */
     disable() {
-        if (!this._enabled) return
+        const wasActive = this._enabled || !!this._enablePromise ||
+            !!this._stream || !!this._audioContext || !!this._animationId || this._captures.size > 0
+        this._generation++
+        this._enablePromise = null
+        if (!wasActive) return
 
+        this._releaseResources()
+        this._notifyStatus('Audio input disabled')
+    }
+
+    _releaseResources() {
         // Stop update loop
         if (this._animationId) {
             cancelAnimationFrame(this._animationId)
@@ -1351,12 +1388,24 @@ export class AudioInputManager {
             this._stream = null
         }
         if (this._source) {
-            this._source.disconnect()
+            try {
+                this._source.disconnect()
+            } catch {
+                // Ignore disconnect errors during teardown
+            }
             this._source = null
         }
         if (this._audioContext) {
-            this._audioContext.close()
+            const audioContext = this._audioContext
             this._audioContext = null
+            try {
+                const closeResult = audioContext.close?.()
+                if (closeResult && typeof closeResult.catch === 'function') {
+                    closeResult.catch(() => {})
+                }
+            } catch {
+                // Ignore close errors during teardown
+            }
         }
 
         this._analyser = null
@@ -1372,13 +1421,14 @@ export class AudioInputManager {
             for (const deviceId of capturedIds) {
                 this._audioState.disconnectDevice(deviceId)
             }
+            if (this._deviceId && !capturedIds.includes(this._deviceId)) {
+                this._audioState.disconnectDevice(this._deviceId)
+            }
         }
         this._captures.clear()
         this._deviceId = null
         this._deviceName = ''
         this._channelCount = 1
-
-        this._notifyStatus('Audio input disabled')
     }
 
     /**
@@ -1468,24 +1518,44 @@ export class AudioInputManager {
 
     /** Open one additional capture for a selected requirement. */
     _openDeviceCapture(stream, deviceId, deviceName) {
-        const track = stream.getAudioTracks()[0] ?? null
-        const settings = track?.getSettings?.() ?? {}
-        const channelCount = Number.isInteger(settings.channelCount) && settings.channelCount >= 1
-            ? Math.min(32, settings.channelCount)
-            : 1
-        const source = this._audioContext.createMediaStreamSource(stream)
-        const capture = this._registerCapture(
-            deviceId,
-            typeof track?.label === 'string' && track.label ? track.label : deviceName,
-            channelCount,
-            { source }
-        )
-        capture.stream = stream
+        let source = null
+        try {
+            const track = stream.getAudioTracks()[0] ?? null
+            const settings = track?.getSettings?.() ?? {}
+            const channelCount = Number.isInteger(settings.channelCount) && settings.channelCount >= 1
+                ? Math.min(32, settings.channelCount)
+                : 1
+            source = this._audioContext.createMediaStreamSource(stream)
+            const capture = this._registerCapture(
+                deviceId,
+                typeof track?.label === 'string' && track.label ? track.label : deviceName,
+                channelCount,
+                { source }
+            )
+            capture.stream = stream
+        } catch (err) {
+            stream?.getTracks?.().forEach(track => track.stop())
+            try {
+                source?.disconnect?.()
+            } catch {
+                // Ignore disconnect errors during teardown
+            }
+            throw err
+        }
     }
 
     _stopCapture(capture) {
         capture.stream?.getTracks?.().forEach(track => track.stop())
-        capture.source?.disconnect()
+        try {
+            capture.source?.disconnect()
+        } catch {
+            // Ignore disconnect errors during teardown
+        }
+        try {
+            capture.splitter?.disconnect?.()
+        } catch {
+            // Ignore disconnect errors during teardown
+        }
     }
 
     /**
@@ -1529,6 +1599,7 @@ export class AudioInputManager {
         const requirements = this._renderer?.pipeline?.getAudioInputRequirements?.()
         const selected = requirements?.selected ?? []
         const inventory = await this._enumerateInputDevices()
+        if (token !== this._syncToken) return []
         const unmet = []
         const wanted = new Map()
 
