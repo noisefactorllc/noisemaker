@@ -295,9 +295,10 @@ export class WebGPUBackend extends Backend {
 
         // Structured diagnostics for device-validation failures
         this.diagnostics = new DiagnosticCollector()
+        this.dummyTexture = null
 
         // Listen for uncaptured errors
-        this.device.addEventListener('uncapturederror', (event) => {
+        this._onUncapturedError = (event) => {
             const detail = event.error?.message || String(event.error)
             console.error('WebGPU uncaptured error:', detail)
             this.diagnostics.add({
@@ -306,7 +307,8 @@ export class WebGPUBackend extends Backend {
                 stage: 'device-validation',
                 detail
             })
-        })
+        }
+        this.device.addEventListener('uncapturederror', this._onUncapturedError)
     }
 
     createFrameExportQueue(options = {}) {
@@ -426,6 +428,10 @@ export class WebGPUBackend extends Backend {
             { bytesPerRow: 4 },
             { width: 1, height: 1, depthOrArrayLayers: 1 }
         )
+        if (this.dummyTexture) {
+            this.dummyTexture.destroy()
+        }
+        this.dummyTexture = dummyTexture
         this.dummyTextureView = dummyTexture.createView()
 
         return Promise.resolve()
@@ -465,6 +471,7 @@ export class WebGPUBackend extends Backend {
             mipViews.push(texture.createView({ baseMipLevel: level, mipLevelCount: 1 }))
         }
 
+        const previous = this.textures.get(id)
         this.textures.set(id, {
             handle: texture,
             view,
@@ -479,6 +486,10 @@ export class WebGPUBackend extends Backend {
             mipLevels,
             persistent: !!spec.persistent
         })
+        if (previous) {
+            previous.handle?.destroy?.()
+            previous.displayP3?.staging?.destroy?.()
+        }
 
         return texture
     }
@@ -506,6 +517,7 @@ export class WebGPUBackend extends Backend {
 
         const view = texture.createView({ dimension: '3d' })
 
+        const previous = this.textures.get(id)
         this.textures.set(id, {
             handle: texture,
             view,
@@ -518,6 +530,10 @@ export class WebGPUBackend extends Backend {
             is3D: true,
             filter: spec.filter || 'linear'
         })
+        if (previous) {
+            previous.handle?.destroy?.()
+            previous.displayP3?.staging?.destroy?.()
+        }
 
         return texture
     }
@@ -558,6 +574,7 @@ export class WebGPUBackend extends Backend {
                 }))
             }
         }
+        const previous = this.textures.get(id)
         this.textures.set(id, {
             handle,
             view,
@@ -568,6 +585,10 @@ export class WebGPUBackend extends Backend {
             gpuFormat,
             cube: true
         })
+        if (previous) {
+            previous.handle?.destroy?.()
+            previous.displayP3?.staging?.destroy?.()
+        }
         return this.textures.get(id)
     }
 
@@ -4590,8 +4611,12 @@ export class WebGPUBackend extends Backend {
 
     destroy(options = {}) {
         // First, so that a teardown step that throws cannot leave the display
-        // listener attached or a copy waiting.
+        // listener, device error listener, or a copy waiting.
         this.releaseColorOutput('The backend was destroyed before the next present')
+        if (this.device?.removeEventListener && this._onUncapturedError) {
+            this.device.removeEventListener('uncapturederror', this._onUncapturedError)
+        }
+        this._onUncapturedError = null
 
         if (!options?.skipTextures) {
             for (const id of Array.from(this.textures.keys())) {
@@ -4599,6 +4624,21 @@ export class WebGPUBackend extends Backend {
             }
 
             this.textures.clear()
+        }
+
+        // Default dummy texture and fallback storage textures live outside
+        // this.textures, so free them explicitly regardless of skipTextures.
+        if (this.dummyTexture) {
+            this.dummyTexture.destroy()
+            this.dummyTexture = null
+            this.dummyTextureView = null
+        }
+
+        if (this.storageTextures) {
+            for (const entry of this.storageTextures.values()) {
+                entry?.texture?.destroy?.()
+            }
+            this.storageTextures.clear()
         }
 
         // Depth textures are owned by the backend but live outside
@@ -5044,87 +5084,97 @@ export class WebGPUBackend extends Backend {
             usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
         })
 
-        // Copy texture to staging buffer
-        const commandEncoder = this.device.createCommandEncoder()
-        commandEncoder.copyTextureToBuffer(
-            { texture: handle },
-            { buffer: stagingBuffer, bytesPerRow },
-            { width, height, depthOrArrayLayers: 1 }
-        )
-        this.queue.submit([commandEncoder.finish()])
+        let mapped = false
+        try {
+            // Copy texture to staging buffer
+            const commandEncoder = this.device.createCommandEncoder()
+            commandEncoder.copyTextureToBuffer(
+                { texture: handle },
+                { buffer: stagingBuffer, bytesPerRow },
+                { width, height, depthOrArrayLayers: 1 }
+            )
+            this.queue.submit([commandEncoder.finish()])
 
-        // Map and read the buffer
-        await stagingBuffer.mapAsync(GPUMapMode.READ)
-        const mappedRange = stagingBuffer.getMappedRange()
+            // Map and read the buffer
+            await stagingBuffer.mapAsync(GPUMapMode.READ)
+            mapped = true
+            const mappedRange = stagingBuffer.getMappedRange()
 
-        // Convert to Uint8Array output (0-255 per channel)
-        const data = new Uint8Array(width * height * 4)
+            // Convert to Uint8Array output (0-255 per channel)
+            const data = new Uint8Array(width * height * 4)
 
-        if (gpuFormat === 'rgba16float') {
-            // Read as float16 and convert to uint8
-            const srcData = new Uint16Array(mappedRange)
-            for (let row = 0; row < height; row++) {
-                const srcRowOffset = (row * bytesPerRow) / 2 // Uint16Array offset
-                for (let col = 0; col < width; col++) {
-                    const srcPixel = srcRowOffset + col * 4
-                    const dstPixel = (row * width + col) * 4
-                    // Convert float16 to float32 then to uint8
-                    for (let c = 0; c < 4; c++) {
-                        const f16 = srcData[srcPixel + c]
-                        const f32 = float16ToFloat32(f16)
-                        data[dstPixel + c] = Math.max(0, Math.min(255, Math.round(f32 * 255)))
+            if (gpuFormat === 'rgba16float') {
+                // Read as float16 and convert to uint8
+                const srcData = new Uint16Array(mappedRange)
+                for (let row = 0; row < height; row++) {
+                    const srcRowOffset = (row * bytesPerRow) / 2 // Uint16Array offset
+                    for (let col = 0; col < width; col++) {
+                        const srcPixel = srcRowOffset + col * 4
+                        const dstPixel = (row * width + col) * 4
+                        // Convert float16 to float32 then to uint8
+                        for (let c = 0; c < 4; c++) {
+                            const f16 = srcData[srcPixel + c]
+                            const f32 = float16ToFloat32(f16)
+                            data[dstPixel + c] = Math.max(0, Math.min(255, Math.round(f32 * 255)))
+                        }
                     }
                 }
-            }
-        } else if (gpuFormat === 'rgba32float') {
-            // Read as float32 and convert to uint8
-            const srcData = new Float32Array(mappedRange)
-            for (let row = 0; row < height; row++) {
-                const srcRowOffset = (row * bytesPerRow) / 4 // Float32Array offset
-                for (let col = 0; col < width; col++) {
-                    const srcPixel = srcRowOffset + col * 4
-                    const dstPixel = (row * width + col) * 4
-                    for (let c = 0; c < 4; c++) {
-                        const f32 = srcData[srcPixel + c]
-                        data[dstPixel + c] = Math.max(0, Math.min(255, Math.round(f32 * 255)))
+            } else if (gpuFormat === 'rgba32float') {
+                // Read as float32 and convert to uint8
+                const srcData = new Float32Array(mappedRange)
+                for (let row = 0; row < height; row++) {
+                    const srcRowOffset = (row * bytesPerRow) / 4 // Float32Array offset
+                    for (let col = 0; col < width; col++) {
+                        const srcPixel = srcRowOffset + col * 4
+                        const dstPixel = (row * width + col) * 4
+                        for (let c = 0; c < 4; c++) {
+                            const f32 = srcData[srcPixel + c]
+                            data[dstPixel + c] = Math.max(0, Math.min(255, Math.round(f32 * 255)))
+                        }
                     }
                 }
-            }
-        } else if (gpuFormat === 'r32float' || gpuFormat === 'r16float') {
-            // Single-channel float: ONE value per pixel, not four. Falling
-            // through to the rgba8unorm branch below reinterpreted the float's
-            // raw bytes as four unorm channels.
-            const isHalf = gpuFormat === 'r16float'
-            const bytesPerElement = isHalf ? 2 : 4
-            const srcData = isHalf ? new Uint16Array(mappedRange) : new Float32Array(mappedRange)
-            const elementsPerRow = bytesPerRow / bytesPerElement
-            for (let row = 0; row < height; row++) {
-                const srcRowOffset = row * elementsPerRow
-                for (let col = 0; col < width; col++) {
-                    const raw = srcData[srcRowOffset + col]
-                    const f32 = isHalf ? float16ToFloat32(raw) : raw
-                    const v = Math.max(0, Math.min(255, Math.round(f32 * 255)))
-                    const dstPixel = (row * width + col) * 4
-                    data[dstPixel] = v
-                    data[dstPixel + 1] = v
-                    data[dstPixel + 2] = v
-                    data[dstPixel + 3] = 255
+            } else if (gpuFormat === 'r32float' || gpuFormat === 'r16float') {
+                // Single-channel float: ONE value per pixel, not four. Falling
+                // through to the rgba8unorm branch below reinterpreted the float's
+                // raw bytes as four unorm channels.
+                const isHalf = gpuFormat === 'r16float'
+                const bytesPerElement = isHalf ? 2 : 4
+                const srcData = isHalf ? new Uint16Array(mappedRange) : new Float32Array(mappedRange)
+                const elementsPerRow = bytesPerRow / bytesPerElement
+                for (let row = 0; row < height; row++) {
+                    const srcRowOffset = row * elementsPerRow
+                    for (let col = 0; col < width; col++) {
+                        const raw = srcData[srcRowOffset + col]
+                        const f32 = isHalf ? float16ToFloat32(raw) : raw
+                        const v = Math.max(0, Math.min(255, Math.round(f32 * 255)))
+                        const dstPixel = (row * width + col) * 4
+                        data[dstPixel] = v
+                        data[dstPixel + 1] = v
+                        data[dstPixel + 2] = v
+                        data[dstPixel + 3] = 255
+                    }
+                }
+            } else {
+                // Assume rgba8unorm - direct copy (removing row padding)
+                const srcData = new Uint8Array(mappedRange)
+                for (let row = 0; row < height; row++) {
+                    const srcOffset = row * bytesPerRow
+                    const dstOffset = row * width * 4
+                    data.set(srcData.subarray(srcOffset, srcOffset + width * 4), dstOffset)
                 }
             }
-        } else {
-            // Assume rgba8unorm - direct copy (removing row padding)
-            const srcData = new Uint8Array(mappedRange)
-            for (let row = 0; row < height; row++) {
-                const srcOffset = row * bytesPerRow
-                const dstOffset = row * width * 4
-                data.set(srcData.subarray(srcOffset, srcOffset + width * 4), dstOffset)
+
+            return { width, height, data }
+        } finally {
+            if (mapped) {
+                try {
+                    stagingBuffer.unmap()
+                } catch {
+                    // Best-effort unmap before destroy.
+                }
             }
+            stagingBuffer.destroy()
         }
-
-        stagingBuffer.unmap()
-        stagingBuffer.destroy()
-
-        return { width, height, data }
     }
 
     static async isAvailable() {
