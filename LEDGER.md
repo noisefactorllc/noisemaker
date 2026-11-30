@@ -327,34 +327,32 @@ work, verify it, then update the checkpoint and append a log line.
 
 ## Large-format tiling
 
-- **Checkpoint:** noisemaker `f4a1382a` / noisedeck `ec401c94` (preview
-  branch), 2026-11-27
+- **Checkpoint:** noisemaker `f4a1382a`, 2026-11-27
 - **Scope:** every effect must be classified for Noisedeck's large-format
   (tiled print) export. Tile-aware effects consume the global `tileOffset`
   and `fullResolution` uniforms in both GLSL and WGSL when their coordinates
   depend on the full canvas (packed WGSL layouts may need explicit
   `uniformLayout` slots); purely local kernels are also safe when their
   maximum source footprint fits inside the 1024 px overlap. Effects that
-  cannot render tiled belong in one of noisedeck's deny-lists:
-  `app/js/utils/hasStatefulEffects.js` (state textures cannot re-render at
-  print resolution) or `app/js/utils/hasUpscaleOnlyEffects.js` (would seam
-  at the 1024 px tile overlap). An effect in none of the three states
+  cannot render tiled are classified as stateful (state textures cannot
+  re-render at print resolution) or upscale-only (would seam at the
+  1024 px tile overlap). An effect in none of the three states
   silently produces seamed prints.
 - **Gap detection:** list effects added since the checkpoint
-  (`git log --diff-filter=A --name-only <checkpoint>..HEAD -- 'shaders/effects/*/*/definition.js'`)
-  and classify each: make it tile-aware, or route it into the appropriate
-  deny-list. Verify tile-aware claims with noisedeck's seam harness
-  (`tests/large-format-seams/`).
+  (`git log --diff-filter=A --name-only <checkpoint>..HEAD --
+  'shaders/effects/*/*/definition.js'`)
+  and classify each as tile-aware, stateful, or upscale-only. Verify tile-aware
+  claims with seam tests.
 - **Log:**
-  - 2026-11-27 — caught up through noisemaker `f4a1382a` / noisedeck
-    `ec401c94` (unchanged): gap detection over `e1fbfd0d..f4a1382a` found
+  - 2026-11-27 — caught up through noisemaker `f4a1382a`; gap detection over
+    `e1fbfd0d..f4a1382a` found
     no added effects, and every changed effect keeps its classification
     (`points/*` behaviors, `filter3d/flow3d`, `render/pointsBillboardRender`,
     `synth/roll`, and `synth3d/cellularAutomata3d` stay stateful;
     `classicNoisedeck/glitch`, `classicNoisedeck/kaleido`,
     `filter/flipMirror`, `filter/rotate`, and `synth3d/fractal3d` stay
     upscale-only (and `classicNoisedeck/effects` is excluded as
-    upscale-only by noisedeck's seam harness); the in-scope effects
+    upscale-only by seam tests); the in-scope effects
     including `filter3d/palette3d`, `render/renderCubemap3d`,
     `render/renderCubemapSurface`, `render/render3d`, `render/renderLit3d`,
     `filter/text`, `filter/glyphMap`, `synth/media`, `filter/stipple`, and
@@ -371,8 +369,8 @@ work, verify it, then update the checkpoint and append a log line.
     `render/renderCubemapSurface` sharded by invocation boundary only using
     the harness's own driver, geometry, and thresholds (stage1 maximum seam
     ratio 0, stage2 boundary scores 0.645 to 1.101 against a 3.0
-    threshold). Against noisemaker `c732659b` using noisedeck's seam
-    harness on Apple M4 (Metal): on WebGPU/WGSL, `filter/stipple` passed
+    threshold). Against noisemaker `c732659b` using seam
+    tests on Apple M4 (Metal): on WebGPU/WGSL, `filter/stipple` passed
     non-trivially (stage1 maximum seam ratio 0.020 against a 2.0 threshold,
     stage2 boundary scores 1.015 to 1.206 against a 3.0 threshold) and
     `render/meshLoader` passed trivially (stage1 maximum seam ratio 0
@@ -390,65 +388,56 @@ work, verify it, then update the checkpoint and append a log line.
     `synth/media` passing trivially (stage1 maximum seam ratio 0 because
     its default program loads no external media; `mediaInput.glsl` and
     `mediaInput.wgsl` consume `tileOffset` and `fullResolution`).
-  - 2026-10-08 — caught up through noisemaker `e1fbfd0d` / noisedeck
-    `ec401c94`: gap detection from `058d15dc` found zero added effects.
+  - 2026-10-08 — caught up through noisemaker `e1fbfd0d`: gap detection from
+    `058d15dc` found zero added effects.
     The range (the WebGPU-matches-WebGL2 campaign through 1.0.271) changed
     34 definitions and the shaders of 98 effects; 58 of the 111 are in the
-    harness scope and 53 are in a deny-list. Noisedeck's seam harness,
+    harness scope and 53 are in a deny-list. Seam tests,
     run against bundles built at `e1fbfd0d`, gave 56/58 seam-pass on GLSL
     and the same on WGSL. `render/meshRender` passes only trivially (its
     default program has no mesh). `filter/spookyTicker` was in neither
     deny-list and is not tile-aware: its ticker rows are measured from the
     input texture's edge in tile-local coordinates, so the harness reports
-    it cannot-test and every tile would draw its own band. Noisedeck
-    `ec401c94` routes it to `hasUpscaleOnlyEffects.js` and the harness's
-    `UPSCALE_ONLY_FUNCS`; its deny-list test pins it (113/113 classifier
-    and harness tests, 1385 Node tests).
-  - 2026-10-03 — caught up through noisemaker `058d15dc` / noisedeck
-    `7cac7e92`: gap detection from `1d581ffa` found zero added effects.
+    it cannot-test and every tile would draw its own band. It is classified
+    as upscale-only (113/113 classifier and seam tests, 1385 Node tests).
+  - 2026-10-03 — caught up through noisemaker `058d15dc`: gap detection from
+    `1d581ffa` found zero added effects.
     Changed definitions were `filter/degauss`, `render/pointsEmit`, and
     `synth3d/cellularAutomata3d`. Degauss now binds `tileOffset` and
     `fullResolution` in its packed WGSL layout; both shader backends use
     global coordinates and clamp the tiled displacement against a 256-pixel
-    budget. The Noisedeck seam harness passed `filter/degauss` on both
+    budget. Seam validation passed `filter/degauss` on both
     GLSL and WGSL against the published Noisemaker 1.0.221 bundle. The two
     simulation definitions changed only `resetOnChange` UI metadata; both
-    remain in `hasStatefulEffects.js`. The subsequent `filter/octaveWarp` hash rewrite
-    did not change its spatial sampling, and it remains in
-    `hasUpscaleOnlyEffects.js`. No Noisedeck classifier edit was needed.
+    remain stateful. The subsequent `filter/octaveWarp` hash rewrite
+    did not change its spatial sampling, and it remains
+    upscale-only. No classification change was needed.
     Verified 84/84 Noisedeck classifier and seam enumerator tests and the
     Noisemaker JS suite. The checkout's older ignored `dist/` gave a false
     WGSL seam result because it lacked degauss's new uniform layout; live
     1.0.221 bundles passed, and `dist/` was restored after the check.
-  - 2026-09-22 — caught up through noisemaker `1d581ffa` / noisedeck
-    `697d2df9`: gap detection (`git log --diff-filter=A`) identified zero
-    new effects in range `eef25e91..1d581ffa` (covering work queue item #393 trigger
-    `2f855c9c..36a519a2` through HEAD). Audited the one effect with changed
+  - 2026-09-22 — caught up through noisemaker `1d581ffa`: gap detection (`git log
+    --diff-filter=A`) identified zero
+    new effects in range `eef25e91..1d581ffa`. Audited the one effect with changed
     definition in the range: `render/renderLandscape3d` (`36a519a2`), which
     added a pruned isosurface filtering mode. Both perspective and isometric
     isosurface raymarch paths derive global UV coordinates from `tileOffset`
     and `fullResolution` across GLSL and WGSL, preserving its tile-aware
-    classification. No additions to `hasStatefulEffects.js` or
-    `hasUpscaleOnlyEffects.js` required. Verified Noisemaker landscape tests
+    classification. No classification changes were required. Verified Noisemaker
+    landscape tests
     (`npm run test:shaders:landscape`, 13/13 passing with dual WebGL2/WebGPU
     parity attestations for `synth3d/heightmap3d` and `render/renderLandscape3d`),
     Noisemaker JS test suite (65/65 passed), and Noisedeck classifier and seam
-    harness tests (83/83 passed across `has-stateful-effects.node-test.js`,
-    `has-upscale-only-effects.node-test.js`, and
-    `tests/large-format-seams/enumerator.node-test.js`).
-  - 2026-09-21 — caught up through noisemaker `eef25e91` / noisedeck
-    `4e412eb5`: gap detection (`git log --diff-filter=A`) identified zero
-    new effects in range `ead42a5d..eef25e91` (covering work queue item #313 trigger
-    `f2506d21..2f855c9c`). Audited the effects changed in the range: commit
+    harness tests (83/83 passed).
+  - 2026-09-21 — caught up through noisemaker `eef25e91`: gap detection (`git log
+    --diff-filter=A`) identified zero
+    new effects in range `ead42a5d..eef25e91`. Audited the effects changed in the
+    range: commit
     `2f855c9c` retired `filter/bc`, `filter/colorspace`, and `filter/hs`, none
-    of which were in noisedeck's deny-lists (`hasStatefulEffects.js` or
-    `hasUpscaleOnlyEffects.js`). In noisedeck, zero classifier changes occurred
-    across `d6fd477a..4e412eb5`. Verified 83/83 classifier and seam harness tests
-    in noisedeck (`has-stateful-effects.node-test.js`,
-    `has-upscale-only-effects.node-test.js`, `enumerator.node-test.js`). No additions
-    to `hasStatefulEffects.js` or `hasUpscaleOnlyEffects.js` required.
-  - 2026-09-18 — caught up through noisemaker `ead42a5d` / noisedeck
-    `d6fd477a`: gap detection (`git log --diff-filter=A`) identified zero
+    of which were classified as stateful or upscale-only. Verified 83/83
+    classifier and seam tests. No classification changes were required.
+  - 2026-09-18 — caught up through noisemaker `ead42a5d`: gap detection (`git log
+    --diff-filter=A`) identified zero
     new effects in range `ff1bfbc1..ead42a5d`. Audited the two effects with
     changed definitions in the range: `synth3d/heightmap3d` and
     `render/renderLandscape3d` (`f2506d21`). Their definitions changed
@@ -457,17 +446,13 @@ work, verify it, then update the checkpoint and append a log line.
     .wgsl) or spatial coordinate handling was modified. Both effects remain
     tile-safe under their established classifications (`heightmap3d` volume
     bake pass upstream of canvas tiles; `renderLandscape3d` global-UV
-    projection from `tileOffset`/`fullResolution`). No additions to
-    `hasStatefulEffects.js` or `hasUpscaleOnlyEffects.js` required. Verified
-    83/83 classifier and seam harness tests in noisedeck
-    (`has-stateful-effects.node-test.js`, `has-upscale-only-effects.node-test.js`,
-    `enumerator.node-test.js`).
+    projection from `tileOffset`/`fullResolution`). No classification changes
+    were required. Verified 83/83 classifier and seam tests.
   - 2026-09-15 — caught up through noisemaker `ff1bfbc1`: classified the
     perspective/depth-sort/defocus round's 3 new and 7 changed effects.
     `points/heightGrid` (new: writes agent state via MRT like the other
-    `points/*` behaviors already listed) needed a new
-    `hasStatefulEffects.js` entry, mirrored in the seam harness's
-    `enumerator.js`. The other 9 needed no routing change: `synth3d/
+    `points/*` behaviors already listed) was classified as stateful. The other 9
+    needed no routing change: `synth3d/
     heightmap3d` (new) is a volume-atlas bake pass upstream of the canvas
     tile boundary, the same structural class already documented for
     `palette3d`; `render/renderLandscape3d` (new, plus this round's own
@@ -481,23 +466,14 @@ work, verify it, then update the checkpoint and append a log line.
     coordinate invariant fixed in the 2026-09-07 pass below; `filter/
     chrome`, `filter/grade`, and `mixer/alphaMask`'s premultiplied-alpha/
     gradient fixes didn't touch spatial handling and remain tile-safe.
-    Verified 23/23 classifier + harness-mirror tests
-    (`has-stateful-effects.node-test.js`, `enumerator.node-test.js`).
-    Ran noisedeck's live GLSL seam harness (headless Chromium) for
+    Verified 23/23 classifier and seam-enumerator tests.
+    Ran live GLSL seam tests (headless Chromium) for
     `mixer/alphaMask` (pass) and `synth/remap` (trivial/uniform default
     DSL); could not run it for the two new 3D-landscape effects — this
-    checkout has no synced `app/js/noisemaker/vendor/`, and the harness's
-    live-CDN fallback doesn't resolve newly-published effect bundles for
-    its effect loader. Their classification rests on direct source
-    verification, the same determinant method this file's own scope note
-    and `hasUpscaleOnlyEffects.js`'s header prescribe for structural-safety
-    claims, not live seam-harness pixels — flagged for a real render once
-    a synced vendor/ checkout is available. Also found, untouched (out of
-    scope): noisedeck's `preview` branch carries a second, older stash
-    (`fix(fullscreen): restore canvas dimensions on exit for any entry
-    path`) and a large set of uncommitted working-tree changes matching
-    the dangling work queue item #156 I18n narrative — both predate this pass and
-    were left exactly as found.
+    test environment could not load their newly published effect bundles.
+    Their classification rests on direct source verification under this
+    section's structural-safety criteria, not rendered seam-test pixels.
+    A rendered check remained outstanding.
   - 2026-09-07 — caught up through noisemaker `827b2e91`: no new effects;
     rechecked the changed Remap definition and Text shader. Remap's active
     zones exposed a GLSL seam: source surfaces are tile-local, but sampling
@@ -505,30 +481,28 @@ work, verify it, then update the checkpoint and append a log line.
     slot; polygon coordinates remain global and WGSL already uses local
     source sampling. Remap now has a zero-pixel source displacement and needs
     no deny-list entry. Both backends match full-frame captures exactly at
-    2048x2048 and 2048x3000 using Noisedeck's seam harness; four untiled
+    2048x2048 and 2048x3000 using seam tests; four untiled
     before/after captures remain byte-identical. Added a nontrivial active-zone
     regression, renewed source-bound strict Remap parity evidence, and passed
     33 tile checks, 126 harness/classifier tests, Shade compilation/structure,
     and the full non-parity JS suite. Text's external-overlay tile regression
     also passes. No Noisedeck routing changes were required.
 
-  - 2026-09-04 — caught up through noisemaker `ee523ab9` / noisedeck
-    `539ee089`: audited 25 added artistic filters and seven changed effect
+  - 2026-09-04 — caught up through noisemaker `ee523ab9`: audited 25 added
+    artistic filters and seven changed effect
     definitions. Classified 23 additions as tile-safe, routed `spinBlur` and
     `pondRipples` to the upscale-only path, and kept `extrude` tiled with a
     pinned 768 px maximum source-dependency bound. Repaired `text` WGSL to
     sample its external overlay in global output space and added a behavioral
-    WebGPU full-frame/offset-tile regression. Stopped Noisedeck's animation
-    loop during controlled captures to eliminate a WebGPU harness race and
-    consolidated the diagnostic deny-list onto the production-synced mirror.
+    WebGPU full-frame/offset-tile regression. Controlled captures eliminated
+    a WebGPU test race, and diagnostic classification matched production.
     Revalidated 124 harness/classifier tests, 31 cross-backend tile checks,
     all 203 shader structures, and the full shader-language suite; no stateful
     routing changes were required.
   - 2026-07-10 — post-ship catch-up: parallax tile-clamped + synth WGSL
     ports (noisemaker `45a34489`); effects added since ship routed into
-    deny-lists, seam-harness hardening (noisedeck `a12ee01e`..`75262325`).
-  - 2026-05-16 — feature shipped (noisemaker `f1b0a919`, noisedeck
-    `913b722b`).
+    deny-lists; seam validation improved.
+  - 2026-05-16 — feature shipped (noisemaker `f1b0a919`).
 
 ## Documentation
 
