@@ -3,9 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const recordLegacy = process.argv.includes('--record-legacy')
@@ -17,7 +16,7 @@ process.env.SHADE_PROJECT_ROOT = root
 process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 
 function occupied(pixels) {
     const positions = []

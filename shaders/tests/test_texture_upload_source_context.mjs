@@ -18,8 +18,7 @@
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const effects = path.join(root, 'shaders/effects')
@@ -28,7 +27,7 @@ process.env.SHADE_PROJECT_ROOT = root
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 
 const base = await acquireServer(undefined, root, effects)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 let failed = false
 function check(condition, label) {
     console.log(`${condition ? 'PASS' : 'FAIL'}: ${label}`)

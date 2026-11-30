@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 // Missing mode conditions must show up as real GPU work. A runtime camera
 // uniform must not survive in the specialized deposit programs. Mode changes
@@ -13,7 +12,7 @@ process.env.SHADE_PROJECT_ROOT = root
 process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 const failures = [], captures = new Map()
 try {
     for (const backend of ['webgl2', 'webgpu']) {

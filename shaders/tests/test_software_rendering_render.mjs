@@ -13,8 +13,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const effects = path.join(root, 'shaders/effects')
@@ -27,7 +26,7 @@ const DSL = 'search synth\nreactionDiffusion().write(o0)\nrender(o0)'
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|microsoft basic render driver|apple software renderer/i
 
 const base = await acquireServer(undefined, root, effects)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 
 async function open(mode, preferWebGPU = false) {
     const page = await browser.newPage()

@@ -2,9 +2,8 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const effects = path.join(root, 'shaders/effects')
@@ -90,7 +89,7 @@ function checkPixels(actual, expectedAt, label) {
 
 try {
     const base = await acquireServer(undefined, root, effects)
-    browser = await chromium.launch(shaderTestBrowserOptions())
+    browser = await launchShaderTestBrowser()
     for (const gpu of [false, true]) {
         const backend = gpu ? 'WebGPU' : 'WebGL2'
         const page = await browser.newPage()

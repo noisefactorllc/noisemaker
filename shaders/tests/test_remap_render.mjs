@@ -28,9 +28,8 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const effectsDir = path.join(repoRoot, 'shaders/effects')
@@ -38,7 +37,7 @@ process.env.SHADE_EFFECTS_DIR = effectsDir
 process.env.SHADE_PROJECT_ROOT = repoRoot
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(undefined, repoRoot, effectsDir)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 
 // ---------------------------------------------------------------------------
 // DSL helpers. Zone vertices are normalized, (0,0) top-left, packed two per

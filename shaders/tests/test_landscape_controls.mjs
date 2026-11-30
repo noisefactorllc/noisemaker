@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import landscape from '../effects/render/renderLandscape3d/definition.js'
 import heightmap from '../effects/synth3d/heightmap3d/definition.js'
 
@@ -31,7 +30,7 @@ process.env.SHADE_PROJECT_ROOT = root
 process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 try {
     for (const backend of ['webgl2', 'webgpu']) {
         const editor = await browser.newPage({ viewport: { width: 1280, height: 900 } })

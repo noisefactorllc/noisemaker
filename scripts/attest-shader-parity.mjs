@@ -128,8 +128,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
-import { shaderTestBrowserOptions } from './lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from './lib/shader-test-browser.mjs'
 
 import {
     comparePixelFrames,
@@ -427,7 +426,7 @@ const baseUrl = await acquireServer(0, repoRoot, effectsDir)
 let browser
 
 try {
-    browser = await chromium.launch(shaderTestBrowserOptions())
+    browser = await launchShaderTestBrowser()
     const webglResult = await renderBackend(browser, baseUrl, false)
     const webgpuResult = await renderBackend(browser, baseUrl, true)
     const webgl = webglResult.capture

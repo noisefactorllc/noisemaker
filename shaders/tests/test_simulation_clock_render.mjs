@@ -11,8 +11,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -33,7 +32,7 @@ const PROGRAMS = [
 
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 
 // One second of loop at `fps` renders a second. Returns the sha256 of the
 // render surface's pixels at each loop time that is a multiple of 1/6 s.

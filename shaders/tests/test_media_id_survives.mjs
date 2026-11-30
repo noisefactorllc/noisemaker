@@ -7,9 +7,8 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const effects = path.join(root, 'shaders/effects')
@@ -31,7 +30,7 @@ const MEDIA = (id = '') => `media(${id ? `_id: "${id}", ` : ''}imageSize: [16, 1
 const INSERTED = media => program(`solid(color: #00ff00).write(o1)\n${media}.write(o0)`)
 
 const base = await acquireServer(undefined, root, effects)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 try {
     for (const backend of requested) {
         const expectedName = backend === 'webgpu' ? 'WebGPU' : 'WebGL2'

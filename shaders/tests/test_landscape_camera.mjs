@@ -3,9 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import landscape from '../effects/render/renderLandscape3d/definition.js'
 import billboard from '../effects/render/pointsBillboardRender/definition.js'
 
@@ -29,7 +28,7 @@ process.env.SHADE_PROJECT_ROOT = root
 process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 const width = 160, height = 128
 const legacyHashes = JSON.parse(fs.readFileSync(new URL('./fixtures/landscape-legacy-hashes.json', import.meta.url), 'utf8'))
 const baseline = {}, captures = new Map()

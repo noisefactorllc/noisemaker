@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
@@ -11,7 +10,7 @@ const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/ha
 const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
 let browser
 try {
-    browser = await chromium.launch(shaderTestBrowserOptions())
+    browser = await launchShaderTestBrowser()
     const page = await browser.newPage()
     const errors = []
     page.on('pageerror', error => errors.push(error.message))

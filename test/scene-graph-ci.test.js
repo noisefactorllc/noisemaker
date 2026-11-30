@@ -137,14 +137,38 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   assert.match(prerelease, /-f line=prerelease/)
 })
 
-test('shaders-2x.yml runs the steps of shaders.yml\'s test and GPU jobs, with no step limited to one branch', () => {
+test('shaders-2x.yml keeps every main shader test across its CPU and GPU jobs', () => {
   const main = workflow('shaders'), line = workflow('shaders-2x')
   for (const job of ['test', 'gpu']) {
-    const ours = stepNames(jobBlock(line, job))
+    const targets = job === 'gpu' ? ['gpu', 'gpu-linux'] : ['test']
+    const ours = targets.flatMap(name => stepNames(jobBlock(line, name)))
     for (const name of stepNames(jobBlock(main, job))) assert.ok(ours.includes(name), `shaders-2x/${job} must run "${name}"`)
-    assert.doesNotMatch(jobBlock(line, job).replace(/^[\s\S]*?\n {4}steps:\n/, ''), /^ {6}if:/m, `no step of shaders-2x/${job} is conditional`)
+    for (const target of targets) {
+      assert.doesNotMatch(jobBlock(line, target).replace(/^[\s\S]*?\n {4}steps:\n/, ''), /^ {6}if:/m, `no step of shaders-2x/${target} is conditional`)
+    }
   }
   assert.match(jobBlock(line, 'gpu'), /\n {6}group: noisemaker-gpu\n/)
+})
+
+test('Linux runs the shared GPU contracts while device-specific pins stay on the existing runner', () => {
+  const line = workflow('shaders-2x'), linux = jobBlock(line, 'gpu-linux'), apple = jobBlock(line, 'gpu')
+  assert.match(linux, /\n {4}if: github\.ref == 'refs\/heads\/2\.x'\n/)
+  assert.match(linux, /\n {6}group: noisemaker-gpu\n/)
+  assert.match(linux, /\n {6}labels: \[noisemaker-linux-gpu\]\n/)
+  assert.match(linux, /\n {6}NOISEMAKER_TEST_GPU: nvidia\n/)
+  assert.match(linux, /persist-credentials: false/)
+  assert.match(linux, /run: npm ci --ignore-scripts/)
+  for (const suite of ['alpha', 'landscape', 'particles', 'storage-textures', 'classic-effects', 'orientation']) {
+    const command = new RegExp(`^ {6}run: npm run test:shaders:${suite}$`, 'm')
+    assert.match(linux, command, `${suite} runs unchanged on Linux`)
+    assert.doesNotMatch(apple, command, `${suite} runs once per workflow`)
+  }
+  for (const suite of ['visual', 'pins', 'portable:gpu']) {
+    const command = new RegExp(`^ {6}run: npm run test:shaders:${suite}$`, 'm')
+    assert.match(apple, command, `${suite} keeps its current hardware`)
+    assert.doesNotMatch(linux, command)
+  }
+  assert.match(jobBlock(line, 'bundle'), /\n {4}needs: \[test, gpu, gpu-linux\]\n/)
 })
 
 test('the 2.x release workflow skips prerelease tags, requires 2.x and never marks a Release Latest', () => {

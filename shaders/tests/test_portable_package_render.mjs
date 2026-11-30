@@ -27,9 +27,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
 import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { loadPortablePackage, packageFiles } from '../src/portable/package.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -321,7 +320,7 @@ test('the fixture packages render on WebGL2 and WebGPU', async t => {
     const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
     let browser
     try {
-        browser = await chromium.launch(shaderTestBrowserOptions())
+        browser = await launchShaderTestBrowser()
         for (const fixture of FIXTURES) {
             await t.test(fixture.id, async () => {
                 const files = readPackage(path.join(packagesDir, fixture.id))

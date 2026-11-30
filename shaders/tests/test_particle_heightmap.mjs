@@ -5,9 +5,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const effectsDir = path.join(root, 'shaders/effects')
@@ -19,7 +18,7 @@ if (artifactDir) fs.mkdirSync(artifactDir, { recursive: true })
 const legacyOnly = process.argv.includes('--legacy')
 const size = 256
 const baseUrl = await acquireServer(0, root, effectsDir)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 const captures = new Map()
 try {
     for (const backend of ['webgl2', 'webgpu']) {

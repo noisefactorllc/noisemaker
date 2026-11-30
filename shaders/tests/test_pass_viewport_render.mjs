@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const selected = process.argv.includes('--backend') ? process.argv[process.argv.indexOf('--backend') + 1] : null
@@ -53,7 +52,7 @@ test('texture-output passes honor authored viewport boxes with omitted origins a
     let browser
     const capturedByBackend = {}
     try {
-        browser = await chromium.launch(shaderTestBrowserOptions())
+        browser = await launchShaderTestBrowser()
         for (const backend of backends) {
             capturedByBackend[backend] = {}
             await t.test(`${backend}: single-target, asymmetric, omitted-origin, and MRT viewport boxes`, async () => {

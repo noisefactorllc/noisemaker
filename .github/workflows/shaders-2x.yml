@@ -143,11 +143,46 @@ jobs:
     - name: Verify pixel pins on both GPU backends
       run: npm run test:shaders:pins
 
-    - name: Verify alpha compositing on both GPU backends
-      run: npm run test:shaders:alpha
-
     - name: Verify WebGPU frame export matches canvas presentation
       run: npm run test:shaders:frame-export-orientation
+
+    # Every effect's render case against its pin, on both backends. A pin
+    # baseline holds this runner's GPU model.
+    - name: Verify the Portable migration's pins on both GPU backends
+      run: npm run test:shaders:portable:gpu
+
+  # Shared backend contracts run on Linux hardware. Device-bound scene and
+  # catalog pins remain in the existing GPU jobs.
+  gpu-linux:
+    name: Linux GPU tests
+    if: github.ref == 'refs/heads/2.x'
+    runs-on:
+      group: noisemaker-gpu
+      labels: [noisemaker-linux-gpu]
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      NOISEMAKER_TEST_GPU: nvidia
+
+    steps:
+    - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      with:
+        persist-credentials: false
+
+    - name: Set up Node.js
+      uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      with:
+        node-version: '22'
+
+    - name: Install dependencies
+      run: npm ci --ignore-scripts --no-bin-links
+
+    - name: Install Playwright browsers
+      run: node node_modules/playwright/cli.js install chromium
+
+    - name: Verify alpha compositing on both GPU backends
+      run: npm run test:shaders:alpha
 
     - name: Verify voxel heightfields and landscape rendering on both GPU backends
       run: npm run test:shaders:landscape
@@ -164,15 +199,10 @@ jobs:
     - name: Verify effects show their input unmirrored on both GPU backends
       run: npm run test:shaders:orientation
 
-    # Every effect's render case against its pin, on both backends. A pin
-    # baseline holds this runner's GPU model.
-    - name: Verify the Portable migration's pins on both GPU backends
-      run: npm run test:shaders:portable:gpu
-
   bundle:
     name: Bundle shaders
     runs-on: ubuntu-latest
-    needs: [test, gpu]
+    needs: [test, gpu, gpu-linux]
     if: needs.test.outputs.ships == 'true'
 
     steps:

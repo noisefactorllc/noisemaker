@@ -22,8 +22,7 @@
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const effects = path.join(root, 'shaders/effects')
@@ -40,7 +39,7 @@ const PROGRAMS = [
 ]
 
 const base = await acquireServer(undefined, root, effects)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 let failed = false
 function check(condition, label) {
     console.log(`${condition ? 'PASS' : 'FAIL'}: ${label}`)
@@ -192,7 +191,7 @@ async function realGpuProcessExit() {
     console.log('-- a real GPU process exit loses the device, and the program is rebuilt')
     // A GPU process exit loses every GPU context in the browser, so this
     // case gets its own.
-    const own = await chromium.launch(shaderTestBrowserOptions())
+    const own = await launchShaderTestBrowser()
     try {
         const { page, pageErrors, opened } = await openRenderer(own)
         const cdp = await own.newBrowserCDPSession()

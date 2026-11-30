@@ -4,8 +4,7 @@
 // its start-up size and no longer followed the window.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { startPortableViewerServer } from '../../scripts/lib/portable-viewer-server.mjs'
 
 async function canvasState(page) {
@@ -26,7 +25,7 @@ async function canvasState(page) {
 
 test('the demo sizes its canvas to its layout on each backend, and follows a resize', async () => {
     const { server, origin } = await startPortableViewerServer()
-    const browser = await chromium.launch(shaderTestBrowserOptions())
+    const browser = await launchShaderTestBrowser()
     try {
         for (const backend of ['glsl', 'wgsl']) {
             const page = await browser.newPage({ viewport: { width: 900, height: 700 } })

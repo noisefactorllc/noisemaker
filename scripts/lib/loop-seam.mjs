@@ -126,8 +126,8 @@ export async function measureLoopSeam(dsl, {
     frames = DEFAULT_FRAMES, warmupLoops = 0, out,
 } = {}) {
     const requested = checkOptions({ backend, width, height, frames, warmupLoops })
-    const [{ chromium }, { PNG }, fs, path, { execFileSync }, { fileURLToPath }, { shaderTestBrowserOptions }, { isReadbackPerformanceWarning }, { withPageDeadline }] = await Promise.all([
-        import('playwright'), import('pngjs'), import('node:fs/promises'), import('node:path'), import('node:child_process'),
+    const [{ PNG }, fs, path, { execFileSync }, { fileURLToPath }, { launchShaderTestBrowser }, { isReadbackPerformanceWarning }, { withPageDeadline }] = await Promise.all([
+        import('pngjs'), import('node:fs/promises'), import('node:path'), import('node:child_process'),
         import('node:url'), import('./shader-test-browser.mjs'), import('./shader-parity-attestation.mjs'), import('./agreement-browser.mjs'),
     ])
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -144,7 +144,7 @@ export async function measureLoopSeam(dsl, {
     let browser
     const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
     try {
-        browser = await chromium.launch(shaderTestBrowserOptions())
+        browser = await launchShaderTestBrowser()
         const browserBuild = browser.version()
         for (const name of requested) {
             const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })

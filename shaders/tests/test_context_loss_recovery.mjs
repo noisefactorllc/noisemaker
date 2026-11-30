@@ -34,8 +34,7 @@
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const effects = path.join(root, 'shaders/effects')
@@ -54,7 +53,7 @@ const PROGRAMS = [
 ]
 
 const base = await acquireServer(undefined, root, effects)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 let failed = false
 function check(condition, label) {
     console.log(`${condition ? 'PASS' : 'FAIL'}: ${label}`)
@@ -376,7 +375,7 @@ async function blockedContextCreation() {
 async function realGpuProcessExit() {
     console.log('-- a real GPU process exit: the restored output can be read as an image')
     // The GPU process belongs to the whole browser, so this case has its own.
-    const own = await chromium.launch(shaderTestBrowserOptions())
+    const own = await launchShaderTestBrowser()
     try {
         const { page, pageErrors } = await openRenderer(own)
         const first = await page.evaluate(async () => {

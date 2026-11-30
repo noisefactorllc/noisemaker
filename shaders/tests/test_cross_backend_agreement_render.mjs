@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { createAgreementPage, withPageDeadline } from '../../scripts/lib/agreement-browser.mjs'
 import { compareFrames, effectCases } from './agreement-cases.mjs'
 import remap from '../effects/synth/remap/definition.js'
@@ -15,7 +14,7 @@ const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/ha
 let browser
 try {
     const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
-    browser = await chromium.launch(shaderTestBrowserOptions())
+    browser = await launchShaderTestBrowser()
     const gl = await createAgreementPage(browser, baseUrl, 'webgl2')
     const gpu = await createAgreementPage(browser, baseUrl, 'webgpu')
     const dsl = 'search synth\ntestPattern(pattern: uvMap).write(o0)\nrender(o0)'

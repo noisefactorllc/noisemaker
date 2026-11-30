@@ -14,9 +14,8 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const effectsDir = path.join(repoRoot, 'shaders/effects')
@@ -26,7 +25,7 @@ const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/ha
 // SHADE_VIEWER_PORT pins the loopback port (the vendored harness reads the
 // same variable); hosts that only permit fixed ports need it.
 const baseUrl = await acquireServer(Number(process.env.SHADE_VIEWER_PORT) || undefined, repoRoot, effectsDir)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 
 const WIDTH = 64
 const HEIGHT = 48

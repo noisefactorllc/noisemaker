@@ -2,8 +2,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { chromium } from 'playwright'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const selected = process.argv.includes('--backend') ? process.argv[process.argv.indexOf('--backend') + 1] : null
@@ -63,7 +62,7 @@ test('pass blend factors render their defined source and destination contributio
     const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
     let browser
     try {
-        browser = await chromium.launch({ ...shaderTestBrowserOptions(), timeout: 30000 })
+        browser = await launchShaderTestBrowser({ timeout: 30000 })
         for (const backend of backends) for (const [blend, expected] of cases) {
             await t.test(`${backend}: ${blend.join(', ')}`, { timeout: 15000 }, async () => {
                 const page = await browser.newPage()

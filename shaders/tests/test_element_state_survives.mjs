@@ -8,8 +8,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { chromium } from 'playwright'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '../..')
@@ -210,7 +209,7 @@ async function runBackend(browser, baseUrl, { preferWebGPU, expectedName }) {
 
 async function main() {
     const baseUrl = await acquireServer(undefined, repoRoot, effectsDir)
-    const browser = await chromium.launch(shaderTestBrowserOptions())
+    const browser = await launchShaderTestBrowser()
     try {
         const ran = []
         for (const backend of requestedBackends) {

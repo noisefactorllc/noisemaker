@@ -4,8 +4,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { execFileSync } from 'node:child_process'
-import { chromium } from 'playwright'
-import { shaderTestBrowserOptions } from './lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from './lib/shader-test-browser.mjs'
 import { createAgreementPage, agreementSize } from './lib/agreement-browser.mjs'
 import { effectCases, compareFrames } from '../shaders/tests/agreement-cases.mjs'
 import { agreementFingerprint } from './lib/agreement-source.mjs'
@@ -62,7 +61,7 @@ if (values.list) {
     process.once('SIGTERM', stop)
     try {
         const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
-        browser = await chromium.launch(shaderTestBrowserOptions())
+        browser = await launchShaderTestBrowser()
         reference = await createAgreementPage(browser, baseUrl, 'webgl2')
         candidate = await createAgreementPage(browser, baseUrl, 'webgpu')
         const browserBuild = browser.version()

@@ -31,8 +31,7 @@ import { captureCanvas, fileFor, VIEWER_PATH } from '../../scripts/lib/portable-
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
-import { chromium } from 'playwright';
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs';
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs';
 
 // Catches lost texture sizes, ignored defaultProgram, missing 3D outputs,
 // incorrect starter registration, and backend-specific shader/render failures.
@@ -62,7 +61,7 @@ try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     // Noisemaker's browser tests launch Playwright's Chromium, headless, with
     // both GPU backends.
-    browser = await chromium.launch(shaderTestBrowserOptions());
+    browser = await launchShaderTestBrowser();
     // The visible realm of a viewer page.
     const realmOf = async viewer => (await viewer.$('iframe.portable-realm.active')).contentFrame();
     const page = await browser.newPage({ viewport: { width: 384, height: 384 } });

@@ -21,9 +21,8 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '../..')
@@ -220,7 +219,7 @@ async function main() {
     await assertSyncSignatures()
 
     const baseUrl = await acquireServer(undefined, repoRoot, effectsDir)
-    const browser = await chromium.launch(shaderTestBrowserOptions())
+    const browser = await launchShaderTestBrowser()
 
     try {
         const ran = []

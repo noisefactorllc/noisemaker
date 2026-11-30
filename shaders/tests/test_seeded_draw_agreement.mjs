@@ -5,8 +5,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
-import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { CanvasRenderer, compile, registerStarterOps } from '../src/index.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
 
@@ -50,7 +49,7 @@ for (const step of compile(DSL).plans[0].chain) {
 }
 
 const base = await acquireServer(undefined, root, effects)
-const browser = await chromium.launch(shaderTestBrowserOptions())
+const browser = await launchShaderTestBrowser()
 
 async function drawsOn(mode, preferWebGPU) {
     const page = await browser.newPage()
