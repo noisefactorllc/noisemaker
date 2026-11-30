@@ -42,10 +42,12 @@ export class SinkManager {
         this._onError = onError
         this._registrations = []
         this._registrationsBySink = new Map()
+        this._pendingAdds = new Set()
         this._stats = new Map()
         this._descriptor = EMPTY_DESCRIPTOR
         this._configured = false
         this._closed = false
+        this._closeOptions = undefined
         this._iterationDepth = 0
         this._hasTombstones = false
     }
@@ -61,12 +63,25 @@ export class SinkManager {
 
         validateSink(sink)
 
-        if (this._registrationsBySink.has(sink)) {
+        if (this._registrationsBySink.has(sink) || this._pendingAdds.has(sink)) {
             throw new Error('Sink is already registered')
         }
 
         if (this._configured) {
-            sink.configure(this._descriptor)
+            this._pendingAdds.add(sink)
+            try {
+                sink.configure(this._descriptor)
+            } finally {
+                this._pendingAdds.delete(sink)
+            }
+            if (this._closed) {
+                try {
+                    sink.close(this._closeOptions)
+                } catch {
+                    // Preserve the closed-manager error.
+                }
+                throw new Error('SinkManager is closed')
+            }
         }
 
         const registration = {
@@ -175,14 +190,16 @@ export class SinkManager {
         try {
             for (let i = 0; i < this._registrations.length; i++) {
                 const registration = this._registrations[i]
-                if (!registration.active || typeof registration.sink.deferRender !== 'function') continue
+                if (!registration.active) continue
+                const sink = registration.sink
+                if (typeof sink.deferRender !== 'function') continue
                 try {
-                    if (registration.sink.deferRender() === true) return true
+                    if (sink.deferRender() === true) return true
                 } catch (error) {
                     registration.stats.failed++
                     if (typeof this._onError === 'function') {
                         try {
-                            this._onError(error, registration.sink)
+                            this._onError(error, sink)
                         } catch {
                             // Sink error reporters are isolated from rendering.
                         }
@@ -241,6 +258,7 @@ export class SinkManager {
         if (this._closed) return
 
         this._closed = true
+        this._closeOptions = options
         let firstError
 
         for (let i = 0; i < this._registrations.length; i++) {

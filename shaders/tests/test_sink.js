@@ -365,3 +365,66 @@ test('SinkManager reports a throwing deferRender and does not defer', () => {
     assert.deepEqual(reported, [['backlog probe failed', sink]])
     assert.equal(manager.stats.get(sink).failed, 1)
 })
+
+test('SinkManager.add rejects registration and closes sink if configure re-entrantly closes manager', () => {
+    const manager = new SinkManager()
+    manager.configure({ width: 16, height: 16 })
+    const closeOptions = { backendLost: true }
+    const receivedClose = []
+    const sink = {
+        configure() { manager.close(closeOptions) },
+        submit() { return true },
+        close(options) { receivedClose.push(options) }
+    }
+
+    assert.throws(() => manager.add(sink), /SinkManager is closed/)
+    assert.equal(manager.stats.has(sink), false)
+    assert.equal(manager._registrations.length, 0)
+    assert.deepEqual(receivedClose, [closeOptions])
+})
+
+test('SinkManager.add rejects re-entrant duplicate registration during configure', () => {
+    const manager = new SinkManager()
+    manager.configure({ width: 16, height: 16 })
+    let innerError = null
+    let configureCalls = 0
+    const sink = {
+        configure() {
+            configureCalls++
+            try {
+                manager.add(sink)
+            } catch (error) {
+                innerError = error
+            }
+        },
+        submit() { return true },
+        close() {}
+    }
+
+    const remove = manager.add(sink)
+    assert.match(innerError?.message || '', /Sink is already registered/)
+    assert.equal(configureCalls, 1)
+    assert.equal(manager._registrations.length, 1)
+    remove()
+    assert.equal(manager._registrations.length, 0)
+})
+
+test('SinkManager.shouldDeferRender passes original sink to onError when deferRender self-removes and throws', () => {
+    const reported = []
+    const manager = new SinkManager({ onError: (error, sink) => reported.push([error.message, sink]) })
+    let remove
+    const sink = {
+        configure() {},
+        submit() { return true },
+        close() {},
+        deferRender() {
+            remove()
+            throw new Error('defer failed after remove')
+        }
+    }
+    remove = manager.add(sink)
+
+    assert.equal(manager.shouldDeferRender(), false)
+    assert.deepEqual(reported, [['defer failed after remove', sink]])
+    assert.equal(manager.stats.has(sink), false)
+})
