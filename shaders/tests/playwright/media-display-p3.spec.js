@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { shaderTestBrowserOptions } from '../../../scripts/lib/shader-test-browser.mjs'
 
 // Display P3 media. A program that declares `gamut p3` decodes media in
 // Display P3 and keeps its colors outside sRGB; every other program uploads
@@ -7,7 +8,7 @@ import { test, expect } from '@playwright/test'
 // P3 blue, P3 middle gray, and an orange inside sRGB whose P3 and sRGB values
 // differ, one pixel each.
 
-test.use({ headless: true })
+test.use({ headless: true, launchOptions: shaderTestBrowserOptions() })
 
 const FIXTURE = '/shaders/tests/fixtures/wide-gamut/display-p3-photo.png'
 const P3_COLORS = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0.5], [0.8, 0.4, 0.2]]
@@ -128,7 +129,11 @@ const expectP3Colors = (shown, expected) => shown.forEach((pixel, x) =>
     pixel.forEach((channel, c) => expect(Math.abs(channel - expected[x][c]), `pixel ${x} channel ${c}`).toBeLessThan(0.01)))
 
 for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
-    const run = (page, options) => page.evaluate(RUN, { preferWebGPU, fixture: FIXTURE, width: WIDTH, ...options })
+    const run = async (page, options) => {
+        const result = await page.evaluate(RUN, { preferWebGPU, fixture: FIXTURE, width: WIDTH, ...options })
+        expect(result.backend, `${test.info().project.name} (${name}) backend`).toBe(name)
+        return result
+    }
 
     test(`${name}: a declared program shows the P3 photo in its own colors, outside sRGB where they are`, async ({ page }) => {
         await open(page)

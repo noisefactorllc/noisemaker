@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { shaderTestBrowserOptions } from '../../../scripts/lib/shader-test-browser.mjs'
 
 // The srgb fallback of a renderer that asks for Display P3, on both backends,
 // under two conditions:
@@ -14,15 +15,16 @@ import { test, expect } from '@playwright/test'
 // does not, and the Display P3 photo read by media() in a declared program,
 // which still decodes in Display P3.
 
-test.use({ headless: true })
+const browserOptions = shaderTestBrowserOptions()
+test.use({ headless: true, launchOptions: browserOptions })
 
 const FIXTURE = '/shaders/tests/fixtures/wide-gamut/display-p3-photo.png'
 
-// The project's launch arguments, with the color profile forced to Display P3
+// The suite's launch arguments, with the color profile forced to Display P3
 // in place of Playwright's default srgb, for a headless browser of its own.
 const p3Profile = () => ({
-    headless: true,
-    args: [...(test.info().project.use.launchOptions?.args ?? []), '--force-color-profile=display-p3-d65'],
+    ...browserOptions,
+    args: [...browserOptions.args, '--force-color-profile=display-p3-d65'],
     ignoreDefaultArgs: ['--force-color-profile=srgb'],
 })
 
