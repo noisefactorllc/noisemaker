@@ -1,5 +1,5 @@
 {
-  "case": "shaders/effects/filter/convolutionFeedback/parity-case.json",
+  "case": "shaders/tests/fixtures/wide-gamut/cases/parity/filter-convolutionFeedback.json",
   "resolution": [
     64,
     64
@@ -11,16 +11,24 @@
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 4091,
-        "sha256": "293270ee8c3668515925d33d4199aedcca5f8f1c5f408096eedd95a7110cc78a"
+        "uniqueColors": 4088,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "f2c647a37170541442550e3200f6bd274f67cab4c14e9122295c458d685b0985"
       },
       "webgpu": {
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 4091,
-        "sha256": "4241874bf3e581c4d4959b528c3b37354c26b2556e875657b4235c7bb88bc506"
+        "uniqueColors": 4088,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "261bab7e1edb82ba92afba40b7338004a4253460cf2a449fb32c7dc06ac41aae"
       }
     }
   }

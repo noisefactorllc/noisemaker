@@ -1,5 +1,5 @@
 {
-  "case": "shaders/effects/filter/feedback/parity-case.json",
+  "case": "shaders/tests/fixtures/wide-gamut/cases/parity/filter-feedback.json",
   "resolution": [
     64,
     64
@@ -12,6 +12,10 @@
         "height": 64,
         "nonzeroRgbPixels": 4024,
         "uniqueColors": 137,
+        "alpha": [
+          255,
+          255
+        ],
         "sha256": "8668e4a490cf9f4e15db422c51c73c7b05bc17203266467ec9121485bbf45b9f"
       },
       "webgpu": {
@@ -20,6 +24,10 @@
         "height": 64,
         "nonzeroRgbPixels": 4024,
         "uniqueColors": 137,
+        "alpha": [
+          255,
+          255
+        ],
         "sha256": "bfd8d31f131ff5ccb5809dfd3d096e044101e18003a4f3f7c76a769c819d1706"
       }
     }

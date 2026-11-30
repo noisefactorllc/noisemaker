@@ -1,5 +1,5 @@
 {
-  "case": "shaders/effects/points/physarum/parity-case.json",
+  "case": "shaders/tests/fixtures/wide-gamut/cases/parity/points-physarum.json",
   "resolution": [
     64,
     64
@@ -11,16 +11,24 @@
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 3328,
-        "sha256": "0c84e5f24a20a44fd101ab955baba0bbc84749c1c70f81be9aefd77381df7951"
+        "uniqueColors": 3333,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "12bdc75cb35e87a9d2bca927454247fa4e7582b5e854e340ac1ddf76b1c7fc7c"
       },
       "webgpu": {
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 3328,
-        "sha256": "7382e8e14d2518d9d5f7cfdc16bade0eaa281991cc782a5a840f01d844bb86e0"
+        "uniqueColors": 3333,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "df73ae4c4055a405e7c134d1173ce3773bce1ba1a6c3d4beef19cc386edf30cb"
       }
     }
   }

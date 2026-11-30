@@ -12,6 +12,10 @@
         "height": 64,
         "nonzeroRgbPixels": 4096,
         "uniqueColors": 833,
+        "alpha": [
+          255,
+          255
+        ],
         "sha256": "525d11068b2cfc29c30fc46a9904962031285c0376a33e488b6ad7af17764789"
       },
       "webgpu": {
@@ -20,6 +24,10 @@
         "height": 64,
         "nonzeroRgbPixels": 4096,
         "uniqueColors": 833,
+        "alpha": [
+          255,
+          255
+        ],
         "sha256": "8e40dd97849d130ec315bb90021b42f7f067725e8cadfae857dcff962ac9fcce"
       }
     }

@@ -1,5 +1,5 @@
 {
-  "case": "shaders/effects/points/flock/parity-case.json",
+  "case": "shaders/tests/fixtures/wide-gamut/cases/parity/points-flock.json",
   "resolution": [
     64,
     64
@@ -11,16 +11,24 @@
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 3611,
-        "sha256": "e98b5ec4a6025d00a3a5eac15419ed9e995015b63807f3aec749efbb3cb57517"
+        "uniqueColors": 3612,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "f50de1c75c1a01b3b5419fb393a024597821bb4ad0896aed8370133bca594b88"
       },
       "webgpu": {
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 3611,
-        "sha256": "e3eda19eb9e1298c5d45cba871e77dba25512503b120060605c31057471402c6"
+        "uniqueColors": 3612,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "b69f24c18d4c985b9ee1096f7f5fd6a841a8b3dae96a07b354a55e86fc3f8c95"
       }
     }
   }

@@ -1,5 +1,5 @@
 {
-  "case": "shaders/effects/synth/reactionDiffusion/parity-case.json",
+  "case": "shaders/tests/fixtures/wide-gamut/cases/parity/synth-reactionDiffusion.json",
   "resolution": [
     64,
     64
@@ -12,6 +12,10 @@
         "height": 64,
         "nonzeroRgbPixels": 3798,
         "uniqueColors": 210,
+        "alpha": [
+          255,
+          255
+        ],
         "sha256": "f3cfb132a6f39319b7c627cd8edc4a58ade08b52eee524a32e0a91c38708d636"
       },
       "webgpu": {
@@ -20,6 +24,10 @@
         "height": 64,
         "nonzeroRgbPixels": 3798,
         "uniqueColors": 210,
+        "alpha": [
+          255,
+          255
+        ],
         "sha256": "1f0e034af003b31a869920455e7fc266085b692e2d3aa0d63588ce35b5125c8c"
       }
     }

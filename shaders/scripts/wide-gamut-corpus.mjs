@@ -60,7 +60,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { extractEffectNamesFromDsl } from '../../demo/shaders/lib/demo-ui.js'
 import { DISPLAY_P3_TO_SRGB, SRGB_TO_DISPLAY_P3, decodeSrgb, displayP3ToSrgb, encodeSrgb, presentDisplayP3 } from '../src/runtime/display-p3-conversion.js'
-import { matchesTargetEffectPass } from '../../scripts/lib/shader-parity-attestation.mjs'
+import { matchesTargetEffectPass, timelineTimes, TIMELINE_DEFAULT_LOOP_SECONDS } from '../../scripts/lib/shader-parity-attestation.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export const repoRoot = path.resolve(__dirname, '..', '..')
@@ -154,10 +154,18 @@ export function parityCases() {
     return found
 }
 
+/** Catalog cases use their corpus capture timeline when a qualified copy exists. */
+export function corpusParityCases() {
+    return parityCases().map(source => {
+        const copy = pinPath(source).replace('/pins/', '/cases/').replace(/\.pin\.json$/, '.json')
+        return { source, caseFile: fs.existsSync(path.join(repoRoot, copy)) ? copy : source }
+    })
+}
+
 /** Every generated program case, in a stable order. */
 export function programCases() {
     if (!fs.existsSync(casesDir)) return []
-    return fs.readdirSync(casesDir).sort().flatMap(source =>
+    return fs.readdirSync(casesDir).filter(source => source !== 'parity').sort().flatMap(source =>
         fs.readdirSync(path.join(casesDir, source)).filter(file => file.endsWith('.json')).sort()
             .map(file => rel(path.join(casesDir, source, file))))
 }
@@ -186,7 +194,7 @@ export const DEMO_SCENE_CASES = ['shaders/tests/pin-cases/scene-hello-engine.jso
 /** Every case compared by canvas bytes: the curated programs, the demo scenes, and every case that reads media. */
 export function canvasCases() {
     const curated = programCases().filter(file => file.startsWith('shaders/tests/fixtures/wide-gamut/cases/curated/'))
-    const media = parityCases().filter(file => (readJson(path.join(repoRoot, file)).textureInputs ?? []).length > 0)
+    const media = corpusParityCases().map(entry => entry.caseFile).filter(file => (readJson(path.join(repoRoot, file)).textureInputs ?? []).length > 0)
     return [...curated, ...DEMO_SCENE_CASES, ...media]
 }
 
@@ -197,13 +205,17 @@ export const caseBackends = pinCase => pinCase.backends ?? ['webgl2', 'webgpu']
 // effects, the program, and the case's texture and mesh inputs.
 function caseSetup(baseUrl, pinCase, preferWebGPU, colorOutput) {
     const [width, height] = pinCase.resolution
+    const times = pinCase.timeline ? timelineTimes(pinCase.timeline) : [0]
+    const loopSeconds = pinCase.timeline?.loopSeconds ?? TIMELINE_DEFAULT_LOOP_SECONDS
     return `const renderer = new CanvasRenderer({ canvas, width: ${width}, height: ${height}, basePath: '${baseUrl}/shaders', preferWebGPU: ${preferWebGPU}, colorOutput: '${colorOutput}' });
 await renderer.loadManifest();
 for (const definition of ${JSON.stringify(pinCase.userEffects ?? [])}) await renderer.registerPortableEffect(structuredClone(definition));
 await renderer.loadEffects(${JSON.stringify(pinCase.effects)});
+const captureTimes = ${JSON.stringify(times)};
+if (${Boolean(pinCase.timeline)}) renderer.setLoopDuration(${loopSeconds});
 await renderer.compile(${JSON.stringify(pinCase.dsl)});
 renderer.stop();
-await renderer.render(0);
+await renderer.render(captureTimes[0]);
 const matchesTargetEffectPass = ${matchesTargetEffectPass.toString()};
 for (const texture of ${JSON.stringify(pinCase.textureInputs ?? [])}) {
     const source = document.createElement('canvas');
@@ -233,6 +245,8 @@ ${pinCase.mediaImages ? `for (const [index, file] of ${JSON.stringify(pinCase.me
     const loaded = await renderer.loadOBJFromURL('${baseUrl}/' + mesh.path, mesh.mesh);
     if (!loaded.success || !loaded.vertexCount) throw new Error('Mesh fixture did not load: ' + mesh.path + ' ' + (loaded.error || ''));
 }
+for (const time of captureTimes.slice(1)) await renderer.render(time);
+const captureTime = captureTimes.at(-1);
 `
 }
 
@@ -261,14 +275,14 @@ async function readCanvas() {
         if (renderer.colorOutput !== 'display-p3') throw new Error('The renderer did not take display-p3: ' + renderer.colorOutput);
         // The same frame as the srgb read: after two renders. WebGPU copies at
         // the next present; WebGL2 reads the drawing buffer as it is.
-        await renderer.render(0);
+        await renderer.render(captureTime);
         let frame;
         if (backend === 'WebGL2') {
-            await renderer.render(0);
+            await renderer.render(captureTime);
             frame = await renderer.pipeline.backend.readCanvasCopy();
         } else {
             const pending = renderer.pipeline.backend.readCanvasCopy();
-            await renderer.render(0);
+            await renderer.render(captureTime);
             frame = await pending;
         }
         const floats = frame.format === 'rgba16float'
@@ -287,8 +301,8 @@ ${pinCase.displaySpace ? `        // The canvas read back in Display P3, as a di
         const displaySpace = Array.from(space.getImageData(0, 0, ${width}, ${height}, { colorSpace: 'display-p3' }).data);
         return { method: 'canvasCopy', format: frame.format, floats, displaySpace };` : `        return { method: 'canvasCopy', format: frame.format, floats };`}
     }
-    await renderer.render(0);
-    await renderer.render(0);
+    await renderer.render(captureTime);
+    await renderer.render(captureTime);
     await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone?.();
     if (backend === 'WebGL2') {
         const gl = canvas.getContext('webgl2');
@@ -349,10 +363,10 @@ renderer.addSink({
     close(options) { queues.forEach((queue) => queue.close(options)); }
 });
 async function readFrames() {
-    await renderer.render(0);
+    await renderer.render(captureTime);
     frames = {};
     capture = true;
-    await renderer.render(0);
+    await renderer.render(captureTime);
     capture = false;
     const deadline = performance.now() + 10000;
     while (Object.keys(frames).length < alphaModes.length && performance.now() < deadline) {
@@ -399,7 +413,7 @@ export function frameRecord(method, width, height, bytes) {
 // With `frames`, it reads frame export instead, and the frame carries
 // `frames`, the bytes of each alpha mode. `root` is the checkout the server
 // serves. `done` runs after the last backend of a case.
-async function forEachCanvasFrame(cases, { only = null, visit, done = () => {}, colorOutput = 'srgb', headed = false, frames = false, root = repoRoot }) {
+export async function forEachCanvasFrame(cases, { only = null, visit, done = () => {}, colorOutput = 'srgb', headed = false, frames = false, root = repoRoot }) {
     const { chromium } = await import('playwright')
     const { PNG } = await import('pngjs')
     const effectsDir = path.join(root, 'shaders/effects')
@@ -974,6 +988,9 @@ function caseRecord({ source, edition, W, pinCase, assets, proves }) {
  * @param {object} options.scenePins - pin-baselines file -> { case, status }
  */
 export function buildList({ W, gpu, lists, excluded = {}, scenePins = {}, curatedSource }) {
+    const previous = fs.existsSync(listFile) ? readJson(listFile) : null
+    const reference = previous?.W === W ? previous.references?.simulationClock : null
+    const qualified = new Set(reference?.cases ?? [])
     const canvas = fs.existsSync(canvasFile) ? readJson(canvasFile).baselines?.[gpu] ?? {} : {}
     const canvasSet = new Set(canvasCases())
     const scripts = readJson(path.join(repoRoot, 'package.json')).scripts
@@ -992,13 +1009,19 @@ export function buildList({ W, gpu, lists, excluded = {}, scenePins = {}, curate
             skipped.push({ id, case: caseFile, source, reason: excluded[caseFile] ?? 'no baseline was recorded' })
             return
         }
-        cases.push({ id, case: caseFile, caseSha256: sha256File(caseFile), comparison, baselines, backends: caseBackends(pinCase),
-            record: caseRecord({ source, edition, W, pinCase, assets, proves: provesOf(subject, comparison) }) })
+        const caseSha256 = sha256File(caseFile)
+        let record = caseRecord({ source, edition, W, pinCase, assets, proves: provesOf(subject, comparison) })
+        if (qualified.has(id)) {
+            const prior = previous.cases.find(entry => entry.id === id)
+            if (prior?.case !== caseFile || prior.caseSha256 !== caseSha256) throw new Error(`The qualified capture case changed: ${id}`)
+            record = prior.record
+        }
+        cases.push({ id, case: caseFile, caseSha256, comparison, baselines, backends: caseBackends(pinCase), record })
     }
-    for (const caseFile of parityCases()) {
-        const [, namespace, effect] = caseFile.match(/^shaders\/effects\/([^/]+)\/([^/]+)\//)
+    for (const { source, caseFile } of corpusParityCases()) {
+        const [, namespace, effect] = source.match(/^shaders\/effects\/([^/]+)\/([^/]+)\//)
         const pinCase = readJson(path.join(repoRoot, caseFile))
-        add(caseFile, `parity/${namespace}/${effect}`, `noisemaker ${W} ${caseFile}`, 'Noisemaker 1.x effect parity case, recorded on the 2.x line',
+        add(caseFile, `parity/${namespace}/${effect}`, `noisemaker ${W} ${source}`, 'Noisemaker 1.x effect parity case, recorded on the 2.x line',
             'the effect', (pinCase.meshInputs ?? []).map(mesh => mesh.path))
     }
     for (const caseFile of programCases()) {
@@ -1034,6 +1057,7 @@ export function buildList({ W, gpu, lists, excluded = {}, scenePins = {}, curate
         schemaVersion: 1,
         W,
         recordingGpu: gpu,
+        ...(reference ? { references: { simulationClock: reference } } : {}),
         sources: { programLists: lists, curated: curatedSource ?? null },
         counts: Object.fromEntries(Object.entries(counts).sort()),
         cases,
@@ -1055,7 +1079,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         console.log(`wrote ${written.length} program cases`)
     } else if (command === 'pins') {
         const only = flag('--only')
-        const all = [...parityCases(), ...programCases().filter(file => !readJson(path.join(repoRoot, file)).userEffects)]
+        const all = [...corpusParityCases().map(entry => entry.caseFile), ...programCases().filter(file => !readJson(path.join(repoRoot, file)).userEffects)]
         const todo = only ? all.filter(file => file.includes(only)) : all
         let failed = 0
         for (const [index, caseFile] of todo.entries()) {

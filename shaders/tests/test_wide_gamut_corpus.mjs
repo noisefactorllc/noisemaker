@@ -18,6 +18,11 @@ const walk = dir => fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: tr
 
 const corpus = readJson('shaders/tests/fixtures/wide-gamut/corpus.json')
 const canvas = readJson('shaders/tests/fixtures/wide-gamut/canvas-bytes.json')
+const frames = readJson('shaders/tests/fixtures/wide-gamut/frame-bytes.json')
+const CLOCK_REFERENCE = '43589a5cabfb408443e70fa5d90c922eb8cb2f46'
+const CLOCK_TIMELINE = { frames: [0, 1, 2], loopSeconds: 10 }
+const CLOCK_STATE = { hasSimulation: true, lastStep: 2, stepsSinceStart: 3, stepsPerLoop: 600 }
+const clockCases = new Set(corpus.references?.simulationClock?.cases ?? [])
 const RECORD_FIELDS = ['source', 'edition', 'engineBuild', 'dependencies', 'seeds', 'assets', 'inputs', 'renderSettings', 'proves']
 
 const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(path.join(repoRoot, file))).digest('hex')
@@ -36,7 +41,7 @@ test('the corpus names no detail of a private repository', () => {
         const text = fs.readFileSync(path.join(repoRoot, file), 'utf8')
         assert.doesNotMatch(text, /noisefactorllc\/noisedeck\b/, `${file} names no private repository`)
         assert.doesNotMatch(text, /app\/js\//, `${file} names no path of a private repository`)
-        for (const [hex] of text.matchAll(/\b[0-9a-f]{40}\b/g)) assert.equal(hex, corpus.W, `${file} names no commit or blob but W`)
+        for (const [hex] of text.matchAll(/\b[0-9a-f]{40}\b/g)) assert.ok([corpus.W, CLOCK_REFERENCE].includes(hex), `${file} names only a qualified reference commit`)
     }
 })
 
@@ -44,6 +49,60 @@ test('each group of the corpus keeps the size it had at W', () => {
     const counts = {}
     for (const entry of [...corpus.cases, ...corpus.excluded]) counts[group(entry)] = (counts[group(entry)] ?? 0) + 1
     assert.deepEqual(counts, corpus.counts)
+})
+
+test('only the qualified simulation cases use the post-clock reference and its measured timeline', async () => {
+    assert.equal(corpus.W, '735e0064a207ab86adc8db9bd4b036a8bab5a6be')
+    const reference = corpus.references?.simulationClock
+    assert.equal(reference?.engineBuild, CLOCK_REFERENCE)
+    assert.deepEqual(reference.timeline, CLOCK_TIMELINE)
+    assert.equal(crypto.createHash('sha256').update([...clockCases].sort().join('\n')).digest('hex'),
+        '19e997c3d438c1ce3f9722ca142944f2adf5164b5f44fb2ef2573d32833e0cb1')
+    assert.equal(clockCases.size, reference.cases.length, 'qualified case ids are unique')
+    const { corpusParityCases, programCases, pinPath } = await import('../scripts/wide-gamut-corpus.mjs')
+    const parity = corpusParityCases()
+    const programs = new Set(programCases())
+    for (const id of clockCases) {
+        const entry = corpus.cases.find(item => item.id === id)
+        assert.ok(entry, `${id} stays in the corpus`)
+        const fixture = readJson(entry.case)
+        assert.deepEqual(fixture.timeline, CLOCK_TIMELINE, `${id} advances the clock`)
+        assert.deepEqual(entry.record.renderSettings.timeline, CLOCK_TIMELINE)
+        assert.deepEqual(entry.record.renderSettings.simulationClock, CLOCK_STATE)
+        assert.equal(entry.record.renderSettings.time, 2 / 600)
+        assert.deepEqual(entry.backends, ['webgl2', 'webgpu'])
+        const pin = readJson(entry.baselines['surface-pin'])
+        for (const backend of entry.backends) {
+            assert.ok(pin.baselines[corpus.recordingGpu][backend].nonzeroRgbPixels > 0, `${id} has nonempty ${backend} surface bytes`)
+            if (entry.comparison.includes('canvas-bytes')) {
+                assert.ok(canvas.baselines[corpus.recordingGpu][entry.case][backend].nonzeroRgbPixels > 0)
+                for (const mode of ['straight', 'opaque', 'premultiplied']) {
+                    const frame = frames.baselines[corpus.recordingGpu][entry.case][backend][mode]
+                    assert.match(frame.sha256, /^[0-9a-f]{64}$/)
+                    assert.ok(frame.nonzeroRgbPixels > 0, `${id} has nonempty ${backend} ${mode} export bytes`)
+                }
+            }
+        }
+        if (id.startsWith('parity/')) {
+            const source = `shaders/effects/${id.slice('parity/'.length)}/parity-case.json`
+            assert.deepEqual(parity.find(item => item.source === source), { source, caseFile: entry.case })
+            assert.equal(programs.has(entry.case), false, 'catalog copies are not saved programs')
+            assert.equal(pinPath(entry.case), entry.baselines['surface-pin'])
+            const { timeline, ...copy } = fixture
+            assert.deepEqual(copy, readJson(source), 'the catalog case changes only its capture timeline')
+            assert.deepEqual(timeline, CLOCK_TIMELINE)
+        }
+    }
+})
+
+test('rebuilding the corpus list preserves qualified references and catalog case identities', async () => {
+    const { buildList } = await import('../scripts/wide-gamut-corpus.mjs')
+    const rebuilt = buildList({ W: corpus.W, gpu: corpus.recordingGpu, lists: corpus.sources.programLists,
+        curatedSource: corpus.sources.curated })
+    assert.deepEqual(rebuilt.references, corpus.references)
+    for (const id of clockCases) {
+        assert.deepEqual(rebuilt.cases.find(entry => entry.id === id), corpus.cases.find(entry => entry.id === id))
+    }
 })
 
 test('every listed case has its case, its record and a baseline for each comparison', () => {
@@ -54,7 +113,7 @@ test('every listed case has its case, its record and a baseline for each compari
         // A recorded case or pin case must be the one its baseline came from; a test's baseline is that it passes.
         if (!entry.comparison.includes('test')) assert.equal(sha256(entry.case), entry.caseSha256, `${entry.id}: ${entry.case} is the case its baseline was recorded from`)
         for (const field of RECORD_FIELDS) assert.ok(field in entry.record, `${entry.id} records ${field}`)
-        assert.equal(entry.record.engineBuild, corpus.W, `${entry.id} is recorded at W`)
+        assert.equal(entry.record.engineBuild, clockCases.has(entry.id) ? CLOCK_REFERENCE : corpus.W, `${entry.id} is recorded at its qualified reference`)
         for (const comparison of entry.comparison) {
             const baseline = entry.baselines?.[comparison]
             assert.ok(baseline, `${entry.id} has a ${comparison} baseline`)

@@ -1,5 +1,5 @@
 {
-  "case": "shaders/effects/filter3d/flow3d/parity-case.json",
+  "case": "shaders/tests/fixtures/wide-gamut/cases/parity/filter3d-flow3d.json",
   "resolution": [
     64,
     64
@@ -11,16 +11,24 @@
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 119,
-        "sha256": "94bc892245d504857dfd79e0c2cb722c03e4c7687ce46bf920b05cafc2e051cc"
+        "uniqueColors": 118,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "1f22c0a96b45a91ec8c4a965763195c987a00b99812ff23e82353172c2f37c1f"
       },
       "webgpu": {
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 119,
-        "sha256": "e69a4f892bba402d1d6a9826942272a8ca79a3b2d67baea15afc48ab00bbcd4a"
+        "uniqueColors": 118,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "2edd87f9c38d2d8db69ea04c26efaff882646cd2af1118d121a906b05a7af117"
       }
     }
   }

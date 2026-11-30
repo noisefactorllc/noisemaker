@@ -17,5 +17,13 @@
   "resolution": [
     64,
     64
-  ]
+  ],
+  "timeline": {
+    "frames": [
+      0,
+      1,
+      2
+    ],
+    "loopSeconds": 10
+  }
 }

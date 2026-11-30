@@ -1,5 +1,5 @@
 {
-  "case": "shaders/effects/points/flow/parity-case.json",
+  "case": "shaders/tests/fixtures/wide-gamut/cases/parity/points-flow.json",
   "resolution": [
     64,
     64
@@ -11,16 +11,24 @@
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 3620,
-        "sha256": "fabcfbdd68513b8866eb489ecc7042bc58d4055145079d17de6f1b7ddd08aa51"
+        "uniqueColors": 3629,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "a0a0396061e197fc76d38c1c8f8d760944b793884626257fedcb7908a0f474b4"
       },
       "webgpu": {
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 3620,
-        "sha256": "69df67389b1db3f05dababf7f982db6bf8e43bbb76c2c189a454890ef969a830"
+        "uniqueColors": 3629,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "9a6684de06e41f814f1a17ce872a5a5e22d9ece68d4496c86888b40be6666c0b"
       }
     }
   }

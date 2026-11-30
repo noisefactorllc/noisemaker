@@ -1,5 +1,5 @@
 {
-  "case": "shaders/effects/points/dla/parity-case.json",
+  "case": "shaders/tests/fixtures/wide-gamut/cases/parity/points-dla.json",
   "resolution": [
     64,
     64
@@ -11,16 +11,24 @@
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4095,
-        "uniqueColors": 3763,
-        "sha256": "5ecee97dc71b9c728cd757461dfa29fd6c89452f9d090a38b75cab034bd964a4"
+        "uniqueColors": 3758,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "3e873fdda174249d92ae92d9f18e56b911ac420cf0c1e85f4856c23920391600"
       },
       "webgpu": {
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4095,
-        "uniqueColors": 3763,
-        "sha256": "eeabd2924c6b1e791b3149b160a4b10de8134ca7e0909aa4128b04c5359ff0e4"
+        "uniqueColors": 3758,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "9b0df0907f6af26a00bd160d58a1fd52db743c153fe4aeede157a35c8b85c6b6"
       }
     }
   }

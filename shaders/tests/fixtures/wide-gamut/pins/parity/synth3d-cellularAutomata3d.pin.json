@@ -1,5 +1,5 @@
 {
-  "case": "shaders/effects/synth3d/cellularAutomata3d/parity-case.json",
+  "case": "shaders/tests/fixtures/wide-gamut/cases/parity/synth3d-cellularAutomata3d.json",
   "resolution": [
     64,
     64
@@ -11,16 +11,24 @@
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 724,
-        "sha256": "860bab3d9f2807808f0cca000ddc09d9876daedd65148db728dd3fd1e1ffdd46"
+        "uniqueColors": 732,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "8c313804808665ffd23ad6a504165c5daabb516d6c0c646fdbd3217d815d7319"
       },
       "webgpu": {
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 724,
-        "sha256": "877ec5168bc2ca905c18a005076a0f4bee1c2e48f9bc40b46e0241c5670945e7"
+        "uniqueColors": 732,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "2818432313a962cf3a89c8d87e41f373bf77f446de0b27d9322f5c89c22a6d15"
       }
     }
   }

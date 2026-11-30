@@ -1,5 +1,5 @@
 {
-  "case": "shaders/effects/synth/navierStokes/parity-case.json",
+  "case": "shaders/tests/fixtures/wide-gamut/cases/parity/synth-navierStokes.json",
   "resolution": [
     64,
     64
@@ -11,16 +11,24 @@
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 228,
-        "sha256": "6e0a4974a586464e64c7698a0986291aa4e3e6fffd4d47635486cfa6cd04dd37"
+        "uniqueColors": 229,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "15761b8e60d2473092df6a420ac7c3e5df57ea235bef83a73c9d48950bb63e6e"
       },
       "webgpu": {
         "surface": "global_o1_write",
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 228,
-        "sha256": "5b0ac9c2984f52946ae558d2e54d9733f418042445e7152c2608fc8b2d9ba7d1"
+        "uniqueColors": 229,
+        "alpha": [
+          255,
+          255
+        ],
+        "sha256": "9fc92e9c9342a04b42ed005e03e153e60ca0c763439e41cc1951001eb7930116"
       }
     }
   }
