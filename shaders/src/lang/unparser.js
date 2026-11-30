@@ -954,8 +954,8 @@ function unparseCall(call, options = {}) {
         for (const [key, value] of Object.entries(call.kwargs)) {
             // An override of null or undefined removes the id
             if (key === '_id' && (elementId !== undefined || value === null || value === undefined)) continue
-            // Skip _skip: false
-            if (key === '_skip' && value === false) continue
+            // Skip _skip: false, unless it overrides a let that skips
+            if (key === '_skip' && value === false && !call.writeSkipFalse) continue
 
             // Get spec from options if available
             const spec = specs[key] || null
@@ -1857,6 +1857,16 @@ export function unparse(compiled, overrides = {}, options = {}) {
             if (call.kwargs.volumeSize !== undefined &&
                 specs.volumeSize?.ui?.control === false) {
                 delete call.kwargs.volumeSize
+            }
+
+            // A let that skips the element supplies `_skip: true` to every call
+            // of its name. When the host un-skipped this call, by deleting
+            // `_skip` or setting it false, the call writes `_skip: false`: an
+            // absent `_skip` means false, and the let would otherwise skip it
+            // again on reopen.
+            if (asLetCall && step.letSkips && call.kwargs._skip !== true) {
+                call.kwargs._skip = false
+                call.writeSkipFalse = true
             }
 
             // Calculate indent: 4 spaces inside subchain, 2 outside; 0 for first element

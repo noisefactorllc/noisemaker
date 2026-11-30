@@ -695,3 +695,39 @@ test('a let that holds an effect with an array literal saves and reopens with it
         assert.equal(unparse(second), text, `second unparse must stabilize:\n${text}`)
     }
 })
+
+test('a save by a let\'s name writes _skip: false where the let skips the element and the host un-skipped it', () => {
+    const src = 'search synth, filter\nseed 5\nlet t = tint(alpha: 0.3, _skip: true)\nnoise(scaleX: rand(1, 9)).t().write(o0)\nnoise().t().write(o1)'
+    const skipOf = c => allSteps(c.plans).filter(s => s.op === 'filter.tint').map(s => s.args._skip === true)
+    const draws = c => allSteps(c.plans).map(s => plain(s.args.scaleX))
+    const base = compile(src)
+    assert.deepEqual(errors(base), [])
+    assert.deepEqual(skipOf(base), [true, true])
+    assert.doesNotMatch(unparse(base), /_skip: false/, 'an unedited program writes no _skip')
+
+    for (const [label, unskip] of [
+        ['deleted', c => { delete allSteps(c.plans).filter(s => s.op === 'filter.tint')[0].args._skip }],
+        ['set false', c => { allSteps(c.plans).filter(s => s.op === 'filter.tint')[0].args._skip = false }],
+    ]) {
+        const c = compile(src)
+        unskip(c)
+        const text = unparse(c)
+        assert.match(text, /let t = tint\(alpha: 0\.3, _skip: true\)/, `${label}: the let keeps its _skip\n${text}`)
+        assert.match(text, /\.t\(_skip: false\)/, `${label}: the call writes _skip: false\n${text}`)
+        const again = compile(text)
+        assert.deepEqual(errors(again), [], text)
+        assert.deepEqual(skipOf(again), [false, true], `${label}: only the un-skipped call runs\n${text}`)
+        assert.deepEqual(draws(again), draws(base), `${label}: no draw moves`)
+        assert.equal(unparse(again), text, `${label}: the save is stable`)
+    }
+
+    // The same edit through an override.
+    const tintIndex = allSteps(base.plans).findIndex(s => s.op === 'filter.tint')
+    const overridden = unparse(base, { [tintIndex]: { _skip: false } })
+    assert.match(overridden, /\.t\(_skip: false\)/, overridden)
+
+    // A let that does not skip writes no _skip: false.
+    const plainLet = compile('search synth, filter\nseed 5\nlet t = tint(alpha: 0.3)\nnoise().t().write(o0)')
+    delete allSteps(plainLet.plans).find(s => s.op === 'filter.tint').args._skip
+    assert.doesNotMatch(unparse(plainLet), /_skip/)
+})

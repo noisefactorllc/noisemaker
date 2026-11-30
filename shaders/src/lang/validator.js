@@ -834,6 +834,11 @@ export function validate(ast) {
                 Object.defineProperty(merged, 'letCallName', { value: call.name })
                 // The arguments written where the let is called.
                 Object.defineProperty(merged, 'letCallSite', { value: [...callArgs, ...Object.values(call.kwargs || {})] })
+                // Whether the let itself skips its element, before the call's
+                // own `_skip:`, so a save can tell a call that un-skips it.
+                if (val.kwargs?._skip?.type === 'Boolean' && val.kwargs._skip.value === true) {
+                    Object.defineProperty(merged, 'letSkips', { value: true })
+                }
                 // The let's call, applied where the let's name is called: its
                 // element is written in the let (see substitute()).
                 Object.defineProperty(merged, 'heldByLet', { value: true })
@@ -2807,6 +2812,7 @@ export function validate(ast) {
                     const site = new Set(call.letCallSite ?? original.letCallSite ?? [])
                     Object.defineProperty(step, 'letCallKeys', { value: bindings.filter(b => b.node !== undefined && site.has(b.node)).map(b => b.def.name) })
                     if (call.kwargs?._id?._letIdOrigin !== undefined) Object.defineProperty(step, 'letCallIdFromLet', { value: true })
+                    if (call.letSkips ?? original.letSkips) Object.defineProperty(step, 'letSkips', { value: true })
                 }
                 if (!heldByLet) {
                     step.occurrence = occurrence
