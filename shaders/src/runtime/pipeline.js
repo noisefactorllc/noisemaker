@@ -4092,9 +4092,23 @@ export async function createPipeline(graph, options = {}) {
     try {
         await pipeline.init(options.width || 800, options.height || 600)
     } catch (error) {
-        // The caller drops a pipeline that fails here. Its backend stops
-        // following the display, or the display listener keeps it reachable.
-        backend.releaseColorOutput?.()
+        // The caller drops a pipeline that fails here: dispose any GPU
+        // resources and display listeners allocated during partial init
+        // without masking the initialization failure.
+        try {
+            pipeline.dispose()
+        } catch (disposeError) {
+            console.error('Failed to dispose pipeline after init failure:', disposeError)
+            try {
+                backend.destroy?.()
+            } catch {
+                try {
+                    backend.releaseColorOutput?.()
+                } catch {
+                    // Best-effort cleanup; preserve the primary init error.
+                }
+            }
+        }
         throw error
     }
 
