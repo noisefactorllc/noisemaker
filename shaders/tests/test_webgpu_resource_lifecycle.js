@@ -768,6 +768,53 @@ test('createTexture, createTexture3D, and createCubeTexture destroy textures whe
     assertEqual(doubleDestroys.length, 0, 'no double destroys across createView error cleanup')
 })
 
+test('copyTextureScaled destroys dimsBuffer when writeBuffer, createBindGroup, or submit throws', () => {
+    for (const stage of ['writeBuffer', 'createBindGroup', 'submit']) {
+        const { device, liveBuffers, liveTextures, doubleDestroys } = createTrackingDevice()
+        device.createShaderModule = () => ({ id: 'resample-mod' })
+        device.createRenderPipeline = () => ({ getBindGroupLayout: () => ({ id: 'layout-0' }) })
+        device.createBindGroup = () => {
+            if (stage === 'createBindGroup') throw new Error('mock createBindGroup failure')
+            return { id: 'bg-0' }
+        }
+        const origWriteBuffer = device.queue.writeBuffer
+        device.queue.writeBuffer = (...args) => {
+            if (stage === 'writeBuffer') throw new Error('mock writeBuffer failure')
+            if (origWriteBuffer) origWriteBuffer(...args)
+        }
+        const origSubmit = device.queue.submit
+        device.queue.submit = (...args) => {
+            if (stage === 'submit') throw new Error('mock submit failure')
+            if (origSubmit) origSubmit(...args)
+        }
+        device.createCommandEncoder = () => ({
+            beginRenderPass: () => ({
+                setPipeline() {},
+                setBindGroup() {},
+                draw() {},
+                end() {}
+            }),
+            finish: () => ({ id: 'cmd-0' })
+        })
+
+        const backend = new WebGPUBackend(device, null)
+        backend.createTexture('src', { width: 4, height: 4, format: 'rgba8' })
+        backend.createTexture('dst', { width: 8, height: 8, format: 'rgba8' })
+
+        let threw = false
+        try {
+            backend.copyTextureScaled('src', 'dst')
+        } catch (err) {
+            threw = new RegExp(`mock ${stage} failure`).test(err.message)
+        }
+        assert(threw, `copyTextureScaled must propagate ${stage} failure`)
+        assertEqual(liveBuffers.size, 0, `copyTextureScaled must destroy dimsBuffer on ${stage} failure`)
+        backend.destroy()
+        assertEqual(liveTextures.size, 0, `all textures destroyed after ${stage} failure`)
+        assertEqual(doubleDestroys.length, 0, `no double destroys after ${stage} failure`)
+    }
+})
+
 async function runTests() {
     console.log('\n=== Running WebGPU Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

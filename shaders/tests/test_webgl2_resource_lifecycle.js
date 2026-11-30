@@ -47,6 +47,7 @@ function createTrackingGL(options = {}) {
         onDrawBuffers = null,
         onRenderbufferStorage = null,
         onFramebufferRenderbuffer = null,
+        onClear = null,
         onDrawArrays = null,
         onCreateTexture = null,
         onCreateFramebuffer = null,
@@ -200,6 +201,10 @@ function createTrackingGL(options = {}) {
             } else if (prop === 'framebufferRenderbuffer') {
                 value = (...args) => {
                     if (onFramebufferRenderbuffer) onFramebufferRenderbuffer(...args)
+                }
+            } else if (prop === 'clear') {
+                value = (...args) => {
+                    if (onClear) onClear(...args)
                 }
             } else if (prop === 'drawArrays') {
                 value = (...args) => {
@@ -1090,6 +1095,138 @@ test('createTexture, createCubeTexture, createFBO, createMRTFBO, createTexture3D
 
     backend.destroy()
     assertAllReleased(live, doubleDeletes, 'null GL handle rejection + destroy')
+})
+
+test('clearTexture, copyTexture, and generateMipmaps clean up partial FBOs and unbind on error', async () => {
+    let failAttach = false
+    let failAttachAt = 0
+    let attachCalls = 0
+    let failClear = false
+    let failCreateFboAt = 0
+    let createFboCalls = 0
+    let failBlit = false
+    let boundFbo = null
+    let boundRead = null
+    let boundDraw = null
+
+    const { gl, live, doubleDeletes } = createTrackingGL({
+        onCreateFramebuffer: () => {
+            createFboCalls++
+            if (failCreateFboAt > 0 && createFboCalls === failCreateFboAt) {
+                throw new Error(`mock createFramebuffer failure #${createFboCalls}`)
+            }
+        },
+        onFramebufferTexture2D: () => {
+            attachCalls++
+            if (failAttach || (failAttachAt > 0 && attachCalls === failAttachAt)) {
+                throw new Error(`mock framebufferTexture2D failure #${attachCalls}`)
+            }
+        },
+        onClear: () => {
+            if (failClear) throw new Error('mock clear failure')
+        },
+        onBindFramebuffer: (target, fbo) => {
+            if (target === gl.FRAMEBUFFER) boundFbo = fbo
+            if (target === gl.READ_FRAMEBUFFER) boundRead = fbo
+            if (target === gl.DRAW_FRAMEBUFFER) boundDraw = fbo
+        }
+    })
+    const origBlit = gl.blitFramebuffer
+    const wrappedGl = new Proxy(gl, {
+        get(target, prop) {
+            if (prop === 'blitFramebuffer') {
+                return (...args) => {
+                    if (failBlit) throw new Error('mock blitFramebuffer failure')
+                    return origBlit(...args)
+                }
+            }
+            return target[prop]
+        }
+    })
+
+    const backend = new WebGL2Backend(wrappedGl, null)
+    await backend.init()
+    backend.createTexture('src', { width: 4, height: 4, format: 'rgba8' })
+    backend.createTexture('dst', { width: 4, height: 4, format: 'rgba8' })
+    backend.createTexture('mip', { width: 4, height: 4, format: 'rgba8', mipmaps: true })
+    const baselineFbos = live.framebuffers.size
+
+    // 1. clearTexture attachment failure deletes uncached FBO and unbinds FRAMEBUFFER.
+    failAttach = true
+    let threw = false
+    try {
+        backend.clearTexture('src')
+    } catch (err) {
+        threw = /mock framebufferTexture2D failure/.test(err.message)
+    }
+    assert(threw, 'clearTexture must propagate attachment failure')
+    assertEqual(live.framebuffers.size, baselineFbos, 'clearTexture must delete uncached FBO on attach failure')
+    assert(!backend.fbos.has('src'), 'clearTexture must not cache failed FBO')
+    assertEqual(boundFbo, null, 'FRAMEBUFFER must be unbound after clearTexture attach failure')
+    failAttach = false
+
+    // clearTexture clear() failure unbinds FRAMEBUFFER while keeping the valid cached FBO.
+    failClear = true
+    threw = false
+    try {
+        backend.clearTexture('src')
+    } catch (err) {
+        threw = /mock clear failure/.test(err.message)
+    }
+    assert(threw, 'clearTexture must propagate clear failure')
+    assert(backend.fbos.has('src'), 'valid FBO cached before clear error')
+    assertEqual(boundFbo, null, 'FRAMEBUFFER must be unbound after clearTexture clear failure')
+    failClear = false
+    // Remove src FBO so copyTexture exercises both temporaryReadFbo and uncachedDrawFbo.
+    gl.deleteFramebuffer(backend.fbos.get('src'))
+    backend.fbos.delete('src')
+    assertEqual(live.framebuffers.size, baselineFbos, 'baseline FBO count restored')
+
+    // 2. copyTexture drawFbo attach failure deletes BOTH temporary readFbo and uncached drawFbo and unbinds.
+    attachCalls = 0
+    failAttachAt = 2
+    threw = false
+    try {
+        backend.copyTexture('src', 'dst')
+    } catch (err) {
+        threw = /mock framebufferTexture2D failure #2/.test(err.message)
+    }
+    assert(threw, 'copyTexture must propagate drawFbo attachment failure')
+    assertEqual(live.framebuffers.size, baselineFbos, 'copyTexture must delete both readFbo and uncached drawFbo on attach failure')
+    assert(!backend.fbos.has('dst'), 'copyTexture must not cache failed drawFbo')
+    assertEqual(boundRead, null, 'READ_FRAMEBUFFER must be unbound after copyTexture attach failure')
+    assertEqual(boundDraw, null, 'DRAW_FRAMEBUFFER must be unbound after copyTexture attach failure')
+    failAttachAt = 0
+
+    // 3. generateMipmaps failure on _mipDrawFbo creation deletes _mipReadFbo and leaves neither cached.
+    createFboCalls = 0
+    failCreateFboAt = 2
+    threw = false
+    try {
+        backend.generateMipmaps(['mip'])
+    } catch (err) {
+        threw = /mock createFramebuffer failure #2/.test(err.message)
+    }
+    assert(threw, 'generateMipmaps must propagate _mipDrawFbo creation failure')
+    assertEqual(live.framebuffers.size, baselineFbos, 'generateMipmaps must delete _mipReadFbo when _mipDrawFbo fails')
+    assert(!backend._mipReadFbo && !backend._mipDrawFbo, 'neither mip FBO may be cached after partial init failure')
+    failCreateFboAt = 0
+
+    // 4. generateMipmaps blitFramebuffer failure unbinds READ_FRAMEBUFFER and DRAW_FRAMEBUFFER.
+    failBlit = true
+    threw = false
+    try {
+        backend.generateMipmaps(['mip'])
+    } catch (err) {
+        threw = /mock blitFramebuffer failure/.test(err.message)
+    }
+    assert(threw, 'generateMipmaps must propagate blitFramebuffer failure')
+    assertEqual(boundRead, null, 'READ_FRAMEBUFFER must be unbound after generateMipmaps blit failure')
+    assertEqual(boundDraw, null, 'DRAW_FRAMEBUFFER must be unbound after generateMipmaps blit failure')
+    failBlit = false
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'clearTexture + copyTexture + generateMipmaps error cleanup + destroy')
 })
 
 async function runTests() {

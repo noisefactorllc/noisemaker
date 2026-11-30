@@ -1174,33 +1174,36 @@ export class WebGPUBackend extends Backend {
             size: 16,
             usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
         })
-        this.device.queue.writeBuffer(dimsBuffer, 0, new Float32Array([
-            srcTex.width, srcTex.height, dstTex.width, dstTex.height
-        ]))
+        try {
+            this.device.queue.writeBuffer(dimsBuffer, 0, new Float32Array([
+                srcTex.width, srcTex.height, dstTex.width, dstTex.height
+            ]))
 
-        const entries = [
-            { binding: 0, resource: srcView },
-            { binding: 1, resource: { buffer: dimsBuffer } }
-        ]
+            const entries = [
+                { binding: 0, resource: srcView },
+                { binding: 1, resource: { buffer: dimsBuffer } }
+            ]
 
-        const encoder = this.device.createCommandEncoder()
-        const renderPass = encoder.beginRenderPass({
-            colorAttachments: [{
-                view: dstTex.renderView || dstTex.view,
-                clearValue: { r: 0, g: 0, b: 0, a: 0 },
-                loadOp: 'clear',
-                storeOp: 'store'
-            }]
-        })
-        renderPass.setPipeline(pipeline)
-        renderPass.setBindGroup(0, this.device.createBindGroup({
-            layout: pipeline.getBindGroupLayout(0),
-            entries
-        }))
-        renderPass.draw(3)
-        renderPass.end()
-        this.device.queue.submit([encoder.finish()])
-        dimsBuffer.destroy()
+            const encoder = this.device.createCommandEncoder()
+            const renderPass = encoder.beginRenderPass({
+                colorAttachments: [{
+                    view: dstTex.renderView || dstTex.view,
+                    clearValue: { r: 0, g: 0, b: 0, a: 0 },
+                    loadOp: 'clear',
+                    storeOp: 'store'
+                }]
+            })
+            renderPass.setPipeline(pipeline)
+            renderPass.setBindGroup(0, this.device.createBindGroup({
+                layout: pipeline.getBindGroupLayout(0),
+                entries
+            }))
+            renderPass.draw(3)
+            renderPass.end()
+            this.device.queue.submit([encoder.finish()])
+        } finally {
+            dimsBuffer.destroy()
+        }
     }
 
     /**

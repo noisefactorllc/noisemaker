@@ -1392,21 +1392,39 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
         // Get or create FBO for this texture
         let fbo = this.fbos.get(id)
-        if (!fbo) {
-            fbo = gl.createFramebuffer()
-            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
-            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex.handle, 0)
-            this.fbos.set(id, fbo)
-        } else {
-            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+        let uncachedFbo = null
+        try {
+            if (!fbo) {
+                fbo = gl.createFramebuffer()
+                uncachedFbo = fbo
+                gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex.handle, 0)
+                this.fbos.set(id, fbo)
+                uncachedFbo = null
+            } else {
+                gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+            }
+
+            // Clear to transparent black
+            gl.viewport(0, 0, tex.width, tex.height)
+            gl.clearColor(0, 0, 0, 0)
+            gl.clear(gl.COLOR_BUFFER_BIT)
+        } catch (error) {
+            if (uncachedFbo) {
+                try {
+                    gl.deleteFramebuffer(uncachedFbo)
+                } catch {
+                    // Preserve original clearTexture error.
+                }
+            }
+            throw error
+        } finally {
+            try {
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            } catch {
+                // Preserve any active clearTexture error.
+            }
         }
-
-        // Clear to transparent black
-        gl.viewport(0, 0, tex.width, tex.height)
-        gl.clearColor(0, 0, 0, 0)
-        gl.clear(gl.COLOR_BUFFER_BIT)
-
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     }
 
 
@@ -1434,6 +1452,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             readFbo = gl.createFramebuffer()
             temporaryReadFbo = true
         }
+        let uncachedDrawFbo = null
 
         try {
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readFbo)
@@ -1444,10 +1463,12 @@ ${MEDIA_DISPLAY_P3_GLSL}
             let drawFbo = this.fbos.get(dstId)
             if (!drawFbo) {
                 drawFbo = gl.createFramebuffer()
+                uncachedDrawFbo = drawFbo
                 gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo)
                 gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dstTex.handle, 0)
                 // Store for future use
                 this.fbos.set(dstId, drawFbo)
+                uncachedDrawFbo = null
             } else {
                 gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo)
             }
@@ -1460,11 +1481,30 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 gl.NEAREST
             )
         } finally {
-            // Unbind and clean up temporary read FBO
-            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
-            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
+            // Unbind and clean up temporary/uncached FBOs without masking an active error.
+            try {
+                gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+            } catch {
+                // Preserve any active copy error.
+            }
+            try {
+                gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
+            } catch {
+                // Preserve any active copy error.
+            }
+            if (uncachedDrawFbo) {
+                try {
+                    gl.deleteFramebuffer(uncachedDrawFbo)
+                } catch {
+                    // Preserve any active copy error.
+                }
+            }
             if (temporaryReadFbo) {
-                gl.deleteFramebuffer(readFbo)
+                try {
+                    gl.deleteFramebuffer(readFbo)
+                } catch {
+                    // Preserve any active copy error.
+                }
             }
         }
     }
@@ -1480,9 +1520,27 @@ ${MEDIA_DISPLAY_P3_GLSL}
      */
     generateMipmaps(ids) {
         const gl = this.gl
-        if (!this._mipReadFbo) {
-            this._mipReadFbo = gl.createFramebuffer()
-            this._mipDrawFbo = gl.createFramebuffer()
+        if (!this._mipReadFbo || !this._mipDrawFbo) {
+            let readFbo = this._mipReadFbo
+            let createdRead = false
+            try {
+                if (!readFbo) {
+                    readFbo = gl.createFramebuffer()
+                    createdRead = true
+                }
+                const drawFbo = this._mipDrawFbo || gl.createFramebuffer()
+                this._mipReadFbo = readFbo
+                this._mipDrawFbo = drawFbo
+            } catch (error) {
+                if (createdRead && readFbo) {
+                    try {
+                        gl.deleteFramebuffer(readFbo)
+                    } catch {
+                        // Preserve original FBO creation error.
+                    }
+                }
+                throw error
+            }
         }
 
         for (const id of ids) {
@@ -1490,21 +1548,31 @@ ${MEDIA_DISPLAY_P3_GLSL}
             if (!tex || !tex.mipmaps || tex.is3D) continue
 
             const { handle, width, height, mipLevels } = tex
-            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._mipReadFbo)
-            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._mipDrawFbo)
+            try {
+                gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._mipReadFbo)
+                gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._mipDrawFbo)
 
-            for (let level = 1; level < mipLevels; level++) {
-                const srcW = mipLevelSize(width, level - 1)
-                const srcH = mipLevelSize(height, level - 1)
-                const dstW = mipLevelSize(width, level)
-                const dstH = mipLevelSize(height, level)
-                gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, level - 1)
-                gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, level)
-                gl.blitFramebuffer(0, 0, srcW, srcH, 0, 0, dstW, dstH, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+                for (let level = 1; level < mipLevels; level++) {
+                    const srcW = mipLevelSize(width, level - 1)
+                    const srcH = mipLevelSize(height, level - 1)
+                    const dstW = mipLevelSize(width, level)
+                    const dstH = mipLevelSize(height, level)
+                    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, level - 1)
+                    gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, level)
+                    gl.blitFramebuffer(0, 0, srcW, srcH, 0, 0, dstW, dstH, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+                }
+            } finally {
+                try {
+                    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+                } catch {
+                    // Preserve any active mipmap error.
+                }
+                try {
+                    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
+                } catch {
+                    // Preserve any active mipmap error.
+                }
             }
-
-            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
-            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
         }
     }
 
