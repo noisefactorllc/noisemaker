@@ -508,6 +508,29 @@ export class ProgramState extends Emitter {
         }
     }
 
+    _resolveEffectDef(effectName, namespace) {
+        if (!effectName) return null
+        let def = getEffect(effectName)
+        if (def) return def
+        if (effectName.includes('.')) {
+            def = getEffect(effectName.replace('.', '/'))
+            if (def) return def
+        }
+        if (namespace) {
+            def = getEffect(`${namespace}/${effectName}`) ||
+                  getEffect(`${namespace}.${effectName}`)
+            if (def) return def
+        }
+        return null
+    }
+
+    _recompileKeyOf(compiled) {
+        if (!compiled) return null
+        return compiledRecompileKey(compiled, {
+            getEffect: (op, namespace) => this._resolveEffectDef(op, namespace),
+        })
+    }
+
     /**
      * Apply a seed edit: rewrite the DSL, hand it to the renderer, and update
      * the values. A change that alters only values updates uniforms; a
@@ -518,7 +541,7 @@ export class ProgramState extends Emitter {
     _applySeedEdit(edit) {
         if (!this._renderer) throw new Error('ProgramState has no renderer')
         const compiledBefore = this._tryCompile(this._renderer.currentDsl)
-        const recompileKeyBefore = compiledBefore ? compiledRecompileKey(compiledBefore) : null
+        const recompileKeyBefore = this._recompileKeyOf(compiledBefore)
         let failure = null
         const dsl = this._rewriteDsl(compiled => {
             try {
@@ -532,7 +555,7 @@ export class ProgramState extends Emitter {
         const definesBefore = this._defineValues()
         this._renderer.currentDsl = dsl
         this.fromDsl(dsl)
-        const recompileKeyAfter = this._compiled ? compiledRecompileKey(this._compiled) : null
+        const recompileKeyAfter = this._recompileKeyOf(this._compiled)
         const compiledChanged = recompileKeyBefore !== recompileKeyAfter
         const recompile = structureChanged || compiledChanged || this._defineValues() !== definesBefore
         if (recompile) this.emit('recompileNeeded', { reason: 'seed' })
@@ -1397,7 +1420,7 @@ export class ProgramState extends Emitter {
                 if (!programChanged) {
                     definesBefore = this._defineValues()
                     const currentCompiled = this._tryCompile(currentDsl)
-                    recompileKeyBefore = currentCompiled ? compiledRecompileKey(currentCompiled) : null
+                    recompileKeyBefore = this._recompileKeyOf(currentCompiled)
                 }
                 this._renderer.currentDsl = data.dsl
             }
@@ -1414,7 +1437,7 @@ export class ProgramState extends Emitter {
 
         if (definesBefore !== null && this._defineValues() !== definesBefore) programChanged = true
         if (recompileKeyBefore !== null) {
-            const recompileKeyAfter = this._compiled ? compiledRecompileKey(this._compiled) : null
+            const recompileKeyAfter = this._recompileKeyOf(this._compiled)
             if (recompileKeyAfter !== recompileKeyBefore) programChanged = true
         }
 

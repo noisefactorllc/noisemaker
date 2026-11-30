@@ -365,7 +365,7 @@ function normalizeAutomation(value) {
     return out
 }
 
-function summarizeSteps(steps) {
+function summarizeSteps(steps, getEffect) {
     const out = []
     for (const step of steps || []) {
         if (!step || typeof step !== 'object') continue
@@ -377,7 +377,22 @@ function summarizeSteps(steps) {
             if (isAutomationValue(val)) {
                 automations.push([key, normalizeAutomation(val)])
             } else if (val && typeof val === 'object' && val.type === 'subchain' && Array.isArray(val.steps)) {
-                subchains.push([key, summarizeSteps(val.steps)])
+                subchains.push([key, summarizeSteps(val.steps, getEffect)])
+            }
+        }
+        const defines = []
+        if (typeof getEffect === 'function' && !step.builtin) {
+            const namespace = step.namespace?.resolved ?? step.namespace?.name ?? step.namespace?.namespace ?? null
+            const effectDef = getEffect(step.op, namespace)
+            if (effectDef?.globals) {
+                for (const name of Object.keys(effectDef.globals).sort()) {
+                    const spec = effectDef.globals[name]
+                    if (!spec?.define) continue
+                    const raw = Object.prototype.hasOwnProperty.call(args, name) && args[name] !== undefined
+                        ? args[name]
+                        : spec.default
+                    defines.push([name, normalizeAutomation(raw)])
+                }
             }
         }
         const entry = {
@@ -385,6 +400,7 @@ function summarizeSteps(steps) {
             builtin: step.builtin === true,
             id: args._id ?? null,
             skip: args._skip === true,
+            defines,
             automations,
             subchains,
         }
@@ -398,30 +414,30 @@ function summarizeSteps(steps) {
     return out
 }
 
-function summarizeActivePlans(plans) {
+function summarizeActivePlans(plans, getEffect) {
     const out = []
     for (const plan of plans || []) {
         if (!plan || typeof plan !== 'object') continue
         if (plan.type === 'Branch') {
-            let active = plan.else || []
-            if (plan.cond) {
-                active = plan.then || []
-            } else {
-                for (const branch of plan.elif || []) {
-                    if (branch.cond) {
-                        active = branch.then || []
-                        break
-                    }
-                }
+            const reachable = []
+            const arms = [
+                [plan.cond, plan.then],
+                ...(plan.elif || []).map(branch => [branch.cond, branch.then]),
+                [true, plan.else],
+            ]
+            for (const [cond, body] of arms) {
+                if (cond === false) continue
+                reachable.push(summarizeActivePlans(body, getEffect))
+                if (cond === true) break
             }
-            out.push({ type: 'Branch', active: summarizeActivePlans(active) })
+            out.push({ type: 'Branch', active: reachable })
             continue
         }
         if (Array.isArray(plan.chain)) {
             out.push({
                 write: plan.write ?? null,
                 write3d: plan.write3d ?? null,
-                chain: summarizeSteps(plan.chain),
+                chain: summarizeSteps(plan.chain, getEffect),
             })
         }
     }
@@ -430,16 +446,16 @@ function summarizeActivePlans(plans) {
 
 /**
  * Canonical signature of compile-time structure, control-flow/part decisions,
- * and automation bindings on a compiled program. Changes between two compiled
- * programs indicate that a pipeline recompile is required even when top-level
- * effect names and scalar uniforms stay the same.
+ * compile-time define values, and automation bindings on a compiled program.
+ * Changes between two compiled programs indicate that a pipeline recompile is
+ * required even when top-level effect names and scalar uniforms stay the same.
  */
-export function compiledRecompileKey(compiled) {
+export function compiledRecompileKey(compiled, { getEffect } = {}) {
     if (!compiled || typeof compiled !== 'object') return null
     return JSON.stringify({
         decisions: compiled.compileDecisions ?? [],
         render: compiled.render ?? null,
         gamut: compiled.gamut ?? null,
-        plans: summarizeActivePlans(compiled.plans),
+        plans: summarizeActivePlans(compiled.plans, getEffect),
     })
 }

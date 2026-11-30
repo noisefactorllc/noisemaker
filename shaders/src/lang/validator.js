@@ -2941,28 +2941,31 @@ export function validate(ast) {
             }
             reportReadsBeforeLet(stmt.condition)
             const cond = evalCondition(resolveCondition(stmt.condition, 0))
-            const ifEntry = ['if', joinKey(...keyScope, ifKey), cond]
+            const ifEntry = ['if', joinKey(...keyScope, ifKey), typeof cond === 'boolean' ? cond : 'dynamic']
             compileDecisions.push(ifEntry)
-            let takenBranch = cond ? 0 : -1
+            let staticTaken = cond === true ? 0 : -1
             const beforeThen = compileDecisions.length
             const thenBranch = inBranch(0, stmt.then)
-            if (takenBranch !== 0) compileDecisions.length = beforeThen
+            if (cond === false) compileDecisions.length = beforeThen
             const elif = []
             let branch = 0
             for (const e of stmt.elif || []) {
                 branch++
                 reportReadsBeforeLet(e.condition)
                 const eCond = evalCondition(resolveCondition(e.condition, branch))
-                ifEntry.push(eCond)
-                if (takenBranch === -1 && eCond) takenBranch = branch
+                const reachable = staticTaken === -1
+                if (reachable) {
+                    ifEntry.push(typeof eCond === 'boolean' ? eCond : 'dynamic')
+                    if (eCond === true) staticTaken = branch
+                }
                 const beforeElif = compileDecisions.length
                 const eThen = inBranch(branch, e.then)
-                if (takenBranch !== branch) compileDecisions.length = beforeElif
+                if (!reachable || eCond === false) compileDecisions.length = beforeElif
                 elif.push({cond: eCond, then: eThen})
             }
             const beforeElse = compileDecisions.length
             const elseBranch = inBranch(branch + 1, stmt.else)
-            if (takenBranch !== -1) compileDecisions.length = beforeElse
+            if (staticTaken !== -1) compileDecisions.length = beforeElse
             return withSource({type:'Branch', cond, then: thenBranch, elif, else: elseBranch}, stmt)
         }
         if (stmt.type === 'Break') {

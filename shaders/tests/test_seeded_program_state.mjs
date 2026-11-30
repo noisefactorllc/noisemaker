@@ -821,4 +821,85 @@ test('setSeed and undo recompile when an if condition draw changes and ignore un
         assert.deepEqual(events.map(e => e[0]), ['seedchange'])
         assert.equal(events[0][1].recompile, false)
     }
+
+    // 3. Unreachable elif(chance(0.5)) after a statically taken if(true) or elif(true) must not force a recompile
+    {
+        const src = 'search synth\nseed 0\nif (true) {\n    noise().write(o0)\n} elif (chance(0.5)) {\n    noise().write(o0)\n}\nrender(o0)'
+        const firstElif = compile(src).plans[0].elif[0].cond
+        let otherSeed = 1
+        while (compile(src.replace('seed 0', `seed ${otherSeed}`)).plans[0].elif[0].cond === firstElif) otherSeed++
+
+        const { state, events } = stateFor(src)
+        const snap = state.serialize()
+        state.setSeed(otherSeed)
+        assert.deepEqual(events.map(e => e[0]), ['seedchange'], 'unreachable elif draw change must not emit recompileNeeded')
+        assert.equal(events[0][1].recompile, false)
+
+        events.length = 0
+        state.deserialize(snap)
+        assert.deepEqual(events.map(e => e[0]), [], 'undo across unreachable elif draw change must not emit recompileNeeded')
+    }
+    {
+        const src = 'search synth\nseed 0\nif (false) {\n    noise().write(o0)\n} elif (true) {\n    noise().write(o0)\n} elif (chance(0.5)) {\n    noise().write(o0)\n}\nrender(o0)'
+        const firstElif = compile(src).plans[0].elif[1].cond
+        let otherSeed = 1
+        while (compile(src.replace('seed 0', `seed ${otherSeed}`)).plans[0].elif[1].cond === firstElif) otherSeed++
+
+        const { state, events } = stateFor(src)
+        state.setSeed(otherSeed)
+        assert.deepEqual(events.map(e => e[0]), ['seedchange'], 'unreachable second elif after taken elif(true) must not recompile')
+        assert.equal(events[0][1].recompile, false)
+    }
+    {
+        // Control: reachable elif(chance(0.5)) after if(false) still recompiles when its draw flips
+        const src = 'search synth\nseed 0\nif (false) {\n    noise().write(o0)\n} elif (chance(0.5)) {\n    noise().write(o0)\n} else {\n    noise().write(o0)\n}\nrender(o0)'
+        const firstElif = compile(src).plans[0].elif[0].cond
+        let otherSeed = 1
+        while (compile(src.replace('seed 0', `seed ${otherSeed}`)).plans[0].elif[0].cond === firstElif) otherSeed++
+
+        const { state, events } = stateFor(src)
+        const snap = state.serialize()
+        state.setSeed(otherSeed)
+        assert.ok(events.some(e => e[0] === 'recompileNeeded'), 'reachable elif draw flip must emit recompileNeeded')
+        assert.equal(events.find(e => e[0] === 'seedchange')[1].recompile, true)
+
+        events.length = 0
+        state.deserialize(snap)
+        assert.deepEqual(events.map(e => e[0]), ['recompileNeeded'], 'undo across reachable elif flip must emit recompileNeeded')
+    }
+})
+
+test('setSeed and undo recompile when a define: parameter changes inside active if() or standalone maybe() while preserving branch step keys', () => {
+    for (const [label, src] of [
+        ['if(true)', 'search synth\nseed 0\nif (true) {\n    noise(type: pick(0, 1)).write(o0)\n}\nrender(o0)'],
+        ['maybe(1)', 'search synth\nseed 0\nmaybe(1) {\n    noise(type: pick(0, 1)).write(o0)\n}\nrender(o0)'],
+    ]) {
+        const typeFor = s => compile(src.replace('seed 0', `seed ${s}`)).plans[0].then[0].chain[0].args.type
+        const firstType = typeFor(0)
+        let otherSeed = 1
+        while (typeFor(otherSeed) === firstType) otherSeed++
+
+        const { state, events } = stateFor(src)
+        assert.equal(state.getStepKeys().length, 0, `${label}: branch step-key boundary stays unchanged`)
+        const snap = state.serialize()
+        state.setSeed(otherSeed)
+        assert.ok(events.some(e => e[0] === 'recompileNeeded'), `${label}: active branch define: change must emit recompileNeeded`)
+        assert.equal(events.find(e => e[0] === 'seedchange')[1].recompile, true)
+
+        events.length = 0
+        state.deserialize(snap)
+        assert.deepEqual(events.map(e => e[0]), ['recompileNeeded'], `${label}: undo across active branch define: change must emit recompileNeeded`)
+    }
+
+    // Non-define uniform draws inside active if(true) or standalone maybe(1), and define: draws inside untaken if(false), do not recompile
+    for (const [label, src] of [
+        ['active if uniform', 'search synth\nseed 0\nif (true) {\n    noise(scaleY: rand(1, 10)).write(o0)\n}\nrender(o0)'],
+        ['active maybe uniform', 'search synth\nseed 0\nmaybe(1) {\n    noise(scaleY: rand(1, 10)).write(o0)\n}\nrender(o0)'],
+        ['untaken if define', 'search synth\nseed 0\nif (false) {\n    noise(type: pick(0, 1)).write(o0)\n} else {\n    noise(scaleY: rand(1, 10)).write(o0)\n}\nrender(o0)'],
+    ]) {
+        const { state, events } = stateFor(src)
+        state.setSeed(6)
+        assert.deepEqual(events.map(e => e[0]), ['seedchange'], `${label}: must not emit recompileNeeded`)
+        assert.equal(events[0][1].recompile, false)
+    }
 })
