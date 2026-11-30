@@ -97,6 +97,10 @@ function deleteIfPresent(gl, method, value) {
     if (value) gl[method](value)
 }
 
+function firstError(current, error) {
+    return current || error
+}
+
 export class WebGL2FrameExportAdapter {
     constructor(backend) {
         if (!backend?.gl || !(backend.textures instanceof Map)) {
@@ -136,6 +140,7 @@ export class WebGL2FrameExportAdapter {
             colorSpace: descriptor.colorSpace
         }
 
+        let failed = false
         try {
             if (slot.colorSpace === 'display-p3') this._ensureDisplayP3Program()
             else this._ensureProgram()
@@ -178,17 +183,32 @@ export class WebGL2FrameExportAdapter {
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.pbo)
             gl.bufferData(gl.PIXEL_PACK_BUFFER, byteLength, gl.STREAM_READ)
 
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            gl.bindTexture(gl.TEXTURE_2D, null)
+
             slot.registered = true
             this._slotCount++
             return slot
         } catch (error) {
+            failed = true
             this._destroyResources(slot)
             if (this._slotCount === 0) this._destroyProgram()
             throw error
         } finally {
-            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
-            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-            gl.bindTexture(gl.TEXTURE_2D, null)
+            if (failed) {
+                for (const step of [
+                    () => gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null),
+                    () => gl.bindFramebuffer(gl.FRAMEBUFFER, null),
+                    () => gl.bindTexture(gl.TEXTURE_2D, null)
+                ]) {
+                    try {
+                        step()
+                    } catch {
+                        // Preserve the original slot creation failure.
+                    }
+                }
+            }
         }
     }
 
@@ -238,7 +258,11 @@ export class WebGL2FrameExportAdapter {
             gl.flush()
             this._resetState()
         } catch (error) {
-            this._deleteFence(slot)
+            try {
+                this._deleteFence(slot)
+            } catch {
+                // Preserve the original GPU operation failure.
+            }
             try {
                 this._resetState()
             } catch {
@@ -258,7 +282,11 @@ export class WebGL2FrameExportAdapter {
         try {
             status = gl.clientWaitSync(slot.fence, 0, 0)
         } catch (error) {
-            this._deleteFence(slot)
+            try {
+                this._deleteFence(slot)
+            } catch {
+                // Preserve the original fence wait failure.
+            }
             throw error
         }
         if (status === gl.TIMEOUT_EXPIRED) return false
@@ -267,7 +295,11 @@ export class WebGL2FrameExportAdapter {
             return true
         }
 
-        this._deleteFence(slot)
+        try {
+            this._deleteFence(slot)
+        } catch {
+            // Preserve the wait status failure below; fence state is already cleared.
+        }
         if (status === gl.WAIT_FAILED) {
             throw new Error('WebGL2 frame export fence wait failed')
         }
@@ -281,25 +313,42 @@ export class WebGL2FrameExportAdapter {
         }
 
         const gl = this.gl
+        let readFailed = false
         try {
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.pbo)
             gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, slot.data)
             return slot.frame
+        } catch (error) {
+            readFailed = true
+            throw error
         } finally {
-            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
-            this._deleteFence(slot)
+            let cleanupError = null
+            try {
+                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+            } catch (error) {
+                cleanupError = firstError(cleanupError, error)
+            }
+            try {
+                this._deleteFence(slot)
+            } catch (error) {
+                cleanupError = firstError(cleanupError, error)
+            }
+            if (!readFailed && cleanupError) throw cleanupError
         }
     }
 
     destroySlot(slot) {
         if (!slot || slot.destroyed) return
         slot.destroyed = true
-        this._destroyResources(slot)
+        let error = this._destroyResources(slot)
         if (slot.registered) {
             slot.registered = false
             this._slotCount--
         }
-        if (this._slotCount === 0) this._destroyProgram()
+        if (this._slotCount === 0) {
+            error = firstError(error, this._destroyProgram())
+        }
+        if (error) throw error
     }
 
     _assertUsableSlot(slot) {
@@ -312,14 +361,22 @@ export class WebGL2FrameExportAdapter {
         const gl = this.gl
         const shader = gl.createShader(type)
         if (!shader) throw new Error('Failed to create WebGL2 frame export shader')
-        gl.shaderSource(shader, source)
-        gl.compileShader(shader)
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-            const message = gl.getShaderInfoLog(shader) || 'unknown compile error'
-            gl.deleteShader(shader)
-            throw new Error(`Failed to compile WebGL2 frame export shader: ${message}`)
+        try {
+            gl.shaderSource(shader, source)
+            gl.compileShader(shader)
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                const message = gl.getShaderInfoLog(shader) || 'unknown compile error'
+                throw new Error(`Failed to compile WebGL2 frame export shader: ${message}`)
+            }
+            return shader
+        } catch (error) {
+            try {
+                gl.deleteShader(shader)
+            } catch {
+                // Preserve the original shader compilation failure.
+            }
+            throw error
         }
-        return shader
     }
 
     _ensureProgram() {
@@ -330,7 +387,16 @@ export class WebGL2FrameExportAdapter {
     _ensureDisplayP3Program() {
         if (this._displayP3Program) return
         const program = this._linkProgram(DISPLAY_P3_RESOLVE_FRAGMENT_SHADER)
-        program.clampToSrgbLocation = this.gl.getUniformLocation(program.handle, 'u_clampToSrgb')
+        try {
+            program.clampToSrgbLocation = this.gl.getUniformLocation(program.handle, 'u_clampToSrgb')
+        } catch (error) {
+            try {
+                this.gl.deleteProgram(program.handle)
+            } catch {
+                // Preserve the original uniform lookup failure.
+            }
+            throw error
+        }
         this._displayP3Program = program
     }
 
@@ -339,6 +405,7 @@ export class WebGL2FrameExportAdapter {
         let vertexShader = null
         let fragmentShader = null
         let handle = null
+        let failed = false
         try {
             vertexShader = this._compileShader(gl.VERTEX_SHADER, DEFAULT_VERTEX_SHADER)
             fragmentShader = this._compileShader(gl.FRAGMENT_SHADER, fragmentSource)
@@ -358,46 +425,109 @@ export class WebGL2FrameExportAdapter {
                 alphaModeLocation: gl.getUniformLocation(handle, 'u_alphaMode')
             }
         } catch (error) {
-            deleteIfPresent(gl, 'deleteProgram', handle)
+            failed = true
+            try {
+                deleteIfPresent(gl, 'deleteProgram', handle)
+            } catch {
+                // Preserve the original link failure.
+            }
             throw error
         } finally {
-            deleteIfPresent(gl, 'deleteShader', vertexShader)
-            deleteIfPresent(gl, 'deleteShader', fragmentShader)
+            let cleanupError = null
+            try {
+                deleteIfPresent(gl, 'deleteShader', vertexShader)
+            } catch (error) {
+                cleanupError = firstError(cleanupError, error)
+            }
+            try {
+                deleteIfPresent(gl, 'deleteShader', fragmentShader)
+            } catch (error) {
+                cleanupError = firstError(cleanupError, error)
+            }
+            if (!failed && cleanupError) {
+                try {
+                    deleteIfPresent(gl, 'deleteProgram', handle)
+                } catch {
+                    // Preserve the shader cleanup failure.
+                }
+                throw cleanupError
+            }
         }
     }
 
     _resetState() {
         const gl = this.gl
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
-        gl.bindVertexArray(null)
-        gl.bindTexture(gl.TEXTURE_2D, null)
-        gl.useProgram(null)
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        let error = null
+        for (const step of [
+            () => gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null),
+            () => gl.bindVertexArray(null),
+            () => gl.bindTexture(gl.TEXTURE_2D, null),
+            () => gl.useProgram(null),
+            () => gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        ]) {
+            try {
+                step()
+            } catch (stepError) {
+                error = firstError(error, stepError)
+            }
+        }
+        if (error) throw error
     }
 
     _deleteFence(slot) {
-        if (slot.fence) {
-            this.gl.deleteSync(slot.fence)
-            slot.fence = null
-        }
+        const fence = slot.fence
+        slot.fence = null
         slot.ready = false
+        if (fence) {
+            this.gl.deleteSync(fence)
+        }
     }
 
     _destroyResources(slot) {
-        this._deleteFence(slot)
-        deleteIfPresent(this.gl, 'deleteBuffer', slot.pbo)
-        deleteIfPresent(this.gl, 'deleteFramebuffer', slot.framebuffer)
-        deleteIfPresent(this.gl, 'deleteTexture', slot.texture)
+        const pbo = slot.pbo
+        const framebuffer = slot.framebuffer
+        const texture = slot.texture
         slot.pbo = null
         slot.framebuffer = null
         slot.texture = null
+        let error = null
+        try {
+            this._deleteFence(slot)
+        } catch (fenceError) {
+            error = firstError(error, fenceError)
+        }
+        try {
+            deleteIfPresent(this.gl, 'deleteBuffer', pbo)
+        } catch (bufferError) {
+            error = firstError(error, bufferError)
+        }
+        try {
+            deleteIfPresent(this.gl, 'deleteFramebuffer', framebuffer)
+        } catch (framebufferError) {
+            error = firstError(error, framebufferError)
+        }
+        try {
+            deleteIfPresent(this.gl, 'deleteTexture', texture)
+        } catch (textureError) {
+            error = firstError(error, textureError)
+        }
+        return error
     }
 
     _destroyProgram() {
-        for (const program of [this._program, this._displayP3Program]) {
-            if (program) this.gl.deleteProgram(program.handle)
-        }
+        const program = this._program
+        const displayP3Program = this._displayP3Program
         this._program = null
         this._displayP3Program = null
+        let error = null
+        for (const entry of [program, displayP3Program]) {
+            if (!entry) continue
+            try {
+                this.gl.deleteProgram(entry.handle)
+            } catch (programError) {
+                error = firstError(error, programError)
+            }
+        }
+        return error
     }
 }

@@ -462,3 +462,150 @@ test('a display-p3 slot alone creates only the display-p3 program', () => {
     adapter.destroySlot(slot)
     assert.deepEqual(gl.deleted.program, gl.created.program)
 })
+
+test('shader compile and display-p3 uniform lookup throws delete partially created handles', () => {
+    {
+        const { gl, adapter } = makeHarness()
+        gl.failMethod = 'compileShader'
+        assert.throws(() => adapter.createSlot(0, DESCRIPTOR), /compileShader failed/)
+        assert.equal(gl.created.shader.length, 1)
+        assert.deepEqual(gl.deleted.shader, gl.created.shader)
+        assert.equal(gl.created.program.length, 0)
+    }
+
+    {
+        const { gl, adapter } = makeHarness()
+        const origGetUniformLocation = gl.getUniformLocation.bind(gl)
+        gl.getUniformLocation = (program, name) => {
+            if (name === 'u_clampToSrgb') throw new Error('u_clampToSrgb lookup failed')
+            return origGetUniformLocation(program, name)
+        }
+        assert.throws(
+            () => adapter.createSlot(0, { ...DESCRIPTOR, colorSpace: 'display-p3' }),
+            /u_clampToSrgb lookup failed/
+        )
+        assert.equal(gl.created.program.length, 1)
+        assert.deepEqual(gl.deleted.program, gl.created.program)
+        assert.equal(adapter._displayP3Program, null)
+    }
+
+    {
+        const { gl, adapter } = makeHarness()
+        gl.failMethod = 'deleteShader'
+        assert.throws(() => adapter.createSlot(0, DESCRIPTOR), /deleteShader failed/)
+        assert.equal(gl.created.shader.length, 2)
+        // First deleteShader threw; second shader and linked program were still cleaned up.
+        assert.equal(gl.deleted.shader.length, 1)
+        assert.equal(gl.created.program.length, 1)
+        assert.deepEqual(gl.deleted.program, gl.created.program)
+    }
+})
+
+test('destroySlot isolates resource and program deletion errors without leaking handles or slotCount', () => {
+    {
+        const { gl, adapter } = makeHarness()
+        const slot = adapter.createSlot(0, DESCRIPTOR)
+        adapter.begin(slot, 'source', 1)
+        gl.failMethod = 'deleteSync'
+
+        assert.throws(() => adapter.destroySlot(slot), /deleteSync failed/)
+        assert.equal(slot.fence, null)
+        assert.equal(slot.ready, false)
+        assert.equal(slot.pbo, null)
+        assert.equal(slot.framebuffer, null)
+        assert.equal(slot.texture, null)
+        assert.equal(adapter._slotCount, 0)
+        assert.deepEqual(gl.deleted.buffer, gl.created.buffer)
+        assert.deepEqual(gl.deleted.framebuffer, gl.created.framebuffer)
+        assert.deepEqual(gl.deleted.texture, gl.created.texture)
+        assert.deepEqual(gl.deleted.program, gl.created.program)
+        assert.equal(adapter._program, null)
+        assert.doesNotThrow(() => adapter.destroySlot(slot))
+    }
+
+    {
+        const { gl, adapter } = makeHarness()
+        const srgb = adapter.createSlot(0, DESCRIPTOR)
+        const p3 = adapter.createSlot(1, { ...DESCRIPTOR, colorSpace: 'display-p3' })
+        adapter.destroySlot(srgb)
+        gl.failMethod = 'deleteProgram'
+
+        assert.throws(() => adapter.destroySlot(p3), /deleteProgram failed/)
+        assert.equal(gl.created.program.length, 2)
+        // First deleteProgram threw; second program was still deleted and both caches cleared.
+        assert.deepEqual(gl.deleted.program, [gl.created.program[1]])
+        assert.equal(adapter._program, null)
+        assert.equal(adapter._displayP3Program, null)
+    }
+})
+
+test('read, poll, and createSlot failure paths isolate cleanup errors and preserve original errors', () => {
+    {
+        const { gl, adapter } = makeHarness()
+        const slot = adapter.createSlot(0, DESCRIPTOR)
+        adapter.begin(slot, 'source', 1)
+        gl.waitStatus = gl.ALREADY_SIGNALED
+        assert.equal(adapter.poll(slot), true)
+
+        const origBindBuffer = gl.bindBuffer.bind(gl)
+        gl.bindBuffer = (target, buffer) => {
+            if (buffer === null) throw new Error('unbind pbo failed')
+            return origBindBuffer(target, buffer)
+        }
+        assert.throws(() => adapter.read(slot), /unbind pbo failed/)
+        assert.equal(slot.fence, null)
+        assert.equal(slot.ready, false)
+        assert.deepEqual(gl.deleted.fence, gl.created.fence)
+    }
+
+    {
+        const { gl, adapter } = makeHarness()
+        const slot = adapter.createSlot(0, DESCRIPTOR)
+        adapter.begin(slot, 'source', 1)
+        gl.waitStatus = gl.ALREADY_SIGNALED
+        assert.equal(adapter.poll(slot), true)
+
+        gl.failMethod = 'getBufferSubData'
+        const origBindBuffer = gl.bindBuffer.bind(gl)
+        gl.bindBuffer = (target, buffer) => {
+            if (buffer === null) throw new Error('unbind pbo failed')
+            return origBindBuffer(target, buffer)
+        }
+        assert.throws(() => adapter.read(slot), /getBufferSubData failed/)
+        assert.equal(slot.fence, null)
+        assert.equal(slot.ready, false)
+        assert.deepEqual(gl.deleted.fence, gl.created.fence)
+    }
+
+    {
+        const { gl, adapter } = makeHarness()
+        const slot = adapter.createSlot(0, DESCRIPTOR)
+        adapter.begin(slot, 'source', 1)
+        gl.waitStatus = gl.WAIT_FAILED
+        gl.failMethod = 'deleteSync'
+        assert.throws(() => adapter.poll(slot), /fence wait failed/)
+        assert.equal(slot.fence, null)
+        assert.equal(slot.ready, false)
+    }
+
+    {
+        const { gl, adapter } = makeHarness()
+        const origBufferData = gl.bufferData.bind(gl)
+        gl.bufferData = (...args) => {
+            origBufferData(...args)
+            throw new Error('bufferData boom')
+        }
+        gl.deleteBuffer = () => { throw new Error('deleteBuffer boom') }
+        const origBindBuffer = gl.bindBuffer.bind(gl)
+        gl.bindBuffer = (target, buffer) => {
+            if (buffer === null) throw new Error('unbind boom')
+            return origBindBuffer(target, buffer)
+        }
+
+        assert.throws(() => adapter.createSlot(0, DESCRIPTOR), /bufferData boom/)
+        assert.equal(adapter._slotCount, 0)
+        assert.deepEqual(gl.deleted.framebuffer, gl.created.framebuffer)
+        assert.deepEqual(gl.deleted.texture, gl.created.texture)
+        assert.deepEqual(gl.deleted.program, gl.created.program)
+    }
+})
