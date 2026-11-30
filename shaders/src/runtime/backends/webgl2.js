@@ -202,11 +202,89 @@ export class WebGL2Backend extends Backend {
             maxStateSize: isMobile ? 512 : 2048
         }
 
-        // Create full-screen quad VAO
-        this.fullscreenVAO = this.createFullscreenVAO()
-        this.emptyVAO = gl.createVertexArray()
-        this.presentProgram = this.createPresentProgram()
-        this.defaultTexture = this.createDefaultTexture()
+        // Create full-screen quad VAO and base GL resources atomically.
+        const prevFullscreenVAO = this.fullscreenVAO
+        const prevFullscreenVBO = this.fullscreenVBO
+        const prevEmptyVAO = this.emptyVAO
+        const prevPresentProgram = this.presentProgram
+        const prevDefaultTexture = this.defaultTexture
+        let createdFullscreenVAO = null
+        let createdFullscreenVBO = null
+        let createdEmptyVAO = null
+        let createdPresentProgram = null
+        let createdDefaultTexture = null
+        try {
+            const { vao, buffer } = this._buildFullscreenVAO()
+            createdFullscreenVAO = vao
+            createdFullscreenVBO = buffer
+
+            createdEmptyVAO = gl.createVertexArray()
+            if (createdEmptyVAO === null) {
+                throw new Error('Failed to create empty vertex array')
+            }
+
+            createdPresentProgram = this.createPresentProgram()
+            createdDefaultTexture = this.createDefaultTexture()
+        } catch (error) {
+            if (createdDefaultTexture) {
+                try {
+                    gl.deleteTexture(createdDefaultTexture)
+                } catch {
+                    // Preserve original init error.
+                }
+            }
+            if (createdPresentProgram?.handle) {
+                try {
+                    gl.deleteProgram(createdPresentProgram.handle)
+                } catch {
+                    // Preserve original init error.
+                }
+            }
+            if (createdEmptyVAO) {
+                try {
+                    gl.deleteVertexArray(createdEmptyVAO)
+                } catch {
+                    // Preserve original init error.
+                }
+            }
+            if (createdFullscreenVAO) {
+                try {
+                    gl.deleteVertexArray(createdFullscreenVAO)
+                } catch {
+                    // Preserve original init error.
+                }
+            }
+            if (createdFullscreenVBO) {
+                try {
+                    gl.deleteBuffer(createdFullscreenVBO)
+                } catch {
+                    // Preserve original init error.
+                }
+            }
+            throw error
+        }
+
+        if (prevFullscreenVAO && prevFullscreenVAO !== createdFullscreenVAO) {
+            gl.deleteVertexArray(prevFullscreenVAO)
+        }
+        if (prevFullscreenVBO && prevFullscreenVBO !== createdFullscreenVBO) {
+            gl.deleteBuffer(prevFullscreenVBO)
+        }
+        if (prevEmptyVAO && prevEmptyVAO !== createdEmptyVAO) {
+            gl.deleteVertexArray(prevEmptyVAO)
+        }
+        if (prevPresentProgram?.handle && prevPresentProgram !== createdPresentProgram) {
+            gl.deleteProgram(prevPresentProgram.handle)
+        }
+        if (prevDefaultTexture && prevDefaultTexture !== createdDefaultTexture) {
+            gl.deleteTexture(prevDefaultTexture)
+        }
+
+        this.fullscreenVAO = createdFullscreenVAO
+        this.fullscreenVBO = createdFullscreenVBO
+        this.emptyVAO = createdEmptyVAO
+        this.presentProgram = createdPresentProgram
+        this.defaultTexture = createdDefaultTexture
 
         return Promise.resolve()
     }
@@ -229,50 +307,112 @@ export class WebGL2Backend extends Backend {
         const maxDrawBuffers = gl.getParameter(gl.MAX_DRAW_BUFFERS)
         let budget = 16
         const fbo = gl.createFramebuffer()
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
-        for (const [bytes, formats] of combos) {
-            if (formats.length > maxDrawBuffers) continue
-            const textures = []
-            const buffers = []
-            for (let i = 0; i < formats.length; i++) {
-                const texture = gl.createTexture()
-                gl.bindTexture(gl.TEXTURE_2D, texture)
-                const glFormat = this.resolveFormat(formats[i])
-                gl.texImage2D(gl.TEXTURE_2D, 0, glFormat.internalFormat, 2, 2, 0, glFormat.format, glFormat.type, null)
-                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, texture, 0)
-                textures.push(texture)
-                buffers.push(gl.COLOR_ATTACHMENT0 + i)
+        if (fbo === null) {
+            throw new Error('Failed to create probe framebuffer')
+        }
+        try {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+            for (const [bytes, formats] of combos) {
+                if (formats.length > maxDrawBuffers) continue
+                const textures = []
+                const buffers = []
+                let complete = false
+                try {
+                    for (let i = 0; i < formats.length; i++) {
+                        const texture = gl.createTexture()
+                        if (texture === null) {
+                            throw new Error(`Failed to create probe texture for ${formats[i]}`)
+                        }
+                        textures.push(texture)
+                        gl.bindTexture(gl.TEXTURE_2D, texture)
+                        const glFormat = this.resolveFormat(formats[i])
+                        gl.texImage2D(gl.TEXTURE_2D, 0, glFormat.internalFormat, 2, 2, 0, glFormat.format, glFormat.type, null)
+                        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, texture, 0)
+                        buffers.push(gl.COLOR_ATTACHMENT0 + i)
+                    }
+                    gl.drawBuffers(buffers)
+                    complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+                } finally {
+                    for (let i = 0; i < textures.length; i++) {
+                        try {
+                            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, null, 0)
+                        } catch {
+                            // Preserve any active probe error.
+                        }
+                    }
+                    try {
+                        gl.bindTexture(gl.TEXTURE_2D, null)
+                    } catch {
+                        // Preserve any active probe error.
+                    }
+                    for (const texture of textures) {
+                        try {
+                            gl.deleteTexture(texture)
+                        } catch {
+                            // Preserve any active probe error.
+                        }
+                    }
+                }
+                if (complete) {
+                    budget = bytes
+                    break
+                }
             }
-            gl.drawBuffers(buffers)
-            const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
-            for (let i = 0; i < formats.length; i++) {
-                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, null, 0)
+        } finally {
+            try {
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            } catch {
+                // Preserve any active probe error.
             }
-            for (const texture of textures) gl.deleteTexture(texture)
-            if (complete) {
-                budget = bytes
-                break
+            if (fbo) {
+                try {
+                    gl.deleteFramebuffer(fbo)
+                } catch {
+                    // Preserve any active probe error.
+                }
+            }
+            // Drain any error state the probe raised so the deferred GL error
+            // check window doesn't attribute it to real passes.
+            try {
+                while (gl.getError() !== gl.NO_ERROR) { /* drain */ }
+            } catch {
+                // Preserve any active probe error.
             }
         }
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-        gl.deleteFramebuffer(fbo)
-        // Drain any error state the probe raised so the deferred GL error
-        // check window doesn't attribute it to real passes.
-        while (gl.getError() !== gl.NO_ERROR) { /* drain */ }
         return budget
     }
 
     createDefaultTexture() {
         const gl = this.gl
         const texture = gl.createTexture()
-        gl.bindTexture(gl.TEXTURE_2D, texture)
-        // 1x1 transparent black texture
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]))
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-        return texture
+        if (texture === null) {
+            throw new Error('Failed to create default texture')
+        }
+        try {
+            gl.bindTexture(gl.TEXTURE_2D, texture)
+            // 1x1 transparent black texture
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]))
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+            return texture
+        } catch (error) {
+            if (texture) {
+                try {
+                    gl.deleteTexture(texture)
+                } catch {
+                    // Preserve original default texture error.
+                }
+            }
+            throw error
+        } finally {
+            try {
+                gl.bindTexture(gl.TEXTURE_2D, null)
+            } catch {
+                // Preserve any active default texture error.
+            }
+        }
     }
 
     createPresentProgram() {
@@ -321,6 +461,9 @@ ${DISPLAY_P3_GLSL}
             fragShader = this.compileShader(gl.FRAGMENT_SHADER, fs)
 
             program = gl.createProgram()
+            if (program === null) {
+                throw new Error('Failed to create present program')
+            }
             gl.attachShader(program, vertShader)
             gl.attachShader(program, fragShader)
 
@@ -331,51 +474,136 @@ ${DISPLAY_P3_GLSL}
 
             if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
                 console.error('Failed to link present program')
-                gl.deleteProgram(program)
-                gl.deleteShader(vertShader)
-                gl.deleteShader(fragShader)
+                const failedProgram = program
+                const failedVert = vertShader
+                const failedFrag = fragShader
+                program = null
+                vertShader = null
+                fragShader = null
+                if (failedProgram) {
+                    try {
+                        gl.deleteProgram(failedProgram)
+                    } catch {
+                        // Best-effort cleanup on link failure.
+                    }
+                }
+                if (failedVert) {
+                    try {
+                        gl.deleteShader(failedVert)
+                    } catch {
+                        // Best-effort cleanup on link failure.
+                    }
+                }
+                if (failedFrag) {
+                    try {
+                        gl.deleteShader(failedFrag)
+                    } catch {
+                        // Best-effort cleanup on link failure.
+                    }
+                }
                 return null
             }
 
-            gl.deleteShader(vertShader)
+            const linkedVert = vertShader
             vertShader = null
-            gl.deleteShader(fragShader)
+            if (linkedVert) gl.deleteShader(linkedVert)
+            const linkedFrag = fragShader
             fragShader = null
+            if (linkedFrag) gl.deleteShader(linkedFrag)
 
+            const textureLocation = gl.getUniformLocation(program, 'u_texture')
             const linked = program
             program = null
 
             return {
                 handle: linked,
                 uniforms: {
-                    texture: gl.getUniformLocation(linked, 'u_texture')
+                    texture: textureLocation
                 }
             }
         } catch (error) {
-            if (fragShader) gl.deleteShader(fragShader)
-            if (vertShader) gl.deleteShader(vertShader)
-            if (program) gl.deleteProgram(program)
+            if (fragShader) {
+                try {
+                    gl.deleteShader(fragShader)
+                } catch {
+                    // Preserve original present program error.
+                }
+            }
+            if (vertShader) {
+                try {
+                    gl.deleteShader(vertShader)
+                } catch {
+                    // Preserve original present program error.
+                }
+            }
+            if (program) {
+                try {
+                    gl.deleteProgram(program)
+                } catch {
+                    // Preserve original present program error.
+                }
+            }
             throw error
         }
     }
 
-    createFullscreenVAO() {
+    _buildFullscreenVAO() {
         const gl = this.gl
 
         // Create vertex buffer with full-screen triangle
         const positions = FULLSCREEN_TRIANGLE_POSITIONS
 
         const buffer = gl.createBuffer()
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
-        gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW)
+        if (buffer === null) {
+            throw new Error('Failed to create fullscreen vertex buffer')
+        }
+        let vao = null
+        try {
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+            gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW)
 
-        // Create VAO
-        const vao = gl.createVertexArray()
-        gl.bindVertexArray(vao)
-        gl.enableVertexAttribArray(0)
-        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-        gl.bindVertexArray(null)
-        gl.bindBuffer(gl.ARRAY_BUFFER, null)
+            // Create VAO
+            vao = gl.createVertexArray()
+            if (vao === null) {
+                throw new Error('Failed to create fullscreen vertex array')
+            }
+            gl.bindVertexArray(vao)
+            gl.enableVertexAttribArray(0)
+            gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+            return { vao, buffer }
+        } catch (error) {
+            if (vao) {
+                try {
+                    gl.deleteVertexArray(vao)
+                } catch {
+                    // Preserve original fullscreen VAO error.
+                }
+            }
+            if (buffer) {
+                try {
+                    gl.deleteBuffer(buffer)
+                } catch {
+                    // Preserve original fullscreen VAO error.
+                }
+            }
+            throw error
+        } finally {
+            try {
+                gl.bindVertexArray(null)
+            } catch {
+                // Preserve any active fullscreen VAO error.
+            }
+            try {
+                gl.bindBuffer(gl.ARRAY_BUFFER, null)
+            } catch {
+                // Preserve any active fullscreen VAO error.
+            }
+        }
+    }
+
+    createFullscreenVAO() {
+        const gl = this.gl
+        const { vao, buffer } = this._buildFullscreenVAO()
 
         if (this.fullscreenVBO) {
             gl.deleteBuffer(this.fullscreenVBO)
@@ -1725,27 +1953,49 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
     compileShader(type, source) {
         const gl = this.gl
-        const shader = gl.createShader(type)
-
-        gl.shaderSource(shader, source)
-        gl.compileShader(shader)
-
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-            const log = gl.getShaderInfoLog(shader)
-            console.error('[GLSL compile error]', log)
-            console.error('[GLSL source]', source)
-            gl.deleteShader(shader)
-            throw new ShaderDiagnostic({
-                code: 'ERR_SHADER_COMPILE',
-                backend: 'webgl2',
-                stage: 'compile',
-                detail: log,
-                messages: parseGLSLInfoLog(log),
-                source
-            })
+        let shader = gl.createShader(type)
+        if (shader === null) {
+            throw new Error('Failed to create shader')
         }
 
-        return shader
+        try {
+            gl.shaderSource(shader, source)
+            gl.compileShader(shader)
+
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                const log = gl.getShaderInfoLog(shader)
+                console.error('[GLSL compile error]', log)
+                console.error('[GLSL source]', source)
+                const failedShader = shader
+                shader = null
+                if (failedShader) {
+                    try {
+                        gl.deleteShader(failedShader)
+                    } catch {
+                        // Preserve compile diagnostic.
+                    }
+                }
+                throw new ShaderDiagnostic({
+                    code: 'ERR_SHADER_COMPILE',
+                    backend: 'webgl2',
+                    stage: 'compile',
+                    detail: log,
+                    messages: parseGLSLInfoLog(log),
+                    source
+                })
+            }
+
+            return shader
+        } catch (error) {
+            if (shader) {
+                try {
+                    gl.deleteShader(shader)
+                } catch {
+                    // Preserve original shader compilation error.
+                }
+            }
+            throw error
+        }
     }
 
     injectDefines(source, defines) {
@@ -1844,14 +2094,27 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
                 const bindingPoint = blocks.length
                 const buffer = gl.createBuffer()
+                if (buffer === null) {
+                    throw new Error(`Failed to create uniform buffer for block ${name}`)
+                }
                 try {
                     gl.bindBuffer(gl.UNIFORM_BUFFER, buffer)
                     gl.bufferData(gl.UNIFORM_BUFFER, size, gl.DYNAMIC_DRAW)
                     gl.bindBuffer(gl.UNIFORM_BUFFER, null)
                     gl.uniformBlockBinding(program, i, bindingPoint)
                 } catch (error) {
-                    gl.bindBuffer(gl.UNIFORM_BUFFER, null)
-                    gl.deleteBuffer(buffer)
+                    try {
+                        gl.bindBuffer(gl.UNIFORM_BUFFER, null)
+                    } catch {
+                        // Preserve original UBO error.
+                    }
+                    if (buffer) {
+                        try {
+                            gl.deleteBuffer(buffer)
+                        } catch {
+                            // Preserve original UBO error.
+                        }
+                    }
                     throw error
                 }
 
@@ -1866,7 +2129,13 @@ ${MEDIA_DISPLAY_P3_GLSL}
             }
         } catch (error) {
             for (const block of blocks) {
-                if (block?.buffer) gl.deleteBuffer(block.buffer)
+                if (block?.buffer) {
+                    try {
+                        gl.deleteBuffer(block.buffer)
+                    } catch {
+                        // Preserve original UBO extraction error.
+                    }
+                }
             }
             throw error
         }

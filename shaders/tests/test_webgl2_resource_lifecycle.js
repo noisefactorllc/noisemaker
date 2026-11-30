@@ -1275,6 +1275,314 @@ test('clearTexture, copyTexture, and generateMipmaps clean up partial FBOs and u
     assertAllReleased(live, doubleDeletes, 'clearTexture + copyTexture + generateMipmaps error cleanup + destroy')
 })
 
+test('init, probeColorBytesPerSample, createDefaultTexture, createFullscreenVAO, _linkPresentProgram, compileShader, and extractUniformBlocks clean up and reject null handles on error', async () => {
+    const wrapGL = (gl, overrides) => new Proxy(gl, {
+        get(target, prop) {
+            if (Object.prototype.hasOwnProperty.call(overrides, prop)) {
+                return overrides[prop]
+            }
+            return target[prop]
+        }
+    })
+
+    // 1. probeColorBytesPerSample: error mid-loop deletes FBO + all created textures and unbinds FRAMEBUFFER & TEXTURE_2D; null FBO/texture rejected.
+    {
+        let texCalls = 0
+        let boundFbo = 'unset'
+        let boundTex = 'unset'
+        const { gl, live, doubleDeletes } = createTrackingGL({
+            onTexImage2D: () => {
+                texCalls++
+                if (texCalls === 2) throw new Error('mock probe texImage2D failure')
+            },
+            onBindFramebuffer: (_t, f) => { boundFbo = f },
+            onBindTexture: (_t, t) => { boundTex = t }
+        })
+        const backend = new WebGL2Backend(gl, null)
+        let threw = false
+        try {
+            backend.probeColorBytesPerSample()
+        } catch (err) {
+            threw = /mock probe texImage2D failure/.test(err.message)
+        }
+        assert(threw, 'probeColorBytesPerSample must propagate texImage2D failure')
+        assertEqual(boundFbo, null, 'probeColorBytesPerSample must unbind FRAMEBUFFER on error')
+        assertEqual(boundTex, null, 'probeColorBytesPerSample must unbind TEXTURE_2D on error')
+        assertAllReleased(live, doubleDeletes, 'probeColorBytesPerSample mid-loop failure')
+
+        const nullFboBackend = new WebGL2Backend(wrapGL(gl, { createFramebuffer: () => null }), null)
+        threw = false
+        try {
+            nullFboBackend.probeColorBytesPerSample()
+        } catch (err) {
+            threw = /Failed to create probe framebuffer/.test(err.message)
+        }
+        assert(threw, 'probeColorBytesPerSample must reject null FBO')
+
+        let created = 0
+        const origCreateTex = gl.createTexture
+        const nullTexBackend = new WebGL2Backend(wrapGL(gl, {
+            createTexture: () => (++created === 2 ? null : origCreateTex())
+        }), null)
+        texCalls = 0
+        threw = false
+        try {
+            nullTexBackend.probeColorBytesPerSample()
+        } catch (err) {
+            threw = /Failed to create probe texture/.test(err.message)
+        }
+        assert(threw, 'probeColorBytesPerSample must reject null probe texture')
+        assertAllReleased(live, doubleDeletes, 'probeColorBytesPerSample null texture failure')
+    }
+
+    // 2. createDefaultTexture: deletes texture and unbinds TEXTURE_2D on error, unbinds on success, rejects null.
+    {
+        let failTex = true
+        let boundTex = 'unset'
+        const { gl, live, doubleDeletes } = createTrackingGL({
+            onTexImage2D: () => { if (failTex) throw new Error('mock default texImage2D failure') },
+            onBindTexture: (_t, t) => { boundTex = t }
+        })
+        const backend = new WebGL2Backend(gl, null)
+        let threw = false
+        try {
+            backend.createDefaultTexture()
+        } catch (err) {
+            threw = /mock default texImage2D failure/.test(err.message)
+        }
+        assert(threw, 'createDefaultTexture must propagate texImage2D failure')
+        assertEqual(boundTex, null, 'createDefaultTexture must unbind TEXTURE_2D on error')
+        assertAllReleased(live, doubleDeletes, 'createDefaultTexture error')
+
+        const nullTexBackend = new WebGL2Backend(wrapGL(gl, { createTexture: () => null }), null)
+        threw = false
+        try {
+            nullTexBackend.createDefaultTexture()
+        } catch (err) {
+            threw = /Failed to create default texture/.test(err.message)
+        }
+        assert(threw, 'createDefaultTexture must reject null texture')
+
+        failTex = false
+        boundTex = 'unset'
+        const tex = backend.createDefaultTexture()
+        assertEqual(boundTex, null, 'createDefaultTexture must unbind TEXTURE_2D on success')
+        gl.deleteTexture(tex)
+        assertAllReleased(live, doubleDeletes, 'createDefaultTexture success cleanup')
+    }
+
+    // 3. createFullscreenVAO: deletes VAO & VBO, unbinds both, preserves existing fullscreenVBO on error, rejects null handles.
+    {
+        let boundVao = 'unset'
+        let boundBuf = 'unset'
+        let failVAP = false
+        let nullBuf = false
+        let nullVao = false
+        const { gl, live, doubleDeletes } = createTrackingGL()
+        const origCreateBuffer = gl.createBuffer
+        const origCreateVao = gl.createVertexArray
+        const wrapped = wrapGL(gl, {
+            createBuffer: () => (nullBuf ? null : origCreateBuffer()),
+            createVertexArray: () => (nullVao ? null : origCreateVao()),
+            bindVertexArray: (v) => { boundVao = v },
+            bindBuffer: (_t, b) => { boundBuf = b },
+            vertexAttribPointer: () => { if (failVAP) throw new Error('mock vertexAttribPointer failure') }
+        })
+        const backend = new WebGL2Backend(wrapped, null)
+        const initialVao = backend.createFullscreenVAO()
+        const initialVbo = backend.fullscreenVBO
+        assertEqual(boundVao, null, 'createFullscreenVAO must unbind VAO on success')
+        assertEqual(boundBuf, null, 'createFullscreenVAO must unbind ARRAY_BUFFER on success')
+
+        failVAP = true
+        boundVao = 'unset'
+        boundBuf = 'unset'
+        let threw = false
+        try {
+            backend.createFullscreenVAO()
+        } catch (err) {
+            threw = /mock vertexAttribPointer failure/.test(err.message)
+        }
+        assert(threw, 'createFullscreenVAO must propagate vertexAttribPointer failure')
+        assertEqual(boundVao, null, 'createFullscreenVAO must unbind VAO on error')
+        assertEqual(boundBuf, null, 'createFullscreenVAO must unbind ARRAY_BUFFER on error')
+        assertEqual(backend.fullscreenVBO, initialVbo, 'createFullscreenVAO must preserve existing fullscreenVBO on error')
+        assertEqual(live.buffers.size, 1, 'failed createFullscreenVAO must delete staged buffer')
+        assertEqual(live.vertexArrays.size, 1, 'failed createFullscreenVAO must delete staged VAO')
+        failVAP = false
+
+        nullVao = true
+        threw = false
+        try {
+            backend.createFullscreenVAO()
+        } catch (err) {
+            threw = /Failed to create fullscreen vertex array/.test(err.message)
+        }
+        assert(threw, 'createFullscreenVAO must reject null VAO')
+        assertEqual(live.buffers.size, 1, 'null VAO must delete staged buffer')
+        assertEqual(backend.fullscreenVBO, initialVbo, 'null VAO must preserve existing fullscreenVBO')
+        nullVao = false
+
+        nullBuf = true
+        threw = false
+        try {
+            backend.createFullscreenVAO()
+        } catch (err) {
+            threw = /Failed to create fullscreen vertex buffer/.test(err.message)
+        }
+        assert(threw, 'createFullscreenVAO must reject null buffer')
+        nullBuf = false
+
+        gl.deleteVertexArray(initialVao)
+        backend.destroy()
+        assertAllReleased(live, doubleDeletes, 'createFullscreenVAO cleanup')
+    }
+
+    // 4. _linkPresentProgram: deletes linked program when getUniformLocation throws, rejects null program, and avoids double-deletes on !LINK_STATUS.
+    {
+        const { gl, live, doubleDeletes } = createTrackingGL()
+        let failUniformLoc = true
+        const backend = new WebGL2Backend(wrapGL(gl, {
+            getUniformLocation: () => {
+                if (failUniformLoc) throw new Error('mock getUniformLocation failure')
+                return 0
+            }
+        }), null)
+        let threw = false
+        try {
+            backend.createPresentProgram()
+        } catch (err) {
+            threw = /mock getUniformLocation failure/.test(err.message)
+        }
+        assert(threw, '_linkPresentProgram must propagate getUniformLocation failure')
+        assertAllReleased(live, doubleDeletes, '_linkPresentProgram getUniformLocation failure')
+        failUniformLoc = false
+
+        const nullProgBackend = new WebGL2Backend(wrapGL(gl, { createProgram: () => null }), null)
+        threw = false
+        try {
+            nullProgBackend.createPresentProgram()
+        } catch (err) {
+            threw = /Failed to create present program/.test(err.message)
+        }
+        assert(threw, '_linkPresentProgram must reject null program')
+        assertAllReleased(live, doubleDeletes, '_linkPresentProgram null program')
+
+        const { gl: glFailLink, live: liveFailLink, doubleDeletes: ddFailLink } = createTrackingGL({ failLink: true })
+        const origDeleteProg = glFailLink.deleteProgram
+        const failLinkBackend = new WebGL2Backend(wrapGL(glFailLink, {
+            deleteProgram: (p) => {
+                origDeleteProg(p)
+                throw new Error('mock deleteProgram error')
+            }
+        }), null)
+        const res = failLinkBackend.createPresentProgram()
+        assertEqual(res, null, '!LINK_STATUS must return null even if deleteProgram throws')
+        assertAllReleased(liveFailLink, ddFailLink, '_linkPresentProgram !LINK_STATUS throwing deleteProgram')
+    }
+
+    // 5. compileShader: deletes shader if shaderSource throws and rejects null shader without double-delete on !COMPILE_STATUS.
+    {
+        const { gl, live, doubleDeletes } = createTrackingGL()
+        const backend = new WebGL2Backend(wrapGL(gl, {
+            shaderSource: () => { throw new Error('mock shaderSource failure') }
+        }), null)
+        let threw = false
+        try {
+            backend.compileShader(gl.VERTEX_SHADER, '#version 300 es')
+        } catch (err) {
+            threw = /mock shaderSource failure/.test(err.message)
+        }
+        assert(threw, 'compileShader must propagate shaderSource failure')
+        assertAllReleased(live, doubleDeletes, 'compileShader shaderSource failure')
+
+        const nullShaderBackend = new WebGL2Backend(wrapGL(gl, { createShader: () => null }), null)
+        threw = false
+        try {
+            nullShaderBackend.compileShader(gl.VERTEX_SHADER, '#version 300 es')
+        } catch (err) {
+            threw = /Failed to create shader/.test(err.message)
+        }
+        assert(threw, 'compileShader must reject null shader')
+        assertAllReleased(live, doubleDeletes, 'compileShader null shader')
+    }
+
+    // 6. init(): rolls back all allocated resources when a later step fails or emptyVAO is null, leaving fields null for safe destroy().
+    {
+        let failDefaultTex = true
+        const { gl, live, doubleDeletes } = createTrackingGL({
+            onTexImage2D: () => { if (failDefaultTex) throw new Error('mock init default texture failure') }
+        })
+        const backend = new WebGL2Backend(gl, null)
+        let threw = false
+        try {
+            await backend.init()
+        } catch (err) {
+            threw = /mock init default texture failure/.test(err.message)
+        }
+        assert(threw, 'init must propagate createDefaultTexture failure')
+        assert(!backend.fullscreenVAO, 'failed init must leave fullscreenVAO unset')
+        assert(!backend.fullscreenVBO, 'failed init must leave fullscreenVBO unset')
+        assert(!backend.emptyVAO, 'failed init must leave emptyVAO unset')
+        assert(!backend.presentProgram, 'failed init must leave presentProgram unset')
+        assert(!backend.defaultTexture, 'failed init must leave defaultTexture unset')
+        assertAllReleased(live, doubleDeletes, 'init failure rollback')
+        backend.destroy()
+        assertAllReleased(live, doubleDeletes, 'destroy after failed init')
+
+        failDefaultTex = false
+        let vaoCalls = 0
+        const origCreateVao = gl.createVertexArray
+        const nullEmptyVaoBackend = new WebGL2Backend(wrapGL(gl, {
+            createVertexArray: () => (++vaoCalls === 2 ? null : origCreateVao())
+        }), null)
+        threw = false
+        try {
+            await nullEmptyVaoBackend.init()
+        } catch (err) {
+            threw = /Failed to create empty vertex array/.test(err.message)
+        }
+        assert(threw, 'init must reject null emptyVAO')
+        assertAllReleased(live, doubleDeletes, 'init null emptyVAO rollback')
+    }
+
+    // 7. extractUniformBlocks: rejects null createBuffer() and frees current + earlier buffers even if cleanup unbind throws.
+    {
+        const { gl, live, doubleDeletes } = createTrackingGL({
+            activeUniformBlocks: 2,
+            uniformBlockSizes: [16, 16]
+        })
+        let bufCalls = 0
+        const origCreateBuf = gl.createBuffer
+        const nullUboBackend = new WebGL2Backend(wrapGL(gl, {
+            createBuffer: () => (++bufCalls === 2 ? null : origCreateBuf())
+        }), null)
+        let threw = false
+        try {
+            nullUboBackend.extractUniformBlocks({}, { uniformLayout: { u: { slot: 0, components: 4 } } })
+        } catch (err) {
+            threw = /Failed to create uniform buffer/.test(err.message)
+        }
+        assert(threw, 'extractUniformBlocks must reject null UBO buffer')
+        assertAllReleased(live, doubleDeletes, 'extractUniformBlocks null buffer rollback')
+
+        const throwingUnbindBackend = new WebGL2Backend(wrapGL(gl, {
+            bufferData: () => { throw new Error('mock ubo bufferData failure') },
+            bindBuffer: (_target, buf) => {
+                if (buf === null) throw new Error('mock unbind failure')
+            }
+        }), null)
+        threw = false
+        try {
+            throwingUnbindBackend.extractUniformBlocks({}, { uniformLayout: { u: { slot: 0, components: 4 } } })
+        } catch (err) {
+            threw = /mock ubo bufferData failure/.test(err.message)
+        }
+        assert(threw, 'extractUniformBlocks must preserve bufferData error when cleanup unbind throws')
+        assertAllReleased(live, doubleDeletes, 'extractUniformBlocks throwing unbind cleanup')
+    }
+})
+
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {
