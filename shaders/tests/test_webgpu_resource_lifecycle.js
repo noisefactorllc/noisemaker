@@ -48,7 +48,9 @@ function createTrackingDevice(options = {}) {
     const {
         mapAsyncImpl = async () => {},
         getMappedRangeImpl = (size) => new ArrayBuffer(size),
+        createTextureImpl = null,
         createViewImpl = null,
+        copyExternalImageToTextureImpl = null,
         writeTextureImpl = null
     } = options
 
@@ -74,6 +76,9 @@ function createTrackingDevice(options = {}) {
             writeTexture: (...args) => {
                 if (writeTextureImpl) return writeTextureImpl(...args)
             },
+            copyExternalImageToTexture: (...args) => {
+                if (copyExternalImageToTextureImpl) return copyExternalImageToTextureImpl(...args)
+            },
             writeBuffer: () => {},
             submit: () => {}
         },
@@ -89,6 +94,7 @@ function createTrackingDevice(options = {}) {
         },
         createSampler: () => ({ id: nextId++ }),
         createTexture(desc) {
+            if (createTextureImpl) createTextureImpl(desc)
             stats.texturesCreated++
             const tex = {
                 id: nextId++,
@@ -349,6 +355,127 @@ test('uploadMeshData and uploadDataTexture destroy staged textures and preserve 
     backend.destroy()
     assertEqual(liveTextures.size, 0, 'all textures destroyed on backend.destroy()')
     assertEqual(doubleDestroys.length, 0, 'no double destroys across upload error cleanup')
+})
+
+test('updateTextureFromSource and _uploadDisplayP3 destroy staged textures and preserve existing entries on error', () => {
+    class FakeCanvas { constructor(w, h) { this.width = w; this.height = h } }
+    const origCanvas = globalThis.HTMLCanvasElement
+    const origVideo = globalThis.HTMLVideoElement
+    const origImage = globalThis.HTMLImageElement
+    const origBitmap = globalThis.ImageBitmap
+    globalThis.HTMLCanvasElement = FakeCanvas
+    globalThis.HTMLVideoElement = class FakeVideo {}
+    globalThis.HTMLImageElement = class FakeImage {}
+    globalThis.ImageBitmap = class FakeBitmap {}
+
+    try {
+        let createTexCalls = 0
+        let failCreateTexAt = 0
+        let viewCalls = 0
+        let failViewAt = 0
+        let failCopy = false
+        const { device, liveTextures, doubleDestroys } = createTrackingDevice({
+            createTextureImpl: () => {
+                createTexCalls++
+                if (failCreateTexAt > 0 && createTexCalls === failCreateTexAt) {
+                    throw new Error(`mock createTexture failure #${createTexCalls}`)
+                }
+            },
+            createViewImpl: (tex) => {
+                viewCalls++
+                if (failViewAt > 0 && viewCalls === failViewAt) {
+                    throw new Error(`mock createView failure #${viewCalls}`)
+                }
+                return { viewOf: tex.id }
+            },
+            copyExternalImageToTextureImpl: () => {
+                if (failCopy) throw new Error('mock copyExternalImageToTexture failure')
+            }
+        })
+        const backend = new WebGPUBackend(device, null)
+
+        // updateTextureFromSource: initial copy failure destroys staged texture and registers nothing.
+        failCopy = true
+        let threw = false
+        try {
+            backend.updateTextureFromSource('cam0', new FakeCanvas(2, 2))
+        } catch (err) {
+            threw = /mock copyExternalImageToTexture failure/.test(err.message)
+        }
+        assert(threw, 'initial updateTextureFromSource must propagate copy failure')
+        assertEqual(liveTextures.size, 0, 'failed initial updateTextureFromSource must destroy staged texture')
+        assertEqual(backend.textures.size, 0, 'failed initial updateTextureFromSource must not register entry')
+
+        // Succeed at 2x2, then fail resize createView: old handle stays live and registered.
+        failCopy = false
+        backend.updateTextureFromSource('cam0', new FakeCanvas(2, 2))
+        const origHandle = backend.textures.get('cam0').handle
+        assertEqual(liveTextures.size, 1, 'initial external texture live')
+
+        viewCalls = 0
+        failViewAt = 1
+        threw = false
+        try {
+            backend.updateTextureFromSource('cam0', new FakeCanvas(4, 4))
+        } catch (err) {
+            threw = /mock createView failure #1/.test(err.message)
+        }
+        assert(threw, 'resize updateTextureFromSource must propagate createView failure')
+        assertEqual(liveTextures.size, 1, 'failed resize must destroy staged texture')
+        assertEqual(backend.textures.get('cam0').handle, origHandle, 'existing texture must remain registered')
+        assert(liveTextures.has(origHandle), 'existing texture handle must remain live')
+
+        // _uploadDisplayP3: failure on staging createTexture destroys handle and preserves existing entry.
+        failViewAt = 0
+        createTexCalls = 0
+        failCreateTexAt = 2
+        threw = false
+        try {
+            backend._uploadDisplayP3('cam0', new FakeCanvas(4, 4), 4, 4, true, null)
+        } catch (err) {
+            threw = /mock createTexture failure #2/.test(err.message)
+        }
+        assert(threw, '_uploadDisplayP3 must propagate staging createTexture failure')
+        assertEqual(liveTextures.size, 1, 'failed _uploadDisplayP3 staging createTexture must destroy output texture')
+        assertEqual(backend.textures.get('cam0').handle, origHandle, 'existing entry must stay intact')
+        assert(liveTextures.has(origHandle), 'existing handle must stay live')
+
+        // _uploadDisplayP3: failure on staging createView destroys both handle and staging and preserves existing entry.
+        failCreateTexAt = 0
+        viewCalls = 0
+        failViewAt = 2
+        threw = false
+        try {
+            backend._uploadDisplayP3('cam0', new FakeCanvas(4, 4), 4, 4, true, null)
+        } catch (err) {
+            threw = /mock createView failure #2/.test(err.message)
+        }
+        assert(threw, '_uploadDisplayP3 must propagate staging createView failure')
+        assertEqual(liveTextures.size, 1, 'failed _uploadDisplayP3 staging createView must destroy both staged textures')
+        assertEqual(backend.textures.get('cam0').handle, origHandle, 'existing entry must stay intact')
+
+        // _uploadDisplayP3: failure on copyExternalImageToTexture destroys both staged textures and preserves existing entry.
+        failViewAt = 0
+        failCopy = true
+        threw = false
+        try {
+            backend._uploadDisplayP3('cam0', new FakeCanvas(4, 4), 4, 4, true, null)
+        } catch (err) {
+            threw = /mock copyExternalImageToTexture failure/.test(err.message)
+        }
+        assert(threw, '_uploadDisplayP3 must propagate copy failure')
+        assertEqual(liveTextures.size, 1, 'failed _uploadDisplayP3 copy must destroy both staged textures')
+        assertEqual(backend.textures.get('cam0').handle, origHandle, 'existing entry must stay intact')
+
+        backend.destroy()
+        assertEqual(liveTextures.size, 0, 'all textures destroyed on backend.destroy()')
+        assertEqual(doubleDestroys.length, 0, 'no double destroys across updateTextureFromSource/_uploadDisplayP3 cleanup')
+    } finally {
+        globalThis.HTMLCanvasElement = origCanvas
+        globalThis.HTMLVideoElement = origVideo
+        globalThis.HTMLImageElement = origImage
+        globalThis.ImageBitmap = origBitmap
+    }
 })
 
 async function runTests() {

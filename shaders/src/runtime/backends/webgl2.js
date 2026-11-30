@@ -813,47 +813,51 @@ ${DISPLAY_P3_GLSL}
 
         // Create texture if it doesn't exist, if dimensions changed, or if a
         // Display P3 upload left a float texture in its place
-        if (!tex || tex.width !== width || tex.height !== height || tex.displayP3) {
-            if (tex) {
-                gl.deleteTexture(tex.handle)
-                if (tex.displayP3) {
-                    gl.deleteTexture(tex.displayP3.staging)
-                    gl.deleteFramebuffer(tex.displayP3.framebuffer)
-                }
-            }
-
-            const texture = gl.createTexture()
-            gl.bindTexture(gl.TEXTURE_2D, texture)
-
-            // Set texture parameters for video/image sampling
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-
-            tex = {
-                handle: texture,
-                width,
-                height,
-                format: 'rgba8',
-                glFormat: this.resolveFormat('rgba8'),
-                isExternal: true
-            }
-            this.textures.set(id, tex)
-        }
-
-        gl.bindTexture(gl.TEXTURE_2D, tex.handle)
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !pixels && flipY)
+        const existing = tex
+        const needsCreate = !existing || existing.width !== width || existing.height !== height || existing.displayP3
+        let newHandle = null
+        let targetTex = existing
         try {
+            if (needsCreate) {
+                newHandle = gl.createTexture()
+                gl.bindTexture(gl.TEXTURE_2D, newHandle)
+
+                // Set texture parameters for video/image sampling
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+
+                targetTex = {
+                    handle: newHandle,
+                    width,
+                    height,
+                    format: 'rgba8',
+                    glFormat: this.resolveFormat('rgba8'),
+                    isExternal: true
+                }
+            } else {
+                gl.bindTexture(gl.TEXTURE_2D, targetTex.handle)
+            }
+
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !pixels && flipY)
             if (pixels) {
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE,
                     rgba8UploadBytes(pixels, width, height, flipY))
             } else {
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
             }
+        } catch (err) {
+            if (newHandle) gl.deleteTexture(newHandle)
+            throw err
         } finally {
             gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
             gl.bindTexture(gl.TEXTURE_2D, null)
+        }
+
+        if (needsCreate) {
+            if (existing) this.destroyTexture(id)
+            this.textures.set(id, targetTex)
         }
 
         return { width, height }
@@ -868,66 +872,86 @@ ${DISPLAY_P3_GLSL}
      */
     _uploadDisplayP3(id, source, width, height, flipY, pixels) {
         const gl = this.gl
-        let tex = this.textures.get(id)
-        if (!tex || tex.width !== width || tex.height !== height || !tex.displayP3) {
-            if (tex) this.destroyTexture(id)
-            const make = () => {
-                const handle = gl.createTexture()
-                gl.bindTexture(gl.TEXTURE_2D, handle)
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null)
-                return handle
-            }
-            const handle = make()
-            const framebuffer = gl.createFramebuffer()
-            gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
-            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, 0)
-            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-            tex = {
-                handle,
-                width,
-                height,
-                format: 'rgba16f',
-                glFormat: this.resolveFormat('rgba16f'),
-                isExternal: true,
-                displayP3: { staging: make(), framebuffer }
-            }
-            this.textures.set(id, tex)
+        const existing = this.textures.get(id)
+        const needsCreate = !existing || existing.width !== width || existing.height !== height || !existing.displayP3
+        let newHandle = null
+        let newStaging = null
+        let newFbo = null
+        let targetTex = existing
+
+        const initFloatTexture = (assign) => {
+            const handle = gl.createTexture()
+            assign(handle)
+            gl.bindTexture(gl.TEXTURE_2D, handle)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null)
+            return handle
         }
 
-        gl.bindTexture(gl.TEXTURE_2D, tex.displayP3.staging)
-        if (pixels) {
-            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE,
-                rgba8UploadBytes(pixels, width, height, flipY))
-        } else {
-            const previousSpace = gl.unpackColorSpace
-            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flipY)
-            gl.unpackColorSpace = DISPLAY_P3
-            try {
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, source)
-            } finally {
-                gl.unpackColorSpace = previousSpace
+        try {
+            if (needsCreate) {
+                const handle = initFloatTexture((h) => { newHandle = h })
+                newFbo = gl.createFramebuffer()
+                gl.bindFramebuffer(gl.FRAMEBUFFER, newFbo)
+                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, 0)
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+                const staging = initFloatTexture((h) => { newStaging = h })
+                targetTex = {
+                    handle,
+                    width,
+                    height,
+                    format: 'rgba16f',
+                    glFormat: this.resolveFormat('rgba16f'),
+                    isExternal: true,
+                    displayP3: { staging, framebuffer: newFbo }
+                }
+            }
+
+            gl.bindTexture(gl.TEXTURE_2D, targetTex.displayP3.staging)
+            if (pixels) {
                 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+                    rgba8UploadBytes(pixels, width, height, flipY))
+            } else {
+                const previousSpace = gl.unpackColorSpace
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flipY)
+                gl.unpackColorSpace = DISPLAY_P3
+                try {
+                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, source)
+                } finally {
+                    gl.unpackColorSpace = previousSpace
+                    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+                }
             }
+
+            // The conversion to extended sRGB, texel for texel.
+            gl.bindFramebuffer(gl.FRAMEBUFFER, targetTex.displayP3.framebuffer)
+            gl.viewport(0, 0, width, height)
+            gl.useProgram(this._mediaDisplayP3Program.handle)
+            gl.activeTexture(gl.TEXTURE0)
+            gl.bindTexture(gl.TEXTURE_2D, targetTex.displayP3.staging)
+            gl.uniform1i(this._mediaDisplayP3Program.uniforms.texture, 0)
+            gl.bindVertexArray(this.fullscreenVAO)
+            gl.drawArrays(gl.TRIANGLES, 0, FULLSCREEN_TRIANGLE_VERTEX_COUNT)
+        } catch (err) {
+            if (newFbo) gl.deleteFramebuffer(newFbo)
+            if (newStaging) gl.deleteTexture(newStaging)
+            if (newHandle) gl.deleteTexture(newHandle)
+            throw err
+        } finally {
+            gl.bindVertexArray(null)
+            gl.useProgram(null)
+            gl.bindTexture(gl.TEXTURE_2D, null)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
         }
 
-        // The conversion to extended sRGB, texel for texel.
-        gl.bindFramebuffer(gl.FRAMEBUFFER, tex.displayP3.framebuffer)
-        gl.viewport(0, 0, width, height)
-        gl.useProgram(this._mediaDisplayP3Program.handle)
-        gl.activeTexture(gl.TEXTURE0)
-        gl.bindTexture(gl.TEXTURE_2D, tex.displayP3.staging)
-        gl.uniform1i(this._mediaDisplayP3Program.uniforms.texture, 0)
-        gl.bindVertexArray(this.fullscreenVAO)
-        gl.drawArrays(gl.TRIANGLES, 0, FULLSCREEN_TRIANGLE_VERTEX_COUNT)
-        gl.bindVertexArray(null)
-        gl.useProgram(null)
-        gl.bindTexture(gl.TEXTURE_2D, null)
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        if (needsCreate) {
+            if (existing) this.destroyTexture(id)
+            this.textures.set(id, targetTex)
+        }
         return { width, height }
     }
 

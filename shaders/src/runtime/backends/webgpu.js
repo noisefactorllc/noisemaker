@@ -820,84 +820,94 @@ export class WebGPUBackend extends Backend {
 
         // Create texture if it doesn't exist, if dimensions changed, or if a
         // Display P3 upload left a float texture in its place
-        if (!tex || tex.width !== width || tex.height !== height || tex.displayP3) {
-            if (tex) {
-                tex.handle.destroy()
-                tex.displayP3?.staging.destroy()
-            }
+        const existing = tex
+        const needsCreate = !existing || existing.width !== width || existing.height !== height || existing.displayP3
+        let newTexture = null
+        let targetTex = existing
 
-            const texture = this.device.createTexture({
-                size: { width, height, depthOrArrayLayers: 1 },
-                format: 'rgba8unorm',
-                usage: GPUTextureUsage.TEXTURE_BINDING |
-                       GPUTextureUsage.COPY_DST |
-                       GPUTextureUsage.RENDER_ATTACHMENT
-            })
+        try {
+            if (needsCreate) {
+                newTexture = this.device.createTexture({
+                    size: { width, height, depthOrArrayLayers: 1 },
+                    format: 'rgba8unorm',
+                    usage: GPUTextureUsage.TEXTURE_BINDING |
+                           GPUTextureUsage.COPY_DST |
+                           GPUTextureUsage.RENDER_ATTACHMENT
+                })
 
-            const view = texture.createView()
+                const view = newTexture.createView()
 
-            tex = {
-                handle: texture,
-                view,
-                width,
-                height,
-                format: 'rgba8',
-                gpuFormat: 'rgba8unorm',
-                isExternal: true
-            }
-            this.textures.set(id, tex)
-        }
-
-        // A 2D canvas keeps premultiplied pixels. WebGL2's texImage2D uploads
-        // them unpremultiplied byte-for-byte as getImageData returns them,
-        // while copyExternalImageToTexture unpremultiplies on the GPU and
-        // rounds low-alpha texels differently. A canvas created with
-        // willReadFrequently keeps its pixels in CPU memory, so upload it from
-        // getImageData and both backends sample the same bytes. GPU-backed
-        // canvases stay on copyExternalImageToTexture, which avoids a GPU
-        // readback on every upload.
-        // The caller hands over the 2D context. Asking the canvas for one
-        // here created a 2D context on a canvas that had none yet, and a
-        // canvas keeps the first context type it gets, so the renderer that
-        // owned it could no longer take a WebGPU or WebGL2 context.
-        const context2d = options.context2d?.canvas === source ? options.context2d : null
-        if (context2d?.getContextAttributes?.().willReadFrequently) {
-            const pixels = context2d.getImageData(0, 0, width, height).data
-            const rowBytes = width * 4
-            let data = pixels
-            if (flipY) {
-                data = new Uint8Array(pixels.length)
-                for (let row = 0; row < height; row++) {
-                    const from = (height - 1 - row) * rowBytes
-                    data.set(pixels.subarray(from, from + rowBytes), row * rowBytes)
+                targetTex = {
+                    handle: newTexture,
+                    view,
+                    width,
+                    height,
+                    format: 'rgba8',
+                    gpuFormat: 'rgba8unorm',
+                    isExternal: true
                 }
             }
-            this.device.queue.writeTexture(
-                { texture: tex.handle },
-                data,
-                { bytesPerRow: rowBytes, rowsPerImage: height },
-                { width, height }
-            )
-            return { width, height }
+
+            // A 2D canvas keeps premultiplied pixels. WebGL2's texImage2D uploads
+            // them unpremultiplied byte-for-byte as getImageData returns them,
+            // while copyExternalImageToTexture unpremultiplies on the GPU and
+            // rounds low-alpha texels differently. A canvas created with
+            // willReadFrequently keeps its pixels in CPU memory, so upload it from
+            // getImageData and both backends sample the same bytes. GPU-backed
+            // canvases stay on copyExternalImageToTexture, which avoids a GPU
+            // readback on every upload.
+            // The caller hands over the 2D context. Asking the canvas for one
+            // here created a 2D context on a canvas that had none yet, and a
+            // canvas keeps the first context type it gets, so the renderer that
+            // owned it could no longer take a WebGPU or WebGL2 context.
+            const context2d = options.context2d?.canvas === source ? options.context2d : null
+            if (context2d?.getContextAttributes?.().willReadFrequently) {
+                const pixels = context2d.getImageData(0, 0, width, height).data
+                const rowBytes = width * 4
+                let data = pixels
+                if (flipY) {
+                    data = new Uint8Array(pixels.length)
+                    for (let row = 0; row < height; row++) {
+                        const from = (height - 1 - row) * rowBytes
+                        data.set(pixels.subarray(from, from + rowBytes), row * rowBytes)
+                    }
+                }
+                this.device.queue.writeTexture(
+                    { texture: targetTex.handle },
+                    data,
+                    { bytesPerRow: rowBytes, rowsPerImage: height },
+                    { width, height }
+                )
+            } else {
+                // Use copyExternalImageToTexture for efficient video/image upload
+                try {
+                    this.device.queue.copyExternalImageToTexture(
+                        { source, flipY },
+                        { texture: targetTex.handle },
+                        { width, height }
+                    )
+                } catch (err) {
+                    // A canvas without a rendering context has no pixels and cannot
+                    // be copied. WebGL2 uploads it as transparent black; so does this.
+                    if (!(source instanceof HTMLCanvasElement) || err?.name !== 'OperationError') throw err
+                    this.device.queue.writeTexture(
+                        { texture: targetTex.handle },
+                        new Uint8Array(width * height * 4),
+                        { bytesPerRow: width * 4, rowsPerImage: height },
+                        { width, height }
+                    )
+                }
+            }
+        } catch (err) {
+            if (newTexture) {
+                try { newTexture.destroy() } catch (_) {}
+            }
+            throw err
         }
 
-        // Use copyExternalImageToTexture for efficient video/image upload
-        try {
-            this.device.queue.copyExternalImageToTexture(
-                { source, flipY },
-                { texture: tex.handle },
-                { width, height }
-            )
-        } catch (err) {
-            // A canvas without a rendering context has no pixels and cannot
-            // be copied. WebGL2 uploads it as transparent black; so does this.
-            if (!(source instanceof HTMLCanvasElement) || err?.name !== 'OperationError') throw err
-            this.device.queue.writeTexture(
-                { texture: tex.handle },
-                new Uint8Array(width * height * 4),
-                { bytesPerRow: width * 4, rowsPerImage: height },
-                { width, height }
-            )
+        if (needsCreate) {
+            if (existing) this.destroyTexture(id)
+            this.textures.set(id, targetTex)
         }
 
         return { width, height }
@@ -923,58 +933,78 @@ export class WebGPUBackend extends Backend {
             pixels = decodePhotoRgba8(source, width, height, DISPLAY_P3)
         }
         const stagingFormat = pixels ? 'rgba8unorm' : 'rgba16float'
-        let tex = this.textures.get(id)
-        if (!tex || tex.width !== width || tex.height !== height || tex.displayP3?.stagingFormat !== stagingFormat) {
-            if (tex) this.destroyTexture(id)
-            const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
-            const handle = this.device.createTexture({ size: { width, height, depthOrArrayLayers: 1 }, format: 'rgba16float', usage })
-            const staging = this.device.createTexture({ size: { width, height, depthOrArrayLayers: 1 }, format: stagingFormat, usage })
-            tex = {
-                handle,
-                view: handle.createView(),
-                width,
-                height,
-                format: 'rgba16f',
-                gpuFormat: 'rgba16float',
-                isExternal: true,
-                displayP3: { staging, stagingView: staging.createView(), stagingFormat }
+        const existing = this.textures.get(id)
+        const needsCreate = !existing || existing.width !== width || existing.height !== height || existing.displayP3?.stagingFormat !== stagingFormat
+        let newHandle = null
+        let newStaging = null
+        let targetTex = existing
+
+        try {
+            if (needsCreate) {
+                const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+                newHandle = this.device.createTexture({ size: { width, height, depthOrArrayLayers: 1 }, format: 'rgba16float', usage })
+                newStaging = this.device.createTexture({ size: { width, height, depthOrArrayLayers: 1 }, format: stagingFormat, usage })
+                const view = newHandle.createView()
+                const stagingView = newStaging.createView()
+                targetTex = {
+                    handle: newHandle,
+                    view,
+                    width,
+                    height,
+                    format: 'rgba16f',
+                    gpuFormat: 'rgba16float',
+                    isExternal: true,
+                    displayP3: { staging: newStaging, stagingView, stagingFormat }
+                }
             }
-            this.textures.set(id, tex)
+
+            const { staging } = targetTex.displayP3
+            if (pixels) {
+                const data = rgba8UploadBytes(pixels, width, height, flipY)
+                this.device.queue.writeTexture({ texture: staging }, data, { bytesPerRow: width * 4, rowsPerImage: height }, { width, height })
+            } else {
+                try {
+                    this.device.queue.copyExternalImageToTexture(
+                        { source, flipY },
+                        { texture: staging, colorSpace: 'display-p3' },
+                        { width, height }
+                    )
+                } catch (err) {
+                    // As the default upload does: a canvas that cannot be read uploads as transparent black.
+                    if (!(source instanceof HTMLCanvasElement) || err?.name !== 'OperationError') throw err
+                    this.device.queue.writeTexture({ texture: staging }, new Uint16Array(width * height * 4), { bytesPerRow: width * 8, rowsPerImage: height }, { width, height })
+                }
+            }
+
+            // The conversion to extended sRGB, texel for texel.
+            this._mediaDisplayP3Pipeline ??= this._createMediaDisplayP3Pipeline()
+            const bindGroup = this.device.createBindGroup({
+                layout: this._mediaDisplayP3Pipeline.getBindGroupLayout(0),
+                entries: [{ binding: 0, resource: targetTex.displayP3.stagingView }]
+            })
+            const encoder = this.device.createCommandEncoder()
+            const pass = encoder.beginRenderPass({
+                colorAttachments: [{ view: targetTex.view, clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' }]
+            })
+            pass.setPipeline(this._mediaDisplayP3Pipeline)
+            pass.setBindGroup(0, bindGroup)
+            pass.draw(3, 1, 0, 0)
+            pass.end()
+            this.queue.submit([encoder.finish()])
+        } catch (err) {
+            if (newStaging) {
+                try { newStaging.destroy() } catch (_) {}
+            }
+            if (newHandle) {
+                try { newHandle.destroy() } catch (_) {}
+            }
+            throw err
         }
 
-        const { staging } = tex.displayP3
-        if (pixels) {
-            const data = rgba8UploadBytes(pixels, width, height, flipY)
-            this.device.queue.writeTexture({ texture: staging }, data, { bytesPerRow: width * 4, rowsPerImage: height }, { width, height })
-        } else {
-            try {
-                this.device.queue.copyExternalImageToTexture(
-                    { source, flipY },
-                    { texture: staging, colorSpace: 'display-p3' },
-                    { width, height }
-                )
-            } catch (err) {
-                // As the default upload does: a canvas that cannot be read uploads as transparent black.
-                if (!(source instanceof HTMLCanvasElement) || err?.name !== 'OperationError') throw err
-                this.device.queue.writeTexture({ texture: staging }, new Uint16Array(width * height * 4), { bytesPerRow: width * 8, rowsPerImage: height }, { width, height })
-            }
+        if (needsCreate) {
+            if (existing) this.destroyTexture(id)
+            this.textures.set(id, targetTex)
         }
-
-        // The conversion to extended sRGB, texel for texel.
-        this._mediaDisplayP3Pipeline ??= this._createMediaDisplayP3Pipeline()
-        const bindGroup = this.device.createBindGroup({
-            layout: this._mediaDisplayP3Pipeline.getBindGroupLayout(0),
-            entries: [{ binding: 0, resource: tex.displayP3.stagingView }]
-        })
-        const encoder = this.device.createCommandEncoder()
-        const pass = encoder.beginRenderPass({
-            colorAttachments: [{ view: tex.view, clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' }]
-        })
-        pass.setPipeline(this._mediaDisplayP3Pipeline)
-        pass.setBindGroup(0, bindGroup)
-        pass.draw(3, 1, 0, 0)
-        pass.end()
-        this.queue.submit([encoder.finish()])
         return { width, height }
     }
 

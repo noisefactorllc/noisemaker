@@ -40,6 +40,8 @@ function createTrackingGL(options = {}) {
         failBlitFramebuffer = false,
         onTexImage2D = null,
         onBindTexture = null,
+        onBindFramebuffer = null,
+        onDrawArrays = null,
         activeUniformBlocks = 0,
         uniformBlockSizes = [],
         maxUniformBlockSize = 16384
@@ -150,6 +152,14 @@ function createTrackingGL(options = {}) {
             } else if (prop === 'bindTexture') {
                 value = (...args) => {
                     if (onBindTexture) onBindTexture(...args)
+                }
+            } else if (prop === 'bindFramebuffer') {
+                value = (...args) => {
+                    if (onBindFramebuffer) onBindFramebuffer(...args)
+                }
+            } else if (prop === 'drawArrays') {
+                value = (...args) => {
+                    if (onDrawArrays) onDrawArrays(...args)
                 }
             } else if (prop === 'getShaderParameter') {
                 value = (shader, pname) => {
@@ -645,6 +655,120 @@ test('uploadMeshData and uploadDataTexture clean up newly created textures and p
 
     backend.destroy()
     assertAllReleased(live, doubleDeletes, 'uploadMeshData + uploadDataTexture error cleanup + destroy')
+})
+
+test('updateTextureFromSource and _uploadDisplayP3 clean up staged resources and preserve existing entries on error', async () => {
+    class FakeCanvas { constructor(w, h) { this.width = w; this.height = h } }
+    const origCanvas = globalThis.HTMLCanvasElement
+    const origVideo = globalThis.HTMLVideoElement
+    const origImage = globalThis.HTMLImageElement
+    const origBitmap = globalThis.ImageBitmap
+    globalThis.HTMLCanvasElement = FakeCanvas
+    globalThis.HTMLVideoElement = class FakeVideo {}
+    globalThis.HTMLImageElement = class FakeImage {}
+    globalThis.ImageBitmap = class FakeBitmap {}
+
+    try {
+        let texImageCalls = 0
+        let failTexImageAt = 0
+        let failDraw = false
+        let lastTexture = 'unset'
+        let lastFbo = 'unset'
+        const { gl, live, doubleDeletes } = createTrackingGL({
+            onTexImage2D: () => {
+                texImageCalls++
+                if (failTexImageAt > 0 && texImageCalls === failTexImageAt) {
+                    throw new Error(`mock texImage2D failure #${texImageCalls}`)
+                }
+            },
+            onBindTexture: (_t, h) => { lastTexture = h },
+            onBindFramebuffer: (_t, f) => { lastFbo = f },
+            onDrawArrays: () => {
+                if (failDraw) throw new Error('mock drawArrays failure')
+            }
+        })
+        gl.unpackColorSpace = 'srgb'
+        const backend = new WebGL2Backend(gl, null)
+        await backend.init()
+        backend._mediaDisplayP3Program = { handle: gl.createProgram(), uniforms: { texture: 0 } }
+
+        // updateTextureFromSource: initial failure must delete staged handle and not register entry.
+        const liveBaseline = live.textures.size
+        texImageCalls = 0
+        failTexImageAt = 1
+        let threw = false
+        try {
+            backend.updateTextureFromSource('cam0', new FakeCanvas(2, 2))
+        } catch (err) {
+            threw = /mock texImage2D failure #1/.test(err.message)
+        }
+        assert(threw, 'initial updateTextureFromSource must propagate texImage2D failure')
+        assert(!backend.textures.has('cam0'), 'failed initial updateTextureFromSource must not register entry')
+        assertEqual(live.textures.size, liveBaseline, 'failed initial updateTextureFromSource must not leak texture')
+        assertEqual(lastTexture, null, 'TEXTURE_2D must be unbound after initial failure')
+
+        // Succeed at 2x2, then fail resize to 4x4: old handle stays live and registered.
+        failTexImageAt = 0
+        backend.updateTextureFromSource('cam0', new FakeCanvas(2, 2))
+        const origHandle = backend.textures.get('cam0').handle
+        const liveWithCam = live.textures.size
+
+        texImageCalls = 0
+        failTexImageAt = 1
+        threw = false
+        try {
+            backend.updateTextureFromSource('cam0', new FakeCanvas(4, 4))
+        } catch (err) {
+            threw = /mock texImage2D failure #1/.test(err.message)
+        }
+        assert(threw, 'resize updateTextureFromSource must propagate failure')
+        assertEqual(live.textures.size, liveWithCam, 'failed resize must not leak replacement texture')
+        assertEqual(backend.textures.get('cam0').handle, origHandle, 'existing texture must remain registered on resize failure')
+        assert(live.textures.has(origHandle), 'existing texture handle must remain live')
+        assertEqual(lastTexture, null, 'TEXTURE_2D must be unbound after resize failure')
+
+        // _uploadDisplayP3: failure on staging texture allocation leaks no texture or FBO, and preserves existing entry.
+        const fbosBeforeP3 = live.framebuffers.size
+        texImageCalls = 0
+        failTexImageAt = 2
+        threw = false
+        try {
+            backend._uploadDisplayP3('cam0', new FakeCanvas(4, 4), 4, 4, true, null)
+        } catch (err) {
+            threw = /mock texImage2D failure #2/.test(err.message)
+        }
+        assert(threw, '_uploadDisplayP3 must propagate staging texImage2D failure')
+        assertEqual(live.textures.size, liveWithCam, 'failed _uploadDisplayP3 staging must not leak textures')
+        assertEqual(live.framebuffers.size, fbosBeforeP3, 'failed _uploadDisplayP3 staging must not leak FBO')
+        assertEqual(backend.textures.get('cam0').handle, origHandle, 'existing entry must stay intact after _uploadDisplayP3 staging failure')
+        assert(live.textures.has(origHandle), 'existing handle must stay live')
+        assertEqual(lastTexture, null, 'TEXTURE_2D must be unbound after _uploadDisplayP3 failure')
+        assertEqual(lastFbo, null, 'FRAMEBUFFER must be unbound after _uploadDisplayP3 failure')
+
+        // _uploadDisplayP3: failure during conversion draw cleans up both textures and FBO and preserves existing entry.
+        failTexImageAt = 0
+        failDraw = true
+        threw = false
+        try {
+            backend._uploadDisplayP3('cam0', new FakeCanvas(4, 4), 4, 4, true, null)
+        } catch (err) {
+            threw = /mock drawArrays failure/.test(err.message)
+        }
+        assert(threw, '_uploadDisplayP3 must propagate drawArrays failure')
+        assertEqual(live.textures.size, liveWithCam, 'failed _uploadDisplayP3 draw must not leak textures')
+        assertEqual(live.framebuffers.size, fbosBeforeP3, 'failed _uploadDisplayP3 draw must not leak FBO')
+        assertEqual(backend.textures.get('cam0').handle, origHandle, 'existing entry must stay intact after draw failure')
+        assertEqual(lastTexture, null, 'TEXTURE_2D must be unbound after draw failure')
+        assertEqual(lastFbo, null, 'FRAMEBUFFER must be unbound after draw failure')
+
+        backend.destroy()
+        assertAllReleased(live, doubleDeletes, 'updateTextureFromSource + _uploadDisplayP3 error cleanup + destroy')
+    } finally {
+        globalThis.HTMLCanvasElement = origCanvas
+        globalThis.HTMLVideoElement = origVideo
+        globalThis.HTMLImageElement = origImage
+        globalThis.ImageBitmap = origBitmap
+    }
 })
 
 async function runTests() {
