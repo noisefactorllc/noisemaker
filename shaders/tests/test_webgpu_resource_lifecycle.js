@@ -564,6 +564,136 @@ test('updateTextureFromSource uploads willReadFrequently 2D canvases via getImag
     }
 })
 
+test('present/_encodeCanvasCopy, retireDepthTexture, endFrame, and createStorageTextureView clean up on error', async () => {
+    // 1. _encodeCanvasCopy failure in copyTextureToBuffer destroys buffer and rejects spliced requests.
+    {
+        const { device, liveBuffers, doubleDestroys } = createTrackingDevice()
+        device.limits = { maxBufferSize: 1024 * 1024 }
+        const backend = new WebGPUBackend(device, null)
+        backend.canvasFormat = 'rgba8unorm'
+        let rejectedErr = null
+        backend._canvasCopyRequests = [{ resolve: () => {}, reject: err => { rejectedErr = err } }]
+        let threw = false
+        try {
+            backend._encodeCanvasCopy(
+                { copyTextureToBuffer: () => { throw new Error('mock copyTextureToBuffer failure') } },
+                { width: 4, height: 4 }
+            )
+        } catch (err) {
+            threw = /mock copyTextureToBuffer failure/.test(err.message)
+        }
+        assert(threw, '_encodeCanvasCopy must propagate copyTextureToBuffer failure')
+        assertEqual(liveBuffers.size, 0, '_encodeCanvasCopy must destroy staged buffer on error')
+        assert(rejectedErr && /mock copyTextureToBuffer failure/.test(rejectedErr.message), '_encodeCanvasCopy must reject spliced requests on error')
+        assertEqual(doubleDestroys.length, 0, 'no double destroy in _encodeCanvasCopy')
+        backend.destroy()
+    }
+
+    // 2. present() failure in queue.submit destroys canvas-copy buffer and rejects spliced requests.
+    {
+        const { device, liveBuffers, doubleDestroys } = createTrackingDevice()
+        device.limits = { maxBufferSize: 1024 * 1024 }
+        device.createCommandEncoder = () => ({
+            beginRenderPass: () => ({ setPipeline() {}, setBindGroup() {}, draw() {}, end() {} }),
+            copyTextureToBuffer() {},
+            finish: () => ({ id: 'cmd-present' })
+        })
+        device.queue.submit = () => { throw new Error('mock present submit failure') }
+        const backend = new WebGPUBackend(device, null)
+        backend.colorOutput = 'display-p3'
+        backend.canvasFormat = 'rgba8unorm'
+        backend.context = { getCurrentTexture: () => ({ width: 4, height: 4, createView: () => ({}) }) }
+        backend.textures.set('out', { width: 4, height: 4, view: {} })
+        backend.getBlitPipeline = () => ({})
+        backend.createBlitBindGroup = () => ({})
+        let rejectedErr = null
+        backend._canvasCopyRequests = [{ resolve: () => {}, reject: err => { rejectedErr = err } }]
+        let threw = false
+        try {
+            backend.present('out')
+        } catch (err) {
+            threw = /mock present submit failure/.test(err.message)
+        }
+        assert(threw, 'present must propagate submit failure')
+        assertEqual(liveBuffers.size, 0, 'present must destroy canvas-copy buffer on submit failure')
+        assert(rejectedErr && /mock present submit failure/.test(rejectedErr.message), 'present must reject spliced canvas-copy requests on submit failure')
+        assertEqual(doubleDestroys.length, 0, 'no double destroy in present')
+        backend.textures.clear()
+        backend.destroy()
+    }
+
+    // 3. retireDepthTexture handles onSubmittedWorkDone rejection without unhandledRejection or texture leak.
+    {
+        let unhandled = false
+        const onUnhandled = () => { unhandled = true }
+        process.on('unhandledRejection', onUnhandled)
+        try {
+            const { device, liveTextures, doubleDestroys } = createTrackingDevice()
+            device.queue.onSubmittedWorkDone = () => Promise.reject(new Error('mock device lost'))
+            const backend = new WebGPUBackend(device, null)
+            const depthTex = device.createTexture({ size: { width: 4, height: 4 }, format: 'depth24plus', usage: 1 })
+            backend.retireDepthTexture(depthTex)
+            await new Promise(resolve => setTimeout(resolve, 10))
+            assertEqual(unhandled, false, 'retireDepthTexture must not cause unhandledRejection')
+            assertEqual(liveTextures.size, 0, 'retireDepthTexture must destroy depth texture on rejection')
+            assertEqual(backend._retiredDepthTextures.length, 0, 'retireDepthTexture must remove texture from pending list on rejection')
+            assertEqual(doubleDestroys.length, 0, 'no double destroy in retireDepthTexture')
+            backend.destroy()
+        } finally {
+            process.off('unhandledRejection', onUnhandled)
+        }
+    }
+
+    // 4. endFrame clears commandEncoder when submit throws and tracks pending retiredStorageBuffers through destroy().
+    {
+        const { device, liveBuffers, doubleDestroys } = createTrackingDevice()
+        const backend = new WebGPUBackend(device, null)
+        backend.commandEncoder = { finish: () => ({ id: 'cmd-ef' }) }
+        backend.queue.submit = () => { throw new Error('mock endFrame submit failure') }
+        let threw = false
+        try {
+            backend.endFrame()
+        } catch (err) {
+            threw = /mock endFrame submit failure/.test(err.message)
+        }
+        assert(threw, 'endFrame must propagate submit failure')
+        assertEqual(backend.commandEncoder, null, 'endFrame must clear consumed commandEncoder even if submit throws')
+
+        let settleWorkDone
+        backend.queue.submit = () => {}
+        backend.queue.onSubmittedWorkDone = () => new Promise(resolve => { settleWorkDone = resolve })
+        const retiredBuf = device.createBuffer({ size: 64, usage: 1 })
+        backend.retiredStorageBuffers.push(retiredBuf)
+        backend.commandEncoder = { finish: () => ({ id: 'cmd-ef2' }) }
+        backend.endFrame()
+        assertEqual(liveBuffers.size, 1, 'retired buffer waits for onSubmittedWorkDone while backend is live')
+        backend.destroy()
+        assertEqual(liveBuffers.size, 0, 'destroy() must immediately destroy pending retiredStorageBuffers')
+        settleWorkDone()
+        await new Promise(resolve => setTimeout(resolve, 10))
+        assertEqual(doubleDestroys.length, 0, 'late onSubmittedWorkDone after destroy() must not double-destroy retired buffers')
+    }
+
+    // 5. createStorageTextureView fallback destroys GPUTexture when createView throws.
+    {
+        const { device, liveTextures, doubleDestroys } = createTrackingDevice({
+            createViewImpl: () => { throw new Error('mock storage createView failure') }
+        })
+        const backend = new WebGPUBackend(device, null)
+        let threw = false
+        try {
+            backend.createStorageTextureView({ name: 'output_texture' }, {}, { screenWidth: 4, screenHeight: 4 })
+        } catch (err) {
+            threw = /mock storage createView failure/.test(err.message)
+        }
+        assert(threw, 'createStorageTextureView must propagate createView failure')
+        assertEqual(liveTextures.size, 0, 'createStorageTextureView must destroy fallback texture on createView failure')
+        assert(!backend.storageTextures?.size, 'createStorageTextureView must not cache failed fallback texture')
+        assertEqual(doubleDestroys.length, 0, 'no double destroy in createStorageTextureView')
+        backend.destroy()
+    }
+})
+
 async function runTests() {
     console.log('\n=== Running WebGPU Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

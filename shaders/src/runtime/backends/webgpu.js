@@ -3007,7 +3007,7 @@ export class WebGPUBackend extends Backend {
         if (!texture) return
         if (!this._retiredDepthTextures) this._retiredDepthTextures = []
         this._retiredDepthTextures.push(texture)
-        this.device.queue.onSubmittedWorkDone().then(() => {
+        const finish = () => {
             const pending = this._retiredDepthTextures
             if (!pending) return
             const index = pending.indexOf(texture)
@@ -3016,7 +3016,8 @@ export class WebGPUBackend extends Backend {
             if (index === -1) return
             pending.splice(index, 1)
             texture.destroy()
-        })
+        }
+        this.device.queue.onSubmittedWorkDone().then(finish, finish)
     }
 
     /**
@@ -4010,7 +4011,17 @@ export class WebGPUBackend extends Backend {
                    GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
         })
 
-        const view = texture.createView()
+        let view
+        try {
+            view = texture.createView()
+        } catch (error) {
+            try {
+                texture?.destroy?.()
+            } catch {
+                // Preserve original createView error.
+            }
+            throw error
+        }
         this.storageTextures.set(key, { texture, view, width, height })
 
         return view
@@ -4527,17 +4538,21 @@ export class WebGPUBackend extends Backend {
     endFrame() {
         // Submit commands
         if (this.commandEncoder) {
-            const commandBuffer = this.commandEncoder.finish()
-            this.queue.submit([commandBuffer])
+            const encoder = this.commandEncoder
+            const commandBuffer = encoder.finish()
             this.commandEncoder = null
+            this.queue.submit([commandBuffer])
             // A resized storage buffer may still be referenced by commands
             // encoded earlier in this frame. Release it only after submission.
             if (this.retiredStorageBuffers.length > 0) {
                 const retired = this.retiredStorageBuffers.splice(0)
-                this.queue.onSubmittedWorkDone().then(
-                    () => retired.forEach(buffer => buffer.destroy()),
-                    () => retired.forEach(buffer => buffer.destroy())
-                )
+                if (!this._pendingRetiredStorageBuffers) this._pendingRetiredStorageBuffers = new Set()
+                this._pendingRetiredStorageBuffers.add(retired)
+                const releaseBatch = () => {
+                    if (!this._pendingRetiredStorageBuffers?.delete(retired)) return
+                    for (const buffer of retired) buffer.destroy()
+                }
+                this.queue.onSubmittedWorkDone().then(releaseBatch, releaseBatch)
             }
         }
     }
@@ -4634,7 +4649,19 @@ export class WebGPUBackend extends Backend {
             ? this._encodeCanvasCopy(commandEncoder, canvasTexture)
             : null
 
-        this.queue.submit([commandEncoder.finish()])
+        try {
+            this.queue.submit([commandEncoder.finish()])
+        } catch (error) {
+            if (copy) {
+                try {
+                    copy.buffer.destroy()
+                } catch {
+                    // Preserve original submit/finish failure.
+                }
+                for (const { reject } of copy.requests) reject(error)
+            }
+            throw error
+        }
 
         if (copy) this._resolveCanvasCopy(copy)
     }
@@ -4658,9 +4685,22 @@ export class WebGPUBackend extends Backend {
             for (const { reject } of requests) reject(new Error(`The canvas copy needs ${size} bytes, more than the device's maxBufferSize of ${limit}`))
             return null
         }
-        const buffer = this.device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
-        commandEncoder.copyTextureToBuffer({ texture: canvasTexture }, { buffer, bytesPerRow }, { width, height })
-        return { requests, buffer, format, bytesPerPixel, width, height, bytesPerRow }
+        let buffer = null
+        try {
+            buffer = this.device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+            commandEncoder.copyTextureToBuffer({ texture: canvasTexture }, { buffer, bytesPerRow }, { width, height })
+            return { requests, buffer, format, bytesPerPixel, width, height, bytesPerRow }
+        } catch (error) {
+            if (buffer) {
+                try {
+                    buffer.destroy()
+                } catch {
+                    // Preserve original copy encoding failure.
+                }
+            }
+            for (const { reject } of requests) reject(error)
+            throw error
+        }
     }
 
     /** @private */
@@ -4742,6 +4782,12 @@ export class WebGPUBackend extends Backend {
         this.storageBuffers.clear()
         for (const buffer of this.retiredStorageBuffers) buffer.destroy()
         this.retiredStorageBuffers = []
+        if (this._pendingRetiredStorageBuffers) {
+            for (const batch of this._pendingRetiredStorageBuffers) {
+                for (const buffer of batch) buffer.destroy()
+            }
+            this._pendingRetiredStorageBuffers.clear()
+        }
 
         for (const buffer of this.uniformBufferPool) {
             buffer?.destroy?.()
