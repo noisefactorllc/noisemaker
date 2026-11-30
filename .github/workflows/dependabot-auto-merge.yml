@@ -233,7 +233,9 @@ jobs:
               #    bump out of the body. Checked for ALL groups including
               #    "-patches": the group name is a Dependabot routing hint, not
               #    a guarantee, and a major hiding in any group must not merge.
-              *"-patches group"*|*"-minor group"*|*"-minor-major group"*|*"-major group"*)
+              #    Any "bump the <name> group" title counts, so groups without one
+              #    of these suffixes (such as "actions") are classified too.
+              *"-patches group"*|*"-minor group"*|*"-minor-major group"*|*"-major group"*|*"bump the "*" group "*)
                 PAIRS=$(body_pairs)
                 if [ -z "$PAIRS" ]; then
                   echo "Grouped PR body has no parseable version pairs — leaving open for review: $TITLE"
