@@ -313,16 +313,17 @@ export class WebGL2FrameExportAdapter {
         }
 
         const gl = this.gl
+        let frame = null
         let readFailed = false
+        let cleanupError = null
         try {
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.pbo)
             gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, slot.data)
-            return slot.frame
+            frame = slot.frame
         } catch (error) {
             readFailed = true
             throw error
         } finally {
-            let cleanupError = null
             try {
                 gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
             } catch (error) {
@@ -333,8 +334,9 @@ export class WebGL2FrameExportAdapter {
             } catch (error) {
                 cleanupError = firstError(cleanupError, error)
             }
-            if (!readFailed && cleanupError) throw cleanupError
         }
+        if (!readFailed && cleanupError) throw cleanupError
+        return frame
     }
 
     destroySlot(slot) {
@@ -405,7 +407,9 @@ export class WebGL2FrameExportAdapter {
         let vertexShader = null
         let fragmentShader = null
         let handle = null
+        let program = null
         let failed = false
+        let cleanupError = null
         try {
             vertexShader = this._compileShader(gl.VERTEX_SHADER, DEFAULT_VERTEX_SHADER)
             fragmentShader = this._compileShader(gl.FRAGMENT_SHADER, fragmentSource)
@@ -419,7 +423,7 @@ export class WebGL2FrameExportAdapter {
                 const message = gl.getProgramInfoLog(handle) || 'unknown link error'
                 throw new Error(`Failed to link WebGL2 frame export program: ${message}`)
             }
-            return {
+            program = {
                 handle,
                 textureLocation: gl.getUniformLocation(handle, 'u_texture'),
                 alphaModeLocation: gl.getUniformLocation(handle, 'u_alphaMode')
@@ -433,7 +437,6 @@ export class WebGL2FrameExportAdapter {
             }
             throw error
         } finally {
-            let cleanupError = null
             try {
                 deleteIfPresent(gl, 'deleteShader', vertexShader)
             } catch (error) {
@@ -444,15 +447,16 @@ export class WebGL2FrameExportAdapter {
             } catch (error) {
                 cleanupError = firstError(cleanupError, error)
             }
-            if (!failed && cleanupError) {
-                try {
-                    deleteIfPresent(gl, 'deleteProgram', handle)
-                } catch {
-                    // Preserve the shader cleanup failure.
-                }
-                throw cleanupError
-            }
         }
+        if (!failed && cleanupError) {
+            try {
+                deleteIfPresent(gl, 'deleteProgram', handle)
+            } catch {
+                // Preserve the shader cleanup failure.
+            }
+            throw cleanupError
+        }
+        return program
     }
 
     _resetState() {
