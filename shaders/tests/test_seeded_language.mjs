@@ -672,3 +672,26 @@ test('choices() excludes UI group header labels ending in :', async () => {
     }
     assert.ok(headerParamCount >= 11, `expected at least 11 header-bearing choice parameters, got ${headerParamCount}`)
 })
+
+test('a let that holds an effect with an array literal saves and reopens with its source, keys and values', () => {
+    const stripLoc = v => JSON.parse(JSON.stringify(v, (k, val) => (k === 'loc' ? undefined : val)))
+    for (const [src, edit] of [
+        ['search synth, filter\nseed 5\nlet t = tint(color: [1, 0, 0])\nnoise(scaleX: rand(1, 9)).t().write(o0)', null],
+        ['search synth, filter\nseed 5\nlet t = tint(color: [1, 0, 0])\nnoise(scaleX: rand(1, 9)).t().write(o0)', steps => { steps[1].args.alpha = 0.3 }],
+        ['search synth, filter\nseed 5\nlet a = [0, 1, 0]\nlet t = tint(color: a)\nnoise(scaleX: rand(1, 9)).t().write(o0)', steps => { steps[1].args.alpha = 0.3 }],
+    ]) {
+        const first = compile(src)
+        assert.deepEqual(errors(first), [], src)
+        if (edit) edit(allSteps(first.plans))
+        const text = unparse(first)
+        assert.doesNotMatch(text, /object Object/, text)
+        assert.match(text, /^seed 5$/m, text)
+        assert.match(text, /let t = tint\(color: (\[1, 0, 0\]|a)\)/, text)
+        const second = compile(text)
+        assert.deepEqual(errors(second), [], text)
+        assert.deepEqual(allSteps(second.plans).map(s => stripLoc(plain(s.args))), allSteps(first.plans).map(s => stripLoc(plain(s.args))), text)
+        const drawn = c => allSteps(c.plans).map(s => Object.keys(s.randomSources ?? {}).concat(Object.keys(s.inheritedSeeds ?? {})).sort())
+        assert.deepEqual(drawn(second), drawn(first), text)
+        assert.equal(unparse(second), text, `second unparse must stabilize:\n${text}`)
+    }
+})
