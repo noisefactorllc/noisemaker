@@ -1702,14 +1702,46 @@ export class CanvasRenderer {
                 // accepted graph, its programs and its surfaces in place, so
                 // the next frames render the accepted program.
                 const newGraph = compileGraphFor(compilationPipeline, dsl, { shaderOverrides, graph })
-                if (newGraph) {
-                    await compilationPipeline.compilePrograms(newGraph)
-                    if (!this._isLifecycleCurrent(lifecycleGeneration) ||
-                        this._pipeline !== compilationPipeline) {
-                        return null
+                // The accepted graph's programs, which a refused swap gives
+                // back: the candidate's programs can share their ids.
+                const backend = compilationPipeline.backend
+                const backendPrograms = backend?.programs
+                const acceptedPrograms = backendPrograms instanceof Map ? new Map(backendPrograms) : null
+                const retainedPrograms = acceptedPrograms && backend ? new Set(acceptedPrograms.values()) : null
+                const releaseReplacedAccepted = () => {
+                    if (!acceptedPrograms || !backendPrograms) return
+                    for (const [id, program] of acceptedPrograms) {
+                        if (backendPrograms.get(id) !== program) {
+                            backend.releaseProgram?.(program)
+                        }
                     }
                 }
-                if (!newGraph || !swapGraph(compilationPipeline, newGraph)) {
+                if (retainedPrograms) backend._retainedPrograms = retainedPrograms
+                let swapped = false
+                try {
+                    if (newGraph) {
+                        await compilationPipeline.compilePrograms(newGraph)
+                        if (!this._isLifecycleCurrent(lifecycleGeneration) ||
+                            this._pipeline !== compilationPipeline) {
+                            releaseReplacedAccepted()
+                            return null
+                        }
+                    }
+                    swapped = Boolean(newGraph) && swapGraph(compilationPipeline, newGraph)
+                    if (!swapped && newGraph) {
+                        // The swap refused the candidate: the accepted graph
+                        // keeps running with its own programs back until the
+                        // replacement pipeline below takes over.
+                        if (acceptedPrograms) compilationPipeline.restorePrograms(acceptedPrograms)
+                    } else if (newGraph) {
+                        releaseReplacedAccepted()
+                    }
+                } finally {
+                    if (retainedPrograms && backend._retainedPrograms === retainedPrograms) {
+                        backend._retainedPrograms = null
+                    }
+                }
+                if (!newGraph || !swapped) {
                     // Recompile failed, need to create a new pipeline from scratch.
                     // This is a first pipeline in every respect except that one
                     // already existed, so it takes the same graph handoff — the

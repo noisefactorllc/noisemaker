@@ -46,9 +46,10 @@ test('scene-graph pushes cannot run publication jobs', () => {
 })
 
 // The release gate: the verify-source step that requires a passed shaders.yml run on main for the release commit.
-// Its own script runs here with stand-ins for git and gh, and a sleep that moves the shell's clock by its argument
+// Its own script runs here with stand-ins for git, gh and jq, and a sleep that moves the shell's clock by its argument
 // at once. The gh stand-in answers from a fixture of workflow runs, keeps the runs that the query's event names,
-// and applies the step's own --jq filter.
+// and applies the step's own --jq filter. The jq stand-in evaluates the jq programs the gate and the gh stand-in
+// use, so the suite needs no jq binary beyond the dependencies package.json declares.
 const GATE = 'Require a passed shaders.yml run on main for the release commit'
 const gateStep = () => jobBlock(workflow('release'), 'verify-source')
   .match(new RegExp(`\\n {4}- name: ${GATE.replaceAll('.', '\\.')}\\n([\\s\\S]*?)(?=\\n {4}- |\\n {4}#|$)`))?.[1] ?? ''
@@ -62,6 +63,44 @@ const runGate = (t, fixtures) => {
   const sha = 'b'.repeat(40)
   const tool = (name, body) => { writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`); chmodSync(join(dir, name), 0o755) }
   tool('git', '[ "$1" = rev-parse ] && [ "$2" = "$GITHUB_SHA^{commit}" ] && { echo "$GITHUB_SHA"; exit 0; }\nexit 2')
+  // jq stand-in: evaluates exactly the jq programs the gate script and the gh stand-in
+  // run, and refuses anything else. Node is the suite's only declared runtime.
+  writeFileSync(join(dir, 'jq.mjs'), `\
+import { readFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+const named = {}
+let program = null
+let file = null
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--arg') { named[args[i + 1]] = args[i + 2]; i += 2 }
+  else if (program === null) program = args[i]
+  else if (file === null) file = args[i]
+  else { console.error('jq stand-in: unexpected argument'); process.exit(2) }
+}
+const input = JSON.parse(file ? readFileSync(file, 'utf8') : readFileSync(0, 'utf8'))
+const shape = program.replace(/\\s+/g, ' ').trim()
+const out = (() => {
+  switch (shape) {
+    case '.workflow_runs |= map(select($e == "" or .event == $e))': {
+      const event = named.e ?? ''
+      return { ...input, workflow_runs: (input.workflow_runs ?? []).filter(run => event === '' || run.event === event) }
+    }
+    case '[.workflow_runs[] | select(.head_branch == "main") | {status, conclusion}]':
+      return (input.workflow_runs ?? [])
+        .filter(run => run.head_branch === 'main')
+        .map(run => ({ status: run.status ?? null, conclusion: run.conclusion ?? null }))
+    case '[.[] | select(.conclusion == "success")] | length':
+      return input.filter(run => run.conclusion === 'success').length
+    case '[.[] | select(.status != "completed")] | length':
+      return input.filter(run => run.status !== 'completed').length
+    default:
+      console.error('jq stand-in: unsupported program ' + program)
+      process.exit(3)
+  }
+})()
+console.log(JSON.stringify(out, null, 2))
+`)
+  tool('jq', 'exec node "$(dirname "$0")/jq.mjs" "$@"')
   tool('gh', [
     '[ "$1" = api ] && [ "$3" = --jq ] || exit 2',
     'echo "$2" >> "$CALLS"',

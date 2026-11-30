@@ -740,8 +740,17 @@ export class Pipeline {
         if (!graph || !graph.passes) return
 
         this.isCompiling = true
-        const programs = this.backend?.programs
+        const backend = this.backend
+        const programs = backend?.programs
         const accepted = programs instanceof Map ? new Map(programs) : null
+        // Hold the accepted programs while candidate programs compile: a later
+        // pass can still fail, and restorePrograms() below must hand back live
+        // programs, not handles compileProgram() already released. The backend
+        // skips its own overwrite release while the set is armed.
+        const ownsRetention = Boolean(accepted && backend && !backend._retainedPrograms)
+        if (ownsRetention) {
+            backend._retainedPrograms = new Set(accepted.values())
+        }
 
         try {
             const compiled = new Set()
@@ -759,13 +768,22 @@ export class Pipeline {
                     }
                 }
 
-                await this.backend.compileProgram(pass.program, spec)
+                await backend.compileProgram(pass.program, spec)
                 compiled.add(pass.program)
+            }
+
+            if (ownsRetention) {
+                for (const [id, program] of accepted) {
+                    if (programs.get(id) !== program) backend.releaseProgram?.(program)
+                }
             }
         } catch (error) {
             if (accepted) this.restorePrograms(accepted)
             throw error
         } finally {
+            if (ownsRetention && backend._retainedPrograms) {
+                backend._retainedPrograms = null
+            }
             this.isCompiling = false
         }
     }
