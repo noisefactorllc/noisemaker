@@ -36,6 +36,8 @@ function createTrackingGL(options = {}) {
     const {
         failFragmentCompile = false,
         failLink = false,
+        failReadPixels = false,
+        failBlitFramebuffer = false,
         activeUniformBlocks = 0,
         uniformBlockSizes = [],
         maxUniformBlockSize = 16384
@@ -47,7 +49,8 @@ function createTrackingGL(options = {}) {
         buffers: new Set(),
         textures: new Set(),
         vertexArrays: new Set(),
-        framebuffers: new Set()
+        framebuffers: new Set(),
+        renderbuffers: new Set()
     }
 
     const counts = {
@@ -56,7 +59,8 @@ function createTrackingGL(options = {}) {
         createBuffer: 0, deleteBuffer: 0,
         createTexture: 0, deleteTexture: 0,
         createVertexArray: 0, deleteVertexArray: 0,
-        createFramebuffer: 0, deleteFramebuffer: 0
+        createFramebuffer: 0, deleteFramebuffer: 0,
+        createRenderbuffer: 0, deleteRenderbuffer: 0
     }
 
     const doubleDeletes = []
@@ -123,6 +127,20 @@ function createTrackingGL(options = {}) {
                 value = () => trackCreate('framebuffers', 'createFramebuffer')
             } else if (prop === 'deleteFramebuffer') {
                 value = (fbo) => trackDelete('framebuffers', 'deleteFramebuffer', fbo)
+            } else if (prop === 'createRenderbuffer') {
+                value = () => trackCreate('renderbuffers', 'createRenderbuffer')
+            } else if (prop === 'deleteRenderbuffer') {
+                value = (rb) => trackDelete('renderbuffers', 'deleteRenderbuffer', rb)
+            } else if (prop === 'checkFramebufferStatus') {
+                value = () => gl.FRAMEBUFFER_COMPLETE
+            } else if (prop === 'readPixels') {
+                value = () => {
+                    if (failReadPixels) throw new Error('mock readPixels failure')
+                }
+            } else if (prop === 'blitFramebuffer') {
+                value = () => {
+                    if (failBlitFramebuffer) throw new Error('mock blitFramebuffer failure')
+                }
             } else if (prop === 'getShaderParameter') {
                 value = (shader, pname) => {
                     if (pname === gl.COMPILE_STATUS) {
@@ -412,6 +430,114 @@ test('destroy during active outer program retention frees both current and retai
     // Simulate teardown occurring while retention is active
     backend.destroy()
     assertAllReleased(live, doubleDeletes, 'destroy during retention')
+})
+
+test('copyTexture deletes temporary readFbo on repeated calls and on blitFramebuffer error', () => {
+    const { gl, live, counts, doubleDeletes } = createTrackingGL()
+    const backend = new WebGL2Backend(gl, null)
+
+    backend.createTexture('src_tex', { width: 4, height: 4, format: 'rgba8', usage: ['sample'] })
+    backend.createTexture('dst_tex', { width: 4, height: 4, format: 'rgba8', usage: ['sample'] })
+    assertEqual(live.framebuffers.size, 0, 'neither sample-only texture has an FBO yet')
+
+    backend.copyTexture('src_tex', 'dst_tex')
+    assertEqual(live.framebuffers.size, 1, 'only cached dst_tex drawFbo remains live')
+    backend.copyTexture('src_tex', 'dst_tex')
+    assertEqual(live.framebuffers.size, 1, 'repeated copyTexture must not leak readFbo')
+    assertEqual(counts.createFramebuffer, 3, '2 temporary readFbos + 1 cached drawFbo')
+    assertEqual(counts.deleteFramebuffer, 2, 'both temporary readFbos deleted')
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'copyTexture repeated + destroy')
+
+    const { gl: glErr, live: liveErr, doubleDeletes: ddErr } = createTrackingGL({ failBlitFramebuffer: true })
+    const backendErr = new WebGL2Backend(glErr, null)
+    backendErr.createTexture('src_tex', { width: 4, height: 4, format: 'rgba8', usage: ['sample'] })
+    backendErr.createTexture('dst_tex', { width: 4, height: 4, format: 'rgba8', usage: ['sample'] })
+    let threw = false
+    try {
+        backendErr.copyTexture('src_tex', 'dst_tex')
+    } catch (err) {
+        threw = err.message === 'mock blitFramebuffer failure'
+    }
+    assert(threw, 'expected blitFramebuffer error')
+    assertEqual(liveErr.framebuffers.size, 1, 'temporary readFbo deleted even when blitFramebuffer throws')
+    backendErr.destroy()
+    assertAllReleased(liveErr, ddErr, 'copyTexture error + destroy')
+})
+
+test('destroy frees mipmap FBOs and remaining fbos regardless of skipTextures', () => {
+    const { gl, live, doubleDeletes } = createTrackingGL()
+    const backend = new WebGL2Backend(gl, null)
+
+    backend.createTexture('mip_tex', { width: 8, height: 8, format: 'rgba8', usage: ['render', 'sample'], mipmaps: true })
+    backend.generateMipmaps(['mip_tex'])
+    assert(backend._mipReadFbo && backend._mipDrawFbo, 'mipmap FBOs allocated')
+    // Attach a depth buffer and an orphan MRT FBO to verify skipTextures teardown frees them too
+    const orphanMrt = backend.createMRTFBO('mrt_orphan', [backend.textures.get('mip_tex').handle])
+    backend.ensureDepthBuffer(orphanMrt, 8, 8)
+    assertEqual(live.framebuffers.size, 4, 'render FBO + 2 mip FBOs + MRT FBO live')
+    assertEqual(live.renderbuffers.size, 1, 'depth renderbuffer live')
+
+    // Mimic Pipeline.dispose(): destroyTexture for registered textures, then destroy({ skipTextures: true })
+    backend.destroyTexture('mip_tex')
+    backend.destroy({ skipTextures: true })
+    assertEqual(backend._mipReadFbo, null, '_mipReadFbo cleared')
+    assertEqual(backend._mipDrawFbo, null, '_mipDrawFbo cleared')
+    assertAllReleased(live, doubleDeletes, 'mipmap + orphan FBOs + destroy(skipTextures)')
+})
+
+test('readPixels deletes its temporary FBO even when gl.readPixels throws', () => {
+    const { gl, live, counts, doubleDeletes } = createTrackingGL({ failReadPixels: true })
+    const backend = new WebGL2Backend(gl, null)
+
+    backend.createTexture('read_tex', { width: 4, height: 4, format: 'rgba8', usage: ['sample'] })
+    let threw = false
+    try {
+        backend.readPixels('read_tex')
+    } catch (err) {
+        threw = err.message === 'mock readPixels failure'
+    }
+    assert(threw, 'expected mock readPixels failure')
+    assertEqual(counts.createFramebuffer, 1, 'temporary FBO created')
+    assertEqual(counts.deleteFramebuffer, 1, 'temporary FBO deleted on readPixels throw')
+    assertEqual(live.framebuffers.size, 0, 'no leaked FBO after readPixels throw')
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'readPixels error + destroy')
+})
+
+test('overwriting existing IDs in createTexture, createTexture3D, createCubeTexture, and createFBO leaks zero handles', () => {
+    const { gl, live, doubleDeletes } = createTrackingGL()
+    const backend = new WebGL2Backend(gl, null)
+
+    const t2dFirst = backend.createTexture('tex_2d', { width: 4, height: 4, format: 'rgba8', usage: ['render', 'sample'] })
+    const fboFirst = backend.fbos.get('tex_2d')
+    backend.ensureDepthBuffer(fboFirst, 4, 4)
+    const t2dSecond = backend.createTexture('tex_2d', { width: 8, height: 8, format: 'rgba8', usage: ['render', 'sample'] })
+    assert(!live.textures.has(t2dFirst), 'overwritten 2D texture deleted')
+    assert(!live.framebuffers.has(fboFirst), 'overwritten 2D texture FBO deleted')
+    assertEqual(live.renderbuffers.size, 0, 'overwritten FBO depth renderbuffer deleted')
+    assert(live.textures.has(t2dSecond), 'replacement 2D texture live')
+
+    const fboBeforeDirectOverwrite = backend.fbos.get('tex_2d')
+    backend.createFBO('tex_2d', t2dSecond)
+    assert(!live.framebuffers.has(fboBeforeDirectOverwrite), 'overwritten FBO deleted by createFBO')
+
+    const t3dFirst = backend.createTexture3D('tex_3d', { width: 4, height: 4, depth: 4, format: 'rgba8' })
+    const t3dSecond = backend.createTexture3D('tex_3d', { width: 4, height: 4, depth: 4, format: 'rgba8' })
+    assert(!live.textures.has(t3dFirst), 'overwritten 3D texture deleted')
+    assert(live.textures.has(t3dSecond), 'replacement 3D texture live')
+
+    const cubeFirst = backend.createCubeTexture('tex_cube', { size: 4, format: 'rgba8', usage: ['render'] }).handle
+    const cubeFboFirst = backend.fbos.get('tex_cube')
+    const cubeSecond = backend.createCubeTexture('tex_cube', { size: 8, format: 'rgba8', usage: ['render'] }).handle
+    assert(!live.textures.has(cubeFirst), 'overwritten cube texture deleted')
+    assert(!live.framebuffers.has(cubeFboFirst), 'overwritten cube FBO deleted')
+    assert(live.textures.has(cubeSecond), 'replacement cube texture live')
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'texture/FBO overwrites + destroy')
 })
 
 async function runTests() {

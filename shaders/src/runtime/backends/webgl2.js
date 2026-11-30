@@ -442,6 +442,10 @@ ${DISPLAY_P3_GLSL}
 
         gl.bindTexture(gl.TEXTURE_2D, null)
 
+        if (this.textures.has(id) || this.fbos.has(id)) {
+            this.destroyTexture(id)
+        }
+
         this.textures.set(id, {
             handle: texture,
             width: spec.width,
@@ -499,6 +503,11 @@ ${DISPLAY_P3_GLSL}
         }
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        const previousFbo = this.fbos.get(id)
+        if (previousFbo && previousFbo !== fbo) {
+            this.releaseDepthBuffer(previousFbo)
+            gl.deleteFramebuffer(previousFbo)
+        }
         this.fbos.set(id, fbo)
     }
 
@@ -592,6 +601,11 @@ ${DISPLAY_P3_GLSL}
         }
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        const previousFbo = this.fbos.get(id)
+        if (previousFbo && previousFbo !== fbo) {
+            this.releaseDepthBuffer(previousFbo)
+            gl.deleteFramebuffer(previousFbo)
+        }
         this.fbos.set(id, fbo)
         return fbo
     }
@@ -633,6 +647,10 @@ ${DISPLAY_P3_GLSL}
         gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
 
         gl.bindTexture(gl.TEXTURE_3D, null)
+
+        if (this.textures.has(id) || this.fbos.has(id)) {
+            this.destroyTexture(id)
+        }
 
         this.textures.set(id, {
             handle: texture,
@@ -677,6 +695,10 @@ ${DISPLAY_P3_GLSL}
         gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
         gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
         gl.bindTexture(gl.TEXTURE_CUBE_MAP, null)
+
+        if (this.textures.has(id) || this.fbos.has(id)) {
+            this.destroyTexture(id)
+        }
 
         this.textures.set(id, {
             handle,
@@ -1044,40 +1066,43 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const { handle, width, height, glFormat } = tex
 
         const fbo = gl.createFramebuffer()
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, 0)
-
         const out = new Uint8Array(width * height * 4)
-        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
-            const isFloat = glFormat && (glFormat.type === gl.HALF_FLOAT || glFormat.type === gl.FLOAT)
-            if (glFormat?.format === gl.RED) {
-                // One channel per pixel, expanded to greyscale on the way out.
-                // This assumes IMPLEMENTATION_COLOR_READ_FORMAT/TYPE for these
-                // attachments is RED/FLOAT, which holds on ANGLE (Chrome, every
-                // browser this runs in). A driver reporting something else
-                // would need the pair queried and a conversion here.
-                const pixels = width * height
-                const buf = isFloat ? new Float32Array(pixels) : new Uint8Array(pixels)
-                gl.readPixels(0, 0, width, height, gl.RED, isFloat ? gl.FLOAT : gl.UNSIGNED_BYTE, buf)
-                for (let i = 0; i < pixels; i++) {
-                    const v = isFloat ? Math.max(0, Math.min(255, Math.round(buf[i] * 255))) : buf[i]
-                    out[i * 4] = v
-                    out[i * 4 + 1] = v
-                    out[i * 4 + 2] = v
-                    out[i * 4 + 3] = 255
+        try {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, 0)
+
+            if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+                const isFloat = glFormat && (glFormat.type === gl.HALF_FLOAT || glFormat.type === gl.FLOAT)
+                if (glFormat?.format === gl.RED) {
+                    // One channel per pixel, expanded to greyscale on the way out.
+                    // This assumes IMPLEMENTATION_COLOR_READ_FORMAT/TYPE for these
+                    // attachments is RED/FLOAT, which holds on ANGLE (Chrome, every
+                    // browser this runs in). A driver reporting something else
+                    // would need the pair queried and a conversion here.
+                    const pixels = width * height
+                    const buf = isFloat ? new Float32Array(pixels) : new Uint8Array(pixels)
+                    gl.readPixels(0, 0, width, height, gl.RED, isFloat ? gl.FLOAT : gl.UNSIGNED_BYTE, buf)
+                    for (let i = 0; i < pixels; i++) {
+                        const v = isFloat ? Math.max(0, Math.min(255, Math.round(buf[i] * 255))) : buf[i]
+                        out[i * 4] = v
+                        out[i * 4 + 1] = v
+                        out[i * 4 + 2] = v
+                        out[i * 4 + 3] = 255
+                    }
+                } else if (isFloat) {
+                    const buf = new Float32Array(width * height * 4)
+                    gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, buf)
+                    for (let i = 0; i < out.length; i++) {
+                        out[i] = Math.max(0, Math.min(255, Math.round(buf[i] * 255)))
+                    }
+                } else {
+                    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out)
                 }
-            } else if (isFloat) {
-                const buf = new Float32Array(width * height * 4)
-                gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, buf)
-                for (let i = 0; i < out.length; i++) {
-                    out[i] = Math.max(0, Math.min(255, Math.round(buf[i] * 255)))
-                }
-            } else {
-                gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out)
             }
+        } finally {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            gl.deleteFramebuffer(fbo)
         }
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-        gl.deleteFramebuffer(fbo)
 
         const flipped = new Uint8Array(width * height * 4)
         const rowBytes = width * 4
@@ -1194,36 +1219,44 @@ ${MEDIA_DISPLAY_P3_GLSL}
         // Use blitFramebuffer for efficient texture copy
         // Create temporary FBOs if needed
         let readFbo = this.fbos.get(srcId)
+        let temporaryReadFbo = false
         if (!readFbo) {
             readFbo = gl.createFramebuffer()
-            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readFbo)
-            gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, srcTex.handle, 0)
-        } else {
-            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readFbo)
+            temporaryReadFbo = true
         }
 
-        let drawFbo = this.fbos.get(dstId)
-        if (!drawFbo) {
-            drawFbo = gl.createFramebuffer()
-            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo)
-            gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dstTex.handle, 0)
-            // Store for future use
-            this.fbos.set(dstId, drawFbo)
-        } else {
-            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo)
+        try {
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readFbo)
+            if (temporaryReadFbo) {
+                gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, srcTex.handle, 0)
+            }
+
+            let drawFbo = this.fbos.get(dstId)
+            if (!drawFbo) {
+                drawFbo = gl.createFramebuffer()
+                gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo)
+                gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dstTex.handle, 0)
+                // Store for future use
+                this.fbos.set(dstId, drawFbo)
+            } else {
+                gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo)
+            }
+
+            // Blit the texture
+            gl.blitFramebuffer(
+                0, 0, srcTex.width, srcTex.height,
+                0, 0, dstTex.width, dstTex.height,
+                gl.COLOR_BUFFER_BIT,
+                gl.NEAREST
+            )
+        } finally {
+            // Unbind and clean up temporary read FBO
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
+            if (temporaryReadFbo) {
+                gl.deleteFramebuffer(readFbo)
+            }
         }
-
-        // Blit the texture
-        gl.blitFramebuffer(
-            0, 0, srcTex.width, srcTex.height,
-            0, 0, dstTex.width, dstTex.height,
-            gl.COLOR_BUFFER_BIT,
-            gl.NEAREST
-        )
-
-        // Unbind
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
     }
 
     /**
@@ -2561,16 +2594,32 @@ ${MEDIA_DISPLAY_P3_GLSL}
             this.defaultTexture = null
         }
 
-        // Depth renderbuffers live outside this.textures, so free them
-        // explicitly — destroyTexture only releases per-texture FBOs.
+        if (this._mipReadFbo) {
+            gl.deleteFramebuffer(this._mipReadFbo)
+            this._mipReadFbo = null
+        }
+
+        if (this._mipDrawFbo) {
+            gl.deleteFramebuffer(this._mipDrawFbo)
+            this._mipDrawFbo = null
+        }
+
+        for (const fbo of this.fbos.values()) {
+            if (fbo) {
+                this.releaseDepthBuffer(fbo)
+                gl.deleteFramebuffer(fbo)
+            }
+        }
+        this.fbos.clear()
+
+        // Depth renderbuffers live outside this.textures, so free any remaining
+        // entries explicitly — destroyTexture only releases per-texture FBOs.
         for (const entry of this.depthBuffers.values()) {
             if (entry?.buffer) {
                 gl.deleteRenderbuffer(entry.buffer)
             }
         }
         this.depthBuffers.clear()
-
-        this.fbos.clear()
 
         if (options?.loseContext) {
             const loseCtx = gl.getExtension('WEBGL_lose_context')
