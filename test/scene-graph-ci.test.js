@@ -153,12 +153,12 @@ test('shaders-2x.yml keeps every main shader test across its CPU and GPU jobs', 
 test('Linux runs the shared GPU contracts while device-specific pins stay on the existing runner', () => {
   const line = workflow('shaders-2x'), linux = jobBlock(line, 'gpu-linux'), apple = jobBlock(line, 'gpu')
   assert.match(linux, /\n {4}if: github\.ref == 'refs\/heads\/2\.x'\n/)
-  assert.match(linux, /\n {6}group: noisemaker-gpu\n/)
+  assert.match(linux, /\n {6}group: noisemaker-linux-gpu\n/)
   assert.match(linux, /\n {6}labels: \[noisemaker-linux-gpu\]\n/)
   assert.match(linux, /\n {6}NOISEMAKER_TEST_GPU: nvidia\n/)
   assert.match(linux, /persist-credentials: false/)
   assert.match(linux, /run: npm ci --ignore-scripts/)
-  for (const suite of ['alpha', 'landscape', 'particles', 'storage-textures', 'classic-effects', 'orientation']) {
+  for (const suite of ['landscape', 'storage-textures']) {
     const command = new RegExp(`^ {6}run: npm run test:shaders:${suite}$`, 'm')
     assert.match(linux, command, `${suite} runs unchanged on Linux`)
     assert.doesNotMatch(apple, command, `${suite} runs once per workflow`)

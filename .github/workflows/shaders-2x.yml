@@ -143,21 +143,31 @@ jobs:
     - name: Verify pixel pins on both GPU backends
       run: npm run test:shaders:pins
 
+    - name: Verify alpha compositing on both GPU backends
+      run: npm run test:shaders:alpha
+
     - name: Verify WebGPU frame export matches canvas presentation
       run: npm run test:shaders:frame-export-orientation
+
+    - name: Verify particle heightmaps and focus on both GPU backends
+      run: npm run test:shaders:particles
+
+    - name: Verify classicNoisedeck/effects matches WebGL2 on WebGPU
+      run: npm run test:shaders:classic-effects
+
+    - name: Verify effects show their input unmirrored on both GPU backends
+      run: npm run test:shaders:orientation
 
     # Every effect's render case against its pin, on both backends. A pin
     # baseline holds this runner's GPU model.
     - name: Verify the Portable migration's pins on both GPU backends
       run: npm run test:shaders:portable:gpu
 
-  # Shared backend contracts run on Linux hardware. Device-bound scene and
-  # catalog pins remain in the existing GPU jobs.
   gpu-linux:
     name: Linux GPU tests
     if: github.ref == 'refs/heads/2.x'
     runs-on:
-      group: noisemaker-gpu
+      group: noisemaker-linux-gpu
       labels: [noisemaker-linux-gpu]
     timeout-minutes: 25
     permissions:
@@ -181,23 +191,11 @@ jobs:
     - name: Install Playwright browsers
       run: node node_modules/playwright/cli.js install chromium
 
-    - name: Verify alpha compositing on both GPU backends
-      run: npm run test:shaders:alpha
-
     - name: Verify voxel heightfields and landscape rendering on both GPU backends
       run: npm run test:shaders:landscape
 
-    - name: Verify particle heightmaps and focus on both GPU backends
-      run: npm run test:shaders:particles
-
     - name: Verify declared storage texture targets on both GPU backends
       run: npm run test:shaders:storage-textures
-
-    - name: Verify classicNoisedeck/effects matches WebGL2 on WebGPU
-      run: npm run test:shaders:classic-effects
-
-    - name: Verify effects show their input unmirrored on both GPU backends
-      run: npm run test:shaders:orientation
 
   bundle:
     name: Bundle shaders
