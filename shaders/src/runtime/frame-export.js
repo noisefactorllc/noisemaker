@@ -50,11 +50,18 @@ export class FrameExportQueue {
         const destroyError = this._destroySlots()
         this._configured = false
         if (destroyError) throw destroyError
+        if (this._closed) return
 
+        const adapter = this.adapter
         try {
             for (let i = 0; i < this._slots.length; i++) {
                 const record = this._slots[i]
-                record.adapterSlot = this.adapter.createSlot(i, descriptor)
+                const adapterSlot = adapter.createSlot(i, descriptor)
+                if (this._closed) {
+                    adapter.destroySlot(adapterSlot)
+                    return
+                }
+                record.adapterSlot = adapterSlot
                 record.created = true
             }
         } catch (error) {
@@ -94,11 +101,13 @@ export class FrameExportQueue {
         try {
             this.adapter.begin(record.adapterSlot, textureId, timestamp)
         } catch (error) {
+            if (this._closed) return false
             this._release(record)
             this.stats.failed++
             this._report(error)
             return false
         }
+        if (this._closed || !this._configured) return false
 
         this.stats.accepted++
         return true
@@ -107,6 +116,7 @@ export class FrameExportQueue {
     poll() {
         if (!this._configured || this._closed) return
 
+        const adapter = this.adapter
         for (let i = 0; i < this._slots.length; i++) {
             const record = this._slots[i]
             if (!record.pending) continue
@@ -116,17 +126,20 @@ export class FrameExportQueue {
             let onFrame
             let context
             try {
-                const ready = this.adapter.poll(record.adapterSlot)
+                const ready = adapter.poll(record.adapterSlot)
+                if (this._closed) return
                 if (ready === false) continue
                 if (ready !== true) {
                     throw new TypeError('Frame export adapter poll must return a boolean')
                 }
 
-                frame = this.adapter.read(record.adapterSlot)
+                frame = adapter.read(record.adapterSlot)
+                if (this._closed) return
                 timestamp = record.timestamp
                 onFrame = record.onFrame
                 context = record.context
             } catch (error) {
+                if (this._closed) return
                 this._release(record)
                 this.stats.failed++
                 this._report(error)
@@ -141,6 +154,7 @@ export class FrameExportQueue {
                 this.stats.failed++
                 this._report(error)
             }
+            if (this._closed) return
         }
     }
 

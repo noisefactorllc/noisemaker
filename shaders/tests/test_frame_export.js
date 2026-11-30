@@ -404,3 +404,163 @@ test('FrameExportQueue backendLost close abandons every slot and adapter referen
     assert.equal(queue.stats.accepted,
         queue.stats.completed + queue.stats.failed + queue.stats.dropped)
 })
+
+test('FrameExportQueue destroys just-created slot and stops when createSlot re-entrantly closes queue', () => {
+    const events = []
+    let queue
+    const adapter = {
+        createSlot(index) {
+            events.push(['create', index])
+            const slot = { index }
+            if (index === 0) queue.close()
+            return slot
+        },
+        begin() {},
+        poll() { return false },
+        read() { return null },
+        destroySlot(slot) { events.push(['destroy', slot.index]) }
+    }
+    queue = new FrameExportQueue(adapter, { slots: 2 })
+
+    queue.configure({ width: 4, height: 4 })
+
+    assert.deepEqual(events, [['create', 0], ['destroy', 0]])
+    assert.equal(queue.adapter, null)
+    assert.equal(queue.available, false)
+})
+
+test('FrameExportQueue stops reconfigure when destroySlot re-entrantly closes queue', () => {
+    const events = []
+    let queue
+    const adapter = {
+        createSlot(index, descriptor) {
+            events.push(['create', index, descriptor.width])
+            return { index }
+        },
+        begin() {},
+        poll() { return false },
+        read() { return null },
+        destroySlot(slot) {
+            events.push(['destroy', slot.index])
+            queue.close()
+        }
+    }
+    queue = new FrameExportQueue(adapter, { slots: 2 })
+    queue.configure({ width: 4, height: 4 })
+
+    queue.configure({ width: 8, height: 8 })
+
+    assert.deepEqual(events, [
+        ['create', 0, 4],
+        ['create', 1, 4],
+        ['destroy', 0],
+        ['destroy', 1]
+    ])
+    assert.equal(queue.adapter, null)
+    assert.equal(queue.available, false)
+})
+
+test('FrameExportQueue enqueue returns false without inflating accepted or failed after re-entrant close in begin', () => {
+    const errors = []
+    let queue
+    const adapter = {
+        createSlot(index) { return { index } },
+        begin() { queue.close() },
+        poll() { return false },
+        read() { return null },
+        destroySlot() {}
+    }
+    queue = new FrameExportQueue(adapter, { slots: 2, onError: err => errors.push(err) })
+    queue.configure({ width: 4, height: 4 })
+
+    assert.equal(queue.enqueue('o0', 1, () => {}), false)
+    assert.deepEqual(queue.stats, { accepted: 0, dropped: 1, completed: 0, failed: 0 })
+    assert.deepEqual(errors, [])
+
+    let throwingQueue
+    const throwingErrors = []
+    const throwingAdapter = {
+        createSlot(index) { return { index } },
+        begin() {
+            throwingQueue.close()
+            throw new Error('begin after close')
+        },
+        poll() { return false },
+        read() { return null },
+        destroySlot() {}
+    }
+    throwingQueue = new FrameExportQueue(throwingAdapter, { slots: 2, onError: err => throwingErrors.push(err) })
+    throwingQueue.configure({ width: 4, height: 4 })
+
+    assert.equal(throwingQueue.enqueue('o0', 2, () => {}), false)
+    assert.deepEqual(throwingQueue.stats, { accepted: 0, dropped: 1, completed: 0, failed: 0 })
+    assert.deepEqual(throwingErrors, [])
+})
+
+test('FrameExportQueue poll stops cleanly when adapter.poll, adapter.read, or onFrame re-entrantly closes queue', () => {
+    // 1. Re-entrant close in adapter.poll()
+    {
+        const errors = []
+        let reads = 0
+        let queue
+        const adapter = {
+            createSlot(index) { return { index } },
+            begin() {},
+            poll() { queue.close(); return true },
+            read() { reads++; return 'frame' },
+            destroySlot() {}
+        }
+        queue = new FrameExportQueue(adapter, { slots: 2, onError: err => errors.push(err) })
+        queue.configure({ width: 4, height: 4 })
+        queue.enqueue('o0', 1, () => {})
+
+        queue.poll()
+
+        assert.equal(reads, 0)
+        assert.deepEqual(errors, [])
+        assert.deepEqual(queue.stats, { accepted: 1, dropped: 1, completed: 0, failed: 0 })
+    }
+
+    // 2. Re-entrant close in adapter.read()
+    {
+        const errors = []
+        const delivered = []
+        let queue
+        const adapter = {
+            createSlot(index) { return { index } },
+            begin() {},
+            poll() { return true },
+            read() { queue.close(); return 'frame' },
+            destroySlot() {}
+        }
+        queue = new FrameExportQueue(adapter, { slots: 2, onError: err => errors.push(err) })
+        queue.configure({ width: 4, height: 4 })
+        queue.enqueue('o0', 1, frame => delivered.push(frame))
+
+        queue.poll()
+
+        assert.deepEqual(delivered, [])
+        assert.deepEqual(errors, [])
+        assert.deepEqual(queue.stats, { accepted: 1, dropped: 1, completed: 0, failed: 0 })
+    }
+
+    // 3. Re-entrant close in onFrame()
+    {
+        const adapter = new FakeAdapter()
+        const queue = new FrameExportQueue(adapter, { slots: 2 })
+        const delivered = []
+        queue.configure({ width: 4, height: 4 })
+        queue.enqueue('first', 1, frame => {
+            delivered.push(frame)
+            queue.close()
+        })
+        queue.enqueue('second', 2, frame => delivered.push(frame))
+        adapter.complete(0, 'frame-0')
+        adapter.complete(1, 'frame-1')
+
+        queue.poll()
+
+        assert.deepEqual(delivered, ['frame-0'])
+        assert.deepEqual(queue.stats, { accepted: 2, dropped: 1, completed: 1, failed: 0 })
+    }
+})
