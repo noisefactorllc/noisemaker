@@ -390,6 +390,9 @@ ${DISPLAY_P3_GLSL}
         const glFormat = this.resolveFormat(spec.format)
         const mipLevels = spec.mipmaps ? mipLevelCount(spec.width, spec.height) : 1
         const texture = gl.createTexture()
+        if (texture === null) {
+            throw new Error(`Failed to create texture ${id}`)
+        }
         let fbo = null
 
         try {
@@ -503,6 +506,9 @@ ${DISPLAY_P3_GLSL}
     _buildFBO(id, texture, width, height) {
         const gl = this.gl
         const fbo = gl.createFramebuffer()
+        if (fbo === null) {
+            throw new Error(`Failed to create framebuffer for texture ${id}`)
+        }
 
         try {
             gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
@@ -597,6 +603,9 @@ ${DISPLAY_P3_GLSL}
 
         // Create new depth renderbuffer
         const depthBuffer = gl.createRenderbuffer()
+        if (depthBuffer === null) {
+            throw new Error('Failed to create depth renderbuffer')
+        }
         try {
             gl.bindRenderbuffer(gl.RENDERBUFFER, depthBuffer)
             gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height)
@@ -650,6 +659,9 @@ ${DISPLAY_P3_GLSL}
         }
 
         const fbo = gl.createFramebuffer()
+        if (fbo === null) {
+            throw new Error(`Failed to create MRT framebuffer for ${id}`)
+        }
         try {
             gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
 
@@ -709,6 +721,9 @@ ${DISPLAY_P3_GLSL}
         const gl = this.gl
         const glFormat = this.resolveFormat(spec.format)
         const texture = gl.createTexture()
+        if (texture === null) {
+            throw new Error(`Failed to create 3D texture ${id}`)
+        }
 
         try {
             gl.bindTexture(gl.TEXTURE_3D, texture)
@@ -778,6 +793,9 @@ ${DISPLAY_P3_GLSL}
         const gl = this.gl
         const glFormat = this.resolveFormat(format)
         const handle = gl.createTexture()
+        if (handle === null) {
+            throw new Error(`Failed to create cube texture ${id}`)
+        }
         let fbo = null
 
         try {
@@ -811,6 +829,9 @@ ${DISPLAY_P3_GLSL}
 
             if (usage.includes('render')) {
                 fbo = gl.createFramebuffer()
+                if (fbo === null) {
+                    throw new Error(`Failed to create framebuffer for cube texture ${id}`)
+                }
                 try {
                     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
                     gl.framebufferTexture2D(

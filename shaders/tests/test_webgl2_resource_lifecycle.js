@@ -48,6 +48,9 @@ function createTrackingGL(options = {}) {
         onRenderbufferStorage = null,
         onFramebufferRenderbuffer = null,
         onDrawArrays = null,
+        onCreateTexture = null,
+        onCreateFramebuffer = null,
+        onCreateRenderbuffer = null,
         getFramebufferBinding = null,
         activeUniformBlocks = 0,
         uniformBlockSizes = [],
@@ -128,7 +131,10 @@ function createTrackingGL(options = {}) {
             } else if (prop === 'deleteBuffer') {
                 value = (buffer) => trackDelete('buffers', 'deleteBuffer', buffer)
             } else if (prop === 'createTexture') {
-                value = () => trackCreate('textures', 'createTexture')
+                value = () => {
+                    if (onCreateTexture && onCreateTexture() === null) return null
+                    return trackCreate('textures', 'createTexture')
+                }
             } else if (prop === 'deleteTexture') {
                 value = (texture) => trackDelete('textures', 'deleteTexture', texture)
             } else if (prop === 'createVertexArray') {
@@ -136,11 +142,17 @@ function createTrackingGL(options = {}) {
             } else if (prop === 'deleteVertexArray') {
                 value = (vao) => trackDelete('vertexArrays', 'deleteVertexArray', vao)
             } else if (prop === 'createFramebuffer') {
-                value = () => trackCreate('framebuffers', 'createFramebuffer')
+                value = () => {
+                    if (onCreateFramebuffer && onCreateFramebuffer() === null) return null
+                    return trackCreate('framebuffers', 'createFramebuffer')
+                }
             } else if (prop === 'deleteFramebuffer') {
                 value = (fbo) => trackDelete('framebuffers', 'deleteFramebuffer', fbo)
             } else if (prop === 'createRenderbuffer') {
-                value = () => trackCreate('renderbuffers', 'createRenderbuffer')
+                value = () => {
+                    if (onCreateRenderbuffer && onCreateRenderbuffer() === null) return null
+                    return trackCreate('renderbuffers', 'createRenderbuffer')
+                }
             } else if (prop === 'deleteRenderbuffer') {
                 value = (rb) => trackDelete('renderbuffers', 'deleteRenderbuffer', rb)
             } else if (prop === 'checkFramebufferStatus') {
@@ -972,6 +984,112 @@ test('createTexture, createTexture3D, createCubeTexture, createFBO, createMRTFBO
 
     backend.destroy()
     assertAllReleased(live, doubleDeletes, 'texture/FBO/depth creation error cleanup + destroy')
+})
+
+test('createTexture, createCubeTexture, createFBO, createMRTFBO, createTexture3D, and ensureDepthBuffer reject null GL allocations without replacing existing entries', async () => {
+    let returnNullTexture = false
+    let returnNullFbo = false
+    let returnNullRb = false
+    const { gl, live, doubleDeletes } = createTrackingGL({
+        onCreateTexture: () => (returnNullTexture ? null : undefined),
+        onCreateFramebuffer: () => (returnNullFbo ? null : undefined),
+        onCreateRenderbuffer: () => (returnNullRb ? null : undefined)
+    })
+    const backend = new WebGL2Backend(gl, null)
+    await backend.init()
+
+    const origTex = backend.createTexture('rt0', { width: 4, height: 4, format: 'rgba8', usage: ['render'] })
+    const origFbo = backend.fbos.get('rt0')
+    const origCube = backend.createCubeTexture('cube0', { size: 4, usage: ['render'] })
+    const origCubeFbo = backend.fbos.get('cube0')
+    const origVol = backend.createTexture3D('vol0', { width: 4, height: 4, depth: 4, format: 'rgba8' })
+    const liveTexCount = live.textures.size
+    const liveFboCount = live.framebuffers.size
+    const liveRbCount = live.renderbuffers.size
+
+    // 1. Replacing a render texture when createFramebuffer() returns null must throw, delete staged texture, and keep prior texture + FBO live.
+    returnNullFbo = true
+    let threw = false
+    try {
+        backend.createTexture('rt0', { width: 8, height: 8, format: 'rgba8', usage: ['render'] })
+    } catch (err) {
+        threw = /Failed to create framebuffer for texture rt0/.test(err.message)
+    }
+    assert(threw, 'createTexture must throw when createFramebuffer returns null')
+    assertEqual(live.textures.size, liveTexCount, 'staged texture must be deleted when createFramebuffer returns null')
+    assertEqual(live.framebuffers.size, liveFboCount, 'live FBO count must stay unchanged when createFramebuffer returns null')
+    assertEqual(backend.textures.get('rt0').handle, origTex, 'prior render texture must stay registered')
+    assertEqual(backend.fbos.get('rt0'), origFbo, 'prior render FBO must stay registered')
+    assert(live.textures.has(origTex) && live.framebuffers.has(origFbo), 'prior render texture and FBO must stay live')
+
+    // 2. Replacing a render cube when createFramebuffer() returns null must throw, delete staged cube texture, and keep prior cube + FBO live.
+    threw = false
+    try {
+        backend.createCubeTexture('cube0', { size: 8, usage: ['render'] })
+    } catch (err) {
+        threw = /Failed to create framebuffer for cube texture cube0/.test(err.message)
+    }
+    assert(threw, 'createCubeTexture must throw when createFramebuffer returns null')
+    assertEqual(live.textures.size, liveTexCount, 'staged cube texture must be deleted when createFramebuffer returns null')
+    assertEqual(backend.textures.get('cube0').handle, origCube.handle, 'prior cube texture must stay registered')
+    assertEqual(backend.fbos.get('cube0'), origCubeFbo, 'prior cube FBO must stay registered')
+    assert(live.textures.has(origCube.handle) && live.framebuffers.has(origCubeFbo), 'prior cube texture and FBO must stay live')
+
+    // 3. Direct createFBO and createMRTFBO must reject null createFramebuffer() without overwriting or caching null.
+    threw = false
+    try {
+        backend.createFBO('rt0', origTex)
+    } catch (err) {
+        threw = /Failed to create framebuffer for texture rt0/.test(err.message)
+    }
+    assert(threw, 'createFBO must throw when createFramebuffer returns null')
+    assertEqual(backend.fbos.get('rt0'), origFbo, 'prior FBO must remain intact after null createFBO')
+
+    threw = false
+    try {
+        backend.createMRTFBO('mrt_null', [origTex])
+    } catch (err) {
+        threw = /Failed to create MRT framebuffer for mrt_null/.test(err.message)
+    }
+    assert(threw, 'createMRTFBO must throw when createFramebuffer returns null')
+    assert(!backend.fbos.has('mrt_null'), 'createMRTFBO must not cache null FBO')
+    returnNullFbo = false
+
+    // 4. Null createTexture() must reject without clobbering existing 2D, 3D, or cube entries.
+    returnNullTexture = true
+    for (const [label, fn, pattern] of [
+        ['createTexture', () => backend.createTexture('rt0', { width: 8, height: 8, format: 'rgba8', usage: ['render'] }), /Failed to create texture rt0/],
+        ['createTexture3D', () => backend.createTexture3D('vol0', { width: 8, height: 8, depth: 8, format: 'rgba8' }), /Failed to create 3D texture vol0/],
+        ['createCubeTexture', () => backend.createCubeTexture('cube0', { size: 8, usage: ['render'] }), /Failed to create cube texture cube0/]
+    ]) {
+        threw = false
+        try {
+            fn()
+        } catch (err) {
+            threw = pattern.test(err.message)
+        }
+        assert(threw, `${label} must throw when createTexture returns null`)
+    }
+    assertEqual(backend.textures.get('rt0').handle, origTex, 'prior 2D texture must remain intact after null createTexture')
+    assertEqual(backend.textures.get('vol0').handle, origVol, 'prior 3D texture must remain intact after null createTexture')
+    assertEqual(backend.textures.get('cube0').handle, origCube.handle, 'prior cube texture must remain intact after null createTexture')
+    returnNullTexture = false
+
+    // 5. Null createRenderbuffer() in ensureDepthBuffer must throw without caching a null depth entry.
+    returnNullRb = true
+    threw = false
+    try {
+        backend.ensureDepthBuffer(origFbo, 4, 4)
+    } catch (err) {
+        threw = /Failed to create depth renderbuffer/.test(err.message)
+    }
+    assert(threw, 'ensureDepthBuffer must throw when createRenderbuffer returns null')
+    assert(!backend.depthBuffers.has(origFbo), 'ensureDepthBuffer must not cache null renderbuffer')
+    assertEqual(live.renderbuffers.size, liveRbCount, 'live renderbuffer count must remain unchanged')
+    returnNullRb = false
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'null GL handle rejection + destroy')
 })
 
 async function runTests() {
