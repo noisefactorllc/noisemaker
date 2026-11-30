@@ -464,13 +464,19 @@ test('a display-p3 slot alone creates only the display-p3 program', () => {
 })
 
 test('shader compile and display-p3 uniform lookup throws delete partially created handles', () => {
-    {
+    for (const stage of ['shaderSource', 'compileShader', 'getShaderParameter', 'getShaderInfoLog']) {
         const { gl, adapter } = makeHarness()
-        gl.failMethod = 'compileShader'
-        assert.throws(() => adapter.createSlot(0, DESCRIPTOR), /compileShader failed/)
-        assert.equal(gl.created.shader.length, 1)
-        assert.deepEqual(gl.deleted.shader, gl.created.shader)
-        assert.equal(gl.created.program.length, 0)
+        if (stage === 'getShaderInfoLog') {
+            gl.getShaderParameter = (...args) => {
+                gl._call('getShaderParameter', ...args)
+                return false
+            }
+        }
+        gl.failMethod = stage
+        assert.throws(() => adapter.createSlot(0, DESCRIPTOR), new RegExp(`${stage} failed`))
+        assert.equal(gl.created.shader.length, 1, `expected 1 created shader for ${stage}`)
+        assert.deepEqual(gl.deleted.shader, gl.created.shader, `expected created shader deleted for ${stage}`)
+        assert.equal(gl.created.program.length, 0, `expected 0 programs for ${stage}`)
     }
 
     {
