@@ -975,22 +975,34 @@ ${MEDIA_DISPLAY_P3_GLSL}
      * @param {number} vertexCount - Number of valid vertices
      * @returns {{ success: boolean, vertexCount: number }}
      */
-    _uploadMeshTexture(texId, data, width, height, internalFormat, formatName) {
+    _createFloatTexture(data, width, height, internalFormat, formatName) {
         const gl = this.gl
-        let tex = this.textures.get(texId)
-        if (!tex || tex.width !== width || tex.height !== height) {
-            if (tex) gl.deleteTexture(tex.handle)
-            const handle = gl.createTexture()
+        const handle = gl.createTexture()
+        try {
             gl.bindTexture(gl.TEXTURE_2D, handle)
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
             gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, width, height, 0, gl.RGBA, gl.FLOAT, data)
-            this.textures.set(texId, {
+            return {
                 handle, width, height, format: formatName,
                 glFormat: { internal: internalFormat, format: gl.RGBA, type: gl.FLOAT }
-            })
+            }
+        } catch (err) {
+            gl.bindTexture(gl.TEXTURE_2D, null)
+            gl.deleteTexture(handle)
+            throw err
+        }
+    }
+
+    _uploadMeshTexture(texId, data, width, height, internalFormat, formatName) {
+        const gl = this.gl
+        const tex = this.textures.get(texId)
+        if (!tex || tex.width !== width || tex.height !== height) {
+            const next = this._createFloatTexture(data, width, height, internalFormat, formatName)
+            if (tex) gl.deleteTexture(tex.handle)
+            this.textures.set(texId, next)
         } else {
             gl.bindTexture(gl.TEXTURE_2D, tex.handle)
             gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.FLOAT, data)
@@ -1007,23 +1019,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
      */
     uploadDataTexture(id, data, width, height) {
         const gl = this.gl
-        let tex = this.textures.get(id)
-        if (!tex || tex.width !== width || tex.height !== height) {
-            if (tex) gl.deleteTexture(tex.handle)
-            const handle = gl.createTexture()
-            gl.bindTexture(gl.TEXTURE_2D, handle)
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, width, height, 0, gl.RGBA, gl.FLOAT, data)
-            this.textures.set(id, {
-                handle, width, height, format: 'rgba32f',
-                glFormat: { internal: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT }
-            })
-        } else {
-            gl.bindTexture(gl.TEXTURE_2D, tex.handle)
-            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.FLOAT, data)
+        try {
+            this._uploadMeshTexture(id, data, width, height, gl.RGBA32F, 'rgba32f')
+        } finally {
+            gl.bindTexture(gl.TEXTURE_2D, null)
         }
     }
 
@@ -1031,15 +1030,41 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const gl = this.gl
 
         // Get or create the mesh textures
-        const posId = `global_${meshId}_positions`
-        const normId = `global_${meshId}_normals`
-        const uvId = `global_${meshId}_uvs`
+        const specs = [
+            [`global_${meshId}_positions`, positionData, gl.RGBA32F, 'rgba32f'],
+            [`global_${meshId}_normals`, normalData, gl.RGBA32F, 'rgba32f'],
+            [`global_${meshId}_uvs`, uvData, gl.RGBA16F, 'rgba16f']
+        ]
 
-        this._uploadMeshTexture(posId, positionData, width, height, gl.RGBA32F, 'rgba32f')
-        this._uploadMeshTexture(normId, normalData, width, height, gl.RGBA32F, 'rgba32f')
-        this._uploadMeshTexture(uvId, uvData, width, height, gl.RGBA16F, 'rgba16f')
+        const staged = []
+        const inPlace = []
+        try {
+            for (const [texId, data, internalFormat, formatName] of specs) {
+                const existing = this.textures.get(texId)
+                if (!existing || existing.width !== width || existing.height !== height) {
+                    const entry = this._createFloatTexture(data, width, height, internalFormat, formatName)
+                    staged.push({ texId, existing, entry })
+                } else {
+                    inPlace.push({ tex: existing, data })
+                }
+            }
+            for (const { tex, data } of inPlace) {
+                gl.bindTexture(gl.TEXTURE_2D, tex.handle)
+                gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.FLOAT, data)
+            }
+        } catch (err) {
+            for (const { entry } of staged) {
+                gl.deleteTexture(entry.handle)
+            }
+            throw err
+        } finally {
+            gl.bindTexture(gl.TEXTURE_2D, null)
+        }
 
-        gl.bindTexture(gl.TEXTURE_2D, null)
+        for (const { texId, existing, entry } of staged) {
+            if (existing) gl.deleteTexture(existing.handle)
+            this.textures.set(texId, entry)
+        }
 
         return { success: true, vertexCount }
     }

@@ -607,37 +607,15 @@ export class WebGPUBackend extends Backend {
     uploadMeshData(meshId, positionData, normalData, uvData, width, height, vertexCount) {
         const device = this.device
 
-        // Texture IDs
-        const posId = `global_${meshId}_positions`
-        const normId = `global_${meshId}_normals`
-        const uvId = `global_${meshId}_uvs`
+        // Note: All use rgba32float because we're uploading Float32Array data.
+        // WebGPU doesn't auto-convert Float32 -> Float16 like WebGL2's gl.FLOAT type does.
+        const specs = [
+            [`global_${meshId}_positions`, positionData, 'rgba32f', 'rgba32float'],
+            [`global_${meshId}_normals`, normalData, 'rgba32f', 'rgba32float'],
+            [`global_${meshId}_uvs`, uvData, 'rgba32f', 'rgba32float']
+        ]
 
-        // Helper to create/update a mesh texture
-        const uploadTexture = (id, data, format, gpuFormat) => {
-            let tex = this.textures.get(id)
-            if (!tex || tex.width !== width || tex.height !== height) {
-                if (tex) tex.handle.destroy()
-
-                const handle = device.createTexture({
-                    size: { width, height, depthOrArrayLayers: 1 },
-                    format: gpuFormat,
-                    usage: GPUTextureUsage.TEXTURE_BINDING |
-                           GPUTextureUsage.COPY_DST |
-                           GPUTextureUsage.RENDER_ATTACHMENT |
-                           GPUTextureUsage.STORAGE_BINDING
-                })
-
-                tex = {
-                    handle,
-                    view: handle.createView(),
-                    width,
-                    height,
-                    format,
-                    gpuFormat
-                }
-                this.textures.set(id, tex)
-            }
-
+        const writeData = (handle, data, gpuFormat) => {
             // Calculate bytes per row (must be aligned to 256 bytes for WebGPU)
             const bytesPerPixel = gpuFormat === 'rgba32float' ? 16 : 8
             const unalignedBytesPerRow = width * bytesPerPixel
@@ -656,19 +634,54 @@ export class WebGPUBackend extends Backend {
             }
 
             device.queue.writeTexture(
-                { texture: tex.handle },
+                { texture: handle },
                 uploadData,
                 { bytesPerRow, rowsPerImage: height },
                 { width, height }
             )
         }
 
-        // Upload all three textures
-        // Note: All use rgba32float because we're uploading Float32Array data.
-        // WebGPU doesn't auto-convert Float32 -> Float16 like WebGL2's gl.FLOAT type does.
-        uploadTexture(posId, positionData, 'rgba32f', 'rgba32float')
-        uploadTexture(normId, normalData, 'rgba32f', 'rgba32float')
-        uploadTexture(uvId, uvData, 'rgba32f', 'rgba32float')
+        const createdHandles = []
+        const staged = []
+        const inPlace = []
+        try {
+            for (const [id, data, format, gpuFormat] of specs) {
+                const existing = this.textures.get(id)
+                if (!existing || existing.width !== width || existing.height !== height) {
+                    const handle = device.createTexture({
+                        size: { width, height, depthOrArrayLayers: 1 },
+                        format: gpuFormat,
+                        usage: GPUTextureUsage.TEXTURE_BINDING |
+                               GPUTextureUsage.COPY_DST |
+                               GPUTextureUsage.RENDER_ATTACHMENT |
+                               GPUTextureUsage.STORAGE_BINDING
+                    })
+                    createdHandles.push(handle)
+                    const view = handle.createView()
+                    writeData(handle, data, gpuFormat)
+                    staged.push({
+                        id,
+                        existing,
+                        entry: { handle, view, width, height, format, gpuFormat }
+                    })
+                } else {
+                    inPlace.push({ handle: existing.handle, data, gpuFormat })
+                }
+            }
+            for (const { handle, data, gpuFormat } of inPlace) {
+                writeData(handle, data, gpuFormat)
+            }
+        } catch (err) {
+            for (const handle of createdHandles) {
+                try { handle.destroy() } catch (_) {}
+            }
+            throw err
+        }
+
+        for (const { id, existing, entry } of staged) {
+            if (existing) existing.handle.destroy()
+            this.textures.set(id, entry)
+        }
 
         return { success: true, vertexCount }
     }
@@ -682,21 +695,6 @@ export class WebGPUBackend extends Backend {
      */
     uploadDataTexture(id, data, width, height) {
         const device = this.device
-        let tex = this.textures.get(id)
-        if (!tex || tex.width !== width || tex.height !== height) {
-            if (tex) tex.handle.destroy()
-            const handle = device.createTexture({
-                size: [width, height],
-                format: 'rgba32float',
-                usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-            })
-            this.textures.set(id, {
-                handle, width, height, format: 'rgba32float',
-                view: handle.createView()
-            })
-            tex = this.textures.get(id)
-        }
-
         const bytesPerRow = width * 4 * 4  // 4 channels * 4 bytes per float
         const alignedBytesPerRow = Math.ceil(bytesPerRow / 256) * 256
 
@@ -711,12 +709,38 @@ export class WebGPUBackend extends Backend {
             uploadData = paddedData
         }
 
-        device.queue.writeTexture(
-            { texture: tex.handle },
-            uploadData,
-            { bytesPerRow: alignedBytesPerRow, rowsPerImage: height },
-            { width, height }
-        )
+        const existing = this.textures.get(id)
+        if (!existing || existing.width !== width || existing.height !== height) {
+            const handle = device.createTexture({
+                size: [width, height],
+                format: 'rgba32float',
+                usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+            })
+            let view
+            try {
+                view = handle.createView()
+                device.queue.writeTexture(
+                    { texture: handle },
+                    uploadData,
+                    { bytesPerRow: alignedBytesPerRow, rowsPerImage: height },
+                    { width, height }
+                )
+            } catch (err) {
+                try { handle.destroy() } catch (_) {}
+                throw err
+            }
+            if (existing) existing.handle.destroy()
+            this.textures.set(id, {
+                handle, width, height, format: 'rgba32float', view
+            })
+        } else {
+            device.queue.writeTexture(
+                { texture: existing.handle },
+                uploadData,
+                { bytesPerRow: alignedBytesPerRow, rowsPerImage: height },
+                { width, height }
+            )
+        }
     }
 
     /**

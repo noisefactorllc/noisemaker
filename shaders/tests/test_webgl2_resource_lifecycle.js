@@ -38,6 +38,8 @@ function createTrackingGL(options = {}) {
         failLink = false,
         failReadPixels = false,
         failBlitFramebuffer = false,
+        onTexImage2D = null,
+        onBindTexture = null,
         activeUniformBlocks = 0,
         uniformBlockSizes = [],
         maxUniformBlockSize = 16384
@@ -140,6 +142,14 @@ function createTrackingGL(options = {}) {
             } else if (prop === 'blitFramebuffer') {
                 value = () => {
                     if (failBlitFramebuffer) throw new Error('mock blitFramebuffer failure')
+                }
+            } else if (prop === 'texImage2D') {
+                value = (...args) => {
+                    if (onTexImage2D) onTexImage2D(...args)
+                }
+            } else if (prop === 'bindTexture') {
+                value = (...args) => {
+                    if (onBindTexture) onBindTexture(...args)
                 }
             } else if (prop === 'getShaderParameter') {
                 value = (shader, pname) => {
@@ -538,6 +548,103 @@ test('overwriting existing IDs in createTexture, createTexture3D, createCubeText
 
     backend.destroy()
     assertAllReleased(live, doubleDeletes, 'texture/FBO overwrites + destroy')
+})
+
+test('uploadMeshData and uploadDataTexture clean up newly created textures and preserve existing entries on error', async () => {
+    let texImageCalls = 0
+    let failAt = 0
+    let lastBoundTexture = 'unset'
+    const { gl, live, doubleDeletes } = createTrackingGL({
+        onTexImage2D: () => {
+            texImageCalls++
+            if (failAt > 0 && texImageCalls === failAt) {
+                throw new Error(`mock texImage2D failure #${texImageCalls}`)
+            }
+        },
+        onBindTexture: (_target, handle) => {
+            lastBoundTexture = handle
+        }
+    })
+    const backend = new WebGL2Backend(gl, null)
+    await backend.init()
+
+    const data2x2 = new Float32Array(16)
+    const data4x4 = new Float32Array(64)
+
+    // Initial uploadMeshData failing on the 2nd texture (normals) must roll back positions too.
+    texImageCalls = 0
+    failAt = 2
+    let threw = false
+    try {
+        backend.uploadMeshData('m0', data2x2, data2x2, data2x2, 2, 2, 3)
+    } catch (err) {
+        threw = /mock texImage2D failure #2/.test(err.message)
+    }
+    assert(threw, 'uploadMeshData must propagate texImage2D failure')
+    assert(!backend.textures.has('global_m0_positions'), 'positions entry must not remain after partial uploadMeshData failure')
+    assert(!backend.textures.has('global_m0_normals'), 'normals entry must not exist after failure')
+    assert(!backend.textures.has('global_m0_uvs'), 'uvs entry must not exist after failure')
+    assertEqual(lastBoundTexture, null, 'TEXTURE_2D must be unbound after uploadMeshData failure')
+
+    // Succeed initial uploadMeshData at 2x2, then fail resize to 4x4 on the 3rd texture (uvs).
+    failAt = 0
+    backend.uploadMeshData('m0', data2x2, data2x2, data2x2, 2, 2, 3)
+    const origPos = backend.textures.get('global_m0_positions').handle
+    const origNorm = backend.textures.get('global_m0_normals').handle
+    const origUv = backend.textures.get('global_m0_uvs').handle
+    const liveBeforeResize = live.textures.size
+
+    texImageCalls = 0
+    failAt = 3
+    threw = false
+    try {
+        backend.uploadMeshData('m0', data4x4, data4x4, data4x4, 4, 4, 6)
+    } catch (err) {
+        threw = /mock texImage2D failure #3/.test(err.message)
+    }
+    assert(threw, 'resize uploadMeshData must propagate texImage2D failure')
+    assertEqual(live.textures.size, liveBeforeResize, 'failed resize uploadMeshData must not leak staged textures')
+    assertEqual(backend.textures.get('global_m0_positions').handle, origPos, 'existing positions texture must stay intact')
+    assertEqual(backend.textures.get('global_m0_normals').handle, origNorm, 'existing normals texture must stay intact')
+    assertEqual(backend.textures.get('global_m0_uvs').handle, origUv, 'existing uvs texture must stay intact')
+    assert(live.textures.has(origPos) && live.textures.has(origNorm) && live.textures.has(origUv), 'existing handles must remain live')
+    assertEqual(lastBoundTexture, null, 'TEXTURE_2D must be unbound after resize failure')
+
+    // uploadDataTexture initial failure and resize failure must delete staged handle and keep existing live.
+    texImageCalls = 0
+    failAt = 1
+    threw = false
+    try {
+        backend.uploadDataTexture('d0', data2x2, 2, 2)
+    } catch (err) {
+        threw = /mock texImage2D failure #1/.test(err.message)
+    }
+    assert(threw, 'initial uploadDataTexture must propagate failure')
+    assert(!backend.textures.has('d0'), 'failed initial uploadDataTexture must not register entry')
+    assertEqual(live.textures.size, liveBeforeResize, 'failed initial uploadDataTexture must not leak handle')
+    assertEqual(lastBoundTexture, null, 'TEXTURE_2D must be unbound after initial uploadDataTexture failure')
+
+    failAt = 0
+    backend.uploadDataTexture('d0', data2x2, 2, 2)
+    const origDataTex = backend.textures.get('d0').handle
+    const liveWithData = live.textures.size
+
+    texImageCalls = 0
+    failAt = 1
+    threw = false
+    try {
+        backend.uploadDataTexture('d0', data4x4, 4, 4)
+    } catch (err) {
+        threw = /mock texImage2D failure #1/.test(err.message)
+    }
+    assert(threw, 'resize uploadDataTexture must propagate failure')
+    assertEqual(live.textures.size, liveWithData, 'failed resize uploadDataTexture must not leak replacement handle')
+    assertEqual(backend.textures.get('d0').handle, origDataTex, 'existing data texture must remain registered')
+    assert(live.textures.has(origDataTex), 'existing data texture handle must remain live')
+    assertEqual(lastBoundTexture, null, 'TEXTURE_2D must be unbound after resize uploadDataTexture failure')
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'uploadMeshData + uploadDataTexture error cleanup + destroy')
 })
 
 async function runTests() {

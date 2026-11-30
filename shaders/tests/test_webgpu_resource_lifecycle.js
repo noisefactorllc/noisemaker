@@ -47,7 +47,9 @@ function assertEqual(actual, expected, message) {
 function createTrackingDevice(options = {}) {
     const {
         mapAsyncImpl = async () => {},
-        getMappedRangeImpl = (size) => new ArrayBuffer(size)
+        getMappedRangeImpl = (size) => new ArrayBuffer(size),
+        createViewImpl = null,
+        writeTextureImpl = null
     } = options
 
     const listeners = new Map()
@@ -69,7 +71,9 @@ function createTrackingDevice(options = {}) {
             maxTextureDimension2D: 8192
         },
         queue: {
-            writeTexture: () => {},
+            writeTexture: (...args) => {
+                if (writeTextureImpl) return writeTextureImpl(...args)
+            },
             writeBuffer: () => {},
             submit: () => {}
         },
@@ -89,7 +93,7 @@ function createTrackingDevice(options = {}) {
             const tex = {
                 id: nextId++,
                 desc,
-                createView: () => ({ id: nextId++ }),
+                createView: (...args) => (createViewImpl ? createViewImpl(tex, ...args) : { id: nextId++ }),
                 destroy() {
                     stats.texturesDestroyed++
                     if (!liveTextures.has(tex)) {
@@ -247,6 +251,104 @@ test('readPixels destroys stagingBuffer on mapAsync rejection, getMappedRange fa
         assertEqual(doubleDestroys.length, 0, 'no double destroy on success')
         backend.destroy()
     }
+})
+
+test('uploadMeshData and uploadDataTexture destroy staged textures and preserve existing entries on error', () => {
+    let viewCalls = 0
+    let failViewAt = 0
+    let writeCalls = 0
+    let failWriteAt = 0
+    const { device, liveTextures, doubleDestroys } = createTrackingDevice({
+        createViewImpl: (tex) => {
+            viewCalls++
+            if (failViewAt > 0 && viewCalls === failViewAt) {
+                throw new Error(`mock createView failure #${viewCalls}`)
+            }
+            return { viewOf: tex.id }
+        },
+        writeTextureImpl: () => {
+            writeCalls++
+            if (failWriteAt > 0 && writeCalls === failWriteAt) {
+                throw new Error(`mock writeTexture failure #${writeCalls}`)
+            }
+        }
+    })
+    const backend = new WebGPUBackend(device, null)
+    const data2x2 = new Float32Array(16)
+    const data4x4 = new Float32Array(64)
+
+    // Initial uploadMeshData failing on normals createView must destroy both positions and normals textures.
+    viewCalls = 0
+    failViewAt = 2
+    let threw = false
+    try {
+        backend.uploadMeshData('m0', data2x2, data2x2, data2x2, 2, 2, 3)
+    } catch (err) {
+        threw = /mock createView failure #2/.test(err.message)
+    }
+    assert(threw, 'uploadMeshData must propagate createView failure')
+    assertEqual(liveTextures.size, 0, 'no mesh textures may leak after initial createView failure')
+    assertEqual(backend.textures.size, 0, 'no partial mesh entries may be registered')
+
+    // Succeed initial uploadMeshData at 2x2, then fail resize to 4x4 on uvs writeTexture.
+    failViewAt = 0
+    failWriteAt = 0
+    backend.uploadMeshData('m0', data2x2, data2x2, data2x2, 2, 2, 3)
+    const origPos = backend.textures.get('global_m0_positions').handle
+    const origNorm = backend.textures.get('global_m0_normals').handle
+    const origUv = backend.textures.get('global_m0_uvs').handle
+    assertEqual(liveTextures.size, 3, 'three mesh textures live after initial upload')
+
+    writeCalls = 0
+    failWriteAt = 3
+    threw = false
+    try {
+        backend.uploadMeshData('m0', data4x4, data4x4, data4x4, 4, 4, 6)
+    } catch (err) {
+        threw = /mock writeTexture failure #3/.test(err.message)
+    }
+    assert(threw, 'resize uploadMeshData must propagate writeTexture failure')
+    assertEqual(liveTextures.size, 3, 'failed resize uploadMeshData must destroy all three staged textures')
+    assertEqual(backend.textures.get('global_m0_positions').handle, origPos, 'existing positions texture must stay intact')
+    assertEqual(backend.textures.get('global_m0_normals').handle, origNorm, 'existing normals texture must stay intact')
+    assertEqual(backend.textures.get('global_m0_uvs').handle, origUv, 'existing uvs texture must stay intact')
+    assert(liveTextures.has(origPos) && liveTextures.has(origNorm) && liveTextures.has(origUv), 'existing textures must remain live')
+
+    // uploadDataTexture initial failure and resize failure (createView and writeTexture).
+    failWriteAt = 0
+    viewCalls = 0
+    failViewAt = 1
+    threw = false
+    try {
+        backend.uploadDataTexture('d0', data2x2, 2, 2)
+    } catch (err) {
+        threw = /mock createView failure #1/.test(err.message)
+    }
+    assert(threw, 'initial uploadDataTexture must propagate createView failure')
+    assert(!backend.textures.has('d0'), 'failed initial uploadDataTexture must not register entry')
+    assertEqual(liveTextures.size, 3, 'failed initial uploadDataTexture must destroy staged texture')
+
+    failViewAt = 0
+    backend.uploadDataTexture('d0', data2x2, 2, 2)
+    const origData = backend.textures.get('d0').handle
+    assertEqual(liveTextures.size, 4, 'data texture live after initial upload')
+
+    writeCalls = 0
+    failWriteAt = 1
+    threw = false
+    try {
+        backend.uploadDataTexture('d0', data4x4, 4, 4)
+    } catch (err) {
+        threw = /mock writeTexture failure #1/.test(err.message)
+    }
+    assert(threw, 'resize uploadDataTexture must propagate writeTexture failure')
+    assertEqual(liveTextures.size, 4, 'failed resize uploadDataTexture must destroy replacement texture')
+    assertEqual(backend.textures.get('d0').handle, origData, 'existing data texture must remain registered')
+    assert(liveTextures.has(origData), 'existing data texture must remain live')
+
+    backend.destroy()
+    assertEqual(liveTextures.size, 0, 'all textures destroyed on backend.destroy()')
+    assertEqual(doubleDestroys.length, 0, 'no double destroys across upload error cleanup')
 })
 
 async function runTests() {
