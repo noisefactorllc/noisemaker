@@ -1396,6 +1396,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
         try {
             if (!fbo) {
                 fbo = gl.createFramebuffer()
+                if (fbo === null) {
+                    throw new Error(`Failed to create framebuffer for clearTexture(${id})`)
+                }
                 uncachedFbo = fbo
                 gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
                 gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex.handle, 0)
@@ -1450,7 +1453,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
         let temporaryReadFbo = false
         if (!readFbo) {
             readFbo = gl.createFramebuffer()
-            temporaryReadFbo = true
+            if (readFbo === null) {
+                throw new Error(`Failed to create read framebuffer for copyTexture(${srcId}, ${dstId})`)
+            }
+            temporaryReadFbo = !!readFbo
         }
         let uncachedDrawFbo = null
 
@@ -1463,6 +1469,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
             let drawFbo = this.fbos.get(dstId)
             if (!drawFbo) {
                 drawFbo = gl.createFramebuffer()
+                if (drawFbo === null) {
+                    throw new Error(`Failed to create draw framebuffer for copyTexture(${srcId}, ${dstId})`)
+                }
                 uncachedDrawFbo = drawFbo
                 gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo)
                 gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dstTex.handle, 0)
@@ -1526,9 +1535,18 @@ ${MEDIA_DISPLAY_P3_GLSL}
             try {
                 if (!readFbo) {
                     readFbo = gl.createFramebuffer()
-                    createdRead = true
+                    if (readFbo === null) {
+                        throw new Error('Failed to create mipmap read framebuffer')
+                    }
+                    createdRead = !!readFbo
                 }
-                const drawFbo = this._mipDrawFbo || gl.createFramebuffer()
+                let drawFbo = this._mipDrawFbo
+                if (!drawFbo) {
+                    drawFbo = gl.createFramebuffer()
+                    if (drawFbo === null) {
+                        throw new Error('Failed to create mipmap draw framebuffer')
+                    }
+                }
                 this._mipReadFbo = readFbo
                 this._mipDrawFbo = drawFbo
             } catch (error) {

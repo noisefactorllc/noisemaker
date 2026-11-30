@@ -1103,6 +1103,7 @@ test('clearTexture, copyTexture, and generateMipmaps clean up partial FBOs and u
     let attachCalls = 0
     let failClear = false
     let failCreateFboAt = 0
+    let nullCreateFboAt = 0
     let createFboCalls = 0
     let failBlit = false
     let boundFbo = null
@@ -1114,6 +1115,9 @@ test('clearTexture, copyTexture, and generateMipmaps clean up partial FBOs and u
             createFboCalls++
             if (failCreateFboAt > 0 && createFboCalls === failCreateFboAt) {
                 throw new Error(`mock createFramebuffer failure #${createFboCalls}`)
+            }
+            if (nullCreateFboAt > 0 && createFboCalls === nullCreateFboAt) {
+                return null
             }
         },
         onFramebufferTexture2D: () => {
@@ -1211,6 +1215,48 @@ test('clearTexture, copyTexture, and generateMipmaps clean up partial FBOs and u
     assertEqual(live.framebuffers.size, baselineFbos, 'generateMipmaps must delete _mipReadFbo when _mipDrawFbo fails')
     assert(!backend._mipReadFbo && !backend._mipDrawFbo, 'neither mip FBO may be cached after partial init failure')
     failCreateFboAt = 0
+
+    // 3b. generateMipmaps treats null _mipDrawFbo allocation as failure, deletes staged read FBO, and leaves both unset.
+    createFboCalls = 0
+    nullCreateFboAt = 2
+    threw = false
+    try {
+        backend.generateMipmaps(['mip'])
+    } catch (err) {
+        threw = /Failed to create mipmap draw framebuffer/.test(err.message)
+    }
+    assert(threw, 'generateMipmaps must throw when _mipDrawFbo allocation returns null')
+    assertEqual(live.framebuffers.size, baselineFbos, 'generateMipmaps must delete staged read FBO when draw FBO returns null')
+    assert(!backend._mipReadFbo && !backend._mipDrawFbo, 'both _mipReadFbo and _mipDrawFbo must remain unset after null draw FBO')
+
+    // 3c. clearTexture and copyTexture reject null createFramebuffer() without leaking or caching null.
+    createFboCalls = 0
+    nullCreateFboAt = 1
+    threw = false
+    try {
+        backend.clearTexture('src')
+    } catch (err) {
+        threw = /Failed to create framebuffer for clearTexture\(src\)/.test(err.message)
+    }
+    assert(threw, 'clearTexture must throw when createFramebuffer returns null')
+    assert(!backend.fbos.has('src'), 'clearTexture must not cache null FBO')
+    assertEqual(live.framebuffers.size, baselineFbos, 'clearTexture null FBO must leave live FBO count unchanged')
+    assertEqual(boundFbo, null, 'FRAMEBUFFER must stay unbound after clearTexture null FBO')
+
+    createFboCalls = 0
+    nullCreateFboAt = 2
+    threw = false
+    try {
+        backend.copyTexture('src', 'dst')
+    } catch (err) {
+        threw = /Failed to create draw framebuffer for copyTexture\(src, dst\)/.test(err.message)
+    }
+    assert(threw, 'copyTexture must throw when drawFbo allocation returns null')
+    assert(!backend.fbos.has('dst'), 'copyTexture must not cache null drawFbo')
+    assertEqual(live.framebuffers.size, baselineFbos, 'copyTexture must delete temporary readFbo when drawFbo returns null')
+    assertEqual(boundRead, null, 'READ_FRAMEBUFFER must be unbound after copyTexture null drawFbo')
+    assertEqual(boundDraw, null, 'DRAW_FRAMEBUFFER must be unbound after copyTexture null drawFbo')
+    nullCreateFboAt = 0
 
     // 4. generateMipmaps blitFramebuffer failure unbinds READ_FRAMEBUFFER and DRAW_FRAMEBUFFER.
     failBlit = true
