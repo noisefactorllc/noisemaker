@@ -625,6 +625,7 @@ test('a newline-leading chain tail in a part is not consumed by the preceding le
         ['enum member', 'part p {\n    let wave = oscKind.sine\n    .tint(alpha: 0.5)\n}', 'alpha'],
         ['vec call', 'part p {\n    let color = vec3(1, 0, 0)\n    .tint(color: color)\n}', 'color'],
         ['osc call', 'part p {\n    let level = osc(min: 0, max: 1)\n    .tint(alpha: level)\n}', 'alpha'],
+        ['comment after call', 'part p {\n    let level = osc(min: 0, max: 1) // source\n    .tint(alpha: level)\n}', 'alpha'],
         ['midi call', 'part p {\n    let level = midi(channel: 1)\n    .tint(alpha: level)\n}', 'alpha'],
         ['audio call', 'part p {\n    let level = audio(band: audioBand.low)\n    .tint(alpha: level)\n}', 'alpha']
     ]
@@ -639,6 +640,11 @@ test('a newline-leading chain tail in a part is not consumed by the preceding le
         assert.match(once, /part p \{[\s\S]*\n\s*\.tint\(/, name)
         assert.equal(unparse(compile(once)), once, name)
     }
+
+    const sameLine = compile('search synth, filter\npart p {\n    let colored = noise().tint(alpha: 0.25)\n    .tint(color: colored)\n}\nnoise().use(p).write(o0)')
+    assert.deepEqual(errors(sameLine), [])
+    assert.deepEqual(sameLine.parts[0].body[0].expr.chain.map(node => node.name), ['noise', 'tint'])
+    assert.deepEqual(sameLine.plans[0].chain.map(step => step.op), ['synth.noise', 'filter.tint', '_write'])
 })
 
 test('choices() excludes UI group header labels ending in :', async () => {

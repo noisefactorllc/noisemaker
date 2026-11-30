@@ -81,6 +81,7 @@ import diagnostics from './diagnostics.js'
 
 export function parse(tokens, options = {}) {
     let current = 0
+    let parsingPartLetExpression = false
     // Opt-in strict subchain-argument validation. Default parsing
     // acceptance is unchanged; strict mode rejects unknown keys, duplicate
     // keys, and missing separators with stable diagnostic codes.
@@ -512,12 +513,23 @@ export function parse(tokens, options = {}) {
     function hasCallAfterDot(index) {
         let i = index + 1
         if (tokens[i]?.type !== 'DOT') { return false }
+        if (isPartLetTailDot(i)) { return false }
         while (tokens[i]?.type === 'DOT') {
+            if (isPartLetTailDot(i)) { return false }
             const segToken = tokens[i + 1]
             if (!segToken || !memberTokenTypes.has(segToken.type)) { return false }
             i += 2
         }
         return tokens[i]?.type === 'LPAREN'
+    }
+
+    function isPartLetTailDot(index) {
+        if (!parsingPartLetExpression || tokens[index]?.type !== 'DOT') return false
+        let previous = index - 1
+        while (tokens[previous]?.type === 'COMMENT') previous--
+        const line = tokens[index].position?.line ?? tokens[index].line
+        const previousLine = tokens[previous]?.position?.line ?? tokens[previous]?.line ?? line
+        return line > previousLine
     }
 
     function parseRenderDirective() {
@@ -800,7 +812,7 @@ export function parse(tokens, options = {}) {
         return body
     }
 
-    function parseStatement() {
+    function parseStatement(inPartBody = false) {
         if (peek().type === 'SEARCH') {
             const t = peek()
             throw parserError('P004', `'search' directive is only allowed at the start of the program at line ${t.line} col ${t.col}`, t)
@@ -813,7 +825,14 @@ export function parse(tokens, options = {}) {
                 const t = peek()
                 throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)
             }
-            const expr = parseAdditive()
+            const previousPartLetExpression = parsingPartLetExpression
+            parsingPartLetExpression = inPartBody
+            let expr
+            try {
+                expr = parseAdditive()
+            } finally {
+                parsingPartLetExpression = previousPartLetExpression
+            }
             return {type: 'VarAssign', name, expr}
         }
 
@@ -980,7 +999,7 @@ export function parse(tokens, options = {}) {
             if (peek().type === 'DOT' || (isMaybeStart(current) && maybeBodyIsTail(current))) {
                 stmt = {type: 'ChainTail', chain: parseChainTail()}
             } else {
-                stmt = parseStatement()
+                stmt = parseStatement(true)
             }
             if (leadingComments.length > 0) stmt.leadingComments = leadingComments
             body.push(stmt)
@@ -1009,6 +1028,10 @@ export function parse(tokens, options = {}) {
             }
             if (peek().type !== 'DOT') {
                 // No more chaining - restore position so comments belong to next statement
+                current = savedPos
+                break
+            }
+            if (context === 'expression' && isPartLetTailDot(current)) {
                 current = savedPos
                 break
             }
@@ -1585,6 +1608,7 @@ export function parse(tokens, options = {}) {
                 advance()
                 const path = [token.lexeme]
                 while (peek().type === 'DOT') {
+                    if (isPartLetTailDot(current)) break
                     const next = tokens[current + 1]
                     if (!next) break
                     if (tokens[current + 2]?.type === 'LPAREN') break
