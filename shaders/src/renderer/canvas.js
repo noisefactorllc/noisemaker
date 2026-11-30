@@ -1873,24 +1873,46 @@ export class CanvasRenderer {
                 const newGraph = compileGraphFor(compilationPipeline, dsl, { shaderOverrides, graph })
                 // The accepted graph's programs, which a refused candidate gives back:
                 // the candidate's programs can share their ids.
-                const backendPrograms = compilationPipeline.backend?.programs
+                const backend = compilationPipeline.backend
+                const backendPrograms = backend?.programs
                 const acceptedPrograms = backendPrograms instanceof Map ? new Map(backendPrograms) : null
-                if (newGraph) {
-                    await compilationPipeline.compilePrograms(newGraph)
-                    if (!this._isLifecycleCurrent(lifecycleGeneration) ||
-                        this._pipeline !== compilationPipeline) {
-                        return null
+                const retainedPrograms = acceptedPrograms && backend ? new Set(acceptedPrograms.values()) : null
+                const releaseReplacedAccepted = () => {
+                    if (!acceptedPrograms || !backendPrograms) return
+                    for (const [id, program] of acceptedPrograms) {
+                        if (backendPrograms.get(id) !== program) {
+                            backend.releaseProgram?.(program)
+                        }
                     }
                 }
-                const swapped = Boolean(newGraph) && swapGraph(compilationPipeline, newGraph)
-                if (!swapped && newGraph && compilationPipeline.swapRefusal) {
-                    // An effect of the candidate refused it in its onInit, before
-                    // the graph changed: the accepted program keeps running, with
-                    // its own programs back, and a new pipeline would only meet
-                    // the same refusal.
-                    if (acceptedPrograms) compilationPipeline.restorePrograms(acceptedPrograms)
-                    compilationPipeline.isCompiling = false
-                    throw compilationPipeline.swapRefusal
+                if (retainedPrograms) backend._retainedPrograms = retainedPrograms
+                let swapped = false
+                try {
+                    if (newGraph) {
+                        await compilationPipeline.compilePrograms(newGraph)
+                        if (!this._isLifecycleCurrent(lifecycleGeneration) ||
+                            this._pipeline !== compilationPipeline) {
+                            releaseReplacedAccepted()
+                            return null
+                        }
+                    }
+                    swapped = Boolean(newGraph) && swapGraph(compilationPipeline, newGraph)
+                    if (!swapped && newGraph && compilationPipeline.swapRefusal) {
+                        // An effect of the candidate refused it in its onInit, before
+                        // the graph changed: the accepted program keeps running, with
+                        // its own programs back, and a new pipeline would only meet
+                        // the same refusal.
+                        if (acceptedPrograms) compilationPipeline.restorePrograms(acceptedPrograms)
+                        compilationPipeline.isCompiling = false
+                        throw compilationPipeline.swapRefusal
+                    }
+                    if (newGraph) {
+                        releaseReplacedAccepted()
+                    }
+                } finally {
+                    if (retainedPrograms && backend._retainedPrograms === retainedPrograms) {
+                        backend._retainedPrograms = null
+                    }
                 }
                 if (!swapped) {
                     // Recompile failed, need to create a new pipeline from scratch.

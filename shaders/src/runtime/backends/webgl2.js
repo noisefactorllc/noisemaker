@@ -73,7 +73,10 @@ export class WebGL2Backend extends Backend {
         this.fbos = new Map() // texture_id -> framebuffer
         this.depthBuffers = new Map() // fbo -> depth renderbuffer (for mesh rendering)
         this.fullscreenVAO = null
+        this.fullscreenVBO = null
+        this.defaultTexture = null
         this.presentProgram = null
+        this._retainedPrograms = null
         this.maxTextureUnits = 16
         // Frames remaining with per-pass GL error checking armed (see
         // GL_ERROR_CHECK_FRAMES). Re-armed by compileProgram() and
@@ -309,31 +312,50 @@ ${DISPLAY_P3_GLSL}
         const gl = this.gl
         const vs = DEFAULT_VERTEX_SHADER
 
-        const vertShader = this.compileShader(gl.VERTEX_SHADER, vs)
-        const fragShader = this.compileShader(gl.FRAGMENT_SHADER, fs)
+        let vertShader = null
+        let fragShader = null
+        let program = null
 
-        const program = gl.createProgram()
-        gl.attachShader(program, vertShader)
-        gl.attachShader(program, fragShader)
+        try {
+            vertShader = this.compileShader(gl.VERTEX_SHADER, vs)
+            fragShader = this.compileShader(gl.FRAGMENT_SHADER, fs)
 
-        // Ensure a_position is at location 0 to match VAO
-        gl.bindAttribLocation(program, 0, 'a_position')
+            program = gl.createProgram()
+            gl.attachShader(program, vertShader)
+            gl.attachShader(program, fragShader)
 
-        gl.linkProgram(program)
+            // Ensure a_position is at location 0 to match VAO
+            gl.bindAttribLocation(program, 0, 'a_position')
 
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-            console.error('Failed to link present program')
-            return null
-        }
+            gl.linkProgram(program)
 
-        gl.deleteShader(vertShader)
-        gl.deleteShader(fragShader)
-
-        return {
-            handle: program,
-            uniforms: {
-                texture: gl.getUniformLocation(program, 'u_texture')
+            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+                console.error('Failed to link present program')
+                gl.deleteProgram(program)
+                gl.deleteShader(vertShader)
+                gl.deleteShader(fragShader)
+                return null
             }
+
+            gl.deleteShader(vertShader)
+            vertShader = null
+            gl.deleteShader(fragShader)
+            fragShader = null
+
+            const linked = program
+            program = null
+
+            return {
+                handle: linked,
+                uniforms: {
+                    texture: gl.getUniformLocation(linked, 'u_texture')
+                }
+            }
+        } catch (error) {
+            if (fragShader) gl.deleteShader(fragShader)
+            if (vertShader) gl.deleteShader(vertShader)
+            if (program) gl.deleteProgram(program)
+            throw error
         }
     }
 
@@ -354,6 +376,11 @@ ${DISPLAY_P3_GLSL}
         gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
         gl.bindVertexArray(null)
         gl.bindBuffer(gl.ARRAY_BUFFER, null)
+
+        if (this.fullscreenVBO) {
+            gl.deleteBuffer(this.fullscreenVBO)
+        }
+        this.fullscreenVBO = buffer
 
         return vao
     }
@@ -1243,7 +1270,20 @@ ${MEDIA_DISPLAY_P3_GLSL}
      * @param {object} program - An entry of this.programs
      */
     releaseProgram(program) {
-        if (program?.handle) this.gl.deleteProgram(program.handle)
+        const gl = this.gl
+        if (!gl || !program) return
+        if (Array.isArray(program.uniformBlocks)) {
+            for (const block of program.uniformBlocks) {
+                if (block?.buffer) {
+                    gl.deleteBuffer(block.buffer)
+                    block.buffer = null
+                }
+            }
+        }
+        if (program.handle) {
+            gl.deleteProgram(program.handle)
+            program.handle = null
+        }
     }
 
     async compileProgram(id, spec) {
@@ -1269,63 +1309,89 @@ ${MEDIA_DISPLAY_P3_GLSL}
             ? this.injectDefines(spec.vertex, spec.defines)
             : spec.vertex || DEFAULT_VERTEX_SHADER
         const usingDefaultVertex = !spec.vertex
-        const vertShader = this.compileShader(gl.VERTEX_SHADER, vsSource)
 
-        // Compile fragment shader
-        const fragShader = this.compileShader(gl.FRAGMENT_SHADER, source)
+        let vertShader = null
+        let fragShader = null
+        let program = null
+        let uniformBlocks = null
 
-        // Link program
-        const program = gl.createProgram()
-        gl.attachShader(program, vertShader)
-        gl.attachShader(program, fragShader)
+        try {
+            vertShader = this.compileShader(gl.VERTEX_SHADER, vsSource)
 
-        if (usingDefaultVertex) {
-            gl.bindAttribLocation(program, 0, 'a_position')
+            // Compile fragment shader
+            fragShader = this.compileShader(gl.FRAGMENT_SHADER, source)
+
+            // Link program
+            program = gl.createProgram()
+            gl.attachShader(program, vertShader)
+            gl.attachShader(program, fragShader)
+
+            if (usingDefaultVertex) {
+                gl.bindAttribLocation(program, 0, 'a_position')
+            }
+
+            gl.linkProgram(program)
+
+            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+                const log = gl.getProgramInfoLog(program)
+                throw new ShaderDiagnostic({
+                    code: 'ERR_SHADER_LINK',
+                    backend: 'webgl2',
+                    stage: 'link',
+                    program: id,
+                    detail: log,
+                    messages: parseGLSLInfoLog(log)
+                })
+            }
+
+            // Clean up shaders
+            gl.deleteShader(vertShader)
+            vertShader = null
+            gl.deleteShader(fragShader)
+            fragShader = null
+
+            // Extract uniforms and attribute locations
+            const uniforms = this.extractUniforms(program)
+            uniformBlocks = this.extractUniformBlocks(program, spec)
+            const attributes = {
+                a_position: gl.getAttribLocation(program, 'a_position'),
+                aPosition: gl.getAttribLocation(program, 'aPosition')
+            }
+
+            const compiledProgram = {
+                handle: program,
+                uniforms,
+                uniformBlocks,
+                attributes
+            }
+            program = null
+            uniformBlocks = null
+
+            const previous = this.programs.get(id)
+            this.programs.set(id, compiledProgram)
+            if (previous && previous !== compiledProgram && !this._retainedPrograms?.has(previous)) {
+                this.releaseProgram(previous)
+            }
+
+            // Freshly compiled programs get their first frames error-checked;
+            // steady-state frames skip the per-pass gl.getError() sync entirely.
+            // The per-frame flag is latched too so draws before the next
+            // beginFrame() (e.g. an immediate post-compile render) are covered.
+            this.glErrorCheckFrames = GL_ERROR_CHECK_FRAMES
+            this._glCheckThisFrame = true
+
+            return compiledProgram
+        } catch (error) {
+            if (fragShader) gl.deleteShader(fragShader)
+            if (vertShader) gl.deleteShader(vertShader)
+            if (Array.isArray(uniformBlocks)) {
+                for (const block of uniformBlocks) {
+                    if (block?.buffer) gl.deleteBuffer(block.buffer)
+                }
+            }
+            if (program) gl.deleteProgram(program)
+            throw error
         }
-
-        gl.linkProgram(program)
-
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-            const log = gl.getProgramInfoLog(program)
-            throw new ShaderDiagnostic({
-                code: 'ERR_SHADER_LINK',
-                backend: 'webgl2',
-                stage: 'link',
-                program: id,
-                detail: log,
-                messages: parseGLSLInfoLog(log)
-            })
-        }
-
-        // Clean up shaders
-        gl.deleteShader(vertShader)
-        gl.deleteShader(fragShader)
-
-        // Extract uniforms and attribute locations
-        const uniforms = this.extractUniforms(program)
-        const uniformBlocks = this.extractUniformBlocks(program, spec)
-        const attributes = {
-            a_position: gl.getAttribLocation(program, 'a_position'),
-            aPosition: gl.getAttribLocation(program, 'aPosition')
-        }
-
-        const compiledProgram = {
-            handle: program,
-            uniforms,
-            uniformBlocks,
-            attributes
-        }
-
-        this.programs.set(id, compiledProgram)
-
-        // Freshly compiled programs get their first frames error-checked;
-        // steady-state frames skip the per-pass gl.getError() sync entirely.
-        // The per-frame flag is latched too so draws before the next
-        // beginFrame() (e.g. an immediate post-compile render) are covered.
-        this.glErrorCheckFrames = GL_ERROR_CHECK_FRAMES
-        this._glCheckThisFrame = true
-
-        return compiledProgram
     }
 
     compileShader(type, source) {
@@ -1428,39 +1494,52 @@ ${MEDIA_DISPLAY_P3_GLSL}
         if (!count || !spec.uniformLayout) return blocks
 
         const maxBlockSize = gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE)
-        for (let i = 0; i < count; i++) {
-            const name = gl.getActiveUniformBlockName(program, i)
-            if (!name) continue
+        try {
+            for (let i = 0; i < count; i++) {
+                const name = gl.getActiveUniformBlockName(program, i)
+                if (!name) continue
 
-            const declaredSize = gl.getActiveUniformBlockParameter(program, i, gl.UNIFORM_BLOCK_DATA_SIZE)
-            const layoutSize = this.getPackedUniformLayoutSize(spec.uniformLayout)
-            const size = Math.max(declaredSize, layoutSize)
-            if (size > maxBlockSize) {
-                throw new ShaderDiagnostic({
-                    code: DIAGNOSTIC_CODES.UNIFORM_BLOCK,
-                    backend: 'webgl2',
-                    stage: 'uniform-block',
-                    detail: `Uniform block ${name} requires ${size} bytes; device limit is ${maxBlockSize}`,
-                    messages: parseGLSLInfoLog(`Uniform block ${name} requires ${size} bytes; device limit is ${maxBlockSize}`),
-                    program
+                const declaredSize = gl.getActiveUniformBlockParameter(program, i, gl.UNIFORM_BLOCK_DATA_SIZE)
+                const layoutSize = this.getPackedUniformLayoutSize(spec.uniformLayout)
+                const size = Math.max(declaredSize, layoutSize)
+                if (size > maxBlockSize) {
+                    throw new ShaderDiagnostic({
+                        code: DIAGNOSTIC_CODES.UNIFORM_BLOCK,
+                        backend: 'webgl2',
+                        stage: 'uniform-block',
+                        detail: `Uniform block ${name} requires ${size} bytes; device limit is ${maxBlockSize}`,
+                        messages: parseGLSLInfoLog(`Uniform block ${name} requires ${size} bytes; device limit is ${maxBlockSize}`),
+                        program
+                    })
+                }
+
+                const bindingPoint = blocks.length
+                const buffer = gl.createBuffer()
+                try {
+                    gl.bindBuffer(gl.UNIFORM_BUFFER, buffer)
+                    gl.bufferData(gl.UNIFORM_BUFFER, size, gl.DYNAMIC_DRAW)
+                    gl.bindBuffer(gl.UNIFORM_BUFFER, null)
+                    gl.uniformBlockBinding(program, i, bindingPoint)
+                } catch (error) {
+                    gl.bindBuffer(gl.UNIFORM_BUFFER, null)
+                    gl.deleteBuffer(buffer)
+                    throw error
+                }
+
+                blocks.push({
+                    name,
+                    index: i,
+                    bindingPoint,
+                    buffer,
+                    size,
+                    layout: spec.uniformLayout
                 })
             }
-
-            const bindingPoint = blocks.length
-            const buffer = gl.createBuffer()
-            gl.bindBuffer(gl.UNIFORM_BUFFER, buffer)
-            gl.bufferData(gl.UNIFORM_BUFFER, size, gl.DYNAMIC_DRAW)
-            gl.bindBuffer(gl.UNIFORM_BUFFER, null)
-            gl.uniformBlockBinding(program, i, bindingPoint)
-
-            blocks.push({
-                name,
-                index: i,
-                bindingPoint,
-                buffer,
-                size,
-                layout: spec.uniformLayout
-            })
+        } catch (error) {
+            for (const block of blocks) {
+                if (block?.buffer) gl.deleteBuffer(block.buffer)
+            }
+            throw error
         }
 
         return blocks
@@ -2437,13 +2516,17 @@ ${MEDIA_DISPLAY_P3_GLSL}
             this.textures.clear()
         }
 
-        // Delete compiled programs
+        // Delete compiled programs and their uniform block buffers
         for (const program of this.programs.values()) {
-            if (program?.handle) {
-                gl.deleteProgram(program.handle)
-            }
+            this.releaseProgram(program)
         }
         this.programs.clear()
+        if (this._retainedPrograms) {
+            for (const program of this._retainedPrograms) {
+                this.releaseProgram(program)
+            }
+            this._retainedPrograms = null
+        }
 
         if (this.presentProgram?.handle) {
             gl.deleteProgram(this.presentProgram.handle)
@@ -2461,9 +2544,21 @@ ${MEDIA_DISPLAY_P3_GLSL}
             this.fullscreenVAO = null
         }
 
+        if (this.fullscreenVBO) {
+            gl.deleteBuffer(this.fullscreenVBO)
+            this.fullscreenVBO = null
+        }
+
         if (this.emptyVAO) {
             gl.deleteVertexArray(this.emptyVAO)
             this.emptyVAO = null
+        }
+
+        // Default fallback texture lives outside this.textures, so free it
+        // explicitly regardless of skipTextures.
+        if (this.defaultTexture) {
+            gl.deleteTexture(this.defaultTexture)
+            this.defaultTexture = null
         }
 
         // Depth renderbuffers live outside this.textures, so free them
