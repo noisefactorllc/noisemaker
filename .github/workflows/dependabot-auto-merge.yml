@@ -3,6 +3,7 @@ name: Dependabot auto-merge
 # Auto-merges Dependabot PRs if:
 #   1. All PR-triggered CI runs for the head SHA passed.
 #   2. The bump is not a major version change.
+#   3. Every version it moves to is at least 7 days old (the cooldown).
 #
 # Runs on two paths:
 #   - workflow_run, the fast path, firing as each CI workflow completes.
@@ -133,6 +134,91 @@ jobs:
             fi
             echo "sweep: evaluating $(echo $CANDIDATES | wc -w) open Dependabot PR(s)"
           fi
+
+          # ---- Cooldown -----------------------------------------------------
+          # dependabot.yml asks for a 7-day cooldown, but Dependabot does not
+          # hold to it: a scheduled run opened shade-mcp#58 with a release
+          # 3.8 days old, and its rebase moved to releases 4.7 and 6.1 days
+          # old, which then merged (2026-11-30). So the gate checks the age
+          # of every version a PR moves to and holds the merge until each one
+          # is COOLDOWN_DAYS old. The daily sweep merges the PR once they are.
+          # A version whose publish time cannot be found holds the PR as well.
+          COOLDOWN_DAYS=7
+
+          # "<name> <target>" for every version the PR moves to: each
+          # "Updates `pkg` from A to B" line of the body, and the title of a
+          # single-package PR ("bump pkg from A to B", either case,
+          # "update pkg requirement from A to B").
+          bump_targets() {
+            {
+              printf '%s\n' "$BODY" \
+                | grep -oE 'Updates `[^`]+` from [^ ]+ to [^ ]+' \
+                | sed -E 's/^Updates `([^`]+)` from [^ ]+ to ([^ ]+)$/\1 \2/' || true
+              printf '%s\n' "$TITLE" \
+                | grep -oE '([Bb]ump|[Uu]pdate) [^ ]+( requirement)? from .+ to [^ ]+' \
+                | sed -E 's/^([Bb]ump|[Uu]pdate) ([^ ]+)( requirement)? from .+ to ([^ ]+)$/\2 \4/' || true
+            } | sort -u
+          }
+
+          # Publish time (ISO 8601) of the release a target names. A wildcard
+          # or a bare series ("==1.44.*", "1.44") resolves to the first release
+          # of that series. Prints nothing when the time cannot be found.
+          publish_time() {
+            local eco="$1" name="$2" spec="$3" ver prefix="" repo
+            case "$spec" in *">="*) spec=${spec#*>=} ;; esac
+            ver=$(printf '%s' "$spec" | sed -E 's/^[=~^<>!v ]+//' \
+              | grep -oE '^[0-9]+(\.[0-9]+)*([.-]?[A-Za-z]+[.-]?[0-9]*)?' | head -1 || true)
+            [ -n "$ver" ] || return 0
+            case "$spec" in *"*"*) prefix=1 ;; esac
+            case "$eco" in
+              npm_and_yarn)
+                curl -fsS --max-time 30 "https://registry.npmjs.org/$(printf '%s' "$name" | sed 's|/|%2F|')" \
+                  | jq -r --arg v "$ver" --arg p "$prefix" '.time
+                      | if $p == "" and has($v) then .[$v]
+                        else [to_entries[] | select(.key | startswith($v + ".")) | .value] | min // empty end' ;;
+              pip)
+                curl -fsS --max-time 30 "https://pypi.org/pypi/$name/json" \
+                  | jq -r --arg v "$ver" --arg p "$prefix" '.releases
+                      | if $p == "" and ((.[$v] // []) | length) > 0 then [.[$v][].upload_time_iso_8601] | min
+                        else [to_entries[] | select(.key | startswith($v + ".")) | .value[].upload_time_iso_8601] | min // empty end' ;;
+              github_actions)
+                repo=$(printf '%s' "$name" | cut -d/ -f1-2)
+                gh api "repos/$repo/releases/tags/v$ver" --jq '.published_at' 2>/dev/null \
+                  || gh api "repos/$repo/releases/tags/$ver" --jq '.published_at' 2>/dev/null \
+                  || gh api "repos/$repo/commits/v$ver" --jq '.commit.committer.date' 2>/dev/null \
+                  || true ;;
+            esac
+          }
+
+          # Succeeds when every target is at least COOLDOWN_DAYS old; prints
+          # what it found either way.
+          cooldown_check() {
+            local eco name spec when age checked=0 held=""
+            eco=$(echo "$PR_DATA" | jq -r '.head.ref' | cut -d/ -f2)
+            while read -r name spec; do
+              [ -n "$name" ] || continue
+              checked=$((checked + 1))
+              when=$(publish_time "$eco" "$name" "$spec" || true)
+              if [ -z "$when" ] || [ "$when" = null ]; then
+                held="$held $name $spec (publish time not found);"
+                continue
+              fi
+              age=$(jq -nr --arg w "$when" \
+                '(now - ($w | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601)) / 86400 | floor')
+              if [ "$age" -lt "$COOLDOWN_DAYS" ]; then
+                held="$held $name $spec (published $when, ${age}d ago);"
+              fi
+            done < <(bump_targets)
+            if [ "$checked" -eq 0 ]; then
+              echo "cooldown: no target versions found"
+              return 1
+            fi
+            if [ -n "$held" ]; then
+              echo "cooldown hold:$held"
+              return 1
+            fi
+            echo "cooldown: all $checked target version(s) are at least $COOLDOWN_DAYS days old"
+          }
 
           evaluate_pr() {
             PR_NUM="$1"
@@ -272,6 +358,12 @@ jobs:
                 return 0
                 ;;
             esac
+
+            if ! COOLDOWN_NOTE=$(cooldown_check); then
+              echo "PR #$PR_NUM: $COOLDOWN_NOTE — not auto-merging yet; the daily sweep checks again"
+              return 0
+            fi
+            echo "$COOLDOWN_NOTE"
 
             echo "Non-major ($REASON) and CI green — merging PR #$PR_NUM"
 
