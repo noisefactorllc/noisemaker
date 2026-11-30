@@ -2632,4 +2632,61 @@ function recordingBackend() {
   }
 }
 
+// MeshRenderer geometry cache keying & null-backend dispose (GAP-107).
+{
+  const uploaded = []
+  const destroyed = []
+  const backend = {
+    uploadMeshData(meshId, pos, norm, uv, w, h, count) {
+      uploaded.push({ meshId, count })
+    },
+    destroyTexture(id) {
+      destroyed.push(id)
+    }
+  }
+  const meshRenderer = new MeshRenderer(backend)
+  const sharedEmpty = Object.freeze({})
+
+  const box = meshRenderer.getGeometry('box', sharedEmpty)
+  const sphere = meshRenderer.getGeometry('sphere', sharedEmpty)
+  const plane = meshRenderer.getGeometry('plane', sharedEmpty)
+  assert.notStrictEqual(box, sphere, 'sharing a meshParams object across box and sphere must not collide')
+  assert.notStrictEqual(box.meshId, sphere.meshId)
+  assert.notStrictEqual(box.vertexCount, sphere.vertexCount)
+  assert.notStrictEqual(box, plane)
+  assert.notStrictEqual(sphere, plane)
+  assert.strictEqual(uploaded.length, 3, 'each distinct primitive type must upload once')
+
+  // Repeated lookups for the same (meshType, params) reuse the cached handle.
+  assert.strictEqual(meshRenderer.getGeometry('box', sharedEmpty), box)
+  assert.strictEqual(meshRenderer.getGeometry('sphere', sharedEmpty), sphere)
+  assert.strictEqual(meshRenderer.getGeometry('box', null), box, 'null meshParams must normalize to empty params without throwing')
+  assert.strictEqual(meshRenderer.getGeometry('box', undefined), box, 'undefined meshParams must normalize to empty params without throwing')
+  assert.strictEqual(meshRenderer.getGeometry('box', {}), box, 'equivalent empty object must hit the same box cache entry')
+  assert.strictEqual(uploaded.length, 3, 'cache hits must not re-upload mesh textures')
+
+  // Shared non-empty params object across different primitive types.
+  const sharedSegmented = Object.freeze({ segments: 8 })
+  const segSphere = meshRenderer.getGeometry('sphere', sharedSegmented)
+  const segCylinder = meshRenderer.getGeometry('cylinder', sharedSegmented)
+  assert.notStrictEqual(segSphere, segCylinder)
+  assert.notStrictEqual(segSphere.meshId, segCylinder.meshId)
+  assert.strictEqual(uploaded.length, 5)
+
+  // dispose() destroys all three uploaded textures per cached geometry.
+  meshRenderer.dispose()
+  assert.strictEqual(destroyed.length, 15, 'dispose must destroy positions, normals, and uvs for every cached geometry')
+  assert.strictEqual(meshRenderer._geometryCache.size, 0)
+
+  // Null backend: getGeometry() and dispose() both succeed without throwing.
+  const headless = new MeshRenderer(null)
+  const headlessBox = headless.getGeometry('box', null)
+  const headlessSphere = headless.getGeometry('sphere', sharedEmpty)
+  assert.ok(headlessBox && headlessSphere && headlessBox !== headlessSphere)
+  headless.dispose()
+  assert.strictEqual(headless._geometryCache.size, 0)
+  assert.strictEqual(headless._passStates.size, 0)
+  assert.strictEqual(headless._variantStates.size, 0)
+}
+
 console.log('Scene renderer tests passed')

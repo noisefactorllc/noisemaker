@@ -12,6 +12,7 @@ import { mat4 } from '../scene/math.js'
  */
 const EMPTY_MATERIAL = Object.freeze({})
 const EMPTY_PBR = Object.freeze({})
+const EMPTY_MESH_PARAMS = Object.freeze({})
 
 const DEFAULT_COLOR = Object.freeze([1, 1, 1])
 const DEFAULT_UV_SCALE = Object.freeze([1, 1])
@@ -97,8 +98,8 @@ function boundedNumber(value, fallback, min, max) {
 export class MeshRenderer {
   constructor(backend) {
     this.backend = backend
-    this._geometryCache = new Map()   // meshType+params -> { texWidth, texHeight, vertexCount, meshId }
-    this._geometryKeys = new WeakMap() // meshParams object -> cache key
+    this._geometryCache = new Map()   // meshType + serialized params -> { texWidth, texHeight, vertexCount, meshId }
+    this._geometryKeys = new WeakMap() // meshParams object -> serialized params string
     this._passStates = new Map()      // passId -> WeakMap<node, reusable pass state>
     this._variantStates = new Map()   // passId -> reusable { passes, viewMatrix, projMatrix }
     this._meshIdCounter = 0
@@ -113,10 +114,12 @@ export class MeshRenderer {
    * lifetime of the backend.
    */
   dispose() {
-    for (const handle of this._geometryCache.values()) {
-      this.backend.destroyTexture(`global_${handle.meshId}_positions`)
-      this.backend.destroyTexture(`global_${handle.meshId}_normals`)
-      this.backend.destroyTexture(`global_${handle.meshId}_uvs`)
+    if (this.backend) {
+      for (const handle of this._geometryCache.values()) {
+        this.backend.destroyTexture(`global_${handle.meshId}_positions`)
+        this.backend.destroyTexture(`global_${handle.meshId}_normals`)
+        this.backend.destroyTexture(`global_${handle.meshId}_uvs`)
+      }
     }
     this._geometryCache.clear()
     this._passStates.clear()
@@ -223,17 +226,21 @@ export class MeshRenderer {
    * upload them to the GPU, return handle with metadata.
    */
   getGeometry(meshType, meshParams) {
-    // meshParams is fixed at compile time, so the key is derived once per
-    // params object rather than re-serialized on every cache hit — which meant
-    // a full JSON.stringify per mesh per frame.
-    let key = this._geometryKeys.get(meshParams)
-    if (key === undefined) {
-      key = meshType + JSON.stringify(meshParams)
-      this._geometryKeys.set(meshParams, key)
+    // meshParams is fixed at compile time, so its serialized form is derived
+    // once per params object rather than re-serialized on every cache hit —
+    // which meant a full JSON.stringify per mesh per frame. Always combine
+    // with meshType so distinct primitive types sharing a params object never
+    // collide in the cache.
+    const params = meshParams && typeof meshParams === 'object' ? meshParams : EMPTY_MESH_PARAMS
+    let paramsKey = this._geometryKeys.get(params)
+    if (paramsKey === undefined) {
+      paramsKey = JSON.stringify(params)
+      this._geometryKeys.set(params, paramsKey)
     }
+    const key = `${meshType}\0${paramsKey}`
     if (this._geometryCache.has(key)) return this._geometryCache.get(key)
 
-    const geo = this._createPrimitive(meshType, meshParams)
+    const geo = this._createPrimitive(meshType, params)
     if (!geo) return null
 
     // The backends draw with drawArrays and read vertices from a texel grid, so
@@ -280,7 +287,7 @@ export class MeshRenderer {
     for (let i = 0; i < meshNodes.length; i++) {
       const node = meshNodes[i]
       if (node === opts.excludeNode) continue
-      const handle = this.getGeometry(node.meshType, node.meshParams || {})
+      const handle = this.getGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
       if (!handle) continue
 
       const modelMatrix = node.getWorldMatrix()
