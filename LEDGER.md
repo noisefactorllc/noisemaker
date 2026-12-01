@@ -2094,7 +2094,7 @@ work, verify it, then update the checkpoint and append a log line.
     shade HEAD) with `SHADE_SWIFTSHADER=1` and `VK_ICD_FILENAMES`/
     `VK_DRIVER_FILES` at the `chromium_headless_shell-1243` bundle's
     `vk_swiftshader_icd.json`; this is software-WebGPU (SwiftShader) evidence,
-    not physical-GPU qualification; receipt `shade-smoke-stamped.log`). MCP
+    not physical-GPU qualification; the smoke run receipt). MCP
     session re-captured from one stdio session at the tested immutable pin
     `6a7e2540b211efd2bd2f5be40aa8c2f1c0b0476d`:
     server `shade-mcp` version `0.3.0`, protocol `2025-06-18` when requested,
@@ -2120,8 +2120,9 @@ work, verify it, then update the checkpoint and append a log line.
     released, vendored and pinned); `shaders/tests/test_frame_readback.js` now
     source-guards the vendored verb's GL-only failure path, so the suite turns
     red exactly when a vendor refresh delivers the upstream fix and the
-    wrapper's WebGPU path must be re-derived. Receipts in the automation archive
-    `ledger-743`: `mcp-recapture-v030.json`, `mcp-recapture-v030-webgpu.json`,
+    wrapper's WebGPU path must be re-derived. Receipts retained in operational
+    evidence: the MCP re-capture outputs for the delivered v0.3.0 pin and its
+    WebGPU leg,
     `mcp-recapture.mjs`, `mcp-recapture-webgpu.mjs`, test and smoke logs).
   - 2026-10-01 — delivery reconciliation: Shade MCP `v0.3.0` =
     `6a7e2540b211efd2bd2f5be40aa8c2f1c0b0476d` was released upstream
@@ -2132,7 +2133,7 @@ work, verify it, then update the checkpoint and append a log line.
     the freshly downloaded `v0.3.0` tarball `shade-mcp-dist.tar.gz` has sha256
     `f8c88ab90c297e1422663e527fb7ef9ec4528de2f8285dfcc0e23bafc57b89ea` and the
     vendored `vendor/shade-mcp/` trees (`harness`/`ai`/`formats`/`analysis`)
-    are byte-identical to it (receipt `vendor-check-030/tarball-sha256.txt`);
+    are byte-identical to it;
     the immutable pin in `.mcp.json` selects exactly the released source
     commit. Both checkpoints and the contract snapshot block now advance
     together to noisemaker `e9a3574` / shade-mcp `6a7e254`: GAP-014's row is
@@ -2188,10 +2189,9 @@ work, verify it, then update the checkpoint and append a log line.
     `analyzeEffect`/`checkEffectStructure` (`synth/noise`: lossy projection;
     `status ok`, passCount 1), the delivered `runDslProgram` batch call, and
     the timed `renderEffectFrame` call from stdio sessions at the tested
-    immutable pin `6a7e2540b211efd2bd2f5be40aa8c2f1c0b0476d` (receipts
-    `pin-capture-030.json`, `pin-capture-2-030.json`). Archived run evidence
-    (automation archive `ledger-723`): `*-030.log`, `*-030.json`,
-    `pin-capture-030.mjs`, `pin-capture-2-030.mjs`, and `vendor-check-030/`.
+    immutable pin `6a7e2540b211efd2bd2f5be40aa8c2f1c0b0476d`; the receipts
+    are retained in operational evidence (the per-run logs, capture outputs,
+    and the vendor check).
   - 2026-10-01 — Noise Factor AI delivery: Shade MCP `v0.3.0` is released
     from `6a7e2540b211efd2bd2f5be40aa8c2f1c0b0476d`; exact-source
     [quality CI](https://github.com/noisefactorllc/shade-mcp/actions/runs/36887002676)
@@ -2234,11 +2234,11 @@ work, verify it, then update the checkpoint and append a log line.
     `cb22a05` renderer registration audited above). Delivery remains the blocker exactly as
     recorded for the prior entries: the newest Shade release is still `v0.2.3` =
     `cbcab33363851016f65391fbb9ef71d66729c07f` (`git ls-remote --tags`, receipt
-    `vendor-check/shade-tags-remote.txt`), the `.mcp.json` pin is unchanged, and the vendored
+    the tag receipt), the `.mcp.json` pin is unchanged, and the vendored
     `vendor/shade-mcp/` bundle was re-verified byte-identical to the freshly downloaded
     `v0.2.3` tarball `shade-mcp-dist.tar.gz` (sha256
     `4256ea5c695f15b3eec292f599a1ae1aada03a2628e33db8b3c9864a6b11f93f`; all four module
-    trees identical, `vendor-check/tarball-sha256.txt`). The batch verb, `c641503`'s
+    trees identical, recorded per-tree). The batch verb, `c641503`'s
     Portable effects input, and `687dbbd`'s smoke-script hardening all wait on an
     operator-authorized Shade release, the existing `pull-shade-mcp` vendor refresh, and the
     `.mcp.json` pin bump. Both checkpoints and the contract snapshot block remain unchanged
@@ -2270,10 +2270,9 @@ work, verify it, then update the checkpoint and append a log line.
     one-frame shape with `frame.image_uri: null`, keys `backend`/`console_errors`/`frame`/
     `metrics`/`status`, WebGL2, `mean_rgb` 0.232998/0.407600/0.448649, 929 unique sampled
     colors — the pin's documented live-frame read, nondeterministic with the capture moment.
-    Archived run evidence (automation archive `ledger-723`): `nm-tests.log`,
-    `nm-lint.log`, `shade-typecheck.log`, `shade-tests.log`, `shade-build.log`,
-    `structure.log`, `webgl2-render.log`, `webgpu-render.log`, `browser-smoke.log`,
-    `pin-capture.log`, `pin-capture.mjs`, `pin-capture.json`, and `vendor-check/`.
+    Run evidence is retained in operational evidence (the test, lint, typecheck,
+    shade test and build, structure, WebGL2 and WebGPU render, and browser
+    smoke logs, the pin capture outputs and scripts, and the vendor check).
   - 2026-10-01 — Noise Factor AI authored-effect source step, above Noisemaker
     `b30d506f` and Shade MCP `79c2e01`. The publication carrying this entry adds
     `CanvasRenderer.registerPortableEffect` for initial registration of loaded
@@ -2333,8 +2332,7 @@ work, verify it, then update the checkpoint and append a log line.
     ledger's scope sentence now matches the register. Delivery remains the
     blocker exactly as recorded for the prior pass: the newest Shade release is
     still `v0.2.3` = `cbcab33363851016f65391fbb9ef71d66729c07f` (`git
-    ls-remote --tags`, receipt `vendor-source-verification.json` — annotated
-    tag `a1faf90d` peels to that commit), the `.mcp.json` pin is unchanged, and
+    ls-remote --tags`; the annotated tag `a1faf90d` peels to that commit), the `.mcp.json` pin is unchanged, and
     the vendored
     `vendor/shade-mcp/` bundle was re-verified byte-identical to the freshly
     downloaded `v0.2.3` tarball `shade-mcp-dist.tar.gz` (sha256
@@ -2347,8 +2345,7 @@ work, verify it, then update the checkpoint and append a log line.
     block are deliberately unchanged at noisemaker `73c15be` / shade-mcp
     `00340b1`. Validation battery on the exact pair: noisemaker non-parity JS
     tests (`node scripts/run-js-tests.js --skip-parity`, 8 suites, 206 tests,
-    0 failures) and lint (exit 0, re-run at this candidate commit with the
-    receipt `nm-lint-result.json` recording the command, exit code, and
+    0 failures) and lint (exit 0, re-run at this candidate commit, recording the command, exit code, and
     candidate SHA); Shade MCP typecheck (0 errors) and unit
     tests (26 files / 174 tests pass, including the new config, dsl-batch, and
     tool-result regressions); structure check via the vendored harness (`npm
@@ -2378,28 +2375,25 @@ work, verify it, then update the checkpoint and append a log line.
     sampled colors — the pin's documented live-frame read) and the pin's
     `runDslProgram` (`status ok`, old one-frame shape, `frame.image_uri: null`,
     keys `backend`/`console_errors`/`frame`/`metrics`/`status`). Final-acceptance
-    evidence additions (automation archive `ledger-699`): exact-source CI at
+    evidence additions: exact-source CI at
     the audited noisemaker source tip `ed47815` observed via the public
-    check-runs API (archived `check-runs-ed47815.json`) — 16 check runs, all
+    check-runs API — 16 check runs, all
     `completed` with conclusion `success` or `skipped`, including shaders.yml's
     `Shader tests` and `GPU tests` at that SHA, release.yml's `Publish release`
     and bundle/standalone builds, docs-site.yml's `Verify docs asset paths`,
     and downstream.yml's `notify` (site.yml's own check at that SHA is the
     `Dispatch static-site-release` dispatch; the `js.yml` workflow does
     not run there by design — its path filter excludes commits touching only
-    `shaders/**` and `llms-full.txt`); source-SHA mapping for the local logs
-    (archived
-    `source-sha-mapping.md`) — noisemaker's `shaders/`/`js/`/`scripts/`/`test/`/
+    `shaders/**` and `llms-full.txt`); source-SHA mapping for the local logs —
+    noisemaker's `shaders/`/`js/`/`scripts/`/`test/`/
     `demo/` trees at capture time are byte-identical to `ed47815`
     (`git diff --stat ed478159..58953caa -- shaders/ js/ scripts/ test/ demo/`
     is empty; the intervening commits touch only documentation, ledgers, and
     dependency bumps) and the shade-mcp logs ran at the checkout tip
     `79c2e01` exactly; exact-commit CI at this documentation commit
-    `58953caa0abb2071f0493d0021bfe2c6b5e029ac` (archived
-    `check-runs-58953ca.json`) — `Dispatch static-site-release`
+    `58953caa0abb2071f0493d0021bfe2c6b5e029ac` — `Dispatch static-site-release`
     success, correctly the only check (a docs-only commit runs only the Site
     workflow, with the source CI carried at `ed47815` above); and deployment
-    (archived `deployment-readback-58953ca.json` and `deployed-llms-full.txt`)
     — `https://noisemaker.app/deployment-meta.json` serves
     `git_hash: 58953caa0abb2071f0493d0021bfe2c6b5e029ac` and the deployed
     `https://noisemaker.app/llms-full.txt` is byte-identical to this commit's
@@ -2418,14 +2412,9 @@ work, verify it, then update the checkpoint and append a log line.
     upstream Shade before this item; this pass validated only the local
     Noisemaker-runtime DSL path against this checkout (verified defaults, no
     `SHADE_DSL_*` overrides) and makes no Portable claim. Archived run
-    evidence (automation archive `ledger-699`): `nm-tests.log`, `nm-lint.log`,
-    `shade-typecheck.log`, `shade-tests.log`, `structure.log`,
-    `webgl2-render.log`, `webgpu-render.log`, `browser-smoke.log`,
-    `pin-capture.log`, `pin-capture.mjs`, `vendor-check/`,
-    `check-runs-ed47815.json`, `check-runs-58953ca.json`,
-    `source-sha-mapping.md`, `deployment-readback-58953ca.json`,
-    `deployed-llms-full.txt`, `nm-lint-result.json`, and
-    `vendor-source-verification.json` (with `shade-tags-remote.txt`).
+    evidence (the battery and pin-capture logs, the vendor check, the check-runs
+    API responses, the source-SHA mapping, the deployment readbacks, the
+    deployed llms-full.txt, and the tag receipt).
   - 2026-09-29 — compatibility pass auditing noisemaker
     `73c15be00d6888f4b5d2835d8e242ee9e840df45..682739066d3b74962febbdcdae85b5aa4d2e19f3`
     and shade-mcp `00340b148e109464b1a87d89ff29fc7622d384c9..07af4ffa392197748216f3a0beaebee365d44292`
@@ -2462,14 +2451,13 @@ work, verify it, then update the checkpoint and append a log line.
     the guard (`Map.get(null)` resolves the deviceless capture), with a
     deviceless-fixture regression (default channel 2 against a 1-channel
     deviceless capture warns, in-range channel 1 stays silent and resolves);
-    red-before holds (`audio-deviceless-red.log` 65/1 against the unpatched
-    source, `audio-channel-green.log` 66/0 after). Focused regression in
+    red-before holds (the unpatched source fails 65/1, the patched source
+    passes 66/0). Focused regression in
     `shaders/tests/test_external_input.js` (default/id/name channel-3
     requirements against 2-channel fixture captures warn, in-range channel-2
     requirements do not, the in-range channel resolves and the beyond-range
     channel does not); red-before holds (the suite fails 64/1 against the
-    unpatched source, 65/0 after) — see the archived `audio-channel-red.log`
-    and `audio-channel-green.log`. The affected `llms-full.txt` prose now
+    unpatched source, 65/0 after) — see the retained red and green run records. The affected `llms-full.txt` prose now
     includes the channel shortfall in the uncapturable-binding enumeration in
     both the parameters/globals surface and the Diagnose section. Shade's parsers, analysis, knowledge, and
     browser tools reference none of the new surfaces (grep of Shade `src/`,
@@ -2536,14 +2524,10 @@ work, verify it, then update the checkpoint and append a log line.
     time. The pre-review capture log superseded here was discarded: leaked
     environment made it run the corrected build at time 0.5, so its values
     were mislabeled as a pin capture; every capture in this entry was re-run
-    with the explicit-provenance drivers archived beside the logs. Archived
-    run evidence (automation archive `ledger-662`):
-    `pin-capture-time0-run1.log`, `pin-capture-time0-run2.log`,
-    `pin-hang-time0.5.log`, `corrected-build-probe.log`, `audio-channel-red.log`,
-    `audio-channel-green.log`, `nm-tests.log`,
-    `nm-lint.log`, `shade-typecheck.log`, `shade-tests.log`, `structure.log`,
-    `webgl2-render.log`, `webgpu-render.log`, `browser-smoke.log`,
-    `vendor-diff.txt`, and the `pin-capture.mjs`/`corrected-build-probe.mjs`
+    with the explicit-provenance drivers archived beside the logs. Run
+    evidence is retained in operational evidence:
+    the pin-hang and corrected-build-probe captures, the red and green audio
+    runs, the battery logs, the vendor diff, and the pin-capture scripts and
     drivers. Publication and delivery-state record: the Shade redraw
     correction is shade-mcp
     `153eebd3b08c849a3fbf20d43527ae48a9dff746`, published to main together
@@ -2556,8 +2540,7 @@ work, verify it, then update the checkpoint and append a log line.
     shaders, release dispatches), site.yml (Verify docs asset paths, notify,
     Dispatch static-site-release), docs-site.yml, downstream.yml, and
     release.yml (Publish release at tag `v1.0.203`, all bundle/standalone
-    builds) — and the deployed artifact readback (archived as
-    `deployment-readback-4d47b3f.json`) shows
+    builds) — and the deployed artifact readback shows
     `https://noisemaker.app/deployment-meta.json` serving
     `git_hash: 4d47b3fd826288077a58a95da3597dba59007fd9` (`date` 1790672256).
     Earlier readbacks in this entry's history: the deployment served
@@ -2597,8 +2580,7 @@ work, verify it, then update the checkpoint and append a log line.
     `4f5e0d28bdc155700393c314e9a5aafcc4da91fd` (`c4606d1`→`4d47b3f`→`4f5e0d2`,
     linear) and shade-mcp `153eebd3b08c849a3fbf20d43527ae48a9dff746`; both
     checkouts are in sync with their published mains. The validation battery
-    was completed on the exact pair on a real-GPU macOS host (Automated
-    job `a88a5288`, evidence `ledger-673`, `host-run-note.md`): the full
+    was completed on the exact pair on a real-GPU macOS host: the full
     WebGL2 render chain exits 0 (synth/noise 1/1 with page-confirmed identity,
     `temporal_diff=0.216193`, plus the mesh first-frame, GLSL y-orientation
     `directMean=0.000`/`yFlipRatio=1.000`, overlay-recompile, and
@@ -2617,7 +2599,7 @@ work, verify it, then update the checkpoint and append a log line.
     documented live-frame read, nondeterministic with the capture moment; the
     pin's timed-path GAP-014 hang stands as recorded above and was not re-run).
     The affected TIMED path was then re-captured from two further one-session
-    stdio captures on the same GPU host (same evidence): through the corrected
+    stdio captures on the same GPU host: through the corrected
     `153eebd` build the timed request `renderEffectFrame {time: 0.5,
     warmup_frames: 3}` completes — `status ok`, WebGL2, 1024×1024, `mean_rgb`
     0.457276/0.443470/0.445504, 1001 unique sampled colors (deterministic per
@@ -2626,36 +2608,35 @@ work, verify it, then update the checkpoint and append a log line.
     `cbcab33363851016f65391fbb9ef71d66729c07f` again produced no response
     within 240000 ms (`tools/call NO RESPONSE within 240000 ms`), re-running
     the recorded GAP-014 hang live at the pin this pass.
-    Environment adaptations used on the host (all temporary run scaffolding,
-    uncommitted and reverted; detailed in the evidence note): the sandbox
-    binds only loopback ports 43117–43126, so `SHADE_VIEWER_PORT` was pinned
+    Environment adaptations used on the run host (all temporary run
+    scaffolding, uncommitted and reverted): the run sandbox allowed only a
+    fixed loopback port range, so `SHADE_VIEWER_PORT` was pinned
     and four scripts' hardcoded `acquireServer(0/undefined, …)` calls were
-    port-pinned for the run; sibling checkouts are EPERM-isolated per run, so
-    the smoke used a `git archive` copy of noisemaker `4f5e0d2`; and the host
-    proxy blocks `handfish.noisefactor.io`, so that copy's demo page imported
+    port-pinned for the run; sibling checkouts are isolated per run, so
+    the smoke used a `git archive` copy of noisemaker `4f5e0d2`; and the run
+    environment blocks the demo's CDN host, so that copy's demo page imported
     a locally vendored byte-copy of the CDN bundle (sha256
     `003a8ab98a2367b852bce423a1edc4e93829676a87b47b3f1c4a268dbe717fea`) — no
     repository file was changed for any of this. Exact-commit CI observed via
-    the public check-runs API, with the full API responses archived beside
-    the run logs for independent re-verification (evidence `ledger-673`):
-    `check-runs-4f5e0d2.json` — 22 check runs at head_sha
+    the public check-runs API, with the full API responses retained for
+    independent re-verification: at head
+    `4f5e0d28bdc155700393c314e9a5aafcc4da91fd` — 22 check runs at head_sha
     `4f5e0d28bdc155700393c314e9a5aafcc4da91fd`, every one `completed` with
     conclusion `success` or `skipped` (Shaders, JS tests/lint, Release
-    builds, Site, notify); `check-runs-153eebd.json` — 6 check runs at
-    `153eebd3b08c849a3fbf20d43527ae48a9dff746` (`quality`/`ci`/`browser`/
+    builds, Site, notify); at
+    `153eebd3b08c849a3fbf20d43527ae48a9dff746` — 6 check runs (
+    `quality`/`ci`/`browser`/
     `notify` success, two `auto-merge` skips). The re-diffed source ranges
-    and their exact commit lists are archived in `range-audit.txt` (the
+    and their exact commit lists are retained with the audit (the
     noisemaker watched-roots drift is exactly the GAP-032 commits
     `a505910`/`6827390`/`4d47b3f`/`4f5e0d2` and their `external-input.js` +
     `test_external_input.js` files; shade-mcp `00340b1..153eebd` is the four
-    warmup/redraw commits). The live deployment readback is archived in
-    `deployment-readback-4f5e0d2.json`:
+    warmup/redraw commits). The live deployment readback is retained:
     `https://noisemaker.app/deployment-meta.json` serving
     `git_hash: 4f5e0d28bdc155700393c314e9a5aafcc4da91fd` (date 1790673091).
     Final-record verification at this documentation commit itself: the
-    Noisemaker battery was re-run green at `72b07e3` (receipts
-    `nm-tests-final.log` 8 suites / 200 tests / 0 failures,
-    `nm-lint-final.log` exit 0, `structure-final.log` 1258 parameters across
+    Noisemaker battery was re-run green at `72b07e3` (8 suites / 200 tests /
+    0 failures, lint exit 0, 1258 parameters across
     200 effects); `72b07e3` is a LEDGER.md-only commit and correctly has zero
     check runs — no workflow's path filter watches `LEDGER.md` (the same
     path-filtered behavior recorded for prior documentation-only commits,
@@ -2673,17 +2654,16 @@ work, verify it, then update the checkpoint and append a log line.
     operator-authorized-release blocker recorded above; both checkpoints stay
     deliberately unchanged at noisemaker `73c15be` / shade-mcp `00340b1`
     (delivery pending), and the snapshot block is unchanged with them. The
-    container/host receipts for every battery leg are archived with the job
-    (evidence `ledger-673`: `nm-tests-green.log` 8 suites / 200 tests /
-    0 failures re-run at this documentation commit, `nm-lint-green.log`,
-    `structure-green.log`, `shade-typecheck-host.json`, `shade-tests.log`
-    25 files / 161 tests, the `host-*.json` run outputs, and the probe
-    receipts for the host adaptations); an earlier partial `nm-tests.log`
-    capture taken before that container's `npm ci` finished is superseded by
+    receipts for every battery leg are retained in operational evidence (the
+    battery re-run green at this documentation commit: 8 suites / 200 tests /
+    0 failures; lint exit 0; structure 1258 parameters across 200 effects;
+    shade typecheck and tests: 25 files / 161 tests; the host run outputs and
+    the probe receipts for the adaptations). An earlier partial test capture
+    taken before that container's `npm ci` finished is superseded by
     the green rerun and kept only as the record of the failed attempt.
     `73c15be00d6888f4b5d2835d8e242ee9e840df45` / shade-mcp
-    `00340b148e109464b1a87d89ff29fc7622d384c9` (Automated job `67ecc03a`,
-    selected existing GAP-029): the watched-root drift range `73c15be..HEAD`
+    `00340b148e109464b1a87d89ff29fc7622d384c9` (selected existing GAP-029):
+    the watched-root drift range `73c15be..HEAD`
     is empty (the range contains only this contract's own documentation
     advances and eslint/ruff dependency bumps outside the watched roots), so
     no behavior statement, typed grammar, validator message, catalog
