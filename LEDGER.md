@@ -1199,7 +1199,7 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
-  - 2026-12-01 — pending complete-pair integration on `2.x`: merges main
+  - 2026-12-01 — candidate complete-pair integration on `2.x`: merges main
     `3b4c448397ea93d142227134ef3e126d63b3066a` into the configured-pin and
     active-record candidate `449649c1579caa527d69886f9f3bb6a21da79c61`.
     Configured Shade MCP and the delivered vendor now both resolve to release
