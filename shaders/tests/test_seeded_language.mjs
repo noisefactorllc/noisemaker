@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import test from 'node:test'
-import { CanvasRenderer, compile, registerStarterOps, replaceEffect, unparse } from '../src/index.js'
+import { CanvasRenderer, compile, ProgramState, registerStarterOps, replaceEffect, unparse } from '../src/index.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
 import { PIN_KEY, chanceFrom, drawU32, pickIndex, randColorFrom, randFrom, randIntFrom } from '../src/lang/draws.js'
 import noise from '../effects/synth/noise/definition.js'
@@ -448,6 +448,22 @@ test('a literal colour let used as an argument keeps its authored name until the
     assert.match(edited, /\.tint\(color: #4080bfff\)/, edited)
     assert.doesNotMatch(edited, /\.tint\(color: c\)/)
     assert.deepEqual(compile(edited).plans[0].chain[1].args.color, changed)
+})
+
+test('unchanged host overrides and ProgramState rewrites keep a literal colour let reference', () => {
+    const src = 'search synth, filter\nlet c = #804020\nnoise().tint(color: c).write(o0)'
+    const compiled = compile(src)
+    const tintStep = compiled.plans[0].chain[1]
+    assert.match(unparse(compiled, { 1: { color: tintStep.args.color } }), /\.tint\(color: c\)/)
+
+    renderer.currentDsl = src
+    const state = new ProgramState({ renderer })
+    state.fromDsl(src)
+    assert.match(state.toDsl(), /\.tint\(color: c\)/)
+
+    state.setValue('step_0', 'scaleX', 2)
+    assert.match(state.toDsl(), /\.tint\(color: c\)/)
+    assert.match(state.setSeed(7), /\.tint\(color: c\)/)
 })
 
 test('a save by a let\'s name keeps a value a host changed in place on the step', () => {

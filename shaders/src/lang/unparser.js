@@ -2033,6 +2033,13 @@ export function unparse(compiled, overrides = {}, options = {}) {
             // Exception: internal _ prefixed args like _skip are always allowed
             if (asLetCall) call.keepKeys = letCallKeys
             for (const [key, value] of Object.entries(stepOverrides)) {
+                // ProgramState supplies the current value of every visible
+                // parameter as an override. Do not let an unchanged copy
+                // erase an authored literal-let reference recovered above.
+                // A real in-place edit has already failed the source-value
+                // comparison, so call.kwargs[key] is no longer a _varRef.
+                if (call.kwargs[key]?._varRef
+                    && formatValue(value) === formatValue(step.args?.[key])) continue
                 // A call of a let's name writes an override only where it
                 // changes the value, and keeps it even at the default.
                 if (asLetCall && !key.startsWith('_') && !letCallKeys.has(key)) {
