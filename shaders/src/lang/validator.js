@@ -763,6 +763,14 @@ export function validate(ast) {
             ? { line: node.position.line, col: node.position.column } : node.loc)
     }
 
+    // A surface argument can be substituted before scene() consumes it.
+    // Preserve its private use-site position when rebuilding that value.
+    function withLiteralSource(node, result) {
+        const source = sceneProgram && literalSources.get(node)
+        if (source) literalSources.set(result, source)
+        return result
+    }
+
     // Each read owns its entire graph. Repeated references within that value
     // stay repeated references, without expanding them into a copied tree.
     // AST fields keep the normalization of the former JSON round trip.
@@ -890,7 +898,7 @@ export function validate(ast) {
                 // a `let`-aliased call reported "line 0 col 0".
                 const loc = call.loc ?? val.loc
                 if (loc) merged.loc = loc
-                if (inScene && merged.name !== 'scene' && call.loc) {
+                if (sceneProgram && merged.name !== 'scene' && call.loc) {
                     literalSources.set(merged, call.loc)
                 }
                 if (mergedKw) merged.kwargs = mergedKw
@@ -1015,7 +1023,7 @@ export function validate(ast) {
     function limitedLiteral(node) {
         const result = { ...node, _sceneLiteralLimit: true }
         delete result._resolvedElements
-        return result
+        return withLiteralSource(node, result)
     }
 
     // Resolve one element of an array literal. An element substitute() cannot
@@ -1032,15 +1040,6 @@ export function validate(ast) {
     }
 
     function substitute(node, resolving = { path: [], names: new Set() }) {
-        const result = substituteValue(node, resolving)
-        // A surface argument can be substituted before scene() consumes it.
-        // Preserve its private use-site position across each later rebuild.
-        const source = sceneProgram && node && literalSources.get(node)
-        if (source && result && typeof result === 'object') literalSources.set(result, source)
-        return result
-    }
-
-    function substituteValue(node, resolving) {
         if (!node) return node
         if (node.type === 'Ident' && resolving.names.has(node.name)) {
             // Outside scene() nothing reads the resolved elements of an array
@@ -1088,13 +1087,13 @@ export function validate(ast) {
                 mapped.kwargs = {}
                 for (const [k, v] of Object.entries(node.kwargs)) mapped.kwargs[k] = substitute(v, resolving)
             }
-            return mapped
+            return withLiteralSource(node, mapped)
         }
         if (node.type === 'Binary') {
-            return {...node, left: substitute(node.left, resolving), right: substitute(node.right, resolving)}
+            return withLiteralSource(node, {...node, left: substitute(node.left, resolving), right: substitute(node.right, resolving)})
         }
         if (node.type === 'Unary') {
-            return {...node, arg: substitute(node.arg, resolving)}
+            return withLiteralSource(node, {...node, arg: substitute(node.arg, resolving)})
         }
         if (AUTOMATION_FIELDS[node.type]) {
             const mapped = {...node}
@@ -1103,7 +1102,7 @@ export function validate(ast) {
                     mapped[field] = substitute(node[field], resolving)
                 }
             }
-            return mapped
+            return withLiteralSource(node, mapped)
         }
         if (node.type === 'Chain') {
             const mapped = node.chain.map(c => {
@@ -1127,9 +1126,9 @@ export function validate(ast) {
                     for (const [k,v] of Object.entries(c.kwargs)) kw[k] = substitute(v, resolving)
                     mappedCall.kwargs = kw
                 }
-                return resolveCall(mappedCall)
+                return withLiteralSource(c, resolveCall(mappedCall))
             })
-            return {type:'Chain', chain:mapped}
+            return withLiteralSource(node, {type:'Chain', chain:mapped})
         }
         if (node.type === 'Call') {
             const mappedArgs = node.args.map(a => substitute(a, resolving))
@@ -1146,7 +1145,7 @@ export function validate(ast) {
                 for (const [k,v] of Object.entries(node.kwargs)) kw[k] = substitute(v, resolving)
                 mappedCall.kwargs = kw
             }
-            return resolveCall(mappedCall)
+            return withLiteralSource(node, resolveCall(mappedCall))
         }
         // A name inside an array literal resolves only inside scene(). In
         // every other call the elements stay as written, the stable
@@ -1168,16 +1167,16 @@ export function validate(ast) {
             literalDepth++
             try {
                 if (node.type === 'ArrayLiteral') {
-                    return {
+                    return withLiteralSource(node, {
                         ...node,
                         _resolvedElements: (node._resolvedElements ?? node.elements).map(resolveElement)
-                    }
+                    })
                 }
                 const properties = {}
                 for (const [key, value] of Object.entries(node.properties || {})) {
                     properties[key] = substitute(value)
                 }
-                return { ...node, properties }
+                return withLiteralSource(node, { ...node, properties })
             } catch (error) {
                 if (error !== literalLimitReached || !outermost) throw error
                 return limitedLiteral(node)
@@ -1193,7 +1192,7 @@ export function validate(ast) {
         // `let ch = 5; midi(channel: ch)` silently played channel 1; inside a
         // scene() the same node reaches the scene compiler and throws.
         if (node.type === 'Oscillator') {
-            return {
+            return withLiteralSource(node, {
                 ...node,
                 oscType: substitute(node.oscType),
                 min: substitute(node.min),
@@ -1201,10 +1200,10 @@ export function validate(ast) {
                 speed: substitute(node.speed),
                 offset: substitute(node.offset),
                 seed: substitute(node.seed)
-            }
+            })
         }
         if (node.type === 'Midi') {
-            return {
+            return withLiteralSource(node, {
                 ...node,
                 channel: substitute(node.channel),
                 mode: substitute(node.mode),
@@ -1213,15 +1212,15 @@ export function validate(ast) {
                 sensitivity: substitute(node.sensitivity),
                 name: substitute(node.name),
                 id: substitute(node.id)
-            }
+            })
         }
         if (node.type === 'Audio') {
-            return {
+            return withLiteralSource(node, {
                 ...node,
                 band: substitute(node.band),
                 min: substitute(node.min),
                 max: substitute(node.max)
-            }
+            })
         }
         return node
     }
@@ -2180,7 +2179,11 @@ export function validate(ast) {
                         let sceneAst
                         inScene = true
                         try {
-                            sceneAst = useResolvedElements(substitute(clone(original)))
+                            const resolved = substitute(clone(original))
+                            // An alias of the whole scene does not relocate
+                            // the written arguments inside that scene.
+                            literalSources.delete(resolved)
+                            sceneAst = useResolvedElements(resolved)
                         } finally {
                             inScene = false
                         }

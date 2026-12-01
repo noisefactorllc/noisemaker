@@ -1048,6 +1048,26 @@ noise().texprobe(scene(camera(pos: a0), a1)).write(o0)`
     })
 })
 
+test('a whole scene alias retains the written positions inside the scene', 'search synth', () => {
+    const declarations = `search synth, filter\nlet k = noise(scale: [${Array(1024).fill('0').join(',')}])\nlet p = [k(), k()]`
+    expectLiteralLimit(`${declarations}\nlet held = scene(camera(pos: p))\nnoise().texprobe(held).write(o0)`, 4, 30)
+    expectLiteralLimit(`${declarations}\nlet sc1 = scene(camera(pos: p))\nlet sc2 = sc1\nnoise().texprobe(sc2).write(o0)`, 4, 29)
+    expectLiteralLimit(`${declarations}\nlet held = scene(camera(), mesh("box", pos: p).material(pbr()))\nnoise().texprobe(held).write(o0)`, 4, 45)
+})
+
+test('scene helper calls retain their consuming positions when lowered outside the scene', 'search synth', () => {
+    const declarations = `search synth, filter\nlet k = noise(scale: [${Array(1024).fill('0').join(',')}])\nlet p = [k(), k()]\nlet g = group(mesh("box", pos: p))`
+    expectLiteralLimit(`${declarations}\nnoise().texprobe(scene(camera(), g())).write(o0)`, 5, 34)
+    expectLiteralLimit(`${declarations}\nlet held = scene(camera(), g())\nheld().write(o0)`, 5, 28)
+    expectLiteralLimit(`${declarations}\nlet myOp = texprobe(scene(camera(), g()))\nnoise().myOp().write(o0)`, 5, 37)
+})
+
+test('scene helper chain steps retain their consuming positions through repeated substitution', 'search synth', () => {
+    const declarations = `search synth, filter\nlet k = noise(scale: [${Array(1024).fill('0').join(',')}])\nlet p = [k(), k()]`
+    expectLiteralLimit(`${declarations}\nlet m = mesh("box", pos: p)\nnoise().texprobe(scene(camera(), m().material(pbr()))).write(o0)`, 5, 34)
+    expectLiteralLimit(`${declarations}\nlet mat = material(pbr(albedo: p))\nnoise().texprobe(scene(camera(), mesh("box").mat())).write(o0)`, 5, 46)
+})
+
 test('separate outer literals in one let each keep the complete allowed result', 'search synth', () => {
     const meshes = Array(1400).fill('mesh("box", pos: [x, x, x])').join(', ')
     const valid = compile(`search synth\nlet x = 1\nlet assembly = group(${meshes})\nscene(camera(), assembly).write(o0)`)
