@@ -685,30 +685,33 @@ export class SceneRenderer {
     // surface's filtering policy intact: only this scene-owned copy receives
     // box-filtered mips for rough specular integration.
     const environment = sceneTree.environment
+    const surface = environment && this.pipeline?.surfaces?.get(environment.surface)
+    const source = surface && this.backend.textures?.get?.(surface.read)
     this._filteredEnvReady = false
-    if (environment) {
-      const surface = this.pipeline?.surfaces?.get(environment.surface)
-      const source = surface && this.backend.textures?.get?.(surface.read)
-      if (source) {
-        if (source.width !== this._filteredEnvWidth ||
-            source.height !== this._filteredEnvHeight ||
-            source.format !== this._filteredEnvFormat) {
-          this.backend.destroyTexture(FILTERED_ENV_TEXTURE)
-          this.backend.createTexture(FILTERED_ENV_TEXTURE, {
-            width: source.width,
-            height: source.height,
-            format: source.format,
-            mipmaps: true,
-            usage: ['render', 'sample', 'copyDst']
-          })
-          this._filteredEnvWidth = source.width
-          this._filteredEnvHeight = source.height
-          this._filteredEnvFormat = source.format
-        }
-        this.backend.copyTexture(surface.read, FILTERED_ENV_TEXTURE)
-        this.backend.generateSceneSpecularMipmaps(FILTERED_ENV_TEXTURE)
-        this._filteredEnvReady = true
+    if (source) {
+      if (source.width !== this._filteredEnvWidth ||
+          source.height !== this._filteredEnvHeight ||
+          source.format !== this._filteredEnvFormat) {
+        this.backend.destroyTexture(FILTERED_ENV_TEXTURE)
+        this.backend.createTexture(FILTERED_ENV_TEXTURE, {
+          width: source.width,
+          height: source.height,
+          format: source.format,
+          mipmaps: true,
+          usage: ['render', 'sample', 'copyDst']
+        })
+        this._filteredEnvWidth = source.width
+        this._filteredEnvHeight = source.height
+        this._filteredEnvFormat = source.format
       }
+      this.backend.copyTexture(surface.read, FILTERED_ENV_TEXTURE)
+      this.backend.generateSceneSpecularMipmaps(FILTERED_ENV_TEXTURE)
+      this._filteredEnvReady = true
+    } else if (this._filteredEnvWidth > 0) {
+      this.backend.destroyTexture(FILTERED_ENV_TEXTURE)
+      this._filteredEnvWidth = 0
+      this._filteredEnvHeight = 0
+      this._filteredEnvFormat = null
     }
 
     // Bracket all scene passes in a backend frame. WebGL2 treats this as

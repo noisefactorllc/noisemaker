@@ -967,6 +967,29 @@ function treeWithLights(lights, settings = {}) {
   assert.strictEqual(lighting.inputs.u_envTexture, 'scene_albedo_fallback', 'fallback bound for the declaration')
 }
 
+// A scene-owned filtered environment follows live scene edits and releases its
+// GPU texture when the authored environment goes away.
+{
+  const backend = stubBackend()
+  backend.textures.set('global_o3_read', { width: 128, height: 64, format: 'rgba16f' })
+  const copies = []
+  backend.copyTexture = (source, target) => copies.push([source, target])
+  const renderer = new SceneRenderer(backend, {
+    surfaces: new Map([['o3', { read: 'global_o3_read' }]])
+  })
+  await renderer.initialize(320, 240)
+  const tree = treeWithLights([])
+  tree.environment = { surface: 'o3', intensity: 1 }
+  await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+  assert.deepStrictEqual(copies, [['global_o3_read', 'scene_environment_filtered']])
+  assert.strictEqual(backend.passes.find(p => p.id === 'scene_lighting').inputs.u_envTexture,
+    'scene_environment_filtered')
+  tree.environment = null
+  await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+  assert.ok(!backend.textures.has('scene_environment_filtered'),
+    'live editing away an environment releases the scene-owned filtered copy')
+}
+
 // No pass may declare more draw buffers than its program writes outputs.
 //
 // The zero-mesh G-buffer clears drew a fullscreen triangle with scene_present,
