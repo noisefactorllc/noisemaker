@@ -777,10 +777,9 @@ export function validate(ast) {
             if (copies.has(value)) return copies.get(value)
             const out = Array.isArray(value) ? [] : {}
             copies.set(value, out)
-            if (value.type === 'Ident') {
-                const source = literalSource(value)
-                if (source) literalSources.set(out, source)
-            }
+            const source = value.type === 'Ident' ? literalSource(value)
+                : sceneProgram ? literalSources.get(value) : undefined
+            if (source) literalSources.set(out, source)
             if (Array.isArray(value)) {
                 for (let i = 0; i < value.length; i++) out.push(copy(value[i]) ?? null)
             } else {
@@ -1065,7 +1064,7 @@ export function validate(ast) {
             }
             if (result && typeof result === 'object') {
                 result._varRef = node.name
-                if (inScene && literalSource(node)) literalSources.set(result, literalSource(node))
+                if (sceneProgram && literalSource(node)) literalSources.set(result, literalSource(node))
             }
             return result
         }

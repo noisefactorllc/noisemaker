@@ -972,6 +972,11 @@ test('a saturated logical count rejects a physically shared nested value', 'sear
     expectLiteralLimit(source, 4, 19)
 })
 
+test('a scene held by a let reports the argument that consumes its oversized value', 'search synth', () => {
+    const source = `search synth\nlet k = noise(scale: [${Array(1024).fill('0').join(',')}])\nlet p = [k(), k()]\nlet held = scene(camera(pos: p))\nheld().write(o0)`
+    expectLiteralLimit(source, 4, 30)
+})
+
 test('over-limit arrays remain written outside scene and retain their refusal after rebinding', 'search synth', () => {
     const declarations = `search synth\nlet scene = noise(3)\nlet k = noise(scale: [${Array(1024).fill('0').join(',')}])\nlet p = [k(), k()]\nlet k = 1\nlet q = p`
     const result = observe(`${declarations}\nreturn q`)
