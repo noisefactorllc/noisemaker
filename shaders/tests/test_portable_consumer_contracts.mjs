@@ -233,6 +233,8 @@ test('Shade keeps the recorded legacy projection and reads the full native decla
             passes: passes.map(pass => ({ ...pass, program: pass.program || 'main' })),
             format: 'json',
         }
+        const declared = readJson(path.join(REPO_ROOT, 'shaders/effects', id, 'definition.json'))
+        if (Object.hasOwn(declared, 'starter')) expected.starter = baseline.metadata[id].starter.manifest
         assert.equal(firstDifference(orderShadeDescriptors(actual[id]), orderShadeDescriptors(expected)),
             null, `${id}: full declaration and collection order from the catalog baseline`)
 

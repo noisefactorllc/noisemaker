@@ -304,7 +304,7 @@ test('channelCombine keeps starter: false from either form, without a new key, a
     const { root, effectsRoot } = engineTree('portable-starter-')
     try {
         const id = 'mixer/channelCombine'
-        const dir = copyEffect(effectsRoot, id, path.join(EFFECTS_ROOT, ...id.split('/')))
+        const dir = legacyEffect(effectsRoot, id)
         const { shapes } = baselineExportShapes()
         const recorded = BASELINE.metadata[id].definition
         const load = async () => {
