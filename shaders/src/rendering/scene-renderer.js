@@ -1349,6 +1349,10 @@ export class SceneRenderer {
   }
 
   dispose() {
+    this._filteredEnvWidth = 0
+    this._filteredEnvHeight = 0
+    this._filteredEnvFormat = null
+    this._filteredEnvReady = false
     if (!this.backend) return
     for (const tex of ALL_TEXTURES) {
       this.backend.destroyTexture(tex.id)
