@@ -1994,6 +1994,11 @@ export function unparse(compiled, overrides = {}, options = {}) {
                     // Handle surface references
                     if (value && typeof value === 'object' && value.kind && value.kind !== 'temp') {
                         call.kwargs[key] = value.name
+                    } else if (value?.kind !== 'temp'
+                        && step.sourceCall?.kwargs?.[key]?.type === 'Ident'
+                        && options.visibleLets?.has(step.sourceCall.kwargs[key].name)
+                        && step.sourceArgValues?.[key] === argValueKey(value)) {
+                        call.kwargs[key] = { _varRef: step.sourceCall.kwargs[key].name }
                     } else {
                         call.kwargs[key] = value
                     }

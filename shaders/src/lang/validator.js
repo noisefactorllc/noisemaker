@@ -2851,6 +2851,16 @@ export function validate(ast) {
                 }
                 if (original) {
                     Object.defineProperty(step, 'sourceCall', { value: original })
+                    const sourceArgValues = Object.fromEntries(Object.entries(original.kwargs || {})
+                        .filter(([key, value]) => value?.type === 'Ident' && Object.hasOwn(args, key))
+                        .map(([key]) => [key, argValueKey(args[key])]))
+                    if (Object.keys(sourceArgValues).length > 0) {
+                        // A resolved value can lose its let name (notably a
+                        // colour becomes an array). Keep its original value so
+                        // the unparser can preserve an unchanged authored let,
+                        // while still writing a host edit as a literal.
+                        Object.defineProperty(step, 'sourceArgValues', { value: sourceArgValues })
+                    }
                     if (original.args?.length > 0) {
                         const positionalMap = new Map()
                         for (const b of bindings) {
