@@ -1242,7 +1242,15 @@ work, verify it, then update the checkpoint and append a log line.
     set to this checkout) passed all checks, exit code 0, at the pinned
     0.7.1 server and again at the 0.7.2 dist, including the
     genuine-WebGPU render and orientation checks on a software Vulkan
-    adapter.
+    adapter. The pending checks then passed on the published candidate:
+    exact-source Site (run 46733013635) and JavaScript (run 46733013606)
+    runs succeeded at `91f6dce`, and the site release deployed that
+    commit: `https://noisemaker.app/deployment-meta.json` serves
+    `git_hash: 91f6dce0ecc19bec94a51f16d2c08ae97ca7261b`, and a full live
+    GET of `https://noisemaker.app/llms-full.txt` returned 267244 bytes
+    with SHA-256
+    `c9320f631973ec4694d33351ecccebde3c63b6f2f6c3f09e257f68c3a5d519f1`,
+    the blob of `91f6dce`.
   - 2026-11-29 — completed delivery pair: Noisemaker
     `3d79815078ffa15d72d775cf403617df68c83cac` and Shade MCP
     `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
