@@ -973,7 +973,10 @@ function treeWithLights(lights, settings = {}) {
   const backend = stubBackend()
   backend.textures.set('global_o3_read', { width: 128, height: 64, format: 'rgba16f' })
   const copies = []
-  backend.copyTexture = (source, target) => copies.push([source, target])
+  backend.copyTexture = (source, target) => {
+    assert.ok(backend.textures.has(target), 'environment copy target must exist')
+    copies.push([source, target])
+  }
   const renderer = new SceneRenderer(backend, {
     surfaces: new Map([['o3', { read: 'global_o3_read' }]])
   })
@@ -984,6 +987,13 @@ function treeWithLights(lights, settings = {}) {
   assert.deepStrictEqual(copies, [['global_o3_read', 'scene_environment_filtered']])
   assert.strictEqual(backend.passes.find(p => p.id === 'scene_lighting').inputs.u_envTexture,
     'scene_environment_filtered')
+  renderer.dispose()
+  assert.ok(!backend.textures.has('scene_environment_filtered'),
+    'dispose releases the filtered environment')
+  await renderer.initialize(320, 240)
+  await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+  assert.ok(backend.textures.has('scene_environment_filtered'),
+    'reinitializing at the same source size recreates the filtered environment')
   tree.environment = null
   await renderer.render(tree, { elapsed: 0 }, 'scene_color')
   assert.ok(!backend.textures.has('scene_environment_filtered'),
