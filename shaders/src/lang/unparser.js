@@ -944,6 +944,12 @@ function unparseCall(call, options = {}) {
         return formatValue(value, spec, options, sourceForm)
     }
 
+    // Source-preserved positional arguments that must precede keywords.
+    // Ordinary compiled calls retain the established kwargs-first path.
+    if (call.leadingArgs) {
+        for (const arg of call.leadingArgs) parts.push(formatArgument(arg, null))
+    }
+
     // The element id goes first among the keywords
     const elementId = elementIdValue(call.kwargs?._id)
     if (elementId !== undefined) {
@@ -2069,6 +2075,28 @@ export function unparse(compiled, overrides = {}, options = {}) {
                     // No effect definition available - include all overrides (fallback for unknown effects)
                     // This should rarely happen since getEffectDef is usually provided
                     call.kwargs[key] = value
+                }
+            }
+
+            // A positional hex colour may splat across r, g and b at a let
+            // call. The compiler records those bindings by source position;
+            // keep the single authored colour when every claimed component
+            // is still unchanged, while leaving an edited component to the
+            // named-argument path above.
+            if (asLetCall && step.sourcePositionalParams && step.sourceCall?.args) {
+                const positionals = [...step.sourcePositionalParams.entries()].sort(([a], [b]) => a - b)
+                for (const [index, names] of positionals) {
+                    const source = step.sourceCall.args[index]
+                    const leadingArgs = call.leadingArgs || []
+                    if (index !== leadingArgs.length || source?.type !== 'Color') continue
+                    const unchanged = names.every(key =>
+                        !letCallDeleted.includes(key)
+                        && !letCallEdited.includes(key)
+                        && Object.hasOwn(call.kwargs, key)
+                        && formatValue(call.kwargs[key]) === formatValue(step.args?.[key]))
+                    if (!unchanged) continue
+                    call.leadingArgs = [...leadingArgs, source]
+                    for (const key of names) delete call.kwargs[key]
                 }
             }
 

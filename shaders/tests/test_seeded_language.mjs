@@ -401,7 +401,14 @@ test('a save by a let\'s name keeps a call-site hex colour, a pinned seed, and a
         const first = compile(`search synth, mixer, filter\nseed 1\nlet s = splatTex()\nnoise().${call}.write(o0)`)
         assert.deepEqual(errors(first), [], call)
         const text = unparse(first)
+        assert.ok(text.includes(`.${call}`), text)
         assert.deepEqual(allSteps(compile(text).plans).map(step => step.args), allSteps(first.plans).map(step => step.args), text)
+        assert.equal(unparse(compile(text)), text)
+
+        first.plans[0].chain[1].args.g = 0.5
+        const edited = unparse(first)
+        assert.doesNotMatch(edited, /\.s\(#804020/)
+        assert.equal(compile(edited).plans[0].chain[1].args.g, 0.5)
     }
     // A pinned inherited seed is written where the let is called.
     const pinned = compile('search synth\nseed 3\nlet a = noise(octaves: 5)\na().write(o0)')
