@@ -75,8 +75,12 @@ export interface EffectDefinition {
     externalTexture?: string;
     externalMesh?: string;
     builtinMeshes?: Record<string, string>;
+    outputTex?: string;
     outputTex3d?: string;
     outputGeo?: string;
+    outputXyz?: string;
+    outputVel?: string;
+    outputRgba?: string;
     format: 'json' | 'js';
     effectDir: string;
     /**

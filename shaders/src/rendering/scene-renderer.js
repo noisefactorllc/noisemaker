@@ -117,6 +117,7 @@ const PROBE_GBUF_OUTPUTS = Object.freeze({
 
 const REFLECTION_PROBE_TEXTURE = 'scene_reflection_probe'
 const REFLECTION_PROBE_FALLBACK = 'scene_reflection_probe_fallback'
+const FILTERED_ENV_TEXTURE = 'scene_environment_filtered'
 
 /**
  * Turn a pipeline tile region into the camera's tile rectangle, or null.
@@ -261,10 +262,10 @@ const GBUF_BYTES_PER_SAMPLE = GBUF_TEXTURES.reduce(
 const ALL_TEXTURES = [...GBUF_TEXTURES, ...PLANAR_GBUF_TEXTURES, ...WORK_TEXTURES]
 
 /**
- * WebGPU's sampler for the reflection probe: linear, as WebGL2 filters every
- * cube texture. WebGL2 takes its filter from the texture and ignores this.
+ * WebGPU's sampler for the reflection probe reads its filtered mip chain.
+ * WebGL2 takes its filter from the texture and ignores this.
  */
-const PROBE_SAMPLER_TYPES = Object.freeze({ u_probeSampler: 'default' })
+const PROBE_SAMPLER_TYPES = Object.freeze({ u_probeSampler: 'mipmap' })
 
 /**
  * One deferred-lighting pass, built once and rewritten in place each frame.
@@ -323,6 +324,10 @@ export class SceneRenderer {
     this._initialized = false
     this._frameIndex = 0
     this._probeSize = 0
+    this._filteredEnvWidth = 0
+    this._filteredEnvHeight = 0
+    this._filteredEnvFormat = null
+    this._filteredEnvReady = false
     this._probeInitialized = false
     this._probeNextFace = 0
     this._probePosition = new Float32Array(3)
@@ -709,6 +714,39 @@ export class SceneRenderer {
     this._surfaceNames = currentNames
     this._surfaceNamesScratch = previousNames
 
+    // Scene lighting samples the previous-frame environment. Keep its author
+    // surface's filtering policy intact: only this scene-owned copy receives
+    // box-filtered mips for rough specular integration.
+    const environment = sceneTree.environment
+    const surface = environment && this.pipeline?.surfaces?.get(environment.surface)
+    const source = surface && this.backend.textures?.get?.(surface.read)
+    this._filteredEnvReady = false
+    if (source) {
+      if (source.width !== this._filteredEnvWidth ||
+          source.height !== this._filteredEnvHeight ||
+          source.format !== this._filteredEnvFormat) {
+        this.backend.destroyTexture(FILTERED_ENV_TEXTURE)
+        this.backend.createTexture(FILTERED_ENV_TEXTURE, {
+          width: source.width,
+          height: source.height,
+          format: source.format,
+          mipmaps: true,
+          usage: ['render', 'sample', 'copyDst']
+        })
+        this._filteredEnvWidth = source.width
+        this._filteredEnvHeight = source.height
+        this._filteredEnvFormat = source.format
+      }
+      this.backend.copyTexture(surface.read, FILTERED_ENV_TEXTURE)
+      this.backend.generateSceneSpecularMipmaps(FILTERED_ENV_TEXTURE)
+      this._filteredEnvReady = true
+    } else if (this._filteredEnvWidth > 0) {
+      this.backend.destroyTexture(FILTERED_ENV_TEXTURE)
+      this._filteredEnvWidth = 0
+      this._filteredEnvHeight = 0
+      this._filteredEnvFormat = null
+    }
+
     // Bracket all scene passes in a backend frame. WebGL2 treats this as
     // cosmetic; WebGPU allocates its command encoder in beginFrame() and
     // submits in endFrame() — without the bracket every pass dereferences a
@@ -749,7 +787,9 @@ export class SceneRenderer {
     const planarActive = Boolean(
       reflector && this._preparePlanarReflection(reflector, camera, aspect)
     )
-    const envTexture = environment ? `global_${environment.surface}` : 'scene_albedo_fallback'
+    const envTexture = environment
+      ? (this._filteredEnvReady ? FILTERED_ENV_TEXTURE : `global_${environment.surface}`)
+      : 'scene_albedo_fallback'
     const envIntensity = environment ? (environment.intensity ?? 1) : 0
     const ambient = settings.ambient ?? 0.1
     // One reused buffer behind both defaults — see _ambientColor.
@@ -1020,6 +1060,7 @@ export class SceneRenderer {
       this.backend.createCubeTexture(REFLECTION_PROBE_TEXTURE, {
         size,
         format: 'rgba16f',
+        mipmaps: true,
         usage: ['render', 'sample']
       })
       created.push(REFLECTION_PROBE_TEXTURE)
@@ -1113,6 +1154,9 @@ export class SceneRenderer {
       )
       this.backend.executePass(probeLighting.pass, frameState)
     }
+
+    this.backend.generateSceneSpecularMipmaps(
+      REFLECTION_PROBE_TEXTURE, firstFace, faceCount)
 
     if (this._probeInitialized) {
       this._probeNextFace = (this._probeNextFace + 1) % CUBE_FACES.length
@@ -1381,6 +1425,7 @@ export class SceneRenderer {
     }
     this.backend.destroyTexture(REFLECTION_PROBE_TEXTURE)
     this.backend.destroyTexture(REFLECTION_PROBE_FALLBACK)
+    this.backend.destroyTexture(FILTERED_ENV_TEXTURE)
     for (const id of SCENE_PROGRAM_IDS) {
       this._releaseProgram(id)
     }

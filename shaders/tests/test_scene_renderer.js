@@ -42,6 +42,7 @@ function stubBackend() {
     destroyTexture(id) { this.textures.delete(id) },
     clearedTextures: [],
     clearTexture(id) { this.clearedTextures.push(id) },
+    generateSceneSpecularMipmaps() {},
     async compileProgram(id) { this.programs.add(id) },
     executePass(pass, state) { this.passes.push(pass); this.lastFrameState = state },
     beginFrame() { this.frames++ },
@@ -76,7 +77,7 @@ function stubBackend() {
 
   assert.deepStrictEqual(
     backend.cubeTextureSpecs.get('scene_reflection_probe'),
-    { size: 64, format: 'rgba16f', usage: ['render', 'sample'] },
+    { size: 64, format: 'rgba16f', mipmaps: true, usage: ['render', 'sample'] },
     'probe allocates an HDR renderable cube'
   )
   const probeLighting = backend.passes.filter(p => p.id.startsWith('scene_probe_lighting_face_'))
@@ -964,6 +965,29 @@ function treeWithLights(lights, settings = {}) {
   const lighting = backend.passes.find(p => p.id === 'scene_lighting')
   assert.strictEqual(lighting.uniforms.u_envIntensity, 0, 'no env -> intensity 0')
   assert.strictEqual(lighting.inputs.u_envTexture, 'scene_albedo_fallback', 'fallback bound for the declaration')
+}
+
+// A scene-owned filtered environment follows live scene edits and releases its
+// GPU texture when the authored environment goes away.
+{
+  const backend = stubBackend()
+  backend.textures.set('global_o3_read', { width: 128, height: 64, format: 'rgba16f' })
+  const copies = []
+  backend.copyTexture = (source, target) => copies.push([source, target])
+  const renderer = new SceneRenderer(backend, {
+    surfaces: new Map([['o3', { read: 'global_o3_read' }]])
+  })
+  await renderer.initialize(320, 240)
+  const tree = treeWithLights([])
+  tree.environment = { surface: 'o3', intensity: 1 }
+  await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+  assert.deepStrictEqual(copies, [['global_o3_read', 'scene_environment_filtered']])
+  assert.strictEqual(backend.passes.find(p => p.id === 'scene_lighting').inputs.u_envTexture,
+    'scene_environment_filtered')
+  tree.environment = null
+  await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+  assert.ok(!backend.textures.has('scene_environment_filtered'),
+    'live editing away an environment releases the scene-owned filtered copy')
 }
 
 // No pass may declare more draw buffers than its program writes outputs.

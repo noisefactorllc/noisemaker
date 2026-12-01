@@ -1,0 +1,538 @@
+/**
+ * Embedded Scene Viewer for Scene Graph docs.
+ * Uses CanvasRenderer from the shader core bundle to compile and render
+ * live scene() DSL programs inline on docs.noisemaker.app.
+ */
+
+(function() {
+    'use strict';
+
+    // Resolve base paths relative to the current page, matching shader-viewer.js.
+    // Handle both root-hosted dirhtml builds (/_static) and ReadTheDocs versioned paths.
+    function getBasePath() {
+        const pathname = window.location.pathname;
+        const rtdMatch = pathname.match(/^(\/[a-z]{2}\/[^\/]+\/)/);
+        if (rtdMatch) {
+            return rtdMatch[1] + '_static';
+        }
+        return '/_static';
+    }
+
+    function getBundlePath() {
+        return getBasePath() + '/effects';
+    }
+
+    const BASE_PATH = getBasePath();
+    const BUNDLE_PATH = getBundlePath();
+
+    // Existing scene examples from docs/shaders/scene.rst,
+    // docs/shaders/deferred-rendering.rst, and demo/shaders/scenes/.
+    const SCENE_EXAMPLES = [
+        {
+            id: 'materials-lab',
+            label: 'Materials lab',
+            description: 'Animated spinning group with surface texture, environment lighting, mirror floor, emissive glow, and bloom',
+            dsl: [
+                'search filter, synth',
+                '',
+                'noise(scaleX: 5, scaleY: 5, octaves: 4, colorMode: 1, speed: 0).write(o2)',
+                '',
+                'gradient(color1: [0.5, 0.65, 0.95], color2: [0.14, 0.1, 0.2], colorCount: 2).write(o3)',
+                '',
+                'scene(',
+                '  background: [0.015, 0.02, 0.04],',
+                '  exposure: 1.25,',
+                '  ssaoRadius: 0.6,',
+                '  reflections: 0.65,',
+                '  reflectionProbe: [0, 2.5, 3.5],',
+                '  reflectionProbeSize: 128,',
+                '',
+                '  camera(fov: 52, pos: [0, 3.2, 8.5], target: [0, 0.6, 0]),',
+                '',
+                '  environment(o3, intensity: 0.55),',
+                '',
+                '  light(type: "directional", dir: [-0.6, -1, -0.4], color: [1, 0.96, 0.88], intensity: 1.6),',
+                '  light(type: "point", pos: [0, 4, 6], color: [0.25, 0.35, 0.6], intensity: 0.25, falloff: 0),',
+                '  light(type: "spot", pos: [3, 6, 2], dir: [-0.35, -1, -0.25], angle: 24, penumbra: 0.35,',
+                '        color: [1, 0.85, 0.6], intensity: 30),',
+                '',
+                '  mesh("plane", width: 22, height: 22, pos: [0, -0.6, 0])',
+                '    .reflector()',
+                '    .material(solid(color: [0.62, 0.64, 0.7]).pbr(metallic: 0.9, roughness: 0.2)),',
+                '',
+                '  group(id: "spinner", rot: [0, osc(type: oscKind.saw), 0],',
+                '    mesh("sphere", radius: 1.3, segments: 64, pos: [0, 0.7, 0]),',
+                '    mesh("box", size: [1.1, 1.1, 1.1], pos: [3, -0.05, 0])',
+                '      .material(solid(color: [0.85, 0.2, 0.12]).pbr(metallic: 0.3, roughness: 0.35)),',
+                '    mesh("torus", radius: 1, tube: 0.32, pos: [-3, -0.28, 0])',
+                '      .material(solid(color: [0.95, 0.75, 0.25]).pbr(metallic: 0.95, roughness: 0.15)),',
+                '',
+                '    mesh("sphere", radius: 0.55, pos: [-1.6, 0.05, 2.2])',
+                '      .material(solid(color: [0.4, 0.9, 1.0]).emit(strength: 1.5)),',
+                '',
+                '    mesh("sphere", radius: 0.7, pos: [1.6, 0.1, 2.2])',
+                '      .material(solid(color: [0.75, 0.55, 0.3]).pbr(metallic: 0.95, roughness: 0.78))',
+                '  ).material(surface(o2, tint: [0.8, 0.95, 1], uvScale: [2.5, 1.5], uvOffset: [0.15, 0])',
+                '      .pbr(metallic: 0.05, roughness: 0.65))',
+                ').write(o0)',
+                '',
+                'read(o0).bloom(threshold: 0.75, radius: 15, taps: 45).vignette(brightness: 0.15).write(o1)',
+                '',
+                'render(o1)'
+            ].join('\n')
+        },
+        {
+            id: 'quick-start',
+            label: 'Quick start',
+            description: 'Pale sphere lit by a directional light on a dark blue background with bloom and vignette',
+            dsl: [
+                'search filter, synth',
+                '',
+                'scene(',
+                '  ambient: 0.15,',
+                '  background: [0.05, 0.05, 0.1],',
+                '',
+                '  camera(fov: 60, pos: [0, 3, 8], target: [0, 0, 0]),',
+                '  light(type: "directional", dir: [-1, -1, -1], intensity: 2),',
+                '',
+                '  mesh("sphere", radius: 1.5, pos: [0, 1, 0])',
+                '    .material(solid(color: [0.9, 0.9, 0.95]).pbr(metallic: 0.1, roughness: 0.6))',
+                ').write(o0)',
+                '',
+                'read(o0).bloom(threshold: 0.7, radius: 15, taps: 45).vignette(brightness: 0.2).write(o1)',
+                '',
+                'render(o1)'
+            ].join('\n')
+        },
+        {
+            id: 'hello-engine',
+            label: 'Hello scene',
+            description: 'Sphere, metallic box, and blue torus lit by directional and point lights with bloom',
+            dsl: [
+                'search filter, synth',
+                '',
+                'scene(',
+                '  ambient: 0.15,',
+                '  background: [0.05, 0.05, 0.1],',
+                '',
+                '  camera(fov: 60, pos: [0, 3, 8], target: [0, 0, 0]),',
+                '',
+                '  light(type: "directional", dir: [-1, -1, -1], color: [1, 0.95, 0.9], intensity: 2),',
+                '  light(type: "point", pos: [3, 4, 2], color: [0.3, 0.5, 1], intensity: 3, falloff: 1),',
+                '',
+                '  group(id: "main",',
+                '    mesh("sphere", radius: 1.5, segments: 64, pos: [0, 1, 0])',
+                '      .material(solid(color: [0.9, 0.9, 0.95]).pbr(metallic: 0.1, roughness: 0.6))',
+                '  ),',
+                '',
+                '  mesh("box", size: [0.8, 0.8, 0.8], pos: [3, 0, 0])',
+                '    .material(solid(color: [0.8, 0.2, 0.1]).pbr(metallic: 0.95, roughness: 0.05)),',
+                '',
+                '  mesh("torus", pos: [-3, 1, 0])',
+                '    .material(solid(color: [0.1, 0.3, 0.8]).pbr(metallic: 0.8, roughness: 0.2))',
+                ').write(o0)',
+                '',
+                'read(o0).bloom(threshold: 0.7, radius: 15, taps: 45).vignette(brightness: 0.2).write(o1)',
+                '',
+                'render(o1)'
+            ].join('\n')
+        },
+        {
+            id: 'planar-reflection',
+            label: 'Planar reflection',
+            description: 'Lit red sphere reflected in a metallic mirror plane',
+            dsl: [
+                'search synth',
+                '',
+                'scene(',
+                '  ambient: 0.15,',
+                '  camera(fov: 50, pos: [0, 2.5, 7], target: [0, 0.6, 0]),',
+                '  light(type: "directional", dir: [-0.6, -1, -0.4], intensity: 2),',
+                '',
+                '  mesh("sphere", radius: 1, pos: [0, 1, 0])',
+                '    .material(solid(color: [0.9, 0.2, 0.12]).pbr(metallic: 0.2, roughness: 0.35)),',
+                '  mesh("plane", width: 14, height: 14)',
+                '    .reflector()',
+                '    .material(solid(color: [0.6, 0.62, 0.7]).pbr(metallic: 0.9, roughness: 0.2))',
+                ').write(o0)',
+                '',
+                'render(o0)'
+            ].join('\n')
+        },
+        {
+            id: 'animation',
+            label: 'Animation',
+            description: 'Spinning box group and bobbing sphere driven by osc() descriptors',
+            dsl: [
+                'search synth',
+                '',
+                'scene(',
+                '  camera(fov: 60, pos: [0, 3, 8], target: [0, 0, 0]),',
+                '  light(type: "directional", dir: [-1, -1, -1], intensity: 2),',
+                '',
+                '  group(id: "spinner", rot: [0, osc(type: oscKind.saw), 0],',
+                '    mesh("box", pos: [-3, 0, 0])),',
+                '  mesh("sphere", pos: [0, osc(type: oscKind.sine), 0]),',
+                '  light(type: "point", intensity: midi(channel: 1, mode: midiMode.velocity)),',
+                '  mesh("box", pos: [3, 0, 0], scale: [1, audio(band: audioBand.low, min: 0.5), 1])',
+                ').write(o0)',
+                '',
+                'render(o0)'
+            ].join('\n')
+        },
+        {
+            id: 'volume-smooth',
+            label: 'Volume (smooth)',
+            description: '3D noise density atlas raymarched as a smooth isosurface above a floor plane',
+            dsl: [
+                'search synth3d',
+                '',
+                'noise3d().write3d(vol0, geo0)',
+                '',
+                'scene(',
+                '  camera(fov: 60, pos: [0, 2, 6]),',
+                '  light(type: "directional", dir: [-1, -1, -1]),',
+                '  volume(vol0, threshold: 0.5, pos: [0, 1, 0], scale: [2, 2, 2])',
+                '    .material(solid(color: [0.9, 0.4, 0.2]).pbr(roughness: 0.7)),',
+                '  mesh("plane", width: 10, height: 10)',
+                ').write(o0)',
+                '',
+                'render(o0)'
+            ].join('\n')
+        },
+        {
+            id: 'volume-voxel',
+            label: 'Volume (voxel)',
+            description: '3D noise density atlas raymarched as axis-aligned voxels above a floor plane',
+            dsl: [
+                'search synth3d',
+                '',
+                'noise3d().write3d(vol0, geo0)',
+                '',
+                'scene(',
+                '  camera(fov: 60, pos: [0, 2, 6]),',
+                '  light(type: "directional", dir: [-1, -1, -1]),',
+                '  volume(vol0, threshold: 0.5, mode: "voxel", pos: [0, 1, 0], scale: [2, 2, 2])',
+                '    .material(solid(color: [0.9, 0.4, 0.2]).pbr(roughness: 0.7)),',
+                '  mesh("plane", width: 10, height: 10)',
+                ').write(o0)',
+                '',
+                'render(o0)'
+            ].join('\n')
+        }
+    ];
+
+    function delay(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    async function ensureCoreBundleLoaded() {
+        let attempts = 0;
+        while (!window.NoisemakerShadersCore && attempts < 50) {
+            await delay(100);
+            attempts++;
+        }
+
+        if (!window.NoisemakerShadersCore) {
+            throw new Error('Noisemaker Shaders core not loaded');
+        }
+
+        return window.NoisemakerShadersCore;
+    }
+
+    function formatError(err) {
+        if (!err) return 'Unknown error';
+        if (Array.isArray(err.diagnostics)) {
+            return err.diagnostics
+                .map((d) => {
+                    const where = d.location
+                        ? ` (line ${d.location.line}, col ${d.location.column})`
+                        : '';
+                    const prefix = [d.severity || 'error', d.code].filter(Boolean).join(' ');
+                    return `${prefix}: ${d.message}${where}`;
+                })
+                .join('\n');
+        }
+        if (Array.isArray(err.errors)) {
+            return err.errors.map((e) => e.message || String(e)).join('\n');
+        }
+        return err.message || err.detail || String(err);
+    }
+
+    function fallbackExtractEffectNamesFromDsl(dsl, manifest) {
+        const effects = [];
+        if (!dsl || typeof dsl !== 'string') return effects;
+
+        const lines = dsl.split('\n');
+        let searchNamespaces = [];
+        const seen = new Set();
+
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (trimmed.startsWith('search ')) {
+                searchNamespaces = trimmed.slice(7).split(',').map((s) => s.trim()).filter(Boolean);
+                continue;
+            }
+            if (!trimmed || trimmed.startsWith('//')) continue;
+
+            const callPattern = /\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/g;
+            let match;
+            while ((match = callPattern.exec(trimmed)) !== null) {
+                const name = match[1];
+                for (const ns of searchNamespaces) {
+                    const effectId = `${ns}/${name}`;
+                    if (manifest[effectId] && !seen.has(effectId)) {
+                        seen.add(effectId);
+                        effects.push({ effectId, namespace: ns, name });
+                        break;
+                    }
+                }
+            }
+        }
+
+        return effects;
+    }
+
+    async function initSceneViewer(container) {
+        const canvas = container.querySelector('.scene-viewer-canvas');
+        const select = container.querySelector('.scene-viewer-select');
+        const codeInput = container.querySelector('.scene-viewer-code');
+        const runButton = container.querySelector('.scene-viewer-run');
+        const resetButton = container.querySelector('.scene-viewer-reset');
+        const statusEl = container.querySelector('.scene-viewer-status');
+        const loadingIndicator = container.querySelector('.scene-viewer-loading');
+
+        if (!canvas || !select || !codeInput) {
+            console.error('Scene viewer: missing required elements');
+            return;
+        }
+
+        const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+        const runHint = isMac ? 'Cmd+Enter to run' : 'Ctrl+Enter to run';
+
+        function setLoading(text) {
+            if (!loadingIndicator) return;
+            if (text) {
+                loadingIndicator.textContent = text;
+                loadingIndicator.style.display = 'block';
+            } else {
+                loadingIndicator.style.display = 'none';
+            }
+        }
+
+        function setStatus(message, isError) {
+            if (!statusEl) return;
+            statusEl.textContent = message;
+            statusEl.classList.toggle('scene-viewer-status--error', !!isError);
+            if (isError) {
+                codeInput.setAttribute('aria-invalid', 'true');
+            } else {
+                codeInput.removeAttribute('aria-invalid');
+            }
+        }
+
+        // Populate example selector immediately so the control is readable while bundles load.
+        select.innerHTML = '';
+        for (const example of SCENE_EXAMPLES) {
+            const option = document.createElement('option');
+            option.value = example.id;
+            option.textContent = example.label;
+            select.appendChild(option);
+        }
+
+        const requestedDefault = container.dataset.defaultScene;
+        const initialExample = SCENE_EXAMPLES.find((ex) => ex.id === requestedDefault) || SCENE_EXAMPLES[0];
+        select.value = initialExample.id;
+        codeInput.value = initialExample.dsl;
+        canvas.setAttribute('aria-label', `Live 3D scene: ${initialExample.label} — ${initialExample.description}`);
+
+        setLoading('Loading scene renderer...');
+
+        let core;
+        try {
+            core = await ensureCoreBundleLoaded();
+        } catch (err) {
+            console.error('Failed to load shader core:', err);
+            setStatus(`Failed to load shader library: ${formatError(err)}`, true);
+            setLoading(null);
+            return;
+        }
+
+        const CanvasRenderer = core.CanvasRenderer;
+        if (!CanvasRenderer) {
+            setStatus('CanvasRenderer not available in core bundle', true);
+            setLoading(null);
+            return;
+        }
+
+        const extractEffects = typeof core.extractEffectNamesFromDsl === 'function'
+            ? core.extractEffectNamesFromDsl
+            : fallbackExtractEffectNamesFromDsl;
+
+        let renderer = null;
+        let isCompiled = false;
+        let isVisible = true;
+        let runSequence = 0;
+
+        function pauseRendering() {
+            isVisible = false;
+            if (renderer) {
+                renderer.stop();
+            }
+        }
+
+        function resumeRendering() {
+            isVisible = true;
+            if (renderer && isCompiled) {
+                renderer.start();
+            }
+        }
+
+        // Pause WebGL scene rendering when the viewer is scrolled offscreen.
+        if ('contentVisibility' in document.documentElement.style) {
+            container.addEventListener('contentvisibilityautostatechange', (event) => {
+                if (event.skipped) {
+                    pauseRendering();
+                } else {
+                    resumeRendering();
+                }
+            });
+        } else if (typeof IntersectionObserver !== 'undefined') {
+            const observer = new IntersectionObserver((entries) => {
+                for (const entry of entries) {
+                    if (entry.isIntersecting) {
+                        resumeRendering();
+                    } else {
+                        pauseRendering();
+                    }
+                }
+            }, { rootMargin: '200px' });
+            observer.observe(container);
+        }
+
+        window.addEventListener('pagehide', () => {
+            if (renderer) {
+                renderer.stop();
+            }
+        });
+
+        try {
+            renderer = new CanvasRenderer({
+                canvas: canvas,
+                width: canvas.width,
+                height: canvas.height,
+                basePath: BASE_PATH,
+                preferWebGPU: false,
+                useBundles: true,
+                bundlePath: BUNDLE_PATH,
+                onError: (err) => {
+                    console.error('Scene render error:', err);
+                    setStatus(`Render error: ${formatError(err)}`, true);
+                }
+            });
+        } catch (err) {
+            console.error('Failed to create CanvasRenderer:', err);
+            setStatus(`Failed to create renderer: ${formatError(err)}`, true);
+            setLoading(null);
+            return;
+        }
+
+        try {
+            await renderer.loadManifest();
+        } catch (err) {
+            console.error('Failed to load manifest:', err);
+            setStatus(`Failed to load effects manifest: ${formatError(err)}`, true);
+            setLoading(null);
+            return;
+        }
+
+        async function runProgram(dsl, sceneLabel) {
+            const currentRun = ++runSequence;
+            setLoading('Compiling scene...');
+            canvas.style.opacity = '0.5';
+
+            try {
+                const effectsInDsl = extractEffects(dsl, renderer.manifest);
+                const needed = effectsInDsl
+                    .map((e) => e.effectId)
+                    .filter((id) => !renderer.loadedEffects.has(id) && renderer.manifest[id]);
+
+                if (needed.length > 0) {
+                    setLoading('Loading effects...');
+                    await renderer.loadEffects(needed);
+                    if (currentRun !== runSequence) return;
+                }
+
+                setLoading('Compiling scene...');
+                await renderer.compile(dsl);
+                if (currentRun !== runSequence) return;
+
+                isCompiled = true;
+                if (isVisible) {
+                    renderer.start();
+                } else {
+                    await renderer.render(0);
+                }
+
+                canvas.style.opacity = '1';
+                setLoading(null);
+                setStatus(sceneLabel ? `${sceneLabel} — ${runHint}` : `Compiled — ${runHint}`, false);
+                container.dataset.ready = 'true';
+            } catch (err) {
+                if (currentRun !== runSequence) return;
+                console.error('Scene compile failed:', err);
+                canvas.style.opacity = '1';
+                setLoading(null);
+                setStatus(`Compilation failed: ${formatError(err)}`, true);
+            }
+        }
+
+        function getSelectedExample() {
+            return SCENE_EXAMPLES.find((ex) => ex.id === select.value) || SCENE_EXAMPLES[0];
+        }
+
+        function loadExample(example) {
+            codeInput.value = example.dsl;
+            canvas.setAttribute('aria-label', `Live 3D scene: ${example.label} — ${example.description}`);
+            runProgram(example.dsl, example.label);
+        }
+
+        select.addEventListener('change', () => {
+            loadExample(getSelectedExample());
+        });
+
+        if (runButton) {
+            runButton.addEventListener('click', () => {
+                runProgram(codeInput.value, null);
+            });
+        }
+
+        if (resetButton) {
+            resetButton.addEventListener('click', () => {
+                loadExample(getSelectedExample());
+            });
+        }
+
+        codeInput.addEventListener('keydown', (event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                event.preventDefault();
+                runProgram(codeInput.value, null);
+            }
+        });
+
+        await runProgram(initialExample.dsl, initialExample.label);
+    }
+
+    function initAll() {
+        const viewers = document.querySelectorAll('.scene-viewer-container');
+        viewers.forEach((viewer) => {
+            initSceneViewer(viewer);
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initAll);
+    } else {
+        initAll();
+    }
+})();

@@ -347,10 +347,12 @@ const mipLevelCountOf = (w, h) => 1 + Math.floor(Math.log2(Math.max(w, h)))
 function createRecordingGL() {
     const calls = {
         texImage2D: [], texParameteri: [],
-        framebufferTexture2D: [], blitFramebuffer: []
+        framebufferTexture2D: [], blitFramebuffer: [], attachments: new Map()
     }
     const cache = new Map()
     let nextConst = 1
+    let boundRead = null
+    let boundDraw = null
 
     const gl = new Proxy({}, {
         get(_target, prop) {
@@ -366,9 +368,23 @@ function createRecordingGL() {
             } else if (prop === 'texParameteri') {
                 value = (_target, pname, param) =>
                     calls.texParameteri.push({ pname, param })
+            } else if (prop === 'createFramebuffer') {
+                value = () => ({})
+            } else if (prop === 'bindFramebuffer') {
+                value = (target, framebuffer) => {
+                    if (target === gl.READ_FRAMEBUFFER) boundRead = framebuffer
+                    else if (target === gl.DRAW_FRAMEBUFFER) boundDraw = framebuffer
+                    else boundRead = boundDraw = framebuffer
+                }
             } else if (prop === 'framebufferTexture2D') {
-                value = (_target, _attach, _texTarget, _tex, level) =>
+                value = (target, attachment, _texTarget, texture, level) => {
                     calls.framebufferTexture2D.push({ level })
+                    const framebuffer = target === gl.READ_FRAMEBUFFER ? boundRead : boundDraw
+                    if (framebuffer) {
+                        if (!calls.attachments.has(framebuffer)) calls.attachments.set(framebuffer, new Map())
+                        calls.attachments.get(framebuffer).set(attachment, texture)
+                    }
+                }
             } else if (prop === 'blitFramebuffer') {
                 value = (_sx, _sy, sw, sh, _dx, _dy, dw, dh) =>
                     calls.blitFramebuffer.push({ srcW: sw, srcH: sh, dstW: dw, dstH: dh })
@@ -456,6 +472,24 @@ await test('WebGL2 generateMipmaps skips plain textures', async () => {
     backend.generateMipmaps(['plain'])
 
     assert.equal(calls.blitFramebuffer.length, 0, 'no blits for non-mipmapped textures')
+})
+
+await test('WebGL2 scene mip FBOs release a removed environment texture', async () => {
+    const { gl, calls } = createRecordingGL()
+    const backend = new WebGL2Backend(gl, null)
+    const handle = { sceneEnvironment: true }
+    backend.textures.set('scene_environment_filtered', {
+        handle, width: 17, height: 17, mipmaps: true, mipLevels: 5
+    })
+
+    backend.generateSceneSpecularMipmaps('scene_environment_filtered')
+    backend.destroyTexture('scene_environment_filtered')
+
+    assert.equal(calls.blitFramebuffer.length, 4, 'the scene environment must generate four mip levels')
+    for (const attachments of calls.attachments.values()) {
+        assert.ok(![...attachments.values()].includes(handle),
+            'deleted scene environment must not remain attached to a cached framebuffer')
+    }
 })
 
 // ---------------------------------------------------------------------------

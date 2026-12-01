@@ -1199,6 +1199,15 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
+  - 2026-12-01 — pending complete-pair integration on `2.x`: merges main
+    `3b4c448397ea93d142227134ef3e126d63b3066a` into the configured-pin and
+    active-record candidate `449649c1579caa527d69886f9f3bb6a21da79c61`.
+    Configured Shade MCP and the delivered vendor now both resolve to release
+    v0.7.2 at `d2108cbb9e16a4a1bba1826647eafdfcdba92bba`; the vendor delivery
+    was introduced on main by `04ecba071ede8f9cb8de6b14209ee428fa7cf7db`.
+    The Noisemaker checkpoint and all historical audit entries below remain
+    intact. This records integration only: exact merged-source validation,
+    independent integration review, CI, and live readback remain pending.
   - 2026-12-01 — candidate pair on `2.x`: the configured Shade MCP pin
     `d2108cbb9e16a4a1bba1826647eafdfcdba92bba` (release v0.7.2) replaces
     `5fdbd18368002545dbaea41950f97b1b65e7752c`. The active Shade checkpoint

@@ -44,8 +44,12 @@ var PACKAGE_FIELDS = [
   "externalTexture",
   "externalMesh",
   "builtinMeshes",
+  "outputTex",
   "outputTex3d",
-  "outputGeo"
+  "outputGeo",
+  "outputXyz",
+  "outputVel",
+  "outputRgba"
 ];
 function parseDefinitionJson(json, effectDir) {
   if (json.format !== void 0) return parsePortablePackage(json, effectDir);

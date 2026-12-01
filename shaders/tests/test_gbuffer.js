@@ -229,7 +229,8 @@ import { presentShader, tonemapPresentShader } from '../src/rendering/post-shade
     const shader = config.getDeferredLightingShader(backend, 1)
     assert.ok(shader.includes('sampleEnvironmentSpecular'), `${backend} filters specular IBL`)
     assert.ok(shader.includes('ambientSpecular'), `${backend} adds specular IBL to ambient lighting`)
-    assert.ok(shader.includes('ENV_SPECULAR_SAMPLES'), `${backend} uses a distributed specular kernel`)
+    assert.ok(shader.includes('specularDirection') && shader.includes('specularSolidAngle'),
+      `${backend} integrates GGX reflections with the sample solid-angle footprint`)
   }
 }
 
