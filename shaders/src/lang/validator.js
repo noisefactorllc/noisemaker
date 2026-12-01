@@ -1169,7 +1169,8 @@ export function validate(ast) {
         // literal's `let`, or at the first later use where it has one.
         if (node.type === 'ArrayLiteral' || node.type === 'Object') {
             if (node.type === 'ArrayLiteral' && !sceneProgram) return node
-            if (node._sceneLiteralLimit) {
+            const eagerObjectRead = node.type === 'Object' && !inScene && (literalDepth === 0 || eagerObject)
+            if (node._sceneLiteralLimit && !eagerObjectRead) {
                 if (literalDepth > 0 && sceneProgram) {
                     if (eagerObject && !inScene) eagerObject.limited = true
                     else throw literalLimitReached
@@ -1180,6 +1181,12 @@ export function validate(ast) {
             if (outermost) literalReadCount = 0
             const previousEagerObject = eagerObject
             if (outermost && node.type === 'Object' && !inScene) eagerObject = { limited: false }
+            // The marker refuses scene consumption; it does not cache an
+            // Object's properties against later eager substitutions.
+            if (node._sceneLiteralLimit && eagerObjectRead) {
+                eagerObject.limited = true
+                literalReadCount = literalReadLimit
+            }
             literalDepth++
             try {
                 if (node.type === 'ArrayLiteral') {

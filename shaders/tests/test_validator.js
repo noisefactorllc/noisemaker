@@ -1020,6 +1020,23 @@ test('bounded nested array resolution still copies later object properties eager
     }
 })
 
+for (const read of ['direct', 'rebound', 'nested']) {
+    test(`limited objects resolve late bindings on ${read} non-scene reads`, 'search synth', () => {
+        for (const late of ['later', 'later()']) {
+            const declarations = `search synth\nlet a = [${Array(1024).fill('0').join(',')}]\nlet q = { x: a, y: a, z: ${late} }\nlet later = noise(7)`
+            const binding = read === 'direct' ? '' : read === 'rebound' ? '\nlet r = q' : '\nlet r = { p: q }'
+            const name = read === 'direct' ? 'q' : 'r'
+            const result = compile(`${declarations}${binding}\nlet scene = noise(3)\nscene().write(o0)\nreturn ${name}`)
+            assert.deepEqual(result.diagnostics, [])
+            const value = result.plans[1].value
+            const object = read === 'nested' ? value.properties.p : value
+            assert.equal(object.properties.z.type, 'Call')
+            assert.equal(object.properties.z.name, 'noise')
+            expectLiteralLimit(`${declarations}${binding}\nscene(camera(pos: ${name})).write(o0)`, read === 'direct' ? 5 : 6, 19)
+        }
+    })
+}
+
 test('nested literals share the outer read budget and mark the written argument', 'search synth', () => {
     const source = `search synth\nlet k = noise(scale: [${Array(1024).fill('0').join(',')}])\nscene(camera(pos: [[k()], [k()]])).write(o0)`
     expectLiteralLimit(source, 3, 19)
