@@ -211,8 +211,8 @@ test('the particle effects convert with their deprecated parameter names, which 
         const ids = ['points/dla', 'points/flow', 'points/physarum']
         const before = {}
         for (const id of ids) {
-            copyEffect(effectsRoot, id, path.join(EFFECTS_ROOT, ...id.split('/')))
-            const exported = (await import(pathToFileURL(path.join(EFFECTS_ROOT, ...id.split('/'), 'definition.js')).href)).default
+            const dir = legacyEffect(effectsRoot, id)
+            const exported = (await import(`${pathToFileURL(path.join(dir, 'definition.js')).href}?${process.hrtime.bigint()}`)).default
             before[id] = definitionSchema(typeof exported === 'function' ? new exported() : exported)
             assert.deepEqual(before[id].paramAliases, { fieldTex: 'heightTex' }, `${id} keeps saved programs that name fieldTex working`)
         }
@@ -223,7 +223,7 @@ test('the particle effects convert with their deprecated parameter names, which 
             const json = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
             assert.equal(json.version, 2)
             assert.deepEqual(json.paramAliases, { fieldTex: 'heightTex' }, `${id}: the JSON carries the alias`)
-            const exported = (await import(pathToFileURL(path.join(dir, 'definition.js')).href)).default
+            const exported = (await import(`${pathToFileURL(path.join(dir, 'definition.js')).href}?${process.hrtime.bigint()}`)).default
             assert.deepEqual(definitionSchema(typeof exported === 'function' ? new exported() : exported), before[id], `${id}: the generated module is the same effect, aliases included`)
             assert.deepEqual(readDefinitionJson(dir).diagnostics.map(entry => `${entry.code}@${entry.path}`), ['unsupported-field@paramAliases'],
                 `${id}: as a package from anyone else, it is refused for the alias`)
