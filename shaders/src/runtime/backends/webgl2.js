@@ -612,25 +612,30 @@ export class WebGL2Backend extends Backend {
      * @param {string} id - Texture identifier
      * @param {{ size: number, format?: string, usage?: string[] }} options - Cube face specification
      */
-    createCubeTexture(id, { size, format = 'rgba8', usage = [] }) {
+    createCubeTexture(id, { size, format = 'rgba8', mipmaps = false, usage = [] }) {
         const gl = this.gl
         const handle = gl.createTexture()
         const glFormat = this.resolveFormat(format)
+        const mipLevels = mipmaps ? mipLevelCount(size, size) : 1
         gl.bindTexture(gl.TEXTURE_CUBE_MAP, handle)
         for (let f = 0; f < 6; f++) {
-            gl.texImage2D(
-                gl.TEXTURE_CUBE_MAP_POSITIVE_X + f,
-                0,
-                glFormat.internalFormat,
-                size,
-                size,
-                0,
-                glFormat.format,
-                glFormat.type,
-                null
-            )
+            for (let level = 0; level < mipLevels; level++) {
+                const levelSize = mipLevelSize(size, level)
+                gl.texImage2D(
+                    gl.TEXTURE_CUBE_MAP_POSITIVE_X + f,
+                    level,
+                    glFormat.internalFormat,
+                    levelSize,
+                    levelSize,
+                    0,
+                    glFormat.format,
+                    glFormat.type,
+                    null
+                )
+            }
         }
-        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER,
+            mipLevels > 1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
         gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
         gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
         gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
@@ -643,7 +648,9 @@ export class WebGL2Backend extends Backend {
             height: size,
             format,
             glFormat,
-            cube: true
+            cube: true,
+            mipmaps: mipLevels > 1,
+            mipLevels
         })
 
         if (usage.includes('render')) {
@@ -1075,6 +1082,37 @@ export class WebGL2Backend extends Backend {
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
             gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
         }
+    }
+
+    /** Box-filter the scene's dedicated environment or probe mip chain. */
+    generateSceneSpecularMipmaps(id, firstFace = 0, faceCount = 1) {
+        const gl = this.gl
+        const tex = this.textures.get(id)
+        if (!tex?.mipmaps) return
+        if (!this._sceneMipReadFbo) {
+            this._sceneMipReadFbo = gl.createFramebuffer()
+            this._sceneMipDrawFbo = gl.createFramebuffer()
+        }
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._sceneMipReadFbo)
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._sceneMipDrawFbo)
+        const faces = tex.cube ? faceCount : 1
+        for (let offset = 0; offset < faces; offset++) {
+            const target = tex.cube
+                ? gl.TEXTURE_CUBE_MAP_POSITIVE_X + (firstFace + offset) % 6
+                : gl.TEXTURE_2D
+            for (let level = 1; level < tex.mipLevels; level++) {
+                gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+                    target, tex.handle, level - 1)
+                gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+                    target, tex.handle, level)
+                gl.blitFramebuffer(0, 0,
+                    mipLevelSize(tex.width, level - 1), mipLevelSize(tex.height, level - 1),
+                    0, 0, mipLevelSize(tex.width, level), mipLevelSize(tex.height, level),
+                    gl.COLOR_BUFFER_BIT, gl.LINEAR)
+            }
+        }
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
     }
 
     /**
@@ -2251,6 +2289,13 @@ export class WebGL2Backend extends Backend {
         if (this.defaultTexture) {
             gl.deleteTexture(this.defaultTexture)
             this.defaultTexture = null
+        }
+
+        if (this._sceneMipReadFbo) {
+            gl.deleteFramebuffer(this._sceneMipReadFbo)
+            gl.deleteFramebuffer(this._sceneMipDrawFbo)
+            this._sceneMipReadFbo = null
+            this._sceneMipDrawFbo = null
         }
 
         // Depth renderbuffers live outside this.textures, so free them

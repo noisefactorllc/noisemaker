@@ -81,6 +81,16 @@ fn fsMip(f: FsParams) -> @location(0) vec4f {
 }
 
 @fragment
+fn fsBoxMip(f: FsParams) -> @location(0) vec4f {
+    let base = vec2u(f.frag.xy) * 2u;
+    let limit = textureDimensions(src) - vec2u(1u);
+    return (textureLoad(src, min(base, limit), 0u)
+        + textureLoad(src, min(base + vec2u(1u, 0u), limit), 0u)
+        + textureLoad(src, min(base + vec2u(0u, 1u), limit), 0u)
+        + textureLoad(src, min(base + vec2u(1u, 1u), limit), 0u)) * 0.25;
+}
+
+@fragment
 fn fsScale(f: FsParams) -> @location(0) vec4f {
     let d = vec2u(f.frag.xy);
     let ratio = vec2f(dims.x, dims.y) / vec2f(dims.z, dims.w);
@@ -503,37 +513,50 @@ export class WebGPUBackend extends Backend {
      * @param {string} id - Texture identifier
      * @param {{ size: number, format?: string, usage?: string[] }} options - Cube face specification
      */
-    createCubeTexture(id, { size, format = 'rgba8', usage: requestedUsage = [] }) {
+    createCubeTexture(id, { size, format = 'rgba8', mipmaps = false, usage: requestedUsage = [] }) {
         const device = this.device
         const gpuFormat = this.resolveFormat(format)
+        const mipLevels = mipmaps ? mipLevelCount(size, size) : 1
         let usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
         if (requestedUsage.includes('render')) usage |= GPUTextureUsage.RENDER_ATTACHMENT
         const handle = device.createTexture({
             size: [size, size, 6],
             format: gpuFormat,
             dimension: '2d',
+            mipLevelCount: mipLevels,
             usage
         })
         const view = handle.createView({ dimension: 'cube' })
         const faceViews = []
+        const mipFaceViews = []
         if (requestedUsage.includes('render')) {
             for (let face = 0; face < 6; face++) {
-                faceViews.push(handle.createView({
-                    dimension: '2d',
-                    baseArrayLayer: face,
-                    arrayLayerCount: 1
-                }))
+                const levels = []
+                for (let level = 0; level < mipLevels; level++) {
+                    levels.push(handle.createView({
+                        dimension: '2d',
+                        baseArrayLayer: face,
+                        arrayLayerCount: 1,
+                        baseMipLevel: level,
+                        mipLevelCount: 1
+                    }))
+                }
+                faceViews.push(levels[0])
+                mipFaceViews.push(levels)
             }
         }
         this.textures.set(id, {
             handle,
             view,
             faceViews,
+            mipFaceViews,
             width: size,
             height: size,
             format,
             gpuFormat,
-            cube: true
+            cube: true,
+            mipmaps: mipLevels > 1,
+            mipLevels
         })
         return this.textures.get(id)
     }
@@ -969,6 +992,43 @@ export class WebGPUBackend extends Backend {
                 this.device.queue.submit([encoder.finish()])
             }
         }
+    }
+
+    /** Box-filter the scene's dedicated environment or probe mip chain. */
+    generateSceneSpecularMipmaps(id, firstFace = 0, faceCount = 1) {
+        const tex = this.textures.get(id)
+        if (!tex?.mipmaps) return
+        const pipeline = this.getResamplePipeline(tex.gpuFormat, 'fsBoxMip')
+        const encoder = this.commandEncoder || this.device.createCommandEncoder()
+        const faces = tex.cube ? faceCount : 1
+        if (!tex.sceneMipBindGroups) tex.sceneMipBindGroups = new Map()
+        for (let offset = 0; offset < faces; offset++) {
+            const face = tex.cube ? (firstFace + offset) % 6 : 0
+            const views = tex.cube ? tex.mipFaceViews[face] : tex.mipViews
+            for (let level = 1; level < tex.mipLevels; level++) {
+                const key = face * tex.mipLevels + level
+                let bindGroup = tex.sceneMipBindGroups.get(key)
+                if (!bindGroup) {
+                    bindGroup = this.device.createBindGroup({
+                        layout: pipeline.getBindGroupLayout(0),
+                        entries: [{ binding: 0, resource: views[level - 1] }]
+                    })
+                    tex.sceneMipBindGroups.set(key, bindGroup)
+                }
+                const pass = encoder.beginRenderPass({
+                    colorAttachments: [{
+                        view: views[level],
+                        loadOp: 'clear',
+                        storeOp: 'store'
+                    }]
+                })
+                pass.setPipeline(pipeline)
+                pass.setBindGroup(0, bindGroup)
+                pass.draw(3)
+                pass.end()
+            }
+        }
+        if (!this.commandEncoder) this.device.queue.submit([encoder.finish()])
     }
 
     /**

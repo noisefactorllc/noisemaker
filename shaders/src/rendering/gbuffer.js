@@ -278,11 +278,11 @@ vec3 sampleEnvironmentDiffuse(vec3 normal) {
   vec3 bitangent;
   environmentBasis(normal, tangent, bitangent);
   const float spread = 0.65;
-  vec3 color = texture(u_envTexture, equirectUV(normal)).rgb * 2.0;
-  color += texture(u_envTexture, equirectUV(normalize(normal + tangent * spread))).rgb;
-  color += texture(u_envTexture, equirectUV(normalize(normal - tangent * spread))).rgb;
-  color += texture(u_envTexture, equirectUV(normalize(normal + bitangent * spread))).rgb;
-  color += texture(u_envTexture, equirectUV(normalize(normal - bitangent * spread))).rgb;
+  vec3 color = textureLod(u_envTexture, equirectUV(normal), 0.0).rgb * 2.0;
+  color += textureLod(u_envTexture, equirectUV(normalize(normal + tangent * spread)), 0.0).rgb;
+  color += textureLod(u_envTexture, equirectUV(normalize(normal - tangent * spread)), 0.0).rgb;
+  color += textureLod(u_envTexture, equirectUV(normalize(normal + bitangent * spread)), 0.0).rgb;
+  color += textureLod(u_envTexture, equirectUV(normalize(normal - bitangent * spread)), 0.0).rgb;
   return color / 6.0;
 }
 
@@ -293,6 +293,8 @@ vec3 sampleEnvironmentSpecular(vec3 direction, float roughness) {
   float spread = roughness * roughness * 0.9;
   const int ENV_SPECULAR_SAMPLES = 24;
   const float GOLDEN_ANGLE = 2.39996323;
+  float lod = log2(max(1.0, spread * float(textureSize(u_envTexture, 0).x)
+    / (6.2831853 * sqrt(float(ENV_SPECULAR_SAMPLES)))));
   vec3 color = vec3(0.0);
   for (int i = 0; i < ENV_SPECULAR_SAMPLES; i++) {
     float fi = float(i) + 0.5;
@@ -303,7 +305,7 @@ vec3 sampleEnvironmentSpecular(vec3 direction, float roughness) {
       + tangent * (cos(angle) * radius)
       + bitangent * (sin(angle) * radius)
     );
-    color += texture(u_envTexture, equirectUV(sampleDirection)).rgb;
+    color += textureLod(u_envTexture, equirectUV(sampleDirection), lod).rgb;
   }
   return color / float(ENV_SPECULAR_SAMPLES);
 }
@@ -315,6 +317,8 @@ vec4 sampleReflectionProbe(vec3 direction, float roughness) {
   float spread = roughness * roughness * 0.9;
   const int PROBE_SPECULAR_SAMPLES = 24;
   const float GOLDEN_ANGLE = 2.39996323;
+  float lod = log2(max(1.0, spread * float(textureSize(u_reflectionProbe, 0).x)
+    / (1.5707963 * sqrt(float(PROBE_SPECULAR_SAMPLES)))));
   vec4 color = vec4(0.0);
   for (int i = 0; i < PROBE_SPECULAR_SAMPLES; i++) {
     float fi = float(i) + 0.5;
@@ -325,7 +329,7 @@ vec4 sampleReflectionProbe(vec3 direction, float roughness) {
       + tangent * (cos(angle) * radius)
       + bitangent * (sin(angle) * radius)
     );
-    color += texture(u_reflectionProbe, sampleDirection);
+    color += textureLod(u_reflectionProbe, sampleDirection, lod);
   }
   return color / float(PROBE_SPECULAR_SAMPLES);
 }
@@ -1160,6 +1164,8 @@ fn sampleEnvironmentSpecular(direction: vec3f, roughness: f32) -> vec3f {
   let spread = roughness * roughness * 0.9;
   const ENV_SPECULAR_SAMPLES: i32 = 24;
   const GOLDEN_ANGLE: f32 = 2.39996323;
+  let lod = log2(max(1.0, spread * f32(textureDimensions(u_envTexture, 0).x)
+    / (6.2831853 * sqrt(f32(ENV_SPECULAR_SAMPLES)))));
   var color = vec3f(0.0);
   for (var i = 0; i < ENV_SPECULAR_SAMPLES; i++) {
     let fi = f32(i) + 0.5;
@@ -1170,7 +1176,7 @@ fn sampleEnvironmentSpecular(direction: vec3f, roughness: f32) -> vec3f {
       + tangent * (cos(angle) * radius)
       + bitangent * (sin(angle) * radius)
     );
-    color += textureSampleLevel(u_envTexture, u_sampler, equirectUV(sampleDirection), 0.0).rgb;
+    color += textureSampleLevel(u_envTexture, u_sampler, equirectUV(sampleDirection), lod).rgb;
   }
   return color / f32(ENV_SPECULAR_SAMPLES);
 }
@@ -1181,6 +1187,8 @@ fn sampleReflectionProbe(direction: vec3f, roughness: f32) -> vec4f {
   let spread = roughness * roughness * 0.9;
   const PROBE_SPECULAR_SAMPLES: i32 = 24;
   const GOLDEN_ANGLE: f32 = 2.39996323;
+  let lod = log2(max(1.0, spread * f32(textureDimensions(u_reflectionProbe, 0).x)
+    / (1.5707963 * sqrt(f32(PROBE_SPECULAR_SAMPLES)))));
   var color = vec4f(0.0);
   for (var i = 0; i < PROBE_SPECULAR_SAMPLES; i++) {
     let fi = f32(i) + 0.5;
@@ -1191,7 +1199,7 @@ fn sampleReflectionProbe(direction: vec3f, roughness: f32) -> vec4f {
       + tangent * (cos(angle) * radius)
       + bitangent * (sin(angle) * radius)
     );
-    color += textureSampleLevel(u_reflectionProbe, u_probeSampler, sampleDirection, 0.0);
+    color += textureSampleLevel(u_reflectionProbe, u_probeSampler, sampleDirection, lod);
   }
   return color / f32(PROBE_SPECULAR_SAMPLES);
 }

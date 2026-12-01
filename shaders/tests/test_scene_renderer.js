@@ -42,6 +42,7 @@ function stubBackend() {
     destroyTexture(id) { this.textures.delete(id) },
     clearedTextures: [],
     clearTexture(id) { this.clearedTextures.push(id) },
+    generateSceneSpecularMipmaps() {},
     async compileProgram(id) { this.programs.add(id) },
     executePass(pass, state) { this.passes.push(pass); this.lastFrameState = state },
     beginFrame() { this.frames++ },
@@ -76,7 +77,7 @@ function stubBackend() {
 
   assert.deepStrictEqual(
     backend.cubeTextureSpecs.get('scene_reflection_probe'),
-    { size: 64, format: 'rgba16f', usage: ['render', 'sample'] },
+    { size: 64, format: 'rgba16f', mipmaps: true, usage: ['render', 'sample'] },
     'probe allocates an HDR renderable cube'
   )
   const probeLighting = backend.passes.filter(p => p.id.startsWith('scene_probe_lighting_face_'))
