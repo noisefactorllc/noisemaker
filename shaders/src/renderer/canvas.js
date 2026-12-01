@@ -1919,16 +1919,15 @@ export class CanvasRenderer {
                         }
                     }
                     swapped = Boolean(newGraph) && swapGraph(compilationPipeline, newGraph)
-                    if (!swapped && newGraph && compilationPipeline.swapRefusal) {
-                        // An effect of the candidate refused it in its onInit, before
-                        // the graph changed: the accepted program keeps running, with
-                        // its own programs back, and a new pipeline would only meet
-                        // the same refusal.
+                    if (!swapped && newGraph) {
+                        // Keep the accepted programs live until either the
+                        // replacement pipeline takes over or a refusal is returned.
                         if (acceptedPrograms) compilationPipeline.restorePrograms(acceptedPrograms)
-                        compilationPipeline.isCompiling = false
-                        throw compilationPipeline.swapRefusal
-                    }
-                    if (newGraph) {
+                        if (compilationPipeline.swapRefusal) {
+                            compilationPipeline.isCompiling = false
+                            throw compilationPipeline.swapRefusal
+                        }
+                    } else if (newGraph) {
                         releaseReplacedAccepted()
                     }
                 } finally {

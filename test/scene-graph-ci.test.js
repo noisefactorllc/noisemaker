@@ -205,6 +205,48 @@ const runGate = (t, fixtures) => {
   const sha = 'b'.repeat(40)
   const tool = (name, body) => { writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`); chmodSync(join(dir, name), 0o755) }
   tool('git', '[ "$1" = rev-parse ] && [ "$2" = "$GITHUB_SHA^{commit}" ] && { echo "$GITHUB_SHA"; exit 0; }\nexit 2')
+  // jq stand-in: evaluates exactly the jq programs the gate script and the gh stand-in
+  // run, and refuses anything else. Node is the suite's only declared runtime.
+  writeFileSync(join(dir, 'jq.mjs'), `\
+import { readFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+const named = {}
+let program = null
+let file = null
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--arg') { named[args[i + 1]] = args[i + 2]; i += 2 }
+  else if (program === null) program = args[i]
+  else if (file === null) file = args[i]
+  else { console.error('jq stand-in: unexpected argument'); process.exit(2) }
+}
+const input = JSON.parse(file ? readFileSync(file, 'utf8') : readFileSync(0, 'utf8'))
+const shape = program.replace(/\\s+/g, ' ').trim()
+const out = (() => {
+  switch (shape) {
+    case '.workflow_runs |= map(select($e == "" or .event == $e))': {
+      const event = named.e ?? ''
+      return { ...input, workflow_runs: (input.workflow_runs ?? []).filter(run => event === '' || run.event === event) }
+    }
+    case '[.workflow_runs[] | select(.head_branch == "main") | {status, conclusion}]':
+      return (input.workflow_runs ?? [])
+        .filter(run => run.head_branch === 'main')
+        .map(run => ({ status: run.status ?? null, conclusion: run.conclusion ?? null }))
+    case '[.workflow_runs[] | select(.head_branch == "2.x" and (.event == "push" or .event == "workflow_dispatch")) | {status, conclusion}]':
+      return (input.workflow_runs ?? [])
+        .filter(run => run.head_branch === '2.x' && (run.event === 'push' || run.event === 'workflow_dispatch'))
+        .map(run => ({ status: run.status ?? null, conclusion: run.conclusion ?? null }))
+    case '[.[] | select(.conclusion == "success")] | length':
+      return input.filter(run => run.conclusion === 'success').length
+    case '[.[] | select(.status != "completed")] | length':
+      return input.filter(run => run.status !== 'completed').length
+    default:
+      console.error('jq stand-in: unsupported program ' + program)
+      process.exit(3)
+  }
+})()
+console.log(JSON.stringify(out, null, 2))
+`)
+  tool('jq', 'exec node "$(dirname "$0")/jq.mjs" "$@"')
   tool('gh', [
     '[ "$1" = api ] && [ "$3" = --jq ] || exit 2',
     'echo "$2" >> "$CALLS"',
