@@ -980,7 +980,7 @@ export function validate(ast) {
     let literalReadCount = 0
     const storedSizes = new WeakMap()
 
-    // Cache each distinct object's weight, but add it at every occurrence:
+    // Cache branch weights, but add them at every occurrence:
     // physical sharing never discounts the tree-expanded logical charge.
     // Saturation avoids counting an already over-limit value without a bound.
     function storedSize(node) {
@@ -990,15 +990,18 @@ export function validate(ast) {
             size: typeof node.type === 'string' ? 1 : 0,
             limited: (node.type === 'ArrayLiteral' || node.type === 'Object') && !!node._sceneLiteralLimit
         }
+        let hasChildren = false
         for (const key of Object.keys(node)) {
             if (key === 'loc') continue
             const value = node[key]
             if (!value || typeof value !== 'object') continue
+            hasChildren = true
             const child = storedSize(value)
             result.size = Math.min(literalReadLimit + 1, result.size + child.size)
             result.limited ||= child.limited
         }
-        storedSizes.set(node, result)
+        // Leaf weights are cheaper to recompute than to retain in the cache.
+        if (hasChildren) storedSizes.set(node, result)
         return result
     }
 
