@@ -1032,6 +1032,15 @@ export function validate(ast) {
     }
 
     function substitute(node, resolving = { path: [], names: new Set() }) {
+        const result = substituteValue(node, resolving)
+        // A surface argument can be substituted before scene() consumes it.
+        // Preserve its private use-site position across each later rebuild.
+        const source = sceneProgram && node && literalSources.get(node)
+        if (source && result && typeof result === 'object') literalSources.set(result, source)
+        return result
+    }
+
+    function substituteValue(node, resolving) {
         if (!node) return node
         if (node.type === 'Ident' && resolving.names.has(node.name)) {
             // Outside scene() nothing reads the resolved elements of an array

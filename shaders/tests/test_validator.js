@@ -1001,6 +1001,53 @@ test('nested literals share the outer read budget and mark the written argument'
     expectLiteralLimit(source, 3, 19)
 })
 
+test('a scene passed to a surface argument retains the consuming array position through substitution', 'search synth', () => {
+    const source = `search synth, filter
+let a2 = 1.85
+noise(scale: a2).write(o1)
+let a3 = [a1, a0]
+let a1 = [osc(type: oscKind.sine, min: audio(band: audioBand.low, min: 1), max: audio(band: audioBand.low, min: a0))]
+let a0 = {p: [a2, [a0, 0.45], [a0, a0]], q: [a0, 0/0]}
+let a0 = a0([osc(type: oscKind.sine, min: a3, max: 0.94), 0.14])
+noise().texprobe(scene(camera(pos: a3), a0)).write(o0)`
+    expectLiteralLimit(source, 8, 36)
+})
+
+test('a scene passed to a surface argument retains the consuming call position through substitution', 'search synth', () => {
+    const source = `search synth, filter
+let a0 = a1
+let a0 = 0.93
+let a1 = a1([audio(band: audioBand.low, min: 1.69), a1, [3, 1.99]])
+let a0 = a1
+noise(scale: a0).write(o1)
+let a1 = a0
+let a0 = [[3, [a0, a1], [a1, a0, 0.26]]]
+noise(scale: a1).write(o1)
+noise().texprobe(scene(camera(pos: a1), a0)).write(o0)`
+    const result = compile(source)
+    assert.deepEqual(result.diagnostics.map(diagnostic => diagnostic.code), ['S002', 'S002'])
+    assert.throws(() => compileScene(result), {
+        name: 'SyntaxError', message: `${literalLimitMessage} at line 10 col 36`
+    })
+})
+
+test('a scene passed to a surface argument reports an oversized positional value at its use', 'search synth', () => {
+    const source = `search synth, filter
+let a1 = [[{p: a1}], a0]
+let a0 = 6
+let a0 = a0
+let a0 = group([{p: a1}, [4, a0]], [4, [1, a0], [a1, 0.59]])
+let a1 = a1(noise(scale: noise(scale: a0)))
+let a1 = noise(scale: a0)
+let a0 = a0
+noise().texprobe(scene(camera(pos: a0), a1)).write(o0)`
+    const result = compile(source)
+    assert.deepEqual(result.diagnostics.map(diagnostic => diagnostic.code), ['S001'])
+    assert.throws(() => compileScene(result), {
+        name: 'SyntaxError', message: `${literalLimitMessage} at line 9 col 41`
+    })
+})
+
 test('separate outer literals in one let each keep the complete allowed result', 'search synth', () => {
     const meshes = Array(1400).fill('mesh("box", pos: [x, x, x])').join(', ')
     const valid = compile(`search synth\nlet x = 1\nlet assembly = group(${meshes})\nscene(camera(), assembly).write(o0)`)
