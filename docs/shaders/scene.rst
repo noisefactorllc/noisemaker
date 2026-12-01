@@ -24,6 +24,38 @@ in Noisemaker 1.5.0.
 Scene nodes are not effects and need no ``loadEffect()``; the one extra hosting
 step is described under `Hosting`_.
 
+.. raw:: html
+
+   <div class="scene-viewer-container" data-default-scene="materials-lab">
+     <div class="scene-viewer-example">
+       <div class="scene-viewer-canvas-wrapper">
+         <canvas class="scene-viewer-canvas" width="384" height="384" role="img" aria-label="Live 3D scene preview"></canvas>
+         <div class="scene-viewer-loading">Loading...</div>
+       </div>
+       <div class="scene-viewer-controls">
+         <div class="scene-viewer-select-wrapper">
+           <label for="scene-example-select">Example</label>
+           <select class="scene-viewer-select" id="scene-example-select">
+             <option>Loading examples...</option>
+           </select>
+         </div>
+         <div class="scene-viewer-code-wrapper">
+           <div class="scene-viewer-code-header">
+             <label for="scene-example-code">Scene Program</label>
+             <div class="scene-viewer-actions">
+               <button type="button" class="scene-viewer-run">Run</button>
+               <button type="button" class="scene-viewer-reset">Reset</button>
+             </div>
+           </div>
+           <textarea class="scene-viewer-code" id="scene-example-code" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-describedby="scene-example-status"></textarea>
+         </div>
+         <div class="scene-viewer-status" id="scene-example-status" role="status" aria-live="polite"></div>
+       </div>
+     </div>
+   </div>
+   <script src="/_static/noisemaker-shaders-core.min.js"></script>
+   <script src="/_static/scene-viewer.js"></script>
+
 Quick start
 -----------
 
