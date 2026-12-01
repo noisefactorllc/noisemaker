@@ -74,7 +74,7 @@ Quick start
        .material(solid(color: [0.9, 0.9, 0.95]).pbr(metallic: 0.1, roughness: 0.6))
    ).write(o0)
 
-   read(o0).bloom(threshold: 0.7).vignette(brightness: 0.2).write(o1)
+   read(o0).bloom(threshold: 0.7, radius: 15, taps: 45).vignette(brightness: 0.2).write(o1)
 
    render(o1)
 
@@ -865,7 +865,7 @@ programs feed back into the scene through ``surface()`` and ``environment()``.
      mesh("sphere").material(surface(o2).pbr(roughness: 0.65))
    ).write(o0)
 
-   read(o0).bloom(threshold: 0.75).write(o1)
+   read(o0).bloom(threshold: 0.75, radius: 15, taps: 45).write(o1)
 
    render(o1)
 

@@ -76,7 +76,7 @@
                 '      .pbr(metallic: 0.05, roughness: 0.65))',
                 ').write(o0)',
                 '',
-                'read(o0).bloom(threshold: 0.75).vignette(brightness: 0.15).write(o1)',
+                'read(o0).bloom(threshold: 0.75, radius: 15, taps: 45).vignette(brightness: 0.15).write(o1)',
                 '',
                 'render(o1)'
             ].join('\n')
@@ -99,7 +99,7 @@
                 '    .material(solid(color: [0.9, 0.9, 0.95]).pbr(metallic: 0.1, roughness: 0.6))',
                 ').write(o0)',
                 '',
-                'read(o0).bloom(threshold: 0.7).vignette(brightness: 0.2).write(o1)',
+                'read(o0).bloom(threshold: 0.7, radius: 15, taps: 45).vignette(brightness: 0.2).write(o1)',
                 '',
                 'render(o1)'
             ].join('\n')
@@ -132,7 +132,7 @@
                 '    .material(solid(color: [0.1, 0.3, 0.8]).pbr(metallic: 0.8, roughness: 0.2))',
                 ').write(o0)',
                 '',
-                'read(o0).bloom(threshold: 0.7).vignette(brightness: 0.2).write(o1)',
+                'read(o0).bloom(threshold: 0.7, radius: 15, taps: 45).vignette(brightness: 0.2).write(o1)',
                 '',
                 'render(o1)'
             ].join('\n')
