@@ -20,199 +20,101 @@ work, verify it, then update the checkpoint and append a log line.
 
 ## I18n strings
 
-- **Checkpoint:** noisemaker `ed47815` / noisedeck `c674516` (2026-10-01)
-- **Scope:** two translation surfaces:
-  - Noisemaker effect catalogs
-    `shaders/effects/strings.{de,es,fr,it,ja,pt}.json`. The English catalog
-    `strings.en.json` is generated from effect definitions (`npm run strings`)
-    and drift-tested by `npm run test:shaders:i18n`.
-  - Noisedeck UI catalogs under
-    `app/js/i18n/locales/{de,es,fr,it,ja,pt}/`. The matching `en/` slices are
-    the hand-authored source of truth.
-  Missing locale keys fall back to English at runtime, so gaps on both
-  surfaces are invisible without the checks below.
-- **Gap detection:**
-  1. Noisemaker — every key present in `strings.en.json` and absent from a
-     locale file needs a translation. From `shaders/effects/`:
+- **Checkpoint:** noisemaker `ed47815` (2026-10-01)
+- **Scope:** Noisemaker effect catalogs
+  `shaders/effects/strings.{de,es,fr,it,ja,pt}.json`. The English catalog
+  `strings.en.json` is generated from effect definitions (`npm run strings`)
+  and drift-tested by `npm run test:shaders:i18n`.
+  Missing locale keys fall back to English at runtime, so gaps are invisible
+  without the checks below.
+- **Gap detection:** every key present in `strings.en.json` and absent from a
+  locale file needs a translation. From `shaders/effects/`:
 
-     ```
-     node -e 'const fs=require("fs");const en=Object.keys(JSON.parse(fs.readFileSync("strings.en.json","utf8")));for(const l of["de","es","fr","it","ja","pt"]){const t=new Set(Object.keys(JSON.parse(fs.readFileSync("strings."+l+".json","utf8"))));const m=en.filter(k=>!t.has(k));if(m.length)console.log(l+":",m.join(", "))}'
-     ```
+  ```
+  node -e 'const fs=require("fs");const en=Object.keys(JSON.parse(fs.readFileSync("strings.en.json","utf8")));for(const l of["de","es","fr","it","ja","pt"]){const t=new Set(Object.keys(JSON.parse(fs.readFileSync("strings."+l+".json","utf8"))));const m=en.filter(k=>!t.has(k));if(m.length)console.log(l+":",m.join(", "))}'
+  ```
 
-     Keys stay in the same (sorted) order as the English catalog. Match each
-     locale's existing conventions — parameter labels lowercase, effect names
-     capitalized, description tone per locale — and reuse the file's existing
-     translation for a term before inventing a new one. Run
-     `npm run test:shaders:i18n` to enforce exact key order and non-empty values
-     across all six translated catalogs, in addition to generated-English drift
-     and runtime fallback behavior.
-  2. Noisedeck — from its repository root, run the catalog-parity test. Its
-     diff names every missing or extra leaf key by locale:
-
-     ```
-     node --test --test-timeout=60000 tests/i18n.node-test.js
-     ```
-
-     Add keys to the matching area slice in English order. The test enforces
-     non-empty string values plus every placeholder, plural leaf, and markup tag
-     from the English catalog.
+  Keys stay in the same (sorted) order as the English catalog. Match each
+  locale's existing conventions — parameter labels lowercase, effect names
+  capitalized, description tone per locale — and reuse the file's existing
+  translation for a term before inventing a new one. Run
+  `npm run test:shaders:i18n` to enforce exact key order and non-empty values
+  across all six translated catalogs, in addition to generated-English drift
+  and runtime fallback behavior.
 - **Log:**
-  - 2026-10-01 — caught up through noisemaker `ed47815` / noisedeck
-    `c674516`: audited noisemaker range `f24b525..ed47815` (zero diffs in
-    `shaders/effects/`; all 3,677 keys remain in exact parity across all
-    seven catalogs) and noisedeck range `de9c3ba..c674516` (five commits:
-    `28d5a3f` "Match loop duration to loaded video clips" added
-    `media.loopLimit` and `media.matchLoop`, translated in all six locales
-    in the same commit; the remaining four commits touched no catalog
-    strings). The delivery trigger's end SHA `9d5a61a` was already an
-    ancestor of the prior checkpoint `de9c3ba`, so nothing new was assumed
-    from the forced range. Verified via Noisemaker gap detection (0 missing
-    keys across all 6 locales), `npm run test:shaders:i18n` (5/5), the
-    Noisemaker JS test suite (all files pass, 0 failures), Noisedeck
-    `tests/i18n.node-test.js` (6/6),
-    `tests/export-dialog-i18n.node-test.js`,
-    `tests/menu-shortcuts-accelerators.node-test.js`, and
-    `tests/downstream-workflow.node-test.js` (13/13 combined), and
-    `tests/gift-menu.spec.js` on Chromium (2/2; Firefox/WebKit do not
-    launch in this sandbox — the same spec run fails 10/10 on an unrelated
-    spec too, an environment limitation, not a catalog defect). No catalog
+  - 2026-10-01 — caught up through noisemaker `ed47815`: audited range
+    `f24b525..ed47815` (zero diffs in `shaders/effects/`; all 3,677 keys remain
+    in exact parity across all seven catalogs). Verified via gap detection
+    (0 missing keys across all 6 locales), `npm run test:shaders:i18n` (5/5),
+    and the Noisemaker JS test suite (all files pass, 0 failures). No catalog
     edits were required.
-  - 2026-09-30 — caught up through noisemaker `f24b525` / noisedeck
-    `de9c3ba`: audited noisemaker range `6827390..f24b525` (zero diffs in
-    `shaders/effects/`; all 3,677 keys remain in exact parity across all
-    seven catalogs) and noisedeck range `69eadc5..de9c3ba` (six commits:
-    `f48a5c5` "Group app menu actions into nested submenus" added six UI
-    string keys — `menus.app.help`, `menus.app.account`, `menus.file.export`,
-    `menus.file.customEffects`, `menus.program.editIn`,
-    `menus.program.importExport` — translated in all six locales in the same
-    commit; `9d5a61a` "Keep canvas-related dialogs within the controls
-    region" added `export.common.upgrade`, also translated in all six
-    locales in the same commit; the remaining four commits touched no
-    catalog strings). Verified via Noisemaker gap detection (0 missing keys
-    across all 6 locales), `npm run test:shaders:i18n` (5/5), the Noisemaker
-    JS test suite (200/200 passed across 9 files), Noisedeck
-    `tests/i18n.node-test.js`, `tests/export-dialog-i18n.node-test.js`,
-    `tests/menu-shortcuts-accelerators.node-test.js`, and
-    `tests/downstream-workflow.node-test.js` (19/19 combined). No catalog
+  - 2026-09-30 — caught up through noisemaker `f24b525`: audited range
+    `6827390..f24b525` (zero diffs in `shaders/effects/`; all 3,677 keys remain
+    in exact parity across all seven catalogs). Verified via gap detection
+    (0 missing keys across all 6 locales), `npm run test:shaders:i18n` (5/5),
+    and the Noisemaker JS test suite (200/200 passed across 9 files). No catalog
     edits were required.
-  - 2026-09-29 — caught up through noisemaker `6827390` / noisedeck
-    `69eadc5`: audited noisemaker range `5b81e04f..6827390` (zero diffs in
-    `shaders/effects/`; all 3,677 keys remain in exact parity across all
-    seven catalogs) and noisedeck `9eabfb2..69eadc5` (the delivered trigger
-    `0a2a7012..69eadc5` was force-pushed and `0a2a7012` is unreachable; the
-    observed delivered range is the single commit `69eadc5`). Its only UI
-    string addition, `menus.giftNoisedeck`, was already translated across
-    all six UI locales in the same commit. Verified via Noisemaker gap
-    detection (0 missing keys across all 6 locales), `npm run
-    test:shaders:i18n` (5/5), Noisedeck `tests/i18n.node-test.js` (6/6),
-    and `tests/standalone-account-menu.node-test.js` (12/12). No catalog
-    edits were required.
-  - 2026-09-23 — caught up through noisemaker `5b81e04f` / noisedeck
-    `a5d448b2`: audited noisemaker range `dd38fdd2..5b81e04f` and noisedeck
-    `697d2df9..a5d448b2` (covering work queue item #425 trigger `0a2a7012..df632d0a`).
-    In noisemaker, zero effect definitions or parameters were added or removed,
-    leaving all 3,677 keys in exact parity across all seven catalogs (`en` and
-    `de`, `es`, `fr`, `it`, `ja`, `pt`). In noisedeck, `sync.previewPaused` was
-    added to English (`34295fbf`) and translated across all six UI locales
-    (`55fa1a24`), merged in `df632d0a`; all UI string leaf keys remain in exact
-    parity. Verified via Noisemaker gap detection (0 missing keys across all 6
-    locales), `npm run test:shaders:i18n` (5/5), Noisemaker JS test suite (63/63
-    passed), Noisedeck `tests/i18n.node-test.js` (6/6),
-    `tests/export-dialog-i18n.node-test.js` (2/2),
-    `tests/menu-shortcuts-accelerators.node-test.js` (7/7), and
-    `tests/downstream-workflow.node-test.js` (1/1). No catalog edits were required.
-  - 2026-09-22 — caught up through noisemaker `dd38fdd2` / noisedeck
-    `697d2df9`: audited noisemaker range `7ea31be3..dd38fdd2` (covering work queue item
-    #392 trigger `2f855c9c..36a519a2` through HEAD) and noisedeck
-    `4e412eb5..697d2df9`. In noisemaker, commit `36a519a2` added
+  - 2026-09-29 — caught up through noisemaker `6827390`: audited range
+    `5b81e04f..6827390` (zero diffs in `shaders/effects/`; all 3,677 keys remain
+    in exact parity across all seven catalogs). Verified via gap detection
+    (0 missing keys across all 6 locales) and `npm run test:shaders:i18n` (5/5).
+    No catalog edits were required.
+  - 2026-09-23 — caught up through noisemaker `5b81e04f`: audited range
+    `dd38fdd2..5b81e04f`. Zero effect definitions or parameters were added or
+    removed, leaving all 3,677 keys in exact parity across all seven catalogs
+    (`en` and `de`, `es`, `fr`, `it`, `ja`, `pt`). Verified via gap detection
+    (0 missing keys across all 6 locales), `npm run test:shaders:i18n` (5/5),
+    and the Noisemaker JS test suite (63/63 passed). No catalog edits were required.
+  - 2026-09-22 — caught up through noisemaker `dd38fdd2`: audited range
+    `7ea31be3..dd38fdd2`, including `2f855c9c..36a519a2` through HEAD.
+    Commit `36a519a2` added
     `render/renderLandscape3d.filtering`, `render/renderLandscape3d.filtering.isosurface`,
     and `render/renderLandscape3d.filtering.voxel` across all seven effect
     catalogs (`en` and `de`, `es`, `fr`, `it`, `ja`, `pt`), bringing the
-    active catalog to 3,677 keys in exact parity. Noisedeck had zero UI string
-    additions or deletions across the range. Verified via Noisemaker gap
-    detection (0 missing keys across all 6 locales), `npm run test:shaders:i18n`
-    (5/5), Noisemaker JS test suite (65/65 passed), Noisedeck
-    `tests/i18n.node-test.js` (6/6), `tests/export-dialog-i18n.node-test.js` (2/2),
-    `tests/downstream-workflow.node-test.js` (1/1), and
-    `tests/menu-shortcuts-accelerators.node-test.js` (7/7). No catalog edits were
-    required.
-  - 2026-09-21 — caught up through noisemaker `7ea31be3` / noisedeck
-    `4e412eb5`: audited noisemaker range `1086890d..7ea31be3` (covering work queue item
-    #312 trigger `c68fb3c8..2f855c9c`) and noisedeck `e1146981..4e412eb5`.
-    In noisemaker, commit `2f855c9c` retired `filter/bc`, `filter/colorspace`,
-    and `filter/hs`, removing their 15 effect string definitions across all
-    seven catalogs (`en` and `de`, `es`, `fr`, `it`, `ja`, `pt`), bringing the
-    active catalog to 3,674 keys in exact parity. Noisedeck had zero UI string
-    additions or deletions across the range. Verified via Noisemaker gap
-    detection, `npm run test:shaders:i18n` (5/5), Noisedeck's
-    `tests/i18n.node-test.js` (6/6), `export-dialog-i18n` (2/2),
-    `downstream-workflow` (1/1), and the Noisemaker JS test suite (57/57 passed).
-    No catalog edits were required.
-  - 2026-09-20 — caught up through noisemaker `1086890d` / noisedeck
-    `e1146981`: audited noisedeck range `73538a8f..e1146981` (covering work queue item
-    #293 trigger `adef85dd..0a2a7012`) and noisemaker `da1b6985..1086890d`.
-    UI string additions in noisedeck (`startup.statuses.enabled`,
-    `startup.statuses.midiNoDevices`, `startup.statuses.midiPortFailed` in
-    `0a2a7012`) were already translated across all six UI locales (`de`, `es`,
-    `fr`, `it`, `ja`, `pt`); all 3,689 Noisemaker effect strings remain in
-    exact key parity with zero missing keys across all six translated catalogs.
-    Verified via Noisemaker gap detection, `npm run test:shaders:i18n` (5/5),
-    Noisedeck's `tests/i18n.node-test.js` (6/6), `export-dialog-i18n` (2/2),
-    `startup-backend` (13/13), and the Noisemaker JS test suite (58/58 passed).
-    No catalog edits were required.
-  - 2026-09-17 — caught up through noisemaker `da1b6985` / noisedeck
-    `73538a8f`: audited noisedeck range `47b145e0..73538a8f` (covering work queue item
-    #194 trigger `adef85dd`) and noisemaker `c68fb3c8..da1b6985`. The only UI string
-    addition in the range (`menus.app.downloadApp` in `adef85dd`) was already
-    translated in all six UI locales (`de`, `es`, `fr`, `it`, `ja`, `pt`);
-    all 3,689 Noisemaker effect strings remain in exact key parity with zero
-    missing keys across all six translated catalogs. Verified via Noisemaker
-    gap detection, `npm run test:shaders:i18n` (5/5), Noisedeck's
-    `tests/i18n.node-test.js` (6/6), `export-dialog-i18n`,
-    `standalone-account-menu`, and the Noisemaker JS test suite (58/58 passed).
-    No catalog edits were required.
-  - 2026-09-16 — caught up through noisemaker `c68fb3c8` / noisedeck
-    `47b145e0`, closing the gap left by incomplete work queue item #156 (below) as
-    well as this task's own nominal range (noisemaker `ff1bfbc1..c68fb3c8`,
-    noisedeck `458f7758..47b145e0`) — audited from the stale checkpoint
-    forward rather than trusting #156's own narrative, per this file's
-    "audit the target's actual state" rule. Both gap-detection commands
-    came back clean: the noisemaker key-diff found zero missing keys in any
-    of the six locales, and noisedeck's `tests/i18n.node-test.js` passed
-    6/6 with no catalog-parity failures. Spot-checked that the round's three
-    new effects (`synth3d/heightmap3d`, `render/renderLandscape3d`,
-    `points/heightGrid`) already carry real, non-empty translations across
-    all six noisemaker locales (e.g. `synth3d/heightmap3d` →
-    "Höhenkarte 3D" / "Mapa de alturas 3D" / "Carte de hauteur 3D" /
-    "Mappa di altezza 3D" / "3D高さマップ" / "Mapa de altura 3D"), not just
-    present-but-empty stand-ins. `npm run test:shaders:i18n` passed 5/5.
-    No translation work was needed on either surface — #156's own catalog
-    work (3,689 English keys, all six locales complete) was already correct
-    and complete; only this checkpoint had never been advanced to reflect
-    it. #156's Log entry below is left untouched; its remaining
-    non-i18n items (browser/runtime fixes) are outside this section's scope.
-  - 2026-09-12 — work queue item #156 remains incomplete. Audited Noisemaker
-    `7d6cc7127457..ff1bfbc1740c` and Noisedeck
-    `94f4d0021133..458f77583394`. Removed four obsolete landscape-control
-    keys from all seven effect catalogs. All six translations contain all
-    3,689 English keys. Noisedeck requires no catalog changes.
-    Corrected Noisedeck's audio fixtures, cache teardown handling,
-    browser-specific clipboard permissions, and Remap test interactions.
-    Bounds checks use the accepted pointer coordinates and still require
-    exact uniform values. Its latest Node suite reported 873 passes, one existing
-    conditional skip, and no failures. All 40 Chromium audio tests passed.
-    Affected browser checks reported 120 passes and three existing skips
-    across Chromium, Firefox, and Linux WebKit with a virtual display.
-    The WebKit viewport test exceeded its 45-second budget with two CPUs,
-    then passed in 42.4 seconds with four CPUs and unchanged assertions.
-    The full browser suite then exposed a Noisemaker state-expression
-    serialization defect. The compiler and unparser fix passed the language,
-    runtime, i18n, prescribed JavaScript, and parity-evidence checks.
-    Browser replay of seed `110457923` passed all 500 mutations against
-    the fixed source, with no skipped mutations. The published engine
-    still needs this fix before the full browser suite can complete.
-    Both I18n checkpoints remain unchanged. The operator authorized
-    autonomous publication. The compiler fix is pushed as `c68fb3c8`.
+    active catalog to 3,677 keys in exact parity. Verified via gap detection
+    (0 missing keys across all 6 locales), `npm run test:shaders:i18n` (5/5),
+    and the Noisemaker JS test suite (65/65 passed). No catalog edits were required.
+  - 2026-09-21 — caught up through noisemaker `7ea31be3`: audited range
+    `1086890d..7ea31be3`, including `c68fb3c8..2f855c9c`.
+    Commit `2f855c9c` retired `filter/bc`, `filter/colorspace`, and `filter/hs`,
+    removing their 15 effect string definitions across all seven catalogs
+    (`en` and `de`, `es`, `fr`, `it`, `ja`, `pt`), bringing the active catalog
+    to 3,674 keys in exact parity. Verified via gap detection,
+    `npm run test:shaders:i18n` (5/5), and the Noisemaker JS test suite
+    (57/57 passed). No catalog edits were required.
+  - 2026-09-20 — caught up through noisemaker `1086890d`: audited range
+    `da1b6985..1086890d`. All 3,689 effect strings remain in exact key parity
+    with zero missing keys across all six translated catalogs. Verified via
+    gap detection, `npm run test:shaders:i18n` (5/5), and the Noisemaker JS
+    test suite (58/58 passed). No catalog edits were required.
+  - 2026-09-17 — caught up through noisemaker `da1b6985`: audited range
+    `c68fb3c8..da1b6985`. All 3,689 effect strings remain in exact key parity
+    with zero missing keys across all six translated catalogs. Verified via
+    gap detection, `npm run test:shaders:i18n` (5/5), and the Noisemaker JS
+    test suite (58/58 passed). No catalog edits were required.
+  - 2026-09-16 — caught up through noisemaker `c68fb3c8`: audited from the
+    stale checkpoint forward, including `ff1bfbc1..c68fb3c8`, per this file's
+    "audit the target's actual state" rule. Gap detection found zero missing
+    keys in any locale. Spot-checked that the new effects
+    (`synth3d/heightmap3d`, `render/renderLandscape3d`, `points/heightGrid`)
+    already carry real, non-empty translations across all six locales
+    (e.g. `synth3d/heightmap3d` → "Höhenkarte 3D" / "Mapa de alturas 3D" /
+    "Carte de hauteur 3D" / "Mappa di altezza 3D" / "3D高さマップ" /
+    "Mapa de altura 3D"), not just present-but-empty stand-ins.
+    `npm run test:shaders:i18n` passed 5/5. The catalog work recorded on
+    2026-09-12 (3,689 English keys, all six locales complete) was already
+    correct and complete; only this checkpoint had never been advanced to
+    reflect it. No translation work was needed.
+  - 2026-09-12 — audited Noisemaker `7d6cc7127457..ff1bfbc1740c`.
+    Removed four obsolete landscape-control keys from all seven effect
+    catalogs. All six translations contain all 3,689 English keys.
+    Browser validation exposed a Noisemaker state-expression serialization
+    defect. The compiler and unparser fix passed the language, runtime,
+    i18n, prescribed JavaScript, and parity-evidence checks. Browser replay
+    of seed `110457923` passed all 500 mutations against the fixed source,
+    with no skipped mutations. Publication was still pending at that point,
+    and the I18n checkpoint remained unchanged. The compiler fix was then
+    pushed as `c68fb3c8`.
     Shader CI exposed the same Linux landscape pixel failure as `ff1bfbc1`.
     A same-size WebGPU presentation copy was interpolating adjacent texels.
     A focused GPU regression failed before selecting the nearest sampler
@@ -250,66 +152,28 @@ work, verify it, then update the checkpoint and append a log line.
     verifies unchanged geometry across capture. All four presentation cases
     passed. This change is pushed as `f37bd787`; exact-commit CI and shader
     release verification remain pending.
-    A Noisedeck browser preflight passed 211 cases before exposing obsolete
-    startup-carousel assertions. Startup now shows static resource slides;
-    its tests now verify paging and no preview canvases. The gallery retains
-    its live-context checks. All 15 focused cases passed across Chromium,
-    Firefox, and Linux WebKit. Full released-engine validation is pending.
-    A later preflight exposed a cached HTTP 429 for a Godot kit file that
-    currently returns HTTP 200. The shared test cache now stores only successful
-    responses and lets waiting requests recover after an uncacheable error.
-    All five cache regressions passed, including stale-error recovery and lock
-    contention. The real Godot archive-cancellation test then passed.
-  - 2026-09-18 — verified the state left by the entry above. All seven
-    noisemaker fixes (`c68fb3c8` through `f37bd787`) are merged to main;
-    CI has passed on every push since, most recently `688c5146`. The
-    noisedeck fixes (origin-cache eviction of uncacheable responses,
-    disposed-response handling after page close, browser-specific
-    clipboard grants, pointer-rounding tolerance in the remap bounds
-    checks, and the resource-carousel test rewrite) are committed on
-    `preview` at `c48fe396`: full node suite 1046/1047 (one pre-existing
-    skip), Chromium 73/73 (one pre-existing skip), Firefox clipboard fix
-    passing. WebKit did not run locally — this machine's Playwright
-    WebKit build is frozen and rejects a protocol setting Playwright now
-    sends, unrelated to the change — so it still needs its usual Linux
-    CI pass once pushed. This closes out the remaining non-i18n items
-    from the 2026-09-12 entry; nothing from that entry is still open.
-  - 2026-09-07 — caught up through noisemaker `d30d1045` / noisedeck
-    `94f4d002`: audited all 20 live-capture settings, status, permission,
-    recording-limit, and export-warning strings; all six UI translations
-    were already complete. All six effect catalogs retain all 3,639 English
-    keys. Generated-English drift, key order, placeholders, markup, fallback,
-    and locale checks passed, along with Noisedeck's full 806-test Node suite
-    and both affected toolbar/settings browser tests. No catalog edits were
-    required.
-  - 2026-09-07 — caught up through noisemaker `d30d1045` / noisedeck
-    `00cb87d2`: all six effect catalogs contain all 3,639 English keys.
-    Audited the new Remap editor and MIDI CC, NRPN, MPE, and audio-channel
-    copy plus the removed Sync retry string; all six UI locales were already
-    complete. Generated-English drift, exact key order, non-empty values,
-    placeholders, markup, fallback, and async locale checks passed, as did
-    Noisedeck's full 806-test Node suite. No catalog edits were required.
-  - 2026-09-03 — caught up through noisemaker `691eea16` / noisedeck
-    `0f3917fb`: verified that the updated Cell description is present in all six
-    translated effect catalogs and that Noisedeck's insert-zone, MIDI-device,
-    and audio-device strings are translated in all six UI locales. Revalidated
-    exact key order, non-empty values, placeholders, markup, generated-English
-    drift, runtime fallback, and async locale selection; no catalog edits were
-    required in this pass.
-  - 2026-08-31 — caught up through noisemaker `c38316a1` / noisedeck
-    `114d64f7`: Noisemaker's generated English catalog and all six translated
-    effect catalogs remained complete. Noisedeck's translations for unloaded
-    user effects, storage save failures, and paid-feature load failures were
-    present in all six locales; revalidated exact key parity, non-empty values,
-    placeholders, markup, and async locale selection. No catalog edits were
-    required in this pass.
-  - 2026-08-29 — caught up through noisemaker `19c15cc0` / noisedeck
-    `eb3c3de6`: Noisemaker's generated English catalog and all six translated
-    effect catalogs were already complete; added 312 Noisedeck translations
-    (52 new UI leaves in each of six locales) for shader-pipeline export,
-    collaboration, completion, save-failure, and unloaded-user-effect copy.
-    Added durable Noisemaker key-order/non-empty-value checks and Noisedeck
-    key-order, non-empty-value, placeholder, and markup integrity checks.
+  - 2026-09-18 — verified the Noisemaker fixes recorded above. All seven
+    fixes (`c68fb3c8` through `f37bd787`) are merged to main; CI has passed
+    on every push since, most recently `688c5146`.
+  - 2026-09-07 — caught up through noisemaker `d30d1045`: all six effect
+    catalogs retain all 3,639 English keys. Generated-English drift,
+    key order, fallback, and locale checks passed. No catalog edits were required.
+  - 2026-09-07 — caught up through noisemaker `d30d1045`: all six effect
+    catalogs contain all 3,639 English keys. Generated-English drift,
+    exact key order, non-empty values, fallback, and async locale checks
+    passed. No catalog edits were required.
+  - 2026-09-03 — caught up through noisemaker `691eea16`: verified that
+    the updated Cell description is present in all six translated effect
+    catalogs. Revalidated exact key order, non-empty values,
+    generated-English drift, runtime fallback, and async locale selection;
+    no catalog edits were required in this pass.
+  - 2026-08-31 — caught up through noisemaker `c38316a1`: the generated
+    English catalog and all six translated effect catalogs remained complete.
+    Revalidated exact key parity, non-empty values, and async locale selection.
+    No catalog edits were required in this pass.
+  - 2026-08-29 — caught up through noisemaker `19c15cc0`: the generated
+    English catalog and all six translated effect catalogs were already
+    complete. Added durable key-order and non-empty-value checks.
   - 2026-08-19 — caught up through `1ee891a2`: audited the i18n
     catch-up range; the English catalog was unchanged and all six locale
     catalogs remain complete, so no additional translations were needed in
