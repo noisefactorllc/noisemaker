@@ -2,7 +2,7 @@
   "mcpServers": {
     "shade": {
       "command": "npx",
-      "args": ["-y", "github:noisedeck/shade-mcp#5fdbd18368002545dbaea41950f97b1b65e7752c"],
+      "args": ["-y", "github:noisedeck/shade-mcp#d2108cbb9e16a4a1bba1826647eafdfcdba92bba"],
       "env": {
         "SHADE_EFFECTS_DIR": "./shaders/effects",
         "SHADE_VIEWER_ROOT": ".",
