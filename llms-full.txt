@@ -14,8 +14,8 @@ and WebGPU backends and must not be cited as evidence for an external port.
 Source snapshots used for this contract:
 
 - Noisemaker: `5596e69fd6e3b9014e9df0f8674e10e70c332e11`.
-- Shade MCP: `5fdbd18368002545dbaea41950f97b1b65e7752c`.
-- Shade MCP protocol: server name `shade-mcp`, server version `0.7.1`. Its
+- Shade MCP: `d2108cbb9e16a4a1bba1826647eafdfcdba92bba`.
+- Shade MCP protocol: server name `shade-mcp`, server version `0.7.2`. Its
   lockfile pins `@modelcontextprotocol/sdk` 1.32.2; the `npx` install below
   resolves the package's `^1.32.2` range when it installs, and loaded 1.32.2
   for the session recorded below. That SDK accepts the protocol versions
@@ -23,8 +23,8 @@ Source snapshots used for this contract:
   echoes the version the client requests, and answers `2025-11-25` to any
   other request; 24 tools are returned by `tools/list`.
 - The repository config runs the Shade MCP server through `npx -y` from an
-  immutable package pin (`5fdbd18368002545dbaea41950f97b1b65e7752c`), which
-  is release v0.7.1; tag `v0.7.1` resolves to the Shade MCP snapshot
+  immutable package pin (`d2108cbb9e16a4a1bba1826647eafdfcdba92bba`), which
+  is release v0.7.2; tag `v0.7.2` resolves to the Shade MCP snapshot
   above. The vendored harness is the independent delivery path: release
   v0.7.1 is delivered to `vendor/shade-mcp/` (tag `v0.7.1` resolves to
   `5fdbd18368002545dbaea41950f97b1b65e7752c`).
@@ -37,7 +37,7 @@ Primary source roots:
 - backend behavior: `shaders/src/runtime/backends/webgl2.js` and `webgpu.js`.
 - repository validation policy: `shaders/tests/test-harness.js`.
 - Shade MCP source for the pinned snapshot:
-  `https://github.com/noisefactorllc/shade-mcp/tree/5fdbd18368002545dbaea41950f97b1b65e7752c/src`.
+  `https://github.com/noisefactorllc/shade-mcp/tree/d2108cbb9e16a4a1bba1826647eafdfcdba92bba/src`.
 
 ## Freshness and maintenance
 
@@ -3674,7 +3674,8 @@ release adds the seed verbs `getProgramSeed`, `setProgramSeed`, and
 release reads a version 2 Portable package `definition.json` (see
 `analyzeEffect`). The 0.7.1 release makes `analyzeEffect` return every field
 of the loaded definition and makes `checkEffectStructure` accept indexed global
-names.
+names. The 0.7.2 release preserves `outputTex`, `outputXyz`, `outputVel`, and
+`outputRgba` in the version 2 package reader.
 Knowledge-search, library-search, and shader-check results are source
 guidance, not a rendered-loop validation result.
 
@@ -4392,7 +4393,8 @@ type AnalyzeEffectResult =
       uniformLayout?: unknown, uniformLayouts?: unknown,
       defaultProgram?: unknown, externalTexture?: unknown,
       externalMesh?: unknown, builtinMeshes?: unknown,
-      outputTex3d?: unknown, outputGeo?: unknown,
+      outputTex?: unknown, outputTex3d?: unknown, outputGeo?: unknown,
+      outputXyz?: unknown, outputVel?: unknown, outputRgba?: unknown,
       format: "js" | "json", effectDir: string,
       partial?: true, partialReasons?: string[],
       shaders: Record<`glsl/${string}.glsl` | `wgsl/${string}.wgsl`, string> }

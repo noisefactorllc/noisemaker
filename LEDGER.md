@@ -1115,7 +1115,7 @@ work, verify it, then update the checkpoint and append a log line.
 
 ## AI development contract (llms-full.txt)
 
-- **Checkpoint:** noisemaker `740601018edb867c564c77aab3d157fa719dea53` / shade-mcp `5fdbd18368002545dbaea41950f97b1b65e7752c`, 2026-11-27
+- **Checkpoint:** noisemaker `740601018edb867c564c77aab3d157fa719dea53` / shade-mcp `d2108cbb9e16a4a1bba1826647eafdfcdba92bba`, 2026-12-01
 - **Scope:** compatibility between Noisemaker and Shade MCP, recorded in
   this shared ledger and the hand-authored agent contract `llms-full.txt` — the
   executable-source companion served at the site root that describes
@@ -1199,6 +1199,36 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
+  - 2026-12-01 — candidate pair on `2.x`: the configured Shade MCP pin
+    `d2108cbb9e16a4a1bba1826647eafdfcdba92bba` (release v0.7.2) replaces
+    `5fdbd18368002545dbaea41950f97b1b65e7752c`. The active Shade checkpoint
+    and contract snapshot follow the configured pin, as the pending-pass
+    delivery guard requires. The completed Noisemaker checkpoint remains
+    `740601018edb867c564c77aab3d157fa719dea53`, and the contract's Noisemaker
+    source line remains `5596e69fd6e3b9014e9df0f8674e10e70c332e11`.
+    This does not complete the compatibility pass or certify a new
+    Noisemaker audit. The candidate source is
+    `46dda69526afeeb11a64767c523b72c9ada65605`; its configured Shade source
+    and pin are both `d2108cb`. Its vendor delivery remains the v0.7.1 dist
+    at tag target `5fdbd18`, delivered in
+    `c1c136a39dbde88450b15082edd205f951f2ed9a`. The v0.7.2 vendor delivery
+    still needs integration from `main` and qualification on this branch.
+    Shade's reader correction `b53f9a8d4bc9b1376144e2d4d2274f1a1812b716`
+    is an ancestor of the configured pin and preserves `outputTex`,
+    `outputXyz`, `outputVel`, and `outputRgba` in version 2 packages.
+    The contract's active pin, source link, server version, and
+    `AnalyzeEffectResult` fields now describe that delivery. A session
+    launched with `.mcp.json`'s command and arguments initialized
+    `shade-mcp` 0.7.2 with protocol `2025-06-18`; its installed MCP SDK
+    remained 1.32.2. Discovery and analysis over the mixed JSON-plus-wrapper
+    fixture retained the required metadata and every declared pass control,
+    and the legacy fixture still read as JavaScript. A separate mixed
+    fixture retained the corrected output fields through the configured
+    server; the current v0.7.1 vendor reader dropped them. Pending: the
+    complete-pair integration gates, configured-server and vendored-harness
+    browser checks, a fresh worked MCP transcript, exact-source CI, and
+    published delivery readback. The existing worked transcript remains
+    explicitly bound to its measured 0.7.1 session.
   - 2026-11-27 — candidate pair on `2.x`, Shade MCP half verified: the
     configured Shade MCP pin `5fdbd18368002545dbaea41950f97b1b65e7752c`
     (release v0.7.1) passed the completion condition in the entry below,
