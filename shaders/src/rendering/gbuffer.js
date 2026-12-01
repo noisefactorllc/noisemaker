@@ -286,59 +286,77 @@ vec3 sampleEnvironmentDiffuse(vec3 normal) {
   return color / 6.0;
 }
 
+// Integrate the same GGX distribution used by direct lighting. Each sample
+// covers its solid angle in the captured radiance, rather than reproducing a
+// small emitter once at every point of an unfiltered sampling disk.
+vec3 specularDirection(int index, float alpha2) {
+  float u = (float(index) + 0.5) / 128.0;
+  float phi = float(index) * 2.39996323;
+  float cosTheta = sqrt((1.0 - u) / (1.0 + (alpha2 - 1.0) * u));
+  float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+  vec3 h = vec3(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
+  return 2.0 * h.z * h - vec3(0.0, 0.0, 1.0);
+}
+
+float specularSolidAngle(float cosTheta, float alpha2) {
+  // With the prefilter's V = N = reflection direction, GGX's light-direction
+  // density is D / 4. Invert the density to cover one sample's share of sky.
+  float nDotH2 = (cosTheta + 1.0) * 0.5;
+  float denominator = nDotH2 * (alpha2 - 1.0) + 1.0;
+  float distribution = alpha2 / (PI * denominator * denominator);
+  return 4.0 / (128.0 * distribution);
+}
+
 vec3 sampleEnvironmentSpecular(vec3 direction, float roughness) {
   vec3 tangent;
   vec3 bitangent;
   environmentBasis(direction, tangent, bitangent);
-  float spread = roughness * roughness * 0.9;
-  const int ENV_SPECULAR_SAMPLES = 24;
-  const float GOLDEN_ANGLE = 2.39996323;
-  float lod = log2(max(1.0, spread * float(textureSize(u_envTexture, 0).x)
-    / (6.2831853 * sqrt(float(ENV_SPECULAR_SAMPLES)))));
+  float alpha2 = pow(roughness, 4.0);
+  vec2 dimensions = vec2(textureSize(u_envTexture, 0));
   vec3 color = vec3(0.0);
-  for (int i = 0; i < ENV_SPECULAR_SAMPLES; i++) {
-    float fi = float(i) + 0.5;
-    float radius = sqrt(fi / float(ENV_SPECULAR_SAMPLES)) * spread;
-    float angle = fi * GOLDEN_ANGLE;
-    vec3 sampleDirection = normalize(
-      direction
-      + tangent * (cos(angle) * radius)
-      + bitangent * (sin(angle) * radius)
-    );
-    color += textureLod(u_envTexture, equirectUV(sampleDirection), lod).rgb;
+  float weight = 0.0;
+  for (int i = 0; i < 128; i++) {
+    vec3 local = specularDirection(i, alpha2);
+    if (local.z <= 0.0) continue;
+    vec3 sampleDirection = tangent * local.x + bitangent * local.y + direction * local.z;
+    float latitude = sqrt(max(0.0, 1.0 - sampleDirection.y * sampleDirection.y));
+    float texelAngle = 2.0 * PI * PI * max(latitude, 1.0 / dimensions.y)
+      / (dimensions.x * dimensions.y);
+    // One extra mip gives the finite quadrature cells overlapping footprints;
+    // otherwise even a PDF-sized filter leaves individual sample images.
+    float lod = max(0.0, 0.5 * log2(specularSolidAngle(local.z, alpha2) / texelAngle) + 1.0);
+    color += textureLod(u_envTexture, equirectUV(sampleDirection), lod).rgb * local.z;
+    weight += local.z;
   }
-  return color / float(ENV_SPECULAR_SAMPLES);
+  return color / max(weight, 0.0001);
 }
 
 vec4 sampleReflectionProbe(vec3 direction, float roughness) {
   vec3 tangent;
   vec3 bitangent;
   environmentBasis(direction, tangent, bitangent);
-  float spread = roughness * roughness * 0.9;
-  const int PROBE_SPECULAR_SAMPLES = 24;
-  const float GOLDEN_ANGLE = 2.39996323;
-  float lod = log2(max(1.0, spread * float(textureSize(u_reflectionProbe, 0).x)
-    / (1.5707963 * sqrt(float(PROBE_SPECULAR_SAMPLES)))));
+  float alpha2 = pow(roughness, 4.0);
+  float size = float(textureSize(u_reflectionProbe, 0).x);
   vec4 color = vec4(0.0);
-  for (int i = 0; i < PROBE_SPECULAR_SAMPLES; i++) {
-    float fi = float(i) + 0.5;
-    float radius = sqrt(fi / float(PROBE_SPECULAR_SAMPLES)) * spread;
-    float angle = fi * GOLDEN_ANGLE;
-    vec3 sampleDirection = normalize(
-      direction
-      + tangent * (cos(angle) * radius)
-      + bitangent * (sin(angle) * radius)
-    );
-    color += textureLod(u_reflectionProbe, sampleDirection, lod);
+  float weight = 0.0;
+  for (int i = 0; i < 128; i++) {
+    vec3 local = specularDirection(i, alpha2);
+    if (local.z <= 0.0) continue;
+    vec3 sampleDirection = tangent * local.x + bitangent * local.y + direction * local.z;
+    float major = max(abs(sampleDirection.x), max(abs(sampleDirection.y), abs(sampleDirection.z)));
+    float texelAngle = 4.0 * major * major * major / (size * size);
+    float lod = max(0.0, 0.5 * log2(specularSolidAngle(local.z, alpha2) / texelAngle) + 1.0);
+    color += textureLod(u_reflectionProbe, sampleDirection, lod) * local.z;
+    weight += local.z;
   }
-  return color / float(PROBE_SPECULAR_SAMPLES);
+  return color / max(weight, 0.0001);
 }
 
 void main() {
   // Sample G-buffer
   float depth = texture(u_depth, v_texCoord).r;
   if (depth <= 0.0) {
-    fragColor = vec4(u_backgroundColor, u_probeCapture > 0.5 ? 0.0 : 1.0);
+    fragColor = u_probeCapture > 0.5 ? vec4(0.0) : vec4(u_backgroundColor, 1.0);
     return;
   }
   vec4 albedoMetallic = texture(u_albedoMetallic, v_texCoord);
@@ -416,7 +434,9 @@ void main() {
     if (u_envIntensity > 0.0) {
       probeFallback = sampleEnvironmentSpecular(R, roughness) * u_envIntensity;
     }
-    ambientSpecular = mix(probeFallback, probe.rgb, clamp(probe.a, 0.0, 1.0))
+    // Capture clears to transparent black, so filtered RGB is already
+    // weighted by coverage. Multiplying it by alpha again loses source light.
+    ambientSpecular = (probe.rgb + probeFallback * (1.0 - clamp(probe.a, 0.0, 1.0)))
       * ambientF * ao;
   } else if (u_envIntensity > 0.0) {
     ambientSpecular = sampleEnvironmentSpecular(R, roughness)
@@ -1158,50 +1178,61 @@ fn sampleEnvironmentDiffuse(normal: vec3f) -> vec3f {
   return color / 6.0;
 }
 
+fn specularDirection(index: i32, alpha2: f32) -> vec3f {
+  let u = (f32(index) + 0.5) / 128.0;
+  let phi = f32(index) * 2.39996323;
+  let cosTheta = sqrt((1.0 - u) / (1.0 + (alpha2 - 1.0) * u));
+  let sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+  let h = vec3f(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
+  return 2.0 * h.z * h - vec3f(0.0, 0.0, 1.0);
+}
+
+fn specularSolidAngle(cosTheta: f32, alpha2: f32) -> f32 {
+  let nDotH2 = (cosTheta + 1.0) * 0.5;
+  let denominator = nDotH2 * (alpha2 - 1.0) + 1.0;
+  let distribution = alpha2 / (PI * denominator * denominator);
+  return 4.0 / (128.0 * distribution);
+}
+
 fn sampleEnvironmentSpecular(direction: vec3f, roughness: f32) -> vec3f {
   let tangent = environmentTangent(direction);
   let bitangent = cross(direction, tangent);
-  let spread = roughness * roughness * 0.9;
-  const ENV_SPECULAR_SAMPLES: i32 = 24;
-  const GOLDEN_ANGLE: f32 = 2.39996323;
-  let lod = log2(max(1.0, spread * f32(textureDimensions(u_envTexture, 0).x)
-    / (6.2831853 * sqrt(f32(ENV_SPECULAR_SAMPLES)))));
+  let alpha2 = pow(roughness, 4.0);
+  let dimensions = vec2f(textureDimensions(u_envTexture, 0));
   var color = vec3f(0.0);
-  for (var i = 0; i < ENV_SPECULAR_SAMPLES; i++) {
-    let fi = f32(i) + 0.5;
-    let radius = sqrt(fi / f32(ENV_SPECULAR_SAMPLES)) * spread;
-    let angle = fi * GOLDEN_ANGLE;
-    let sampleDirection = normalize(
-      direction
-      + tangent * (cos(angle) * radius)
-      + bitangent * (sin(angle) * radius)
-    );
-    color += textureSampleLevel(u_envTexture, u_sampler, equirectUV(sampleDirection), lod).rgb;
+  var weight = 0.0;
+  for (var i = 0; i < 128; i++) {
+    let local = specularDirection(i, alpha2);
+    if (local.z <= 0.0) { continue; }
+    let sampleDirection = tangent * local.x + bitangent * local.y + direction * local.z;
+    let latitude = sqrt(max(0.0, 1.0 - sampleDirection.y * sampleDirection.y));
+    let texelAngle = 2.0 * PI * PI * max(latitude, 1.0 / dimensions.y)
+      / (dimensions.x * dimensions.y);
+    let lod = max(0.0, 0.5 * log2(specularSolidAngle(local.z, alpha2) / texelAngle) + 1.0);
+    color += textureSampleLevel(u_envTexture, u_sampler, equirectUV(sampleDirection), lod).rgb * local.z;
+    weight += local.z;
   }
-  return color / f32(ENV_SPECULAR_SAMPLES);
+  return color / max(weight, 0.0001);
 }
 
 fn sampleReflectionProbe(direction: vec3f, roughness: f32) -> vec4f {
   let tangent = environmentTangent(direction);
   let bitangent = cross(direction, tangent);
-  let spread = roughness * roughness * 0.9;
-  const PROBE_SPECULAR_SAMPLES: i32 = 24;
-  const GOLDEN_ANGLE: f32 = 2.39996323;
-  let lod = log2(max(1.0, spread * f32(textureDimensions(u_reflectionProbe, 0).x)
-    / (1.5707963 * sqrt(f32(PROBE_SPECULAR_SAMPLES)))));
+  let alpha2 = pow(roughness, 4.0);
+  let size = f32(textureDimensions(u_reflectionProbe, 0).x);
   var color = vec4f(0.0);
-  for (var i = 0; i < PROBE_SPECULAR_SAMPLES; i++) {
-    let fi = f32(i) + 0.5;
-    let radius = sqrt(fi / f32(PROBE_SPECULAR_SAMPLES)) * spread;
-    let angle = fi * GOLDEN_ANGLE;
-    let sampleDirection = normalize(
-      direction
-      + tangent * (cos(angle) * radius)
-      + bitangent * (sin(angle) * radius)
-    );
-    color += textureSampleLevel(u_reflectionProbe, u_probeSampler, sampleDirection, lod);
+  var weight = 0.0;
+  for (var i = 0; i < 128; i++) {
+    let local = specularDirection(i, alpha2);
+    if (local.z <= 0.0) { continue; }
+    let sampleDirection = tangent * local.x + bitangent * local.y + direction * local.z;
+    let major = max(abs(sampleDirection.x), max(abs(sampleDirection.y), abs(sampleDirection.z)));
+    let texelAngle = 4.0 * major * major * major / (size * size);
+    let lod = max(0.0, 0.5 * log2(specularSolidAngle(local.z, alpha2) / texelAngle) + 1.0);
+    color += textureSampleLevel(u_reflectionProbe, u_probeSampler, sampleDirection, lod) * local.z;
+    weight += local.z;
   }
-  return color / f32(PROBE_SPECULAR_SAMPLES);
+  return color / max(weight, 0.0001);
 }
 
 @fragment
@@ -1217,8 +1248,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
   }
   let depth = textureSampleLevel(u_depth, u_sampler, gbufferUV, 0.0).r;
   if (depth <= 0.0) {
-    let alpha = select(1.0, 0.0, scene.u_probeCapture > 0.5);
-    return vec4f(scene.u_backgroundColor, alpha);
+    if (scene.u_probeCapture > 0.5) { return vec4f(0.0); }
+    return vec4f(scene.u_backgroundColor, 1.0);
   }
   let albedoMetallic = textureSampleLevel(u_albedoMetallic, u_sampler, gbufferUV, 0.0);
   let normalRoughness = textureSampleLevel(u_normalRoughness, u_sampler, gbufferUV, 0.0);
@@ -1299,7 +1330,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
     if (scene.u_envIntensity > 0.0) {
       probeFallback = sampleEnvironmentSpecular(R, roughness) * scene.u_envIntensity;
     }
-    ambientSpecular = mix(probeFallback, probe.rgb, clamp(probe.a, 0.0, 1.0))
+    ambientSpecular = (probe.rgb + probeFallback * (1.0 - clamp(probe.a, 0.0, 1.0)))
       * ambientF * ao;
   } else if (scene.u_envIntensity > 0.0) {
     ambientSpecular = sampleEnvironmentSpecular(R, roughness)
