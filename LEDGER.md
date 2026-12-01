@@ -1199,71 +1199,6 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
-  - 2026-11-29 — main-line completed delivery pair: Noisemaker
-    `3d79815078ffa15d72d775cf403617df68c83cac` and Shade MCP
-    `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
-    identities: the Noisemaker source `3d79815`; the Shade MCP source
-    `5fdbd18`; the configured immutable pin, also `5fdbd18`; and the vendor
-    delivery, release v0.7.1 (tag target `5fdbd18`). This pass audited the
-    checkpoint-to-head drift since `688794a`: `e9b3713` limits lexer
-    keywords to own properties (#444), so prototype-property names
-    (`constructor`, `toString`, `__proto__`, and their peers) now lex as
-    identifiers; the contract never described the old behavior, so it needs
-    no correction. The pass-viewport and pass-clear work
-    (`26a4958`, `a3d53a4`, `96f336c`) changed two behaviors the contract did
-    describe: authored pass viewports now apply to texture-output passes on
-    both backends, and `viewportResolved`/`viewport` outrank the target
-    texture's dimensions; `clear: true` now clears the bound colour
-    attachments on WebGL2 effect and scene passes, matching the WebGPU
-    colour loadOp. Contract corrections in `llms-full.txt`: the PassDefinition
-    viewport and clear field comments, the expanded-pass field paragraph,
-    and the frame-lifetime clear bullets, plus the snapshot block's
-    Noisemaker line, which advances to `3d79815`. `3d79815` pins isometric
-    voxel ray arithmetic in `renderLandscape3d` for backend parity and
-    touches no contract statement. The landscape test commits and the
-    `filter/text` field removal touch no described behavior. Upstream Shade
-    MCP advanced one commit past `5fdbd18`: `cc0d96a` changes
-    `scripts/seed-smoke.mjs` only, so the runtime source is unchanged and
-    the v0.7.1 pin and vendor delivery stay. Verified on this tree: the
-    `NM_CHANGED_FILES` selection of `node scripts/run-js-tests.js
-    --skip-parity` (the four delivery-pair guard tests), `node --test
-    test/mcp-config.test.js`, and `npm run lint` all passed. One session at
-    the pinned server: initialized `shade-mcp` 0.7.1 / protocol
-    `2025-06-18`, listed 24 tools, and the worked `checkEffectStructure`
-    call on `synth/noise` returned `outcome: "ok"` with empty naming,
-    collision, parity, and required-uniform issues. At the pinned Shade
-    source, `npm run typecheck` and `npm test` passed. The viewer smoke test
-    (`node scripts/browser-smoke.mjs` with `NOISEMAKER` set to this
-    checkout) passed all checks, exit code 0, including the WebGL2 render
-    and DSL calls and the genuine-WebGPU render and orientation checks; the
-    WebGPU checks ran on a software Vulkan adapter because no hardware GPU
-    was present. Pending: exact-source CI on the published commit and a full
-    live readback of `llms-full.txt`.
-  - 2026-11-27 — main-line completed delivery pair: Noisemaker
-    `688794aca5998d9573afa5601c2b9b023c896007` and Shade MCP
-    `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
-    identities: the Noisemaker source `688794a`; the Shade MCP source
-    `5fdbd18`; the configured immutable pin, also `5fdbd18`; and the vendor
-    delivery, release v0.7.1 (tag target `5fdbd18`). Commit `b92364a3` published the pin and the contract
-    re-audit recorded in the candidate entry below, rebased onto `f4a1382a`
-    with its three files unchanged. That base changes only the `filter/text`
-    effect, its attestation and a round-trip test, which no contract
-    statement describes. On the rebased tree the four contract guard tests,
-    `test/mcp-config.test.js`, the `NM_CHANGED_FILES` selection of
-    `node scripts/run-js-tests.js --skip-parity` and `npm run lint` passed.
-    Exact-source
-    [JavaScript 46046684396](https://github.com/noisefactorllc/noisemaker/actions/runs/46046684396)
-    (JS tests, JS lint and every build), Site
-    [46046684427](https://github.com/noisefactorllc/noisemaker/actions/runs/46046684427)
-    and Downstream
-    [46046684446](https://github.com/noisefactorllc/noisemaker/actions/runs/46046684446)
-    passed at `b92364a3`, and the site release deployed that commit:
-    `https://noisemaker.app/deployment-meta.json` serves
-    `git_hash: b92364a36234ca3e74f9c9c23bc1c50becaab8a1`. A full live GET of
-    `https://noisemaker.app/llms-full.txt` returned 266379 bytes with
-    SHA-256 `06ab5c39fc9f153e0eb344affd205d8ed28be5cfa89893d20a78eb5e1ef89deb`,
-    the blob of `b92364a3`. The checkpoint, which `b92364a3` already moved,
-    and the snapshot block name the same pair.
   - 2026-11-27 — candidate pair on `2.x`, Shade MCP half verified: the
     configured Shade MCP pin `5fdbd18368002545dbaea41950f97b1b65e7752c`
     (release v0.7.1) passed the completion condition in the entry below,
@@ -1429,6 +1364,71 @@ work, verify it, then update the checkpoint and append a log line.
     render, and automation pulled that dist into `vendor/shade-mcp/harness`.
     Moving the `.mcp.json` pin to v0.6.0 through pull-shade-mcp stays recorded
     as the delivery blocker, with the smoke skip below.
+  - 2026-11-29 — main-line completed delivery pair: Noisemaker
+    `3d79815078ffa15d72d775cf403617df68c83cac` and Shade MCP
+    `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
+    identities: the Noisemaker source `3d79815`; the Shade MCP source
+    `5fdbd18`; the configured immutable pin, also `5fdbd18`; and the vendor
+    delivery, release v0.7.1 (tag target `5fdbd18`). This pass audited the
+    checkpoint-to-head drift since `688794a`: `e9b3713` limits lexer
+    keywords to own properties (#444), so prototype-property names
+    (`constructor`, `toString`, `__proto__`, and their peers) now lex as
+    identifiers; the contract never described the old behavior, so it needs
+    no correction. The pass-viewport and pass-clear work
+    (`26a4958`, `a3d53a4`, `96f336c`) changed two behaviors the contract did
+    describe: authored pass viewports now apply to texture-output passes on
+    both backends, and `viewportResolved`/`viewport` outrank the target
+    texture's dimensions; `clear: true` now clears the bound colour
+    attachments on WebGL2 effect and scene passes, matching the WebGPU
+    colour loadOp. Contract corrections in `llms-full.txt`: the PassDefinition
+    viewport and clear field comments, the expanded-pass field paragraph,
+    and the frame-lifetime clear bullets, plus the snapshot block's
+    Noisemaker line, which advances to `3d79815`. `3d79815` pins isometric
+    voxel ray arithmetic in `renderLandscape3d` for backend parity and
+    touches no contract statement. The landscape test commits and the
+    `filter/text` field removal touch no described behavior. Upstream Shade
+    MCP advanced one commit past `5fdbd18`: `cc0d96a` changes
+    `scripts/seed-smoke.mjs` only, so the runtime source is unchanged and
+    the v0.7.1 pin and vendor delivery stay. Verified on this tree: the
+    `NM_CHANGED_FILES` selection of `node scripts/run-js-tests.js
+    --skip-parity` (the four delivery-pair guard tests), `node --test
+    test/mcp-config.test.js`, and `npm run lint` all passed. One session at
+    the pinned server: initialized `shade-mcp` 0.7.1 / protocol
+    `2025-06-18`, listed 24 tools, and the worked `checkEffectStructure`
+    call on `synth/noise` returned `outcome: "ok"` with empty naming,
+    collision, parity, and required-uniform issues. At the pinned Shade
+    source, `npm run typecheck` and `npm test` passed. The viewer smoke test
+    (`node scripts/browser-smoke.mjs` with `NOISEMAKER` set to this
+    checkout) passed all checks, exit code 0, including the WebGL2 render
+    and DSL calls and the genuine-WebGPU render and orientation checks; the
+    WebGPU checks ran on a software Vulkan adapter because no hardware GPU
+    was present. Pending: exact-source CI on the published commit and a full
+    live readback of `llms-full.txt`.
+  - 2026-11-27 — main-line completed delivery pair: Noisemaker
+    `688794aca5998d9573afa5601c2b9b023c896007` and Shade MCP
+    `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
+    identities: the Noisemaker source `688794a`; the Shade MCP source
+    `5fdbd18`; the configured immutable pin, also `5fdbd18`; and the vendor
+    delivery, release v0.7.1 (tag target `5fdbd18`). Commit `b92364a3` published the pin and the contract
+    re-audit recorded in the candidate entry below, rebased onto `f4a1382a`
+    with its three files unchanged. That base changes only the `filter/text`
+    effect, its attestation and a round-trip test, which no contract
+    statement describes. On the rebased tree the four contract guard tests,
+    `test/mcp-config.test.js`, the `NM_CHANGED_FILES` selection of
+    `node scripts/run-js-tests.js --skip-parity` and `npm run lint` passed.
+    Exact-source
+    [JavaScript 46046684396](https://github.com/noisefactorllc/noisemaker/actions/runs/46046684396)
+    (JS tests, JS lint and every build), Site
+    [46046684427](https://github.com/noisefactorllc/noisemaker/actions/runs/46046684427)
+    and Downstream
+    [46046684446](https://github.com/noisefactorllc/noisemaker/actions/runs/46046684446)
+    passed at `b92364a3`, and the site release deployed that commit:
+    `https://noisemaker.app/deployment-meta.json` serves
+    `git_hash: b92364a36234ca3e74f9c9c23bc1c50becaab8a1`. A full live GET of
+    `https://noisemaker.app/llms-full.txt` returned 266379 bytes with
+    SHA-256 `06ab5c39fc9f153e0eb344affd205d8ed28be5cfa89893d20a78eb5e1ef89deb`,
+    the blob of `b92364a3`. The checkpoint, which `b92364a3` already moved,
+    and the snapshot block name the same pair.
   - 2026-11-26 — candidate pair: Noisemaker (the publication carrying this
     entry, above `740601018edb867c564c77aab3d157fa719dea53`) and Shade MCP
     `1815133b47eaa33aee11d4a677cfea2f3939cf38`. Audited the Noisemaker range
