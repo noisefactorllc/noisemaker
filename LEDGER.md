@@ -1115,7 +1115,7 @@ work, verify it, then update the checkpoint and append a log line.
 
 ## AI development contract (llms-full.txt)
 
-- **Checkpoint:** noisemaker `3d79815078ffa15d72d775cf403617df68c83cac` / shade-mcp `5fdbd18368002545dbaea41950f97b1b65e7752c`, 2026-11-29
+- **Checkpoint:** noisemaker `04ecba071ede8f9cb8de6b14209ee428fa7cf7db` / shade-mcp `5fdbd18368002545dbaea41950f97b1b65e7752c`, 2026-12-01
 - **Scope:** compatibility between Noisemaker and Shade MCP, recorded in
   this shared ledger and the hand-authored agent contract `llms-full.txt` — the
   executable-source companion served at the site root that describes
@@ -1199,6 +1199,51 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
+  - 2026-12-01 — completed delivery pair: Noisemaker
+    `04ecba071ede8f9cb8de6b14209ee428fa7cf7db` and Shade MCP
+    `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
+    identities: the Noisemaker source `04ecba0`; the Shade MCP source
+    `5fdbd18`; the configured immutable pin, also `5fdbd18`; and the vendor
+    delivery, release v0.7.2 (tag target `d2108cb`). This pass audited the
+    checkpoint-to-head drift since `3d79815`. On the Noisemaker side,
+    `015fd5e` releases WebGL2 backend program UBOs, replaced and failed
+    shaders, the fullscreen triangle VBO, and `defaultTexture`, and holds
+    accepted programs across a candidate compile and a refused swap; a
+    failed call still restores the programs held before it, so every
+    described rebuild and failure behavior is unchanged and no contract
+    statement changes. `b138bb9` and `5d848be` touch LEDGER records,
+    `84611b5` and `bcbc326` Dependabot configuration, and `68c2d5e` and
+    `8ffe421` Sphinx docs. Upstream Shade MCP advanced from `5fdbd18` to
+    `d2108cb`: `b53f9a8` preserves `outputTex`, `outputXyz`, `outputVel`,
+    and `outputRgba` in the version 2 package reader, `e04ae36` and
+    `33ce19f` bump dependencies, `57d0138` and `32b2972` classify
+    Dependabot groups, and `d2108cb` releases 0.7.2. That release tagged
+    v0.7.2 at `d2108cb`, and the pull automation delivered the dist to
+    `vendor/shade-mcp/` in `04ecba0` after its delivery gate passed. The
+    pinned v0.7.1 server is unchanged, so the `analyzeEffect` version 2
+    field list stays accurate at the pin. Contract corrections in
+    `llms-full.txt`: the snapshot block's vendor statement names release
+    v0.7.2 and its tag target and describes the delivered delta, and the
+    snapshot block's Noisemaker line advances to `04ecba0`. The pending
+    items of the 2026-11-29 entry are also verified: exact-source Site,
+    JavaScript, and Push runs passed at `69ffccc`, and JavaScript,
+    Shaders, Downstream, Docs site, and Release runs passed at `015fd5e`;
+    `https://noisemaker.app/llms-full.txt` served SHA-256
+    `9d50c0d8eadcaf4e04f36e6603e884d6949219b28c2decd0957c5a5b42fd44b2`,
+    the blob the `015fd5e` deployment holds. Verified on this tree: the
+    four contract guard tests (14 pass), `test/mcp-config.test.js` (1
+    pass), `npm run lint`, and `node scripts/run-js-tests.js
+    --skip-parity` (17 files, 0 failures). Verified upstream: shade-mcp
+    `ci` and `quality` passed at `d2108cb`. One `npx -y` session at the
+    pinned commit initialized shade-mcp 0.7.1 / protocol `2025-06-18`,
+    listed 24 tools, and the worked `checkEffectStructure` call on
+    `synth/noise` returned `outcome: "ok"` with empty issue arrays. The
+    viewer smoke test (`node scripts/browser-smoke.mjs` with `NOISEMAKER`
+    set to this checkout) passed all checks, exit code 0, at the pinned
+    0.7.1 server and again at the 0.7.2 dist, including the
+    genuine-WebGPU render and orientation checks on a software Vulkan
+    adapter. Pending: exact-source CI on the published candidate and a
+    full live readback of the corrected `llms-full.txt`.
   - 2026-11-29 — completed delivery pair: Noisemaker
     `3d79815078ffa15d72d775cf403617df68c83cac` and Shade MCP
     `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four

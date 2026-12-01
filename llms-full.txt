@@ -13,7 +13,7 @@ and WebGPU backends and must not be cited as evidence for an external port.
 
 Source snapshots used for this contract:
 
-- Noisemaker: `3d79815078ffa15d72d775cf403617df68c83cac`.
+- Noisemaker: `04ecba071ede8f9cb8de6b14209ee428fa7cf7db`.
 - Shade MCP: `5fdbd18368002545dbaea41950f97b1b65e7752c`.
 - Shade MCP protocol: server name `shade-mcp`, server version `0.7.1`. Its
   lockfile pins `@modelcontextprotocol/sdk` 1.32.2; the `npx` install below
@@ -26,8 +26,14 @@ Source snapshots used for this contract:
   immutable package pin, which is release v0.7.1; tag `v0.7.1` resolves to
   the Shade MCP snapshot
   above. The vendored harness is the independent delivery path: release
-  v0.7.1 is delivered to `vendor/shade-mcp/` (tag `v0.7.1` resolves to
-  `5fdbd18368002545dbaea41950f97b1b65e7752c`).
+  v0.7.2 is delivered to `vendor/shade-mcp/` (tag `v0.7.2` resolves to
+  `d2108cbb9e16a4a1bba1826647eafdfcdba92bba`). The delivered v0.7.2 delta
+  against v0.7.1 is exactly the version 2 package reader's field list: it
+  now also preserves `outputTex`, `outputXyz`, `outputVel`, and
+  `outputRgba` in the `EffectDefinition` that `formats/index.js`,
+  `formats/types.d.ts`, and the harness build, with their `.d.ts.map` and
+  `.js.map` reflections; `ai/` and `analysis/` are byte-identical. The
+  pinned v0.7.1 server is unchanged.
 
 Primary source roots:
 
