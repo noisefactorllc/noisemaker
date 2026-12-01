@@ -1006,6 +1006,20 @@ test('object literal reads preserve eager array bindings and report only on scen
     ])
 })
 
+test('bounded nested array resolution still copies later object properties eagerly', 'search synth', () => {
+    const reads = `[${Array(3).fill('b').join(',')}]`
+    for (const x of [reads, `noise(scale: ${reads})`]) {
+        const declarations = `search synth\nlet a = [${Array(512).fill('0').join(',')}]\nlet b = [a, a]\nlet k = noise(3)\nlet p = { x: ${x}, y: k() }`
+        expectLiteralLimit(`${declarations}\nscene(camera(pos: p)).write(o0)`, 6, 19)
+        const result = observe(`${declarations}\nlet scene = noise(3)\nscene().write(o0)\nreturn p`)
+        assert.deepEqual(result.diagnostics, [])
+        const p = result.observation.symbols.get('p')
+        const array = p.properties.x.type === 'Call' ? p.properties.x.kwargs.scale : p.properties.x
+        assert.equal(array._resolvedElements, undefined)
+        assert.equal(result.plans[1].value.properties.y.name, 'noise')
+    }
+})
+
 test('nested literals share the outer read budget and mark the written argument', 'search synth', () => {
     const source = `search synth\nlet k = noise(scale: [${Array(1024).fill('0').join(',')}])\nscene(camera(pos: [[k()], [k()]])).write(o0)`
     expectLiteralLimit(source, 3, 19)

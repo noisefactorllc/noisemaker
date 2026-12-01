@@ -1183,10 +1183,22 @@ export function validate(ast) {
             literalDepth++
             try {
                 if (node.type === 'ArrayLiteral') {
-                    return withLiteralSource(node, {
-                        ...node,
-                        _resolvedElements: (node._resolvedElements ?? node.elements).map(resolveElement)
-                    })
+                    const enclosingEagerObject = eagerObject && !inScene ? eagerObject : null
+                    if (enclosingEagerObject?.limited) return limitedLiteral(node)
+                    // Bound the array's private scene resolution while the
+                    // enclosing non-scene object keeps copying its properties.
+                    if (enclosingEagerObject) eagerObject = null
+                    try {
+                        return withLiteralSource(node, {
+                            ...node,
+                            _resolvedElements: (node._resolvedElements ?? node.elements).map(resolveElement)
+                        })
+                    } catch (error) {
+                        if (error !== literalLimitReached || !enclosingEagerObject) throw error
+                        enclosingEagerObject.limited = true
+                        literalReadCount = literalReadLimit
+                        return limitedLiteral(node)
+                    }
                 }
                 const properties = {}
                 for (const [key, value] of Object.entries(node.properties || {})) {
