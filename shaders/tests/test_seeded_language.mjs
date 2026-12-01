@@ -433,6 +433,23 @@ test('a save leaves a let\'s own seed in the let, keeps let names for a copy, an
     assert.deepEqual(errors(compile(text)), [], text)
 })
 
+test('a literal colour let used as an argument keeps its authored name until the host edits the value', () => {
+    const src = 'search synth, filter\nlet c = #804020\nnoise().tint(color: c).write(o0)'
+    const first = compile(src)
+    assert.deepEqual(errors(first), [])
+    const saved = unparse(first)
+    assert.match(saved, /\.tint\(color: c\)/, saved)
+    assert.deepEqual(allSteps(compile(saved).plans).map(step => step.args), allSteps(first.plans).map(step => step.args))
+    assert.equal(unparse(compile(saved)), saved)
+
+    const changed = [64 / 255, 128 / 255, 191 / 255, 1]
+    first.plans[0].chain[1].args.color = changed
+    const edited = unparse(first)
+    assert.match(edited, /\.tint\(color: #4080bfff\)/, edited)
+    assert.doesNotMatch(edited, /\.tint\(color: c\)/)
+    assert.deepEqual(compile(edited).plans[0].chain[1].args.color, changed)
+})
+
 test('a save by a let\'s name keeps a value a host changed in place on the step', () => {
     const c = compile('search synth\nseed 5\nlet a = noise(octaves: 3)\na().write(o0)\nnoise(scaleY: rand(1, 10)).write(o1)')
     const before = allSteps(c.plans).map(step => ({ ...step.args }))
