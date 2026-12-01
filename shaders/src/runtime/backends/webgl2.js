@@ -1111,6 +1111,8 @@ export class WebGL2Backend extends Backend {
                     gl.COLOR_BUFFER_BIT, gl.LINEAR)
             }
         }
+        gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0)
+        gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0)
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
     }

@@ -82,12 +82,17 @@ fn fsMip(f: FsParams) -> @location(0) vec4f {
 
 @fragment
 fn fsBoxMip(f: FsParams) -> @location(0) vec4f {
-    let base = vec2u(f.frag.xy) * 2u;
-    let limit = textureDimensions(src) - vec2u(1u);
-    return (textureLoad(src, min(base, limit), 0u)
-        + textureLoad(src, min(base + vec2u(1u, 0u), limit), 0u)
-        + textureLoad(src, min(base + vec2u(0u, 1u), limit), 0u)
-        + textureLoad(src, min(base + vec2u(1u, 1u), limit), 0u)) * 0.25;
+    let sourceSize = textureDimensions(src);
+    let targetSize = max(sourceSize / 2u, vec2u(1u));
+    let sourcePos = f.frag.xy * vec2f(sourceSize) / vec2f(targetSize) - vec2f(0.5);
+    let base = min(vec2u(floor(sourcePos)), sourceSize - vec2u(1u));
+    let next = min(base + vec2u(1u), sourceSize - vec2u(1u));
+    let weight = fract(sourcePos);
+    let top = mix(textureLoad(src, base, 0u),
+        textureLoad(src, vec2u(next.x, base.y), 0u), weight.x);
+    let bottom = mix(textureLoad(src, vec2u(base.x, next.y), 0u),
+        textureLoad(src, next, 0u), weight.x);
+    return mix(top, bottom, weight.y);
 }
 
 @fragment

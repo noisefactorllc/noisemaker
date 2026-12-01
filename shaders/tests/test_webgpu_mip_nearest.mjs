@@ -150,9 +150,42 @@ try {
         persistentReadback.unmap()
         persistentReadback.destroy()
         backend.destroyTexture(persistentId)
+        const sceneMipId = '__scene_odd_specular_mip'
+        const sceneSize = 17
+        const scenePixels = new Uint8Array(sceneSize * sceneSize * 4)
+        for (let y = 0; y < sceneSize; y++) for (let x = 0; x < sceneSize; x++) {
+            const at = (y * sceneSize + x) * 4
+            scenePixels[at] = x === sceneSize - 1 ? 255 : 0
+            scenePixels[at + 1] = y === sceneSize - 1 ? 255 : 0
+            scenePixels[at + 3] = 255
+        }
+        backend.createTexture(sceneMipId, { width: sceneSize, height: sceneSize,
+            format: 'rgba8unorm', mipmaps: true, usage: ['render', 'sample', 'copySrc', 'copyDst'] })
+        const sceneTexture = backend.textures.get(sceneMipId)
+        device.queue.writeTexture({ texture: sceneTexture.handle }, scenePixels,
+            { bytesPerRow: sceneSize * 4, rowsPerImage: sceneSize }, [sceneSize, sceneSize, 1])
+        backend.generateSceneSpecularMipmaps(sceneMipId)
+        await device.queue.onSubmittedWorkDone()
+        const sceneStride = 256
+        const sceneReadback = device.createBuffer({ size: sceneStride * 8,
+            usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+        const sceneEncoder = device.createCommandEncoder()
+        sceneEncoder.copyTextureToBuffer({ texture: sceneTexture.handle, mipLevel: 1 },
+            { buffer: sceneReadback, bytesPerRow: sceneStride, rowsPerImage: 8 }, [8, 8, 1])
+        device.queue.submit([sceneEncoder.finish()])
+        await sceneReadback.mapAsync(GPUMapMode.READ)
+        const sceneMapped = new Uint8Array(sceneReadback.getMappedRange())
+        const sceneEdge = {
+            right: Array.from(sceneMapped.subarray(7 * 4, 7 * 4 + 2)),
+            bottom: Array.from(sceneMapped.subarray(7 * sceneStride, 7 * sceneStride + 2)),
+            corner: Array.from(sceneMapped.subarray(7 * sceneStride + 7 * 4, 7 * sceneStride + 7 * 4 + 2))
+        }
+        sceneReadback.unmap()
+        sceneReadback.destroy()
+        backend.destroyTexture(sceneMipId)
         const error = await device.popErrorScope()
         return { results, scaled: Array.from(scaled),
-            persistentResized: Array.from(persistentResized), error: error?.message || null }
+            persistentResized: Array.from(persistentResized), sceneEdge, error: error?.message || null }
     })
     assert.equal(cases.error, null)
     for (const { levels } of cases.results) {
@@ -188,6 +221,12 @@ try {
         assert.deepEqual(actual, [sourceX * 43, sourceY * 67, 19, 255],
             `persistent mipmapped resize pixel (${x}, ${y})`)
     }
+    assert.deepEqual(cases.sceneEdge.right, [112, 0],
+        '17→8 scene mip right edge keeps the final source column')
+    assert.deepEqual(cases.sceneEdge.bottom, [0, 112],
+        '17→8 scene mip bottom edge keeps the final source row')
+    assert.deepEqual(cases.sceneEdge.corner, [112, 112],
+        '17→8 scene mip bottom-right texel keeps both source edges')
     console.log('PASS: WebGPU odd-size mip levels and persistent mipmapped resize use center-nearest pixels')
 } finally {
     await session.teardown()
