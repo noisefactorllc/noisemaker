@@ -988,12 +988,22 @@ test('over-limit arrays remain written outside scene and retain their refusal af
     expectLiteralLimit(`${declarations.replace('let scene = noise(3)\n', '')}\nscene(camera(pos: q)).write(o0)`, 6, 19)
 })
 
-test('object literal reads share the outer budget and report only on scene consumption', 'search synth', () => {
+test('object literal reads preserve eager properties and report only on scene consumption', 'search synth', () => {
     const declarations = `search synth\nlet k = noise(scale: [${Array(1024).fill('0').join(',')}])\nlet p = { x: k(), y: k() }`
     expectLiteralLimit(`${declarations}\nscene(camera(pos: p)).write(o0)`, 4, 19)
     const result = compile(`${declarations}\nlet scene = noise(3)\nscene().write(o0)\nreturn p`)
     assert.deepEqual(result.diagnostics, [])
-    assert.deepEqual(Object.values(result.plans[1].value.properties).map(node => node.name), ['k', 'k'])
+    assert.deepEqual(Object.values(result.plans[1].value.properties).map(node => node.name), ['noise', 'noise'])
+})
+
+test('object literal reads preserve eager array bindings and report only on scene consumption', 'search synth', () => {
+    const declarations = `search synth\nlet a = [${Array(1024).fill('0').join(',')}]\nlet p = { x: a, y: a }`
+    expectLiteralLimit(`${declarations}\nscene(camera(pos: p)).write(o0)`, 4, 19)
+    const result = compile(`${declarations}\nlet scene = noise(3)\nscene().write(o0)\nreturn p`)
+    assert.deepEqual(result.diagnostics, [])
+    assert.deepEqual(Object.values(result.plans[1].value.properties).map(node => [node.type, node.elements?.length]), [
+        ['ArrayLiteral', 1024], ['ArrayLiteral', 1024]
+    ])
 })
 
 test('nested literals share the outer read budget and mark the written argument', 'search synth', () => {

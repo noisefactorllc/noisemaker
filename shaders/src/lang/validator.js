@@ -986,6 +986,7 @@ export function validate(ast) {
     const literalReadLimit = 4096
     const literalLimitReached = Symbol('literal read limit')
     let literalReadCount = 0
+    let eagerObject = null
     const storedSizes = new WeakMap()
 
     // Cache branch weights, but add them at every occurrence:
@@ -1016,7 +1017,17 @@ export function validate(ast) {
     function chargeLiteralRead(value) {
         if (!sceneProgram || literalDepth === 0) return
         const { size, limited } = storedSize(value)
-        if (limited || size > literalReadLimit - literalReadCount) throw literalLimitReached
+        if (limited || size > literalReadLimit - literalReadCount) {
+            // Objects outside scene() still copy their properties eagerly. Keep
+            // the refusal on that object for a later scene() read instead of
+            // discarding the copied values when this budget saturates.
+            if (eagerObject && !inScene) {
+                eagerObject.limited = true
+                literalReadCount = literalReadLimit
+                return
+            }
+            throw literalLimitReached
+        }
         literalReadCount += size
     }
 
@@ -1159,11 +1170,16 @@ export function validate(ast) {
         if (node.type === 'ArrayLiteral' || node.type === 'Object') {
             if (node.type === 'ArrayLiteral' && !sceneProgram) return node
             if (node._sceneLiteralLimit) {
-                if (literalDepth > 0 && sceneProgram) throw literalLimitReached
+                if (literalDepth > 0 && sceneProgram) {
+                    if (eagerObject && !inScene) eagerObject.limited = true
+                    else throw literalLimitReached
+                }
                 return node
             }
             const outermost = literalDepth === 0
             if (outermost) literalReadCount = 0
+            const previousEagerObject = eagerObject
+            if (outermost && node.type === 'Object' && !inScene) eagerObject = { limited: false }
             literalDepth++
             try {
                 if (node.type === 'ArrayLiteral') {
@@ -1176,12 +1192,17 @@ export function validate(ast) {
                 for (const [key, value] of Object.entries(node.properties || {})) {
                     properties[key] = substitute(value)
                 }
-                return withLiteralSource(node, { ...node, properties })
+                return withLiteralSource(node, {
+                    ...node,
+                    properties,
+                    ...(outermost && eagerObject?.limited ? { _sceneLiteralLimit: true } : {})
+                })
             } catch (error) {
                 if (error !== literalLimitReached || !outermost) throw error
                 return limitedLiteral(node)
             } finally {
                 literalDepth--
+                eagerObject = previousEagerObject
             }
         }
         // The three animation descriptors carry their arguments as named
