@@ -776,6 +776,7 @@ export function validate(ast) {
     // AST fields keep the normalization of the former JSON round trip.
     function clone(node) {
         if (!node || typeof node !== 'object') return node
+        if (!sceneProgram) return JSON.parse(JSON.stringify(node))
         const copies = new Map()
         function copy(value) {
             if (typeof value === 'number') return Number.isFinite(value) ? value || 0 : null
@@ -785,8 +786,7 @@ export function validate(ast) {
             if (copies.has(value)) return copies.get(value)
             const out = Array.isArray(value) ? [] : {}
             copies.set(value, out)
-            const source = value.type === 'Ident' ? literalSource(value)
-                : sceneProgram ? literalSources.get(value) : undefined
+            const source = value.type === 'Ident' ? literalSource(value) : literalSources.get(value)
             if (source) literalSources.set(out, source)
             if (Array.isArray(value)) {
                 for (let i = 0; i < value.length; i++) out.push(copy(value[i]) ?? null)

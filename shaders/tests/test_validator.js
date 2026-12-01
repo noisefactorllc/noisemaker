@@ -904,7 +904,7 @@ function objectsIn(value, seen = new Set()) {
 }
 
 test('eager copies preserve internal references and JSON field normalization with fresh ownership', 'search synth', () => {
-    const { clone } = observe('search synth').observation
+    const { clone } = observe('search synth\nscene().write(o0)').observation
     const child = { type: 'Number', value: -0, absent: undefined, nan: NaN, infinity: Infinity }
     Object.defineProperty(child, 'heldByLet', { value: true })
     const source = { first: child, second: child, array: [undefined, NaN, -Infinity, -0], omitted: undefined }
@@ -916,6 +916,30 @@ test('eager copies preserve internal references and JSON field normalization wit
     assert.equal(Object.getPrototypeOf(first), Object.prototype)
     assert.equal(Object.is(first.first.value, -0), false)
     assert.equal(Object.hasOwn(first.first, 'heldByLet'), false)
+    assert.throws(() => clone({ big: 1n }), TypeError)
+    for (const object of objectsIn(first)) {
+        assert.equal(objectsIn(source).has(object), false)
+        assert.equal(objectsIn(second).has(object), false)
+    }
+    first.first.value = 9
+    assert.equal(Object.is(source.first.value, -0), true)
+    assert.equal(second.first.value, 0)
+})
+
+test('non-scene programs keep JSON round-trip eager copies with fresh ownership', 'search synth', () => {
+    const { clone } = observe('search synth').observation
+    const child = { type: 'Number', value: -0, absent: undefined, nan: NaN, infinity: Infinity }
+    Object.defineProperty(child, 'heldByLet', { value: true })
+    const source = { first: child, second: child, array: [undefined, NaN, -Infinity, -0], omitted: undefined }
+    Object.defineProperty(source, '__proto__', { value: { plain: true }, enumerable: true })
+    const first = clone(source)
+    const second = clone(source)
+    assert.notStrictEqual(first.first, first.second)
+    assert.deepEqual(first, JSON.parse(JSON.stringify(source)))
+    assert.equal(Object.getPrototypeOf(first), Object.prototype)
+    assert.equal(Object.is(first.first.value, -0), false)
+    assert.equal(Object.hasOwn(first.first, 'heldByLet'), false)
+    assert.throws(() => clone({ big: 1n }), TypeError)
     for (const object of objectsIn(first)) {
         assert.equal(objectsIn(source).has(object), false)
         assert.equal(objectsIn(second).has(object), false)
