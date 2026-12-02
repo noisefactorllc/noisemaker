@@ -1,0 +1,49 @@
+{
+    "format": "noisemaker-portable-effect",
+    "version": 2,
+    "name": "Lens Warp",
+    "namespace": "filter",
+    "func": "lensWarp",
+    "description": "Noise-driven radial lens distortion",
+    "tags": [
+        "distort"
+    ],
+    "globals": {
+        "displacement": {
+            "type": "float",
+            "default": 0.0625,
+            "uniform": "displacement",
+            "min": 0,
+            "max": 0.25,
+            "step": 0.005,
+            "zero": 0,
+            "ui": {
+                "label": "displacement",
+                "control": "slider"
+            }
+        },
+        "antialias": {
+            "type": "boolean",
+            "default": true,
+            "uniform": "antialias",
+            "ui": {
+                "label": "antialias",
+                "control": "checkbox"
+            }
+        }
+    },
+    "passes": {
+        "main": {
+            "program": "lensWarp",
+            "inputs": {
+                "inputTex": "inputTex"
+            },
+            "uniforms": {
+                "displacement": "displacement"
+            },
+            "outputs": {
+                "fragColor": "outputTex"
+            }
+        }
+    }
+}
