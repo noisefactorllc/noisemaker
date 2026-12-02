@@ -123,6 +123,74 @@ registerOp(`synth.${plainDef.func}`, {
 })
 registerStarterOps([`synth.${plainDef.func}`])
 
+// Portable-package probe: a Portable definition is plain JSON whose
+// asyncInit arrives as a config capability. registerPortableEffect()
+// (shaders/src/renderer/canvas.js) wraps it exactly like this —
+// new Effect({ ...definition, func, namespace: 'user' }), where the config
+// asyncInit becomes _configAsyncInit (src/runtime/effect.js) — registers it
+// under user.<func> with registerOp/registerStarterOps, and copies the
+// package's shader sources onto the instance.
+const portableRecorded = []
+const portablePackage = {
+    name: 'Async Portable Probe',
+    func: 'asyncPortableProbe',
+    description: 'Portable-package asyncInit probe used by tests',
+    tags: ['util'],
+    globals: {
+        density: {
+            type: 'float', default: 0.5, min: 0, max: 1, uniform: 'density',
+            ui: { label: 'density', control: 'slider' }
+        },
+        seed: {
+            type: 'int', default: 1, min: 1, max: 100, uniform: 'seed',
+            ui: { label: 'seed', control: 'slider' }
+        }
+    },
+    textures: {
+        acc: { width: 32, height: 32, format: 'rgba16f' }
+    },
+    shaders: {
+        probe: {
+            fragment: `#version 300 es
+precision highp float;
+out vec4 fragColor;
+void main() { fragColor = vec4(0.0); }`,
+            wgsl: `@fragment
+fn main() -> @location(0) vec4<f32> {
+    return vec4f(0.0);
+}`,
+            fragmentEntryPoint: 'main'
+        }
+    },
+    passes: [
+        {
+            name: 'probePass',
+            program: 'probe',
+            inputs: {},
+            outputs: { color: 'acc' }
+        }
+    ],
+    asyncInit: (context) => {
+        portableRecorded.push(JSON.parse(JSON.stringify(context.params ?? null)))
+        return Promise.resolve()
+    }
+}
+const portableInstance = new Effect({ ...portablePackage, namespace: 'user' })
+portableInstance.shaders = portablePackage.shaders
+portableInstance.starter = true
+registerEffect(portablePackage.func, portableInstance)
+registerEffect(`user.${portablePackage.func}`, portableInstance)
+registerEffect(`user/${portablePackage.func}`, portableInstance)
+registerOp(`user.${portablePackage.func}`, {
+    name: portablePackage.func,
+    args: Object.entries(portablePackage.globals).map(([key, spec]) => ({
+        name: key,
+        type: spec.type,
+        default: spec.default
+    }))
+})
+registerStarterOps([`user.${portablePackage.func}`])
+
 // ---------------------------------------------------------------------------
 
 class RecordingBackend extends Backend {
@@ -177,8 +245,8 @@ function pipelineFor(dsl) {
     return { pipeline, backend, graph }
 }
 
-async function drainAsyncInit() {
-    for (let i = 0; i < 10 && recorded.length === 0; i++) {
+async function drainAsyncInit(target = recorded) {
+    for (let i = 0; i < 10 && target.length === 0; i++) {
         await new Promise((resolve) => setTimeout(resolve, 10))
     }
 }
@@ -241,6 +309,24 @@ await test('globals defaults fill params the program does not set, and node valu
         'a param the program does not set must fall back to its compiled globals default')
     assert.equal(recorded[0].zoom, 2,
         'host globals outside the effect\'s globals must stay visible in params')
+
+    pipeline.dispose()
+})
+
+await test('a Portable-package effect delivers bound DSL arguments to asyncInit params on initial compile', async () => {
+    portableRecorded.length = 0
+    const dsl = `search user\nasyncPortableProbe(density: 1, seed: 42).write(o0)\nrender(o0)`
+    const { pipeline, graph } = pipelineFor(dsl)
+
+    const pass = graph.passes.find((p) => p.effectKey === 'user.asyncPortableProbe')
+    assert.ok(pass, 'the Portable probe pass must exist with compiled uniforms')
+    assert.equal(pass.uniforms.seed, 42, 'the compiler must resolve seed: 42 into pass.uniforms')
+
+    await pipeline.init(64, 64)
+    await drainAsyncInit(portableRecorded)
+    assert.equal(portableRecorded.length, 1, 'the Portable asyncInit must run once on initial compile')
+    assert.equal(portableRecorded[0].density, 1, 'bound density: 1 must reach the Portable asyncInit params')
+    assert.equal(portableRecorded[0].seed, 42, 'bound seed: 42 must reach the Portable asyncInit params')
 
     pipeline.dispose()
 })
