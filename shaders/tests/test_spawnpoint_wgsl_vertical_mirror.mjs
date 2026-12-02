@@ -46,6 +46,22 @@ const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const repoRoot = path.resolve(__dirname, '../..')
 const outDir = path.join(repoRoot, 'shaders/tests/.artifacts/spawnpoint-wgsl-vertical-mirror')
+const referenceDir = path.join(repoRoot, 'shaders/tests/fixtures/spawnpoint')
+
+export const DEFAULT_REFERENCE_LIMITS = Object.freeze({
+    maxRmse: 8,
+    maxMeanAbsError: 3,
+    channelThreshold: 16,
+    maxMismatchFraction: 0.02
+})
+
+export function defaultReferencePath(backend) {
+    const normalized = String(backend || 'WebGPU').toLowerCase()
+    if (normalized !== 'webgpu' && normalized !== 'webgl2') {
+        throw new Error(`Unsupported spawnpoint reference backend: ${backend}`)
+    }
+    return path.join(referenceDir, `spawnpoint-${normalized}-3600f.png`)
+}
 
 const BASE_DSL = `search filter, mixer, points, render, synth
 
@@ -362,7 +378,7 @@ function startServer() {
     })
 }
 
-function meanSquaredError(a, b) {
+export function meanSquaredError(a, b) {
     assert.equal(a.width, b.width)
     assert.equal(a.height, b.height)
     let sum = 0
@@ -378,6 +394,89 @@ function meanSquaredError(a, b) {
         }
     }
     return sum / n
+}
+
+export function compareAgainstReference(actualPng, referencePng, limits = DEFAULT_REFERENCE_LIMITS) {
+    assert.equal(
+        actualPng.width,
+        referencePng.width,
+        `dimension mismatch: actual width ${actualPng.width} != reference width ${referencePng.width}`
+    )
+    assert.equal(
+        actualPng.height,
+        referencePng.height,
+        `dimension mismatch: actual height ${actualPng.height} != reference height ${referencePng.height}`
+    )
+    const channelThreshold = limits.channelThreshold ?? DEFAULT_REFERENCE_LIMITS.channelThreshold
+    const pixels = actualPng.width * actualPng.height
+    let sumSq = 0
+    let sumAbs = 0
+    let maxChannelDiff = 0
+    let mismatchedPixels = 0
+
+    for (let i = 0; i < actualPng.data.length; i += 4) {
+        let pixelMaxDiff = 0
+        for (let c = 0; c < 3; c++) {
+            const diff = Math.abs(actualPng.data[i + c] - referencePng.data[i + c])
+            sumSq += diff * diff
+            sumAbs += diff
+            if (diff > pixelMaxDiff) pixelMaxDiff = diff
+        }
+        if (pixelMaxDiff > maxChannelDiff) maxChannelDiff = pixelMaxDiff
+        if (pixelMaxDiff > channelThreshold) mismatchedPixels++
+    }
+
+    const channels = pixels * 3
+    return {
+        width: actualPng.width,
+        height: actualPng.height,
+        pixels,
+        rmse: channels > 0 ? Math.sqrt(sumSq / channels) : 0,
+        meanAbsError: channels > 0 ? sumAbs / channels : 0,
+        maxChannelDiff,
+        channelThreshold,
+        mismatchedPixels,
+        mismatchFraction: pixels > 0 ? mismatchedPixels / pixels : 0
+    }
+}
+
+export function assertMatchesReference(actualPng, referencePng, {
+    source = '<buffer>',
+    referencePath = '<reference>',
+    limits = DEFAULT_REFERENCE_LIMITS
+} = {}) {
+    const merged = { ...DEFAULT_REFERENCE_LIMITS, ...limits }
+    const stats = compareAgainstReference(actualPng, referencePng, merged)
+    const failures = []
+    if (stats.rmse > merged.maxRmse) {
+        failures.push(`rmse=${stats.rmse.toFixed(3)} > ${merged.maxRmse}`)
+    }
+    if (stats.meanAbsError > merged.maxMeanAbsError) {
+        failures.push(`meanAbsError=${stats.meanAbsError.toFixed(3)} > ${merged.maxMeanAbsError}`)
+    }
+    if (stats.mismatchFraction > merged.maxMismatchFraction) {
+        failures.push(
+            `mismatchFraction=${(stats.mismatchFraction * 100).toFixed(2)}% > ${(merged.maxMismatchFraction * 100).toFixed(2)}% (channelThreshold=${merged.channelThreshold})`
+        )
+    }
+    assert.equal(
+        failures.length,
+        0,
+        `Spawnpoint reference mismatch (${failures.join(', ')}).\n` +
+        `rmse=${stats.rmse.toFixed(3)} meanAbsError=${stats.meanAbsError.toFixed(3)} ` +
+        `maxChannelDiff=${stats.maxChannelDiff} mismatchFraction=${(stats.mismatchFraction * 100).toFixed(2)}%\n` +
+        `actual=${source}\n` +
+        `reference=${referencePath}`
+    )
+    return stats
+}
+
+function loadReferencePng(referencePath) {
+    assert.ok(
+        fs.existsSync(referencePath),
+        `Missing spawnpoint reference capture: ${referencePath}`
+    )
+    return PNG.sync.read(fs.readFileSync(referencePath))
 }
 
 function mirrorRatio(png, axis) {
@@ -430,7 +529,7 @@ function mirrorRatio(png, axis) {
 // out NaN and every `< 0.49` comparison is false -- i.e. a dead render would
 // report "not mirrored" and pass. Carry the variance so the caller can reject
 // that case explicitly.
-function frameVariance(png) {
+export function frameVariance(png) {
     let sum = 0
     let sumSq = 0
     let n = 0
@@ -447,7 +546,7 @@ function frameVariance(png) {
     return sumSq / n - mean * mean
 }
 
-function mirrorStats(png) {
+export function mirrorStats(png) {
     const horizontalRatio = mirrorRatio(png, 'horizontal')
     const verticalRatio = mirrorRatio(png, 'vertical')
     const mirrored = horizontalRatio < 0.49 && (verticalRatio - horizontalRatio) > 0.05
@@ -486,6 +585,32 @@ screenshot=${source}`)
     console.log(`PASS: no vertical mirroring detected in ${source}`)
     console.log(`horizontalRatio=${stats.horizontalRatio.toFixed(3)}`)
     console.log(`verticalRatio=${stats.verticalRatio.toFixed(3)}`)
+}
+
+function runCompareReferenceMode(file) {
+    assert.ok(file && !file.startsWith('-'), '--compare-reference requires a PNG path')
+    const source = path.resolve(file)
+    const explicitReference = argValue('--reference', null)
+    if (hasArg('--reference')) {
+        assert.ok(explicitReference && !explicitReference.startsWith('-'), '--reference requires a PNG path')
+    }
+    const backend = hasArg('--webgl') ? 'WebGL2' : 'WebGPU'
+    const referencePath = explicitReference ? path.resolve(explicitReference) : defaultReferencePath(backend)
+    const actualPng = PNG.sync.read(fs.readFileSync(source))
+    const stats = mirrorStats(actualPng)
+    assert.ok(
+        stats.variance > 1,
+        `render produced a blank frame (variance ${stats.variance.toFixed(4)}); ${source}`
+    )
+    assert.equal(stats.mirrored, false, mirrorMessage(stats, source))
+    const referencePng = loadReferencePng(referencePath)
+    const refStats = assertMatchesReference(actualPng, referencePng, { source, referencePath })
+    console.log(`PASS: spawnpoint output matches reference capture (${backend})`)
+    console.log(
+        `rmse=${refStats.rmse.toFixed(3)} meanAbsError=${refStats.meanAbsError.toFixed(3)} ` +
+        `maxChannelDiff=${refStats.maxChannelDiff} mismatchFraction=${(refStats.mismatchFraction * 100).toFixed(2)}%`
+    )
+    console.log(`reference=${referencePath}`)
 }
 
 async function main() {
@@ -586,24 +711,77 @@ async function main() {
             mirrorMessage(stats, file)
         )
 
-        console.log(`PASS: provided spawnpoint WGSL output is not vertically mirrored after ${frameCount} frames`)
+        const explicitReference = argValue('--reference', null)
+        const shouldCheckReference = Boolean(explicitReference) || (!useAccumulation && frameCount === 3600)
+        if (shouldCheckReference) {
+            const referencePath = explicitReference
+                ? path.resolve(explicitReference)
+                : defaultReferencePath(expectedBackend)
+            const referencePng = loadReferencePng(referencePath)
+            const refStats = assertMatchesReference(png, referencePng, { source: file, referencePath })
+            console.log(
+                `PASS: provided spawnpoint ${expectedBackend} output matches reference after ${frameCount} frames ` +
+                `(rmse=${refStats.rmse.toFixed(3)}, meanAbsError=${refStats.meanAbsError.toFixed(3)}, ` +
+                `mismatchFraction=${(refStats.mismatchFraction * 100).toFixed(2)}%, reference=${path.relative(repoRoot, referencePath)})`
+            )
+        } else {
+            console.log(`PASS: provided spawnpoint WGSL output is not vertically mirrored after ${frameCount} frames`)
+        }
     } finally {
         await browser.close()
         await new Promise((resolve) => server.close(resolve))
     }
 }
 
-const [mode, file] = process.argv.slice(2)
-if (mode === '--analyze-image' || mode === '--expect-mirrored') {
+const VALUE_FLAGS = new Set(['--analyze-image', '--expect-mirrored', '--compare-reference', '--reference', '--frames', '--chunk'])
+const BOOLEAN_FLAGS = new Set(['--webgl', '--accumulate', '--diagnose-textures'])
+
+function validateCliArgs(argv) {
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i]
+        if (VALUE_FLAGS.has(arg)) {
+            const next = argv[i + 1]
+            assert.ok(next && !next.startsWith('-'), `${arg} requires a value`)
+            i++
+        } else if (!BOOLEAN_FLAGS.has(arg)) {
+            throw new Error(`Unknown CLI argument: ${arg}`)
+        }
+    }
+}
+
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === __filename
+if (isDirectRun) {
     try {
-        runImageMode(mode, file)
+        validateCliArgs(process.argv.slice(2))
     } catch (error) {
         console.error(error)
         process.exit(1)
     }
-} else {
-    main().catch((error) => {
-        console.error(error)
-        process.exit(1)
-    })
+    if (hasArg('--analyze-image')) {
+        try {
+            runImageMode('--analyze-image', argValue('--analyze-image', null))
+        } catch (error) {
+            console.error(error)
+            process.exit(1)
+        }
+    } else if (hasArg('--expect-mirrored')) {
+        try {
+            runImageMode('--expect-mirrored', argValue('--expect-mirrored', null))
+        } catch (error) {
+            console.error(error)
+            process.exit(1)
+        }
+    } else if (hasArg('--compare-reference')) {
+        try {
+            runCompareReferenceMode(argValue('--compare-reference', null))
+        } catch (error) {
+            console.error(error)
+            process.exit(1)
+        }
+    } else {
+        main().catch((error) => {
+            console.error(error)
+            process.exit(1)
+        })
+    }
 }
