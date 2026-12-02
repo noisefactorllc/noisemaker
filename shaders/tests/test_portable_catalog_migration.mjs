@@ -45,6 +45,10 @@ const B9 = [
     'filter/pondRipples', 'filter/posterize', 'filter/prismaticAberration', 'filter/repeat', 'filter/reverb',
     'filter/ridge', 'filter/rotate', 'filter/scale', 'filter/scanlineError', 'filter/scroll',
 ]
+const B10 = [
+    'filter/seamless', 'filter/sharpen', 'filter/simpleAberration', 'filter/sine', 'filter/skew',
+    'filter/smoothstep', 'filter/snow', 'filter/sobel', 'filter/spatter', 'filter/spinBlur',
+]
 const B15 = [
     'mixer/alphaMask', 'mixer/applyMode', 'mixer/cellSplit', 'mixer/centerMask',
     'mixer/channelCombine', 'mixer/distortion', 'mixer/focusBlur',
@@ -140,6 +144,9 @@ test('the tracked waves match the baseline and bound the live conversion set', (
     }
     for (const id of B9) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 9 is missing its definition.json`)
+    }
+    for (const id of B10) {
+        if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 10 is missing its definition.json`)
     }
     for (const id of B15) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 15 is missing its definition.json`)
