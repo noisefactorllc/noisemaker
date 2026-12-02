@@ -526,6 +526,9 @@
             "role": "source-hash",
             "note": "tests the parity source hash"
         },
+        "shaders/tests/test_simulation_reproducibility_render.mjs": {
+            "role": "generated-module"
+        },
         "shaders/tests/test_stability_registry.js": {
             "role": "text-reader",
             "note": "matches a feature field in the text; no catalog definition declares one, and --convert refuses a config key the Effect does not keep"
