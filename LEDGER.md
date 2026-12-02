@@ -979,7 +979,7 @@ work, verify it, then update the checkpoint and append a log line.
 
 ## AI development contract (llms-full.txt)
 
-- **Checkpoint:** noisemaker `04ecba071ede8f9cb8de6b14209ee428fa7cf7db` / shade-mcp `5fdbd18368002545dbaea41950f97b1b65e7752c`, 2026-12-01
+- **Checkpoint:** noisemaker `fbfd91bafd522b2c0abd9de4baff8b091a97afd7` / shade-mcp `5fdbd18368002545dbaea41950f97b1b65e7752c`, 2026-12-02
 - **Scope:** compatibility between Noisemaker and Shade MCP, recorded in
   this shared ledger and the hand-authored agent contract `llms-full.txt` — the
   executable-source companion served at the site root that describes
@@ -1063,7 +1063,7 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
-  - 2026-12-02 — candidate pair: Noisemaker
+  - 2026-12-02 — completed delivery pair: Noisemaker
     `fbfd91bafd522b2c0abd9de4baff8b091a97afd7` and Shade MCP
     `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
     identities are unchanged: the configured pin stays `5fdbd18`, and the
@@ -1093,9 +1093,17 @@ work, verify it, then update the checkpoint and append a log line.
     The new `test_scene_specular_sampling.mjs` sits in the local render
     aggregate only, and its browser session exceeds this validation
     container's software-GL screenshot timing, so it ran neither here
-    nor in CI; recorded as a limitation, not a pass. Pending:
-    exact-source CI and a full live readback of the candidate
-    `llms-full.txt`.
+    nor in CI; recorded as a limitation, not a pass. The pending checks
+    then passed on the published candidate: exact-source JavaScript (run
+    46785707283) and Site (run 46785707128) runs succeeded at `1f0cf24`,
+    and the site release deployed that commit:
+    `https://noisemaker.app/deployment-meta.json` serves
+    `git_hash: 1f0cf2488f0c6ecd39d6a508453dd075113a8cc1`. A full live GET
+    of `https://noisemaker.app/llms-full.txt` returned 267244 bytes with
+    SHA-256
+    `5974e0f9f3513c2ee7d7d023d481d96fb3a1070a69ced8892d0d9b035c0521d7`,
+    the blob of `1f0cf24`. The checkpoint and the snapshot block name the
+    same pair.
   - 2026-12-01 — completed delivery pair: Noisemaker
     `04ecba071ede8f9cb8de6b14209ee428fa7cf7db` and Shade MCP
     `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
