@@ -1,0 +1,33 @@
+{
+    "format": "noisemaker-portable-effect",
+    "version": 2,
+    "name": "LoopEnd",
+    "namespace": "render",
+    "func": "loopEnd",
+    "description": "End accumulator loop, write back to feedback buffer",
+    "tags": [
+        "util",
+        "sim"
+    ],
+    "globals": {},
+    "passes": {
+        "feedback": {
+            "program": "copy",
+            "inputs": {
+                "inputTex": "inputTex"
+            },
+            "outputs": {
+                "fragColor": "global_accum"
+            }
+        },
+        "output": {
+            "program": "copy",
+            "inputs": {
+                "inputTex": "inputTex"
+            },
+            "outputs": {
+                "fragColor": "outputTex"
+            }
+        }
+    }
+}
