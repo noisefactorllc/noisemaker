@@ -246,7 +246,7 @@ jobs:
     needs: bundle
     # Like the gpu job, for 2.x pushes and dispatches only.
     if: github.ref == 'refs/heads/2.x'
-    timeout-minutes: 20
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 120 || 20 }}
     permissions:
       contents: read
 
@@ -254,6 +254,7 @@ jobs:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       with:
         persist-credentials: false
+        fetch-depth: 0
 
     # No hosted npm cache: the runner keeps ~/.npm on its own disk.
     - name: Set up Node.js
@@ -285,6 +286,34 @@ jobs:
 
     - name: Render the bundles on WebGPU against the pins
       run: node shaders/tests/test_portable_bundle_render.mjs --bundles "$RUNNER_TEMP/bundles" --backend webgpu
+
+    - name: Check presented-frame bundle evidence
+      env:
+        NOISEMAKER_BUNDLES: ${{ runner.temp }}/bundles
+      run: node --test --test-concurrency=1 shaders/tests/test_portable_catalog_bundle_render.mjs
+
+    - name: Render the complete Portable catalog
+      if: github.event_name == 'workflow_dispatch'
+      env:
+        NOISEMAKER_BUNDLES: ${{ runner.temp }}/bundles
+        NOISEMAKER_PORTABLE_REPORT_DIR: ${{ runner.temp }}/portable-evidence
+      run: node --test --test-concurrency=1 shaders/tests/test_portable_full_catalog.mjs
+
+    - name: Qualify every supported Portable delivery pairing
+      if: github.event_name == 'workflow_dispatch'
+      env:
+        NOISEMAKER_BUNDLES: ${{ runner.temp }}/bundles
+        NOISEMAKER_PORTABLE_REPORT_DIR: ${{ runner.temp }}/portable-evidence
+      run: node --test --test-concurrency=1 shaders/tests/test_portable_delivery_matrix.mjs
+
+    - name: Upload Portable rendering evidence
+      if: always() && github.event_name == 'workflow_dispatch'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: portable-rendering-evidence
+        path: ${{ runner.temp }}/portable-evidence
+        if-no-files-found: error
+        retention-days: 7
 
   # The documentation as the docs release builds it, kept as a review artifact.
   # It publishes nothing: no site or docs release runs from this line.

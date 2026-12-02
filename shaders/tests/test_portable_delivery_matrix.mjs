@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+// CI only: candidate bundles come from this source's external bundle job.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { test } from 'node:test'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
+import { preparePresentedCatalog } from './portable-presented-catalog.mjs'
+import { fetchDeliveryReference } from './portable-delivery-reference.mjs'
+import { CATALOG_BACKENDS, DELIVERY_LINES, validateDeliveryCoverage } from './portable-presented-frames.mjs'
+import { renderCatalogCase } from './portable-catalog-render.mjs'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const fileHash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+
+test('every catalog effect renders in all four supported delivery pairings on both backends', { timeout: 45 * 60 * 1000 }, async t => {
+    const { ids, cases } = preparePresentedCatalog(root)
+    assert.ok(process.env.NOISEMAKER_BUNDLES, 'NOISEMAKER_BUNDLES must name the candidate CI artifact')
+    assert.ok(process.env.NOISEMAKER_PORTABLE_REPORT_DIR, 'NOISEMAKER_PORTABLE_REPORT_DIR must name the evidence directory')
+    const candidate = fs.realpathSync(process.env.NOISEMAKER_BUNDLES)
+    const output = path.resolve(process.env.NOISEMAKER_PORTABLE_REPORT_DIR)
+    const source = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+    if (process.env.GITHUB_SHA) assert.equal(source, process.env.GITHUB_SHA, 'The artifact and checkout must belong to the same CI source')
+    const report = { source, expectedEffectIds: ids, deliveries: {}, observations: [], skipped: [], failed: [], started: new Date().toISOString() }
+    fs.mkdirSync(output, { recursive: true })
+    const save = () => fs.writeFileSync(path.join(output, 'delivery-matrix.json'), `${JSON.stringify(report, null, 2)}\n`)
+    const referenceDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-delivery-reference-'))
+    let browser, releaseServer
+    const abort = () => { void browser?.close().catch(() => {}) }
+    t.signal.addEventListener('abort', abort, { once: true })
+    try {
+        const pinned = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-reference.json'), 'utf8'))
+        const reference = await fetchDeliveryReference(referenceDirectory, { expectedIds: ids, ...pinned })
+        execFileSync('git', ['merge-base', '--is-ancestor', reference.source, 'origin/main'], { cwd: root, stdio: 'pipe' })
+        execFileSync('git', ['merge-base', '--is-ancestor', reference.source, source], { cwd: root, stdio: 'pipe' })
+        const directories = { '1.x': referenceDirectory, '2.x': candidate }
+        for (const line of DELIVERY_LINES) {
+            const directory = directories[line]
+            const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'shaders/effects/manifest.json'), 'utf8'))
+            assert.deepEqual(Object.keys(manifest).sort(), [...ids].sort(), `${line}: delivered manifest ID set differs from the catalog`)
+            report.deliveries[line] = {
+                ...(line === '1.x' ? reference : { source }),
+                coreSha256: fileHash(path.join(directory, 'shaders/noisemaker-shaders-core.esm.js')),
+                effectSha256: Object.fromEntries(ids.map(id => [id, fileHash(path.join(directory, 'effects', `${id}.js`))])),
+            }
+        }
+        save()
+        const harness = await import('../../vendor/shade-mcp/harness/index.js')
+        releaseServer = harness.releaseServer
+        const baseUrl = await harness.acquireServer(0, root, path.join(root, 'shaders/effects'))
+        browser = await launchShaderTestBrowser()
+        report.browser = browser.version()
+        for (const backend of CATALOG_BACKENDS) for (const effectId of ids) for (const effectLine of DELIVERY_LINES) {
+            for (const coreLine of DELIVERY_LINES) {
+                t.signal.throwIfAborted()
+                await t.test(`${coreLine}/${effectLine}/${backend}/${effectId}`, { timeout: 90000 }, async () => {
+                    try {
+                        const observation = { ...await renderCatalogCase({ browser, baseUrl, repoRoot: root,
+                            mode: 'bundles', backend, effectId, renderCase: cases[effectId],
+                            coreBundles: directories[coreLine], bundles: directories[effectLine],
+                            artifactDir: path.join(output, 'delivery-frames', `core-${coreLine}-effects-${effectLine}`) }), coreLine, effectLine }
+                        assert.equal(observation.coreSha256, report.deliveries[coreLine].coreSha256, 'The loaded core differs from the selected delivery')
+                        for (const id of cases[effectId].effects) {
+                            assert.equal(observation.effectSha256[id], report.deliveries[effectLine].effectSha256[id], `${id}: wrong effect delivery`)
+                        }
+                        report.observations.push(observation)
+                    } catch (error) {
+                        report.failed.push({ coreLine, effectLine, backend, effectId, error: error.message })
+                        throw error
+                    } finally { save() }
+                })
+            }
+        }
+        validateDeliveryCoverage(report, ids)
+        for (const coreLine of DELIVERY_LINES) for (const effectLine of DELIVERY_LINES) for (const backend of CATALOG_BACKENDS) {
+            console.log(JSON.stringify({ coreLine, effectLine, backend,
+                effectIds: report.observations.filter(item => item.coreLine === coreLine && item.effectLine === effectLine && item.backend === backend).map(item => item.effectId) }))
+        }
+        report.complete = true
+    } catch (error) {
+        report.error = error.message
+        throw error
+    } finally {
+        t.signal.removeEventListener('abort', abort)
+        try { await browser?.close() }
+        finally {
+            try { if (releaseServer) await releaseServer() }
+            finally {
+                fs.rmSync(referenceDirectory, { recursive: true, force: true })
+                report.finished = new Date().toISOString()
+                save()
+            }
+        }
+    }
+})

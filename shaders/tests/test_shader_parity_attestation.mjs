@@ -7,6 +7,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import {
+    PARITY_ATTESTATION_SCHEMA_VERSION,
     affectedParityEffectIds,
     changedEffectIds,
     comparePixelFrames,
@@ -365,7 +366,7 @@ void main() {}
         uniqueColors: 16,
     }
     const emptyBeforeMismatch = {
-        schemaVersion: 1,
+        schemaVersion: PARITY_ATTESTATION_SCHEMA_VERSION,
         effect: 'filter/example',
         sourceHash: 'source-hash',
         caseHash: 'case-hash',

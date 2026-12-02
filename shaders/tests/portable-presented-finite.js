@@ -1,0 +1,72 @@
+/** Inspect the exact texture submitted for presentation before conversion to bytes. */
+export async function checkPresentedTextureFinite(backend, textureId) {
+    const texture = backend.textures.get(textureId)
+    if (!texture?.handle) throw new Error(`Missing presented texture: ${textureId}`)
+    const { width, height } = texture
+    if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
+        throw new Error(`Invalid presented texture dimensions: ${textureId}`)
+    }
+    const fail = () => { throw new Error(`Non-finite sample in presented texture: ${textureId}`) }
+    if (backend.getName().toLowerCase() === 'webgl2') {
+        const gl = backend.gl
+        const { format, type } = texture.glFormat ?? {}
+        const channels = format === gl.RGBA ? 4 : format === gl.RED ? 1 : 0
+        if (!channels) throw new Error(`Unsupported presented texture format: ${textureId}`)
+        const samples = width * height * channels
+        if (type === gl.UNSIGNED_BYTE) return { samples }
+        if (type !== gl.HALF_FLOAT && type !== gl.FLOAT) throw new Error(`Unsupported presented texture type: ${textureId}`)
+        if (gl.getError() !== gl.NO_ERROR) throw new Error('WebGL error before presented texture readback')
+        const previousFramebuffer = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)
+        const previousBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING)
+        const pack = [gl.PACK_ALIGNMENT, gl.PACK_ROW_LENGTH, gl.PACK_SKIP_PIXELS, gl.PACK_SKIP_ROWS]
+        const previousPack = pack.map(key => gl.getParameter(key))
+        const framebuffer = gl.createFramebuffer()
+        try {
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer)
+            gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0)
+            if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+                throw new Error(`Incomplete presented texture framebuffer: ${textureId}`)
+            }
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+            pack.forEach((key, i) => gl.pixelStorei(key, i === 0 ? 1 : 0))
+            const pixels = new Float32Array(samples)
+            gl.readPixels(0, 0, width, height, format, gl.FLOAT, pixels)
+            if (gl.getError() !== gl.NO_ERROR) throw new Error(`Presented texture readback failed: ${textureId}`)
+            if (!pixels.every(Number.isFinite)) fail()
+            return { samples }
+        } finally {
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousFramebuffer)
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousBuffer)
+            pack.forEach((key, i) => gl.pixelStorei(key, previousPack[i]))
+            gl.deleteFramebuffer(framebuffer)
+        }
+    }
+    if (backend.getName().toLowerCase() !== 'webgpu') throw new Error('Unsupported presentation backend')
+    const { gpuFormat } = texture
+    if (['rgba8unorm', 'bgra8unorm', 'rgba8unorm-srgb', 'bgra8unorm-srgb'].includes(gpuFormat)) {
+        return { samples: width * height * 4 }
+    }
+    const formats = { rgba16float: [4, 2], rgba32float: [4, 4], r16float: [1, 2], r32float: [1, 4] }
+    const layout = formats[gpuFormat]
+    if (!layout) throw new Error(`Unsupported presented texture format: ${gpuFormat}`)
+    const [channels, sampleBytes] = layout
+    const bytesPerRow = Math.ceil(width * channels * sampleBytes / 256) * 256
+    const device = backend.device
+    const buffer = device.createBuffer({ size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+    try {
+        // Submit the copy before yielding, so subsequent renders cannot overwrite it.
+        const encoder = device.createCommandEncoder()
+        encoder.copyTextureToBuffer({ texture: texture.handle }, { buffer, bytesPerRow }, [width, height])
+        device.queue.submit([encoder.finish()])
+        await buffer.mapAsync(GPUMapMode.READ)
+        const data = new DataView(buffer.getMappedRange())
+        for (let y = 0; y < height; y++) for (let x = 0; x < width * channels; x++) {
+            const offset = y * bytesPerRow + x * sampleBytes
+            if (sampleBytes === 2 ? (data.getUint16(offset, true) & 0x7c00) === 0x7c00 : !Number.isFinite(data.getFloat32(offset, true))) fail()
+        }
+        return { samples: width * height * channels }
+    } finally {
+        if (buffer.mapState === 'mapped') buffer.unmap()
+        buffer.destroy()
+    }
+}

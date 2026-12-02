@@ -131,7 +131,24 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   for (const backend of ['webgl2', 'webgpu']) {
     assert.match(gpuBundles, new RegExp(`\\n {6}run: node shaders/tests/test_portable_bundle_render\\.mjs --bundles "\\$RUNNER_TEMP/bundles" --backend ${backend}\\n`))
   }
-  assert.doesNotMatch(gpuBundles.replace(/^[\s\S]*?\n {4}steps:\n/, ''), /^ {6}if:/m, 'no step of gpu-bundles is conditional')
+  for (const suite of ['catalog_bundle_render', 'full_catalog', 'delivery_matrix']) {
+    assert.match(gpuBundles, new RegExp(`run: node --test --test-concurrency=1 shaders/tests/test_portable_${suite}\\.mjs`))
+  }
+  assert.match(gpuBundles, /NOISEMAKER_BUNDLES: \$\{\{ runner\.temp \}\}\/bundles/)
+  assert.match(gpuBundles, /fetch-depth: 0/, 'the delivery reference must be checked against main ancestry')
+  assert.match(gpuBundles, /NOISEMAKER_PORTABLE_REPORT_DIR: \$\{\{ runner\.temp \}\}\/portable-evidence/)
+  assert.match(gpuBundles, /name: portable-rendering-evidence/)
+  assert.match(gpuBundles, /path: \$\{\{ runner\.temp \}\}\/portable-evidence/)
+  assert.match(gpuBundles, /if-no-files-found: error/)
+  assert.match(gpuBundles, /timeout-minutes: \$\{\{ github\.event_name == 'workflow_dispatch' && 120 \|\| 20 \}\}/)
+  for (const name of ['Render the complete Portable catalog', 'Qualify every supported Portable delivery pairing']) {
+    const step = gpuBundles.slice(gpuBundles.indexOf(`    - name: ${name}`)).split(/\n {4}- /)[0]
+    assert.match(step, /if: github\.event_name == 'workflow_dispatch'/, `${name} is a dispatch gate`)
+  }
+  const upload = gpuBundles.slice(gpuBundles.indexOf('    - name: Upload Portable rendering evidence'))
+  assert.match(upload, /if: always\(\) && github\.event_name == 'workflow_dispatch'/)
+  const fast = gpuBundles.slice(gpuBundles.indexOf('    - name: Check presented-frame bundle evidence')).split(/\n {4}- /)[0]
+  assert.doesNotMatch(fast, /^ {6}if:/m, 'the fast bundle evidence runs on pushes and dispatches')
   assert.match(prerelease, /\[ "\$NAMED" != "\$GITHUB_SHA" \]/, 'the prerelease refuses a SHA other than the one the run checked out')
   assert.match(prerelease, /refs\/heads\/2\.x \| cut -f1\)\n[\s\S]*\[ "\$head" != "\$GITHUB_SHA" \]/, 'the prerelease refuses a SHA that is not the head of 2.x')
   assert.match(prerelease, /-f line=prerelease/)

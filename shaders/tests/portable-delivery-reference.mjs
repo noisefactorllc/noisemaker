@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { REFERENCE_ORIGIN } from '../../scripts/audit-portable-migration.mjs'
+
+const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
+
+/** Verify the immutable 1.x release pinned by the last main integration. */
+export async function fetchDeliveryReference(destination, { expectedIds, version, source, fetcher = fetch }) {
+    assert.match(version ?? '', /^1\.\d+\.\d+$/, 'The delivery reference must be a stable 1.x version')
+    assert.match(source ?? '', /^[0-9a-f]{40}$/, 'The delivery reference has no source identity')
+    const read = async url => {
+        const response = await fetcher(url, { signal: AbortSignal.timeout(60000) })
+        assert.equal(response.status, 200, `${url}: HTTP ${response.status}`)
+        return Buffer.from(await response.arrayBuffer())
+    }
+    const base = `${REFERENCE_ORIGIN}/${version}/`
+    const manifest = await read(`${base}SHA256SUMS`)
+    const sums = new Map()
+    for (const line of manifest.toString('utf8').trimEnd().split('\n')) {
+        const entry = /^([0-9a-f]{64}) [ *](.+)$/.exec(line)
+        assert.ok(entry, 'Malformed delivery manifest line')
+        const [, sha256, name] = entry
+        assert.ok(name.split('/').every(part => /^[A-Za-z0-9_.-]+$/.test(part) && !['.', '..'].includes(part)), 'Unsafe delivery manifest path')
+        assert.ok(!sums.has(name), `Duplicate delivery manifest path: ${name}`)
+        sums.set(name, sha256)
+    }
+    for (const name of ['deployment-meta.json', 'noisemaker-shaders-core.esm.js', 'effects/manifest.json']) {
+        assert.ok(sums.has(name), `The delivery manifest lacks ${name}`)
+    }
+    const ids = [...sums.keys()].map(name => /^effects\/([^/]+\/[^/]+)\.js$/.exec(name)?.[1]).filter(Boolean).sort()
+    assert.equal(new Set(expectedIds).size, expectedIds.length, 'Expected ID set contains duplicates')
+    assert.deepEqual(ids, [...expectedIds].sort(), 'The delivered effect ID set differs from the catalog')
+    fs.mkdirSync(destination, { recursive: true })
+    assert.deepEqual(fs.readdirSync(destination), [], 'The reference destination must be empty')
+    const entries = [...sums]
+    const files = []
+    let next = 0
+    let failed = false
+    const downloads = await Promise.allSettled(Array.from({ length: 4 }, async () => {
+        try {
+            while (next < entries.length && !failed) {
+                const [name, sha256] = entries[next++]
+                const bytes = await read(`${base}${name}`)
+                assert.equal(digest(bytes), sha256, `Delivery digest mismatch: ${name}`)
+                const relative = /^effects\/[^/]+\/[^/]+\.js$/.test(name) ? name : path.join('shaders', name)
+                const file = path.join(destination, relative)
+                fs.mkdirSync(path.dirname(file), { recursive: true })
+                fs.writeFileSync(file, bytes)
+                files.push({ path: name, sha256, bytes: bytes.length })
+            }
+        } catch (error) {
+            failed = true
+            throw error
+        }
+    }))
+    const failure = downloads.find(result => result.status === 'rejected')
+    if (failure) throw failure.reason
+    const metadata = JSON.parse(fs.readFileSync(path.join(destination, 'shaders/deployment-meta.json'), 'utf8'))
+    assert.equal(metadata.version, version, 'Versioned metadata differs from the pinned release')
+    assert.equal(metadata.git_hash, source, 'Versioned source differs from the pinned release')
+    const catalog = JSON.parse(fs.readFileSync(path.join(destination, 'shaders/effects/manifest.json'), 'utf8'))
+    assert.deepEqual(Object.keys(catalog).sort(), ids, 'The delivered manifest ID set differs from its effect bundles')
+    return { version, source, effectIds: ids, manifestSha256: digest(manifest),
+        files: files.sort((a, b) => a.path.localeCompare(b.path)) }
+}

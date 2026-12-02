@@ -1,0 +1,290 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { PNG } from 'pngjs'
+import { readDefinitionJson } from '../../scripts/lib/portable-catalog.mjs'
+import { isReadbackPerformanceWarning, matchesTargetEffectPass, midiNoteOnMessages } from '../../scripts/lib/shader-parity-attestation.mjs'
+import { presentedFramePlan, validatePresentedFrame } from './portable-presented-frames.mjs'
+
+/** Render one frozen catalog case, observing the actual presentation calls. */
+export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, backend, effectId, renderCase, bundles, coreBundles = bundles, artifactDir, timeoutMs = 60000 }) {
+    assert.ok(['native', 'modules', 'bundles'].includes(mode), `unsupported loading mode ${mode}`)
+    assert.ok(['webgl2', 'webgpu'].includes(backend), `unsupported backend ${backend}`)
+    assert.ok(renderCase.effects.includes(effectId), `${effectId}: absent from the case`)
+    const plan = presentedFramePlan(renderCase)
+    const packages = mode === 'native' ? renderCase.effects.map(id => {
+        const loaded = readDefinitionJson(path.join(repoRoot, 'shaders/effects', id), { catalog: true })
+        assert.deepEqual(loaded.diagnostics, [], `${id}: native package was refused`)
+        return { id, definition: loaded.definition, shaders: loaded.shaders }
+    }) : []
+    const [width, height] = renderCase.resolution
+    assert.ok(Number.isFinite(timeoutMs) && timeoutMs > 0, 'A bounded render timeout is required')
+    const page = await browser.newPage({ viewport: { width, height } })
+    let timedOut = false
+    const deadline = setTimeout(() => {
+        timedOut = true
+        void page.close().catch(() => {})
+    }, timeoutMs)
+    const errors = []
+    const moduleRequests = []
+    const sourceRequests = []
+    const bundleRequests = []
+    const coreReads = []
+    const effectReads = []
+    const engine = { core: `${baseUrl}/shaders/src/index.js`, basePath: `${baseUrl}/shaders` }
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('console', message => {
+        if (['error', 'warning'].includes(message.type()) && !isReadbackPerformanceWarning(message.type(), message.text())) errors.push(message.text())
+    })
+    page.on('request', request => {
+        if (/\/effects\/[^/]+\/[^/]+\/definition\.js(?:\?|$)/.test(request.url())) moduleRequests.push(request.url())
+        if (request.url().startsWith(`${baseUrl}/shaders/src/`)) sourceRequests.push(request.url())
+        if (request.url().startsWith(`${baseUrl}/__catalog_bundles__/`)) bundleRequests.push(request.url())
+    })
+    page.on('response', response => {
+        if (mode === 'bundles' && response.url() === engine.core) {
+            coreReads.push(response.body().then(bytes => ({ sha256: crypto.createHash('sha256').update(bytes).digest('hex') }),
+                error => ({ error: error.message })))
+        }
+        if (mode === 'bundles' && response.url().startsWith(`${engine.bundlePath}/`)) {
+            const id = response.url().slice(engine.bundlePath.length + 1).replace(/\.js$/, '')
+            effectReads.push(response.body().then(bytes => ({ id, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }),
+                error => ({ id, error: error.message })))
+        }
+    })
+    try {
+        if (mode === 'bundles') {
+            assert.ok(bundles, 'Externally built bundles are required')
+            const roots = { core: fs.realpathSync(coreBundles), effects: fs.realpathSync(bundles) }
+            assert.ok(fs.existsSync(path.join(roots.core, 'shaders/noisemaker-shaders-core.esm.js')), 'The bundle core is missing')
+            const prefix = '/__catalog_bundles__/'
+            await page.route(`${baseUrl}${prefix}**`, async route => {
+                const relative = decodeURIComponent(new URL(route.request().url()).pathname.slice(prefix.length))
+                const [kind, ...parts] = relative.split('/')
+                const bundleRoot = roots[kind]
+                const file = bundleRoot && path.resolve(bundleRoot, ...parts)
+                if (!bundleRoot || !file.startsWith(`${bundleRoot}${path.sep}`) || !fs.existsSync(file) ||
+                    !fs.realpathSync(file).startsWith(`${bundleRoot}${path.sep}`) || !fs.statSync(file).isFile()) {
+                    await route.fulfill({ status: 404, body: 'Bundle resource is missing' })
+                    return
+                }
+                const contentType = { '.js': 'text/javascript', '.json': 'application/json', '.wgsl': 'text/plain', '.glsl': 'text/plain' }[path.extname(file)] ?? 'application/octet-stream'
+                await route.fulfill({ path: file, contentType })
+            })
+            engine.core = `${baseUrl}${prefix}core/shaders/noisemaker-shaders-core.esm.js`
+            engine.basePath = `${baseUrl}${prefix}effects/shaders`
+            engine.bundlePath = `${baseUrl}${prefix}effects/effects`
+        }
+        await page.goto(`${baseUrl}/shaders/tests/blank.html`)
+        // The recorder's identity predicate is shared, not reimplemented here.
+        await page.addScriptTag({ content: `window.matchesCatalogTarget = ${matchesTargetEffectPass.toString()}` })
+        const result = await page.evaluate(async ({ baseUrl, backend, effectId, renderCase, packages, mode, plan, notes, engine }) => {
+            const { CanvasRenderer } = await import(engine.core)
+            const { readPresentedCanvas } = await import(`${baseUrl}/shaders/tests/portable-presented-canvas.js`)
+            const { checkPresentedTextureFinite } = await import(`${baseUrl}/shaders/tests/portable-presented-finite.js`)
+            const canvas = document.createElement('canvas')
+            const [width, height] = renderCase.resolution
+            canvas.width = width; canvas.height = height
+            document.body.append(canvas)
+            const renderer = new CanvasRenderer({ canvas, width, height, basePath: engine.basePath,
+                ...(engine.bundlePath ? { useBundles: true, bundlePath: engine.bundlePath } : {}), preferWebGPU: backend === 'webgpu' })
+            const decodedImages = []
+            let deviceBackend, executePass, present
+            try {
+                await renderer.loadManifest()
+                if (mode === 'native') {
+                    const { instantiatePortableEffect, CATALOG_CONTEXT } = await import(`${baseUrl}/shaders/src/portable/instantiate.js`)
+                    for (const data of packages) {
+                        const [namespace, name] = data.id.split('/')
+                        const instance = instantiatePortableEffect(data, { registrationContext: CATALOG_CONTEXT })
+                        if (renderer.registerEffectsFromBundle({ namespace, effects: { [name]: instance } }) !== 1) {
+                            throw new Error(`${data.id}: native registration did not occur`)
+                        }
+                    }
+                } else {
+                    const loaded = await renderer.loadEffects(renderCase.effects)
+                    if (loaded.failed?.length) throw new Error(`Loading failed: ${loaded.failed.map(item => item.effectId).join(', ')}`)
+                }
+                // Enum data merges synchronously; flush the registry's completion callbacks.
+                await Promise.resolve()
+                await Promise.resolve()
+                for (const id of renderCase.effects) if (!renderer.hasEffect(id)) throw new Error(`${id}: not registered`)
+                renderer.setLoopDuration(plan.loopSeconds)
+                if (renderCase.audio === 'ramps') {
+                    const audio = renderer.setAudioState()
+                    audio.waveform.set(Float32Array.from({ length: 128 }, (_, i) => i / 127))
+                    audio.spectrum.set(Float32Array.from({ length: 128 }, (_, i) => (127 - i) / 127))
+                }
+                const midi = notes.length || renderCase.midiMessages?.length ? renderer.setMidiState() : null
+                for (const note of notes) midi.handleMessage(new Uint8Array(note))
+                await renderer.compile(renderCase.dsl)
+                renderer.stop()
+                await renderer.pipeline.whenAsyncInitsSettled?.()
+                deviceBackend = renderer.pipeline.backend
+                if (deviceBackend.getName().toLowerCase() !== backend) throw new Error('The requested backend was not created')
+                let gpu
+                if (backend === 'webgl2') {
+                    const gl = deviceBackend.gl
+                    const info = gl.getExtension('WEBGL_debug_renderer_info')
+                    gpu = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : ''
+                } else {
+                    const info = deviceBackend.device.adapterInfo
+                    gpu = info ? [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ') : ''
+                }
+                if (!gpu || /swiftshader|llvmpipe|lavapipe|software|basic render|\bwarp\b/i.test(gpu)) throw new Error(`Unqualified GPU: ${gpu}`)
+                let targetPasses = 0, presentations = 0, capture
+                let pendingReadbacks = []
+                executePass = deviceBackend.executePass
+                present = deviceBackend.present
+                deviceBackend.executePass = function (pass, ...args) {
+                    const result = executePass.call(this, pass, ...args)
+                    if (window.matchesCatalogTarget(pass, effectId)) targetPasses++
+                    return result
+                }
+                deviceBackend.present = function (...args) {
+                    const result = present.apply(this, args)
+                    // WebGPU's canvas buffer can be discarded after this task.
+                    // Read exactly this submitted canvas before yielding.
+                    capture = readPresentedCanvas(canvas)
+                    pendingReadbacks.push(checkPresentedTextureFinite(this, args[0]).then(
+                        value => ({ value }), error => ({ error: error.message })))
+                    presentations++
+                    return result
+                }
+                function uploadInput(texture, source) {
+                    const passes = renderer.pipeline.graph.passes.filter(pass => window.matchesCatalogTarget(pass, texture.effect) && typeof pass.inputs?.[texture.uniform] === 'string')
+                    if (!passes.length) throw new Error(`${texture.effect}: texture input has no binding`)
+                    for (const pass of passes) {
+                        const uploaded = renderer.updateTextureFromSource(pass.inputs[texture.uniform], source, { flipY: false })
+                        if (uploaded?.width !== source.width || uploaded?.height !== source.height) throw new Error('Texture upload dimensions differ')
+                    }
+                }
+                async function applyInputs(frame) {
+                    let changed = false
+                    for (const texture of renderCase.textureInputs || []) {
+                        if ((texture.afterFrame ?? plan.frames[0]) !== frame) continue
+                        const source = document.createElement('canvas')
+                        source.width = texture.width; source.height = texture.height
+                        source.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(texture.data), texture.width, texture.height), 0, 0)
+                        uploadInput(texture, source)
+                        changed = true
+                    }
+                    for (const image of renderCase.imageInputs || []) {
+                        if ((image.afterFrame ?? plan.frames[0]) !== frame) continue
+                        const response = await fetch(`${baseUrl}/${image.path}`)
+                        if (!response.ok) throw new Error(`Image fixture did not load: ${image.path}`)
+                        const source = await createImageBitmap(await response.blob())
+                        decodedImages.push(source)
+                        uploadInput(image, source)
+                        changed = true
+                    }
+                    for (const mesh of renderCase.meshInputs || []) {
+                        if ((mesh.afterFrame ?? plan.frames[0]) !== frame) continue
+                        const loaded = await renderer.loadOBJFromURL(`${baseUrl}/${mesh.path}`, mesh.mesh)
+                        if (!loaded.success || !loaded.vertexCount) throw new Error(`Mesh fixture did not load: ${mesh.path}`)
+                        changed = true
+                    }
+                    for (const message of renderCase.midiMessages || []) {
+                        if (message.afterFrame === frame) {
+                            midi.handleMessage(new Uint8Array(message.data))
+                            changed = true
+                        }
+                    }
+                    return changed
+                }
+                const captures = []
+                for (let index = 0; index < plan.frames.length; index++) {
+                    const beforePasses = targetPasses, beforePresentations = presentations
+                    pendingReadbacks = []
+                    capture = null
+                    await renderer.render(plan.times[index])
+                    const changed = await applyInputs(plan.frames[index])
+                    if (changed) await renderer.render(plan.times[index])
+                    if (renderCase.settleMs && (index === 0 || changed)) {
+                        await renderer.pipeline.whenAsyncInitsSettled?.()
+                        let settled = false
+                        const deadline = performance.now() + renderCase.settleMs
+                        while (performance.now() < deadline) {
+                            const previous = capture
+                            await deviceBackend.device?.queue?.onSubmittedWorkDone?.()
+                            await new Promise(resolve => setTimeout(resolve, 250))
+                            await renderer.render(plan.times[index])
+                            await deviceBackend.device?.queue?.onSubmittedWorkDone?.()
+                            if (previous && capture && previous.data.length === capture.data.length && previous.data.every((value, i) => value === capture.data[i])) {
+                                settled = true
+                                break
+                            }
+                        }
+                        if (!settled) throw new Error(`${effectId}: presented frame did not settle`)
+                    }
+                    if (!capture) throw new Error(`${effectId}: no canvas presentation occurred`)
+                    const readbacks = await Promise.all(pendingReadbacks)
+                    const failedReadback = readbacks.find(result => result.error)
+                    if (failedReadback) throw new Error(failedReadback.error)
+                    if (readbacks.length !== presentations - beforePresentations) throw new Error('A presented texture was not checked')
+                    captures.push({ ...capture, frame: plan.frames[index], time: plan.times[index],
+                        finiteSamples: readbacks.reduce((total, result) => total + result.value.samples, 0),
+                        presentCount: presentations - beforePresentations, targetPassCount: targetPasses - beforePasses })
+                }
+                await deviceBackend.device?.queue?.onSubmittedWorkDone?.()
+                return { captures, gpu, targetPasses }
+            } finally {
+                if (deviceBackend && executePass) deviceBackend.executePass = executePass
+                if (deviceBackend && present) deviceBackend.present = present
+                try { await renderer.dispose() }
+                finally {
+                    for (const image of decodedImages) image.close()
+                    canvas.remove()
+                }
+            }
+        }, { baseUrl, backend, effectId, renderCase, packages, mode, plan, engine,
+            notes: (renderCase.midiInputs || []).flatMap(input => midiNoteOnMessages([input])) })
+        assert.deepEqual(errors, [], `${mode}/${backend}/${effectId}: browser errors`)
+        if (mode === 'native') assert.deepEqual(moduleRequests, [], 'native loading fetched a generated effect module')
+        let coreSha256
+        const effectSha256 = {}
+        if (mode === 'bundles') {
+            const observedCores = await Promise.all(coreReads)
+            assert.equal(observedCores.length, 1, 'Exactly one delivered core must be observed')
+            assert.ok(!observedCores[0].error, observedCores[0].error)
+            coreSha256 = observedCores[0].sha256
+            assert.equal(coreSha256, crypto.createHash('sha256').update(fs.readFileSync(path.join(coreBundles, 'shaders/noisemaker-shaders-core.esm.js'))).digest('hex'),
+                'The observed core differs from the requested artifact')
+            assert.deepEqual(moduleRequests, [], 'bundle loading fetched a generated effect module')
+            assert.deepEqual(sourceRequests, [], 'bundle loading fetched checkout runtime source')
+            for (const loaded of await Promise.all(effectReads)) {
+                assert.ok(!loaded.error, loaded.error)
+                assert.ok(renderCase.effects.includes(loaded.id), `${loaded.id}: unexpected effect bundle`)
+                assert.ok(!Object.hasOwn(effectSha256, loaded.id), `${loaded.id}: duplicate effect bundle response`)
+                assert.equal(loaded.sha256, crypto.createHash('sha256').update(fs.readFileSync(path.join(bundles, 'effects', `${loaded.id}.js`))).digest('hex'),
+                    `${loaded.id}: observed effect bytes differ from the requested artifact`)
+                effectSha256[loaded.id] = loaded.sha256
+            }
+            for (const id of renderCase.effects) {
+                assert.ok(bundleRequests.some(url => url === `${engine.bundlePath}/${id}.js`), `${id}: its delivered effect bundle was not requested`)
+                assert.ok(effectSha256[id], `${id}: its delivered effect bytes were not observed`)
+            }
+        }
+        const captures = result.captures.map(capture => ({ frame: capture.frame, time: capture.time, finiteSamples: capture.finiteSamples,
+            ...validatePresentedFrame(capture, renderCase.resolution) }))
+        if (artifactDir) {
+            const directory = path.join(artifactDir, mode, backend, effectId)
+            fs.mkdirSync(directory, { recursive: true })
+            for (const capture of result.captures) {
+                fs.writeFileSync(path.join(directory, `${capture.frame}.png`), PNG.sync.write({
+                    width: capture.width, height: capture.height, data: Buffer.from(capture.data),
+                }))
+            }
+        }
+        return { mode, backend, effectId, scenario: 'catalog', status: 'passed', frames: plan.frames,
+            presentedFrames: captures.length, captures, gpu: result.gpu, targetPasses: result.targetPasses,
+            ...(coreSha256 ? { coreSha256, effectSha256 } : {}) }
+    } catch (error) {
+        if (timedOut) throw new Error(`${mode}/${backend}/${effectId}: render timed out after ${timeoutMs}ms`, { cause: error })
+        throw error
+    } finally {
+        clearTimeout(deadline)
+        await page.close()
+    }
+}

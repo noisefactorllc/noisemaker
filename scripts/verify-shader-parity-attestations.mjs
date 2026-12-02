@@ -48,11 +48,11 @@ function changedFiles() {
 
     const base = resolveBase()
     const tracked = base
-        ? git(['diff', '--name-only', base, 'HEAD', '--', 'shaders/effects']).split('\n').filter(Boolean)
+        ? git(['diff', '--name-only', base, 'HEAD']).split('\n').filter(Boolean)
         : process.env.CI
-            ? git(['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', 'HEAD', '--', 'shaders/effects']).split('\n').filter(Boolean)
-            : git(['diff', '--name-only', 'HEAD', '--', 'shaders/effects']).split('\n').filter(Boolean)
-    const untracked = git(['ls-files', '--others', '--exclude-standard', '--', 'shaders/effects'])
+            ? git(['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', 'HEAD']).split('\n').filter(Boolean)
+            : git(['diff', '--name-only', 'HEAD']).split('\n').filter(Boolean)
+    const untracked = git(['ls-files', '--others', '--exclude-standard'])
         .split('\n').filter(Boolean)
     return [...new Set([...tracked, ...untracked])]
 }

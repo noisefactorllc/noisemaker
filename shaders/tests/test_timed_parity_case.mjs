@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+    PARITY_ATTESTATION_SCHEMA_VERSION,
     timelineTimes,
     validateParityAttestation,
     validateParityCase,
@@ -33,7 +34,7 @@ const timed = (timeline = {}, extra = {}) => untimed({
 const texture = (extra = {}) => ({ effect: EFFECT, uniform: 'inputTex', width: 1, height: 1, data: [1, 2, 3, 255], ...extra })
 const frame = () => ({ width: 8, height: 8, nonzeroRgbPixels: 64, nonzeroAlphaPixels: 64, uniqueColors: 9 })
 const attestation = (extra = {}) => ({
-    schemaVersion: 1,
+    schemaVersion: PARITY_ATTESTATION_SCHEMA_VERSION,
     effect: EFFECT,
     sourceHash: 's',
     caseHash: 'c',

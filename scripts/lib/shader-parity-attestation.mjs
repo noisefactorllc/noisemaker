@@ -1,10 +1,119 @@
 import crypto from 'node:crypto'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { Linter } from 'eslint'
 
 import { jumpLimit, stepsPerLoop } from '../../shaders/src/runtime/simulation-clock.js'
+import { normalizePortableDefinition } from '../../shaders/src/portable/definition.js'
+import { MARCHER_RECIPES } from '../../shaders/scripts/generate-marcher-shaders.mjs'
 
-export const PARITY_ATTESTATION_SCHEMA_VERSION = 1
+export const PARITY_ATTESTATION_SCHEMA_VERSION = 2
+
+const renderCasesPath = 'shaders/tests/fixtures/portable/render-cases.json'
+const sharedEntrypoints = [
+    'shaders/src/index.js',
+    'scripts/lib/portable-catalog.mjs',
+    'scripts/attest-shader-parity.mjs',
+]
+const marcherGenerator = 'shaders/scripts/generate-marcher-shaders.mjs'
+const moduleParser = new Linter()
+const parsedModules = new Map()
+const trackedIndexes = new Map()
+
+function trackedSourceFiles(repoRoot) {
+    const marker = path.join(repoRoot, '.git')
+    if (!fs.existsSync(marker)) return null // Standalone package/contract fixtures have no Git index.
+    const directory = fs.statSync(marker).isDirectory() ? marker
+        : path.resolve(repoRoot, fs.readFileSync(marker, 'utf8').trim().replace(/^gitdir: /, ''))
+    const index = path.join(directory, 'index')
+    const stat = fs.statSync(index, { bigint: true, throwIfNoEntry: false })
+    const identity = stat ? `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}` : 'empty'
+    const previous = trackedIndexes.get(repoRoot)
+    if (previous?.identity === identity) return previous.files
+    const result = spawnSync('git', ['ls-files', '--cached', '-z'], { cwd: repoRoot, encoding: 'utf8' })
+    if (result.status !== 0) throw new Error(`Cannot enumerate tracked source: ${result.stderr || result.error?.message}`)
+    const files = new Set(result.stdout.split('\0').filter(Boolean))
+    trackedIndexes.set(repoRoot, { identity, files })
+    return files
+}
+
+function requireTrackedSource(repoRoot, file, tracked = trackedSourceFiles(repoRoot)) {
+    const relative = path.relative(repoRoot, file).split(path.sep).join('/')
+    if (tracked && !tracked.has(relative)) {
+        throw new Error(`untracked source ${relative}: stage intended source files or remove incidental files before collecting evidence`)
+    }
+}
+
+// JSON formatting is not source behavior. Declaration order is: globals,
+// choices and named passes retain insertion order through normalization.
+function sourceBytes(file) {
+    const bytes = fs.readFileSync(file)
+    return file.endsWith('.json') ? Buffer.from(JSON.stringify(JSON.parse(bytes.toString('utf8')))) : bytes
+}
+
+function hashEntry(hash, name, bytes) {
+    hash.update(name).update('\0').update(String(bytes.length)).update('\0').update(bytes).update('\0')
+}
+
+function moduleDependencies(file) {
+    const source = fs.readFileSync(file, 'utf8')
+    const previous = parsedModules.get(file)
+    if (previous?.source === source) return previous.dependencies
+    const dependencies = new Set()
+    const add = node => {
+        if (node?.type === 'Literal' && typeof node.value === 'string' && node.value.startsWith('.')) dependencies.add(node.value)
+    }
+    const messages = moduleParser.verify(source, [{
+        languageOptions: { ecmaVersion: 'latest', sourceType: 'module' },
+        plugins: { parity: { rules: { dependencies: { create: () => ({
+            ImportDeclaration: node => add(node.source),
+            ExportNamedDeclaration: node => add(node.source),
+            ExportAllDeclaration: node => add(node.source),
+            ImportExpression: node => add(node.source),
+            NewExpression: node => {
+                const base = node.arguments[1]
+                if (node.callee.type === 'Identifier' && node.callee.name === 'URL' &&
+                    base?.type === 'MemberExpression' && base.object.type === 'MetaProperty' &&
+                    base.object.meta.name === 'import' && base.property.name === 'url') add(node.arguments[0])
+            },
+        }) } } } },
+        rules: { 'parity/dependencies': 'error' },
+    }], { allowInlineConfig: false, reportUnusedDisableDirectives: 'off' })
+    if (messages.length) throw new Error(`Cannot parse source dependency ${file}: ${messages.map(message => message.message).join('; ')}`)
+    const result = [...dependencies]
+    parsedModules.set(file, { source, dependencies: result })
+    return result
+}
+
+/** Static module/resource closure, plus the catalog's explicit runtime entry points. */
+export function paritySourceFiles(repoRoot, parityCase) {
+    if (!Array.isArray(parityCase?.effects) || parityCase.effects.length === 0) throw new Error('parity case must list at least one effect')
+    const root = fs.realpathSync(repoRoot)
+    const tracked = trackedSourceFiles(root)
+    const seeds = parityCase.effects.flatMap(id => effectSourceFiles(root, id))
+    for (const entry of sharedEntrypoints) {
+        const file = path.join(root, entry)
+        if (fs.existsSync(file)) seeds.push(file)
+    }
+    if (MARCHER_RECIPES.some(recipe => parityCase.effects.includes(recipe.effect))) {
+        seeds.push(path.join(root, marcherGenerator))
+    }
+    for (const mesh of parityCase.meshInputs || []) seeds.push(path.join(root, mesh.path))
+    const files = new Set()
+    function visit(file) {
+        const resolved = fs.realpathSync(file)
+        if (!resolved.startsWith(`${root}${path.sep}`)) throw new Error(`Source dependency escapes repository: ${file}`)
+        requireTrackedSource(root, resolved, tracked)
+        if (files.has(resolved)) return
+        files.add(resolved)
+        if (/\.[cm]?js$/.test(resolved)) {
+            for (const dependency of moduleDependencies(resolved)) visit(path.resolve(path.dirname(resolved), dependency))
+        }
+    }
+    for (const file of seeds) visit(file)
+    return [...files].sort()
+}
 
 export function isReadbackPerformanceWarning(type, message) {
     // Pixel certification deliberately performs synchronous GPU readback.
@@ -32,16 +141,12 @@ export function effectDirectory(repoRoot, effectId) {
 }
 
 export function effectSourceFiles(repoRoot, effectId) {
+    repoRoot = fs.realpathSync(repoRoot)
     const dir = effectDirectory(repoRoot, effectId)
-    // An effect's definition.json is its authored definition, when it has one,
-    // and its definition.js is generated from it. An effect without one hashes
-    // as before.
-    const files = [
-        path.join(dir, 'definition.js'),
-        path.join(dir, 'definition.json'),
-        ...filesRecursively(path.join(dir, 'glsl')),
-        ...filesRecursively(path.join(dir, 'wgsl')),
-    ].filter((file) => fs.existsSync(file))
+    const evidence = new Set(['parity-case.json', 'parity-attestation.json', 'help.md'])
+    const files = filesRecursively(dir).filter(file => !evidence.has(path.relative(dir, file)))
+    const tracked = trackedSourceFiles(repoRoot)
+    for (const file of files) requireTrackedSource(repoRoot, file, tracked)
 
     if (!fs.existsSync(path.join(dir, 'definition.js')) ||
         !fs.existsSync(path.join(dir, 'glsl')) ||
@@ -52,40 +157,41 @@ export function effectSourceFiles(repoRoot, effectId) {
 }
 
 export function computeEffectSourceHash(repoRoot, effectId) {
+    repoRoot = fs.realpathSync(repoRoot)
     const hash = crypto.createHash('sha256')
+    hashEntry(hash, 'schema', Buffer.from(String(PARITY_ATTESTATION_SCHEMA_VERSION)))
     for (const file of effectSourceFiles(repoRoot, effectId)) {
         const relative = path.relative(repoRoot, file).split(path.sep).join('/')
-        const content = fs.readFileSync(file)
-        hash.update(relative)
-        hash.update('\0')
-        hash.update(String(content.length))
-        hash.update('\0')
-        hash.update(content)
-        hash.update('\0')
+        hashEntry(hash, relative, sourceBytes(file))
     }
     return hash.digest('hex')
 }
 
 export function computeParitySourceHash(repoRoot, parityCase) {
-    if (!Array.isArray(parityCase?.effects) || parityCase.effects.length === 0) {
-        throw new Error('parity case must list at least one effect')
-    }
-    const effectIds = [...new Set(parityCase.effects)].sort()
+    repoRoot = fs.realpathSync(repoRoot)
     const hash = crypto.createHash('sha256')
-    for (const effectId of effectIds) {
-        assertEffectId(effectId)
-        hash.update(effectId)
-        hash.update('\0')
-        hash.update(computeEffectSourceHash(repoRoot, effectId))
-        hash.update('\0')
+    const files = paritySourceFiles(repoRoot, parityCase)
+    hashEntry(hash, 'schema', Buffer.from(String(PARITY_ATTESTATION_SCHEMA_VERSION)))
+    for (const file of files) {
+        hashEntry(hash, path.relative(repoRoot, file).split(path.sep).join('/'), sourceBytes(file))
     }
-    // A mesh fixture is rendered input like the effect sources: editing the
-    // OBJ must make the evidence stale. Cases without meshes hash as before.
-    for (const mesh of parityCase.meshInputs || []) {
-        hash.update(`mesh:${mesh.path}`)
-        hash.update('\0')
-        hash.update(computeFileHash(path.join(repoRoot, mesh.path)))
-        hash.update('\0')
+    hashEntry(hash, 'parity-case', Buffer.from(JSON.stringify(parityCase)))
+    for (const effectId of [...new Set(parityCase.effects)].sort()) {
+        const definitionPath = path.join(effectDirectory(repoRoot, effectId), 'definition.json')
+        if (fs.existsSync(definitionPath)) {
+            const definition = JSON.parse(fs.readFileSync(definitionPath, 'utf8'))
+            const normalized = normalizePortableDefinition(definition)
+            hashEntry(hash, `normalized:${effectId}`, Buffer.from(JSON.stringify(normalized)))
+        }
+    }
+    const casesFile = path.join(repoRoot, renderCasesPath)
+    if (fs.existsSync(casesFile)) {
+        const { cases, ...policy } = JSON.parse(fs.readFileSync(casesFile, 'utf8'))
+        hashEntry(hash, 'render-policy', Buffer.from(JSON.stringify(policy)))
+        for (const effectId of [...new Set(parityCase.effects)].sort()) {
+            if (!cases?.[effectId]) throw new Error(`${effectId}: render case is missing`)
+            hashEntry(hash, `render-case:${effectId}`, Buffer.from(JSON.stringify(cases[effectId])))
+        }
     }
     return hash.digest('hex')
 }
@@ -139,25 +245,26 @@ export function changedEffectIds(files) {
     const ids = new Set()
     for (const file of files) {
         const normalized = file.split(path.sep).join('/')
-        const match = normalized.match(/^shaders\/effects\/([^/]+)\/([^/]+)\/(definition\.js|definition\.json|glsl\/|wgsl\/|parity-(?:case|attestation)\.json)/)
+        const match = normalized.match(/^shaders\/effects\/([^/]+)\/([^/]+)\/(.+)/)
+        if (match?.[3] === 'help.md') continue
         if (match) ids.add(`${match[1]}/${match[2]}`)
     }
     return [...ids].sort()
 }
 
 export function affectedParityEffectIds(repoRoot, files) {
+    repoRoot = fs.realpathSync(repoRoot)
     const changed = changedEffectIds(files)
     const affected = new Set(changed)
-    const changedMeshes = new Set(files.map((file) => file.split(path.sep).join('/'))
-        .filter((file) => /^share\/meshes\/[^/]+\.obj$/.test(file)))
-    if (changed.length === 0 && changedMeshes.size === 0) return []
+    const changedPaths = new Set(files.map(file => file.split(path.sep).join('/')))
 
     const effectsRoot = path.join(repoRoot, 'shaders/effects')
     for (const casePath of filesRecursively(effectsRoot).filter((file) => path.basename(file) === 'parity-case.json')) {
         const parityCase = JSON.parse(fs.readFileSync(casePath, 'utf8'))
-        const usesChangedMesh = (parityCase.meshInputs || []).some((mesh) => changedMeshes.has(mesh.path))
-        if (!usesChangedMesh && (!Array.isArray(parityCase.effects) ||
-            !parityCase.effects.some((effectId) => affected.has(effectId)))) continue
+        const directlyChanged = parityCase.effects?.some(effectId => changed.includes(effectId))
+        const sharedChanged = changedPaths.has(renderCasesPath) || sharedEntrypoints.some(file => changedPaths.has(file))
+        if (!directlyChanged && !sharedChanged && !paritySourceFiles(repoRoot, parityCase)
+            .some(file => changedPaths.has(path.relative(repoRoot, file).split(path.sep).join('/')))) continue
 
         const relative = path.relative(effectsRoot, casePath).split(path.sep)
         if (relative.length === 3) affected.add(`${relative[0]}/${relative[1]}`)

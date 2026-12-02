@@ -195,6 +195,10 @@
         "demo/shaders/lib/portable-host.js": {
             "role": "portable-package"
         },
+        "scripts/attest-portable-catalog.mjs": {
+            "role": "discovery",
+            "note": "requires native definitions for every catalog ID before recording parity evidence"
+        },
         "scripts/audit-portable-migration.mjs": {
             "role": "generated-module",
             "note": "lists the definition.js IDs of a commit and imports each module, as the catalog baseline records them"
@@ -433,6 +437,10 @@
         "shaders/tests/test_portable_capability_declarations.mjs": {
             "role": "portable-package"
         },
+        "shaders/tests/test_portable_catalog_attestation.mjs": {
+            "role": "discovery",
+            "note": "tests complete catalog attestation and rejects missing native definitions"
+        },
         "shaders/tests/test_portable_catalog_baseline.mjs": {
             "role": "discovery",
             "note": "the catalog baseline check"
@@ -528,6 +536,10 @@
         "shaders/tests/test_seeded_scopes.mjs": {
             "role": "generated-module"
         },
+        "shaders/tests/test_shader_parity_source_closure.mjs": {
+            "role": "source-hash",
+            "note": "tests tracked transitive source and resource coverage of parity hashes"
+        },
         "shaders/tests/test_shader_parity_attestation.mjs": {
             "role": "source-hash",
             "note": "tests the parity source hash"
@@ -581,6 +593,16 @@
         },
         "shaders/tests/validate-webgpu-all.mjs": {
             "role": "discovery"
+        },
+        "shaders/tests/portable-presented-catalog.mjs": {
+            "role": "discovery"
+        },
+        "shaders/tests/test_portable_presented_catalog.mjs": {
+            "role": "fixture"
+        },
+        "shaders/tests/test_portable_async_capture.mjs": {
+            "role": "text-reader",
+            "note": "delays the real generated overlay initializer in a served test fixture to require capture after asynchronous completion"
         }
     }
 }
