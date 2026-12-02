@@ -949,8 +949,30 @@ export class Pipeline {
             // Check if effect has a real asyncInit (not the base class no-op)
             if (!effectDef._configAsyncInit && effectDef.asyncInit === Effect.prototype.asyncInit) continue
 
-            this._startAsyncInit(pass.nodeId, effectDef)
+            this._startAsyncInit(pass.nodeId, effectDef, { params: this._compiledAsyncParams(pass, effectDef) })
         }
+    }
+
+    /**
+     * Compiled per-node params for one asyncInit node. pass.uniforms holds
+     * the node's DSL arguments and globals defaults at compile time, keyed
+     * by uniform name; map them to param names over the host's
+     * globalUniforms, with the effect's globals defaults as the last
+     * fallback. Node-compiled values win over globals: setUniform() keeps
+     * both in sync for uniforms the host sets, and a node's own DSL
+     * arguments must not be clobbered by an unrelated global.
+     * @param {object} pass - Graph pass with compiled uniforms
+     * @param {object} effectDef - Effect definition with globals specs
+     * @returns {object} Params for asyncInit(context.params)
+     */
+    _compiledAsyncParams(pass, effectDef) {
+        const params = { ...this.globalUniforms }
+        for (const [paramName, spec] of Object.entries(effectDef.globals || {})) {
+            const uniform = spec.uniform || paramName
+            const value = pass.uniforms?.[uniform] ?? spec.default
+            if (value !== undefined) params[paramName] = value
+        }
+        return params
     }
 
     /**
