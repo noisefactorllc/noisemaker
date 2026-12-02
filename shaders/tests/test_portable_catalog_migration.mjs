@@ -66,6 +66,10 @@ const B11 = [
     'filter/spiral', 'filter/step', 'filter/stipple', 'filter/texture', 'filter/threshold',
     'filter/tile', 'filter/tint', 'filter/translate', 'filter/tunnel', 'filter/vaseline',
 ]
+const B18 = [
+    'synth/newton', 'synth/osc2d', 'synth/pattern', 'synth/perlin',
+    'synth/polygon', 'synth/sacredGeometry', 'synth/shape', 'synth/subdivide',
+]
 const B15 = [
     'mixer/alphaMask', 'mixer/applyMode', 'mixer/cellSplit', 'mixer/centerMask',
     'mixer/channelCombine', 'mixer/distortion', 'mixer/focusBlur',
@@ -187,6 +191,9 @@ test('the tracked waves match the baseline and bound the live conversion set', (
     }
     for (const id of B11) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 11 is missing its definition.json`)
+    }
+    for (const id of B18) {
+        if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 18 is missing its definition.json`)
     }
     for (const id of B15) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 15 is missing its definition.json`)
