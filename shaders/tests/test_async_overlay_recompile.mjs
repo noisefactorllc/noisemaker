@@ -232,10 +232,11 @@ async function main() {
             `meanAbsDiff=${meanAbsDiff(reseeded, recompiled).toFixed(2)}`)
         await page.close()
 
-        // --- Case 4: the compiled seed must reach asyncInit on compile
-        // (GAP-116). Before initAsyncEffects passed pass.uniforms, every
-        // compile drew the overlay from empty params, so worm-traced
-        // fibers rendered seed 1's layout regardless of the DSL seed.
+        // --- Compiled-seed delivery: the compiled seed must reach asyncInit
+        // on compile (GAP-116). Before initAsyncEffects passed
+        // pass.uniforms, every compile drew the overlay from empty params,
+        // so worm-traced fibers rendered seed 1's layout regardless of the
+        // DSL seed.
         const seededPage = await newHarnessPage(browser, baseUrl, consoleMessages)
         assert.equal(await seededPage.evaluate((dsl) => window.compileDsl(dsl), fibersDsl), 'WebGL2')
         const seedOne = await pollUntilStable(seededPage,
