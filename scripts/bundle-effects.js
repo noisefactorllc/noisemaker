@@ -19,6 +19,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import { build } from 'esbuild'
 import { minifyShader } from './shader-minifier.js'
+import { assertNativeCatalogIfRetired } from './lib/portable-catalog.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
@@ -392,6 +393,9 @@ export default effectDef;
  * Build mini-bundle for a single effect
  */
 async function buildEffectBundle(namespace, effectName, manifest, minifyShaders) {
+    assertNativeCatalogIfRetired(path.join(effectsDir, namespace, effectName), {
+        effectId: `${namespace}/${effectName}`,
+    })
     const tempDir = path.join(distDir, '.temp', namespace)
     fs.mkdirSync(tempDir, { recursive: true })
 

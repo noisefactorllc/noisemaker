@@ -8,7 +8,7 @@
 import { readdirSync, existsSync, writeFileSync, statSync } from 'fs';
 import { resolve, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { baselineExportShapes, readCatalogMetadata } from '../../scripts/lib/portable-catalog.mjs';
+import { assertNativeCatalogIfRetired, baselineExportShapes, readCatalogMetadata } from '../../scripts/lib/portable-catalog.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(SCRIPT_DIR, '..', '..');
@@ -102,7 +102,8 @@ function sortKeys(obj) {
  * The manifest of the effects under `effectsRoot`, with its keys sorted, as
  * main() writes it.
  */
-export async function buildManifest(effectsRoot = EFFECTS_ROOT, { exportShapes = baselineExportShapes().shapes } = {}) {
+export async function buildManifest(effectsRoot = EFFECTS_ROOT, { exportShapes = baselineExportShapes().shapes, allowLegacyCatalog = false } = {}) {
+    assertNativeCatalogIfRetired(effectsRoot, { allowLegacyCatalog });
     const manifest = {};
     const shapes = exportShapes;
 
@@ -119,14 +120,14 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, { exportShapes =
         for (const entry of entries) {
             const effectDir = join(nsDir, entry);
             if (!statSync(effectDir).isDirectory()) continue;
-            if (!existsSync(join(effectDir, 'definition.js'))) continue;
+            if (!existsSync(join(effectDir, 'definition.js')) && !existsSync(join(effectDir, 'definition.json'))) continue;
 
             const effectId = `${namespace}/${entry}`;
             const effectManifest = scanEffect(effectDir);
 
             // The effect's metadata, from its definition.json or its legacy
             // definition.js, through the catalog reader.
-            const definition = await readCatalogMetadata(effectDir, { exportShapes: shapes });
+            const definition = await readCatalogMetadata(effectDir, { exportShapes: shapes, allowLegacyCatalog: allowLegacyCatalog ? true : undefined });
 
             const description = text(definition.description);
             if (description) effectManifest.description = description;

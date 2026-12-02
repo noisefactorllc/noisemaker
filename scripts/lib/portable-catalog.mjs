@@ -30,6 +30,43 @@ import { definitionSchema } from '../../shaders/tests/definition-schema.js'
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const EFFECTS_ROOT = path.join(REPO_ROOT, 'shaders/effects')
 const BASELINE = path.join(REPO_ROOT, 'shaders/tests/fixtures/portable/catalog-baseline.json')
+const WAVES = path.join(REPO_ROOT, 'shaders/tests/fixtures/portable/waves.json')
+
+function canonicalPath(targetPath) {
+    const resolved = path.resolve(targetPath)
+    try {
+        return fs.realpathSync(resolved)
+    } catch {
+        return resolved
+    }
+}
+
+function isRepoCatalogPath(targetPath) {
+    const target = canonicalPath(targetPath)
+    const root = canonicalPath(EFFECTS_ROOT)
+    return target === root || target.startsWith(`${root}${path.sep}`)
+}
+
+/** True once the catalog migration reaches Wave E (`through === 'E'` in `waves.json`). */
+export function legacyCatalogRetired(wavesPath = WAVES) {
+    if (!fs.existsSync(wavesPath)) return false
+    return JSON.parse(fs.readFileSync(wavesPath, 'utf8')).through === 'E'
+}
+
+/**
+ * Enforce JSON-only catalog discovery and builds once `waves.json` reaches
+ * Wave E. Applies only to paths under the repository catalog so external
+ * test fixtures and author packages keep their own handling.
+ */
+export function assertNativeCatalogIfRetired(targetPath, { allowLegacyCatalog = false, effectId } = {}) {
+    if (!isRepoCatalogPath(targetPath) || !legacyCatalogRetired()) return
+    if (allowLegacyCatalog) {
+        throw new Error('allowLegacyCatalog is not permitted for the repository catalog at Wave E')
+    }
+    if (effectId && !fs.existsSync(path.join(targetPath, 'definition.json'))) {
+        throw new Error(`${effectId}: has no definition.json, and the legacy catalog is retired at Wave E`)
+    }
+}
 
 // The first line of every generated module, which also marks it as generated.
 export const GENERATED_HEADER = '// Generated from definition.json by scripts/migrate-portable-effects.mjs. Do not edit.'
@@ -268,10 +305,16 @@ function withStarter(schema, starter) {
  * Readers of a definition use this, never the text of a definition.js, whose
  * generated form is not the legacy form.
  */
-export async function readCatalogMetadata(dir, { exportShapes } = {}) {
+export async function readCatalogMetadata(dir, { exportShapes, allowLegacyCatalog } = {}) {
+    const effectId = path.resolve(dir).split(path.sep).slice(-2).join('/')
+    assertNativeCatalogIfRetired(dir, { allowLegacyCatalog: Boolean(allowLegacyCatalog) })
     if (fs.existsSync(path.join(dir, 'definition.json'))) {
         const { definition, starter } = readEffectDefinition(dir, { exportShapes })
         return withStarter(definition, starter)
+    }
+    assertNativeCatalogIfRetired(dir, { allowLegacyCatalog: Boolean(allowLegacyCatalog), effectId })
+    if (allowLegacyCatalog === false) {
+        throw new Error(`${effectId}: has no definition.json, and the legacy catalog is not allowed`)
     }
     const file = path.join(dir, 'definition.js')
     if (!fs.existsSync(file)) return null
@@ -323,6 +366,7 @@ function effectDirectories(effectsRoot) {
  * the catalog baseline's).
  */
 export async function readPortableCatalog({ effectsRoot = EFFECTS_ROOT, allowLegacyCatalog = false, legacyIds, exportShapes } = {}) {
+    assertNativeCatalogIfRetired(effectsRoot, { allowLegacyCatalog })
     const baseline = (!legacyIds || !exportShapes) ? baselineExportShapes() : null
     const trusted = new Set(legacyIds ?? baseline.effectIds)
     const shapes = exportShapes ?? baseline.shapes
@@ -346,6 +390,7 @@ export async function readPortableCatalog({ effectsRoot = EFFECTS_ROOT, allowLeg
             entries.push({ effectId, directory, definition: definitionSchema(instance), shaders: read.shaders, exportKind: shape.exportKind, source: 'json' })
             continue
         }
+        assertNativeCatalogIfRetired(directory, { allowLegacyCatalog, effectId })
         if (!allowLegacyCatalog) throw new Error(`${effectId}: has no definition.json, and the legacy catalog is not allowed`)
         if (!trusted.has(effectId)) throw new Error(`${effectId}: its definition.js is not one of the catalog's own, so it is not run`)
         const module = await import(pathToFileURL(path.join(directory, 'definition.js')).href)

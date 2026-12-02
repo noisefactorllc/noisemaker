@@ -301,26 +301,44 @@ test('the migration keeps generated wrappers current and requires JSON-only disc
     }
 })
 
-test('the manifest generator, bundler and discovery refuse a legacy-only definition at Wave E', async () => {
-    if (readJson(WAVES_RELATIVE).through !== 'E') return
-
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-wave-e-'))
-    const load = file => import(pathToFileURL(path.join(root, file)).href)
+function createLegacyBoundaryFixture(through) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), `portable-wave-${through.toLowerCase()}-`))
     const id = 'synth/legacyBoundary'
+    for (const part of ['scripts', 'shaders/src', 'shaders/scripts', 'shaders/tests/definition-schema.js', 'demo/shaders/lib', 'share']) {
+        fs.cpSync(path.join(REPO_ROOT, part), path.join(root, part), { recursive: true })
+    }
+    fs.mkdirSync(path.dirname(path.join(root, WAVES_RELATIVE)), { recursive: true })
+    fs.writeFileSync(path.join(root, WAVES_RELATIVE), JSON.stringify({ through, added: {}, waves: { A: [], B: [id], C: [], D: [], E: [] } }))
+    fs.writeFileSync(path.join(root, BASELINE_RELATIVE), JSON.stringify({ effectIds: [id], exportKinds: [[id, 'instance']] }))
+    fs.writeFileSync(path.join(root, 'package.json'), '{"type":"module"}')
+    const directory = path.join(root, 'shaders/effects', id)
+    fs.mkdirSync(directory, { recursive: true })
+    fs.writeFileSync(path.join(directory, 'definition.js'), 'export default { name: "Boundary fixture", namespace: "synth", func: "legacyBoundary", globals: {}, passes: [] }\n')
+    fs.writeFileSync(path.join(root, 'shaders/effects/manifest.json'), JSON.stringify({ [id]: {} }))
+    return { root, id }
+}
+
+function runBundlerStub(root, effectName, buildReached) {
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import { registerHooks } from 'node:module';
+        import { pathToFileURL } from 'node:url';
+        const url = 'data:text/javascript,' + encodeURIComponent('export function build() { throw new Error(${JSON.stringify(buildReached)}) }');
+        registerHooks({ resolve(specifier, context, next) {
+            return specifier === 'esbuild' ? { url, shortCircuit: true } : next(specifier, context);
+        }});
+        const file = process.argv[1];
+        process.argv = [process.execPath, file, '--namespace', 'synth', '--effect', ${JSON.stringify(effectName)}];
+        await import(pathToFileURL(file).href);
+    `, path.join(root, 'scripts/bundle-effects.js')], { cwd: root, encoding: 'utf8' })
+    assert.ifError(child.error)
+    return { status: child.status, output: `${child.stdout}\n${child.stderr}` }
+}
+
+test('the manifest generator, bundler and discovery refuse a legacy-only definition at Wave E', async () => {
+    const { root } = createLegacyBoundaryFixture('E')
+    const load = file => import(pathToFileURL(path.join(root, file)).href)
     const accepted = []
     try {
-        for (const part of ['scripts', 'shaders/src', 'shaders/scripts', 'shaders/tests/definition-schema.js', 'demo/shaders/lib', 'share']) {
-            fs.cpSync(path.join(REPO_ROOT, part), path.join(root, part), { recursive: true })
-        }
-        fs.mkdirSync(path.dirname(path.join(root, WAVES_RELATIVE)), { recursive: true })
-        fs.writeFileSync(path.join(root, WAVES_RELATIVE), JSON.stringify({ through: 'E', added: {}, waves: { A: [], B: [id], C: [], D: [], E: [] } }))
-        fs.writeFileSync(path.join(root, BASELINE_RELATIVE), JSON.stringify({ effectIds: [id], exportKinds: [[id, 'instance']] }))
-        fs.writeFileSync(path.join(root, 'package.json'), '{"type":"module"}')
-        const directory = path.join(root, 'shaders/effects', id)
-        fs.mkdirSync(directory, { recursive: true })
-        fs.writeFileSync(path.join(directory, 'definition.js'), 'export default { name: "Boundary fixture", namespace: "synth", func: "legacyBoundary", globals: {}, passes: [] }\n')
-        fs.writeFileSync(path.join(root, 'shaders/effects/manifest.json'), JSON.stringify({ [id]: {} }))
-
         const { buildManifest } = await load('shaders/scripts/generate-shader-manifest.mjs')
         const { readPortableCatalog: discover } = await load('scripts/lib/portable-catalog.mjs')
         for (const [name, invoke] of [['manifest generator', buildManifest], ['discovery', discover]]) {
@@ -337,23 +355,71 @@ test('the manifest generator, bundler and discovery refuse a legacy-only definit
         // Exercise the bundler's own entry point. The esbuild stub refuses to
         // generate anything if legacy input gets as far as the build stage.
         const buildReached = 'TEST REACHED ESBUILD'
-        const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
-            import { registerHooks } from 'node:module';
-            import { pathToFileURL } from 'node:url';
-            const url = 'data:text/javascript,' + encodeURIComponent('export function build() { throw new Error(${JSON.stringify(buildReached)}) }');
-            registerHooks({ resolve(specifier, context, next) {
-                return specifier === 'esbuild' ? { url, shortCircuit: true } : next(specifier, context);
-            }});
-            const file = process.argv[1];
-            process.argv = [process.execPath, file, '--namespace', 'synth', '--effect', 'legacyBoundary'];
-            await import(pathToFileURL(file).href);
-        `, path.join(root, 'scripts/bundle-effects.js')], { cwd: root, encoding: 'utf8' })
-        assert.ifError(child.error)
-        const output = `${child.stdout}\n${child.stderr}`
-        if (child.status === 0 || output.includes(buildReached)) accepted.push('bundler')
+        const { status, output } = runBundlerStub(root, 'legacyBoundary', buildReached)
+        if (status === 0 || output.includes(buildReached)) accepted.push('bundler')
         else assert.match(output, LEGACY_ERROR, `bundler must refuse legacy definitions explicitly: ${output}`)
 
         assert.deepEqual(accepted, [], 'these Wave E entry points still accept legacy-only definitions')
+
+        // External test fixtures outside shaders/effects keep legacy handling even at Wave E.
+        const externalRoot = path.join(root, 'external-fixture')
+        const externalDir = path.join(externalRoot, 'synth/externalLegacy')
+        fs.mkdirSync(externalDir, { recursive: true })
+        fs.writeFileSync(path.join(externalDir, 'definition.js'), 'export default { name: "External fixture", namespace: "synth", func: "externalLegacy", globals: {}, passes: [] }\n')
+        const externalShapes = new Map([['synth/externalLegacy', { exportKind: 'instance' }]])
+        const externalEntries = await discover({
+            effectsRoot: externalRoot, allowLegacyCatalog: true,
+            legacyIds: ['synth/externalLegacy'], exportShapes: externalShapes,
+        })
+        assert.deepEqual(externalEntries.map(entry => [entry.effectId, entry.source]), [['synth/externalLegacy', 'legacy']])
+        const externalManifest = await buildManifest(externalRoot, { exportShapes: externalShapes })
+        assert.ok(externalManifest['synth/externalLegacy'], 'external fixture manifest still reads legacy fixtures at Wave E')
+
+        // Once the repo effect has a native definition.json + generated wrapper,
+        // Wave E allows normal discovery/manifest/bundling while still refusing allowLegacyCatalog: true.
+        const { generateWrapper, readDefinitionJson } = await load('scripts/lib/portable-catalog.mjs')
+        const nativeDir = path.join(root, 'shaders/effects/synth/legacyBoundary')
+        fs.mkdirSync(path.join(nativeDir, 'glsl'), { recursive: true })
+        fs.writeFileSync(path.join(nativeDir, 'glsl/main.glsl'), '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n')
+        fs.writeFileSync(path.join(nativeDir, 'definition.json'), JSON.stringify({
+            format: 'noisemaker-portable-effect', version: 2, name: 'Boundary fixture', namespace: 'synth', func: 'legacyBoundary',
+            description: 'Wave E boundary fixture', tags: ['color'], globals: {},
+            passes: { main: { program: 'main', inputs: {}, outputs: { color: 'outputTex' } } },
+        }, null, 2) + '\n')
+        const readNative = readDefinitionJson(nativeDir, { catalog: true })
+        assert.deepEqual(readNative.diagnostics, [], 'native Wave E fixture definition.json must be valid')
+        fs.writeFileSync(path.join(nativeDir, 'definition.js'), generateWrapper({ definition: readNative.definition, exportKind: 'instance' }))
+        const nativeEntries = await discover({})
+        assert.deepEqual(nativeEntries.map(entry => [entry.effectId, entry.source]), [['synth/legacyBoundary', 'json']])
+        const nativeManifest = await buildManifest()
+        assert.ok(nativeManifest['synth/legacyBoundary'], 'manifest generator reads native definition.json at Wave E')
+        const nativeBundle = runBundlerStub(root, 'legacyBoundary', buildReached)
+        assert.ok(nativeBundle.output.includes(buildReached), `bundler must proceed for native definition.json at Wave E: ${nativeBundle.output}`)
+        await assert.rejects(() => discover({ allowLegacyCatalog: true }), LEGACY_ERROR, 'discovery still refuses allowLegacyCatalog: true at Wave E')
+        await assert.rejects(() => buildManifest(undefined, { allowLegacyCatalog: true }), LEGACY_ERROR, 'manifest generator still refuses allowLegacyCatalog: true at Wave E')
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+    }
+})
+
+test('earlier waves (A through D) keep legacy catalog discovery, manifest generation and bundling', async () => {
+    const { root, id } = createLegacyBoundaryFixture('D')
+    const load = file => import(pathToFileURL(path.join(root, file)).href)
+    try {
+        const { buildManifest } = await load('shaders/scripts/generate-shader-manifest.mjs')
+        const { legacyCatalogRetired, readPortableCatalog: discover } = await load('scripts/lib/portable-catalog.mjs')
+        for (const through of ['A', 'B', 'C', 'D']) {
+            fs.writeFileSync(path.join(root, WAVES_RELATIVE), JSON.stringify({ through, added: {}, waves: { A: [], B: [id], C: [], D: [], E: [] } }))
+            assert.equal(legacyCatalogRetired(), false, `through=${through} must not retire legacy catalog fallback`)
+        }
+        await assert.rejects(() => discover({}), LEGACY_ERROR, 'discovery still requires allowLegacyCatalog before Wave E')
+        const entries = await discover({ allowLegacyCatalog: true })
+        assert.deepEqual(entries.map(entry => [entry.effectId, entry.source]), [[id, 'legacy']])
+        const manifest = await buildManifest()
+        assert.ok(manifest[id], 'manifest generator still reads legacy catalog definitions before Wave E')
+        const buildReached = 'TEST REACHED ESBUILD'
+        const { output } = runBundlerStub(root, 'legacyBoundary', buildReached)
+        assert.ok(output.includes(buildReached), `bundler must still reach esbuild before Wave E: ${output}`)
     } finally {
         fs.rmSync(root, { recursive: true, force: true })
     }

@@ -23,7 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import {
     EFFECTS_ROOT, baselineExportShapes, definedMethods, generateWrapper, instantiateCatalogDefinition,
-    readCatalogMetadata, readDefinitionJson, readPortableCatalog,
+    legacyCatalogRetired, readCatalogMetadata, readDefinitionJson, readPortableCatalog,
 } from '../../scripts/lib/portable-catalog.mjs'
 import { buildManifest } from '../scripts/generate-shader-manifest.mjs'
 import { convertEffects, wrapperDrift } from '../../scripts/migrate-portable-effects.mjs'
@@ -123,7 +123,7 @@ test('the catalog reader reads a definition.json first, and a legacy definition.
         /synth\/fixtureLegacy: has no definition\.json, and the legacy catalog is not allowed/)
     await assert.rejects(() => readPortableCatalog({ effectsRoot: FIXTURE_CATALOG, allowLegacyCatalog: true, legacyIds: [], exportShapes: FIXTURE_SHAPES }),
         /synth\/fixtureLegacy: its definition\.js is not one of the catalog's own, so it is not run/)
-    const catalog = await readPortableCatalog({ allowLegacyCatalog: true })
+    const catalog = await readPortableCatalog(legacyCatalogRetired() ? {} : { allowLegacyCatalog: true })
     assert.deepEqual(catalog.map(entry => entry.effectId), baselineExportShapes().effectIds.slice().sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
         'the repository catalog reads as the baseline lists it')
 })
