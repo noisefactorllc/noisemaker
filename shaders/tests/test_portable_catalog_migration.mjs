@@ -21,6 +21,10 @@ const A1 = [
 const A2 = ['filter/fibers', 'render/meshRender', 'render/pointsRender', 'render/render3d', 'synth/media']
 const A = new Set([...A1, ...A2])
 const B1 = ['synth/noise', 'synth/testPattern']
+const B3 = [
+    'filter/normalize', 'filter/oilPaint', 'filter/outline', 'filter/photocopy',
+    'filter/pixelSort', 'filter/plasticWrap', 'filter/reindex', 'filter/relief', 'filter/scatter',
+]
 const B15 = [
     'mixer/alphaMask', 'mixer/applyMode', 'mixer/cellSplit', 'mixer/centerMask',
     'mixer/channelCombine', 'mixer/distortion', 'mixer/focusBlur',
@@ -98,6 +102,9 @@ test('the tracked waves match the baseline and bound the live conversion set', (
     for (const id of readJson(WAVES_RELATIVE).waves.A) assert.ok(converted.has(id), `${id}: a Wave A ID is not converted`)
     for (const id of B1) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 1 is missing its definition.json`)
+    }
+    for (const id of B3) {
+        if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 3 is missing its definition.json`)
     }
     for (const id of B15) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 15 is missing its definition.json`)
