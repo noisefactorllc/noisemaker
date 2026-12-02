@@ -447,6 +447,12 @@
         "shaders/tests/test_portable_definition.mjs": {
             "role": "portable-package"
         },
+        "shaders/tests/test_portable_developer_examples.mjs": {
+            "role": "portable-package"
+        },
+        "shaders/tests/test_portable_developer_examples_render.mjs": {
+            "role": "portable-package"
+        },
         "shaders/tests/test_portable_docs.mjs": {
             "role": "portable-package"
         },
