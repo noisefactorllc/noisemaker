@@ -33,6 +33,10 @@ const B4 = [
     'filter/smooth', 'filter/stamp', 'filter/strokes', 'filter/temporalAberration',
     'filter/unsharpMask', 'filter/watercolor', 'filter/wormhole',
 ]
+const B6 = [
+    'filter/dither', 'filter/edge', 'filter/emboss', 'filter/extrude', 'filter/flipMirror',
+    'filter/fxaa', 'filter/glowingEdge', 'filter/glyphMap', 'filter/grain', 'filter/grime',
+]
 const B7 = [
     'filter/halftone', 'filter/hatch', 'filter/historicPalette', 'filter/invert', 'filter/lens',
     'filter/lensFlare', 'filter/lensWarp', 'filter/lightLeak', 'filter/lighting', 'filter/lowPoly',
@@ -138,6 +142,9 @@ test('the tracked waves match the baseline and bound the live conversion set', (
     }
     for (const id of B4) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 4 is missing its definition.json`)
+    }
+    for (const id of B6) {
+        if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 6 is missing its definition.json`)
     }
     for (const id of B7) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 7 is missing its definition.json`)
