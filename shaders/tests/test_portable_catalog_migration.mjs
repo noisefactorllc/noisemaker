@@ -84,6 +84,10 @@ const B17 = [
 ]
 const B19 = ['synth/cellularAutomata', 'synth/mnca', 'synth/navierStokes', 'synth/reactionDiffusion']
 const C1 = ['render/pointsEmit', 'points/heightGrid', 'render/pointsBillboardRender']
+const C2 = [
+    'points/attractor', 'points/buddhabrot', 'points/dla', 'points/flock', 'points/flow',
+    'points/hydraulic', 'points/lenia', 'points/life', 'points/physarum', 'points/physical',
+]
 const C3 = ['synth3d/cell3d', 'synth3d/cellularAutomata3d', 'synth3d/reactionDiffusion3d', 'synth3d/shape3d']
 const E = new Set(['filter/scratches', 'filter/strayHair'])
 const B = new Set(['filter', 'mixer', 'synth'])
@@ -211,6 +215,9 @@ test('the tracked waves match the baseline and bound the live conversion set', (
     }
     for (const id of C1) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave C batch 1 is missing its definition.json`)
+    }
+    for (const id of C2) {
+        if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave C batch 2 is missing its definition.json`)
     }
     for (const id of C3) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave C batch 3 is missing its definition.json`)
