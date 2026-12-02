@@ -106,6 +106,7 @@ const D1 = [
     'classicNoisedeck/fractal', 'classicNoisedeck/moodscape', 'classicNoisedeck/noise',
     'classicNoisedeck/shapes', 'classicNoisedeck/shapes3d',
 ]
+const E1 = ['filter/scratches', 'filter/strayHair']
 const E = new Set(['filter/scratches', 'filter/strayHair'])
 const B = new Set(['filter', 'mixer', 'synth'])
 const C = new Set(['synth3d', 'filter3d', 'points', 'render'])
@@ -257,21 +258,30 @@ test('the tracked waves match the baseline and bound the live conversion set', (
     for (const id of D1) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave D batch 1 is missing its definition.json`)
     }
+    for (const id of E1) {
+        if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave E batch 1 is missing its definition.json`)
+    }
 })
 
-// The two Wave A effects whose behavior is a provider's declare it in their definition.json,
-// with the bindings and options their legacy modules passed. The fibers recipe is data the
+// The Wave A and Wave E effects whose behavior is a provider's declare it in their definition.json,
+// with the bindings and options their legacy modules passed. Each worm-overlay recipe is data the
 // declaration owns (the descriptor's recipe option is an object); it must stay the recipe the
 // catalog's overlays draw.
-test('the provider effects of Wave A declare their capability with the legacy bindings and recipe', async () => {
+test('the provider effects of Waves A and E declare their capability with the legacy bindings and recipe', async () => {
     const { WORM_OVERLAY_RECIPES } = await import('../src/portable/providers/worm-overlay.js')
     const declared = id => readJson(`shaders/effects/${id}/definition.json`).capabilities
-    assert.deepEqual(declared('filter/fibers'), [{ id: 'noisemaker/worm-overlay', version: 1,
-        options: { recipe: JSON.parse(JSON.stringify(WORM_OVERLAY_RECIPES.fibers)) },
-        bindings: { parameters: { seed: 'seed', density: 'density' }, textures: { overlay: 'overlayTex' } } }])
+    for (const [id, recipe] of [
+        ['filter/fibers', WORM_OVERLAY_RECIPES.fibers],
+        ['filter/scratches', WORM_OVERLAY_RECIPES.scratches],
+        ['filter/strayHair', WORM_OVERLAY_RECIPES.strayHair],
+    ]) {
+        assert.deepEqual(declared(id), [{ id: 'noisemaker/worm-overlay', version: 1,
+            options: { recipe: JSON.parse(JSON.stringify(recipe)) },
+            bindings: { parameters: { seed: 'seed', density: 'density' }, textures: { overlay: 'overlayTex' } } }])
+    }
     assert.deepEqual(declared('synth/media'), [{ id: 'noisemaker/media-dimensions', version: 1,
         bindings: { parameters: { size: 'imageSize' } } }])
-    for (const [id, namespace] of [['filter/fibers', 'filter'], ['synth/media', 'synth']]) {
+    for (const [id, namespace] of [['filter/fibers', 'filter'], ['filter/scratches', 'filter'], ['filter/strayHair', 'filter'], ['synth/media', 'synth']]) {
         assert.equal(readJson(`shaders/effects/${id}/definition.json`).namespace, namespace, `${id}: the catalog namespace`)
     }
 })
@@ -279,7 +289,12 @@ test('the provider effects of Wave A declare their capability with the legacy bi
 // A generated module registers the engine's providers through its own side-effect import, so it
 // works as the first and only module a host loads, as a bundle is.
 test('a converted provider effect works when its generated module is the only module loaded', () => {
-    for (const [id, methods] of [['filter/fibers', ['asyncInit']], ['synth/media', ['onInit', 'onUpdate', 'setMediaDimensions']]]) {
+    for (const [id, methods] of [
+        ['filter/fibers', ['asyncInit']],
+        ['filter/scratches', ['asyncInit']],
+        ['filter/strayHair', ['asyncInit']],
+        ['synth/media', ['onInit', 'onUpdate', 'setMediaDimensions']],
+    ]) {
         const file = path.join(EFFECTS_ROOT, ...id.split('/'), 'definition.js')
         const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
             import { pathToFileURL } from 'node:url';
