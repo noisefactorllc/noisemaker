@@ -1,19 +1,21 @@
+// Generated from definition.json by scripts/migrate-portable-effects.mjs. Do not edit.
 import { Effect } from '../../../src/runtime/effect.js'
 
 export default new Effect({
-    name: "Mandala",
-    namespace: "synth",
-    func: "mandala",
-    tags: ["geometric", "pattern"],
-    openCategories: ["general", "layers"],
-
-    description: "N-fold symmetric mandala generator",
-    globals: {
+    "name": "Mandala",
+    "namespace": "synth",
+    "func": "mandala",
+    "description": "N-fold symmetric mandala generator",
+    "tags": [
+        "geometric",
+        "pattern"
+    ],
+    "globals": {
         "scale": {
             "type": "float",
-            "default": 10.0,
-            "min": 1.0,
-            "max": 20.0,
+            "default": 10,
+            "min": 1,
+            "max": 20,
             "uniform": "scale",
             "ui": {
                 "label": "scale",
@@ -22,9 +24,9 @@ export default new Effect({
         },
         "rotation": {
             "type": "float",
-            "default": 0.0,
-            "min": -180.0,
-            "max": 180.0,
+            "default": 0,
+            "min": -180,
+            "max": 180,
             "uniform": "rotation",
             "ui": {
                 "label": "rotation",
@@ -34,8 +36,8 @@ export default new Effect({
         "thickness": {
             "type": "float",
             "default": 0.2,
-            "min": 0.0,
-            "max": 1.0,
+            "min": 0,
+            "max": 1,
             "uniform": "thickness",
             "ui": {
                 "label": "thickness",
@@ -45,8 +47,8 @@ export default new Effect({
         "smoothness": {
             "type": "float",
             "default": 0.02,
-            "min": 0.0,
-            "max": 1.0,
+            "min": 0,
+            "max": 1,
             "uniform": "smoothness",
             "ui": {
                 "label": "smoothness",
@@ -78,9 +80,9 @@ export default new Effect({
             "default": 0,
             "uniform": "shape",
             "choices": {
-                dot: 2,
-                petal: 0,
-                triangle: 1
+                "dot": 2,
+                "petal": 0,
+                "triangle": 1
             },
             "ui": {
                 "label": "shape",
@@ -104,7 +106,7 @@ export default new Effect({
             "type": "float",
             "default": 1.5,
             "min": 0.5,
-            "max": 3.0,
+            "max": 3,
             "uniform": "layerSpacing",
             "ui": {
                 "label": "spacing",
@@ -114,9 +116,9 @@ export default new Effect({
         },
         "twist": {
             "type": "float",
-            "default": 0.0,
-            "min": -45.0,
-            "max": 45.0,
+            "default": 0,
+            "min": -45,
+            "max": 45,
             "uniform": "twist",
             "ui": {
                 "label": "twist",
@@ -126,9 +128,9 @@ export default new Effect({
         },
         "shapeGrowth": {
             "type": "float",
-            "default": 0.0,
-            "min": -1.0,
-            "max": 1.0,
+            "default": 0,
+            "min": -1,
+            "max": 1,
             "uniform": "shapeGrowth",
             "ui": {
                 "label": "growth",
@@ -138,7 +140,11 @@ export default new Effect({
         },
         "fgColor": {
             "type": "color",
-            "default": [1.0, 1.0, 1.0],
+            "default": [
+                1,
+                1,
+                1
+            ],
             "uniform": "fgColor",
             "ui": {
                 "label": "fg color",
@@ -148,7 +154,11 @@ export default new Effect({
         },
         "bgColor": {
             "type": "color",
-            "default": [0.0, 0.0, 0.0],
+            "default": [
+                0,
+                0,
+                0
+            ],
             "uniform": "bgColor",
             "ui": {
                 "label": "bg color",
@@ -161,13 +171,13 @@ export default new Effect({
             "default": 0,
             "uniform": "animation",
             "choices": {
-                none: 0,
-                counterRotate: 4,
-                differential: 3,
-                pulse: 2,
-                ripple: 6,
-                rotate: 1,
-                spiralWave: 5
+                "none": 0,
+                "counterRotate": 4,
+                "differential": 3,
+                "pulse": 2,
+                "ripple": 6,
+                "rotate": 1,
+                "spiralWave": 5
             },
             "ui": {
                 "label": "animation",
@@ -186,31 +196,44 @@ export default new Effect({
                 "label": "speed",
                 "control": "slider",
                 "category": "animation",
-                "enabledBy": { "param": "animation", "neq": 0 }
+                "enabledBy": {
+                    "param": "animation",
+                    "neq": 0
+                }
             }
         },
         "pulseDepth": {
             "type": "float",
             "default": 0.15,
-            "min": 0.0,
-            "max": 1.0,
+            "min": 0,
+            "max": 1,
             "uniform": "pulseDepth",
             "ui": {
                 "label": "depth",
                 "control": "slider",
                 "category": "animation",
-                "enabledBy": { "param": "animation", "in": [2, 6] }
+                "enabledBy": {
+                    "param": "animation",
+                    "in": [
+                        2,
+                        6
+                    ]
+                }
             }
         }
     },
-    passes: [
+    "passes": [
         {
-            name: "main",
-            program: "mandala",
-            inputs: {},
-            outputs: {
-                color: "outputTex"
+            "name": "main",
+            "program": "mandala",
+            "inputs": {},
+            "outputs": {
+                "color": "outputTex"
             }
         }
+    ],
+    "openCategories": [
+        "general",
+        "layers"
     ]
 })
