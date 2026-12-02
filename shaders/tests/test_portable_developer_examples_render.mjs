@@ -16,7 +16,9 @@
  * - empty-directory unfamiliar author effect (create -> ZIP -> render v1 -> modify -> ZIP -> reload & render v2)
  */
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -532,6 +534,110 @@ test('worked Portable examples and empty-directory author workflow render on Web
                     assert.equal(parity.mismatchedPixels, 0, `${label} parity: ${JSON.stringify(parity)}`)
                 }
             } finally {
+                fs.rmSync(workdir, { recursive: true, force: true })
+            }
+        })
+
+        await t.test('empty-directory author package hot-reloads live in demo/shaders/package.html on file edits', async () => {
+            const workdir = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-author-hotreload-'))
+            const effectDir = path.join(workdir, 'author-hot-reload')
+            fs.mkdirSync(path.join(effectDir, 'glsl'), { recursive: true })
+            fs.mkdirSync(path.join(effectDir, 'wgsl'), { recursive: true })
+            const def = {
+                format: 'noisemaker-portable-effect',
+                version: 2,
+                name: 'Author Hot Reload',
+                func: 'authorHotReload',
+                namespace: 'user',
+                starter: true,
+                tags: ['color'],
+                globals: {},
+                passes: {
+                    main: { program: 'hot', inputs: {}, outputs: { fragColor: 'outputTex' } },
+                },
+                defaultProgram: 'search user\nauthorHotReload().write(o0)\nrender(o0)',
+            }
+            const writeColor = (r, g, b) => {
+                fs.writeFileSync(path.join(effectDir, 'definition.json'), JSON.stringify(def, null, 2) + '\n')
+                fs.writeFileSync(path.join(effectDir, 'glsl/hot.glsl'),
+                    `#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main() { fragColor = vec4(${r}, ${g}, ${b}, 1.0); }\n`)
+                fs.writeFileSync(path.join(effectDir, 'wgsl/hot.wgsl'),
+                    `@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(${r}, ${g}, ${b}, 1.0); }\n`)
+            }
+            writeColor('1.0', '0.0', '0.0')
+
+            const authorServer = http.createServer((req, res) => {
+                const pathname = new URL(req.url, 'http://127.0.0.1').pathname.replace(/^\/+/, '')
+                const filePath = path.resolve(effectDir, pathname)
+                const headers = {
+                    'Access-Control-Allow-Origin': '*',
+                    'Access-Control-Expose-Headers': 'ETag, Last-Modified',
+                }
+                if (!filePath.startsWith(effectDir + path.sep) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+                    res.writeHead(404, headers)
+                    res.end()
+                    return
+                }
+                const bytes = fs.readFileSync(filePath)
+                const etag = `"${crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16)}"`
+                headers['ETag'] = etag
+                headers['Content-Type'] = filePath.endsWith('.json') ? 'application/json' : 'text/plain'
+                res.writeHead(200, headers)
+                res.end(req.method === 'HEAD' ? undefined : bytes)
+            })
+
+            const page = await browser.newPage({ viewport: { width: 128, height: 128 } })
+            const errors = []
+            page.on('pageerror', err => errors.push(err.message))
+            page.on('console', msg => {
+                if (msg.type() === 'error' && !/Failed to load resource/.test(msg.text())) {
+                    errors.push(msg.text())
+                }
+            })
+            try {
+                await new Promise(resolve => authorServer.listen(0, '127.0.0.1', resolve))
+                const authorUrl = `http://127.0.0.1:${authorServer.address().port}/`
+                await page.goto(`${baseUrl}/demo/shaders/package.html?package=${encodeURIComponent(authorUrl)}`, { waitUntil: 'networkidle' })
+                await page.waitForFunction(() => {
+                    const el = document.getElementById('status')
+                    return el && el.className === 'success' && /Loaded/.test(el.textContent || '')
+                }, null, { timeout: 20000 })
+
+                const sampleCenter = () => page.evaluate(async () => {
+                    const renderer = window.__portableCanvasRenderer
+                    renderer.stop()
+                    await renderer.render(0)
+                    const pixels = await renderer.pipeline.backend.readPixels(renderer.pipeline.surfaces.get('o0').read)
+                    const idx = ((pixels.height >> 1) * pixels.width + (pixels.width >> 1)) * 4
+                    return Array.from(pixels.data.subarray(idx, idx + 4))
+                })
+
+                assert.deepEqual(await sampleCenter(), [255, 0, 0, 255], 'initial empty-directory author package renders red')
+
+                await page.evaluate(() => {
+                    const status = document.getElementById('status')
+                    window.__hotEvents = []
+                    new MutationObserver(() => {
+                        window.__hotEvents.push({ text: status.textContent, className: status.className })
+                    }).observe(status, { childList: true, characterData: true, attributes: true, subtree: true })
+                })
+
+                writeColor('0.0', '1.0', '0.0')
+
+                await page.waitForFunction(() => {
+                    const events = window.__hotEvents || []
+                    const trigger = events.findIndex(ev => /Shader changes detected, reloading/.test(ev.text))
+                    if (trigger < 0) return false
+                    const el = document.getElementById('status')
+                    return events.slice(trigger + 1).some(ev => ev.className === 'success' && /Loaded/.test(ev.text)) &&
+                        el && el.className === 'success' && /Loaded/.test(el.textContent || '')
+                }, null, { timeout: 20000 })
+
+                assert.deepEqual(await sampleCenter(), [0, 255, 0, 255], 'edited empty-directory author package hot-reloads to green')
+                assert.deepEqual(errors, [], `unexpected viewer errors: ${errors.join('\n')}`)
+            } finally {
+                await page.close()
+                await new Promise(resolve => authorServer.close(resolve))
                 fs.rmSync(workdir, { recursive: true, force: true })
             }
         })

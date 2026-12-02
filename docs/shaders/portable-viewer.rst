@@ -128,8 +128,9 @@ of the worked examples under ``shaders/portable/examples/``:
       node scripts/package-portable.mjs path/to/my-effect/ my-effect.zip
 
 4. Preview and hot-reload the directory in the viewer. If your author directory
-   lives outside the Noisemaker checkout, serve it with CORS enabled (for
-   example ``npx http-server path/to/my-effect -p 8002 --cors``) and open:
+   lives outside the Noisemaker checkout, serve it with CORS enabled (and
+   expose ``ETag`` / ``Last-Modified`` headers for cross-origin change polling;
+   for example ``npx http-server path/to/my-effect -p 8002 --cors``) and open:
 
    .. code-block:: text
 
