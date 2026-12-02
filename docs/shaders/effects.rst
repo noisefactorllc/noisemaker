@@ -1062,10 +1062,27 @@ every program (``missing-backend``); without one it requires one complete
 language. It keeps every file's bytes, so ``packageFiles()`` gives back the
 same files.
 
+**Asset ownership.** Assets belong to the package that carries them. Any file
+that is not ``definition.json``, a shader stage, ``help.md``, or a version 2
+capability descriptor under ``capabilities/`` is preserved verbatim in
+``loaded.assets`` as raw bytes (including non-UTF-8 binary files) across
+loading, ZIP packaging, and workspace packing. Passes never bind assets by
+declaration: the host chooses when and how to upload a package's assets (for
+example ``renderer.loadOBJFromString()`` for OBJ meshes). Workspace-level
+assets (:ref:`portable-workspace`) remain owned by the workspace and are not
+implicitly copied when exporting a single effect.
+
+**Package identity and namespace rules.** Portable packages register only in
+the ``user`` namespace, as ``user.<func>`` and ``user/<func>``. A package
+cannot claim a built-in catalog namespace, cannot overwrite an existing
+``user.<func>`` registration in the same realm, and never displaces a built-in
+effect that owns the same bare function name (:ref:`portable-registration`).
+Choose a unique ``func`` identifier rather than copying a built-in effect ID.
+
 .. _portable-format-versions:
 
-8.2 Format Profiles
-^^^^^^^^^^^^^^^^^^^
+8.2 Format Profiles and Compatibility Policy
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 **Version 2.** A version 2 package declares its authoring profile with two
 top-level fields:
@@ -1089,18 +1106,38 @@ key is a DSL identifier, and the passes run in declaration order. This shape
 makes every supported older core refuse a version 2 package loudly instead of
 rendering it without its version 2 features.
 
-**Legacy (version 1 and 1.1).** A package with no ``format`` and ``version``
-marker takes the legacy path unchanged. Its ``passes`` is an array, and the
-omissions that legacy loading historically accepted still load: ``name`` when
-``func`` is present, ``namespace``, and the pass fields other than
-``program`` (Section 8.4).
+**Legacy (version 1 and 1.1) vs. version 2 scope.** A package with no
+``format`` and ``version`` marker takes the legacy path unchanged. Its
+``passes`` is an array, and the omissions that legacy loading historically
+accepted still load: ``name`` when ``func`` is present, ``namespace``, and
+the pass fields other than ``program`` (Section 8.4). Portable version 1.1
+already supported 3D volume atlases and geometry via ``outputTex3d``,
+``outputGeo``, parameter-sized textures, and pass viewports. Version 2
+completes the declarative contract for the full engine: keyed ``passes``, the
+complete pass/resource/parameter grammar, split GLSL vertex/fragment stages,
+mesh and binary asset preservation, declared host capabilities
+(Section 8.10), explicit refusal of inert fields, and the shared generated JSON
+Schema used by both external packages and the built-in catalog.
 
-**Unsupported versions.** A package that declares an explicit major version
-that the core does not know is refused with the diagnostic code
-``unsupported-version``, and nothing is registered.
+**Compatibility and version policy.**
 
-The multi-effect workspace envelope (:ref:`portable-workspace`) has its own
-version, independent of these profiles.
+- Additive extensions within major version ``2`` keep existing valid version 2
+  packages valid.
+- Breaking changes to required shapes or semantics increment the integer major
+  ``version``. A package that declares an explicit major version that the core
+  does not know is refused with the diagnostic code ``unsupported-version``,
+  and nothing is registered.
+- Legacy unversioned (version 1 and 1.1) packages continue to load on the
+  legacy path.
+- The multi-effect workspace envelope (:ref:`portable-workspace`) versions
+  independently of the effect format profile.
+
+**Standalone use.** The Portable format does not depend on Noisemaker's
+built-in effect catalog or the development viewer. A host can validate,
+package, load with ``loadPortablePackage()``, register with
+``CanvasRenderer.registerPortableEffect()``, and render Portable packages
+without calling ``loadManifest()`` or bundling catalog effects when its DSL
+programs reference only ``user`` effects.
 
 8.3 Top-Level Fields
 ^^^^^^^^^^^^^^^^^^^^
@@ -1415,18 +1452,50 @@ A valid Portable effect package SHOULD have:
 - A ``starter`` value that matches the effect type
 - ``min`` and ``max`` ranges on parameters with sliders
 
-The generated schema in Section 7 is the machine-readable form of these
-rules.
+The generated schema in Section 7
+(``shaders/portable/portable-effect.schema.json``) is the machine-readable form
+of these rules.
 
-To check a package, pass it to ``normalizePortableDefinition()`` in
-``shaders/src/portable/definition.js``. It returns ``{ profile, definition,
-diagnostics }`` and never throws. Each diagnostic has a ``code``, a ``path``
-such as ``globals.speed.ui.control`` or ``passes.blur_h``, and a ``message``.
-An empty ``diagnostics`` list means the package is valid. The schema checks
-the same structure in an editor or on the command line, without loading
-Noisemaker. The runtime validator also checks what a schema cannot state,
-such as an ``enabledBy`` reference or a uniform layout that matches its
-globals.
+**Authoring schema completion.** Point your editor's JSON schema association
+settings at ``shaders/portable/portable-effect.schema.json`` for
+``definition.json`` files (for example via VS Code's ``json.schemas`` matching
+``**/definition.json``). Do not add a ``"$schema"`` property inside
+``definition.json`` itself: version 2 sets ``additionalProperties: false`` and
+refuses unknown top-level keys with ``unknown-field``.
+
+**Command-line validation and packaging.** Two standalone Node scripts validate
+and package directories or ZIP archives without loading the effect catalog or
+running package code:
+
+.. code-block:: bash
+
+   node scripts/validate-portable.mjs path/to/my-effect/
+   node scripts/validate-portable.mjs path/to/my-effect/ --backend webgl2
+   node scripts/validate-portable.mjs path/to/my-effect/ --backend webgpu
+   node scripts/package-portable.mjs path/to/my-effect/ my-effect.zip
+   node scripts/validate-portable.mjs my-effect.zip
+
+**Diagnostics with file, field, and pass locations.** To check a package
+programmatically, pass a file map to ``loadPortablePackage()`` (or a parsed
+definition to ``normalizePortableDefinition()`` in
+``shaders/src/portable/definition.js``). Both return ``diagnostics`` and never
+throw. Each diagnostic has ``{ code, path, message }``, where ``path``
+identifies the exact location:
+
+- **File locations:** ``definition.json``, ``shaders/<program>``,
+  ``glsl/<program>.vert``, ``wgsl/<program>.wgsl``,
+  ``capabilities/<owner>/<name>/v<version>.json``, or an offending asset path
+- **Field locations:** top-level and nested definition paths such as
+  ``version``, ``namespace``, ``globals.speed.ui.control``, or
+  ``capabilities.0.options``
+- **Pass locations:** pass and pass-field paths such as ``passes.blur_h``,
+  ``passes.simulate.storageBuffers``, or ``passes.main.inputs.n``
+
+An empty ``diagnostics`` list means the package is structurally valid. The
+schema checks the same structure in an editor or on the command line without
+loading Noisemaker. The runtime validator also checks cross-field rules that
+JSON Schema cannot express, such as ``enabledBy`` references, capability
+descriptor matching, and uniform layouts matching declared globals.
 
 .. _portable-capabilities:
 
@@ -1641,3 +1710,34 @@ were, and the renderer's ``compile()`` rejects with that error without
 building another pipeline. An ``onInit`` of the candidate that ran before the
 failure is not run again in that pipeline, as each effect's ``onInit`` runs
 once per pipeline.
+
+8.11 Proposing Format Extensions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Every feature available to built-in catalog effects is expressible in the
+public Portable Effects Format. A proposal that adds a new declarative field,
+parameter type, pass property, resource form, or capability contract must:
+
+1. Declare the vocabulary in the shared declaration grammar
+   (``shaders/src/portable/grammar.js``) and implement its validation in
+   ``shaders/src/runtime/effect-validator.js`` and
+   ``shaders/src/portable/definition.js``.
+2. Regenerate the JSON Schema and documentation tables:
+
+   .. code-block:: bash
+
+      node shaders/scripts/generate-portable-schema.mjs
+      node shaders/scripts/generate-portable-tables.mjs
+
+3. Document the feature and its backend behavior in Section 8 of this
+   specification and in the relevant Portable guide.
+4. Add an independent non-catalog fixture in
+   ``shaders/tests/fixtures/portable/package-forms.json`` (and a rendered GPU
+   test when the feature changes runtime behavior).
+
+Two permanent automated tests enforce this contract on every push:
+``shaders/tests/test_portable_schema.mjs`` fails if any built-in catalog
+declaration does not validate against the public schema, and
+``shaders/tests/test_portable_package.mjs`` fails if any public grammar entry
+lacks an independent non-catalog fixture. Breaking format changes require a
+new integer major ``version`` (Section 8.2).

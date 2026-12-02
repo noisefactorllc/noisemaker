@@ -46,22 +46,29 @@ contains a definition, a fragment shader per backend, and optional documentation
    └── help.md             # optional, shown in the editor
 
 This is the **Portable Effects Format**, an open standard for sharing
-effects across Noise Factor applications. Its specification is
-:ref:`portable-format`, with a generated JSON Schema. The guides cover
+effects across Noise Factor applications. Its version 2 specification is
+:ref:`portable-format`, paired with the generated JSON Schema at
+``shaders/portable/portable-effect.schema.json``. The guides cover
 :ref:`packages <portable-packages>`, :ref:`parameters <portable-parameters>`,
-:ref:`shaders <portable-shaders>` and :ref:`the DSL <portable-dsl>`. The
-`portable <https://github.com/noisefactorllc/portable>`_ repository holds
-a working starter effect and a standalone viewer with live parameter
-controls (:ref:`portable-viewer`). To use the repository:
+:ref:`shaders <portable-shaders>`, :ref:`the DSL <portable-dsl>`, and
+:ref:`the local viewer <portable-viewer>`. This repository includes worked
+examples under ``shaders/portable/examples/``, standalone CLI tools
+(``scripts/validate-portable.mjs`` and ``scripts/package-portable.mjs``),
+the multi-effect workspace codec (``shaders/portable/workspace.mjs``), and the
+package viewer at ``demo/shaders/package.html`` (originally developed in the
+`portable <https://github.com/noisefactorllc/portable>`_ repository). To author
+a package from an empty directory:
 
-1. Clone it.
-2. Edit the effect directory.
-3. Run the viewer.
-4. Package the result as a zip.
-5. Import the zip with **file → import effect from zip...**.
+1. Create ``definition.json`` (version 2) plus ``glsl/`` and/or ``wgsl/``
+   shaders.
+2. Validate with ``node scripts/validate-portable.mjs <dir>``.
+3. Preview and hot-reload in ``demo/shaders/package.html`` or load standalone
+   with ``loadPortablePackage()`` and ``CanvasRenderer.registerPortableEffect()``.
+4. Package as a ZIP with ``node scripts/package-portable.mjs <dir> effect.zip``.
+5. Import the ZIP in a hosting app (for example **file → import effect from zip...**).
 
-`Foundry <https://foundry.noisedeck.app/>`_ provides the same workflow
-in the browser without a clone. The specification is not final and may change.
+`Foundry <https://foundry.noisedeck.app/>`_ provides a browser-based workflow
+without a local checkout.
 
 The shader uses ordinary fragment shader code, with no custom dialect or
 transpiler. GLSL ES 3.0 reads ``gl_FragCoord`` and writes ``out vec4 fragColor``.
@@ -100,8 +107,11 @@ The definition declares the properties that the engine cannot infer:
 .. code-block:: json
 
    {
+     "format": "noisemaker-portable-effect",
+     "version": 2,
      "name": "Gradient Sweep",
      "func": "gradientSweep",
+     "namespace": "user",
      "description": "A diagonal color gradient that rotates over time",
      "tags": ["color"],
      "starter": true,
@@ -119,14 +129,13 @@ The definition declares the properties that the engine cannot infer:
 
      "defaultProgram": "search user\n\ngradientSweep(speed: 1.0)\n  .write(o0)\n\nrender(o0)",
 
-     "passes": [
-       {
-         "name": "main",
+     "passes": {
+       "main": {
          "program": "gradientSweep",
          "inputs": {},
          "outputs": { "color": "outputTex" }
        }
-     ]
+     }
    }
 
 That is the entire contract. Once the directory exists, the DSL can call
@@ -134,13 +143,13 @@ That is the entire contract. Once the directory exists, the DSL can call
 controls, and it runs on both backends. Multi-pass
 effects declare intermediate textures and chain passes through them.
 
-Effects in this repository use the same shape with a JavaScript definition:
-``definition.js`` exports ``new Effect({...})``. This form adds compile-time
-defines, global enum references, and lifecycle hooks for state that persists
-across frames. The
+Built-in effects in this repository declare the same Portable version 2
+``definition.json`` format (instantiated by generated ``definition.js``
+modules), using host capabilities (:ref:`portable-capabilities`) where
+lifecycle behavior is needed. The
 `effect definition spec <https://docs.noisemaker.app/shaders/effects/>`_
-is the reference for that variant, and the effects under
-``shaders/effects/`` are two hundred-odd worked examples.
+is the reference, and the directories under ``shaders/portable/examples/``
+and ``shaders/effects/`` provide worked examples.
 
 shade-mcp is a shader development harness
 -----------------------------------------
@@ -240,10 +249,11 @@ Machine-readable references ship with the project:
 - The `language spec <https://docs.noisemaker.app/shaders/language/>`_,
   `pipeline spec <https://docs.noisemaker.app/shaders/pipeline/>`_, and
   `effect definition spec <https://docs.noisemaker.app/shaders/effects/>`_.
-- The Portable Effects specification, :ref:`portable-format`: format,
-  shader requirements and parameters. The
-  `portable <https://github.com/noisefactorllc/portable>`_ repository has a
-  starter effect to work from.
+- The Portable Effects Format specification, :ref:`portable-format`: version 2
+  schema (``shaders/portable/portable-effect.schema.json``), shader
+  requirements, parameters, capabilities, and worked examples under
+  ``shaders/portable/examples/`` (with legacy v1/v1.1 origins in the
+  `portable <https://github.com/noisefactorllc/portable>`_ repository).
 - Every effect carries a structured definition and an entry in the effect
   manifest, so the library is searchable by machine as well as by eye.
 

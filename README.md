@@ -21,7 +21,7 @@ To learn more about the individual effects you'll find in Noisemaker, visit the 
 - Dual rendering backends: WebGL2 and WebGPU
 - Runs straight from a CDN bundle and embeds in any page, no frontend framework required
 - External media, audio, and MIDI inputs
-- Portable effect packages carrying definitions, help docs, and shaders for both backends
+- [Portable effect packages](https://docs.noisemaker.app/shaders/portable-packages/) (format version 2, [specification](https://docs.noisemaker.app/shaders/effects/#portable-format)) carrying definitions, assets, help docs, and shaders for both backends
 - Python and JavaScript pipelines for offline CPU workflows (CLI, Docker, Colab notebook)
 - Multiple ports for running on other target platforms
 
@@ -43,7 +43,7 @@ Older code, but it still checks out:
 
 ## Bring your coding agent
 
-Coding agents can read the documentation in machine-readable form: [llms.txt](https://noisemaker.app/llms.txt) and [llms-full.txt](https://noisemaker.app/llms-full.txt). Every effect includes a structured definition and a manifest entry. These resources cover DSL composition and custom GLSL and WGSL effects in the [Portable Effects](https://github.com/noisefactorllc/portable) format.
+Coding agents can read the documentation in machine-readable form: [llms.txt](https://noisemaker.app/llms.txt) and [llms-full.txt](https://noisemaker.app/llms-full.txt). Every effect includes a structured definition and a manifest entry. These resources cover DSL composition and custom GLSL and WGSL effects in the [Portable Effects Format](https://docs.noisemaker.app/shaders/effects/#portable-format) (originating in the [portable](https://github.com/noisefactorllc/portable) repository), with worked examples under `shaders/portable/examples/` and CLI validation/packaging via `scripts/validate-portable.mjs` and `scripts/package-portable.mjs`.
 
 [shade-mcp](https://github.com/noisefactorllc/shade-mcp) drives a real browser to compile effects, render frames, check each uniform's effect, and compare WebGL2 with WebGPU. See [Building with coding agents](https://docs.noisemaker.app/coding-agents/) for the full workflow.
 

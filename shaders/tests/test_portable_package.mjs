@@ -8,8 +8,11 @@ import fs from 'node:fs'
 import test from 'node:test'
 
 import { CanvasRenderer, getEffect } from '../src/index.js'
-import { INERT_PASS_KEYS, PASS_KEYS, RESOURCE_FORMS } from '../src/portable/grammar.js'
+import * as grammar from '../src/portable/grammar.js'
+import { normalizeCapabilityDescriptor } from '../src/portable/descriptor.js'
 import { fileMapFromZip, loadPortablePackage, normalizePackagePath, packageFiles } from '../src/portable/package.js'
+
+const { INERT_PASS_KEYS, PASS_KEYS, RESOURCE_FORMS } = grammar
 
 const FORMS = JSON.parse(fs.readFileSync(new URL('./fixtures/portable/package-forms.json', import.meta.url), 'utf8'))
 
@@ -542,4 +545,204 @@ test('a legacy package keeps accepting an outputTex3d or outputGeo that nothing 
         assert.ok(result.definition, JSON.stringify(result.diagnostics))
         assert.equal(result.definition[field], 'missing')
     }
+})
+
+// Permanent public-spec gate: every public grammar entry in
+// shaders/src/portable/grammar.js must be demonstrated by an
+// independent non-catalog fixture (or explicitly refused when inert).
+function collectObservedGrammar(packageDefs, descriptorDefs) {
+    const seen = {
+        topLevel: new Set(),
+        globalTypes: new Set(),
+        globalSpecKeys: new Set(),
+        uiKeys: new Set(),
+        uiControls: new Set(),
+        enabledByOps: new Set(),
+        textureSpecKeys: new Set(),
+        textureFilters: new Set(),
+        samplerTypes: new Set(),
+        dimKeywords: new Set(),
+        dimSpecKeys: new Set(),
+        formats: new Set(),
+        drawModes: new Set(),
+        passTypes: new Set(),
+        pipelineInputs: new Set(),
+        pipelineOutputs: new Set(),
+        conditionContainers: new Set(),
+        layoutEntryKeys: new Set(),
+        byteLayoutKeys: new Set(),
+        capabilityKeys: new Set(),
+        bindingKinds: new Set(),
+        descriptorKeys: new Set(),
+        optionSchemaKeys: new Set(),
+        optionTypes: new Set(),
+        bindingSlotKeys: new Set(),
+        dependencyKinds: new Set(),
+        uploadOrientations: new Set(),
+    }
+
+    const recordDim = (dim) => {
+        if (typeof dim === 'string' && grammar.DIM_KEYWORDS.includes(dim)) seen.dimKeywords.add(dim)
+        if (dim && typeof dim === 'object' && !Array.isArray(dim)) {
+            for (const k of Object.keys(dim)) seen.dimSpecKeys.add(k)
+        }
+    }
+
+    const recordLayout = (layout) => {
+        const entries = Array.isArray(layout) ? layout : (layout && typeof layout === 'object' ? Object.values(layout).flat() : [])
+        for (const entry of entries) {
+            if (!entry || typeof entry !== 'object') continue
+            for (const k of Object.keys(entry)) {
+                if (grammar.LAYOUT_ENTRY_KEYS.includes(k)) seen.layoutEntryKeys.add(k)
+                if (grammar.BYTE_LAYOUT_KEYS.includes(k)) seen.byteLayoutKeys.add(k)
+            }
+        }
+    }
+
+    for (const def of packageDefs) {
+        for (const k of Object.keys(def)) seen.topLevel.add(k)
+        for (const spec of Object.values(def.globals || {})) {
+            if (spec.type) seen.globalTypes.add(spec.type)
+            for (const k of Object.keys(spec)) seen.globalSpecKeys.add(k)
+            if (spec.ui && typeof spec.ui === 'object') {
+                for (const k of Object.keys(spec.ui)) seen.uiKeys.add(k)
+                if (typeof spec.ui.control === 'string') seen.uiControls.add(spec.ui.control)
+                if (spec.ui.enabledBy && typeof spec.ui.enabledBy === 'object') {
+                    const walkEnabledBy = (node) => {
+                        if (!node || typeof node !== 'object') return
+                        if (Array.isArray(node)) { node.forEach(walkEnabledBy); return }
+                        for (const op of grammar.ENABLED_BY_OPS) {
+                            if (Object.hasOwn(node, op)) seen.enabledByOps.add(op)
+                        }
+                        if (node.and) walkEnabledBy(node.and)
+                        if (node.or) walkEnabledBy(node.or)
+                        if (node.not) walkEnabledBy(node.not)
+                    }
+                    walkEnabledBy(spec.ui.enabledBy)
+                }
+            }
+        }
+        for (const texMap of [def.textures, def.textures3d]) {
+            for (const tex of Object.values(texMap || {})) {
+                for (const k of Object.keys(tex)) seen.textureSpecKeys.add(k)
+                if (tex.format) seen.formats.add(tex.format)
+                if (tex.filter) seen.textureFilters.add(tex.filter)
+                recordDim(tex.width)
+                recordDim(tex.height)
+                recordDim(tex.depth)
+            }
+        }
+        for (const pass of Object.values(def.passes || {})) {
+            if (pass.type) seen.passTypes.add(pass.type)
+            if (pass.drawMode) seen.drawModes.add(pass.drawMode)
+            if (pass.viewport && typeof pass.viewport === 'object') {
+                recordDim(pass.viewport.width)
+                recordDim(pass.viewport.height)
+            }
+            if (pass.samplerTypes && typeof pass.samplerTypes === 'object') {
+                for (const s of Object.values(pass.samplerTypes)) seen.samplerTypes.add(s)
+            }
+            if (pass.conditions && typeof pass.conditions === 'object') {
+                for (const k of Object.keys(pass.conditions)) seen.conditionContainers.add(k)
+            }
+            for (const src of Object.values(pass.inputs || {})) {
+                if (typeof src === 'string') seen.pipelineInputs.add(src)
+            }
+            for (const dst of Object.values(pass.outputs || {})) {
+                if (typeof dst === 'string') seen.pipelineOutputs.add(dst)
+            }
+        }
+        if (def.uniformLayout) recordLayout(def.uniformLayout)
+        if (def.uniformLayouts && typeof def.uniformLayouts === 'object') {
+            for (const layout of Object.values(def.uniformLayouts)) recordLayout(layout)
+        }
+        for (const cap of def.capabilities || []) {
+            for (const k of Object.keys(cap)) seen.capabilityKeys.add(k)
+            if (cap.bindings && typeof cap.bindings === 'object') {
+                for (const k of Object.keys(cap.bindings)) seen.bindingKinds.add(k)
+            }
+        }
+    }
+
+    const recordOptionSchema = (schema) => {
+        if (!schema || typeof schema !== 'object') return
+        for (const k of Object.keys(schema)) seen.optionSchemaKeys.add(k)
+        if (schema.type) seen.optionTypes.add(schema.type)
+        if (schema.properties && typeof schema.properties === 'object') {
+            for (const child of Object.values(schema.properties)) recordOptionSchema(child)
+        }
+        if (schema.items) recordOptionSchema(schema.items)
+    }
+
+    for (const desc of descriptorDefs) {
+        for (const k of Object.keys(desc)) seen.descriptorKeys.add(k)
+        if (desc.uploadOrientation) seen.uploadOrientations.add(desc.uploadOrientation)
+        for (const opt of Object.values(desc.options || {})) recordOptionSchema(opt)
+        for (const kind of Object.keys(desc.bindings || {})) {
+            seen.bindingKinds.add(kind)
+            for (const slot of Object.values(desc.bindings[kind] || {})) {
+                for (const k of Object.keys(slot)) seen.bindingSlotKeys.add(k)
+            }
+        }
+        for (const k of Object.keys(desc.dependencies || {})) seen.dependencyKinds.add(k)
+    }
+    return seen
+}
+
+test('every public grammar vocabulary entry has an independent non-catalog fixture', async () => {
+    const positiveFixtures = [...FORMS.fixtures, ...(FORMS.grammarFixtures || [])].filter(f => f.kind === 'positive')
+    const packageDefs = []
+    for (const fixture of positiveFixtures) {
+        const pkgMap = fixtureFiles(fixture)
+        const loaded = loadPortablePackage(pkgMap)
+        assert.deepEqual(loaded.diagnostics, [], `fixture ${fixture.id} must load cleanly: ${JSON.stringify(loaded.diagnostics)}`)
+        if (FORMS.grammarFixtures?.includes(fixture)) {
+            const effect = await new CanvasRenderer().registerPortableEffect({ ...loaded.definition, shaders: loaded.shaders })
+            assert.equal(getEffect(`user.${loaded.definition.func}`), effect.instance, fixture.id)
+        }
+        packageDefs.push(JSON.parse(pkgMap.get('definition.json')))
+    }
+
+    const descriptorDefs = FORMS.descriptorFixtures || []
+    for (const entry of descriptorDefs) {
+        const result = normalizeCapabilityDescriptor(entry.descriptor)
+        assert.deepEqual(result.diagnostics, [], `descriptor fixture ${entry.id}: ${JSON.stringify(result.diagnostics)}`)
+    }
+
+    const seen = collectObservedGrammar(packageDefs, descriptorDefs.map(entry => entry.descriptor))
+    const required = [
+        ['DECLARATIVE_TOP_LEVEL_KEYS', grammar.DECLARATIVE_TOP_LEVEL_KEYS, seen.topLevel],
+        ['GLOBAL_TYPES', grammar.GLOBAL_TYPES, seen.globalTypes],
+        ['GLOBAL_SPEC_KEYS', grammar.GLOBAL_SPEC_KEYS, seen.globalSpecKeys],
+        ['UI_KEYS', grammar.UI_KEYS, seen.uiKeys],
+        ['UI_CONTROLS', grammar.UI_CONTROLS, seen.uiControls],
+        ['ENABLED_BY_OPS', grammar.ENABLED_BY_OPS, seen.enabledByOps],
+        ['TEXTURE_SPEC_KEYS', grammar.TEXTURE_SPEC_KEYS, seen.textureSpecKeys],
+        ['TEXTURE_FILTERS', grammar.TEXTURE_FILTERS, seen.textureFilters],
+        ['SAMPLER_TYPES', grammar.SAMPLER_TYPES, seen.samplerTypes],
+        ['DIM_KEYWORDS', grammar.DIM_KEYWORDS, seen.dimKeywords],
+        ['DIM_SPEC_KEYS (active)', grammar.DIM_SPEC_KEYS.filter(k => !grammar.INERT_DIM_SPEC_KEYS.includes(k)), seen.dimSpecKeys],
+        ['FORMATS', grammar.FORMATS, seen.formats],
+        ['DRAW_MODES', grammar.DRAW_MODES, seen.drawModes],
+        ['PASS_TYPES', grammar.PASS_TYPES, seen.passTypes],
+        ['PIPELINE_INPUTS (active)', grammar.PIPELINE_INPUTS.filter(k => !grammar.INERT_PIPELINE_INPUTS.includes(k)), seen.pipelineInputs],
+        ['PIPELINE_OUTPUTS', grammar.PIPELINE_OUTPUTS, seen.pipelineOutputs],
+        ['CONDITION_CONTAINER_KEYS', grammar.CONDITION_CONTAINER_KEYS, seen.conditionContainers],
+        ['LAYOUT_ENTRY_KEYS', grammar.LAYOUT_ENTRY_KEYS, seen.layoutEntryKeys],
+        ['BYTE_LAYOUT_KEYS', grammar.BYTE_LAYOUT_KEYS, seen.byteLayoutKeys],
+        ['CAPABILITY_KEYS', grammar.CAPABILITY_KEYS, seen.capabilityKeys],
+        ['BINDING_KINDS', grammar.BINDING_KINDS, seen.bindingKinds],
+        ['DESCRIPTOR_KEYS', grammar.DESCRIPTOR_KEYS, seen.descriptorKeys],
+        ['OPTION_SCHEMA_KEYS', grammar.OPTION_SCHEMA_KEYS, seen.optionSchemaKeys],
+        ['OPTION_TYPES', grammar.OPTION_TYPES, seen.optionTypes],
+        ['BINDING_SLOT_KEYS', grammar.BINDING_SLOT_KEYS, seen.bindingSlotKeys],
+        ['DEPENDENCY_KINDS', grammar.DEPENDENCY_KINDS, seen.dependencyKinds],
+        ['UPLOAD_ORIENTATIONS', grammar.UPLOAD_ORIENTATIONS, seen.uploadOrientations],
+    ]
+    const missing = []
+    for (const [label, expected, actual] of required) {
+        const absent = expected.filter(entry => !actual.has(entry))
+        if (absent.length) missing.push(`${label}: ${absent.join(', ')}`)
+    }
+    assert.deepEqual(missing, [], `public grammar entries missing independent fixtures:\n${missing.join('\n')}`)
 })

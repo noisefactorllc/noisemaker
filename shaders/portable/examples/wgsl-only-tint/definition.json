@@ -1,0 +1,51 @@
+{
+  "format": "noisemaker-portable-effect",
+  "version": 2,
+  "name": "WGSL Only Tint",
+  "func": "wgslOnlyTint",
+  "namespace": "user",
+  "description": "Single-language WebGPU (WGSL-only) filter that tints the input image",
+  "starter": false,
+  "tags": [
+    "color"
+  ],
+  "globals": {
+    "tint": {
+      "type": "color",
+      "default": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "uniform": "tint",
+      "ui": {
+        "label": "tint",
+        "control": "color"
+      }
+    },
+    "amount": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.01,
+      "uniform": "amount",
+      "ui": {
+        "label": "amount",
+        "control": "slider"
+      }
+    }
+  },
+  "passes": {
+    "render": {
+      "program": "tint",
+      "inputs": {
+        "inputTex": "inputTex"
+      },
+      "outputs": {
+        "fragColor": "outputTex"
+      }
+    }
+  },
+  "defaultProgram": "search user, synth\n\nsolid(color: #ff0000)\n.wgslOnlyTint(tint: #0000ff, amount: 0.5)\n.write(o0)\nrender(o0)"
+}

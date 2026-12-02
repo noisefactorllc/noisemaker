@@ -399,16 +399,33 @@ test('the documentation\'s version 2 examples are valid packages', () => {
 })
 
 test('the schema accepts the declaration of every positive package fixture', () => {
-    // The fixtures of test_portable_package.mjs cover each pass property and
-    // resource form. A positive one must also pass the schema, so the schema
-    // and the runtime agree on what a package may declare.
+    // The fixtures of test_portable_package.mjs cover every public grammar
+    // vocabulary, pass property and resource form. A positive one must also
+    // pass the schema, so the schema and the runtime agree on what a package
+    // may declare.
     const forms = readJson(path.join(REPO_ROOT, 'shaders/tests/fixtures/portable/package-forms.json'))
-    const positives = forms.fixtures.filter(fixture => fixture.kind === 'positive')
+    const positives = [...forms.fixtures, ...(forms.grammarFixtures || [])].filter(fixture => fixture.kind === 'positive')
     assert.ok(positives.length > 0)
     for (const fixture of positives) {
         const pkg = { format: PORTABLE_FORMAT, version: PORTABLE_VERSION, name: 'fixture', func: 'fixture', ...fixture.definition }
         assert.deepEqual(validateSchema(pkg), [], fixture.id)
     }
+})
+
+test('the schema accepts every version 2 worked example package', () => {
+    const examplesDir = path.join(REPO_ROOT, 'shaders/portable/examples')
+    let checked = 0
+    for (const entry of fs.readdirSync(examplesDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        const defPath = path.join(examplesDir, entry.name, 'definition.json')
+        if (!fs.existsSync(defPath)) continue
+        const def = readJson(defPath)
+        if (def.format !== PORTABLE_FORMAT) continue
+        checked++
+        assert.deepEqual(validateSchema(def), [], `examples/${entry.name}: schema`)
+        assert.deepEqual(normalizePortableDefinition(def).diagnostics, [], `examples/${entry.name}: normalizer`)
+    }
+    assert.ok(checked >= 12, `expected at least 12 version 2 worked examples, checked ${checked}`)
 })
 
 test('this core registers a version 2 package, and refuses an unknown version without changing a registry', async () => {

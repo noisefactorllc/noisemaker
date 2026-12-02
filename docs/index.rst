@@ -101,7 +101,9 @@ Quick Start
 
     renderer.start()
 
-See :doc:`shaders/integration` for full API documentation.
+See :doc:`shaders/integration` for full API documentation, and
+:doc:`shaders/portable-packages` (specification in :ref:`portable-format`) to
+author custom Portable effect packages.
 
 ----
 

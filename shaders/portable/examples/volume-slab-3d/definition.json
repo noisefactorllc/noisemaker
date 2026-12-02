@@ -1,0 +1,76 @@
+{
+  "format": "noisemaker-portable-effect",
+  "version": 2,
+  "name": "Volume Slab 3D",
+  "func": "volumeSlab3d",
+  "namespace": "user",
+  "description": "Generates a cubic volume atlas and matching geometry atlas encoding voxel coordinates",
+  "starter": true,
+  "tags": [
+    "3d"
+  ],
+  "globals": {
+    "volumeSize": {
+      "type": "int",
+      "default": 16,
+      "min": 4,
+      "max": 32,
+      "uniform": "volumeSize",
+      "ui": {
+        "label": "volume size",
+        "control": "slider"
+      }
+    }
+  },
+  "textures": {
+    "volume": {
+      "width": {
+        "param": "volumeSize",
+        "default": 16
+      },
+      "height": {
+        "param": "volumeSize",
+        "power": 2,
+        "default": 256
+      },
+      "format": "rgba16f"
+    },
+    "geometry": {
+      "width": {
+        "param": "volumeSize",
+        "default": 16
+      },
+      "height": {
+        "param": "volumeSize",
+        "power": 2,
+        "default": 256
+      },
+      "format": "rgba16f"
+    }
+  },
+  "passes": {
+    "fill": {
+      "program": "fill",
+      "drawBuffers": 2,
+      "viewport": {
+        "width": {
+          "param": "volumeSize",
+          "default": 16
+        },
+        "height": {
+          "param": "volumeSize",
+          "power": 2,
+          "default": 256
+        }
+      },
+      "inputs": {},
+      "outputs": {
+        "color": "volume",
+        "geoOut": "geometry"
+      }
+    }
+  },
+  "outputTex3d": "volume",
+  "outputGeo": "geometry",
+  "defaultProgram": "search user, render\n\nvolumeSlab3d(volumeSize: 16).render3d(filtering: 1, orbitSpeed: 0).write(o0)\nrender(o0)"
+}

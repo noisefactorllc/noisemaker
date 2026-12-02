@@ -1,7 +1,7 @@
 Shaders
 =======
 
-Noisemaker's GPU rendering engine. Dual WebGL2 and WebGPU backends, a composable DSL for building effect chains, a growing library of shader effects, and a preview :ref:`3D scene graph <shader-scene>` that renders into the same chains.
+Noisemaker's GPU rendering engine. Dual WebGL2 and WebGPU backends, a composable DSL for building effect chains, a growing library of shader effects, :doc:`Portable effect packages <shaders/portable-packages>` (:ref:`specification <portable-format>`), and a preview :ref:`3D scene graph <shader-scene>` that renders into the same chains.
 
 .. raw:: html
 
@@ -78,6 +78,7 @@ Shader development lives under ``shaders/``:
 
    shaders/
    ├── src/                      # Runtime, compiler, and backend code
+   ├── portable/                 # Portable v2 JSON Schema, workspace codec, worked examples, host providers
    ├── effects/                  # Effect definitions
    │   ├── synth/                # 2D generators
    │   ├── filter/               # Image processors
@@ -90,14 +91,15 @@ Shader development lives under ``shaders/``:
    │   └── manifest.json         # Auto-generated effect registry
    └── tests/                    # Test suites
    demo/
-   └── shaders/                  # Interactive development UI
+   └── shaders/                  # Interactive development UI and Portable package viewer (package.html)
 
 Each effect is a directory:
 
 .. code-block:: text
 
    effects/filter/blur/
-   ├── definition.js           # Effect definition
+   ├── definition.json          # Portable v2 effect declaration
+   ├── definition.js            # Generated runtime module wrapper
    ├── glsl/                    # WebGL 2 shaders
    ├── wgsl/                    # WebGPU shaders
    └── help.md                  # Optional documentation

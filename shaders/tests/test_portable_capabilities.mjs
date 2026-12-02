@@ -644,6 +644,7 @@ test('each provider fixture is its effect\'s declaration with the provider, and 
 // The capability examples under shaders/portable/examples/.
 
 const EXAMPLES = path.join(REPO_ROOT, 'shaders/portable/examples')
+const HOST_PROVIDERS = path.join(REPO_ROOT, 'shaders/portable/host-providers')
 
 test('the overlay example declares the engine\'s worm overlay with a recipe of its own, and draws', async () => {
     const loaded = loadPortablePackage(readPackage(path.join(EXAMPLES, 'overlay-threads')),
@@ -658,8 +659,8 @@ test('the overlay example declares the engine\'s worm overlay with a recipe of i
 })
 
 test('the host-provider example: a host registers its provider, and the package that carries its descriptor loads and draws', async () => {
-    const { gradientProvider, GRADIENT_DESCRIPTOR } = await import(pathToFileURL(path.join(EXAMPLES, 'host-provider/provider.js')).href)
-    const loaded = loadPortablePackage(readPackage(path.join(EXAMPLES, 'host-provider/package')))
+    const { gradientProvider, GRADIENT_DESCRIPTOR } = await import(pathToFileURL(path.join(HOST_PROVIDERS, 'gradient.js')).href)
+    const loaded = loadPortablePackage(readPackage(path.join(EXAMPLES, 'host-provider')))
     assert.deepEqual(loaded.diagnostics, [])
     assert.deepEqual(loaded.capabilities, { complete: true, unresolved: [] }, 'the package\'s descriptor file checks its declaration')
     assert.deepEqual(loaded.capabilityDescriptors, [JSON.parse(JSON.stringify(GRADIENT_DESCRIPTOR))], 'the file is the provider\'s descriptor')
@@ -837,12 +838,12 @@ test('under the pipeline: the media provider fixture keeps synth/media\'s size s
 })
 
 test('a fixture host registers its provider in the engine\'s registry, and an unfamiliar package loads and draws, with no catalog change', async () => {
-    const { gradientProvider } = await import(pathToFileURL(path.join(EXAMPLES, 'host-provider/provider.js')).href)
+    const { gradientProvider } = await import(pathToFileURL(path.join(HOST_PROVIDERS, 'gradient.js')).href)
     await registerCatalogEffect('synth/solid')
     const catalog = () => Object.keys(getAllEffects()).filter(key => !key.startsWith('user')).sort()
     const before = catalog()
     if (!getPortableCapability('example/gradient', 1)) registerPortableCapability(gradientProvider)
-    const loaded = loadPortablePackage(readPackage(path.join(EXAMPLES, 'host-provider/package')))
+    const loaded = loadPortablePackage(readPackage(path.join(EXAMPLES, 'host-provider')))
     const host = { createCanvas: (width, height) => {
         const canvas = recordingCanvas([], 'host')
         canvas.width = width
@@ -891,7 +892,7 @@ test('a tool checks a package against its carried descriptor in a process that h
         const loaded = loadPortablePackage(files)
         console.log(JSON.stringify({ diagnostics: loaded.diagnostics, capabilities: loaded.capabilities }))
     `
-    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, REPO_ROOT, path.join(EXAMPLES, 'host-provider/package')], { encoding: 'utf8' })
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, REPO_ROOT, path.join(EXAMPLES, 'host-provider')], { encoding: 'utf8' })
     assert.equal(result.status, 0, result.stderr)
     assert.deepEqual(JSON.parse(result.stdout), { diagnostics: [], capabilities: { complete: true, unresolved: [] } })
 })

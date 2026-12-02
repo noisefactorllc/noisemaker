@@ -17,6 +17,8 @@
 import { readFileSync, readdirSync } from 'fs'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
+import { GLOBAL_TYPES } from '../src/portable/grammar.js'
+import { VALID_NAMESPACES as RUNTIME_NAMESPACES, VALID_TAGS as RUNTIME_TAGS } from '../src/runtime/tags.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -24,20 +26,13 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 // Known-good values from the noisemaker runtime
 // =========================================================================
 
-const VALID_PARAM_TYPES = ['float', 'int', 'boolean', 'vec2', 'vec3', 'vec4', 'color']
+const VALID_PARAM_TYPES = GLOBAL_TYPES
 
-const VALID_TAGS = [
-    '3d', 'antialiasing', 'audio', 'blur', 'color', 'distort',
-    'edges', 'fractal', 'geometric', 'lens', 'midi', 'noise',
-    'pattern', 'pixel', 'sim', 'text', 'transform', 'util'
-]
+const VALID_TAGS = [...RUNTIME_TAGS]
 
-const VALID_NAMESPACES = [
-    'user', 'synth', 'filter', 'mixer', 'synth3d',
-    'filter3d', 'points', 'render', 'classicNoisedeck', 'classicNoisemaker'
-]
+const VALID_NAMESPACES = ['user', ...RUNTIME_NAMESPACES]
 
-const BUILTIN_UNIFORMS = ['resolution', 'time', 'aspect', 'frame', 'deltaTime']
+const BUILTIN_UNIFORMS = ['resolution', 'time', 'aspect', 'frame', 'deltaTime', 'tileOffset', 'fullResolution', 'renderScale']
 const REMOVED_UNIFORMS = ['mouse', 'aspectRatio']
 
 const DEPRECATED_PATTERNS = [

@@ -1,0 +1,77 @@
+{
+  "format": "noisemaker-portable-effect",
+  "version": 2,
+  "name": "Volume Tint 3D",
+  "func": "volumeTint3d",
+  "namespace": "user",
+  "description": "Adds a green-channel tint to an upstream volume atlas while passing geometry through",
+  "starter": false,
+  "tags": [
+    "3d",
+    "color"
+  ],
+  "globals": {
+    "volumeSize": {
+      "type": "int",
+      "default": 16,
+      "min": 4,
+      "max": 32,
+      "uniform": "volumeSize",
+      "ui": {
+        "label": "volume size",
+        "control": "slider"
+      }
+    },
+    "greenBoost": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.01,
+      "uniform": "greenBoost",
+      "ui": {
+        "label": "green boost",
+        "control": "slider"
+      }
+    }
+  },
+  "textures": {
+    "volume": {
+      "width": {
+        "param": "volumeSize",
+        "default": 16
+      },
+      "height": {
+        "param": "volumeSize",
+        "power": 2,
+        "default": 256
+      },
+      "format": "rgba16f"
+    }
+  },
+  "passes": {
+    "tint": {
+      "program": "tintVolume",
+      "viewport": {
+        "width": {
+          "param": "volumeSize",
+          "default": 16
+        },
+        "height": {
+          "param": "volumeSize",
+          "power": 2,
+          "default": 256
+        }
+      },
+      "inputs": {
+        "inputTex3d": "inputTex3d"
+      },
+      "outputs": {
+        "fragColor": "volume"
+      }
+    }
+  },
+  "outputTex3d": "volume",
+  "outputGeo": "inputGeo",
+  "defaultProgram": "search user, synth3d, render\n\nshape3d(volumeSize: 16).volumeTint3d(greenBoost: 0.5).render3d(filtering: 1, orbitSpeed: 0).write(o0)\nrender(o0)"
+}

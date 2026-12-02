@@ -1,0 +1,63 @@
+{
+  "format": "noisemaker-portable-effect",
+  "version": 2,
+  "name": "Point Lattice",
+  "func": "pointLattice",
+  "namespace": "user",
+  "description": "Draws a 4x4 grid of colored points using split GLSL vertex and fragment stages and WGSL",
+  "starter": true,
+  "tags": [
+    "geometric"
+  ],
+  "globals": {
+    "background": {
+      "type": "vec4",
+      "default": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "uniform": "background",
+      "ui": {
+        "control": false
+      }
+    }
+  },
+  "textures": {
+    "frame": {
+      "width": "screen",
+      "height": "screen",
+      "format": "rgba8"
+    }
+  },
+  "passes": {
+    "fill": {
+      "program": "fill",
+      "inputs": {},
+      "outputs": {
+        "fragColor": "frame"
+      }
+    },
+    "points": {
+      "program": "points",
+      "drawMode": "points",
+      "count": 16,
+      "blend": false,
+      "inputs": {},
+      "outputs": {
+        "fragColor": "frame"
+      }
+    },
+    "present": {
+      "program": "present",
+      "inputs": {
+        "frameTex": "frame"
+      },
+      "outputs": {
+        "fragColor": "outputTex"
+      }
+    }
+  },
+  "defaultProgram": "search user\n\npointLattice().write(o0)\nrender(o0)"
+}

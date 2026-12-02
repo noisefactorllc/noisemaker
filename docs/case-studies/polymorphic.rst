@@ -53,7 +53,7 @@ Work outside the engine
 * Recording: WebM video from the canvas, and PNG or JPG stills. [M1]_
 * Output picker: preview and select one of the eight surfaces, ``o0`` to ``o7``. [M1]_
 * Performance mode hides all controls for projection. [M1]_
-* Polymorphic can import custom effects in the Portable Effects Format. [M1]_
+* Polymorphic can import custom effects in the Portable Effects Format (:ref:`portable-format`). [M1]_
 
 The Book of Polymorphic DSL
 ---------------------------

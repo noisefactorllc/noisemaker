@@ -26,13 +26,14 @@ Users can select the WebGL2 or WebGPU backend in the app settings. [N1]_
 Custom effects
 --------------
 
-Noisedeck imports custom effects in the Portable Effects Format. [N2]_
+Noisedeck imports custom effects in the Portable Effects Format (:ref:`portable-format`). [N2]_
 A minimal package has a ``definition.json`` file and a GLSL shader.
 A full package also has a WGSL shader for WebGPU and a ``help.md`` file. [N2]_
 Imported effects go into the ``user`` namespace, and programs use them like built-in effects. [N2]_
 
-Version 1.1 of the format adds 3D volume effects: packages can make or process 3D volumes, or render volumes into images. [N6]_
+Version 1.1 of the format already added 3D volume effects: packages can make or process 3D volumes, or render volumes into images. [N6]_
 The Noisedeck importer reads the 3D fields of these packages. [N7]_
+Version 2 of the specification (:ref:`portable-format-versions`) extends the format to the full declarative engine grammar, split shader stages, assets, and host capabilities while remaining backward compatible with legacy unversioned packages.
 
 Export
 ------
@@ -102,7 +103,7 @@ Sources
 
 .. [N5] `Noisedeck license agreement <https://noisedeck.app/docs/legal/Noisedeck_EULA.md>`_.
 
-.. [N6] `Portable Effects Format specification, version 1.1 <https://github.com/noisefactorllc/portable/blob/86c638a127c29ca01e964b7851557c8cdf55ea76/docs/FORMAT.md>`_.
+.. [N6] `Portable Effects Format specification, version 1.1 <https://github.com/noisefactorllc/portable/blob/86c638a127c29ca01e964b7851557c8cdf55ea76/docs/FORMAT.md>`_ (see :ref:`portable-format` for the current version 2 specification).
 
 .. [N7] `Noisedeck effect importer (userEffects.js) <https://noisedeck.app/js/features/userEffects.js>`_, as served by noisedeck.app.
 

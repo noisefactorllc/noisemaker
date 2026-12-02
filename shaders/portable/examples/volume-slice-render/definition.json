@@ -1,0 +1,49 @@
+{
+  "format": "noisemaker-portable-effect",
+  "version": 2,
+  "name": "Volume Slice Render",
+  "func": "volumeSliceRender",
+  "namespace": "user",
+  "description": "Renders every z slice of an upstream volume atlas side by side into a 2D image and screen geometry target",
+  "starter": false,
+  "tags": [
+    "3d"
+  ],
+  "globals": {
+    "volumeSize": {
+      "type": "int",
+      "default": 16,
+      "min": 4,
+      "max": 32,
+      "uniform": "volumeSize",
+      "ui": {
+        "label": "volume size",
+        "control": "slider"
+      }
+    }
+  },
+  "textures": {
+    "screenGeo": {
+      "width": "screen",
+      "height": "screen",
+      "format": "rgba16f"
+    }
+  },
+  "passes": {
+    "render": {
+      "program": "sliceRender",
+      "drawBuffers": 2,
+      "inputs": {
+        "inputTex3d": "inputTex3d",
+        "inputGeo": "inputGeo"
+      },
+      "outputs": {
+        "color": "outputTex",
+        "geoOut": "screenGeo"
+      }
+    }
+  },
+  "outputTex3d": "inputTex3d",
+  "outputGeo": "screenGeo",
+  "defaultProgram": "search user, synth3d\n\nshape3d(volumeSize: 16).volumeSliceRender().write(o0)\nrender(o0)"
+}

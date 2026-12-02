@@ -1,0 +1,51 @@
+{
+  "format": "noisemaker-portable-effect",
+  "version": 2,
+  "name": "Tint Filter",
+  "func": "tintFilter",
+  "namespace": "user",
+  "description": "Blends the input image toward a target color",
+  "starter": false,
+  "tags": [
+    "color"
+  ],
+  "globals": {
+    "tint": {
+      "type": "color",
+      "default": [
+        0.2,
+        0.8,
+        0.4
+      ],
+      "uniform": "tint",
+      "ui": {
+        "label": "tint",
+        "control": "color"
+      }
+    },
+    "amount": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.01,
+      "uniform": "amount",
+      "ui": {
+        "label": "amount",
+        "control": "slider"
+      }
+    }
+  },
+  "passes": {
+    "render": {
+      "program": "tint",
+      "inputs": {
+        "inputTex": "inputTex"
+      },
+      "outputs": {
+        "fragColor": "outputTex"
+      }
+    }
+  },
+  "defaultProgram": "search user, synth\n\nsolid(color: #ff0000)\n.tintFilter(tint: #0000ff, amount: 0.5)\n.write(o0)\nrender(o0)"
+}

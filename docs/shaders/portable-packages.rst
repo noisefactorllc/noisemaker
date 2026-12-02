@@ -9,11 +9,185 @@ are in :ref:`portable-format`; this page gives worked examples of them.
 the GLSL and WGSL programs, and :doc:`portable-dsl` covers calling the effect
 from a program.
 
-The examples on this page come from the version 1.1 documents and use the
-legacy form of ``passes``, an array of passes. A version 2 package declares
+New packages should target **version 2**, which declares
 ``"format": "noisemaker-portable-effect"`` and ``"version": 2`` and keys
-``passes`` by pass name; :ref:`portable-format-versions` gives the version 2
-form with an example.
+``passes`` by pass name (:ref:`portable-format-versions`). Legacy unversioned
+(version 1 and 1.1) packages use an array for ``passes`` and remain supported;
+examples on this page marked *Legacy form* show that historical shape alongside
+the version 2 authoring workflow and worked examples below.
+
+Authoring Workflow from an Empty Directory
+------------------------------------------
+
+You can author, validate, package, preview, modify, export, and reload a
+Portable effect from an empty directory without editing Noisemaker or using any
+internal API:
+
+1. Create an empty directory with ``glsl/`` and ``wgsl/`` subdirectories (plus
+   optional ``assets/`` and ``capabilities/`` directories):
+
+   .. code-block:: bash
+
+      mkdir -p my-tint/glsl my-tint/wgsl
+
+2. Write ``my-tint/definition.json`` using a unique ``func`` in the ``user``
+   namespace (never copy a built-in catalog ID):
+
+   .. code-block:: json
+      :caption: my-tint/definition.json (version 2)
+
+      {
+        "format": "noisemaker-portable-effect",
+        "version": 2,
+        "name": "My Tint",
+        "func": "myTint",
+        "namespace": "user",
+        "description": "Blends the input image toward a color",
+        "starter": false,
+        "tags": ["color"],
+        "globals": {
+          "tint": {
+            "type": "color",
+            "default": [0.2, 0.8, 0.4],
+            "uniform": "tint",
+            "ui": { "label": "tint", "control": "color" }
+          },
+          "amount": {
+            "type": "float",
+            "default": 0.5,
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.01,
+            "uniform": "amount",
+            "ui": { "label": "amount", "control": "slider" }
+          }
+        },
+        "passes": {
+          "render": {
+            "program": "tint",
+            "inputs": { "inputTex": "inputTex" },
+            "outputs": { "fragColor": "outputTex" }
+          }
+        },
+        "defaultProgram": "search user, synth\n\nsolid(color: #ff0000).myTint(tint: #0000ff, amount: 0.5).write(o0)\nrender(o0)"
+      }
+
+   Configure your editor's JSON schema association for ``definition.json`` to
+   ``shaders/portable/portable-effect.schema.json`` for completion (do not add
+   a ``$schema`` key inside ``definition.json``).
+
+3. Write ``my-tint/glsl/tint.glsl`` and ``my-tint/wgsl/tint.wgsl`` (and
+   optional ``my-tint/help.md``). Provide both shader languages for WebGL2 and
+   WebGPU support, or omit one language to target a single backend.
+
+4. Validate the directory with the standalone CLI validator (optionally
+   checking a specific backend):
+
+   .. code-block:: bash
+
+      node scripts/validate-portable.mjs my-tint/
+      node scripts/validate-portable.mjs my-tint/ --backend webgl2
+      node scripts/validate-portable.mjs my-tint/ --backend webgpu
+
+   Any problem is reported with its code and exact file, field, or pass path
+   (:ref:`portable-format`, Section 8.9).
+
+5. Preview and hot-reload changes in the local viewer (:doc:`portable-viewer`),
+   or load standalone in any host page via ``loadPortablePackage()`` and
+   ``CanvasRenderer.registerPortableEffect()`` without the viewer or built-in
+   catalog (:ref:`portable-registration`).
+
+6. Package the directory into a ZIP archive and validate the archive:
+
+   .. code-block:: bash
+
+      node scripts/package-portable.mjs my-tint/ my-tint.zip
+      node scripts/validate-portable.mjs my-tint.zip
+
+7. Reload the ZIP archive via ``fileMapFromZip()`` and
+   ``loadPortablePackage()`` (or manage edits, binary assets, and export
+   round-trips with ``shaders/portable/workspace.mjs``; see
+   :ref:`portable-workspace`).
+
+Worked Examples
+---------------
+
+The repository includes tested worked examples under
+``shaders/portable/examples/`` covering every public feature category and all
+three shader language modes (GLSL-only, WGSL-only, and dual-language). Each
+directory passes ``node scripts/validate-portable.mjs`` and is verified in both
+CPU conformance tests (``shaders/tests/test_portable_developer_examples.mjs``)
+and WebGL2/WebGPU rendered tests
+(``shaders/tests/test_portable_developer_examples_render.mjs``):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 24 14 14 48
+
+   * - Example Directory
+     - Profile
+     - Backends
+     - Demonstrates
+   * - ``tint-filter``
+     - version 2
+     - GLSL + WGSL
+     - Simple single-pass filter (``inputTex`` to ``outputTex``)
+   * - ``split-mixer``
+     - version 2
+     - GLSL + WGSL
+     - Two-input mixer (``inputTex`` and ``surface`` parameter ``tex``)
+   * - ``trail-sim``
+     - version 2
+     - GLSL + WGSL
+     - Multi-pass persistent simulation (``persistent: true`` state texture)
+   * - ``volume-slab-3d``
+     - version 2
+     - GLSL + WGSL
+     - Volume producer (``outputTex3d``, ``outputGeo``, parameter-sized atlas)
+   * - ``volume-tint-3d``
+     - version 2
+     - GLSL + WGSL
+     - Volume filter (``inputTex3d`` to ``outputTex3d``, ``outputGeo: "inputGeo"``)
+   * - ``volume-slice-render``
+     - version 2
+     - GLSL + WGSL
+     - Volume renderer (``inputTex3d`` to 2D ``outputTex`` and screen ``outputGeo``)
+   * - ``point-lattice``
+     - version 2
+     - GLSL + WGSL
+     - Point geometry (``drawMode: "points"``) with split ``.vert``/``.frag`` GLSL stages and WGSL
+   * - ``mesh-normal-card``
+     - version 2
+     - GLSL + WGSL
+     - Triangles pass over ``global_mesh0_positions``/``normals`` with bundled ``assets/quad.obj`` and binary ``assets/palette.bin``
+   * - ``overlay-threads``
+     - version 2
+     - GLSL + WGSL
+     - Standard built-in capability (``noisemaker/worm-overlay``, version 1)
+   * - ``host-provider``
+     - version 2
+     - GLSL + WGSL
+     - Third-party trusted host capability (``example/gradient``, version 1; provider in ``shaders/portable/host-providers/gradient.js``)
+   * - ``glsl-only-tint``
+     - version 2
+     - GLSL only
+     - Single-language WebGL2 package (refused with ``missing-backend`` on WebGPU)
+   * - ``wgsl-only-tint``
+     - version 2
+     - WGSL only
+     - Single-language WebGPU package (refused with ``missing-backend`` on WebGL2)
+   * - ``gradient-sweep``
+     - legacy (1.0)
+     - GLSL + WGSL
+     - Starter synth in legacy array-passes form (viewer default)
+   * - ``portable-block-3d``
+     - legacy (1.1)
+     - GLSL + WGSL
+     - Version 1.1 3D volume/geometry starter in legacy form
+   * - ``volume-color-3d``
+     - legacy (1.1)
+     - GLSL + WGSL
+     - Version 1.1 3D volume filter in legacy form
 
 File Structure
 --------------
@@ -339,8 +513,9 @@ searched:
 Multi-Effect Workspaces
 -----------------------
 
-The workspace module of the Portable repository, `workspace.mjs
-<https://github.com/noisefactorllc/portable/blob/486543b4a993f56f1f57d691dc11124c70c3db12/workspace.mjs>`_,
+The workspace module at ``shaders/portable/workspace.mjs`` (originating in
+`workspace.mjs
+<https://github.com/noisefactorllc/portable/blob/486543b4a993f56f1f57d691dc11124c70c3db12/workspace.mjs>`_)
 defines workspace version 1: an enclosing JSON format, independent of the
 effect format version. Individual effect packages keep their original files
 and definitions. This is a data contract; consumers still need compiler and

@@ -26,7 +26,9 @@ Use this file as the short public map. For a fuller agent-oriented overview, rea
 - [Shader specs](https://docs.noisemaker.app/shaders/specs/): Effect format, Polymorphic DSL, pipeline, compiler, and effect reference.
 - [Pipeline spec](https://docs.noisemaker.app/shaders/pipeline/): DSL to render graph, resource allocation, and GPU dispatch.
 - [Language spec](https://docs.noisemaker.app/shaders/language/): Polymorphic DSL syntax and semantics.
-- [Effect definition spec](https://docs.noisemaker.app/shaders/effects/): Effect definitions, namespaces, tags, globals, textures, and passes.
+- [Effect definition spec](https://docs.noisemaker.app/shaders/effects/): Effect definitions, namespaces, tags, globals, textures, passes, and the Portable Effects Format v2 specification (Section 8).
+- [Portable effect packages guide](https://docs.noisemaker.app/shaders/portable-packages/): Authoring workflow, worked examples (`shaders/portable/examples/`), CLI validation/packaging, and multi-effect workspaces (`shaders/portable/workspace.mjs`).
+- [Portable viewer guide](https://docs.noisemaker.app/shaders/portable-viewer/): Local hot-reloading development viewer (`demo/shaders/package.html`).
 - [Scene graph spec](https://docs.noisemaker.app/shaders/scene/): `scene()` programs: camera, lights, meshes, volumes, materials, animation, host control, hosting requirements.
 - [Deferred renderer spec](https://docs.noisemaker.app/shaders/deferred-rendering/): How scenes are drawn: G-buffer, lighting model, SSAO, reflections, probe, tonemap, backend parity.
 
@@ -69,7 +71,7 @@ For app control, read the hosting application's own guide. Its guide adds
 shader-craft and reference-video workflows.
 
 - [shade-mcp](https://github.com/noisefactorllc/shade-mcp): MCP server for effect search, source search, compile, render, metrics, parity, and structure checks.
-- [portable](https://github.com/noisefactorllc/portable): Portable effect package format with definition JSON, help docs, GLSL, WGSL, and viewer.
+- [Portable Effects Format](https://docs.noisemaker.app/shaders/effects/#portable-format) (originally [portable](https://github.com/noisefactorllc/portable)): Portable effect package format v2 with generated JSON Schema (`shaders/portable/portable-effect.schema.json`), worked examples, CLI validator/packager (`scripts/validate-portable.mjs`, `scripts/package-portable.mjs`), workspace codec, and local viewer.
 
 ## Demos
 

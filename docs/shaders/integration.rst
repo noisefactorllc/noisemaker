@@ -951,15 +951,22 @@ A GLSL program is one fragment stage under ``glsl``, or split stages under
     };
 
 A host that holds the package files loads them with ``loadPortablePackage()``
-from ``shaders/src/portable/package.js``. It takes a map of package paths to
-bytes or text, which a host reads from a directory, or from a ZIP archive
-with ``fileMapFromZip()``. It reads that map and nothing else: it fetches
-nothing and runs no code from the package (:ref:`portable-format`, Section
-8.1):
+(exported from ``shaders/src/index.js``, the core bundle
+``noisemaker-shaders-core.esm.min.js``, and ``shaders/src/portable/package.js``).
+It takes a map of package paths to bytes or text, which a host reads from a
+directory, or from a ZIP archive with ``fileMapFromZip()``. It reads that map
+and nothing else: it fetches nothing and runs no code from the package
+(:ref:`portable-format`, Section 8.1):
 
 .. code-block:: javascript
 
-    import { fileMapFromZip, loadPortablePackage, packageFiles } from './shaders/src/portable/package.js';
+    import {
+      CanvasRenderer,
+      createCapabilityRegistry,
+      fileMapFromZip,
+      loadPortablePackage,
+      packageFiles
+    } from './shaders/src/index.js';
 
     const report = diagnostics => diagnostics.map(d => `${d.path}: ${d.message}`).join('\n');
     const archive = await fileMapFromZip(zipBytes);
@@ -969,10 +976,34 @@ nothing and runs no code from the package (:ref:`portable-format`, Section
     await renderer.registerPortableEffect({ ...loaded.definition, shaders: loaded.shaders });
     await renderer.loadOBJFromString(new TextDecoder().decode(loaded.assets.get('assets/mesh.obj')), 'mesh0');
 
+When the DSL program uses only registered ``user`` effects, the host does not
+need to call ``loadManifest()`` or bundle Noisemaker's built-in effect catalog.
+
+To serve a third-party capability declared by a version 2 package
+(:ref:`portable-capabilities`), register the trusted provider in either the
+engine registry (``registerPortableCapability()``) or an isolated per-host
+registry (``createCapabilityRegistry()``) before registering the package:
+
+.. code-block:: javascript
+
+    import { gradientProvider } from './shaders/portable/host-providers/gradient.js';
+
+    const capabilities = createCapabilityRegistry();
+    capabilities.register(gradientProvider);
+    await renderer.registerPortableEffect(
+      { ...loaded.definition, shaders: loaded.shaders },
+      { capabilities }
+    );
+
 Each diagnostic has a ``code``, a ``path`` and a ``message``. ``loaded.assets``
-holds every file that is not the definition, a shader stage or ``help.md``, as
-bytes. No pass binds an asset by declaration: the host uploads it, as the mesh
-above. ``packageFiles(loaded)`` gives back the package files, byte for byte.
+holds every file that is not the definition, a shader stage, ``help.md``, or a
+version 2 capability descriptor under ``capabilities/``, as raw bytes. No pass
+binds an asset by declaration: the host uploads it, as the mesh above.
+``packageFiles(loaded)`` gives back the package files, byte for byte. For
+multi-effect editing and archive round-trips, use
+``shaders/portable/workspace.mjs`` (:ref:`portable-workspace`), and for
+command-line checks and ZIP creation, use ``scripts/validate-portable.mjs`` and
+``scripts/package-portable.mjs``.
 
 Registration returns the cached user effect with a live ``Effect``
 instance. ``renderer.loadEffect('user/<func>')`` returns that effect again

@@ -110,19 +110,35 @@ declares uniforms that match the parameters in ``definition.json``
 Creating a New Effect
 ---------------------
 
-Copy the starter example to a directory of your own and change it:
+You can start from an empty author directory anywhere on disk (see
+:doc:`portable-packages` for the full version 2 authoring workflow) or copy any
+of the worked examples under ``shaders/portable/examples/``:
 
-1. Update ``definition.json``:
+1. Create ``definition.json`` with ``"format": "noisemaker-portable-effect"``,
+   ``"version": 2``, a unique ``func`` in the ``user`` namespace, ``globals``,
+   and keyed ``passes``.
+2. Add shader files under ``glsl/`` and/or ``wgsl/`` whose filenames match each
+   pass's ``program`` name (or split ``.vert``/``.frag`` files for GLSL vertex
+   stages).
+3. Validate and package from the command line:
 
-   - Change ``name``, ``func`` and ``description``.
-   - Define the ``globals``.
-   - Update ``passes`` to reference the shader program name.
+   .. code-block:: bash
 
-2. Replace the shader files in ``glsl/`` and/or ``wgsl/``.
-3. Make sure the shader file names match the ``program`` names in
-   ``passes``.
+      node scripts/validate-portable.mjs path/to/my-effect/
+      node scripts/package-portable.mjs path/to/my-effect/ my-effect.zip
 
-Then open the viewer with that directory in the ``package`` parameter.
+4. Preview and hot-reload the directory in the viewer. If your author directory
+   lives outside the Noisemaker checkout, serve it with CORS enabled (for
+   example ``npx http-server path/to/my-effect -p 8002 --cors``) and open:
+
+   .. code-block:: text
+
+      http://localhost:8001/demo/shaders/package.html?package=http://localhost:8002/
+
+The viewer is optional for development: hosts can load and render Portable
+packages directly through ``loadPortablePackage()`` and
+``CanvasRenderer.registerPortableEffect()`` without the viewer or the bundled
+effect catalog (:ref:`portable-registration`).
 
 Troubleshooting
 ---------------
@@ -170,6 +186,10 @@ WebGPU:
 .. code-block:: text
 
    http://localhost:8001/demo/shaders/package.html?package=/path/to/my-effect/
-   http://localhost:8001/demo/shaders/package.html?package=../../shaders/portable/examples/portable-block-3d/&backend=wgsl
+   http://localhost:8001/demo/shaders/package.html?package=http://localhost:8002/
+   http://localhost:8001/demo/shaders/package.html?package=../../shaders/portable/examples/tint-filter/
+   http://localhost:8001/demo/shaders/package.html?package=../../shaders/portable/examples/volume-slab-3d/&backend=wgsl
 
-The second previews a volume package from the repository's examples.
+The last two preview worked version 2 examples from
+``shaders/portable/examples/`` (see :doc:`portable-packages` for the full
+examples list). You can also pass a ``.zip`` archive URL to ``package=``.

@@ -1,0 +1,68 @@
+{
+  "format": "noisemaker-portable-effect",
+  "version": 2,
+  "name": "Trail Sim",
+  "func": "trailSim",
+  "namespace": "user",
+  "description": "Accumulates input energy into a persistent state texture across frames",
+  "starter": false,
+  "tags": [
+    "sim"
+  ],
+  "globals": {
+    "decay": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.01,
+      "uniform": "decay",
+      "ui": {
+        "label": "decay",
+        "control": "slider"
+      }
+    },
+    "gain": {
+      "type": "float",
+      "default": 0.25,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.01,
+      "uniform": "gain",
+      "ui": {
+        "label": "gain",
+        "control": "slider"
+      }
+    }
+  },
+  "textures": {
+    "stateTex": {
+      "width": "screen",
+      "height": "screen",
+      "format": "rgba16f",
+      "persistent": true
+    }
+  },
+  "passes": {
+    "step": {
+      "program": "step",
+      "inputs": {
+        "inputTex": "inputTex",
+        "stateTex": "stateTex"
+      },
+      "outputs": {
+        "fragColor": "outputTex"
+      }
+    },
+    "store": {
+      "program": "copy",
+      "inputs": {
+        "inputTex": "outputTex"
+      },
+      "outputs": {
+        "fragColor": "stateTex"
+      }
+    }
+  },
+  "defaultProgram": "search user, synth\n\nsolid(color: #ffffff)\n.trailSim(decay: 0.5, gain: 0.25)\n.write(o0)\nrender(o0)"
+}

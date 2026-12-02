@@ -1,0 +1,46 @@
+{
+  "format": "noisemaker-portable-effect",
+  "version": 2,
+  "name": "Split Mixer",
+  "func": "splitMixer",
+  "namespace": "user",
+  "description": "Combines the chain input and a second surface along a vertical split",
+  "starter": false,
+  "tags": [
+    "color"
+  ],
+  "globals": {
+    "tex": {
+      "type": "surface",
+      "default": "none",
+      "ui": {
+        "label": "source b"
+      }
+    },
+    "split": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.01,
+      "uniform": "split",
+      "ui": {
+        "label": "split",
+        "control": "slider"
+      }
+    }
+  },
+  "passes": {
+    "combine": {
+      "program": "splitMix",
+      "inputs": {
+        "inputTex": "inputTex",
+        "tex": "tex"
+      },
+      "outputs": {
+        "fragColor": "outputTex"
+      }
+    }
+  },
+  "defaultProgram": "search user, synth\n\nsolid(color: #0000ff).write(o0)\nsolid(color: #ff0000).splitMixer(tex: read(o0), split: 0.5).write(o1)\nrender(o1)"
+}

@@ -7,10 +7,10 @@
  * A host registers it before it registers a package that declares it:
  *
  *   import { registerPortableCapability } from 'noisemaker shaders core'
- *   import { gradientProvider } from './provider.js'
+ *   import { gradientProvider } from './gradient.js'
  *   registerPortableCapability(gradientProvider)
  *
- * The package in ./package carries the same descriptor as a file, so an editor
+ * The package in ../examples/host-provider carries the same descriptor as a file, so an editor
  * or a command-line tool can check its declaration without this code.
  */
 
