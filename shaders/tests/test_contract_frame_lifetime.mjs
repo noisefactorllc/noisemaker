@@ -37,9 +37,13 @@ describe('AI development contract tracks the frame-lifetime behaviors', () => {
         assert.match(pipeline,
             /\[\.\.\.readBeforeWriteSurfaces\]\.filter\(name => writtenSurfaces\.has\(name\)\)/)
         // swapBuffers persists state surfaces, feedback surfaces, and explicitly
-        // persistent globals.
+        // persistent globals: it asks keepsFinalBindings(), which holds all three.
         assert.match(pipeline,
-            /isStateSurface\(name\) \|\| this\._feedbackSurfaces\?\.has\(name\) \|\|\s+this\.graph\?\.textures\?\.get\?\.\(`global_\$\{name\}`\)\?\.persistent === true/)
+            /\n    swapBuffers\(\) \{\n(?:(?!\n    \}\n)[\s\S])*?if \(this\.keepsFinalBindings\(name\)\) \{/,
+            'swapBuffers() no longer asks keepsFinalBindings() which surfaces keep their final bindings')
+        assert.match(pipeline,
+            /\n    keepsFinalBindings\(name\) \{\n\s+return isStateSurfaceName\(name\) \|\| this\._feedbackSurfaces\?\.has\(name\) === true \|\|\s+this\.graph\?\.textures\?\.get\?\.\(`global_\$\{name\}`\)\?\.persistent === true\n/,
+            'keepsFinalBindings() no longer keeps state, feedback and persistent surfaces')
     })
 
     test('a mipmapped persistent source resamples on WebGPU resize even at matching dimensions', () => {
