@@ -96,6 +96,11 @@ const C5 = [
 const C6 = ['render/loopBegin', 'render/loopEnd']
 const C4 = ['filter3d/flow3d', 'filter3d/palette3d', 'render/renderCubemap3d', 'render/renderCubemapSurface']
 const D3 = ['classicNoisedeck/coalesce', 'classicNoisedeck/composite', 'classicNoisedeck/shapeMixer']
+const D1 = [
+    'classicNoisedeck/bitEffects', 'classicNoisedeck/caustic', 'classicNoisedeck/cellNoise',
+    'classicNoisedeck/fractal', 'classicNoisedeck/moodscape', 'classicNoisedeck/noise',
+    'classicNoisedeck/shapes', 'classicNoisedeck/shapes3d',
+]
 const E = new Set(['filter/scratches', 'filter/strayHair'])
 const B = new Set(['filter', 'mixer', 'synth'])
 const C = new Set(['synth3d', 'filter3d', 'points', 'render'])
@@ -240,6 +245,9 @@ test('the tracked waves match the baseline and bound the live conversion set', (
     }
     for (const id of D3) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave D batch 3 is missing its definition.json`)
+    }
+    for (const id of D1) {
+        if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave D batch 1 is missing its definition.json`)
     }
 })
 
