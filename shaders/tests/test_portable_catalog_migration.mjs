@@ -94,6 +94,7 @@ const C5 = [
     'synth3d/heightmap3d',
 ]
 const C6 = ['render/loopBegin', 'render/loopEnd']
+const C4 = ['filter3d/flow3d', 'filter3d/palette3d', 'render/renderCubemap3d', 'render/renderCubemapSurface']
 const E = new Set(['filter/scratches', 'filter/strayHair'])
 const B = new Set(['filter', 'mixer', 'synth'])
 const C = new Set(['synth3d', 'filter3d', 'points', 'render'])
@@ -232,6 +233,9 @@ test('the tracked waves match the baseline and bound the live conversion set', (
     }
     for (const id of C6) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave C batch 6 is missing its definition.json`)
+    }
+    for (const id of C4) {
+        if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave C batch 4 is missing its definition.json`)
     }
 })
 
