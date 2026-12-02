@@ -13,7 +13,7 @@ and WebGPU backends and must not be cited as evidence for an external port.
 
 Source snapshots used for this contract:
 
-- Noisemaker: `04ecba071ede8f9cb8de6b14209ee428fa7cf7db`.
+- Noisemaker: `fbfd91bafd522b2c0abd9de4baff8b091a97afd7`.
 - Shade MCP: `5fdbd18368002545dbaea41950f97b1b65e7752c`.
 - Shade MCP protocol: server name `shade-mcp`, server version `0.7.1`. Its
   lockfile pins `@modelcontextprotocol/sdk` 1.32.2; the `npx` install below

@@ -1063,6 +1063,39 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
+  - 2026-12-02 — candidate pair: Noisemaker
+    `fbfd91bafd522b2c0abd9de4baff8b091a97afd7` and Shade MCP
+    `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
+    identities are unchanged: the configured pin stays `5fdbd18`, and the
+    vendor delivery stays release v0.7.2 (tag target `d2108cb`),
+    re-verified against the release tarball byte for byte in the four
+    copied subdirs. This pass audited the drift since `04ecba0`: six
+    commits (`692c376`, `7753e65`, `2c9d7ca`, `5a387be`, `3b4c448`,
+    `fbfd91b`) rebuild the deferred renderer's reflection sampling, and
+    the commits after `fbfd91b` touch only this ledger. The specular
+    environment and reflection-probe sampling replace 24 golden-angle
+    disk samples with 128-sample GGX importance sampling over a
+    box-filtered mip chain; the renderer keeps a scene-owned filtered
+    copy of the environment surface so the author surface's own
+    filtering policy is untouched; cube textures accept a `mipmaps`
+    allocation for the probe; both backends gain
+    `generateSceneSpecularMipmaps()`; the probe sampler becomes
+    `mipmap`; probe capture clears to transparent black; and the
+    filtered environment is released on edit and recreated after
+    disposal. No contract statement changes: the deferred-renderer,
+    texture-policy, and frame-lifetime statements remain accurate, and
+    the contract describes none of the changed internals. Verified at
+    the audited tip: the four contract guard tests (14 pass),
+    `test_gbuffer.js`, `test_mip_controls.js` (16 pass), and
+    `test_scene_renderer.js`; the published `Shaders` run at `fbfd91b`
+    passed with the rebaselined scene pins on both GPU backends; and
+    the served `llms-full.txt` blob equaled the pre-candidate tree's.
+    The new `test_scene_specular_sampling.mjs` sits in the local render
+    aggregate only, and its browser session exceeds this validation
+    container's software-GL screenshot timing, so it ran neither here
+    nor in CI; recorded as a limitation, not a pass. Pending:
+    exact-source CI and a full live readback of the candidate
+    `llms-full.txt`.
   - 2026-12-01 — completed delivery pair: Noisemaker
     `04ecba071ede8f9cb8de6b14209ee428fa7cf7db` and Shade MCP
     `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
