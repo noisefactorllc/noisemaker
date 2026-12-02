@@ -66,6 +66,10 @@ const B15 = [
     'mixer/alphaMask', 'mixer/applyMode', 'mixer/cellSplit', 'mixer/centerMask',
     'mixer/channelCombine', 'mixer/distortion', 'mixer/focusBlur',
 ]
+const B16 = [
+    'mixer/mashup', 'mixer/patternMix', 'mixer/shadow', 'mixer/shapeMask',
+    'mixer/split', 'mixer/thresholdMix', 'mixer/uvRemap',
+]
 const B17 = [
     'synth/bitwise', 'synth/cell', 'synth/curl', 'synth/gabor', 'synth/gradient',
     'synth/julia', 'synth/mandala', 'synth/mandelbrot', 'synth/modPattern',
@@ -178,6 +182,9 @@ test('the tracked waves match the baseline and bound the live conversion set', (
     }
     for (const id of B15) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 15 is missing its definition.json`)
+    }
+    for (const id of B16) {
+        if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 16 is missing its definition.json`)
     }
     for (const id of B17) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 17 is missing its definition.json`)
