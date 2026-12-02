@@ -47,6 +47,16 @@ solid(color: #404040)
 
 render(o0)`
 
+// Same program at a different compiled seed: the asyncInit overlay must
+// retrace from the DSL seed, not from empty params (GAP-116).
+const seed42Dsl = `search synth, filter
+
+solid(color: #404040)
+  .fibers(density: 1, alpha: 1, seed: 42)
+  .write(o0)
+
+render(o0)`
+
 // Fraction of pixels deviating from the solid base color by more than 16 on
 // any RGB channel. Worm strands are colored (55-255 per channel), so visible
 // fibers push this well above zero; a blank overlay leaves it at ~0.
@@ -221,6 +231,26 @@ async function main() {
         console.log(`reseed: deviating=${(deviatingFraction(reseeded) * 100).toFixed(2)}%, ` +
             `meanAbsDiff=${meanAbsDiff(reseeded, recompiled).toFixed(2)}`)
         await page.close()
+
+        // --- Compiled-seed delivery: the compiled seed must reach asyncInit
+        // on compile (GAP-116). Before initAsyncEffects passed
+        // pass.uniforms, every compile drew the overlay from empty params,
+        // so worm-traced fibers rendered seed 1's layout regardless of the
+        // DSL seed.
+        const seededPage = await newHarnessPage(browser, baseUrl, consoleMessages)
+        assert.equal(await seededPage.evaluate((dsl) => window.compileDsl(dsl), fibersDsl), 'WebGL2')
+        const seedOne = await pollUntilStable(seededPage,
+            (png) => deviatingFraction(png) > 0.01,
+            'fibers at compiled seed 1')
+        assert.equal(await seededPage.evaluate((dsl) => window.compileDsl(dsl), seed42Dsl), 'WebGL2')
+        const seedFortyTwo = await pollUntilStable(seededPage,
+            (png) => deviatingFraction(png) > 0.01,
+            'fibers at compiled seed 42')
+        assert.ok(meanAbsDiff(seedFortyTwo, seedOne) > 2,
+            `compiled seed 42 must retrace the overlay differently from seed 1 ` +
+            `(meanAbsDiff=${meanAbsDiff(seedFortyTwo, seedOne).toFixed(2)})`)
+        console.log(`compiled seed: meanAbsDiff=${meanAbsDiff(seedFortyTwo, seedOne).toFixed(2)}`)
+        await seededPage.close()
 
         assert.deepEqual(consoleMessages, [],
             `console output:\n${consoleMessages.join('\n')}`)
