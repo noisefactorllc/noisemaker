@@ -1,0 +1,90 @@
+{
+    "format": "noisemaker-portable-effect",
+    "version": 2,
+    "name": "Chrome",
+    "namespace": "filter",
+    "func": "chrome",
+    "description": "Liquid-metal chrome: self-distorting oscillating tone curve over a blurred-luminance height field",
+    "tags": [
+        "blur",
+        "edges",
+        "artist"
+    ],
+    "globals": {
+        "detail": {
+            "type": "float",
+            "default": 40,
+            "uniform": "detail",
+            "min": 0,
+            "max": 100,
+            "ui": {
+                "label": "detail",
+                "control": "slider"
+            }
+        },
+        "smoothness": {
+            "type": "float",
+            "default": 40,
+            "uniform": "smoothness",
+            "min": 0,
+            "max": 100,
+            "ui": {
+                "label": "smoothness",
+                "control": "slider"
+            }
+        },
+        "distortion": {
+            "type": "float",
+            "default": 30,
+            "uniform": "distortion",
+            "min": 0,
+            "max": 100,
+            "ui": {
+                "label": "distortion",
+                "control": "slider"
+            }
+        }
+    },
+    "passes": {
+        "blurH": {
+            "program": "chBlurH",
+            "inputs": {
+                "inputTex": "inputTex"
+            },
+            "outputs": {
+                "fragColor": "_chBlurH"
+            }
+        },
+        "blurV": {
+            "program": "chBlurV",
+            "inputs": {
+                "inputTex": "_chBlurH"
+            },
+            "outputs": {
+                "fragColor": "_chBlur"
+            }
+        },
+        "map": {
+            "program": "chMap",
+            "inputs": {
+                "inputTex": "inputTex",
+                "blurTex": "_chBlur"
+            },
+            "outputs": {
+                "fragColor": "outputTex"
+            }
+        }
+    },
+    "textures": {
+        "_chBlurH": {
+            "width": "input",
+            "height": "input",
+            "format": "rgba8unorm"
+        },
+        "_chBlur": {
+            "width": "input",
+            "height": "input",
+            "format": "rgba8unorm"
+        }
+    }
+}

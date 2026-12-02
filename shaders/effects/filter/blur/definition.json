@@ -1,0 +1,66 @@
+{
+    "format": "noisemaker-portable-effect",
+    "version": 2,
+    "name": "Blur",
+    "namespace": "filter",
+    "func": "blur",
+    "description": "Gaussian blur with separate X and Y radius controls",
+    "tags": [
+        "blur"
+    ],
+    "globals": {
+        "radiusX": {
+            "type": "float",
+            "default": 5,
+            "uniform": "radiusX",
+            "min": 0,
+            "max": 50,
+            "step": 1,
+            "zero": 0,
+            "ui": {
+                "label": "radius x",
+                "control": "slider"
+            }
+        },
+        "radiusY": {
+            "type": "float",
+            "default": 5,
+            "uniform": "radiusY",
+            "min": 0,
+            "max": 50,
+            "step": 1,
+            "zero": 0,
+            "ui": {
+                "label": "radius y",
+                "control": "slider"
+            }
+        }
+    },
+    "passes": {
+        "blurH": {
+            "program": "blurH",
+            "inputs": {
+                "inputTex": "inputTex"
+            },
+            "outputs": {
+                "fragColor": "_blurTemp"
+            }
+        },
+        "blurV": {
+            "program": "blurV",
+            "inputs": {
+                "inputTex": "_blurTemp"
+            },
+            "outputs": {
+                "fragColor": "outputTex"
+            }
+        }
+    },
+    "textures": {
+        "_blurTemp": {
+            "width": "input",
+            "height": "input",
+            "format": "rgba8unorm"
+        }
+    }
+}
