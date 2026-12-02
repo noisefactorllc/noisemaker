@@ -1,0 +1,23 @@
+{
+    "format": "noisemaker-portable-effect",
+    "version": 2,
+    "name": "Normal Map",
+    "namespace": "filter",
+    "func": "normalMap",
+    "description": "Normal map generation",
+    "tags": [
+        "color"
+    ],
+    "globals": {},
+    "passes": {
+        "main": {
+            "program": "normalMap",
+            "inputs": {
+                "inputTex": "inputTex"
+            },
+            "outputs": {
+                "fragColor": "outputTex"
+            }
+        }
+    }
+}
