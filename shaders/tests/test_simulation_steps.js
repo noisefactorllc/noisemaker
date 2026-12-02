@@ -99,13 +99,26 @@ test('the step set holds state writers, readers before a write, and their produc
         textures: new Map([['node_0_out', screen]]), programs: programs(['p']), renderSurface: 'o0',
     }), { step: [0, 1], state: ['global:o0'] })
     // A conditional write is not definite, so its reader reads state.
-    assert.deepEqual(await sets({
+    const conditionalWrite = () => ({
         passes: [
             { id: 'init', program: 'p', inputs: {}, outputs: { c: 'global_mem' }, conditions: { runIf: [{ uniform: 'frame', equals: 0 }] } },
             { id: 'show', program: 'p', inputs: { m: 'global_mem' }, outputs: { c: 'global_o0' } },
         ],
         textures: new Map(), programs: programs(['p']), renderSurface: 'o0',
-    }), { step: [0, 1], state: ['global:mem'] })
+    })
+    assert.deepEqual(await sets(conditionalWrite()), { step: [0, 1], state: ['global:mem'] })
+    // The state keeps its value on the steps where its writer does not run.
+    {
+        const { pipeline, backend } = await pipelineFor(conditionalWrite())
+        const values = new Map()
+        const shown = []
+        backend.executePass = (pass, state) => {
+            if (pass.id === 'init') values.set(state.writeSurfaces.mem, 7)
+            if (pass.id === 'show') shown.push(values.get(state.surfaces.mem?.id) ?? 0)
+        }
+        for (const t of [0, 1 / 600, 2 / 600, 3 / 600]) pipeline.render(t)
+        assert.deepEqual(shown, [7, 7, 7, 7], 'the reader of a state written only on frame 0 reads its value on every step')
+    }
     // A tap that reads its history before the shift, and the producer of both.
     assert.deepEqual(await sets({
         passes: [

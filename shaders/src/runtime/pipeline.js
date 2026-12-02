@@ -2123,12 +2123,14 @@ export class Pipeline {
         // The global surfaces that step passes write, and those that only draw
         // passes write: swapPhaseSurfaces() swaps the first once a step and the
         // second once a render, as swapBuffers() swapped both once a frame.
+        // State keeps the bindings its last write left, also on a step where a
+        // conditional writer does not run, so it is in neither set.
         const stepSurfaces = new Set()
         const drawSurfaces = new Set()
         for (let i = 0; i < passes.length; i++) {
             for (const id of Object.values(passes[i].outputs || passes[i].storageTextures || {})) {
                 const name = typeof id === 'string' ? this.parseGlobalName(id) : null
-                if (name) (stepPasses.has(i) ? stepSurfaces : drawSurfaces).add(name)
+                if (name && !stateKeys.has(`global:${name}`)) (stepPasses.has(i) ? stepSurfaces : drawSurfaces).add(name)
             }
         }
         for (const name of stepSurfaces) drawSurfaces.delete(name)
