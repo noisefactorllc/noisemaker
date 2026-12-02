@@ -434,6 +434,84 @@ test('a graph without state renders every pass once a render, in graph order, as
     assert.deepEqual({ read: pipeline.surfaces.get('o1').read, write: pipeline.surfaces.get('o1').write }, { read: o1.write, write: o1.read })
 })
 
+// As points/lenia does beside particle state: a clear of a surface that is
+// not state, a blended deposit onto it, a reader, and the state they feed.
+const clearAndDeposit = () => ({
+    passes: [
+        { id: 'clear', program: 'p', inputs: {}, outputs: { c: 'global_density' } },
+        { id: 'deposit', program: 'p', inputs: { xyz: 'global_xyz' }, outputs: { c: 'global_density' }, blend: true, drawMode: 'points' },
+        { id: 'convolve', program: 'p', inputs: { d: 'global_density' }, outputs: { c: 'global_field' } },
+        { id: 'agent', program: 'p', inputs: { xyz: 'global_xyz', f: 'global_field' }, outputs: { c: 'global_xyz' } },
+        { id: 'draw', program: 'p', inputs: { xyz: 'global_xyz' }, outputs: { c: 'global_o0' } },
+    ],
+    textures: new Map([['global_xyz', { width: 8, height: 8, format: 'rgba32f' }]]),
+    programs: programs(['p']),
+    renderSurface: 'o0',
+})
+
+// The write targets of a clear and a blended deposit, one entry for each run.
+function clearDepositTargets(backend, surface) {
+    const writes = id => passesRun(backend, id).map(entry => entry.bindings[surface].write)
+    const clears = writes('clear')
+    const deposits = writes('deposit')
+    assert.equal(clears.length, deposits.length)
+    return clears.map((clear, i) => ({ clear, deposit: deposits[i] }))
+}
+
+// Before the clock, a frame ended with swapBuffers(), which swaps the
+// frame-start bindings of a surface that is not state. So each clear
+// overwrote the previous deposit, and each deposit blended onto the buffer
+// the previous clear wrote. A deposit onto its own previous target adds every
+// earlier deposit to the surface.
+function assertClearsAlternate(runs, what) {
+    assert.ok(runs.length >= 3, `${what}: at least three runs`)
+    for (let k = 1; k < runs.length; k++) {
+        assert.notEqual(runs[k].clear, runs[k].deposit, `${what}: run ${k} clears and deposits on two buffers`)
+        assert.equal(runs[k].clear, runs[k - 1].deposit, `${what}: run ${k} clears the buffer of the previous deposit`)
+        assert.equal(runs[k].deposit, runs[k - 1].clear, `${what}: run ${k} deposits onto the buffer the previous run cleared`)
+    }
+}
+
+test('a step deposits onto the buffer the previous step cleared, one step or several a render, as a frame did before the clock', async () => {
+    const one = await pipelineFor(clearAndDeposit())
+    assert.deepEqual([...one.pipeline._simulation.stepPasses].sort(), [0, 1, 2, 3])
+    for (let k = 0; k < 4; k++) one.pipeline.render(0.25 + k / 600)
+    assert.equal(passesRun(one.backend, 'clear').length, 4)
+    assertClearsAlternate(clearDepositTargets(one.backend, 'density'), 'one step a render')
+    // After a render the surface still reads its last write.
+    assert.equal(one.pipeline.surfaces.get('density').read, passesRun(one.backend, 'deposit').at(-1).bindings.density.write)
+
+    const several = await pipelineFor(clearAndDeposit())
+    several.pipeline.render(0.25)
+    several.pipeline.render(0.25 + 4 / 600)
+    several.pipeline.render(0.25 + 7 / 600)
+    assert.equal(passesRun(several.backend, 'clear').length, 8)
+    assertClearsAlternate(clearDepositTargets(several.backend, 'density'), 'several steps a render')
+})
+
+test('a draw pass deposits onto the buffer the previous render cleared, as a frame did before the clock', async () => {
+    const graph = {
+        passes: [
+            { id: 'physics', program: 'p', inputs: { xyz: 'global_xyz' }, outputs: { c: 'global_xyz' } },
+            { id: 'clear', program: 'p', inputs: {}, outputs: { c: 'global_o1' } },
+            { id: 'deposit', program: 'p', inputs: { xyz: 'global_xyz' }, outputs: { c: 'global_o1' }, blend: true, drawMode: 'points' },
+            { id: 'blit', program: 'p', inputs: { s: 'global_o1' }, outputs: { c: 'global_o0' } },
+        ],
+        textures: new Map([['global_xyz', { width: 8, height: 8, format: 'rgba32f' }]]),
+        programs: programs(['p']),
+        renderSurface: 'o0',
+    }
+    const { pipeline, backend } = await pipelineFor(graph)
+    assert.deepEqual([...pipeline._simulation.stepPasses], [0])
+    for (let k = 0; k < 4; k++) pipeline.render(0.25 + k / 600)
+    assertClearsAlternate(clearDepositTargets(backend, 'o1'), 'draw passes')
+    // A render with no due step swaps too, as each frame did.
+    backend.log = []
+    for (let k = 0; k < 3; k++) pipeline.render(0.25 + 3 / 600)
+    assert.equal(passesRun(backend, 'physics').length, 0)
+    assertClearsAlternate(clearDepositTargets(backend, 'o1'), 'renders with no due step')
+})
+
 for (const { name, fn } of tests) {
     try {
         await fn()

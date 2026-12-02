@@ -40,6 +40,32 @@ const SCOPED_PARTICLE_TEXTURE = new RegExp(`^(xyz|vel|rgba|points_trail)_(node_\
  */
 const TAU = Math.PI * 2
 
+/**
+ * Whether a surface name is a state surface, which keeps its final bindings at
+ * the end of a frame (swapBuffers()).
+ * @param {string} name
+ * @returns {boolean}
+ */
+function isStateSurfaceName(name) {
+    // Exact matches
+    if (name === 'xyz' || name === 'vel' || name === 'rgba' || name === 'trail') {
+        return true
+    }
+    // Suffix matches for namespaced surfaces (e.g., points_trail, flow_trail)
+    if (name.endsWith('_xyz') || name.endsWith('_vel') ||
+        name.endsWith('_rgba') || name.endsWith('_trail')) {
+        return true
+    }
+    // State texture patterns
+    if (name.includes('state') || name.includes('State')) {
+        return true
+    }
+    // Scoped particle textures: xyz_node_N, vel_node_N, rgba_node_N, points_trail_node_N,
+    // or the same names keyed by an emitter's `_id:`. These are created when
+    // multiple particle pipelines coexist in the same chain
+    return SCOPED_PARTICLE_TEXTURE.test(name)
+}
+
 function oscSine(t) {
     // Smooth continuous sine: 0->1->0 over t=0..1, no discontinuity at wrap
     return (1.0 - Math.cos(t * TAU)) * 0.5
@@ -652,6 +678,9 @@ export class Pipeline {
         this.clock = new SimulationClock(this.animationDuration)
         // The graph's step and draw passes (analyzeSimulation()), or null.
         this._simulation = null
+        // The start bindings of the last step and render (swapPhaseSurfaces()).
+        this._stepSurfaceStart = null
+        this._drawSurfaceStart = null
         // Whether the host's animation loop is running (for the edit mark).
         this._loopRunning = false
         // Pre-allocate frame state object to avoid per-frame allocation
@@ -1986,7 +2015,7 @@ export class Pipeline {
      * pass that writes a texture a later member writes (so the order of
      * writes is kept). Step passes run once per simulation step; every other
      * pass is a draw pass and runs once per render.
-     * @returns {{graph: object, stepPasses: Set<number>, stateKeys: Set<string>, heldTextures: Set<string>, clearKeys: Set<string>, sceneDrawPasses: Set<number>}}
+     * @returns {{graph: object, stepPasses: Set<number>, stateKeys: Set<string>, heldTextures: Set<string>, clearKeys: Set<string>, sceneDrawPasses: Set<number>, stepSurfaces: Set<string>, drawSurfaces: Set<string>}}
      */
     analyzeSimulation() {
         const passes = this.graph?.passes || []
@@ -2091,7 +2120,20 @@ export class Pipeline {
             }
         }
 
-        return { graph: this.graph, stepPasses, stateKeys, heldTextures, clearKeys, sceneDrawPasses }
+        // The global surfaces that step passes write, and those that only draw
+        // passes write: swapPhaseSurfaces() swaps the first once a step and the
+        // second once a render, as swapBuffers() swapped both once a frame.
+        const stepSurfaces = new Set()
+        const drawSurfaces = new Set()
+        for (let i = 0; i < passes.length; i++) {
+            for (const id of Object.values(passes[i].outputs || passes[i].storageTextures || {})) {
+                const name = typeof id === 'string' ? this.parseGlobalName(id) : null
+                if (name) (stepPasses.has(i) ? stepSurfaces : drawSurfaces).add(name)
+            }
+        }
+        for (const name of stepSurfaces) drawSurfaces.delete(name)
+
+        return { graph: this.graph, stepPasses, stateKeys, heldTextures, clearKeys, sceneDrawPasses, stepSurfaces, drawSurfaces }
     }
 
     /**
@@ -3311,6 +3353,12 @@ export class Pipeline {
             this.frameReadTextures.set(name, surface.read)
             this.frameWriteTextures.set(name, surface.write)
         }
+        // A start has no previous step or render to swap from.
+        if (result.start) {
+            this._stepSurfaceStart = null
+            this._drawSurfaceStart = null
+        }
+        this._drawSurfaceStart = this.swapPhaseSurfaces(simulation.drawSurfaces, this._drawSurfaceStart)
         this._writtenSurfaces = new Set()
         this._passCount = 0
         this._advancedGraph = this.graph
@@ -3323,6 +3371,7 @@ export class Pipeline {
         const firstFrame = this.clock.stepsSinceStart - result.steps.length
         try {
             result.steps.forEach((step, index) => {
+                this._stepSurfaceStart = this.swapPhaseSurfaces(simulation.stepSurfaces, this._stepSurfaceStart)
                 const stepTime = this.clock.stepTime(step)
                 g.time = stepTime
                 g.deltaTime = stepSize
@@ -3762,35 +3811,10 @@ export class Pipeline {
      * For display surfaces (o0-o7), we swap so the next frame renders fresh.
      */
     swapBuffers() {
-        // Check if a surface name is a state surface that should persist
-        const isStateSurface = (name) => {
-            // Exact matches
-            if (name === 'xyz' || name === 'vel' || name === 'rgba' || name === 'trail') {
-                return true
-            }
-            // Suffix matches for namespaced surfaces (e.g., points_trail, flow_trail)
-            if (name.endsWith('_xyz') || name.endsWith('_vel') ||
-                name.endsWith('_rgba') || name.endsWith('_trail')) {
-                return true
-            }
-            // State texture patterns
-            if (name.includes('state') || name.includes('State')) {
-                return true
-            }
-            // Scoped particle textures: xyz_node_N, vel_node_N, rgba_node_N, points_trail_node_N,
-            // or the same names keyed by an emitter's `_id:`. These are created when
-            // multiple particle pipelines coexist in the same chain
-            if (SCOPED_PARTICLE_TEXTURE.test(name)) {
-                return true
-            }
-            return false
-        }
-
         for (const [name, surface] of this.surfaces.entries()) {
             surface.currentFrame = this.frameIndex
 
-            if (isStateSurface(name) || this._feedbackSurfaces?.has(name) ||
-                this.graph?.textures?.get?.(`global_${name}`)?.persistent === true) {
+            if (this.keepsFinalBindings(name)) {
                 // State surfaces: persist the frame's final bindings
                 const finalRead = this.frameReadTextures?.get(name)
                 const finalWrite = this.frameWriteTextures?.get(name)
@@ -3806,6 +3830,52 @@ export class Pipeline {
                 surface.write = temp
             }
         }
+    }
+
+    /**
+     * Whether a surface keeps its final bindings at the end of a frame:
+     * a state surface, a feedback surface or a persistent texture. swapBuffers()
+     * swaps the frame-start bindings of every other surface.
+     * @param {string} name - Surface name
+     * @returns {boolean}
+     */
+    keepsFinalBindings(name) {
+        return isStateSurfaceName(name) || this._feedbackSurfaces?.has(name) === true ||
+            this.graph?.textures?.get?.(`global_${name}`)?.persistent === true
+    }
+
+    /**
+     * Give each surface that is not state the bindings swapBuffers() gives it
+     * after a frame: the bindings it started the previous step or render with,
+     * swapped. So, as before the clock, a pass that blends onto a surface after
+     * a clear of it draws on the buffer the previous step cleared, not on the
+     * buffer of its last write. A render publishes its final bindings
+     * (publishWrittenSurfaces()), and this swap applies only to the frame
+     * bindings of the next step or render, so draw passes and readers after a
+     * render still see the last write. Returns the start bindings of this
+     * step or render for the next call.
+     * @param {Set<string>} names - Global surfaces this kind of pass writes
+     * @param {Map<string, {read: string, write: string}>|null} previous - Start bindings of the previous step or render
+     * @returns {Map<string, {read: string, write: string}>}
+     */
+    swapPhaseSurfaces(names, previous) {
+        const start = new Map()
+        for (const name of names) {
+            if (this.keepsFinalBindings(name)) continue
+            const prior = previous?.get(name)
+            const read = this.frameReadTextures.get(name)
+            const write = this.frameWriteTextures.get(name)
+            // Only the same two buffers: a recreated surface starts over.
+            if (prior && ((read === prior.read && write === prior.write) ||
+                (read === prior.write && write === prior.read))) {
+                this.frameReadTextures.set(name, prior.write)
+                this.frameWriteTextures.set(name, prior.read)
+            }
+            const startRead = this.frameReadTextures.get(name)
+            const startWrite = this.frameWriteTextures.get(name)
+            if (startRead && startWrite) start.set(name, { read: startRead, write: startWrite })
+        }
+        return start
     }
 
     /**
