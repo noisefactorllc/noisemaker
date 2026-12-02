@@ -990,6 +990,11 @@ function runPinTool(repo, caseFile, id, flag, file, extra = []) {
     return { ok: result.status === 0, detail: output.slice(-4).join(' | '), gpu }
 }
 
+function runPinToolBatch(repo, caseFile, ids, pinsDir) {
+    return spawnSync(process.execPath, [path.join(repo, PIN_TOOL_RELATIVE), '--case', caseFile, '--entries', ids.join(','), '--pins', pinsDir],
+        { cwd: repo, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+}
+
 /**
  * The IDs a pin or performance run renders, and the problems found before any
  * render: an ID of the baseline with no render case (on a whole run), and a
@@ -1143,19 +1148,97 @@ export async function pins(repo, { mode, listed, log = () => {} }) {
     const cases = doc.cases
     const { targets, problems } = pinTargets({ baselineIds: baseline.effectIds, cases, listed })
     const rendered = []
+    if (mode === 'check') {
+        const checkable = []
+        const seen = new Set()
+        for (const id of targets) {
+            if (seen.has(id)) continue
+            seen.add(id)
+            const file = pinPath(repo, id)
+            if (!fs.existsSync(file)) {
+                problems.push(`${id}: it has no pin baseline (${path.relative(repo, file)})`)
+                log(`FAILED ${id}`)
+                continue
+            }
+            checkable.push(id)
+        }
+        if (checkable.length) {
+            const expected = new Set(checkable)
+            const okCounts = new Map()
+            const failedCounts = new Map()
+            const result = runPinToolBatch(repo, casesFile, checkable, path.join(repo, PINS_RELATIVE))
+            for (const line of (result.stdout || '').split(/\r?\n/)) {
+                const okMatch = /^ok (\S+)$/.exec(line)
+                const failedMatch = okMatch ? null : /^FAILED ([^:\s]+)(?::\s*(.*))?$/.exec(line)
+                if (okMatch) {
+                    const id = okMatch[1]
+                    if (!expected.has(id)) {
+                        problems.push(`unexpected pin result: ok ${id}`)
+                        log(`FAILED ${id}`)
+                        continue
+                    }
+                    const count = (okCounts.get(id) ?? 0) + 1
+                    okCounts.set(id, count)
+                    if (count > 1) {
+                        problems.push(`${id}: duplicate ok pin result`)
+                        log(`FAILED ${id}`)
+                    } else if (failedCounts.has(id)) {
+                        problems.push(`${id}: conflicting ok and FAILED pin results`)
+                        log(`FAILED ${id}`)
+                    } else {
+                        log(`ok ${id}`)
+                    }
+                } else if (failedMatch) {
+                    const id = failedMatch[1]
+                    const reason = (failedMatch[2] ?? '').trim() || 'pin check failed'
+                    if (!expected.has(id)) {
+                        problems.push(`unexpected pin result: FAILED ${id}: ${reason}`)
+                        log(`FAILED ${id}`)
+                        continue
+                    }
+                    const count = (failedCounts.get(id) ?? 0) + 1
+                    failedCounts.set(id, count)
+                    if (count > 1) {
+                        problems.push(`${id}: duplicate FAILED pin result (${reason})`)
+                    } else if (okCounts.has(id)) {
+                        problems.push(`${id}: conflicting ok and FAILED pin results (${reason})`)
+                    } else {
+                        problems.push(`${id}: ${reason}`)
+                    }
+                    log(`FAILED ${id}`)
+                }
+            }
+            for (const id of checkable) {
+                const ok = okCounts.get(id) ?? 0
+                const failed = failedCounts.get(id) ?? 0
+                if (ok === 1 && failed === 0) {
+                    rendered.push(id)
+                } else if (ok === 0 && failed === 0) {
+                    problems.push(`${id}: pin check did not complete`)
+                    log(`FAILED ${id}`)
+                }
+            }
+            const detail = `${result.stdout || ''}${result.stderr || ''}`.trim().split('\n').slice(-4).join(' | ')
+            if (result.error) {
+                problems.push(`the pin tool could not run: ${result.error.message}`)
+            } else if (result.signal) {
+                problems.push(`the pin tool exited on signal ${result.signal}${detail ? `: ${detail}` : ''}`)
+            } else if (result.status === null || result.status !== 0) {
+                if (result.status !== 1 || failedCounts.size === 0) {
+                    problems.push(`the pin tool exited with status ${result.status}${detail ? `: ${detail}` : ''}`)
+                }
+            }
+        }
+        for (const id of listed ?? []) {
+            if (!rendered.includes(id) && !problems.some(problem => problem.startsWith(`${id} `) || problem.startsWith(`${id}:`))) problems.push(`${id} was listed and not rendered`)
+        }
+        return { rendered, problems }
+    }
     const scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'portable-pins-'))
     try {
         for (const id of targets) {
             const file = pinPath(repo, id)
             const fail = reason => { problems.push(`${id}: ${reason}`); log(`FAILED ${id}`) }
-            if (mode === 'check') {
-                if (!fs.existsSync(file)) { fail(`it has no pin baseline (${path.relative(repo, file)})`); continue }
-                const checked = runPinTool(repo, casesFile, id, '--check', file)
-                if (!checked.ok) { fail(checked.detail); continue }
-                rendered.push(id)
-                log(`ok ${id}`)
-                continue
-            }
             const renderCase = cases[id]
             let described
             try { described = await describeCase(repo, id, renderCase) } catch (err) { fail(err.message); continue }

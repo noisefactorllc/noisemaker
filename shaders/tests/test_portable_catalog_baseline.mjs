@@ -43,7 +43,9 @@ import {
     programErrors,
     runsTarget,
     perfBudget,
+    PINS_RELATIVE,
     pinPath,
+    pins,
     recordEffects,
     pinTargets,
     RENDER_CASES_RELATIVE,
@@ -512,5 +514,270 @@ test('the test reference is the baseline\'s source, exported with git archive an
         assert.throws(() => exportReferenceSource(REPO_ROOT, baseline.sourceSha, dir), /already exists/)
     } finally {
         fs.rmSync(path.dirname(dir), { recursive: true, force: true })
+    }
+})
+
+// Focused CPU regression and negative controls for pins() check-mode batching.
+// Exercises the real spawnSync child-process path against a temporary checkout
+// with a stub pin-effect-pixels.mjs, without launching a browser or GPU.
+function makePinCheckRepo(scratch, { baselineIds, caseIds, pinIds, stubBody }) {
+    const root = path.join(scratch, 'repo')
+    const write = (rel, content) => {
+        const full = path.join(root, rel)
+        fs.mkdirSync(path.dirname(full), { recursive: true })
+        fs.writeFileSync(full, content)
+    }
+    write(BASELINE_RELATIVE, `${JSON.stringify({ effectIds: baselineIds }, null, 2)}\n`)
+    write(RENDER_CASES_RELATIVE, `${JSON.stringify({ cases: Object.fromEntries(caseIds.map(id => [id, {}])) }, null, 2)}\n`)
+    for (const id of pinIds) write(path.relative(root, pinPath(root, id)), '{}\n')
+    const invocations = path.join(scratch, 'invocations.jsonl')
+    write('shaders/scripts/pin-effect-pixels.mjs', [
+        "import fs from 'node:fs'",
+        `fs.appendFileSync(${JSON.stringify(invocations)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }) + '\\n')`,
+        stubBody,
+        '',
+    ].join('\n'))
+    return {
+        root,
+        readInvocations: () => (fs.existsSync(invocations)
+            ? fs.readFileSync(invocations, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+            : []),
+    }
+}
+
+test('pins() check mode batches checkable targets in one exact-source both-backend invocation', async () => {
+    const scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'portable-pin-check-batch-'))
+    try {
+        const ids = ['filter/alpha', 'synth/beta', 'synth/gamma']
+        const fixture = makePinCheckRepo(scratch, {
+            baselineIds: ids,
+            caseIds: ids,
+            pinIds: ids,
+            stubBody: [
+                "const entries = process.argv[process.argv.indexOf('--entries') + 1].split(',')",
+                "for (const id of entries) {",
+                "    console.log('  webgl2 IDENTICAL  before=aaa after=aaa')",
+                "    console.log('  webgpu IDENTICAL  before=bbb after=bbb')",
+                "    console.log(`ok ${id}`)",
+                '}',
+                "console.log(`${entries.length} of ${entries.length} pins hold on webgl2 and webgpu`)",
+            ].join('\n'),
+        })
+        const logs = []
+        const result = await pins(fixture.root, { mode: 'check', log: line => logs.push(line) })
+        assert.deepEqual(result, { rendered: ids, problems: [] })
+        assert.deepEqual(logs, ids.map(id => `ok ${id}`))
+        const calls = fixture.readInvocations()
+        assert.equal(calls.length, 1, 'check mode runs the pin tool once for the whole batch')
+        assert.equal(calls[0].cwd, fixture.root)
+        assert.deepEqual(calls[0].argv, [
+            '--case', path.join(fixture.root, RENDER_CASES_RELATIVE),
+            '--entries', ids.join(','),
+            '--pins', path.join(fixture.root, PINS_RELATIVE),
+        ])
+        assert.equal(calls[0].argv.includes('--bundles'), false, 'check mode stays bound to source')
+        assert.equal(calls[0].argv.includes('--backend'), false, 'check mode runs both backends')
+
+        // A listed subset passes only those targets (deduplicating repeated listed IDs).
+        const subset = await pins(fixture.root, { mode: 'check', listed: ['synth/gamma', 'filter/alpha', 'synth/gamma'] })
+        assert.deepEqual(subset, { rendered: ['synth/gamma', 'filter/alpha'], problems: [] })
+        assert.deepEqual(fixture.readInvocations().at(-1).argv, [
+            '--case', path.join(fixture.root, RENDER_CASES_RELATIVE),
+            '--entries', 'synth/gamma,filter/alpha',
+            '--pins', path.join(fixture.root, PINS_RELATIVE),
+        ])
+    } finally {
+        fs.rmSync(scratch, { recursive: true, force: true })
+    }
+})
+
+test('pins() check mode preserves missing-case and missing-baseline pre-checks, and skips spawning when nothing is checkable', async () => {
+    const scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'portable-pin-check-pre-'))
+    try {
+        const ids = ['filter/alpha', 'synth/beta', 'synth/gamma']
+        const fixture = makePinCheckRepo(scratch, {
+            baselineIds: ids,
+            caseIds: ['filter/alpha', 'synth/beta'],
+            pinIds: ['synth/beta'],
+            stubBody: "console.log('ok synth/beta')",
+        })
+        const logs = []
+        const result = await pins(fixture.root, { mode: 'check', log: line => logs.push(line) })
+        assert.deepEqual(result.rendered, ['synth/beta'])
+        assert.deepEqual(result.problems, [
+            'synth/gamma has no render case',
+            `filter/alpha: it has no pin baseline (${path.relative(fixture.root, pinPath(fixture.root, 'filter/alpha'))})`,
+        ])
+        assert.deepEqual(logs, ['FAILED filter/alpha', 'ok synth/beta'])
+        assert.equal(fixture.readInvocations().length, 1)
+        assert.deepEqual(fixture.readInvocations()[0].argv.slice(2, 4), ['--entries', 'synth/beta'])
+
+        // When no target has a pin baseline, the tool is never spawned with empty --entries.
+        const emptyScratch = path.join(scratch, 'empty')
+        fs.mkdirSync(emptyScratch)
+        const emptyFixture = makePinCheckRepo(emptyScratch, {
+            baselineIds: ['filter/alpha'],
+            caseIds: ['filter/alpha'],
+            pinIds: [],
+            stubBody: 'process.exit(99)',
+        })
+        const emptyResult = await pins(emptyFixture.root, { mode: 'check' })
+        assert.deepEqual(emptyResult.rendered, [])
+        assert.equal(emptyResult.problems.length, 1)
+        assert.match(emptyResult.problems[0], /^filter\/alpha: it has no pin baseline/)
+        assert.equal(emptyFixture.readInvocations().length, 0)
+    } finally {
+        fs.rmSync(scratch, { recursive: true, force: true })
+    }
+})
+
+test('pins() check mode rejects failures, missing/duplicate/conflicting/unexpected results, and nonzero/signal exits', async () => {
+    const ids = ['filter/alpha', 'synth/beta', 'synth/gamma']
+    const scenarios = [
+        {
+            name: 'per-case FAILED preserves diagnostic and passing siblings',
+            stubBody: [
+                "console.log('ok filter/alpha')",
+                "console.log('FAILED synth/beta: PIXEL PIN FAILED: webgpu: aaa -> bbb')",
+                "console.log('ok synth/gamma')",
+                'process.exit(1)',
+            ].join('\n'),
+            expectedRendered: ['filter/alpha', 'synth/gamma'],
+            expectedPatterns: [/^synth\/beta: PIXEL PIN FAILED: webgpu: aaa -> bbb$/],
+            exactProblemCount: 1,
+        },
+        {
+            name: 'per-case FAILED fails even if child exits 0',
+            stubBody: [
+                "console.log('ok filter/alpha')",
+                "console.log('FAILED synth/beta: mismatch')",
+                "console.log('ok synth/gamma')",
+            ].join('\n'),
+            expectedRendered: ['filter/alpha', 'synth/gamma'],
+            expectedPatterns: [/^synth\/beta: mismatch$/],
+        },
+        {
+            name: 'missing terminal result fails even if child exits 0',
+            stubBody: [
+                "console.log('ok filter/alpha')",
+                "console.log('ok synth/beta')",
+            ].join('\n'),
+            expectedRendered: ['filter/alpha', 'synth/beta'],
+            expectedPatterns: [/^synth\/gamma: pin check did not complete$/],
+        },
+        {
+            name: 'duplicate ok result fails even if child exits 0',
+            stubBody: [
+                "console.log('ok filter/alpha')",
+                "console.log('ok synth/beta')",
+                "console.log('ok synth/beta')",
+                "console.log('ok synth/gamma')",
+            ].join('\n'),
+            expectedRendered: ['filter/alpha', 'synth/gamma'],
+            expectedPatterns: [/^synth\/beta: duplicate ok pin result$/],
+        },
+        {
+            name: 'duplicate FAILED result records both failure and duplicate rejection',
+            stubBody: [
+                "console.log('ok filter/alpha')",
+                "console.log('FAILED synth/beta: first')",
+                "console.log('FAILED synth/beta: second')",
+                "console.log('ok synth/gamma')",
+                'process.exit(1)',
+            ].join('\n'),
+            expectedRendered: ['filter/alpha', 'synth/gamma'],
+            expectedPatterns: [/^synth\/beta: first$/, /^synth\/beta: duplicate FAILED pin result \(second\)$/],
+        },
+        {
+            name: 'conflicting ok then FAILED fails even if child exits 0',
+            stubBody: [
+                "console.log('ok filter/alpha')",
+                "console.log('ok synth/beta')",
+                "console.log('FAILED synth/beta: later failure')",
+                "console.log('ok synth/gamma')",
+            ].join('\n'),
+            expectedRendered: ['filter/alpha', 'synth/gamma'],
+            expectedPatterns: [/^synth\/beta: conflicting ok and FAILED pin results \(later failure\)$/],
+        },
+        {
+            name: 'conflicting FAILED then ok fails even if child exits 0',
+            stubBody: [
+                "console.log('ok filter/alpha')",
+                "console.log('FAILED synth/beta: early failure')",
+                "console.log('ok synth/beta')",
+                "console.log('ok synth/gamma')",
+            ].join('\n'),
+            expectedRendered: ['filter/alpha', 'synth/gamma'],
+            expectedPatterns: [/^synth\/beta: early failure$/, /^synth\/beta: conflicting ok and FAILED pin results$/],
+        },
+        {
+            name: 'unexpected ok and unexpected FAILED IDs fail even if child exits 0',
+            stubBody: [
+                "console.log('ok filter/alpha')",
+                "console.log('ok synth/beta')",
+                "console.log('ok synth/gamma')",
+                "console.log('ok user/strayOk')",
+                "console.log('FAILED user/strayFail: extra')",
+            ].join('\n'),
+            expectedRendered: ids,
+            expectedPatterns: [/^unexpected pin result: ok user\/strayOk$/, /^unexpected pin result: FAILED user\/strayFail: extra$/],
+        },
+        {
+            name: 'nonzero child exit 1 fails even when every expected ok line appeared',
+            stubBody: [
+                "console.log('ok filter/alpha')",
+                "console.log('ok synth/beta')",
+                "console.log('ok synth/gamma')",
+                "console.error('teardown failed')",
+                'process.exit(1)',
+            ].join('\n'),
+            expectedRendered: ids,
+            expectedPatterns: [/the pin tool exited with status 1.*teardown failed/],
+        },
+        {
+            name: 'nonzero child exit 2 is reported even alongside a per-case FAILED',
+            stubBody: [
+                "console.log('ok filter/alpha')",
+                "console.log('FAILED synth/beta: bad')",
+                "console.log('ok synth/gamma')",
+                'process.exit(2)',
+            ].join('\n'),
+            expectedRendered: ['filter/alpha', 'synth/gamma'],
+            expectedPatterns: [/^synth\/beta: bad$/, /the pin tool exited with status 2/],
+        },
+        {
+            name: 'signal-terminated child (status null) fails even after every expected ok line appeared',
+            stubBody: [
+                "console.log('ok filter/alpha')",
+                "console.log('ok synth/beta')",
+                "console.log('ok synth/gamma')",
+                "process.kill(process.pid, 'SIGTERM')",
+            ].join('\n'),
+            expectedRendered: ids,
+            expectedPatterns: [/the pin tool exited on signal SIGTERM/],
+        },
+    ]
+
+    for (const scenario of scenarios) {
+        const scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'portable-pin-check-neg-'))
+        try {
+            const fixture = makePinCheckRepo(scratch, {
+                baselineIds: ids,
+                caseIds: ids,
+                pinIds: ids,
+                stubBody: scenario.stubBody,
+            })
+            const result = await pins(fixture.root, { mode: 'check' })
+            assert.deepEqual(result.rendered, scenario.expectedRendered, `${scenario.name}: rendered`)
+            assert.ok(result.problems.length > 0, `${scenario.name}: must fail`)
+            if (scenario.exactProblemCount !== undefined) {
+                assert.equal(result.problems.length, scenario.exactProblemCount, `${scenario.name}: problem count (${result.problems.join('; ')})`)
+            }
+            for (const pattern of scenario.expectedPatterns) {
+                assert.ok(result.problems.some(problem => pattern.test(problem)), `${scenario.name}: expected ${pattern} in ${JSON.stringify(result.problems)}`)
+            }
+        } finally {
+            fs.rmSync(scratch, { recursive: true, force: true })
+        }
     }
 })
