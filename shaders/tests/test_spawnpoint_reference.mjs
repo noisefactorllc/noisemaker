@@ -195,3 +195,26 @@ test('CLI --compare-reference passes exact reference and fails deliberately wron
         fs.rmSync(tmpDir, { recursive: true, force: true })
     }
 })
+
+test('package.json visual and runtime gates invoke both spawnpoint backends and CPU reference checks', () => {
+    const pkgPath = path.resolve(__dirname, '../../package.json')
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
+    const visualSteps = String(pkg.scripts?.['test:shaders:visual'] || '')
+        .split('&&')
+        .map((step) => step.trim())
+    assert.ok(
+        visualSteps.includes('node shaders/tests/test_spawnpoint_wgsl_vertical_mirror.mjs'),
+        'test:shaders:visual must run the default WebGPU spawnpoint reference check'
+    )
+    assert.ok(
+        visualSteps.includes('node shaders/tests/test_spawnpoint_wgsl_vertical_mirror.mjs --webgl'),
+        'test:shaders:visual must run the WebGL2 spawnpoint reference check'
+    )
+    const runtimeSteps = String(pkg.scripts?.['test:shaders:runtime'] || '')
+        .split('&&')
+        .map((step) => step.trim())
+    assert.ok(
+        runtimeSteps.includes('node shaders/tests/test_spawnpoint_reference.mjs'),
+        'test:shaders:runtime must run the CPU spawnpoint reference verification suite'
+    )
+})
