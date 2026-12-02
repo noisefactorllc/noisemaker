@@ -55,9 +55,9 @@ const float PHI = 1.6180339887;
 // ============================================================================
 
 // Prevent fast-math optimization from algebraically folding or fusing
-// Dekker/Knuth error-free transformations while remaining bit-exact across
-// all IEEE-754 float32 values (including infinities and NaNs) for any
-// non-negative render width.
+// Dekker/Knuth error-free transformations without clamping finite values.
+// For any non-negative render width the XOR mask is zero, preserving the
+// bit encoding of every finite float32 value under GLSL ES 3.00.
 float pin(float x) {
     return uintBitsToFloat(floatBitsToUint(x) ^ uint(resolution.x < 0.0));
 }
