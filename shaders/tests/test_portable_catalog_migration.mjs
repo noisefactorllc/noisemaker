@@ -61,6 +61,7 @@ const B12 = [
     'filter/vignette', 'filter/warp', 'filter/waves', 'filter/wind', 'filter/wobble', 'filter/zoomBlur',
 ]
 const B13 = ['filter/corrupt', 'filter/degauss', 'filter/tetraColorArray', 'filter/tetraCosine']
+const B14 = ['filter/osd', 'filter/spookyTicker', 'synth/roll', 'synth/scope', 'synth/spectrum']
 const B15 = [
     'mixer/alphaMask', 'mixer/applyMode', 'mixer/cellSplit', 'mixer/centerMask',
     'mixer/channelCombine', 'mixer/distortion', 'mixer/focusBlur',
@@ -171,6 +172,9 @@ test('the tracked waves match the baseline and bound the live conversion set', (
     }
     for (const id of B13) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 13 is missing its definition.json`)
+    }
+    for (const id of B14) {
+        if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 14 is missing its definition.json`)
     }
     for (const id of B15) {
         if (baseline.effectIds.includes(id)) assert.ok(converted.has(id), `${id}: Wave B batch 15 is missing its definition.json`)
