@@ -54,28 +54,36 @@ const float PHI = 1.6180339887;
 // Two float32s (hi, lo) represent hi + lo with ~15 digits of precision.
 // ============================================================================
 
+// Prevent fast-math optimization from algebraically folding or fusing
+// Dekker/Knuth error-free transformations while remaining bit-exact across
+// all IEEE-754 float32 values (including infinities and NaNs) for any
+// non-negative render width.
+float pin(float x) {
+    return uintBitsToFloat(floatBitsToUint(x) ^ uint(resolution.x < 0.0));
+}
+
 vec2 df64_quick_two_sum(float a, float b) {
-    float s = a + b;
-    float e = b - (s - a);
+    float s = pin(a + b);
+    float e = pin(b - pin(s - a));
     return vec2(s, e);
 }
 
 vec2 df64_two_sum(float a, float b) {
-    float s = a + b;
-    float v = s - a;
-    float e = (a - (s - v)) + (b - v);
+    float s = pin(a + b);
+    float v = pin(s - a);
+    float e = pin(pin(a - pin(s - v)) + pin(b - v));
     return vec2(s, e);
 }
 
 vec2 df64_two_prod(float a, float b) {
-    float p = a * b;
-    float ca = 4097.0 * a;
-    float ah = ca - (ca - a);
-    float al = a - ah;
-    float cb = 4097.0 * b;
-    float bh = cb - (cb - b);
-    float bl = b - bh;
-    float e = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+    float p = pin(a * b);
+    float ca = pin(4097.0 * a);
+    float ah = pin(ca - pin(ca - a));
+    float al = pin(a - ah);
+    float cb = pin(4097.0 * b);
+    float bh = pin(cb - pin(cb - b));
+    float bl = pin(b - bh);
+    float e = pin(pin(pin(pin(ah * bh) - p) + pin(ah * bl)) + pin(al * bh)) + pin(al * bl);
     return vec2(p, e);
 }
 

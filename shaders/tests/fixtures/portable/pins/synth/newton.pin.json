@@ -10,13 +10,13 @@
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
-        "nonzeroRgbPixels": 3722,
+        "nonzeroRgbPixels": 3718,
         "uniqueColors": 243,
         "alpha": [
           255,
           255
         ],
-        "sha256": "485351a8ef11b58e186566bf2993dbea83153c285d2dbc612a41390c75f8f299"
+        "sha256": "dae83239892a0fe4599d88b692c60977f97a1250e6d2b01aedd39bbace273edb"
       },
       "webgpu": {
         "surface": "global_o0_write",
