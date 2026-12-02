@@ -16,7 +16,7 @@ Use the **shade** MCP server for all shader development tasks: compiling, render
 
 ## Project Structure
 
-- Effects: `shaders/effects/{namespace}/{effectName}/definition.js`
+- Effects: authored `shaders/effects/{namespace}/{effectName}/definition.json`; generated compatibility module `definition.js`
 - Backends: `shaders/src/runtime/backends/webgl2.js` and `webgpu.js`
 - Canvas orchestrator: `shaders/src/renderer/canvas.js`
 - Presets: `share/dsl/presets.dsl` (shared by Python and JS — do not move or duplicate)
