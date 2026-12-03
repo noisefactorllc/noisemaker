@@ -203,7 +203,9 @@ export async function traceWorms(ctx, opts) {
         }
 
         if (w % 3 === 0 && onProgress) onProgress(ctx.canvas)
-        if (now() - sliceStart >= WORM_TRACE_SLICE_MS) await endSlice()
+        // The last worm's turn is the final one below, after the final upload,
+        // so no upload can follow a turn without a cancellation check.
+        if (w < count - 1 && now() - sliceStart >= WORM_TRACE_SLICE_MS) await endSlice()
     }
 
     // Upload the final drawing, and give the event loop a turn before the

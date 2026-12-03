@@ -168,6 +168,33 @@ test('cancellation seen at a turn stops drawing and uploading', async () => {
     assert.deepEqual(after, [], 'nothing is drawn or uploaded after cancellation')
 })
 
+test('a cancellation seen at any turn, the last worm\'s included, stops all drawing and uploading', async () => {
+    const isTurn = event => event.kind === 'yield' || event.kind === 'timer'
+    const cases = [
+        // One worm longer than a slice: its only turns are the slice's and the final one.
+        { config: { ...configs[0], density: 0.01 }, strokeMs: 10 },
+        // Every worm longer than a slice.
+        { config: configs[1], strokeMs: 2 },
+    ]
+    for (const { config, strokeMs } of cases) {
+        const uncancelled = (await trace(config, { strokeMs })).events.filter(isTurn).length
+        assert.ok(uncancelled >= 1)
+        for (let cancelAt = 1; cancelAt <= uncancelled; cancelAt++) {
+            let cancelled = false
+            let turns = 0
+            const { events } = await trace(config, {
+                strokeMs,
+                isCancelled: () => cancelled,
+                onYield: () => { if (++turns === cancelAt) cancelled = true },
+            })
+            const turnIndex = events.findIndex(event => isTurn(event) && events.slice(0, events.indexOf(event) + 1).filter(isTurn).length === cancelAt)
+            assert.ok(turnIndex >= 0, `${config.behavior}: turn ${cancelAt} happened`)
+            assert.deepEqual(events.slice(turnIndex + 1).filter(event => !isTurn(event)), [],
+                `${config.behavior}, ${wormCount(config)} worms: nothing is drawn or uploaded after a cancellation at turn ${cancelAt}`)
+        }
+    }
+})
+
 test('with the real event loop, a trace completes without zero-delay timers', async () => {
     const realSetTimeout = globalThis.setTimeout
     let timers = 0
