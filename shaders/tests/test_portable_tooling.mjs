@@ -21,6 +21,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
+import { build as esbuild } from 'esbuild'
 import {
     EFFECTS_ROOT, GENERATED_HEADER, baselineExportShapes, definedMethods, generateWrapper, instantiateCatalogDefinition,
     legacyCatalogRetired, readCatalogMetadata, readDefinitionJson, readPortableCatalog,
@@ -927,5 +928,27 @@ test('generateWrapper compacts render/pointsBillboardRender while preserving exa
         assert.equal(generated.passes[35].blend[0], 'ONE', 'sibling deposit_alpha blend array stays independent')
     } finally {
         fs.rmSync(root, { recursive: true, force: true })
+    }
+})
+
+test('provider effect bundles tree-shake unused grammar tables and test-only recipe data', async () => {
+    for (const id of ['synth/media', 'filter/fibers']) {
+        const bundled = await esbuild({
+            entryPoints: [path.join(EFFECTS_ROOT, ...id.split('/'), 'definition.js')],
+            bundle: true,
+            platform: 'browser',
+            target: ['es2020'],
+            legalComments: 'none',
+            logLevel: 'silent',
+            format: 'esm',
+            minify: false,
+            write: false,
+        })
+        const text = bundled.outputFiles[0].text
+        assert.doesNotMatch(text, /\bgrammar_exports\b/, `${id}: does not emit a grammar namespace shim`)
+        assert.doesNotMatch(text, /\bvar WORM_OVERLAY_RECIPES\b/, `${id}: drops test-only WORM_OVERLAY_RECIPES`)
+        for (const table of ['RESOURCE_FORMS', 'PASS_KEYS', 'FORMATS', 'GLOBAL_SPEC_KEYS', 'DECLARATIVE_TOP_LEVEL_KEYS']) {
+            assert.doesNotMatch(text, new RegExp(`\\bvar ${table}\\b`), `${id}: drops unused grammar table ${table}`)
+        }
     }
 })

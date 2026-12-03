@@ -17,27 +17,31 @@ import { Effect } from './effect.js'
 import { VALID_TAGS } from './tags.js'
 import { stdEnums } from '../lang/std_enums.js'
 import { FEATURES } from '../stability.js'
-import * as grammar from '../portable/grammar.js'
+import {
+    GLOBAL_TYPES, UI_CONTROLS, UI_KEYS, ENABLED_BY_OPS, GLOBAL_SPEC_KEYS, PASS_KEYS,
+    SAMPLER_TYPES, TEXTURE_SPEC_KEYS, TEXTURE_FILTERS, CONDITION_CONTAINER_KEYS,
+    DIM_KEYWORDS, FORMATS, DRAW_MODES, PASS_TYPES, FEEDBACK_PREFIX,
+    LAYOUT_ENTRY_KEYS as LAYOUT_ENTRY_KEY_LIST,
+    BYTE_LAYOUT_KEYS as BYTE_LAYOUT_KEY_LIST,
+    DIM_SPEC_KEYS as DIM_SPEC_KEY_LIST,
+    TOP_LEVEL_KEYS as TOP_LEVEL_KEY_LIST,
+    PIPELINE_INPUTS as PIPELINE_INPUT_LIST,
+    PIPELINE_OUTPUTS as PIPELINE_OUTPUT_LIST,
+} from '../portable/grammar.js'
 
 // The declaration grammar is shared with the Portable normalizer, the
 // generated schema and the documentation tests (shaders/src/portable/grammar.js).
-const {
-    GLOBAL_TYPES, UI_CONTROLS, UI_KEYS, ENABLED_BY_OPS, GLOBAL_SPEC_KEYS, PASS_KEYS,
-    SAMPLER_TYPES, TEXTURE_SPEC_KEYS, TEXTURE_FILTERS, CONDITION_CONTAINER_KEYS,
-    DIM_KEYWORDS, FORMATS, DRAW_MODES, PASS_TYPES,
-} = grammar
+const LAYOUT_ENTRY_KEYS = new Set(LAYOUT_ENTRY_KEY_LIST)
 
-const LAYOUT_ENTRY_KEYS = new Set(grammar.LAYOUT_ENTRY_KEYS)
+const BYTE_LAYOUT_KEYS = new Set(BYTE_LAYOUT_KEY_LIST)
 
-const BYTE_LAYOUT_KEYS = new Set(grammar.BYTE_LAYOUT_KEYS)
+const DIM_SPEC_KEYS = new Set(DIM_SPEC_KEY_LIST)
 
-const DIM_SPEC_KEYS = new Set(grammar.DIM_SPEC_KEYS)
+const TOP_LEVEL_KEYS = new Set(TOP_LEVEL_KEY_LIST)
 
-const TOP_LEVEL_KEYS = new Set(grammar.TOP_LEVEL_KEYS)
+const PIPELINE_INPUTS = new Set(PIPELINE_INPUT_LIST)
 
-const PIPELINE_INPUTS = new Set(grammar.PIPELINE_INPUTS)
-
-const PIPELINE_OUTPUTS = new Set(grammar.PIPELINE_OUTPUTS)
+const PIPELINE_OUTPUTS = new Set(PIPELINE_OUTPUT_LIST)
 
 const PERCENT_PATTERN = /^[\d.]+$/
 
@@ -947,7 +951,7 @@ function validatePass(source, pass, index, errors, context) {
                     continue
                 }
                 if (PIPELINE_OUTPUTS.has(texRef)) continue
-                if (texRef.startsWith(grammar.FEEDBACK_PREFIX) && texRef.length > grammar.FEEDBACK_PREFIX.length) continue
+                if (texRef.startsWith(FEEDBACK_PREFIX) && texRef.length > FEEDBACK_PREFIX.length) continue
                 if (texRef.startsWith('global_')) continue
                 if (declaredTextures.has(texRef)) continue
                 errors.push(`${label}: outputs['${attachment}'] references unsupported output '${texRef}'`)

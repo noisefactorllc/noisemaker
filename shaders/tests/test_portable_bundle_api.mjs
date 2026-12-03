@@ -84,3 +84,21 @@ test('each core bundle entry point exposes the public Portable API, and keeps th
         fs.rmSync(directory, { recursive: true, force: true })
     }
 })
+
+test('core bundle tree-shakes unused grammar tables and test-only recipe data', async () => {
+    const core = await build({
+        stdin: { contents: generateCoreModule(target => target.split(path.sep).join('/')), resolveDir: REPO_ROOT, loader: 'js' },
+        bundle: true,
+        platform: 'browser',
+        target: ['es2020'],
+        legalComments: 'none',
+        logLevel: 'silent',
+        format: 'esm',
+        minify: false,
+        write: false,
+    })
+    const coreText = core.outputFiles[0].text
+    assert.doesNotMatch(coreText, /\bgrammar_exports\b/, 'core bundle does not emit a grammar namespace shim')
+    assert.doesNotMatch(coreText, /\bvar RESOURCE_FORMS\b/, 'core bundle drops unused RESOURCE_FORMS')
+    assert.doesNotMatch(coreText, /\bvar WORM_OVERLAY_RECIPES\b/, 'core bundle drops test-only WORM_OVERLAY_RECIPES')
+})

@@ -251,7 +251,7 @@ export const wormOverlayProvider = Object.freeze({
 })
 
 /** The recipes of the catalog's overlays, as their definitions draw them. */
-export const WORM_OVERLAY_RECIPES = Object.freeze({
+export const WORM_OVERLAY_RECIPES = /* @__PURE__ */ Object.freeze({
     fibers: {
         layers: 4,
         checkEachLayer: true,

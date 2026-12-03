@@ -41,13 +41,11 @@
  * the package declares in textures or in textures3d.
  */
 
-import * as grammar from './grammar.js'
-
-const {
+import {
     CAPABILITY_ID_PATTERN, DESCRIPTOR_KEYS, OPTION_SCHEMA_KEYS, OPTION_TYPES, BINDING_KINDS,
     BINDING_SLOT_KEYS, DEPENDENCY_KINDS, UPLOAD_ORIENTATIONS, GLOBAL_TYPES, IDENTIFIER_PATTERN,
     LIFECYCLE_KEYS, TOP_LEVEL_KEYS, PACKAGE_ONLY_KEYS, RESERVED_KEYS,
-} = grammar
+} from './grammar.js'
 
 const CAPABILITY_ID = new RegExp(CAPABILITY_ID_PATTERN)
 const IDENTIFIER = new RegExp(IDENTIFIER_PATTERN)

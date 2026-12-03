@@ -20,16 +20,15 @@
  * reads (passes as an array, each with its name) with the diagnostics.
  */
 
-import * as grammar from './grammar.js'
-import { validateEffectDefinition } from '../runtime/effect-validator.js'
-
-const {
+import {
     PORTABLE_FORMAT, PORTABLE_VERSION, MARKER_KEYS, DECLARATIVE_TOP_LEVEL_KEYS,
     LIFECYCLE_KEYS, RUNTIME_STATE_KEYS, GLOBAL_SPEC_KEYS, GLOBAL_TYPES, UI_KEYS,
     UI_CONTROLS, PASS_KEYS, PASS_TYPES, DRAW_MODES, TEXTURE_SPEC_KEYS, FORMATS,
     TEXTURE_FILTERS, RESERVED_KEYS, IDENTIFIER_PATTERN, INERT_PASS_KEYS, INERT_DIM_SPEC_KEYS, INERT_PIPELINE_INPUTS,
     CAPABILITY_ID_PATTERN, CAPABILITY_KEYS, BINDING_KINDS, PACKAGE_ONLY_KEYS,
-} = grammar
+    PIPELINE_INPUTS, PIPELINE_OUTPUTS, FEEDBACK_PREFIX,
+} from './grammar.js'
+import { validateEffectDefinition } from '../runtime/effect-validator.js'
 
 const IDENTIFIER = new RegExp(IDENTIFIER_PATTERN)
 const CAPABILITY_ID = new RegExp(CAPABILITY_ID_PATTERN)
@@ -282,9 +281,9 @@ const PASSTHROUGH = Object.freeze({ outputTex3d: 'inputTex3d', outputGeo: 'input
 function checkHandedOn(declared, passes, diagnostics) {
     const names = table => isRecord(declared[table]) ? Object.keys(declared[table]) : []
     const textures3d = new Set(names('textures3d'))
-    const pipeline = new Set([...grammar.PIPELINE_INPUTS, ...grammar.PIPELINE_OUTPUTS])
+    const pipeline = new Set([...PIPELINE_INPUTS, ...PIPELINE_OUTPUTS])
     const declared2d = new Set(names('textures').filter(name =>
-        !textures3d.has(name) && !pipeline.has(name) && !name.startsWith(grammar.FEEDBACK_PREFIX)))
+        !textures3d.has(name) && !pipeline.has(name) && !name.startsWith(FEEDBACK_PREFIX)))
     const writesOut3d = passes.some(pass => isRecord(pass.outputs) && Object.values(pass.outputs).includes('outputTex3d'))
     for (const [field, passthrough] of Object.entries(PASSTHROUGH)) {
         const value = declared[field]
@@ -300,7 +299,7 @@ function checkHandedOn(declared, passes, diagnostics) {
         if (field === 'outputTex3d' && global && value.length > 'global_'.length && !textures3d.has(value)) continue
         if (!global && declared2d.has(value)) continue
         const reason = pipeline.has(value) ? 'a pipeline name'
-            : value.startsWith(grammar.FEEDBACK_PREFIX) ? 'a feedback_ texture'
+            : value.startsWith(FEEDBACK_PREFIX) ? 'a feedback_ texture'
                 : textures3d.has(value) ? 'declared in textures3d, a 3D texture'
                     : global && field === 'outputGeo' ? 'a global_ texture, and outputGeo is node-local'
                         : global ? 'the global_ prefix alone'
