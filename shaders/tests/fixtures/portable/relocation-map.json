@@ -223,6 +223,10 @@
             "role": "source-hash",
             "note": "hashes an effect's definition files and shaders into its parity source hash"
         },
+        "scripts/lib/shader-parity.mjs": {
+            "role": "source-hash",
+            "note": "hashes definition files in repository-relative POSIX order for current parity attestations"
+        },
         "scripts/migrate-portable-effects.mjs": {
             "role": "writer",
             "note": "writes definition.json on --convert and generates each definition.js from it; --check fails on drift"
