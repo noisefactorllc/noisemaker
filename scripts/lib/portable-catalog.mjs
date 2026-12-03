@@ -172,7 +172,757 @@ export function definedMethods(instance) {
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 const LIFECYCLE_HOOKS = ['onInit', 'onUpdate', 'asyncInit', 'onDestroy']
 const declaresCapabilities = definition => Array.isArray(definition.capabilities) && definition.capabilities.length > 0
-const literal = (value, indent = '') => JSON.stringify(value, null, 4).split('\n').join(`\n${indent}`)
+const plainLiteral = (value, indent = '') => JSON.stringify(value, null, 4).split('\n').join(`\n${indent}`)
+
+const COMPACT_MIN_RUN = 3
+const COMPACT_MIN_PAIR_SAVINGS = 256
+const COMPACT_MAX_BLOCK_STRIDE = 16
+const COMPACT_MIN_SAVINGS = 4096
+const CANONICAL_UINT = /^(?:0|[1-9]\d*)$/
+const LONE_SURROGATE = /[\uD800-\uDFFF]/
+const INVALID = Symbol('invalid')
+
+const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value) &&
+    Object.getPrototypeOf(value) === Object.prototype
+
+const isSafeAffineInt = value => typeof value === 'number' && Number.isSafeInteger(value) && !Object.is(value, -0)
+
+function isJsonCompatible(value) {
+    if (value === null || typeof value === 'boolean' || typeof value === 'string') return true
+    if (typeof value === 'number') return Number.isFinite(value)
+    if (Array.isArray(value)) return value.every(isJsonCompatible)
+    if (!isPlainObject(value)) return false
+    if (Object.hasOwn(value, '__proto__')) return false
+    return Object.values(value).every(isJsonCompatible)
+}
+
+function exactEqual(a, b) {
+    if (Array.isArray(a) || Array.isArray(b)) {
+        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+        for (let index = 0; index < a.length; index++) {
+            if (!exactEqual(a[index], b[index])) return false
+        }
+        return true
+    }
+    if (isPlainObject(a) || isPlainObject(b)) {
+        if (!isPlainObject(a) || !isPlainObject(b)) return false
+        const keysA = Object.keys(a)
+        const keysB = Object.keys(b)
+        if (keysA.length !== keysB.length) return false
+        for (let index = 0; index < keysA.length; index++) {
+            const key = keysA[index]
+            if (key !== keysB[index] || !exactEqual(a[key], b[key])) return false
+        }
+        return true
+    }
+    return Object.is(a, b)
+}
+
+function fitInt1D(values, axis) {
+    if (values.length < 2 || !values.every(isSafeAffineInt)) return null
+    const base = values[0]
+    const step = values[1] - base
+    if (!Number.isSafeInteger(step)) return null
+    for (let r = 0; r < values.length; r++) {
+        const scaled = step * r
+        if (!Number.isSafeInteger(scaled) || !Number.isSafeInteger(base + scaled) || values[r] !== base + scaled) {
+            return null
+        }
+    }
+    return axis === 'i' ? { base, stepI: step, stepJ: 0 } : { base, stepI: 0, stepJ: step }
+}
+
+function fitPow2Int1D(values, axis) {
+    if (values.length < 3 || !values.every(value => isSafeAffineInt(value) && value >= 1 && value <= 2 ** 52)) return null
+    const exps = []
+    for (const value of values) {
+        const exp = Math.round(Math.log2(value))
+        if (exp < 0 || exp > 52 || 2 ** exp !== value) return null
+        exps.push(exp)
+    }
+    const expr = fitInt1D(exps, axis)
+    if (!expr || (expr.stepI === 0 && expr.stepJ === 0)) return null
+    return { kind: 'pow2Int', expr }
+}
+
+function fitAlt2(values, axis) {
+    if (values.length < 4) return null
+    const even = values[0]
+    const odd = values[1]
+    const isPrim = value => value === null || typeof value === 'boolean' || typeof value === 'string' ||
+        (typeof value === 'number' && Number.isFinite(value))
+    if (!isPrim(even) || !isPrim(odd) || Object.is(even, odd)) return null
+    for (let r = 0; r < values.length; r++) {
+        if (!Object.is(values[r], r % 2 === 0 ? even : odd)) return null
+    }
+    return { kind: 'alt2', axis, even, odd }
+}
+
+function unifyIntExprs2D(exprs) {
+    if (exprs.length < 2) return null
+    const stepJ = exprs[0].stepJ
+    if (!exprs.every(expr => expr.stepI === 0 && expr.stepJ === stepJ)) return null
+    const fitted = fitInt1D(exprs.map(expr => expr.base), 'i')
+    if (!fitted) return null
+    return { base: fitted.base, stepI: fitted.stepI, stepJ }
+}
+
+const evalIntExpr = (expr, i, j) => expr.base + expr.stepI * i + expr.stepJ * j
+
+function formatIntExpr({ base, stepI, stepJ }) {
+    const parts = []
+    for (const [coeff, name] of [[stepI, 'i'], [stepJ, 'j']]) {
+        if (coeff === 0) continue
+        if (parts.length === 0) {
+            parts.push(coeff === 1 ? name : coeff === -1 ? `-${name}` : `${coeff} * ${name}`)
+        } else {
+            const abs = Math.abs(coeff)
+            parts.push(`${coeff > 0 ? '+' : '-'} ${abs === 1 ? name : `${abs} * ${name}`}`)
+        }
+    }
+    if (parts.length === 0) return String(base)
+    if (base > 0) parts.push(`+ ${base}`)
+    else if (base < 0) parts.push(`- ${Math.abs(base)}`)
+    return parts.join(' ')
+}
+
+function escapeTemplateChunk(chunk) {
+    let out = ''
+    for (let index = 0; index < chunk.length; index++) {
+        const ch = chunk[index]
+        const code = chunk.charCodeAt(index)
+        if (ch === '\\') out += '\\\\'
+        else if (ch === '`') out += '\\`'
+        else if (ch === '$' && chunk[index + 1] === '{') out += '\\$'
+        else if (ch === '\r') out += '\\r'
+        else if (ch === '\n') out += '\\n'
+        else if (ch === '\t') out += '\\t'
+        else if (code < 0x20 || code === 0x7f || code === 0x2028 || code === 0x2029) {
+            out += `\\u${code.toString(16).padStart(4, '0')}`
+        } else {
+            out += ch
+        }
+    }
+    return out
+}
+
+function fitString1D(values, axis) {
+    if (values.length < 2 || !values.every(value => typeof value === 'string')) return null
+    if (values.every(value => value === values[0])) return { kind: 'const', value: values[0] }
+    if (values.some(value => LONE_SURROGATE.test(value))) return null
+    const split = values.map(value => value.split(/(\d+)/))
+    const partCount = split[0].length
+    if (partCount < 3 || !split.every(parts => parts.length === partCount)) return null
+    const literals = []
+    const exprs = []
+    let current = ''
+    for (let part = 0; part < partCount; part++) {
+        if (part % 2 === 0) {
+            const chunk = split[0][part]
+            if (!split.every(parts => parts[part] === chunk)) return null
+            current += chunk
+        } else {
+            const digits = split.map(parts => parts[part])
+            if (digits.every(token => token === digits[0])) {
+                current += digits[0]
+            } else {
+                if (!digits.every(token => CANONICAL_UINT.test(token))) return null
+                const expr = fitInt1D(digits.map(Number), axis)
+                if (!expr) return null
+                literals.push(current)
+                exprs.push(expr)
+                current = ''
+            }
+        }
+    }
+    literals.push(current)
+    return exprs.length === 0 ? { kind: 'const', value: values[0] } : { kind: 'strTemplate', literals, exprs }
+}
+
+function unifyStringTemplates2D(templates) {
+    if (templates.length < 2) return null
+    if (templates.every(tmpl => tmpl.kind === 'const')) {
+        return fitString1D(templates.map(tmpl => tmpl.value), 'i')
+    }
+    if (!templates.every(tmpl => tmpl.kind === 'strTemplate')) return null
+    const exprCount = templates[0].exprs.length
+    if (!templates.every(tmpl => tmpl.exprs.length === exprCount)) return null
+    const exprs2D = []
+    for (let e = 0; e < exprCount; e++) {
+        const unified = unifyIntExprs2D(templates.map(tmpl => tmpl.exprs[e]))
+        if (!unified) return null
+        exprs2D.push(unified)
+    }
+    const literals2D = []
+    for (let l = 0; l <= exprCount; l++) {
+        const fitted = fitString1D(templates.map(tmpl => tmpl.literals[l]), 'i')
+        if (!fitted) return null
+        literals2D.push(fitted)
+    }
+    const literals = ['']
+    const exprs = []
+    for (let l = 0; l < literals2D.length; l++) {
+        const chunk = literals2D[l]
+        if (chunk.kind === 'const') {
+            literals[literals.length - 1] += chunk.value
+        } else {
+            literals[literals.length - 1] += chunk.literals[0]
+            for (let k = 0; k < chunk.exprs.length; k++) {
+                exprs.push(chunk.exprs[k])
+                literals.push(chunk.literals[k + 1])
+            }
+        }
+        if (l < exprs2D.length) {
+            exprs.push(exprs2D[l])
+            literals.push('')
+        }
+    }
+    return { kind: 'strTemplate', literals, exprs }
+}
+
+function fitValue1D(values, axis) {
+    if (values.length < 2) return null
+    const first = values[0]
+    if (first === null || typeof first === 'boolean') {
+        return values.every(value => Object.is(value, first)) ? { kind: 'const', value: first } : fitAlt2(values, axis)
+    }
+    if (typeof first === 'number') {
+        if (!values.every(value => typeof value === 'number' && Number.isFinite(value))) return null
+        if (values.every(value => Object.is(value, first))) return { kind: 'const', value: first }
+        const expr = fitInt1D(values, axis)
+        if (expr) return { kind: 'intExpr', expr }
+        return fitPow2Int1D(values, axis) ?? fitAlt2(values, axis)
+    }
+    if (typeof first === 'string') return fitString1D(values, axis) ?? fitAlt2(values, axis)
+    if (Array.isArray(first)) {
+        if (!values.every(value => Array.isArray(value) && value.length === first.length)) return null
+        const items = []
+        for (let index = 0; index < first.length; index++) {
+            const fitted = fitValue1D(values.map(value => value[index]), axis)
+            if (!fitted) return null
+            items.push(fitted)
+        }
+        return { kind: 'array', items }
+    }
+    if (isPlainObject(first)) {
+        if (!values.every(isPlainObject)) return null
+        const keyLists = values.map(Object.keys)
+        const keyCount = keyLists[0].length
+        if (!keyLists.every(keys => keys.length === keyCount)) return null
+        const entries = []
+        for (let k = 0; k < keyCount; k++) {
+            const keysAtK = keyLists.map(keys => keys[k])
+            if (keysAtK.includes('__proto__')) return null
+            const keyTmpl = fitString1D(keysAtK, axis)
+            const valTmpl = fitValue1D(values.map((value, r) => value[keysAtK[r]]), axis)
+            if (!keyTmpl || !valTmpl) return null
+            entries.push([keyTmpl, valTmpl])
+        }
+        return { kind: 'object', entries }
+    }
+    return null
+}
+
+function unifyValueTemplates2D(templates) {
+    if (templates.length < 2) return null
+    if (templates.every(tmpl => tmpl.kind === 'const')) {
+        return fitValue1D(templates.map(tmpl => tmpl.value), 'i')
+    }
+    if (templates.every(tmpl => tmpl.kind === 'intExpr' || (tmpl.kind === 'const' && isSafeAffineInt(tmpl.value)))) {
+        const expr = unifyIntExprs2D(templates.map(tmpl => (
+            tmpl.kind === 'intExpr' ? tmpl.expr : { base: tmpl.value, stepI: 0, stepJ: 0 }
+        )))
+        if (!expr) return null
+        return expr.stepI === 0 && expr.stepJ === 0 ? { kind: 'const', value: expr.base } : { kind: 'intExpr', expr }
+    }
+    if (templates.every(tmpl => tmpl.kind === 'pow2Int')) {
+        const expr = unifyIntExprs2D(templates.map(tmpl => tmpl.expr))
+        return expr ? { kind: 'pow2Int', expr } : null
+    }
+    if (templates.every(tmpl => tmpl.kind === 'alt2')) {
+        const first = templates[0]
+        return templates.every(tmpl => tmpl.axis === first.axis && Object.is(tmpl.even, first.even) && Object.is(tmpl.odd, first.odd))
+            ? first
+            : null
+    }
+    if (templates.every(tmpl => tmpl.kind === 'strTemplate')) {
+        return unifyStringTemplates2D(templates)
+    }
+    if (templates.every(tmpl => tmpl.kind === 'array')) {
+        const length = templates[0].items.length
+        if (!templates.every(tmpl => tmpl.items.length === length)) return null
+        const items = []
+        for (let index = 0; index < length; index++) {
+            const unified = unifyValueTemplates2D(templates.map(tmpl => tmpl.items[index]))
+            if (!unified) return null
+            items.push(unified)
+        }
+        return { kind: 'array', items }
+    }
+    if (templates.every(tmpl => tmpl.kind === 'object')) {
+        const entryCount = templates[0].entries.length
+        if (!templates.every(tmpl => tmpl.entries.length === entryCount)) return null
+        const entries = []
+        for (let k = 0; k < entryCount; k++) {
+            const keyTmpl = unifyStringTemplates2D(templates.map(tmpl => tmpl.entries[k][0]))
+            const valTmpl = unifyValueTemplates2D(templates.map(tmpl => tmpl.entries[k][1]))
+            if (!keyTmpl || !valTmpl) return null
+            entries.push([keyTmpl, valTmpl])
+        }
+        return { kind: 'object', entries }
+    }
+    return null
+}
+
+function remapJToI(tmpl) {
+    if (tmpl.kind === 'const') return tmpl
+    if (tmpl.kind === 'intExpr') return { kind: 'intExpr', expr: { base: tmpl.expr.base, stepI: tmpl.expr.stepJ, stepJ: 0 } }
+    if (tmpl.kind === 'pow2Int') return { kind: 'pow2Int', expr: { base: tmpl.expr.base, stepI: tmpl.expr.stepJ, stepJ: 0 } }
+    if (tmpl.kind === 'alt2') return { ...tmpl, axis: 'i' }
+    if (tmpl.kind === 'strTemplate') {
+        return {
+            kind: 'strTemplate',
+            literals: tmpl.literals,
+            exprs: tmpl.exprs.map(expr => ({ base: expr.base, stepI: expr.stepJ, stepJ: 0 })),
+        }
+    }
+    if (tmpl.kind === 'array') return { kind: 'array', items: tmpl.items.map(remapJToI) }
+    if (tmpl.kind === 'object') return { kind: 'object', entries: tmpl.entries.map(([k, v]) => [remapJToI(k), remapJToI(v)]) }
+    return tmpl
+}
+
+function evalTemplate(tmpl, i, j) {
+    if (tmpl.kind === 'const') return tmpl.value
+    if (tmpl.kind === 'intExpr') {
+        const value = evalIntExpr(tmpl.expr, i, j)
+        return Number.isSafeInteger(value) ? value : INVALID
+    }
+    if (tmpl.kind === 'pow2Int') {
+        const exp = evalIntExpr(tmpl.expr, i, j)
+        return Number.isSafeInteger(exp) && exp >= 0 && exp <= 52 ? 2 ** exp : INVALID
+    }
+    if (tmpl.kind === 'alt2') {
+        return ((tmpl.axis === 'i' ? i : j) % 2 === 0) ? tmpl.even : tmpl.odd
+    }
+    if (tmpl.kind === 'strTemplate') {
+        let out = tmpl.literals[0]
+        for (let index = 0; index < tmpl.exprs.length; index++) {
+            const value = evalIntExpr(tmpl.exprs[index], i, j)
+            if (!Number.isSafeInteger(value)) return INVALID
+            out += String(value) + tmpl.literals[index + 1]
+        }
+        return out
+    }
+    if (tmpl.kind === 'array') {
+        const out = []
+        for (const item of tmpl.items) {
+            const evaluated = evalTemplate(item, i, j)
+            if (evaluated === INVALID) return INVALID
+            out.push(evaluated)
+        }
+        return out
+    }
+    if (tmpl.kind === 'object') {
+        const out = {}
+        for (const [keyTmpl, valTmpl] of tmpl.entries) {
+            const key = evalTemplate(keyTmpl, i, j)
+            if (typeof key !== 'string' || key === '__proto__') return INVALID
+            const evaluated = evalTemplate(valTmpl, i, j)
+            if (evaluated === INVALID) return INVALID
+            out[key] = evaluated
+        }
+        return out
+    }
+    return INVALID
+}
+
+function emitPrimitive(value) {
+    return typeof value === 'number' && Object.is(value, -0) ? '-0' : JSON.stringify(value)
+}
+
+function emitExactLiteral(value, indent = '') {
+    if (Array.isArray(value)) {
+        if (value.length === 0) return '[]'
+        const childIndent = `${indent}    `
+        const body = value.map(item => `${childIndent}${emitExactLiteral(item, childIndent)}`).join(',\n')
+        return `[\n${body}\n${indent}]`
+    }
+    if (isPlainObject(value)) {
+        const entries = Object.entries(value)
+        if (entries.length === 0) return '{}'
+        const childIndent = `${indent}    `
+        const body = entries.map(([k, v]) => `${childIndent}${JSON.stringify(k)}: ${emitExactLiteral(v, childIndent)}`).join(',\n')
+        return `{\n${body}\n${indent}}`
+    }
+    return emitPrimitive(value)
+}
+
+function emitTemplate(tmpl, indent = '') {
+    if (tmpl.kind === 'const') return emitPrimitive(tmpl.value)
+    if (tmpl.kind === 'intExpr') return formatIntExpr(tmpl.expr)
+    if (tmpl.kind === 'pow2Int') {
+        const expCode = formatIntExpr(tmpl.expr)
+        return expCode === 'i' || expCode === 'j' ? `2 ** ${expCode}` : `2 ** (${expCode})`
+    }
+    if (tmpl.kind === 'alt2') return `${tmpl.axis} % 2 ? ${emitPrimitive(tmpl.odd)} : ${emitPrimitive(tmpl.even)}`
+    if (tmpl.kind === 'strTemplate') {
+        let out = `\`${escapeTemplateChunk(tmpl.literals[0])}`
+        for (let index = 0; index < tmpl.exprs.length; index++) {
+            out += `\${${formatIntExpr(tmpl.exprs[index])}}${escapeTemplateChunk(tmpl.literals[index + 1])}`
+        }
+        return `${out}\``
+    }
+    if (tmpl.kind === 'array') {
+        if (tmpl.items.length === 0) return '[]'
+        const childIndent = `${indent}    `
+        const body = tmpl.items.map(item => `${childIndent}${emitTemplate(item, childIndent)}`).join(',\n')
+        return `[\n${body}\n${indent}]`
+    }
+    if (tmpl.kind === 'object') {
+        if (tmpl.entries.length === 0) return '{}'
+        const childIndent = `${indent}    `
+        const body = tmpl.entries.map(([keyTmpl, valTmpl]) => {
+            const keyCode = keyTmpl.kind === 'const' ? JSON.stringify(keyTmpl.value) : `[${emitTemplate(keyTmpl)}]`
+            return `${childIndent}${keyCode}: ${emitTemplate(valTmpl, childIndent)}`
+        }).join(',\n')
+        return `{\n${body}\n${indent}}`
+    }
+    throw new Error(`unknown template kind: ${tmpl.kind}`)
+}
+
+function segment1D(entries) {
+    const segments = []
+    let index = 0
+    while (index < entries.length) {
+        let matched = null
+        if (index + COMPACT_MIN_RUN <= entries.length) {
+            const pair = entries.slice(index, index + 2)
+            const keyTmpl = fitString1D(pair.map(([k]) => k), 'j')
+            const valTmpl = keyTmpl ? fitValue1D(pair.map(([, v]) => v), 'j') : null
+            if (keyTmpl && valTmpl && keyTmpl.kind === 'strTemplate') {
+                let count = 2
+                while (index + count < entries.length) {
+                    const [nextKey, nextVal] = entries[index + count]
+                    if (evalTemplate(keyTmpl, 0, count) !== nextKey) break
+                    if (!exactEqual(evalTemplate(valTmpl, 0, count), nextVal)) break
+                    count++
+                }
+                if (count >= COMPACT_MIN_RUN) {
+                    matched = { kind: 'run1d', count, keyTmpl, valTmpl, entries: entries.slice(index, index + count) }
+                }
+            }
+        }
+        if (matched) {
+            segments.push(matched)
+            index += matched.count
+        } else {
+            const [key, value] = entries[index]
+            segments.push({ kind: 'single', key, value, entries: [entries[index]] })
+            index++
+        }
+    }
+    return segments
+}
+
+function unifyBlockPair(firstBlock, secondBlock) {
+    const items = []
+    for (let s = 0; s < firstBlock.length; s++) {
+        const a = firstBlock[s]
+        const b = secondBlock[s]
+        if (a.kind !== b.kind) return null
+        if (a.kind === 'single') {
+            const keyTmpl = fitString1D([a.key, b.key], 'i')
+            const valTmpl = keyTmpl ? fitValue1D([a.value, b.value], 'i') : null
+            if (!keyTmpl || !valTmpl) return null
+            items.push({ kind: 'single', keyTmpl, valTmpl })
+        } else {
+            if (a.count !== b.count) return null
+            const keyTmpl = unifyStringTemplates2D([a.keyTmpl, b.keyTmpl])
+            const valTmpl = keyTmpl ? unifyValueTemplates2D([a.valTmpl, b.valTmpl]) : null
+            if (!keyTmpl || !valTmpl) return null
+            items.push({ kind: 'run1d', count: a.count, keyTmpl, valTmpl })
+        }
+    }
+    return items
+}
+
+function blockMatchesAt(items, slice, i) {
+    for (let s = 0; s < items.length; s++) {
+        const item = items[s]
+        const seg = slice[s]
+        if (item.kind !== seg.kind) return false
+        if (item.kind === 'single') {
+            if (evalTemplate(item.keyTmpl, i, 0) !== seg.key) return false
+            if (!exactEqual(evalTemplate(item.valTmpl, i, 0), seg.value)) return false
+        } else {
+            if (item.count !== seg.count) return false
+            for (let j = 0; j < item.count; j++) {
+                const [entryKey, entryVal] = seg.entries[j]
+                if (evalTemplate(item.keyTmpl, i, j) !== entryKey) return false
+                if (!exactEqual(evalTemplate(item.valTmpl, i, j), entryVal)) return false
+            }
+        }
+    }
+    return true
+}
+
+function segment2D(segments) {
+    const out = []
+    let pos = 0
+    while (pos < segments.length) {
+        let best = null
+        const maxStride = Math.min(COMPACT_MAX_BLOCK_STRIDE, Math.floor((segments.length - pos) / 2))
+        for (let stride = 1; stride <= maxStride; stride++) {
+            const firstBlock = segments.slice(pos, pos + stride)
+            const secondBlock = segments.slice(pos + stride, pos + 2 * stride)
+            const items = unifyBlockPair(firstBlock, secondBlock)
+            if (!items) continue
+            let blocks = 2
+            while (pos + (blocks + 1) * stride <= segments.length) {
+                const nextBlock = segments.slice(pos + blocks * stride, pos + (blocks + 1) * stride)
+                if (!blockMatchesAt(items, nextBlock, blocks)) break
+                blocks++
+            }
+            const coveredEntries = segments.slice(pos, pos + blocks * stride)
+                .reduce((sum, seg) => sum + seg.entries.length, 0)
+            // Prefer greater entry coverage, then more repetitions (smaller template body).
+            if (!best || coveredEntries > best.coveredEntries ||
+                (coveredEntries === best.coveredEntries && blocks > best.blocks)) {
+                best = { kind: 'block2d', blocks, stride, items, coveredEntries }
+            }
+        }
+        if (best && (best.blocks >= COMPACT_MIN_RUN || best.coveredEntries >= COMPACT_MIN_RUN * 2)) {
+            out.push(best)
+            pos += best.blocks * best.stride
+        } else {
+            const seg = segments[pos]
+            if (seg.kind === 'run1d') {
+                out.push({
+                    kind: 'run1d',
+                    count: seg.count,
+                    keyTmpl: remapJToI(seg.keyTmpl),
+                    valTmpl: remapJToI(seg.valTmpl),
+                })
+            } else {
+                out.push(seg)
+            }
+            pos++
+        }
+    }
+    return out
+}
+
+function expandSegments(segments) {
+    const expanded = []
+    for (const seg of segments) {
+        if (seg.kind === 'single') {
+            expanded.push([seg.key, seg.value])
+        } else if (seg.kind === 'run1d') {
+            for (let i = 0; i < seg.count; i++) {
+                expanded.push([evalTemplate(seg.keyTmpl, i, 0), evalTemplate(seg.valTmpl, i, 0)])
+            }
+        } else {
+            for (let i = 0; i < seg.blocks; i++) {
+                for (const item of seg.items) {
+                    if (item.kind === 'single') {
+                        expanded.push([evalTemplate(item.keyTmpl, i, 0), evalTemplate(item.valTmpl, i, 0)])
+                    } else {
+                        for (let j = 0; j < item.count; j++) {
+                            expanded.push([evalTemplate(item.keyTmpl, i, j), evalTemplate(item.valTmpl, i, j)])
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return expanded
+}
+
+function compactObject(obj, indent) {
+    const entries = Object.entries(obj)
+    if (entries.length < COMPACT_MIN_RUN || !isJsonCompatible(obj)) return null
+    const segments = segment2D(segment1D(entries))
+    if (!segments.some(seg => seg.kind !== 'single')) return null
+
+    // Self-verify exact key order and Object.is value equivalence before emitting.
+    const expanded = expandSegments(segments)
+    if (expanded.length !== entries.length) return null
+    for (let index = 0; index < entries.length; index++) {
+        const [actualKey, actualVal] = expanded[index]
+        const [expectedKey, expectedVal] = entries[index]
+        if (actualKey !== expectedKey || actualKey === '__proto__' || !exactEqual(actualVal, expectedVal)) {
+            return null
+        }
+    }
+
+    const bodyIndent = `${indent}    `
+    const lines = ['(() => {']
+    let cursor = 0
+    while (cursor < segments.length && segments[cursor].kind === 'single') cursor++
+    if (cursor === 0) {
+        lines.push(`${bodyIndent}const o = {}`)
+    } else {
+        lines.push(`${bodyIndent}const o = {`)
+        const propIndent = `${bodyIndent}    `
+        for (let index = 0; index < cursor; index++) {
+            const { key, value } = segments[index]
+            const comma = index + 1 < cursor ? ',' : ''
+            lines.push(`${propIndent}${JSON.stringify(key)}: ${emitExactLiteral(value, propIndent)}${comma}`)
+        }
+        lines.push(`${bodyIndent}}`)
+    }
+    const loopIndent = `${bodyIndent}    `
+    const innerIndent = `${loopIndent}    `
+    for (let index = cursor; index < segments.length; index++) {
+        const seg = segments[index]
+        if (seg.kind === 'single') {
+            lines.push(`${bodyIndent}o[${JSON.stringify(seg.key)}] = ${emitExactLiteral(seg.value, bodyIndent)}`)
+        } else if (seg.kind === 'run1d') {
+            lines.push(`${bodyIndent}for (let i = 0; i < ${seg.count}; i++) {`)
+            lines.push(`${loopIndent}o[${emitTemplate(seg.keyTmpl)}] = ${emitTemplate(seg.valTmpl, loopIndent)}`)
+            lines.push(`${bodyIndent}}`)
+        } else {
+            lines.push(`${bodyIndent}for (let i = 0; i < ${seg.blocks}; i++) {`)
+            for (const item of seg.items) {
+                if (item.kind === 'single') {
+                    lines.push(`${loopIndent}o[${emitTemplate(item.keyTmpl)}] = ${emitTemplate(item.valTmpl, loopIndent)}`)
+                } else {
+                    lines.push(`${loopIndent}for (let j = 0; j < ${item.count}; j++) {`)
+                    lines.push(`${innerIndent}o[${emitTemplate(item.keyTmpl)}] = ${emitTemplate(item.valTmpl, innerIndent)}`)
+                    lines.push(`${loopIndent}}`)
+                }
+            }
+            lines.push(`${bodyIndent}}`)
+        }
+    }
+    lines.push(`${bodyIndent}return o`)
+    lines.push(`${indent}})()`)
+
+    const compactText = lines.join('\n')
+    const plainText = plainLiteral(obj, indent)
+    return Buffer.byteLength(compactText, 'utf8') + COMPACT_MIN_SAVINGS <= Buffer.byteLength(plainText, 'utf8')
+        ? compactText
+        : null
+}
+
+function segmentArray1D(items) {
+    const segments = []
+    let index = 0
+    while (index < items.length) {
+        let best = null
+        for (const probeLen of [4, 3, 2]) {
+            if (index + probeLen > items.length) continue
+            const valTmpl = fitValue1D(items.slice(index, index + probeLen), 'i')
+            if (!valTmpl) continue
+            let count = probeLen
+            while (index + count < items.length && exactEqual(evalTemplate(valTmpl, count, 0), items[index + count])) {
+                count++
+            }
+            const templateBytes = Buffer.byteLength(emitTemplate(valTmpl), 'utf8')
+            if (count === 2) {
+                const pairBytes = Buffer.byteLength(plainLiteral(items.slice(index, index + 2)), 'utf8')
+                if (templateBytes + COMPACT_MIN_PAIR_SAVINGS > pairBytes) continue
+            }
+            if (!best || count > best.count || (count === best.count && templateBytes < best.templateBytes)) {
+                best = { kind: 'run1d', count, valTmpl, templateBytes }
+            }
+        }
+        if (best) {
+            segments.push({ kind: 'run1d', count: best.count, valTmpl: best.valTmpl })
+            index += best.count
+        } else {
+            segments.push({ kind: 'single', value: items[index] })
+            index++
+        }
+    }
+    return segments
+}
+
+function compactArray(arr, indent) {
+    if (arr.length < 2 || !isJsonCompatible(arr)) return null
+    const segments = segmentArray1D(arr)
+    if (!segments.some(seg => seg.kind === 'run1d')) return null
+
+    // Self-verify exact order and Object.is value equivalence before emitting.
+    const expanded = []
+    for (const seg of segments) {
+        if (seg.kind === 'single') {
+            expanded.push(seg.value)
+        } else {
+            for (let i = 0; i < seg.count; i++) expanded.push(evalTemplate(seg.valTmpl, i, 0))
+        }
+    }
+    if (expanded.length !== arr.length) return null
+    for (let index = 0; index < arr.length; index++) {
+        if (!exactEqual(expanded[index], arr[index])) return null
+    }
+
+    const bodyIndent = `${indent}    `
+    const lines = ['(() => {']
+    let cursor = 0
+    while (cursor < segments.length && segments[cursor].kind === 'single') cursor++
+    if (cursor === 0) {
+        lines.push(`${bodyIndent}const a = []`)
+    } else {
+        lines.push(`${bodyIndent}const a = [`)
+        const itemIndent = `${bodyIndent}    `
+        for (let index = 0; index < cursor; index++) {
+            const comma = index + 1 < cursor ? ',' : ''
+            lines.push(`${itemIndent}${emitExactLiteral(segments[index].value, itemIndent)}${comma}`)
+        }
+        lines.push(`${bodyIndent}]`)
+    }
+    const loopIndent = `${bodyIndent}    `
+    for (let index = cursor; index < segments.length; index++) {
+        const seg = segments[index]
+        if (seg.kind === 'single') {
+            lines.push(`${bodyIndent}a.push(${emitExactLiteral(seg.value, bodyIndent)})`)
+        } else {
+            lines.push(`${bodyIndent}for (let i = 0; i < ${seg.count}; i++) {`)
+            lines.push(`${loopIndent}a.push(${emitTemplate(seg.valTmpl, loopIndent)})`)
+            lines.push(`${bodyIndent}}`)
+        }
+    }
+    lines.push(`${bodyIndent}return a`)
+    lines.push(`${indent}})()`)
+
+    const compactText = lines.join('\n')
+    const plainText = plainLiteral(arr, indent)
+    return Buffer.byteLength(compactText, 'utf8') + COMPACT_MIN_SAVINGS <= Buffer.byteLength(plainText, 'utf8')
+        ? compactText
+        : null
+}
+
+function emitDefinitionValue(value, indent = '') {
+    if (isPlainObject(value)) {
+        const compacted = compactObject(value, indent)
+        if (compacted !== null) return { text: compacted, compacted: true }
+        const entries = Object.entries(value)
+        if (entries.length === 0) return { text: '{}', compacted: false }
+        const childIndent = `${indent}    `
+        const rendered = entries.map(([key, child]) => [key, emitDefinitionValue(child, childIndent)])
+        if (!rendered.some(([, result]) => result.compacted)) {
+            return { text: plainLiteral(value, indent), compacted: false }
+        }
+        const body = rendered.map(([key, result]) => `${childIndent}${JSON.stringify(key)}: ${result.text}`).join(',\n')
+        return { text: `{\n${body}\n${indent}}`, compacted: true }
+    }
+    if (Array.isArray(value)) {
+        const compacted = compactArray(value, indent)
+        if (compacted !== null) return { text: compacted, compacted: true }
+        if (value.length === 0) return { text: '[]', compacted: false }
+        const childIndent = `${indent}    `
+        const rendered = value.map(item => emitDefinitionValue(item, childIndent))
+        if (!rendered.some(result => result.compacted)) {
+            return { text: plainLiteral(value, indent), compacted: false }
+        }
+        const body = rendered.map(result => `${childIndent}${result.text}`).join(',\n')
+        return { text: `[\n${body}\n${indent}]`, compacted: true }
+    }
+    return { text: plainLiteral(value, indent), compacted: false }
+}
+
+const literal = (value, indent = '') => emitDefinitionValue(value, indent).text
 
 // Whether the module defines a class of its own: for a class export, for an
 // effect whose capabilities give it methods, and for an instance of a named

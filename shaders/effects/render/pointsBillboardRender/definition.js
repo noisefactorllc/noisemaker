@@ -353,700 +353,79 @@ export default new Effect({
             }
         }
     },
-    "passes": [
-        {
-            "name": "depthKeys_1",
-            "type": "compute",
-            "program": "depthKeys",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    },
-                    {
-                        "uniform": "viewMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "xyzTex": "global_xyz"
-            },
-            "uniforms": {
-                "viewMode": "viewMode",
-                "rotateX": "rotateX",
-                "rotateY": "rotateY",
-                "posZ": "posZ"
-            },
-            "outputs": {
-                "fragColor": "depthOrderA"
-            },
-            "defines": {
-                "VIEW_MODE": 1
-            }
-        },
-        {
-            "name": "depthKeys_2",
-            "type": "compute",
-            "program": "depthKeys",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    },
-                    {
-                        "uniform": "viewMode",
-                        "equals": 2
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "xyzTex": "global_xyz"
-            },
-            "uniforms": {
-                "viewMode": "viewMode",
-                "rotateX": "rotateX",
-                "rotateY": "rotateY",
-                "posZ": "posZ"
-            },
-            "outputs": {
-                "fragColor": "depthOrderA"
-            },
-            "defines": {
-                "VIEW_MODE": 2
-            }
-        },
-        {
-            "name": "depthMerge0",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderA"
-            },
-            "uniforms": {
-                "runLength": 1
-            },
-            "outputs": {
-                "fragColor": "depthOrderB"
-            }
-        },
-        {
-            "name": "depthMerge1",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderB"
-            },
-            "uniforms": {
-                "runLength": 2
-            },
-            "outputs": {
-                "fragColor": "depthOrderA"
-            }
-        },
-        {
-            "name": "depthMerge2",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderA"
-            },
-            "uniforms": {
-                "runLength": 4
-            },
-            "outputs": {
-                "fragColor": "depthOrderB"
-            }
-        },
-        {
-            "name": "depthMerge3",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderB"
-            },
-            "uniforms": {
-                "runLength": 8
-            },
-            "outputs": {
-                "fragColor": "depthOrderA"
-            }
-        },
-        {
-            "name": "depthMerge4",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderA"
-            },
-            "uniforms": {
-                "runLength": 16
-            },
-            "outputs": {
-                "fragColor": "depthOrderB"
-            }
-        },
-        {
-            "name": "depthMerge5",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderB"
-            },
-            "uniforms": {
-                "runLength": 32
-            },
-            "outputs": {
-                "fragColor": "depthOrderA"
-            }
-        },
-        {
-            "name": "depthMerge6",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderA"
-            },
-            "uniforms": {
-                "runLength": 64
-            },
-            "outputs": {
-                "fragColor": "depthOrderB"
-            }
-        },
-        {
-            "name": "depthMerge7",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderB"
-            },
-            "uniforms": {
-                "runLength": 128
-            },
-            "outputs": {
-                "fragColor": "depthOrderA"
-            }
-        },
-        {
-            "name": "depthMerge8",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderA"
-            },
-            "uniforms": {
-                "runLength": 256
-            },
-            "outputs": {
-                "fragColor": "depthOrderB"
-            }
-        },
-        {
-            "name": "depthMerge9",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderB"
-            },
-            "uniforms": {
-                "runLength": 512
-            },
-            "outputs": {
-                "fragColor": "depthOrderA"
-            }
-        },
-        {
-            "name": "depthMerge10",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderA"
-            },
-            "uniforms": {
-                "runLength": 1024
-            },
-            "outputs": {
-                "fragColor": "depthOrderB"
-            }
-        },
-        {
-            "name": "depthMerge11",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderB"
-            },
-            "uniforms": {
-                "runLength": 2048
-            },
-            "outputs": {
-                "fragColor": "depthOrderA"
-            }
-        },
-        {
-            "name": "depthMerge12",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderA"
-            },
-            "uniforms": {
-                "runLength": 4096
-            },
-            "outputs": {
-                "fragColor": "depthOrderB"
-            }
-        },
-        {
-            "name": "depthMerge13",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderB"
-            },
-            "uniforms": {
-                "runLength": 8192
-            },
-            "outputs": {
-                "fragColor": "depthOrderA"
-            }
-        },
-        {
-            "name": "depthMerge14",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderA"
-            },
-            "uniforms": {
-                "runLength": 16384
-            },
-            "outputs": {
-                "fragColor": "depthOrderB"
-            }
-        },
-        {
-            "name": "depthMerge15",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderB"
-            },
-            "uniforms": {
-                "runLength": 32768
-            },
-            "outputs": {
-                "fragColor": "depthOrderA"
-            }
-        },
-        {
-            "name": "depthMerge16",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderA"
-            },
-            "uniforms": {
-                "runLength": 65536
-            },
-            "outputs": {
-                "fragColor": "depthOrderB"
-            }
-        },
-        {
-            "name": "depthMerge17",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderB"
-            },
-            "uniforms": {
-                "runLength": 131072
-            },
-            "outputs": {
-                "fragColor": "depthOrderA"
-            }
-        },
-        {
-            "name": "depthMerge18",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderA"
-            },
-            "uniforms": {
-                "runLength": 262144
-            },
-            "outputs": {
-                "fragColor": "depthOrderB"
-            }
-        },
-        {
-            "name": "depthMerge19",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderB"
-            },
-            "uniforms": {
-                "runLength": 524288
-            },
-            "outputs": {
-                "fragColor": "depthOrderA"
-            }
-        },
-        {
-            "name": "depthMerge20",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderA"
-            },
-            "uniforms": {
-                "runLength": 1048576
-            },
-            "outputs": {
-                "fragColor": "depthOrderB"
-            }
-        },
-        {
-            "name": "depthMerge21",
-            "type": "compute",
-            "program": "depthMerge",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "orderTex": "depthOrderB"
-            },
-            "uniforms": {
-                "runLength": 2097152
-            },
-            "outputs": {
-                "fragColor": "depthOrderA"
-            }
-        },
-        {
+    "passes": (() => {
+        const a = []
+        for (let i = 0; i < 2; i++) {
+            a.push({
+                "name": `depthKeys_${i + 1}`,
+                "type": "compute",
+                "program": "depthKeys",
+                "conditions": {
+                    "runIf": [
+                        {
+                            "uniform": "blendMode",
+                            "equals": 1
+                        },
+                        {
+                            "uniform": "viewMode",
+                            "equals": i + 1
+                        }
+                    ],
+                    "skipIf": [
+                        {
+                            "uniform": "viewMode",
+                            "equals": 0
+                        }
+                    ]
+                },
+                "inputs": {
+                    "xyzTex": "global_xyz"
+                },
+                "uniforms": {
+                    "viewMode": "viewMode",
+                    "rotateX": "rotateX",
+                    "rotateY": "rotateY",
+                    "posZ": "posZ"
+                },
+                "outputs": {
+                    "fragColor": "depthOrderA"
+                },
+                "defines": {
+                    "VIEW_MODE": i + 1
+                }
+            })
+        }
+        for (let i = 0; i < 22; i++) {
+            a.push({
+                "name": `depthMerge${i}`,
+                "type": "compute",
+                "program": "depthMerge",
+                "conditions": {
+                    "runIf": [
+                        {
+                            "uniform": "blendMode",
+                            "equals": 1
+                        }
+                    ],
+                    "skipIf": [
+                        {
+                            "uniform": "viewMode",
+                            "equals": 0
+                        }
+                    ]
+                },
+                "inputs": {
+                    "orderTex": i % 2 ? "depthOrderB" : "depthOrderA"
+                },
+                "uniforms": {
+                    "runLength": 2 ** i
+                },
+                "outputs": {
+                    "fragColor": i % 2 ? "depthOrderA" : "depthOrderB"
+                }
+            })
+        }
+        a.push({
             "name": "spriteMeanTiles",
             "type": "compute",
             "program": "spriteMeanTiles",
@@ -1079,8 +458,8 @@ export default new Effect({
             "outputs": {
                 "fragColor": "spriteMeanTiles"
             }
-        },
-        {
+        })
+        a.push({
             "name": "spriteMean",
             "type": "compute",
             "program": "spriteMean",
@@ -1107,8 +486,8 @@ export default new Effect({
             "outputs": {
                 "fragColor": "spriteMean"
             }
-        },
-        {
+        })
+        a.push({
             "name": "clearDefocus",
             "program": "clearDefocus",
             "conditions": {
@@ -1135,144 +514,78 @@ export default new Effect({
             "outputs": {
                 "fragColor": "defocus"
             }
-        },
-        {
-            "name": "depositDefocus_1",
-            "program": "deposit",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 0
-                    },
-                    {
-                        "uniform": "viewMode",
-                        "equals": 1
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "aperture",
-                        "equals": 0
-                    },
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "drawMode": "billboards",
-            "count": "input",
-            "blend": true,
-            "inputs": {
-                "xyzTex": "global_xyz",
-                "rgbaTex": "global_rgba",
-                "orderTex": "depthOrderA",
-                "spriteTex": "tex",
-                "spriteMeanTex": "spriteMean"
-            },
-            "uniforms": {
-                "shapeMode": "shapeMode",
-                "blendMode": "blendMode",
-                "blurLayer": 1,
-                "depositOpacity": "depositOpacity",
-                "density": "density",
-                "pointSize": "pointSize",
-                "sizeVariation": "sizeVariation",
-                "rotationVar": "rotationVar",
-                "seed": "seed",
-                "viewMode": "viewMode",
-                "rotateX": "rotateX",
-                "rotateY": "rotateY",
-                "rotateZ": "rotateZ",
-                "viewScale": "viewScale",
-                "posX": "posX",
-                "posY": "posY",
-                "posZ": "posZ",
-                "fieldOfView": "fieldOfView",
-                "sizeDistance": "sizeDistance",
-                "brightnessDistance": "brightnessDistance",
-                "aperture": "aperture",
-                "focalDistance": "focalDistance"
-            },
-            "outputs": {
-                "fragColor": "defocus"
-            },
-            "defines": {
-                "VIEW_MODE": 1,
-                "BLEND_MODE": 0,
-                "BLUR_LAYER": 1
-            }
-        },
-        {
-            "name": "depositDefocus_2",
-            "program": "deposit",
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 0
-                    },
-                    {
-                        "uniform": "viewMode",
-                        "equals": 2
-                    }
-                ],
-                "skipIf": [
-                    {
-                        "uniform": "aperture",
-                        "equals": 0
-                    },
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "drawMode": "billboards",
-            "count": "input",
-            "blend": true,
-            "inputs": {
-                "xyzTex": "global_xyz",
-                "rgbaTex": "global_rgba",
-                "orderTex": "depthOrderA",
-                "spriteTex": "tex",
-                "spriteMeanTex": "spriteMean"
-            },
-            "uniforms": {
-                "shapeMode": "shapeMode",
-                "blendMode": "blendMode",
-                "blurLayer": 1,
-                "depositOpacity": "depositOpacity",
-                "density": "density",
-                "pointSize": "pointSize",
-                "sizeVariation": "sizeVariation",
-                "rotationVar": "rotationVar",
-                "seed": "seed",
-                "viewMode": "viewMode",
-                "rotateX": "rotateX",
-                "rotateY": "rotateY",
-                "rotateZ": "rotateZ",
-                "viewScale": "viewScale",
-                "posX": "posX",
-                "posY": "posY",
-                "posZ": "posZ",
-                "fieldOfView": "fieldOfView",
-                "sizeDistance": "sizeDistance",
-                "brightnessDistance": "brightnessDistance",
-                "aperture": "aperture",
-                "focalDistance": "focalDistance"
-            },
-            "outputs": {
-                "fragColor": "defocus"
-            },
-            "defines": {
-                "VIEW_MODE": 2,
-                "BLEND_MODE": 0,
-                "BLUR_LAYER": 1
-            }
-        },
-        {
+        })
+        for (let i = 0; i < 2; i++) {
+            a.push({
+                "name": `depositDefocus_${i + 1}`,
+                "program": "deposit",
+                "conditions": {
+                    "runIf": [
+                        {
+                            "uniform": "blendMode",
+                            "equals": 0
+                        },
+                        {
+                            "uniform": "viewMode",
+                            "equals": i + 1
+                        }
+                    ],
+                    "skipIf": [
+                        {
+                            "uniform": "aperture",
+                            "equals": 0
+                        },
+                        {
+                            "uniform": "viewMode",
+                            "equals": 0
+                        }
+                    ]
+                },
+                "drawMode": "billboards",
+                "count": "input",
+                "blend": true,
+                "inputs": {
+                    "xyzTex": "global_xyz",
+                    "rgbaTex": "global_rgba",
+                    "orderTex": "depthOrderA",
+                    "spriteTex": "tex",
+                    "spriteMeanTex": "spriteMean"
+                },
+                "uniforms": {
+                    "shapeMode": "shapeMode",
+                    "blendMode": "blendMode",
+                    "blurLayer": 1,
+                    "depositOpacity": "depositOpacity",
+                    "density": "density",
+                    "pointSize": "pointSize",
+                    "sizeVariation": "sizeVariation",
+                    "rotationVar": "rotationVar",
+                    "seed": "seed",
+                    "viewMode": "viewMode",
+                    "rotateX": "rotateX",
+                    "rotateY": "rotateY",
+                    "rotateZ": "rotateZ",
+                    "viewScale": "viewScale",
+                    "posX": "posX",
+                    "posY": "posY",
+                    "posZ": "posZ",
+                    "fieldOfView": "fieldOfView",
+                    "sizeDistance": "sizeDistance",
+                    "brightnessDistance": "brightnessDistance",
+                    "aperture": "aperture",
+                    "focalDistance": "focalDistance"
+                },
+                "outputs": {
+                    "fragColor": "defocus"
+                },
+                "defines": {
+                    "VIEW_MODE": i + 1,
+                    "BLEND_MODE": 0,
+                    "BLUR_LAYER": 1
+                }
+            })
+        }
+        a.push({
             "name": "diffuse",
             "program": "diffuse",
             "inputs": {
@@ -1288,8 +601,8 @@ export default new Effect({
             "outputs": {
                 "fragColor": "global_billboard_trail"
             }
-        },
-        {
+        })
+        a.push({
             "name": "copy",
             "program": "copy",
             "inputs": {
@@ -1298,365 +611,131 @@ export default new Effect({
             "outputs": {
                 "fragColor": "global_billboard_trail"
             }
-        },
-        {
-            "name": "deposit_0",
-            "program": "deposit",
-            "drawMode": "billboards",
-            "count": "input",
-            "blend": true,
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 0
-                    },
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "xyzTex": "global_xyz",
-                "rgbaTex": "global_rgba",
-                "orderTex": "depthOrderA",
-                "spriteTex": "tex",
-                "spriteMeanTex": "spriteMean"
-            },
-            "uniforms": {
-                "shapeMode": "shapeMode",
-                "blendMode": "blendMode",
-                "blurLayer": 0,
-                "depositOpacity": "depositOpacity",
-                "density": "density",
-                "pointSize": "pointSize",
-                "sizeVariation": "sizeVariation",
-                "rotationVar": "rotationVar",
-                "seed": "seed",
-                "viewMode": "viewMode",
-                "rotateX": "rotateX",
-                "rotateY": "rotateY",
-                "rotateZ": "rotateZ",
-                "viewScale": "viewScale",
-                "posX": "posX",
-                "posY": "posY",
-                "posZ": "posZ",
-                "fieldOfView": "fieldOfView",
-                "sizeDistance": "sizeDistance",
-                "brightnessDistance": "brightnessDistance",
-                "aperture": "aperture",
-                "focalDistance": "focalDistance"
-            },
-            "outputs": {
-                "fragColor": "global_billboard_trail"
-            },
-            "defines": {
-                "VIEW_MODE": 0,
-                "BLEND_MODE": 0,
-                "BLUR_LAYER": 0
-            }
-        },
-        {
-            "name": "deposit_1",
-            "program": "deposit",
-            "drawMode": "billboards",
-            "count": "input",
-            "blend": true,
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 0
-                    },
-                    {
-                        "uniform": "viewMode",
-                        "equals": 1
-                    }
-                ]
-            },
-            "inputs": {
-                "xyzTex": "global_xyz",
-                "rgbaTex": "global_rgba",
-                "orderTex": "depthOrderA",
-                "spriteTex": "tex",
-                "spriteMeanTex": "spriteMean"
-            },
-            "uniforms": {
-                "shapeMode": "shapeMode",
-                "blendMode": "blendMode",
-                "blurLayer": 0,
-                "depositOpacity": "depositOpacity",
-                "density": "density",
-                "pointSize": "pointSize",
-                "sizeVariation": "sizeVariation",
-                "rotationVar": "rotationVar",
-                "seed": "seed",
-                "viewMode": "viewMode",
-                "rotateX": "rotateX",
-                "rotateY": "rotateY",
-                "rotateZ": "rotateZ",
-                "viewScale": "viewScale",
-                "posX": "posX",
-                "posY": "posY",
-                "posZ": "posZ",
-                "fieldOfView": "fieldOfView",
-                "sizeDistance": "sizeDistance",
-                "brightnessDistance": "brightnessDistance",
-                "aperture": "aperture",
-                "focalDistance": "focalDistance"
-            },
-            "outputs": {
-                "fragColor": "global_billboard_trail"
-            },
-            "defines": {
-                "VIEW_MODE": 1,
-                "BLEND_MODE": 0,
-                "BLUR_LAYER": 0
-            }
-        },
-        {
-            "name": "deposit_2",
-            "program": "deposit",
-            "drawMode": "billboards",
-            "count": "input",
-            "blend": true,
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 0
-                    },
-                    {
-                        "uniform": "viewMode",
-                        "equals": 2
-                    }
-                ]
-            },
-            "inputs": {
-                "xyzTex": "global_xyz",
-                "rgbaTex": "global_rgba",
-                "orderTex": "depthOrderA",
-                "spriteTex": "tex",
-                "spriteMeanTex": "spriteMean"
-            },
-            "uniforms": {
-                "shapeMode": "shapeMode",
-                "blendMode": "blendMode",
-                "blurLayer": 0,
-                "depositOpacity": "depositOpacity",
-                "density": "density",
-                "pointSize": "pointSize",
-                "sizeVariation": "sizeVariation",
-                "rotationVar": "rotationVar",
-                "seed": "seed",
-                "viewMode": "viewMode",
-                "rotateX": "rotateX",
-                "rotateY": "rotateY",
-                "rotateZ": "rotateZ",
-                "viewScale": "viewScale",
-                "posX": "posX",
-                "posY": "posY",
-                "posZ": "posZ",
-                "fieldOfView": "fieldOfView",
-                "sizeDistance": "sizeDistance",
-                "brightnessDistance": "brightnessDistance",
-                "aperture": "aperture",
-                "focalDistance": "focalDistance"
-            },
-            "outputs": {
-                "fragColor": "global_billboard_trail"
-            },
-            "defines": {
-                "VIEW_MODE": 2,
-                "BLEND_MODE": 0,
-                "BLUR_LAYER": 0
-            }
-        },
-        {
-            "name": "deposit_alpha_0",
-            "program": "deposit",
-            "drawMode": "billboards",
-            "count": "input",
-            "blend": [
-                "ONE",
-                "ONE_MINUS_SRC_ALPHA"
-            ],
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    },
-                    {
-                        "uniform": "viewMode",
-                        "equals": 0
-                    }
-                ]
-            },
-            "inputs": {
-                "xyzTex": "global_xyz",
-                "rgbaTex": "global_rgba",
-                "orderTex": "depthOrderA",
-                "spriteTex": "tex",
-                "spriteMeanTex": "spriteMean"
-            },
-            "uniforms": {
-                "shapeMode": "shapeMode",
-                "blendMode": "blendMode",
-                "blurLayer": 0,
-                "depositOpacity": "depositOpacity",
-                "density": "density",
-                "pointSize": "pointSize",
-                "sizeVariation": "sizeVariation",
-                "rotationVar": "rotationVar",
-                "seed": "seed",
-                "viewMode": "viewMode",
-                "rotateX": "rotateX",
-                "rotateY": "rotateY",
-                "rotateZ": "rotateZ",
-                "viewScale": "viewScale",
-                "posX": "posX",
-                "posY": "posY",
-                "posZ": "posZ",
-                "fieldOfView": "fieldOfView",
-                "sizeDistance": "sizeDistance",
-                "brightnessDistance": "brightnessDistance",
-                "aperture": "aperture",
-                "focalDistance": "focalDistance"
-            },
-            "outputs": {
-                "fragColor": "global_billboard_trail"
-            },
-            "defines": {
-                "VIEW_MODE": 0,
-                "BLEND_MODE": 1,
-                "BLUR_LAYER": 0
-            }
-        },
-        {
-            "name": "deposit_alpha_1",
-            "program": "deposit",
-            "drawMode": "billboards",
-            "count": "input",
-            "blend": [
-                "ONE",
-                "ONE_MINUS_SRC_ALPHA"
-            ],
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    },
-                    {
-                        "uniform": "viewMode",
-                        "equals": 1
-                    }
-                ]
-            },
-            "inputs": {
-                "xyzTex": "global_xyz",
-                "rgbaTex": "global_rgba",
-                "orderTex": "depthOrderA",
-                "spriteTex": "tex",
-                "spriteMeanTex": "spriteMean"
-            },
-            "uniforms": {
-                "shapeMode": "shapeMode",
-                "blendMode": "blendMode",
-                "blurLayer": 0,
-                "depositOpacity": "depositOpacity",
-                "density": "density",
-                "pointSize": "pointSize",
-                "sizeVariation": "sizeVariation",
-                "rotationVar": "rotationVar",
-                "seed": "seed",
-                "viewMode": "viewMode",
-                "rotateX": "rotateX",
-                "rotateY": "rotateY",
-                "rotateZ": "rotateZ",
-                "viewScale": "viewScale",
-                "posX": "posX",
-                "posY": "posY",
-                "posZ": "posZ",
-                "fieldOfView": "fieldOfView",
-                "sizeDistance": "sizeDistance",
-                "brightnessDistance": "brightnessDistance",
-                "aperture": "aperture",
-                "focalDistance": "focalDistance"
-            },
-            "outputs": {
-                "fragColor": "global_billboard_trail"
-            },
-            "defines": {
-                "VIEW_MODE": 1,
-                "BLEND_MODE": 1,
-                "BLUR_LAYER": 0
-            }
-        },
-        {
-            "name": "deposit_alpha_2",
-            "program": "deposit",
-            "drawMode": "billboards",
-            "count": "input",
-            "blend": [
-                "ONE",
-                "ONE_MINUS_SRC_ALPHA"
-            ],
-            "conditions": {
-                "runIf": [
-                    {
-                        "uniform": "blendMode",
-                        "equals": 1
-                    },
-                    {
-                        "uniform": "viewMode",
-                        "equals": 2
-                    }
-                ]
-            },
-            "inputs": {
-                "xyzTex": "global_xyz",
-                "rgbaTex": "global_rgba",
-                "orderTex": "depthOrderA",
-                "spriteTex": "tex",
-                "spriteMeanTex": "spriteMean"
-            },
-            "uniforms": {
-                "shapeMode": "shapeMode",
-                "blendMode": "blendMode",
-                "blurLayer": 0,
-                "depositOpacity": "depositOpacity",
-                "density": "density",
-                "pointSize": "pointSize",
-                "sizeVariation": "sizeVariation",
-                "rotationVar": "rotationVar",
-                "seed": "seed",
-                "viewMode": "viewMode",
-                "rotateX": "rotateX",
-                "rotateY": "rotateY",
-                "rotateZ": "rotateZ",
-                "viewScale": "viewScale",
-                "posX": "posX",
-                "posY": "posY",
-                "posZ": "posZ",
-                "fieldOfView": "fieldOfView",
-                "sizeDistance": "sizeDistance",
-                "brightnessDistance": "brightnessDistance",
-                "aperture": "aperture",
-                "focalDistance": "focalDistance"
-            },
-            "outputs": {
-                "fragColor": "global_billboard_trail"
-            },
-            "defines": {
-                "VIEW_MODE": 2,
-                "BLEND_MODE": 1,
-                "BLUR_LAYER": 0
-            }
-        },
-        {
+        })
+        for (let i = 0; i < 3; i++) {
+            a.push({
+                "name": `deposit_${i}`,
+                "program": "deposit",
+                "drawMode": "billboards",
+                "count": "input",
+                "blend": true,
+                "conditions": {
+                    "runIf": [
+                        {
+                            "uniform": "blendMode",
+                            "equals": 0
+                        },
+                        {
+                            "uniform": "viewMode",
+                            "equals": i
+                        }
+                    ]
+                },
+                "inputs": {
+                    "xyzTex": "global_xyz",
+                    "rgbaTex": "global_rgba",
+                    "orderTex": "depthOrderA",
+                    "spriteTex": "tex",
+                    "spriteMeanTex": "spriteMean"
+                },
+                "uniforms": {
+                    "shapeMode": "shapeMode",
+                    "blendMode": "blendMode",
+                    "blurLayer": 0,
+                    "depositOpacity": "depositOpacity",
+                    "density": "density",
+                    "pointSize": "pointSize",
+                    "sizeVariation": "sizeVariation",
+                    "rotationVar": "rotationVar",
+                    "seed": "seed",
+                    "viewMode": "viewMode",
+                    "rotateX": "rotateX",
+                    "rotateY": "rotateY",
+                    "rotateZ": "rotateZ",
+                    "viewScale": "viewScale",
+                    "posX": "posX",
+                    "posY": "posY",
+                    "posZ": "posZ",
+                    "fieldOfView": "fieldOfView",
+                    "sizeDistance": "sizeDistance",
+                    "brightnessDistance": "brightnessDistance",
+                    "aperture": "aperture",
+                    "focalDistance": "focalDistance"
+                },
+                "outputs": {
+                    "fragColor": "global_billboard_trail"
+                },
+                "defines": {
+                    "VIEW_MODE": i,
+                    "BLEND_MODE": 0,
+                    "BLUR_LAYER": 0
+                }
+            })
+        }
+        for (let i = 0; i < 3; i++) {
+            a.push({
+                "name": `deposit_alpha_${i}`,
+                "program": "deposit",
+                "drawMode": "billboards",
+                "count": "input",
+                "blend": [
+                    "ONE",
+                    "ONE_MINUS_SRC_ALPHA"
+                ],
+                "conditions": {
+                    "runIf": [
+                        {
+                            "uniform": "blendMode",
+                            "equals": 1
+                        },
+                        {
+                            "uniform": "viewMode",
+                            "equals": i
+                        }
+                    ]
+                },
+                "inputs": {
+                    "xyzTex": "global_xyz",
+                    "rgbaTex": "global_rgba",
+                    "orderTex": "depthOrderA",
+                    "spriteTex": "tex",
+                    "spriteMeanTex": "spriteMean"
+                },
+                "uniforms": {
+                    "shapeMode": "shapeMode",
+                    "blendMode": "blendMode",
+                    "blurLayer": 0,
+                    "depositOpacity": "depositOpacity",
+                    "density": "density",
+                    "pointSize": "pointSize",
+                    "sizeVariation": "sizeVariation",
+                    "rotationVar": "rotationVar",
+                    "seed": "seed",
+                    "viewMode": "viewMode",
+                    "rotateX": "rotateX",
+                    "rotateY": "rotateY",
+                    "rotateZ": "rotateZ",
+                    "viewScale": "viewScale",
+                    "posX": "posX",
+                    "posY": "posY",
+                    "posZ": "posZ",
+                    "fieldOfView": "fieldOfView",
+                    "sizeDistance": "sizeDistance",
+                    "brightnessDistance": "brightnessDistance",
+                    "aperture": "aperture",
+                    "focalDistance": "focalDistance"
+                },
+                "outputs": {
+                    "fragColor": "global_billboard_trail"
+                },
+                "defines": {
+                    "VIEW_MODE": i,
+                    "BLEND_MODE": 1,
+                    "BLUR_LAYER": 0
+                }
+            })
+        }
+        a.push({
             "name": "blend",
             "program": "blend",
             "inputs": {
@@ -1670,8 +749,9 @@ export default new Effect({
             "outputs": {
                 "fragColor": "outputTex"
             }
-        }
-    ],
+        })
+        return a
+    })(),
     "textures": {
         "depthOrderA": {
             "width": {

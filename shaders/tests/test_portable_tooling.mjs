@@ -22,7 +22,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import {
-    EFFECTS_ROOT, baselineExportShapes, definedMethods, generateWrapper, instantiateCatalogDefinition,
+    EFFECTS_ROOT, GENERATED_HEADER, baselineExportShapes, definedMethods, generateWrapper, instantiateCatalogDefinition,
     legacyCatalogRetired, readCatalogMetadata, readDefinitionJson, readPortableCatalog,
 } from '../../scripts/lib/portable-catalog.mjs'
 import { buildManifest } from '../scripts/generate-shader-manifest.mjs'
@@ -752,6 +752,179 @@ test('converting the catalog leaves the manifest, the strings, the effect lists 
             assert.deepEqual(result, harnessBefore.get(id), `${id}: the same structure result`)
         }
         for (const reader of DEFINITION_READERS) run([reader])
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+    }
+})
+
+// Recursive equality check that asserts exact Object.is leaf values and exact
+// property insertion order on every nested plain object.
+function assertExactStructure(actual, expected, at = 'root') {
+    if (Array.isArray(expected)) {
+        assert.ok(Array.isArray(actual), `${at}: expected array`)
+        assert.equal(actual.length, expected.length, `${at}: array length`)
+        for (let index = 0; index < expected.length; index++) {
+            assertExactStructure(actual[index], expected[index], `${at}[${index}]`)
+        }
+        return
+    }
+    if (expected !== null && typeof expected === 'object') {
+        assert.ok(actual !== null && typeof actual === 'object' && !Array.isArray(actual), `${at}: expected object`)
+        const actualKeys = Object.keys(actual)
+        const expectedKeys = Object.keys(expected)
+        assert.deepEqual(actualKeys, expectedKeys, `${at}: property order`)
+        for (const key of expectedKeys) {
+            assertExactStructure(actual[key], expected[key], `${at}.${key}`)
+        }
+        return
+    }
+    assert.ok(Object.is(actual, expected), `${at}: expected ${String(expected)}, got ${String(actual)}`)
+}
+
+test('generateWrapper compacts synth/remap while preserving exact values, property order and mutable independence', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-compact-remap-'))
+    try {
+        const remapDir = path.join(EFFECTS_ROOT, 'synth/remap')
+        const read = readDefinitionJson(remapDir, { catalog: true })
+        assert.deepEqual(read.diagnostics, [])
+        const shape = { definition: read.definition, ...baselineExportShapes().shapes.get('synth/remap') }
+        const text = generateWrapper(shape)
+        assert.ok(text.startsWith(`${GENERATED_HEADER}\n`), 'generated module keeps the generated header')
+        assert.doesNotMatch(text, /\.json['"]|with\s*\{\s*type/, 'no JSON module is imported')
+        assert.ok(Buffer.byteLength(text, 'utf8') < 12000,
+            `synth/remap wrapper should compact below 12 KB, got ${Buffer.byteLength(text, 'utf8')} bytes`)
+
+        const generated = await importGenerated(text, root)
+        const expected = instantiateCatalogDefinition(shape)
+        assert.equal(Object.getPrototypeOf(generated).constructor.name, Object.getPrototypeOf(expected).constructor.name)
+        assertExactStructure(definitionSchema(generated), definitionSchema(expected), 'synth/remap')
+
+        // Mutating nested objects and arrays in one generated entry must not leak to siblings.
+        generated.globals.zone0_v0.default[0] = 99
+        generated.globals.zone0_v0.ui.label = 'mutated'
+        generated.globals.zone0_tex.ui.enabledBy.gt = 999
+        generated.uniformLayout.zone0_v0.slot = -1
+        assert.equal(generated.globals.zone0_v1.default[0], 0, 'sibling vertex array stays independent')
+        assert.equal(generated.globals.zone1_v0.default[0], 0, 'cross-zone vertex array stays independent')
+        assert.equal(generated.globals.zone0_v1.ui.label, 'verts 2–3', 'sibling ui object stays independent')
+        assert.equal(generated.globals.zone1_v0.ui.label, 'verts 0–1', 'cross-zone ui object stays independent')
+        assert.equal(generated.globals.zone1_tex.ui.enabledBy.gt, 1, 'cross-zone enabledBy stays independent')
+        assert.equal(generated.uniformLayout.zone0_v1.slot, 11, 'sibling uniformLayout entry stays independent')
+        assert.equal(generated.uniformLayout.zone1_v0.slot, 42, 'cross-zone uniformLayout entry stays independent')
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+    }
+})
+
+test('generateWrapper compaction preserves class independence, tricky values and small-definition literals', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-compact-edge-'))
+    try {
+        const globals = {
+            leadIn: { type: 'int', default: 1 },
+            padded01: { type: 'string', default: '01' },
+            padded02: { type: 'string', default: '02' },
+            padded03: { type: 'string', default: '03' },
+            negZeroRun0: { type: 'float', default: -0 },
+            negZeroRun1: { type: 'float', default: 0 },
+            negZeroRun2: { type: 'float', default: 1 },
+        }
+        for (let b = 0; b < 6; b++) {
+            globals[`bank${b}_head`] = {
+                type: 'vec4',
+                default: [0, 0, 1, 1],
+                ui: {
+                    label: `raw \`\${tag}\` \\${b + 1}\r\nline`,
+                    note: `$${b}`,
+                    meta: { bank: b, negZero: -0 },
+                },
+            }
+            for (let k = 0; k < 20; k++) {
+                globals[`bank${b}_slot${k}`] = {
+                    type: 'vec4',
+                    default: [0, 0, 0, 0],
+                    slot: 100 + 20 * b + k,
+                    ui: {
+                        label: `pair ${2 * k}-${2 * k + 1}`,
+                        category: `bank ${b + 1}`,
+                        meta: { tag: `b${b}k${k}` },
+                    },
+                }
+            }
+        }
+        globals.trailing = { type: 'float', default: 0.5, ui: { label: 'after loop' } }
+        const definition = {
+            name: 'SyntheticGrid',
+            namespace: 'synth',
+            func: 'syntheticGrid',
+            globals,
+            passes: [{ name: 'main', program: 'main', inputs: {}, outputs: { fragColor: 'outputTex' } }],
+        }
+        const shape = { definition, exportKind: 'class', className: 'SyntheticGrid' }
+        const plainSize = Buffer.byteLength(JSON.stringify(definition, null, 4), 'utf8')
+        const text = generateWrapper(shape)
+        assert.doesNotMatch(text, /\.json['"]|with\s*\{\s*type/, 'no JSON module is imported')
+        assert.ok(Buffer.byteLength(text, 'utf8') < plainSize * 0.25,
+            `compacted class wrapper should shrink well below plain JSON (${Buffer.byteLength(text, 'utf8')} vs ${plainSize})`)
+
+        const file = path.join(root, 'synthetic-grid.mjs')
+        fs.writeFileSync(file, text.replace(/'\.\.\/\.\.\/\.\.\/src\/([^']+)'/g,
+            (_, relative) => JSON.stringify(pathToFileURL(path.join(ROOT, 'shaders/src', relative)).href)))
+        const Exported = (await import(pathToFileURL(file).href)).default
+        assert.equal(typeof Exported, 'function', 'class exportKind exports a constructor')
+        const first = new Exported()
+        const second = new Exported()
+        assertExactStructure(first.globals, definition.globals, 'SyntheticGrid first.globals')
+        assertExactStructure(second.globals, definition.globals, 'SyntheticGrid second.globals')
+
+        // Independent instances and independent loop iterations.
+        first.globals.bank0_slot0.default[0] = 123
+        first.globals.bank0_slot0.ui.meta.tag = 'changed'
+        first.globals.bank0_head.ui.meta.bank = 999
+        assert.equal(first.globals.bank0_slot1.default[0], 0, 'sibling slot array stays independent')
+        assert.equal(first.globals.bank1_slot0.default[0], 0, 'cross-bank slot array stays independent')
+        assert.equal(second.globals.bank0_slot0.default[0], 0, 'second instance array stays independent')
+        assert.equal(second.globals.bank0_slot0.ui.meta.tag, 'b0k0', 'second instance nested object stays independent')
+        assert.equal(second.globals.bank0_head.ui.meta.bank, 0, 'second instance header object stays independent')
+
+        // Small definitions stay plain literals without loop builders.
+        const small = generateWrapper({ definition: readDefinitionJson(FIXTURE_VOLUME).definition, exportKind: 'instance' })
+        assert.doesNotMatch(small, /\bfor\s*\(/, 'small definitions stay plain literals')
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+    }
+})
+
+test('generateWrapper compacts render/pointsBillboardRender while preserving exact values, property order and mutable independence', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-compact-billboard-'))
+    try {
+        const dir = path.join(EFFECTS_ROOT, 'render/pointsBillboardRender')
+        const read = readDefinitionJson(dir, { catalog: true })
+        assert.deepEqual(read.diagnostics, [])
+        const shape = { definition: read.definition, ...baselineExportShapes().shapes.get('render/pointsBillboardRender') }
+        const text = generateWrapper(shape)
+        assert.ok(text.startsWith(`${GENERATED_HEADER}\n`), 'generated module keeps the generated header')
+        assert.doesNotMatch(text, /\.json['"]|with\s*\{\s*type/, 'no JSON module is imported')
+        assert.ok(Buffer.byteLength(text, 'utf8') < 28000,
+            `render/pointsBillboardRender wrapper should compact below 28 KB, got ${Buffer.byteLength(text, 'utf8')} bytes`)
+
+        const generated = await importGenerated(text, root)
+        const expected = instantiateCatalogDefinition(shape)
+        assert.equal(Object.getPrototypeOf(generated).constructor.name, Object.getPrototypeOf(expected).constructor.name)
+        assertExactStructure(definitionSchema(generated), definitionSchema(expected), 'render/pointsBillboardRender')
+
+        // Mutating nested objects and arrays in compacted passes must not leak to sibling passes.
+        generated.passes[2].conditions.runIf[0].equals = 99
+        generated.passes[2].inputs.orderTex = 'mutated'
+        generated.passes[2].uniforms.runLength = -1
+        generated.passes[31].uniforms.seed = 'mutated'
+        generated.passes[34].blend[0] = 'ZERO'
+        assert.equal(generated.passes[3].conditions.runIf[0].equals, 1, 'sibling depthMerge conditions stay independent')
+        assert.equal(generated.passes[3].inputs.orderTex, 'depthOrderB', 'sibling depthMerge inputs stay independent')
+        assert.equal(generated.passes[4].inputs.orderTex, 'depthOrderA', 'next even depthMerge inputs stay independent')
+        assert.equal(generated.passes[3].uniforms.runLength, 2, 'sibling depthMerge uniforms stay independent')
+        assert.equal(generated.passes[23].uniforms.runLength, 2097152, 'final depthMerge runLength matches 2**21')
+        assert.equal(generated.passes[32].uniforms.seed, 'seed', 'sibling deposit uniforms stay independent')
+        assert.equal(generated.passes[35].blend[0], 'ONE', 'sibling deposit_alpha blend array stays independent')
     } finally {
         fs.rmSync(root, { recursive: true, force: true })
     }
