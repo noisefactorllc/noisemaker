@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "synth3d/heightmap3d",
-  "sourceHash": "975c08cdda2c0df4f13ec060fb2a23b293ba81f0877471723a5c0b83f3a3517a",
+  "sourceHash": "0cafd74c4474fba00c79189adc0aec493443faf1be1135ca0d146a655fa8031c",
   "caseHash": "74b4938614784c41d5923e61327c6e96858d5458bb14adba3304ba0e9ce5634c",
   "resolution": [
     96,

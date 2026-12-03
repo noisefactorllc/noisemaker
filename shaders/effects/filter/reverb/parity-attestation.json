@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/reverb",
-  "sourceHash": "2ba223f9e9cfc1969c17db780ec218f9b79525e10e5ab20bd7d802f4d54786ba",
+  "sourceHash": "463c899939f6ef20f248899465d30f9c110039d4ea0f9c24bdc0abfce4339cc1",
   "caseHash": "423fe31218bc0d3b083334913bdeaec29c46c475ddcc0fa7427cf6d679c7b01e",
   "resolution": [
     64,

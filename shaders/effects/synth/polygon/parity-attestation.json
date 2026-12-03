@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "synth/polygon",
-  "sourceHash": "90d911ce7815e5afa8c486c264cd4bc270fd1388b37aab3d640f40ec1b9f6584",
+  "sourceHash": "46c18592e216dfc31524c880d9a7e3d75194d787b0e813a069626e18115f23f3",
   "caseHash": "89397e4d115db67b9720f159be7faf3ba038a74d086edc6bb917b82f903b4f95",
   "resolution": [
     64,

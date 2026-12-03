@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "classicNoisedeck/effects",
-  "sourceHash": "d39d4772be57f9ae3053bf93dfa85b2dbd89f3d037a3f6ecceacf9cdb30fcdf0",
+  "sourceHash": "a9a0b8e5d033fe7875bd3d00396f64936a72fcd37d7b27cf6ddb5dfe205327b0",
   "caseHash": "14ad3178524d61f05c0ffc7c8265e166897fd01c054b65dad792baae2b825b90",
   "resolution": [
     64,

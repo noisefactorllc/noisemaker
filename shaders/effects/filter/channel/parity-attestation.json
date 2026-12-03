@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/channel",
-  "sourceHash": "56bcd50e0480e336a2e4db0e98a86c32145e4b1a9ba6d88638d7535e8c84d54e",
+  "sourceHash": "43483a03244ebc589c1dba7dca3b961303c7eaecd4db8b1701b8e32401f0b070",
   "caseHash": "b5799e22a89eae45fe4d0afe6a92de02dc33c2e152151a05fe76230cb597b378",
   "resolution": [
     64,

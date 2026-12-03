@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/vaseline",
-  "sourceHash": "7e6d9e2e9c9e5d0bcc37518827164a27a59baf39daac0986d21ea0e4de29d72d",
+  "sourceHash": "a830a298dfe0f3d12640316c649c56f2656755e043f4598f3e9f3a830f5c75ec",
   "caseHash": "117008f1a934ce25496b72aa3c48a05f6dbf3135d97bdbbc818676e3bbad6825",
   "resolution": [
     64,

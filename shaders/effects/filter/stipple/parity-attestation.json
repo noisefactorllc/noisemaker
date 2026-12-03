@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/stipple",
-  "sourceHash": "fd9f66b389e431c91bf0396db35d769caebd8a8f170bcc4daca3219090435e7e",
+  "sourceHash": "d8982c32f508d5bc629b9bf1797eefc94ec98aa82048b27475180f314e66cb3b",
   "caseHash": "fb2bf9ef545b500cdc878e5034aedda162657735e3be046382e636d3cdc51aa8",
   "resolution": [
     128,

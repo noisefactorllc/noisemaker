@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/glyphMap",
-  "sourceHash": "ec0eb7b6db052d960e18dd360e44f966a71387a84b2c333ca70c8bc1ebf4defb",
+  "sourceHash": "660a199a835a599129ed0637db7c975deb42a66c9f8932998935ca39b990c9e4",
   "caseHash": "015c8a0d829f9807ee01a52a51892a8b8ab3cdc2324e8efc239744d37a990b78",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/scroll",
-  "sourceHash": "72543a76bedb3a2eb0a52b0372e6d46bf2e8dfbfa82f1ce1aba496650fa2ac3d",
+  "sourceHash": "4cbdbd86749422f35d2770e6f03f2d708d92b547154bb5055f6346c5747b689d",
   "caseHash": "69de85fc34486da1585d4ba40e69510b5f3693aaec88829313e1b2fe919c14a3",
   "resolution": [
     64,

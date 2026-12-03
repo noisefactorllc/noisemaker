@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "classicNoisedeck/kaleido",
-  "sourceHash": "5ae0309a59d7707f3621fd118c311b819e935d9cbdd48c9259754bac324db16e",
+  "sourceHash": "eeac2b50ca0e9f50e42e6372fe50bd85f8509b4d1a8d30f3f2dba3074b21c44d",
   "caseHash": "40c9ae5b50d2fd2e0d875f730d4023595cfd8caa1788171e8760c384d83b8750",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "render/renderLit3d",
-  "sourceHash": "587ac88a2502bbe32e210478b1e6a6233ff6a2e706d8f327b760fe2d7ba54989",
+  "sourceHash": "b9621ab7353b69ad38244e840671b3a9bb3940f796ae38865abe6d5fb1047ef6",
   "caseHash": "5d178659a5d786d796d0aa652e9b3113154979770a8cbaa95fac3074965fb8b0",
   "resolution": [
     64,

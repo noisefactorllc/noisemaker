@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/normalMap",
-  "sourceHash": "8b03fbdec5487c7c977b1dabc161d36ee763be30c81ff768d82e5dd1edbeeada",
+  "sourceHash": "9b2220e4daf09d44092889e4461bcd2b764f8c2e4bd59c3d66d4c7f33d8af9f8",
   "caseHash": "01b4bcd4aeb09273e6c21d9e6ad8a1792b6cbd70c179c97f92f8bc8fec6572d1",
   "resolution": [
     64,

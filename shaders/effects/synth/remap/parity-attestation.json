@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "synth/remap",
-  "sourceHash": "424c782c3c545db32719842e35d62bd1505a9e2198414a1bf890d1f509892ed8",
+  "sourceHash": "c1d6c91f0aabfeb85ae78a0b39eb6c017edb52f6527d9e9b2e2bb8c92aa2a736",
   "caseHash": "d2a332f4d99f249f5c058a29679cbedf46cb87556c6b69075acfe0bccdd33cbf",
   "resolution": [
     192,

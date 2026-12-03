@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "synth3d/cell3d",
-  "sourceHash": "62f8d2e6caff6f9eae869fb5cc57224f1de7e7783010ced9e060ffe1768443ee",
+  "sourceHash": "2af1c991176fde68882d8812084db11e380a99921f69f4dc6f3add04c5a6de0f",
   "caseHash": "80011c3fe71a9e4a3025dd137a101919d39352c0daeeedbf8704bf7397c326bf",
   "resolution": [
     64,

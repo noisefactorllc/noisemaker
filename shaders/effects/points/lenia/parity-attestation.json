@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "points/lenia",
-  "sourceHash": "06aad76a4e67ccaaf8958391603288a6d4527146bb798f3b59cdf6ee6d7f1d6a",
+  "sourceHash": "f3298e1c74d0cd466cf6e9fcbd5644967b2b7e25846aeb690a106dd56374f831",
   "caseHash": "d5226ec35c0af9acb1436700983b698b774eb88c8f27c6c7b5439e39c4336143",
   "resolution": [
     64,

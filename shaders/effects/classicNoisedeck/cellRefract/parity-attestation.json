@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "classicNoisedeck/cellRefract",
-  "sourceHash": "da2f271a4d874d2c4249f1eabd9258593670c68567dadc3cebf1076e3a3795db",
+  "sourceHash": "02d7e7e83ec83c0efab27b1a7a7413d8da290389d913762a0146f13d2254fab9",
   "caseHash": "07a7091931bf8220f64cde46cf57f7a4a7db8b81797467e42febf65d717d7e92",
   "resolution": [
     64,

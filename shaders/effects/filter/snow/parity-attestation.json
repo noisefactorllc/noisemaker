@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/snow",
-  "sourceHash": "d573b193f6f1f12947f67fad1ad7667e59b69068e7e0fa0a99b6151f917ddcf9",
+  "sourceHash": "72f4b5ea5b166e1d7b5b2ab89190d1cc0a9e27257fb102b4366f9c12e621792e",
   "caseHash": "9b655900330071c8d769a081bb68ba919179cb918ba39ff68f183535926b8d9c",
   "resolution": [
     64,

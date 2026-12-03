@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "points/flow",
-  "sourceHash": "8735419bb73a3b19ca5d884d7e31b33d59cba354159c0e4817deefec877259c0",
+  "sourceHash": "b469d94bc94d9093e1f6d49c34049ab0e7db9f81a063a8bc3f712ab1eda94bc9",
   "caseHash": "1c60c0ac2b3eeb6dc6ce134de23b0eec28df99e37e947a24d6959956012b003b",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "points/heightGrid",
-  "sourceHash": "5fd13371636f685681272b8953bc3bfce3e0f3d5ac0f53285c8a034de18fdd76",
+  "sourceHash": "b09f442810bb9a4e07e8013d4eb2d197d31f40e274852425419e408db801cac2",
   "caseHash": "e2b525f1e7dce36d6d2208af1ba3f5f4c5581687591dc6688058732164e77f28",
   "resolution": [
     96,

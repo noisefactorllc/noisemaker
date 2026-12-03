@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "classicNoisedeck/colorLab",
-  "sourceHash": "27b6846f5f420ff0a23843963031c1eec6ab9c6dd3f168d12420275fdeee753b",
+  "sourceHash": "bc3c3f1358ca36fbd52fb779e2cec86ea34bac28d11ab5cffc40142c09f8387c",
   "caseHash": "d4f9c005bcb2824c11bd86c39fe5fb6011d21289feba1ef41e2b38e1cd361786",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "synth/testPattern",
-  "sourceHash": "d290cd33a4f48b15a36affa41bff03f550e86831f89bc9014d388a321d6a4b0d",
+  "sourceHash": "37e3c049de2571adfe24d68f38da0952963c24593aa9a18b4efc64da55d85fee",
   "caseHash": "53c2b882c71d1ce8e29d838cb673b3d4c1e32e6f8b00ed0d2cbfecda6c73d841",
   "resolution": [
     64,

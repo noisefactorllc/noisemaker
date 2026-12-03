@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "synth/spectrum",
-  "sourceHash": "ca36e1502392d68a9ec652947b5a96b10c39e50098185d8ecd0b2f069b16b68c",
+  "sourceHash": "d298fef0cb11f950225b9145e9a0bcc09eca07ef86abe3fe2a5bf9e6edb00d49",
   "caseHash": "917aaada7d2c77b12eec9dabda5854769551445191f51fcb5144ed9e35b62255",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/temporalAberration",
-  "sourceHash": "c5b6351c038a77fbd6b089c07c4ec1cf1fbae57041c40a8acf71293f511fdc86",
+  "sourceHash": "3a65d52b7294c7884e45fd37665832a839a9d31bec5a7ff1d14bb0688b535580",
   "caseHash": "af06d029ebccd1a9fdb640a559a6b510ef4abcfd3418b290e907a1eb51746504",
   "resolution": [
     64,

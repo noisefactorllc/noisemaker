@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/strayHair",
-  "sourceHash": "15773313491a07ba72e0aadbf6541fb8d8eeba5659a5a54add52cf916aa2a16d",
+  "sourceHash": "2ecdbe4b173a7b1ae13de2423535992a6e4d6b9d747f49e15626aa5f4634e099",
   "caseHash": "fb7be28ea982662b2b35d6c4d7c68407092ed8cc34d8c57bc89a2a29cd94446e",
   "resolution": [
     64,

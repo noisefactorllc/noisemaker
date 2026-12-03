@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/octaveWarp",
-  "sourceHash": "b8279fefb086549e4453b693783c538ea6d1e2e8f0e40b8310e2e3c57db84561",
+  "sourceHash": "643bcfc78face550a0f02d711b7afeb8278d9380a032d0f7e477bfc5d4d1b3f3",
   "caseHash": "f45beee336d3db80cf866f434e3c43b28dafecbfcd20ec01b81f74d5d8dd71b9",
   "resolution": [
     64,

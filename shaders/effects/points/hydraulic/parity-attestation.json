@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "points/hydraulic",
-  "sourceHash": "8d2d8b15958ccc589614417712da22e19a683345c024045fac532ce1c710a110",
+  "sourceHash": "79383b6ddf488470ae0c0aaa678173298f35e1bf7285b526f8d3358e2466bfc5",
   "caseHash": "6b048fd5b353ee7988330cef5cbd71b04e9678deb0ffdc4ea53dd7fbfdd403f8",
   "resolution": [
     64,

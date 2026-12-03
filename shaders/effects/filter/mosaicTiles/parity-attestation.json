@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/mosaicTiles",
-  "sourceHash": "fecd36c3f9b5095b524d173b87051a55c9a07b7a4432b3e1f628752848c3db78",
+  "sourceHash": "10b64ddf7cab9115dfd29830aa008b9bd3afcb2ac4fe964b19c2d58654832d6e",
   "caseHash": "c0698d598a8464501ea03b63ea046d3c14d28ea33ac4a23aa7b70de086bc914e",
   "resolution": [
     64,

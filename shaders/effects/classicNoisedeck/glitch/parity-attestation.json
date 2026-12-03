@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "classicNoisedeck/glitch",
-  "sourceHash": "e11fcfa59c46eb9c15370ec3f4862d397b1fe5d1cc05ffbfbadd68c3d38f22a1",
+  "sourceHash": "ca9ab652b96ba7735fc9cc1d0ad5465f32aa02af7cce577be506582085a12137",
   "caseHash": "3cff8885d873b41d0c5ba8e753a72cd905c59ffe38ebb1ddd343ccca8ef2aacd",
   "resolution": [
     160,

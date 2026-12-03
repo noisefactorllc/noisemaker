@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/osd",
-  "sourceHash": "9b4863b47b9821eb31e7ea8cf1de46012a59732cdd587172c259d4b8d2db2f97",
+  "sourceHash": "f88f90763eb07ad04b948ef970065079df42861f13c5cbdd5c0b286deea1239f",
   "caseHash": "07fecf681cad3cfc6efa041151cd1a27e8b1f6de6bb79e26077d503793e38085",
   "resolution": [
     160,

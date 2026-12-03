@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/prismaticAberration",
-  "sourceHash": "984abdf5ade7a0b99c0e602c209e927fca8e2f3c67bdc17f790fd6f520c45817",
+  "sourceHash": "0f9c4213301576e006e97fc1f6a23c24e1e848d9e2e563b5f0a91b8d4241fb01",
   "caseHash": "a5cd71d249d16b168322727a26dd169cc22582080ae879ccbdef5bbd865bd845",
   "resolution": [
     64,

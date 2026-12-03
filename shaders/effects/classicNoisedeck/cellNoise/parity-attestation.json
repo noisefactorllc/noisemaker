@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "classicNoisedeck/cellNoise",
-  "sourceHash": "700a51ce798f20b488ab24db42c823bb6931ab885bedb5ebdfc48b0cc4331937",
+  "sourceHash": "22c38da16df07a992032035d7fff79ce260ddef0952673f4d14d69d69e3cc3d9",
   "caseHash": "a1e5a2630a4f4031e53b5f0e1a039cc702d8da8da108cb5d5559d061f7486814",
   "resolution": [
     256,

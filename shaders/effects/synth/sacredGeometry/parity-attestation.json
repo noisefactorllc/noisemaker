@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "synth/sacredGeometry",
-  "sourceHash": "10623fd268ec3de768735bbe380b43e713c0bf1bcff48397355583d052aad3de",
+  "sourceHash": "c6e7fb639885ad1eb1c6aae99df2801b15b956bf974067abcf5b576439f7737c",
   "caseHash": "1ba33c512a0c4a451f89cc4e933166e3cec7c9cb10ba1b16d7f715b0f792c733",
   "resolution": [
     64,

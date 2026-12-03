@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "points/physical",
-  "sourceHash": "cce60b541b0a9862a6d61440387b4b38821aed8cf914c3f2df5021c7d3bfa9ff",
+  "sourceHash": "9d51d71eabcbb9c48074b2587c34766a101e9287749582ab09f7ced919c14ca3",
   "caseHash": "f8619924ac1e34b0f6330b8220aed8a18439f5f7b0480bfc754314eb70f11551",
   "resolution": [
     64,

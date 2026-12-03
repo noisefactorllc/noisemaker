@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/oilPaint",
-  "sourceHash": "cd8c80a522b76d50463dc5ccf698691330d6662ecf34ff24272fa8ad5553e31b",
+  "sourceHash": "b54d09e2b58da6d351e374f125d8613057598027cbf625b110cfdb39eadb7900",
   "caseHash": "26929e12a8c888a6130a259e0229c852f5060e15a356672a531d838326dd2655",
   "resolution": [
     64,

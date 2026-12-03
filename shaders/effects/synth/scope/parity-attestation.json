@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "synth/scope",
-  "sourceHash": "5f7310538ad32a8a235ec545daa76efe029ae763fad6057a1e3536daae6efbf7",
+  "sourceHash": "833dc13518bfbec034d011b691d1b4e2d116a8673b78b130922cb17b8bc3e863",
   "caseHash": "3888dc19d448f3a5da99841ac2f16d9d87572728d03a97d067b5ee5e8e3bf9b5",
   "resolution": [
     64,

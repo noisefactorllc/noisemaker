@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter/celShading",
-  "sourceHash": "7907883ea61cd0b501ec246846de1d1147f167491c4e841b534b5789b78524b8",
+  "sourceHash": "94229847f2821ce1eb9e02e6408a35e65159c7ab3c16078ca215d25352d08423",
   "caseHash": "0a6eb1c6eecbd4a9a4adbce24613fce4f8867933cca751600e491b4773225398",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "synth/mnca",
-  "sourceHash": "c4f4076c13b449ee390da76e786ddfeebd95ee44f92b876df6ff98093a914e40",
+  "sourceHash": "50d23e267b46404ea7e61f2a8f3948bf0ffacbed89305fc6c809b441cd9f0a31",
   "caseHash": "c5a4b46c5d5d5f6555527e74cf10b5391fa5ea95e3a524f55a782697cb34ac9c",
   "resolution": [
     64,

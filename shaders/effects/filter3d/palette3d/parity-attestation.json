@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "filter3d/palette3d",
-  "sourceHash": "108e10fa9ca0291ec317885330231e876ea6edebde3d85168049eeb68b09e585",
+  "sourceHash": "5fd22f2357fd277fa8cd899fad3d967c23e791e56a8607c5fba12aada21d7e4f",
   "caseHash": "1e6326fb72e2e1ce57b4b12510cda1909a808c975ba96d24b28abd76aec35689",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "effect": "classicNoisedeck/moodscape",
-  "sourceHash": "38d3cebc582434b4307827de68e463d0bda4bfb5edcbb4e9e3f61542e802095b",
+  "sourceHash": "1535b7b915850dde307ddda5080b424945eeab02cfcd164c63ada93c94b61f25",
   "caseHash": "b455a67d36dbb60446d12a3476090c76a361a6a786dc7d5d8f434a5a59e6637d",
   "resolution": [
     64,
