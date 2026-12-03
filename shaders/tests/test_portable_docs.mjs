@@ -356,6 +356,45 @@ for (const { path, name } of allFiles) {
 }
 
 // =========================================================================
+// Validate Portable integration guide mesh-upload ordering and result checks
+// =========================================================================
+
+{
+    const integrationPath = join(docsDir, 'integration.rst')
+    currentFile = 'docs/shaders/integration.rst'
+    console.log(`\n--- ${currentFile} ---`)
+    const integrationContent = readFileSync(integrationPath, 'utf-8')
+    const jsBlocks = extractCodeBlocks(integrationContent, 'javascript')
+    const meshCallPattern = /\.\s*load(?:OBJ|GLTF)From(?:String|URL)\s*\(/
+
+    const portableMeshBlocks = jsBlocks.filter(
+        block => /\.\s*registerPortableEffect\s*\(/.test(block) && meshCallPattern.test(block)
+    )
+    check(portableMeshBlocks.length > 0,
+        'contains a Portable registration example that uploads a mesh asset')
+
+    for (let i = 0; i < jsBlocks.length; i++) {
+        const block = jsBlocks[i]
+        const meshIdx = block.search(meshCallPattern)
+        if (meshIdx === -1) continue
+
+        const label = `${currentFile} JavaScript block ${i + 1}`
+        const compileIdx = block.search(/\.\s*compile\s*\(/)
+        check(compileIdx >= 0 && compileIdx < meshIdx,
+            `compiles/initializes the pipeline before uploading a mesh (${label})`)
+        check(/=\s*await\s+[^;\n]*\.\s*load(?:OBJ|GLTF)From(?:String|URL)\s*\(/.test(block) && /\.success\b/.test(block),
+            `checks the returned result.success after mesh upload (${label})`)
+    }
+
+    const externalMeshesStart = integrationContent.indexOf('**External meshes**')
+    const externalMeshesSection = externalMeshesStart >= 0
+        ? integrationContent.slice(externalMeshesStart, externalMeshesStart + 1200)
+        : ''
+    check(externalMeshesSection.includes('compile(') && externalMeshesSection.includes('Pipeline not ready'),
+        'External meshes reference documents post-compile() requirement and Pipeline not ready failure result')
+}
+
+// =========================================================================
 // Summary
 // =========================================================================
 

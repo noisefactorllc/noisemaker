@@ -355,9 +355,11 @@ element's size wins; a diagnostic warns when it differs from the options.
     renderer.sceneRenderer                 // the deferred renderer (null for 2D)
     renderer.clock                         // { elapsed, delta, frame } (null for 2D)
 
-    // Loaded models for meshRender() — mesh0..mesh7 surfaces
-    await renderer.loadOBJFromURL(url, 'mesh0')
-    await renderer.loadGLTFFromURL(url, 'mesh0')   // .gltf or .glb; also loadOBJFromString / loadGLTFFromString
+    // Loaded models for meshRender() — mesh0..mesh7 surfaces (after compile)
+    const obj = await renderer.loadOBJFromURL(url, 'mesh0')
+    if (!obj.success) throw new Error(obj.error)
+    const gltf = await renderer.loadGLTFFromURL(url, 'mesh0')   // .gltf or .glb; also loadOBJFromString / loadGLTFFromString
+    if (!gltf.success) throw new Error(gltf.error)
 
     // Frame timing
     renderer.lastRenderTime                // last pipeline frame, ms
@@ -737,11 +739,17 @@ declares ``imageTex`` and ``filter/text`` declares ``textTex``):
 **External meshes** (``externalMesh: "mesh0"`` to ``"mesh7"``, as
 ``render/meshLoader`` declares):
 
-- ``renderer.loadOBJFromURL(url, meshId)`` and
-  ``renderer.loadOBJFromString(objText, meshId)`` parse an OBJ file and upload
-  it to the mesh surface ``meshId``, as the textures
-  ``global_<meshId>_positions``, ``_normals`` and ``_uvs``. Each returns
-  ``{ success, vertexCount, error }``.
+- ``renderer.loadOBJFromURL(url, meshId)``,
+  ``renderer.loadOBJFromString(objText, meshId)``,
+  ``renderer.loadGLTFFromURL(url, meshId)`` and
+  ``renderer.loadGLTFFromString(source, meshId)`` parse a mesh and upload it to
+  the mesh surface ``meshId``, as the textures
+  ``global_<meshId>_positions``, ``_normals`` and ``_uvs``. Call them after
+  ``await renderer.compile(dsl)`` has initialized the pipeline and backend.
+  Each resolves to ``{ success, vertexCount, error }`` and does not throw on
+  failure: calling a mesh loader before ``compile()`` resolves with
+  ``{ success: false, vertexCount: 0, error: 'Pipeline not ready' }``. Always
+  check ``result.success`` and handle ``result.error``.
 - The renderer keeps the data of each mesh it loaded, and uploads it again
   after a backend switch and after a lost WebGL context is restored.
 
@@ -974,7 +982,12 @@ and nothing else: it fetches nothing and runs no code from the package
     const loaded = loadPortablePackage(archive.files, { backend: 'webgpu' });
     if (loaded.diagnostics.length) throw new Error(report(loaded.diagnostics));
     await renderer.registerPortableEffect({ ...loaded.definition, shaders: loaded.shaders });
-    await renderer.loadOBJFromString(new TextDecoder().decode(loaded.assets.get('assets/mesh.obj')), 'mesh0');
+    await renderer.compile(loaded.definition.defaultProgram);
+    const meshUpload = await renderer.loadOBJFromString(
+      new TextDecoder().decode(loaded.assets.get('assets/mesh.obj')),
+      'mesh0'
+    );
+    if (!meshUpload.success) throw new Error(meshUpload.error || 'Mesh upload failed');
 
 When the DSL program uses only registered ``user`` effects, the host does not
 need to call ``loadManifest()`` or bundle Noisemaker's built-in effect catalog.
@@ -998,7 +1011,11 @@ registry (``createCapabilityRegistry()``) before registering the package:
 Each diagnostic has a ``code``, a ``path`` and a ``message``. ``loaded.assets``
 holds every file that is not the definition, a shader stage, ``help.md``, or a
 version 2 capability descriptor under ``capabilities/``, as raw bytes. No pass
-binds an asset by declaration: the host uploads it, as the mesh above.
+binds an asset by declaration: the host compiles the program first so the
+pipeline and backend are initialized, then uploads each asset and checks the
+returned ``success`` field, as the mesh above (mesh loaders resolve with
+``{ success: false, vertexCount: 0, error: 'Pipeline not ready' }`` if called
+before ``compile()``).
 ``packageFiles(loaded)`` gives back the package files, byte for byte. For
 multi-effect editing and archive round-trips, use
 ``shaders/portable/workspace.mjs`` (:ref:`portable-workspace`), and for

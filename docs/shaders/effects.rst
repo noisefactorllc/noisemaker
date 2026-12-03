@@ -1068,7 +1068,8 @@ capability descriptor under ``capabilities/`` is preserved verbatim in
 ``loaded.assets`` as raw bytes (including non-UTF-8 binary files) across
 loading, ZIP packaging, and workspace packing. Passes never bind assets by
 declaration: the host chooses when and how to upload a package's assets (for
-example ``renderer.loadOBJFromString()`` for OBJ meshes). Workspace-level
+example calling ``renderer.loadOBJFromString()`` after ``renderer.compile()``
+and checking ``result.success``; see :ref:`portable-registration`). Workspace-level
 assets (:ref:`portable-workspace`) remain owned by the workspace and are not
 implicitly copied when exporting a single effect.
 
