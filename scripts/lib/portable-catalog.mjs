@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { normalizePortableDefinition } from '../../shaders/src/portable/definition.js'
 import { composeCatalogCapabilities } from '../../shaders/src/portable/instantiate.js'
 // The engine's capability providers, which the catalog's effects compose.
-import '../../shaders/src/portable/providers/index.js'
+import { mediaDimensionsProvider, wormOverlayProvider } from '../../shaders/src/portable/providers/index.js'
 import { loadPortablePackage } from '../../shaders/src/portable/package.js'
 import { Effect } from '../../shaders/src/runtime/effect.js'
 import { definitionSchema } from '../../shaders/tests/definition-schema.js'
@@ -171,6 +171,10 @@ export function definedMethods(instance) {
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 const LIFECYCLE_HOOKS = ['onInit', 'onUpdate', 'asyncInit', 'onDestroy']
+const PROVIDER_IMPORTS = [
+    { provider: wormOverlayProvider, name: 'wormOverlayProvider', module: 'worm-overlay' },
+    { provider: mediaDimensionsProvider, name: 'mediaDimensionsProvider', module: 'media-dimensions' },
+]
 const declaresCapabilities = definition => Array.isArray(definition.capabilities) && definition.capabilities.length > 0
 const plainLiteral = (value, indent = '') => JSON.stringify(value, null, 4).split('\n').join(`\n${indent}`)
 
@@ -1016,7 +1020,20 @@ export function generateWrapper(shape) {
     }
     if (declaresCapabilities(definition)) {
         const { hooks, methods } = capabilityMembers(definition)
-        lines.push("import { composeCatalogCapabilities } from '../../../src/portable/instantiate.js'", "import '../../../src/portable/providers/index.js'", '')
+        lines.push("import { composeCatalogCapabilities } from '../../../src/portable/instantiate.js'")
+        const providers = PROVIDER_IMPORTS.filter(({ provider }) => definition.capabilities.some(
+            declaration => declaration.id === provider.id && declaration.version === provider.version))
+        if (providers.length) {
+            lines.push("import { defaultCapabilityRegistry } from '../../../src/portable/capabilities.js'")
+            for (const { name, module } of providers) {
+                lines.push(`import { ${name} } from '../../../src/portable/providers/${module}.js'`)
+            }
+            lines.push('')
+            for (const { name } of providers) {
+                lines.push(`if (!defaultCapabilityRegistry.get(${name}.id, ${name}.version)) defaultCapabilityRegistry.register(${name})`)
+            }
+        }
+        lines.push('')
         lines.push(`const capabilities = composeCatalogCapabilities(${literal(definition)})`, '')
         // The declared starter goes to the constructor, since registration's
         // composition leaves it out of the fields. The fields follow in the

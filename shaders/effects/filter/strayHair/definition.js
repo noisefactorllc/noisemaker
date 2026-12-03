@@ -1,7 +1,10 @@
 // Generated from definition.json by scripts/migrate-portable-effects.mjs. Do not edit.
 import { Effect } from '../../../src/runtime/effect.js'
 import { composeCatalogCapabilities } from '../../../src/portable/instantiate.js'
-import '../../../src/portable/providers/index.js'
+import { defaultCapabilityRegistry } from '../../../src/portable/capabilities.js'
+import { wormOverlayProvider } from '../../../src/portable/providers/worm-overlay.js'
+
+if (!defaultCapabilityRegistry.get(wormOverlayProvider.id, wormOverlayProvider.version)) defaultCapabilityRegistry.register(wormOverlayProvider)
 
 const capabilities = composeCatalogCapabilities({
     "name": "Stray Hair",

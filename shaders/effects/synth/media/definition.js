@@ -1,7 +1,10 @@
 // Generated from definition.json by scripts/migrate-portable-effects.mjs. Do not edit.
 import { Effect } from '../../../src/runtime/effect.js'
 import { composeCatalogCapabilities } from '../../../src/portable/instantiate.js'
-import '../../../src/portable/providers/index.js'
+import { defaultCapabilityRegistry } from '../../../src/portable/capabilities.js'
+import { mediaDimensionsProvider } from '../../../src/portable/providers/media-dimensions.js'
+
+if (!defaultCapabilityRegistry.get(mediaDimensionsProvider.id, mediaDimensionsProvider.version)) defaultCapabilityRegistry.register(mediaDimensionsProvider)
 
 const capabilities = composeCatalogCapabilities({
     "name": "Media",

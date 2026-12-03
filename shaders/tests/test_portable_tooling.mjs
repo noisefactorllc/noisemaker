@@ -301,6 +301,84 @@ function engineTree(prefix) {
     return { root, effectsRoot: path.join(root, 'shaders/effects') }
 }
 
+for (const [id, providerId, absentProvider] of [
+    ['synth/media', 'noisemaker/media-dimensions', 'worm-overlay'],
+    ['filter/fibers', 'noisemaker/worm-overlay', 'media-dimensions'],
+    ['filter/scratches', 'noisemaker/worm-overlay', 'media-dimensions'],
+    ['filter/strayHair', 'noisemaker/worm-overlay', 'media-dimensions'],
+]) {
+    test(`a generated capability shim imports only its declared provider: ${id}`, async () => {
+        const { root, effectsRoot } = engineTree('portable-provider-import-')
+        try {
+            fs.rmSync(path.join(root, 'shaders/src/portable/providers', `${absentProvider}.js`))
+            if (absentProvider === 'worm-overlay') fs.rmSync(path.join(root, 'shaders/src/cpu/wormTracer.js'))
+            const read = readDefinitionJson(path.join(EFFECTS_ROOT, id), { catalog: true })
+            assert.deepEqual(read.diagnostics, [])
+            const text = generateWrapper({ definition: read.definition, ...baselineExportShapes().shapes.get(id) })
+            const directory = path.join(effectsRoot, id)
+            fs.mkdirSync(directory, { recursive: true })
+            const file = path.join(directory, 'definition.js')
+            fs.writeFileSync(file, text)
+            const exported = (await import(pathToFileURL(file).href)).default
+            const effect = typeof exported === 'function' ? new exported() : exported
+            const { defaultCapabilityRegistry, capabilityUseOf: useOf } = await import(pathToFileURL(path.join(root, 'shaders/src/portable/capabilities.js')).href)
+            assert.deepEqual(defaultCapabilityRegistry.list().map(({ id, version }) => [id, version]), [[providerId, 1]])
+            const registered = defaultCapabilityRegistry.get(providerId, 1)
+            const duplicate = path.join(directory, 'definition-again.js')
+            fs.writeFileSync(duplicate, text)
+            await import(pathToFileURL(duplicate).href)
+            assert.equal(defaultCapabilityRegistry.get(providerId, 1), registered, 'another shim keeps the registered provider')
+            if (id === 'synth/media') {
+                effect.onInit()
+                effect.setMediaDimensions(320, 180)
+                assert.deepEqual(effect.onUpdate({}), { imageSize: [320, 180] })
+                assert.equal(useOf(effect), null)
+            } else {
+                assert.equal(typeof effect.asyncInit, 'function')
+                assert.deepEqual(useOf(effect), { dependencies: ['seed', 'density'], resources: [] })
+            }
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true })
+        }
+    })
+}
+
+test('generated capability shims preserve pre-registered providers and the engine index in either import order', async () => {
+    for (const coreFirst of [false, true]) {
+        const { root, effectsRoot } = engineTree('portable-provider-order-')
+        try {
+            const source = relative => pathToFileURL(path.join(root, 'shaders/src', relative)).href
+            const { defaultCapabilityRegistry } = await import(source('portable/capabilities.js'))
+            const { mediaDimensionsProvider } = await import(source('portable/providers/media-dimensions.js'))
+            let creations = 0
+            const registered = defaultCapabilityRegistry.register({ ...mediaDimensionsProvider, create(input) {
+                creations++
+                return mediaDimensionsProvider.create(input)
+            } })
+            const index = source('portable/providers/index.js')
+            if (coreFirst) await import(index)
+            const read = readDefinitionJson(path.join(EFFECTS_ROOT, 'synth/media'), { catalog: true })
+            assert.deepEqual(read.diagnostics, [])
+            const directory = path.join(effectsRoot, 'synth/media')
+            fs.mkdirSync(directory, { recursive: true })
+            const file = path.join(directory, 'definition.js')
+            fs.writeFileSync(file, generateWrapper({ definition: read.definition, ...baselineExportShapes().shapes.get('synth/media') }))
+            const Media = (await import(pathToFileURL(file).href)).default
+            const effect = new Media()
+            assert.equal(creations, 1, 'the shim composes the existing provider')
+            effect.onInit()
+            effect.setMediaDimensions(97, 41)
+            assert.deepEqual(effect.onUpdate({}), { imageSize: [97, 41] })
+            if (!coreFirst) await import(index)
+            assert.equal(defaultCapabilityRegistry.get('noisemaker/media-dimensions', 1), registered)
+            assert.deepEqual(defaultCapabilityRegistry.list().map(({ id }) => id).sort(),
+                ['noisemaker/media-dimensions', 'noisemaker/worm-overlay'])
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true })
+        }
+    }
+})
+
 test('channelCombine keeps starter: false from either form, without a new key, and --convert writes it', async () => {
     const { root, effectsRoot } = engineTree('portable-starter-')
     try {
