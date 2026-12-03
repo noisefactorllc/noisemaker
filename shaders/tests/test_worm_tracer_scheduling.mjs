@@ -124,16 +124,29 @@ test('expensive worms yield after each worm, so no slice runs past one worm beyo
     }
 })
 
-test('progress is uploaded before each turn, and the tracer ends with an upload and a turn', async () => {
-    const { events } = await trace(configs[0], { strokeMs: 0.5 })
+test('progress is uploaded after every third worm and at the end, whatever the slices', async () => {
+    for (const config of configs) {
+        for (const strokeMs of [0, 0.05, 2]) {
+            const { events } = await trace(config, { strokeMs })
+            let strokes = 0
+            const uploads = []
+            for (const event of events) {
+                if (event.kind === 'stroke') strokes++
+                if (event.kind === 'progress') uploads.push(strokes)
+            }
+            const perWorm = strokesPerWorm(config)
+            const expected = []
+            for (let w = 0; w < wormCount(config); w += 3) expected.push((w + 1) * perWorm)
+            expected.push(wormCount(config) * perWorm)
+            assert.deepEqual(uploads, expected, `${config.behavior} at ${strokeMs} ms per segment: uploads after the same strokes`)
+        }
+    }
+})
+
+test('the trace ends with its final upload and then a turn, so the next layer starts a fresh slice', async () => {
+    const { events } = await trace(configs[0], { strokeMs: 0.05 })
     const kinds = events.map(event => event.kind).filter(kind => kind !== 'stroke')
-    assert.ok(kinds.includes('progress'))
-    kinds.forEach((kind, index) => {
-        if (kind === 'yield' || kind === 'timer') assert.equal(kinds[index - 1], 'progress', `turn ${index} is not preceded by an upload`)
-    })
-    assert.deepEqual(kinds.slice(-2), ['progress', 'yield'], 'the last upload is followed by a turn before the next layer')
-    const lastStroke = events.findLastIndex(event => event.kind === 'stroke')
-    assert.ok(events.slice(lastStroke + 1).some(event => event.kind === 'progress'), 'the final drawing is uploaded')
+    assert.deepEqual(kinds.slice(-2), ['progress', 'yield'])
 })
 
 test('cancellation seen at a turn stops drawing and uploading', async () => {

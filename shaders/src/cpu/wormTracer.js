@@ -7,9 +7,9 @@
 const TAU = Math.PI * 2
 
 /**
- * Longest stretch, in milliseconds, that the tracer draws before it uploads
- * its progress and gives the event loop a turn. A worm is never split, so a
- * slice can run one worm past this.
+ * Longest stretch, in milliseconds, that the tracer draws before it gives the
+ * event loop a turn. A worm is never split, so a slice can run one worm past
+ * this.
  */
 export const WORM_TRACE_SLICE_MS = 8
 
@@ -119,14 +119,12 @@ export async function traceWorms(ctx, opts) {
         isCancelled, onProgress
     } = opts
 
-    // Draw in time slices. At the end of each slice, upload the progress and
-    // give the event loop a turn; a cancellation seen after the turn stops
-    // the trace before it draws or uploads again.
+    // Progress is uploaded after every third worm and at the end, as it always
+    // was. The event loop gets a turn at the end of each time slice instead;
+    // a cancellation seen after a turn stops the trace before it draws or
+    // uploads again.
     let sliceStart = now()
-    let unsent = false
     const endSlice = async () => {
-        if (onProgress) onProgress(ctx.canvas)
-        unsent = false
         await yieldToEventLoop()
         sliceStart = now()
     }
@@ -204,11 +202,12 @@ export async function traceWorms(ctx, opts) {
             wy = newY
         }
 
-        unsent = true
+        if (w % 3 === 0 && onProgress) onProgress(ctx.canvas)
         if (now() - sliceStart >= WORM_TRACE_SLICE_MS) await endSlice()
     }
 
     // Upload the final drawing, and give the event loop a turn before the
     // caller starts its next layer.
-    if (unsent) await endSlice()
+    if (onProgress) onProgress(ctx.canvas)
+    await endSlice()
 }
