@@ -22,7 +22,7 @@ import {
     validateFrameEvidence,
     validateParityCase,
     validateParityAttestation,
-} from '../../scripts/lib/shader-parity-attestation.mjs'
+} from '../../scripts/lib/shader-parity.mjs'
 
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-parity-attestation-'))
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')

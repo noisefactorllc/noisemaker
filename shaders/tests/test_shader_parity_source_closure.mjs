@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import {
     affectedParityEffectIds, computeEffectSourceHash, computeParitySourceHash,
     PARITY_ATTESTATION_SCHEMA_VERSION,
-} from '../../scripts/lib/shader-parity-attestation.mjs'
+} from '../../scripts/lib/shader-parity.mjs'
 
 function fixture(t) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-source-closure-'))
@@ -45,6 +45,58 @@ function fixture(t) {
 
 test('source hash migration rejects the previous attestation schema', () => {
     assert.equal(PARITY_ATTESTATION_SCHEMA_VERSION, 2)
+})
+
+test('source hashes use the same case-sensitive POSIX order on Windows and POSIX', t => {
+    const f = fixture(t)
+    const resources = ['Group/item.bin', 'Group3/item.bin', 'Z.bin', 'a.bin']
+    const effect = 'shaders/effects/filter/example'
+    for (const [i, file] of resources.entries()) f.write(`${effect}/assets/${file}`, Buffer.from([i, 255 - i]))
+    const library = new URL('../../scripts/lib/shader-parity.mjs', import.meta.url).href
+    const results = ['posix', 'win32'].map(flavor => {
+        // Exercise the real collector and hash functions. Only their filesystem
+        // boundary is translated, so both path dialects run on every test host.
+        const source = `
+            import fs from 'node:fs';
+            import path from 'node:path';
+            import { registerHooks } from 'node:module';
+            const root = fs.realpathSync(${JSON.stringify(f.root)});
+            const library = ${JSON.stringify(library)};
+            const flavor = ${JSON.stringify(flavor)};
+            const virtualRoot = flavor === 'win32' ? 'C:\\\\Parity Fixture' : '/Parity Fixture';
+            const dialect = path[flavor];
+            const toNative = file => path.join(root, ...dialect.relative(virtualRoot, file).split(dialect.sep));
+            const toVirtual = file => dialect.join(virtualRoot, ...path.relative(root, file).split(path.sep));
+            const facade = { ...fs };
+            for (const method of ['existsSync', 'statSync', 'readFileSync', 'readdirSync']) {
+                facade[method] = (file, ...args) => fs[method](toNative(file), ...args);
+            }
+            facade.realpathSync = file => toVirtual(fs.realpathSync(toNative(file)));
+            globalThis.parityTestFs = facade;
+            const moduleUrl = text => 'data:text/javascript,' + encodeURIComponent(text);
+            const fsUrl = moduleUrl('export default globalThis.parityTestFs');
+            const pathUrl = moduleUrl('import path from "node:path"; export default path.' + flavor);
+            registerHooks({ resolve(specifier, context, next) {
+                if ([library, new URL('./shader-parity-attestation.mjs', library).href].includes(context.parentURL) && ['node:fs', 'node:path'].includes(specifier)) {
+                    return { url: specifier === 'node:fs' ? fsUrl : pathUrl, shortCircuit: true };
+                }
+                return next(specifier, context);
+            } });
+            const { paritySourceFiles, computeParitySourceHash, computeEffectSourceHash } = await import(library);
+            const parityCase = ${JSON.stringify(f.c)};
+            console.log(JSON.stringify({
+                assets: paritySourceFiles(virtualRoot, parityCase).map(file => dialect.relative(virtualRoot, file).split(dialect.sep).join('/')).filter(file => file.includes('/assets/')),
+                parityHash: computeParitySourceHash(virtualRoot, parityCase),
+                effectHash: computeEffectSourceHash(virtualRoot, parityCase.effects[0]),
+            }));
+        `
+        return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', source], { encoding: 'utf8' }))
+    })
+    const expected = resources.map(file => `${effect}/assets/${file}`)
+    assert.deepEqual(results[0].assets, expected)
+    assert.deepEqual(results[1].assets, expected, 'Windows separators must not reorder directory prefixes or letter case')
+    assert.equal(results[1].parityHash, results[0].parityHash, 'the same closure must have one hash on every host')
+    assert.equal(results[1].effectHash, results[0].effectHash, 'effect-only hashes must use the same source ordering')
 })
 
 test('canonical JSON ignores formatting but preserves ordered declarations', t => {

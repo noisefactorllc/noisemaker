@@ -14,7 +14,7 @@
  * against the case without rendering.
  *
  * The case fields. The validator (validateParityCase in
- * scripts/lib/shader-parity-attestation.mjs) refuses any other field.
+ * scripts/lib/shader-parity.mjs) refuses any other field.
  *   schemaVersion          1
  *   effects                the effect IDs the page loads. It includes the
  *                          target, and every effect the dsl or the control uses.
@@ -145,7 +145,7 @@ import {
     timelineTimes,
     validateFrameEvidence,
     validateParityCase,
-} from './lib/shader-parity-attestation.mjs'
+} from './lib/shader-parity.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')

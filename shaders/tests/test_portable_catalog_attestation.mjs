@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-const parityLibrary = new URL('../../scripts/lib/shader-parity-attestation.mjs', import.meta.url).href
+const parityLibrary = new URL('../../scripts/lib/shader-parity.mjs', import.meta.url).href
 
 function fixture(t, mode = 'pass') {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-catalog-attestation-'))

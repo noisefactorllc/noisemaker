@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { effectDirectory, validateParityAttestation, validateParityCase } from './shader-parity-attestation.mjs'
+import { effectDirectory, validateParityAttestation, validateParityCase } from './shader-parity.mjs'
 
 const byte = value => Number.isInteger(value) && value >= 0 && value <= 255
 const channelKey = item => `${item.x},${item.y},${item.channel}`

@@ -12,7 +12,7 @@ import {
     registeredParityEffectIds,
     validateParityCase,
     validateWgslTextureBindings,
-} from './lib/shader-parity-attestation.mjs'
+} from './lib/shader-parity.mjs'
 import { readNearParityPolicy, validateRecordedParityAttestation } from './lib/shader-parity-near.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))

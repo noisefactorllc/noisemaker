@@ -11,7 +11,7 @@ import {
     effectDirectory,
     registeredParityEffectIds,
     validateParityCase,
-} from './lib/shader-parity-attestation.mjs'
+} from './lib/shader-parity.mjs'
 import { readNearParityPolicy, validateRecordedParityAttestation } from './lib/shader-parity-near.mjs'
 
 const baselineRelative = 'shaders/tests/fixtures/portable/catalog-baseline.json'
