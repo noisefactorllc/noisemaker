@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -375,4 +375,45 @@ test('the downstream guard runs before the token and the notice, every time', ()
   assert.ok(guard < names.indexOf('Mint GitHub App token'), 'the guard is before the token step')
   assert.ok(guard < names.indexOf('Notify'), 'the guard is before the notice')
   assert.doesNotMatch(guardStep().body, /^ {8}(if|continue-on-error):/m, 'the guard has no condition and cannot be skipped')
+})
+
+// The branch-isolation contract of AGENTS.md: a clone works only on the branch it holds, main merges
+// into 2.x and never the reverse, and no other branch, worktree or pull request exists. CLAUDE.md
+// and GEMINI.md import the file, so every agent surface reads the same rules. The section checks are
+// pure helpers over text, so a mutation fixture here never touches the files on disk.
+const repoFile = name => new URL(`../${name}`, import.meta.url)
+const isRegularFile = name => lstatSync(repoFile(name)).isFile()
+const branchesSection = text => text.match(/^## Branches\n+([\s\S]*?)(?=\n## |(?![\s\S]))/m)?.[1] ?? ''
+
+const assertBranchesContract = section => {
+  assert.match(section, /\bmain\b/, 'main is named')
+  assert.match(section, /Noisemaker 1\.x/, 'main is named as Noisemaker 1.x')
+  assert.match(section, /\b2\.x\b/, '2.x is named')
+  assert.match(section, /Noisemaker 2/, '2.x is named as Noisemaker 2')
+  assert.match(section, /own clone/, 'each branch is worked on in its own clone')
+  assert.match(section, /`main`[^`]*`2\.x`[^.]*merged|merged into `2\.x`/, 'main is the only source of merges into 2.x')
+  assert.match(section, /[Nn]ever merge or push `2\.x` into `main`/, 'merging or pushing 2.x into main is forbidden')
+  assert.match(section, /[Nn]ever create another branch[^.]*worktree[^.]*pull request/, 'another branch, worktree or pull request is forbidden')
+}
+
+test('AGENTS.md is a regular file whose ## Branches section pins the branch-isolation rules', () => {
+  assert.ok(isRegularFile('AGENTS.md'), 'AGENTS.md must be a regular file, not a symlink')
+  assertBranchesContract(branchesSection(readFileSync(repoFile('AGENTS.md'), 'utf8')))
+})
+
+for (const name of ['CLAUDE.md', 'GEMINI.md']) {
+  test(`${name} is a regular file that imports @AGENTS.md`, () => {
+    assert.ok(isRegularFile(name), `${name} must be a regular file, not a symlink`)
+    assert.equal(readFileSync(repoFile(name), 'utf8'), '@AGENTS.md\n', `${name} must hold exactly the @AGENTS.md import`)
+  })
+}
+
+test('the branch-isolation assertions fail on a renamed, dropped or weakened section, from text alone', () => {
+  const text = readFileSync(repoFile('AGENTS.md'), 'utf8')
+  for (const [name, mutated] of [
+    ['a renamed section heading', text.replace('## Branches', '## Branch rules')],
+    ['a reversed merge direction', text.replace(/`main` is merged into `2\.x`\./, '`2.x` is merged into `main`.')],
+    ['a removed worktree and pull request ban', text.replace(/, a worktree or a pull request/, '')],
+    ['a dropped section', text.replace(/\n## Branches\n[\s\S]*$/, '\n')],
+  ]) assert.throws(() => assertBranchesContract(branchesSection(mutated)), name)
 })
