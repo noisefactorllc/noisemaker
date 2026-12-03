@@ -8,7 +8,10 @@
 // and synth/media, as it is now, against its inline implementation at the
 // catalog baseline's source commit, exported with git archive. The worm
 // overlays must make the same 2D canvas calls in the same order, with the
-// same uploads, for each seed, density, size and cancellation point; media
+// same cancellation checks, for each seed, density, size and cancellation
+// point. Their uploads go to the same texture, canvas and orientation, but
+// the tracer now uploads at the end of each time slice, not every few worms
+// (assertSameOverlay below); media
 // must keep the same state and return the same uniforms. Their pixel pins on
 // the GPU are the second test (audit-portable-migration.mjs --pins --providers).
 //
@@ -120,6 +123,29 @@ const OVERLAY_CASES = [
     { params: { seed: 3, density: 1 }, width: 64, height: 64, cancelAfter: 5 },
 ]
 
+// The tracer uploads its progress at the end of each time slice, so when the
+// uploads fall depends on the host's speed. Everything else is exact: every
+// 2D canvas call in order, and every cancellation check. Each upload goes to a
+// texture, canvas and orientation the inline implementation uploaded to; the
+// cleared canvas is uploaded before the same calls; and a trace that is not
+// cancelled ends, as the inline one did, by uploading its finished drawing.
+function assertSameOverlay(now, before, label, { cancelled }) {
+    const isUpload = entry => entry[0] === 'upload'
+    const calls = log => log.filter(entry => !isUpload(entry))
+    assert.deepEqual(calls(now.log), calls(before.log), `${label}: the same calls in the same order`)
+    assert.equal(now.checks, before.checks, `${label}: the same cancellation checks`)
+    const targets = new Set(before.log.filter(isUpload).map(entry => JSON.stringify(entry)))
+    for (const entry of now.log.filter(isUpload)) {
+        assert.ok(targets.has(JSON.stringify(entry)), `${label}: upload ${JSON.stringify(entry)} has the inline implementation's target`)
+    }
+    const callsBeforeFirstUpload = log => log.slice(0, log.findIndex(isUpload)).length
+    assert.equal(callsBeforeFirstUpload(now.log), callsBeforeFirstUpload(before.log), `${label}: the cleared canvas is uploaded first`)
+    if (!cancelled) {
+        assert.ok(isUpload(before.log.at(-1)), `${label}: the reference ends with an upload`)
+        assert.ok(isUpload(now.log.at(-1)), `${label}: the finished drawing is uploaded last`)
+    }
+}
+
 test('each worm overlay draws what its inline implementation drew, call for call', async () => {
     for (const name of OVERLAYS) {
         const reference = (await importFrom(referenceRoot, `shaders/effects/filter/${name}/definition.js`)).default
@@ -129,10 +155,8 @@ test('each worm overlay draws what its inline implementation drew, call for call
             const label = `${name} ${JSON.stringify(overlay)}`
             const before = await traceLog(reference, overlay)
             const now = await traceLog(current, overlay)
-            assert.ok(before.log.length > 3, `${label}: the reference draws`)
-            assert.equal(now.log.length, before.log.length, `${label}: the same number of calls`)
-            assert.deepEqual(now.log, before.log, `${label}: the same calls in the same order`)
-            assert.equal(now.checks, before.checks, `${label}: the same cancellation checks`)
+            assert.ok(before.log.filter(entry => entry[0] !== 'upload').length > 3, `${label}: the reference draws`)
+            assertSameOverlay(now, before, label, { cancelled: overlay.cancelAfter !== undefined })
         }
     }
 })
@@ -153,8 +177,7 @@ test('a composed catalog effect makes its provider\'s own calls and cancellation
         const label = `composed fibers ${JSON.stringify(overlay)}`
         const before = await traceLog(reference, overlay)
         const now = await traceLog(composed, overlay)
-        assert.deepEqual(now.log, before.log, `${label}: the same calls in the same order`)
-        assert.equal(now.checks, before.checks, `${label}: the same cancellation checks`)
+        assertSameOverlay(now, before, label, { cancelled: overlay.cancelAfter !== undefined })
     }
 })
 

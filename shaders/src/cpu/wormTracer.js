@@ -7,6 +7,34 @@
 const TAU = Math.PI * 2
 
 /**
+ * Longest stretch, in milliseconds, that the tracer draws before it uploads
+ * its progress and gives the event loop a turn. A worm is never split, so a
+ * slice can run one worm past this.
+ */
+export const WORM_TRACE_SLICE_MS = 8
+
+const now = () => (globalThis.performance?.now ? globalThis.performance.now() : Date.now())
+
+/**
+ * Give the event loop one turn. Browsers clamp nested zero-delay timers, so a
+ * message on a fresh channel is used wherever one exists.
+ * @returns {Promise<void>}
+ */
+function yieldToEventLoop() {
+    if (typeof globalThis.MessageChannel !== 'function') {
+        return new Promise(resolve => setTimeout(resolve, 0))
+    }
+    return new Promise(resolve => {
+        const channel = new globalThis.MessageChannel()
+        channel.port1.onmessage = () => {
+            channel.port1.close()
+            resolve()
+        }
+        channel.port2.postMessage(null)
+    })
+}
+
+/**
  * Simple seeded PRNG (PCG-based)
  */
 export class SeededRNG {
@@ -91,6 +119,18 @@ export async function traceWorms(ctx, opts) {
         isCancelled, onProgress
     } = opts
 
+    // Draw in time slices. At the end of each slice, upload the progress and
+    // give the event loop a turn; a cancellation seen after the turn stops
+    // the trace before it draws or uploads again.
+    let sliceStart = now()
+    let unsent = false
+    const endSlice = async () => {
+        if (onProgress) onProgress(ctx.canvas)
+        unsent = false
+        await yieldToEventLoop()
+        sliceStart = now()
+    }
+
     const rng = new SeededRNG(seed)
     const minDim = Math.min(width, height)
     const maxDim = Math.max(width, height)
@@ -164,13 +204,11 @@ export async function traceWorms(ctx, opts) {
             wy = newY
         }
 
-        // Yield every few worms for responsiveness
-        if (w % 3 === 0) {
-            await new Promise(r => setTimeout(r, 0))
-            if (onProgress) onProgress(ctx.canvas)
-        }
+        unsent = true
+        if (now() - sliceStart >= WORM_TRACE_SLICE_MS) await endSlice()
     }
 
-    // Final progress report
-    if (onProgress) onProgress(ctx.canvas)
+    // Upload the final drawing, and give the event loop a turn before the
+    // caller starts its next layer.
+    if (unsent) await endSlice()
 }

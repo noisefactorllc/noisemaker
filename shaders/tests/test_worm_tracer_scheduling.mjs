@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { test } from 'node:test'
+import * as tracer from '../src/cpu/wormTracer.js'
+
+// The worm tracer draws fibers, scratches and stray hair on a CPU canvas in an
+// asyncInit. It must keep the page responsive without waiting on clamped
+// zero-delay timers, and its scheduling must never change what it draws.
+
+const SLICE_MS = tracer.WORM_TRACE_SLICE_MS ?? 8
+
+const configs = [
+    { width: 64, height: 64, seed: 7, density: 1, kink: 1.5, stride: 1, strideDeviation: 0.05, duration: 1.2, behavior: 'obedient', flowFreq: 3, lineWidth: 1 },
+    { width: 48, height: 32, seed: 11, density: 0.75, kink: 3, stride: 1.5, strideDeviation: 0.25, duration: 2, behavior: 'unruly', flowFreq: 2.5, lineWidth: 0.5 },
+    { width: 40, height: 56, seed: 23, density: 1.25, kink: 0.5, stride: 0.75, strideDeviation: 0.5, duration: 1, behavior: 'chaotic', flowFreq: 4, lineWidth: 2 },
+]
+const colorFn = (rng, i) => ({ r: Math.floor(rng.float() * 256), g: i % 256, b: Math.floor(rng.float() * 256), a: rng.float() })
+
+// SHA-256 of every drawing operation for the configs above, recorded from the
+// tracer before its scheduling changed.
+const DRAWING_SHA256 = '360eafa924c7f12203804230a14b178f0bea09a5d43d135307c895ac916d5215'
+
+/**
+ * Run traceWorms with a fake clock that advances only when a segment is
+ * stroked, and record strokes, progress uploads and every way of yielding.
+ */
+async function trace(config, { strokeMs = 0, onYield = () => {}, isCancelled = () => false } = {}) {
+    let clock = 0
+    const events = []
+    const ops = []
+    const performanceDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'performance')
+    const channelDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'MessageChannel')
+    const realSetTimeout = globalThis.setTimeout
+    const yielded = kind => {
+        events.push({ kind, at: clock })
+        onYield()
+    }
+    class CountingChannel {
+        constructor() {
+            this.port1 = { onmessage: null, close() {} }
+            const port1 = this.port1
+            this.port2 = {
+                postMessage() {
+                    yielded('yield')
+                    setImmediate(() => port1.onmessage?.({ data: null }))
+                },
+            }
+        }
+    }
+    Object.defineProperty(globalThis, 'performance', { value: { now: () => clock }, configurable: true, writable: true })
+    Object.defineProperty(globalThis, 'MessageChannel', { value: CountingChannel, configurable: true, writable: true })
+    globalThis.setTimeout = (callback, delay, ...args) => {
+        if (!delay) yielded('timer')
+        return realSetTimeout(callback, delay, ...args)
+    }
+    const ctx = {
+        canvas: {},
+        beginPath() { ops.push('b') },
+        moveTo(x, y) { ops.push(`m${x},${y}`) },
+        lineTo(x, y) { ops.push(`l${x},${y}`) },
+        stroke() {
+            ops.push(`s${this.strokeStyle}|${this.lineWidth}|${this.lineCap}|${this.lineJoin}`)
+            events.push({ kind: 'stroke', at: clock })
+            clock += strokeMs
+        },
+    }
+    try {
+        await tracer.traceWorms(ctx, {
+            ...config, colorFn, isCancelled,
+            onProgress: canvas => {
+                assert.equal(canvas, ctx.canvas)
+                events.push({ kind: 'progress', at: clock })
+            },
+        })
+    } finally {
+        globalThis.setTimeout = realSetTimeout
+        Object.defineProperty(globalThis, 'performance', performanceDescriptor)
+        if (channelDescriptor) Object.defineProperty(globalThis, 'MessageChannel', channelDescriptor)
+        else delete globalThis.MessageChannel
+    }
+    return { events, ops }
+}
+
+const strokesPerWorm = config => Math.max(1, Math.floor(Math.sqrt(Math.min(config.width, config.height)) * config.duration))
+const wormCount = config => Math.max(1, Math.floor(Math.max(config.width, config.height) * config.density))
+
+test('scheduling never changes the drawing operations, their order or the random sequence', async () => {
+    const hash = crypto.createHash('sha256')
+    for (const config of configs) {
+        const { ops } = await trace(config, { strokeMs: 0.37 })
+        hash.update(ops.join('\n'))
+        hash.update('\n--\n')
+    }
+    assert.equal(hash.digest('hex'), DRAWING_SHA256)
+})
+
+test('the tracer never waits on a zero-delay timer', async () => {
+    for (const config of configs) {
+        const { events } = await trace(config, { strokeMs: 0.05 })
+        assert.deepEqual(events.filter(event => event.kind === 'timer'), [], `${config.behavior}: waited on a clamped timer`)
+    }
+})
+
+test('cheap worms share a time slice instead of yielding every few worms', async () => {
+    const config = configs[0]
+    const strokeMs = 0.05
+    const { events } = await trace(config, { strokeMs })
+    const total = wormCount(config) * strokesPerWorm(config) * strokeMs
+    const turns = events.filter(event => event.kind === 'yield' || event.kind === 'timer').length
+    assert.ok(turns >= 1, 'the tracer gives the event loop at least one turn')
+    assert.ok(turns <= Math.ceil(total / SLICE_MS) + 1, `${turns} turns for ${total} ms of drawing`)
+})
+
+test('expensive worms yield after each worm, so no slice runs past one worm beyond the budget', async () => {
+    const config = configs[1]
+    const strokeMs = 2
+    const wormMs = strokesPerWorm(config) * strokeMs
+    assert.ok(wormMs > SLICE_MS, 'each worm in this case is longer than a slice')
+    const { events } = await trace(config, { strokeMs })
+    let last = 0
+    for (const event of events) {
+        if (event.kind === 'stroke') assert.ok(event.at - last < SLICE_MS + wormMs, `drew ${event.at - last} ms without a turn`)
+        if (event.kind === 'yield' || event.kind === 'timer') last = event.at
+    }
+})
+
+test('progress is uploaded before each turn, and the tracer ends with an upload and a turn', async () => {
+    const { events } = await trace(configs[0], { strokeMs: 0.5 })
+    const kinds = events.map(event => event.kind).filter(kind => kind !== 'stroke')
+    assert.ok(kinds.includes('progress'))
+    kinds.forEach((kind, index) => {
+        if (kind === 'yield' || kind === 'timer') assert.equal(kinds[index - 1], 'progress', `turn ${index} is not preceded by an upload`)
+    })
+    assert.deepEqual(kinds.slice(-2), ['progress', 'yield'], 'the last upload is followed by a turn before the next layer')
+    const lastStroke = events.findLastIndex(event => event.kind === 'stroke')
+    assert.ok(events.slice(lastStroke + 1).some(event => event.kind === 'progress'), 'the final drawing is uploaded')
+})
+
+test('cancellation seen at a turn stops drawing and uploading', async () => {
+    let cancelled = false
+    let turns = 0
+    const { events } = await trace(configs[0], {
+        strokeMs: 0.5,
+        isCancelled: () => cancelled,
+        onYield: () => { if (++turns === 2) cancelled = true },
+    })
+    const cancelIndex = events.filter(event => event.kind !== 'stroke').findIndex((event, index, list) =>
+        (event.kind === 'yield' || event.kind === 'timer') && list.slice(0, index + 1).filter(item => item.kind === 'yield' || item.kind === 'timer').length === 2)
+    assert.ok(cancelIndex >= 0, 'the trace reached its second turn')
+    let seen = 0
+    const after = events.filter(event => {
+        if (event.kind === 'yield' || event.kind === 'timer') seen++
+        return seen >= 2 && event.kind !== 'yield' && event.kind !== 'timer'
+    })
+    assert.deepEqual(after, [], 'nothing is drawn or uploaded after cancellation')
+})
+
+test('with the real event loop, a trace completes without zero-delay timers', async () => {
+    const realSetTimeout = globalThis.setTimeout
+    let timers = 0
+    globalThis.setTimeout = (callback, delay, ...args) => {
+        if (!delay) timers++
+        return realSetTimeout(callback, delay, ...args)
+    }
+    const ops = []
+    const ctx = { canvas: {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() { ops.push(1) } }
+    try {
+        await tracer.traceWorms(ctx, { ...configs[2], colorFn, isCancelled: () => false, onProgress: () => {} })
+    } finally {
+        globalThis.setTimeout = realSetTimeout
+    }
+    assert.equal(ops.length, wormCount(configs[2]) * strokesPerWorm(configs[2]))
+    assert.equal(timers, 0)
+})
