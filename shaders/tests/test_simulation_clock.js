@@ -121,11 +121,16 @@ test('a jump of more than K steps is a discontinuity that re-anchors and runs on
 })
 
 test('a loop duration where 60 L is not an integer keeps whole steps per loop', () => {
-    const clock = new SimulationClock(7.25)
-    const n = clock.stepsPerLoop
-    assert.equal(n, 435)
-    const times = [n - 1, 0, 1].map(k => k / n)
-    assert.deepEqual(run(clock, times), [[n - 1], [n], [n + 1]])
+    for (const [duration, n] of [[7.33, 440], [7.32, 439]]) {
+        assert.equal(Number.isInteger(60 * duration), false)
+        const clock = new SimulationClock(duration)
+        assert.equal(clock.stepsPerLoop, n)
+        assert.equal(clock.stepSize, 1 / n)
+        const times = [n - 1, 0, 1].map(k => k / n)
+        assert.deepEqual(run(clock, times), [[n - 1], [n], [n + 1]])
+        assert.equal(clock.nextStepTime((n - 1) / n), 0)
+        assert.equal(clock.nextStepTime(0), 1 / n)
+    }
 })
 
 test('reset() makes the next render a start', () => {
