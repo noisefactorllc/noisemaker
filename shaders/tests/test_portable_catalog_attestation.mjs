@@ -60,7 +60,7 @@ fs.writeFileSync(output, JSON.stringify(evidence))
 if (mode === 'drift' && id === 'synth/example') fs.appendFileSync(path.join(root, 'shaders/effects/filter/example/glsl/main.glsl'), '// changed\\n')
 if (mode === 'case-drift' && id === 'synth/example') fs.appendFileSync(path.join(root, 'shaders/effects/filter/example/parity-case.json'), '\\n')
 if (mode === 'catalog-drift') fs.writeFileSync(path.join(root, 'shaders/tests/fixtures/portable/catalog-baseline.json'), JSON.stringify({ effectIds: [id] }))
-console.log('Wrote ' + path.relative(root, output))
+console.log('Wrote ' + (mode === 'windows-log' ? path.win32.join(...path.relative(root, output).split(path.sep)) : path.relative(root, output)))
 `)
     return { root, ids, write }
 }
@@ -79,6 +79,14 @@ test('catalog recorder runs every exact namespaced baseline ID and verifies both
     assert.deepEqual(report.skipped, [])
     assert.deepEqual(report.failed, [])
     assert.deepEqual(fs.readFileSync(path.join(root, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse), ids)
+})
+
+test('catalog recorder accepts native Windows paths reported by the GPU recorder', async t => {
+    const { root, ids } = fixture(t, 'windows-log')
+    const report = await collect(root)
+    assert.deepEqual(report.completedEffectIds, ids)
+    assert.deepEqual(report.skipped, [])
+    assert.deepEqual(report.failed, [])
 })
 
 for (const [name, mutate, error] of [

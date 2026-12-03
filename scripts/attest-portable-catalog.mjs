@@ -84,7 +84,9 @@ export function attestPortableCatalog(repoRoot) {
         assert.equal(result.status, 0,
             `${entry.effectId}: recorder failed (${result.error?.message ?? result.signal ?? result.status})\n${result.stdout ?? ''}${result.stderr ?? ''}`)
         const relative = `shaders/effects/${entry.effectId}/parity-attestation.json`
-        assert.ok(result.stdout.split(/\r?\n/).includes(`Wrote ${relative}`), `${entry.effectId}: recorder did not write fresh evidence`)
+        const writtenPaths = result.stdout.split(/\r?\n/).filter(line => line.startsWith('Wrote '))
+            .map(line => line.slice(6).replaceAll('\\', '/'))
+        assert.ok(writtenPaths.includes(relative), `${entry.effectId}: recorder did not write fresh evidence`)
         assertUnchanged()
         const attestationPath = path.join(repoRoot, relative)
         const attestation = JSON.parse(fs.readFileSync(attestationPath, 'utf8'))
