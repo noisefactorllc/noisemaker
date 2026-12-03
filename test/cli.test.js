@@ -129,4 +129,124 @@ for (const command of [
 fs.unlinkSync(applyInputPath)
 fs.unlinkSync(applyOutputPath)
 
+// Cross-surface major-2 version agreement. Every declared version is parsed
+// from in-memory text: pyproject.toml, package.json, noisemaker/__init__.py
+// and js/bin/noisemaker-js must all declare the same major-2 version, and
+// `node js/bin/noisemaker-js --version` must report it. The validators below
+// throw on any 1.x drift, cross-surface disagreement or missing declaration,
+// so a merge from main that leaves a 1.x version on any surface fails here
+// without needing Python or TensorFlow.
+function assertMajorTwoVersion(value, description) {
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error(`${description} declares no version`)
+  }
+  if (!/^2\.\d/.test(value)) {
+    throw new Error(`${description} declares the non-major-2 version '${value}'`)
+  }
+  return value
+}
+
+function extractDeclaredVersion(text, pattern, description) {
+  const match = text.match(pattern)
+  return assertMajorTwoVersion(match ? match[1] : undefined, description)
+}
+
+function parsePackageJsonVersion(text) {
+  const parsed = JSON.parse(text)
+  return assertMajorTwoVersion(parsed.version, 'package.json')
+}
+
+function assertVersionAgreement(surfaces) {
+  const pyprojectVersion = extractDeclaredVersion(surfaces.pyprojectToml, /^version\s*=\s*"([^"]*)"/m, 'pyproject.toml')
+  const packageJsonVersion = parsePackageJsonVersion(surfaces.packageJson)
+  const initPyVersion = extractDeclaredVersion(surfaces.initPy, /^__version__\s*=\s*"([^"]*)"/m, 'noisemaker/__init__.py')
+  const cliVersion = extractDeclaredVersion(surfaces.cliSource, /^const VERSION\s*=\s*'([^']*)';/m, 'js/bin/noisemaker-js')
+  const declared = { pyprojectVersion, packageJsonVersion, initPyVersion, cliVersion }
+  for (const surface of Object.keys(declared)) {
+    assert.strictEqual(declared[surface], pyprojectVersion, `${surface} version ${declared[surface]} disagrees with pyproject.toml version ${pyprojectVersion}`)
+  }
+  return declared
+}
+
+function assertCliVersionOutput(stdout, expectedVersion) {
+  const expected = `noisemaker-js, version ${expectedVersion}\n`
+  if (stdout !== expected) {
+    throw new Error(`CLI --version wrote ${JSON.stringify(stdout)} instead of ${JSON.stringify(expected)}`)
+  }
+}
+
+function assertValidatorThrows(fn, description) {
+  let threw = false
+  try {
+    fn()
+  } catch (_) {
+    threw = true
+  }
+  assert.ok(threw, `version validator accepted ${description}`)
+}
+
+const intactSurfaces = {
+  pyprojectToml: fs.readFileSync(path.resolve(__dirname, '../pyproject.toml'), 'utf8'),
+  packageJson: fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'),
+  initPy: fs.readFileSync(path.resolve(__dirname, '../noisemaker/__init__.py'), 'utf8'),
+  cliSource: fs.readFileSync(cliPath, 'utf8'),
+}
+
+const agreed = assertVersionAgreement(intactSurfaces)
+
+// Negative assertions run on mutated in-memory text only: no tracked file is
+// touched and no temporary file is written.
+assertValidatorThrows(() => assertVersionAgreement({
+  ...intactSurfaces,
+  pyprojectToml: intactSurfaces.pyprojectToml.replace(/^version\s*=\s*"[^"]*"/m, 'version = "1.5"'),
+}), 'a 1.x version in pyproject.toml')
+
+assertValidatorThrows(() => assertVersionAgreement({
+  ...intactSurfaces,
+  packageJson: JSON.stringify({ ...JSON.parse(intactSurfaces.packageJson), version: '2.999' }),
+}), 'a version mismatch in package.json')
+
+assertValidatorThrows(() => assertVersionAgreement({
+  ...intactSurfaces,
+  initPy: intactSurfaces.initPy.replace(/^__version__\s*=\s*"[^"]*"/m, '__version__ = "1.5"'),
+}), 'a stale 1.x __version__ in noisemaker/__init__.py')
+
+assertValidatorThrows(() => assertVersionAgreement({
+  ...intactSurfaces,
+  cliSource: intactSurfaces.cliSource.replace(/^const VERSION\s*=\s*'[^']*';/m, "const VERSION = '1.5';"),
+}), 'a stale 1.x const VERSION in js/bin/noisemaker-js')
+
+assertValidatorThrows(() => assertVersionAgreement({
+  ...intactSurfaces,
+  cliSource: intactSurfaces.cliSource.replace(/^const VERSION\s*=\s*'[^']*';\n/m, ''),
+}), 'a missing const VERSION declaration in js/bin/noisemaker-js')
+
+assertValidatorThrows(() => assertVersionAgreement({
+  ...intactSurfaces,
+  pyprojectToml: intactSurfaces.pyprojectToml.replace(/^version\s*=\s*"[^"]*"\n/m, ''),
+}), 'a missing version declaration in pyproject.toml')
+
+assertValidatorThrows(() => assertVersionAgreement({
+  ...intactSurfaces,
+  packageJson: JSON.stringify({ ...JSON.parse(intactSurfaces.packageJson), version: undefined }),
+}), 'a missing version declaration in package.json')
+
+assertValidatorThrows(() => assertVersionAgreement({
+  ...intactSurfaces,
+  initPy: intactSurfaces.initPy.replace(/^__version__\s*=\s*"[^"]*"\n/m, ''),
+}), 'a missing __version__ declaration in noisemaker/__init__.py')
+
+assertValidatorThrows(() => assertCliVersionOutput(`noisemaker-js, version 1.5\n`, agreed.cliVersion), 'mismatched CLI --version stdout')
+
+const versionResult = spawnSync('node', [cliPath, '--version'], {
+  encoding: 'utf8',
+})
+
+if (versionResult.status !== 0) {
+  throw new Error(`CLI --version exited with status ${versionResult.status}\n${versionResult.stderr}${versionResult.stdout}`)
+}
+
+assert.strictEqual(versionResult.stderr, '', 'CLI --version wrote to stderr')
+assertCliVersionOutput(versionResult.stdout, agreed.cliVersion)
+
 console.log('cli tests passed')
