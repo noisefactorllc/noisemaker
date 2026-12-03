@@ -895,6 +895,50 @@ test('generateWrapper compaction preserves class independence, tricky values and
     }
 })
 
+test('generateWrapper compaction preserves signed zero and safe-integer operation order in emitted arithmetic', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-compact-arith-'))
+    try {
+        // Descending array starting at +0 must not emit `-i` (which evaluates to -0 at i === 0).
+        const descending = Array.from({ length: 10 }, (_, i) => ({
+            value: i === 0 ? 0 : -i,
+            negStep: i === 0 ? 0 : -2 * i,
+            padding: 'x'.repeat(1000),
+        }))
+        // 2D object whose base cancels stepI * i before adding j must preserve base-first evaluation order.
+        const grid = {}
+        for (let i = 0; i < 2; i++) {
+            for (let j = 0; j < 3; j++) {
+                grid[`row${i}_col${j}`] = {
+                    value: -Number.MAX_SAFE_INTEGER + Number.MAX_SAFE_INTEGER * i + j,
+                    negJ: j === 0 ? 0 : -j,
+                    padding: 'x'.repeat(2000),
+                }
+            }
+        }
+        // Sequence whose intermediate `step * i` exceeds MAX_SAFE_INTEGER must not miscompile.
+        const wideStep = [
+            { value: -Number.MAX_SAFE_INTEGER, padding: 'x'.repeat(2000) },
+            { value: -2, padding: 'x'.repeat(2000) },
+            { value: Number.MAX_SAFE_INTEGER - 4, padding: 'x'.repeat(2000) },
+        ]
+        const definition = {
+            name: 'ArithmeticEdge',
+            namespace: 'synth',
+            func: 'arithmeticEdge',
+            globals: { ...grid, wideStep },
+            passes: descending,
+        }
+        const text = generateWrapper({ definition, exportKind: 'instance' })
+        const plainSize = Buffer.byteLength(JSON.stringify(definition, null, 4), 'utf8')
+        assert.ok(Buffer.byteLength(text, 'utf8') < plainSize * 0.5, 'arithmetic edge fixtures still compact')
+        const generated = await importGenerated(text, root)
+        assertExactStructure(generated.passes, descending, 'descending array preserves +0 at index 0')
+        assertExactStructure(generated.globals, { ...grid, wideStep }, 'grid and unsafe-product fallback preserve exact arithmetic')
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+    }
+})
+
 test('generateWrapper compacts render/pointsBillboardRender while preserving exact values, property order and mutable independence', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-compact-billboard-'))
     try {

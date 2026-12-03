@@ -223,13 +223,12 @@ function fitInt1D(values, axis) {
     const base = values[0]
     const step = values[1] - base
     if (!Number.isSafeInteger(step)) return null
+    const expr = axis === 'i' ? { base, stepI: step, stepJ: 0 } : { base, stepI: 0, stepJ: step }
     for (let r = 0; r < values.length; r++) {
-        const scaled = step * r
-        if (!Number.isSafeInteger(scaled) || !Number.isSafeInteger(base + scaled) || values[r] !== base + scaled) {
-            return null
-        }
+        const evaluated = evalIntExpr(expr, axis === 'i' ? r : 0, axis === 'j' ? r : 0)
+        if (!Object.is(evaluated, values[r])) return null
     }
-    return axis === 'i' ? { base, stepI: step, stepJ: 0 } : { base, stepI: 0, stepJ: step }
+    return expr
 }
 
 function fitPow2Int1D(values, axis) {
@@ -267,22 +266,43 @@ function unifyIntExprs2D(exprs) {
     return { base: fitted.base, stepI: fitted.stepI, stepJ }
 }
 
-const evalIntExpr = (expr, i, j) => expr.base + expr.stepI * i + expr.stepJ * j
+// Evaluates an integer template in the exact left-to-right operation order that
+// formatIntExpr emits, returning INVALID on any unsafe intermediate integer or -0.
+function evalIntExpr({ base, stepI, stepJ }, i, j) {
+    if (!isSafeAffineInt(base) || !Number.isSafeInteger(stepI) || !Number.isSafeInteger(stepJ)) return INVALID
+    const firstNeg = stepI < 0 || (stepI === 0 && stepJ < 0)
+    let acc = (base !== 0 || firstNeg || (stepI === 0 && stepJ === 0)) ? base : null
+    for (const [coeff, index] of [[stepI, i], [stepJ, j]]) {
+        if (coeff === 0) continue
+        const absCoeff = Math.abs(coeff)
+        if (!Number.isSafeInteger(absCoeff)) return INVALID
+        const term = absCoeff === 1 ? index : absCoeff * index
+        if (!Number.isSafeInteger(term)) return INVALID
+        acc = acc === null ? term : (coeff > 0 ? acc + term : acc - term)
+        if (!Number.isSafeInteger(acc)) return INVALID
+    }
+    if (acc === null || Object.is(acc, -0)) return INVALID
+    return acc
+}
 
 function formatIntExpr({ base, stepI, stepJ }) {
     const parts = []
+    // Keep base first whenever non-zero, and emit leading `0` before a negative
+    // first term so `0 - i` produces +0 (never -0) at index 0.
+    const firstNeg = stepI < 0 || (stepI === 0 && stepJ < 0)
+    if (base !== 0 || firstNeg || (stepI === 0 && stepJ === 0)) {
+        parts.push(String(base))
+    }
     for (const [coeff, name] of [[stepI, 'i'], [stepJ, 'j']]) {
         if (coeff === 0) continue
+        const absCoeff = Math.abs(coeff)
+        const term = absCoeff === 1 ? name : `${absCoeff} * ${name}`
         if (parts.length === 0) {
-            parts.push(coeff === 1 ? name : coeff === -1 ? `-${name}` : `${coeff} * ${name}`)
+            parts.push(term)
         } else {
-            const abs = Math.abs(coeff)
-            parts.push(`${coeff > 0 ? '+' : '-'} ${abs === 1 ? name : `${abs} * ${name}`}`)
+            parts.push(`${coeff > 0 ? '+' : '-'} ${term}`)
         }
     }
-    if (parts.length === 0) return String(base)
-    if (base > 0) parts.push(`+ ${base}`)
-    else if (base < 0) parts.push(`- ${Math.abs(base)}`)
     return parts.join(' ')
 }
 
@@ -493,13 +513,10 @@ function remapJToI(tmpl) {
 
 function evalTemplate(tmpl, i, j) {
     if (tmpl.kind === 'const') return tmpl.value
-    if (tmpl.kind === 'intExpr') {
-        const value = evalIntExpr(tmpl.expr, i, j)
-        return Number.isSafeInteger(value) ? value : INVALID
-    }
+    if (tmpl.kind === 'intExpr') return evalIntExpr(tmpl.expr, i, j)
     if (tmpl.kind === 'pow2Int') {
         const exp = evalIntExpr(tmpl.expr, i, j)
-        return Number.isSafeInteger(exp) && exp >= 0 && exp <= 52 ? 2 ** exp : INVALID
+        return typeof exp === 'number' && Number.isSafeInteger(exp) && exp >= 0 && exp <= 52 ? 2 ** exp : INVALID
     }
     if (tmpl.kind === 'alt2') {
         return ((tmpl.axis === 'i' ? i : j) % 2 === 0) ? tmpl.even : tmpl.odd
@@ -508,7 +525,7 @@ function evalTemplate(tmpl, i, j) {
         let out = tmpl.literals[0]
         for (let index = 0; index < tmpl.exprs.length; index++) {
             const value = evalIntExpr(tmpl.exprs[index], i, j)
-            if (!Number.isSafeInteger(value)) return INVALID
+            if (typeof value !== 'number' || !Number.isSafeInteger(value)) return INVALID
             out += String(value) + tmpl.literals[index + 1]
         }
         return out

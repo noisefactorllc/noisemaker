@@ -357,7 +357,7 @@ export default new Effect({
         const a = []
         for (let i = 0; i < 2; i++) {
             a.push({
-                "name": `depthKeys_${i + 1}`,
+                "name": `depthKeys_${1 + i}`,
                 "type": "compute",
                 "program": "depthKeys",
                 "conditions": {
@@ -368,7 +368,7 @@ export default new Effect({
                         },
                         {
                             "uniform": "viewMode",
-                            "equals": i + 1
+                            "equals": 1 + i
                         }
                     ],
                     "skipIf": [
@@ -391,7 +391,7 @@ export default new Effect({
                     "fragColor": "depthOrderA"
                 },
                 "defines": {
-                    "VIEW_MODE": i + 1
+                    "VIEW_MODE": 1 + i
                 }
             })
         }
@@ -517,7 +517,7 @@ export default new Effect({
         })
         for (let i = 0; i < 2; i++) {
             a.push({
-                "name": `depositDefocus_${i + 1}`,
+                "name": `depositDefocus_${1 + i}`,
                 "program": "deposit",
                 "conditions": {
                     "runIf": [
@@ -527,7 +527,7 @@ export default new Effect({
                         },
                         {
                             "uniform": "viewMode",
-                            "equals": i + 1
+                            "equals": 1 + i
                         }
                     ],
                     "skipIf": [
@@ -579,7 +579,7 @@ export default new Effect({
                     "fragColor": "defocus"
                 },
                 "defines": {
-                    "VIEW_MODE": i + 1,
+                    "VIEW_MODE": 1 + i,
                     "BLEND_MODE": 0,
                     "BLUR_LAYER": 1
                 }

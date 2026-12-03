@@ -67,8 +67,8 @@ export default new Effect({
                 "default": "none",
                 "colorModeUniform": `zone${i}_active`,
                 "ui": {
-                    "label": `zone ${i + 1} source`,
-                    "category": `zone ${i + 1}`,
+                    "label": `zone ${1 + i} source`,
+                    "category": `zone ${1 + i}`,
                     "enabledBy": {
                         "param": "zoneCount",
                         "gt": i
@@ -85,7 +85,7 @@ export default new Effect({
                     "label": "vertices",
                     "control": "slider",
                     "hidden": true,
-                    "category": `zone ${i + 1}`,
+                    "category": `zone ${1 + i}`,
                     "enabledBy": {
                         "param": "zoneCount",
                         "gt": i
@@ -101,7 +101,7 @@ export default new Effect({
                 "ui": {
                     "label": "alpha",
                     "control": "slider",
-                    "category": `zone ${i + 1}`,
+                    "category": `zone ${1 + i}`,
                     "enabledBy": {
                         "param": "zoneCount",
                         "gt": i
@@ -122,7 +122,7 @@ export default new Effect({
                     "control": "slider",
                     "hidden": true,
                     "format": "vector",
-                    "category": `zone ${i + 1}`
+                    "category": `zone ${1 + i}`
                 }
             }
             for (let j = 0; j < 32; j++) {
@@ -136,11 +136,11 @@ export default new Effect({
                     ],
                     "uniform": `zone${i}_v${j}`,
                     "ui": {
-                        "label": `verts ${2 * j}–${2 * j + 1}`,
+                        "label": `verts ${2 * j}–${1 + 2 * j}`,
                         "control": "slider",
                         "hidden": true,
                         "format": "vector",
-                        "category": `zone ${i + 1}`
+                        "category": `zone ${1 + i}`
                     }
                 }
             }
@@ -195,24 +195,24 @@ export default new Effect({
         }
         for (let i = 0; i < 8; i++) {
             o[`zone${i}_count`] = {
-                "slot": i + 2,
+                "slot": 2 + i,
                 "components": "x"
             }
             o[`zone${i}_active`] = {
-                "slot": i + 2,
+                "slot": 2 + i,
                 "components": "y"
             }
             o[`zone${i}_alpha`] = {
-                "slot": i + 2,
+                "slot": 2 + i,
                 "components": "w"
             }
             o[`zone${i}_bounds`] = {
-                "slot": i + 267,
+                "slot": 267 + i,
                 "components": "xyzw"
             }
             for (let j = 0; j < 32; j++) {
                 o[`zone${i}_v${j}`] = {
-                    "slot": 32 * i + j + 10,
+                    "slot": 10 + 32 * i + j,
                     "components": "xyzw"
                 }
             }
