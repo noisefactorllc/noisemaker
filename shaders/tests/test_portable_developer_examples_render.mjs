@@ -4,6 +4,7 @@
  * empty-directory author workflow (WebGL2 and WebGPU).
  *
  * Covers every required public feature category on real GPU backends:
+ * - starter synth presented canvas orientation (gradient-sweep)
  * - simple filter (tint-filter)
  * - two-input mixer (split-mixer)
  * - persistent simulation (trail-sim, multi-frame accumulation)
@@ -23,6 +24,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { PNG } from 'pngjs'
 import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { readPackageDirectory } from '../../scripts/validate-portable.mjs'
@@ -85,6 +87,75 @@ function compareFrames(a, b, tolerance = 0) {
 
 function serializeFiles(fileMap) {
     return [...fileMap.entries()].map(([name, bytes]) => [name, Array.from(bytes)])
+}
+
+function rowMeanRgb(frame, y) {
+    const sums = [0, 0, 0]
+    for (let x = 0; x < frame.width; x++) {
+        const px = pixelAt(frame, x, y)
+        sums[0] += px[0]
+        sums[1] += px[1]
+        sums[2] += px[2]
+    }
+    return sums.map(sum => sum / frame.width)
+}
+
+async function renderPresentedCase(browser, baseUrl, spec, target) {
+    const page = await browser.newPage({ viewport: { width: SIZE, height: SIZE } })
+    const messages = []
+    page.on('console', message => {
+        if (isReadbackPerformanceWarning(message.type(), message.text())) return
+        if (message.type() === 'error' || message.type() === 'warning') {
+            messages.push(`[${message.type()}] ${message.text()}`)
+        }
+    })
+    page.on('pageerror', error => messages.push(`[pageerror] ${error.message}`))
+    try {
+        await page.goto(`${baseUrl}/shaders/tests/blank.html`)
+        const result = await page.evaluate(async ({ baseUrl, entries, backend, preferWebGPU, dsl, time, size }) => {
+            const { CanvasRenderer, loadPortablePackage } = await import(`${baseUrl}/shaders/src/index.js`)
+            document.body.style.margin = '0'
+            const canvas = document.createElement('canvas')
+            canvas.width = size
+            canvas.height = size
+            canvas.style.display = 'block'
+            document.body.appendChild(canvas)
+
+            const renderer = new CanvasRenderer({ canvas, width: size, height: size, basePath: `${baseUrl}/shaders`, preferWebGPU })
+            window.__disposePresentedCase = () => renderer.dispose()
+            const files = new Map(entries.map(([name, bytes]) => [name, new Uint8Array(bytes)]))
+            const loaded = loadPortablePackage(files, { backend })
+            if (loaded.diagnostics.length > 0) {
+                return { refused: true, diagnostics: loaded.diagnostics }
+            }
+            await renderer.registerPortableEffect({ ...loaded.definition, shaders: loaded.shaders })
+            await renderer.compile(dsl)
+            renderer.stop()
+            await renderer.pipeline.whenAsyncInitsSettled()
+            await renderer.render(time)
+            await renderer.pipeline.whenAsyncInitsSettled()
+            await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone?.()
+            return { refused: false, backend: renderer.pipeline.backend.getName() }
+        }, {
+            baseUrl,
+            entries: serializeFiles(readPackageDirectory(path.join(EXAMPLES_DIR, spec.dir))),
+            backend: target.backend,
+            preferWebGPU: target.preferWebGPU,
+            dsl: spec.dsl,
+            time: spec.time,
+            size: SIZE,
+        })
+        assert.deepEqual(messages, [], `${spec.name} on ${target.name}: browser console:\n${messages.join('\n')}`)
+        assert.equal(result.refused, false, `${spec.name} on ${target.name}: unexpectedly refused: ${JSON.stringify(result.diagnostics)}`)
+        assert.equal(result.backend, target.name, `${spec.name} must run on ${target.name}`)
+        const png = PNG.sync.read(await page.locator('canvas').screenshot())
+        assert.equal(png.width, SIZE, `${spec.name} on ${target.name}: presented width`)
+        assert.equal(png.height, SIZE, `${spec.name} on ${target.name}: presented height`)
+        return { width: png.width, height: png.height, data: png.data }
+    } finally {
+        try { await page.evaluate(() => window.__disposePresentedCase?.()) } catch { /* ignore */ }
+        await page.close()
+    }
 }
 
 async function renderInPage({
@@ -246,6 +317,35 @@ test('worked Portable examples and empty-directory author workflow render on Web
     let browser
     try {
         browser = await launchShaderTestBrowser()
+
+        await t.test('gradient-sweep (presented canvas orientation and WebGL2/WebGPU parity)', async () => {
+            const spec = {
+                name: 'gradient-sweep',
+                dir: 'gradient-sweep',
+                dsl: 'search user\ngradientSweep(speed: 1.0).write(o0)\nrender(o0)',
+                time: 1 / 6,
+            }
+            const topT = (SIZE - 0.5) / SIZE
+            const bottomT = 0.5 / SIZE
+            const expectedTop = [topT * 255, (topT * 0.6 + 0.2) * 255, (1 - topT) * 255]
+            const expectedBottom = [bottomT * 255, (bottomT * 0.6 + 0.2) * 255, (1 - bottomT) * 255]
+            const presented = {}
+            for (const target of BACKENDS) {
+                const frame = await renderPresentedCase(browser, baseUrl, spec, target)
+                const topRow = rowMeanRgb(frame, 0)
+                const bottomRow = rowMeanRgb(frame, SIZE - 1)
+                for (let c = 0; c < 3; c++) {
+                    assert.ok(Math.abs(topRow[c] - expectedTop[c]) <= 2,
+                        `${target.name}: top row should be orange ${JSON.stringify(expectedTop.map(Math.round))}, got ${JSON.stringify(topRow.map(Math.round))}`)
+                    assert.ok(Math.abs(bottomRow[c] - expectedBottom[c]) <= 2,
+                        `${target.name}: bottom row should be blue ${JSON.stringify(expectedBottom.map(Math.round))}, got ${JSON.stringify(bottomRow.map(Math.round))}`)
+                }
+                presented[target.backend] = frame
+            }
+            const parity = compareFrames(presented.webgl2, presented.webgpu, 1)
+            assert.equal(parity.mismatchedPixels, 0,
+                `gradient-sweep presented canvas parity (maxChannelDiff=${parity.maxChannelDiff}): ${JSON.stringify(parity)}`)
+        })
 
         await t.test('tint-filter (simple filter)', async () => {
             const spec = {
