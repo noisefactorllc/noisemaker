@@ -147,6 +147,11 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   }
   const upload = gpuBundles.slice(gpuBundles.indexOf('    - name: Upload Portable rendering evidence'))
   assert.match(upload, /if: always\(\) && github\.event_name == 'workflow_dispatch'/)
+  for (const backend of ['webgl2', 'webgpu']) {
+    const pin = gpuBundles.split(/\n {4}- /).find(step => step.includes(`--backend ${backend}`))
+    assert.ok(pin, `${backend}: the bundle pin step exists`)
+    assert.doesNotMatch(pin, /^ {6}if:/m, `${backend}: bundle pins run on pushes and dispatches`)
+  }
   const fast = gpuBundles.slice(gpuBundles.indexOf('    - name: Check presented-frame bundle evidence')).split(/\n {4}- /)[0]
   assert.doesNotMatch(fast, /^ {6}if:/m, 'the fast bundle evidence runs on pushes and dispatches')
   assert.match(prerelease, /\[ "\$NAMED" != "\$GITHUB_SHA" \]/, 'the prerelease refuses a SHA other than the one the run checked out')

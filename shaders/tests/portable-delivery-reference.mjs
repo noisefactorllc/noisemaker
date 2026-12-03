@@ -2,9 +2,22 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { REFERENCE_ORIGIN } from '../../scripts/audit-portable-migration.mjs'
 
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
+
+/** Check the reference against the candidate's merged release history. */
+export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD') {
+    const git = args => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+    const tags = git(['tag', '--merged', candidate, '--list', 'v1.*', '--sort=-v:refname'])
+        .split('\n').filter(tag => /^v1\.\d+\.\d+$/.test(tag))
+    assert.ok(tags.length, 'No merged stable 1.x release tag; fetch the complete release history')
+    assert.equal(`v${pinned.version}`, tags[0], 'The delivery reference must equal the newest merged stable 1.x release')
+    const source = git(['rev-parse', `${tags[0]}^{commit}`])
+    assert.equal(pinned.source, source, 'The delivery reference must equal the immutable release tag source')
+    return { version: tags[0].slice(1), source }
+}
 
 /** Verify the immutable 1.x release pinned by the last main integration. */
 export async function fetchDeliveryReference(destination, { expectedIds, version, source, fetcher = fetch }) {

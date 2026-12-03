@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { execFileSync } from 'node:child_process'
 
 function fixture() {
     const ids = ['filter/example', 'synth/example']
@@ -81,4 +82,58 @@ test('a failed download drains other in-flight reads before releasing the destin
         await new Promise(resolve => setTimeout(resolve, 60))
         fs.rmSync(destination, { recursive: true, force: true })
     }
+})
+
+function releaseHistory() {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-reference-history-'))
+    const git = (...args) => execFileSync('git', args, { cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+    git('init', '--initial-branch=main')
+    git('config', 'user.name', 'Release fixture')
+    git('config', 'user.email', 'release-fixture@example.invalid')
+    const commit = name => {
+        git('-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-m', name)
+        return git('rev-parse', 'HEAD')
+    }
+    const old = { version: '1.5.9', source: commit('old release') }
+    git('tag', `v${old.version}`)
+    const current = { version: '1.5.10', source: commit('merged release') }
+    git('-c', 'tag.gpgSign=false', 'tag', '-a', `v${current.version}`, '-m', 'annotated release')
+    commit('unreleased changes')
+    git('tag', 'v1.6.0-pre.1')
+    return { directory, git, old, current }
+}
+
+test('the delivery pin rejects an older release even though its source is still merged', async () => {
+    const { verifyMergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
+    const history = releaseHistory()
+    try {
+        history.git('merge-base', '--is-ancestor', history.old.source, 'HEAD')
+        assert.throws(() => verifyMergedDeliveryReference(history.directory, history.old), /newest merged stable 1.x release/)
+    } finally { fs.rmSync(history.directory, { recursive: true, force: true }) }
+})
+
+test('the delivery pin uses numeric release order and peels annotated tags, ignoring prereleases', async () => {
+    const { verifyMergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
+    const history = releaseHistory()
+    try {
+        assert.deepEqual(verifyMergedDeliveryReference(history.directory, history.current), history.current)
+        assert.throws(() => verifyMergedDeliveryReference(history.directory, { ...history.current, source: history.old.source }), /tag source/)
+    } finally { fs.rmSync(history.directory, { recursive: true, force: true }) }
+})
+
+test('a newer release outside the candidate ancestry does not replace its merged reference', async () => {
+    const { verifyMergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
+    const history = releaseHistory()
+    try {
+        assert.deepEqual(verifyMergedDeliveryReference(history.directory, history.old, history.old.source), history.old)
+    } finally { fs.rmSync(history.directory, { recursive: true, force: true }) }
+})
+
+test('the delivery pin fails closed if stable release tags are unavailable', async () => {
+    const { verifyMergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
+    const history = releaseHistory()
+    try {
+        history.git('tag', '-d', `v${history.old.version}`, `v${history.current.version}`)
+        assert.throws(() => verifyMergedDeliveryReference(history.directory, history.current), /No merged stable 1.x release tag/)
+    } finally { fs.rmSync(history.directory, { recursive: true, force: true }) }
 })

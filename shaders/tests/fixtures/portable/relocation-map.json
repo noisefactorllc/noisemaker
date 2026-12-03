@@ -603,6 +603,10 @@
         "shaders/tests/test_portable_async_capture.mjs": {
             "role": "text-reader",
             "note": "delays the real generated overlay initializer in a served test fixture to require capture after asynchronous completion"
+        },
+        "shaders/tests/test_portable_catalog_contracts.mjs": {
+            "role": "generated-module",
+            "note": "loads every generated definition and its real shaders in an isolated realm to compare native package language, initial-state and execution graph contracts"
         }
     }
 }

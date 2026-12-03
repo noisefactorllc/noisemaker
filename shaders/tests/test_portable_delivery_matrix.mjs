@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { preparePresentedCatalog } from './portable-presented-catalog.mjs'
-import { fetchDeliveryReference } from './portable-delivery-reference.mjs'
+import { fetchDeliveryReference, verifyMergedDeliveryReference } from './portable-delivery-reference.mjs'
 import { CATALOG_BACKENDS, DELIVERY_LINES, validateDeliveryCoverage } from './portable-presented-frames.mjs'
 import { renderCatalogCase } from './portable-catalog-render.mjs'
 
@@ -34,9 +34,9 @@ test('every catalog effect renders in all four supported delivery pairings on bo
     t.signal.addEventListener('abort', abort, { once: true })
     try {
         const pinned = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-reference.json'), 'utf8'))
+        verifyMergedDeliveryReference(root, pinned, source)
         const reference = await fetchDeliveryReference(referenceDirectory, { expectedIds: ids, ...pinned })
         execFileSync('git', ['merge-base', '--is-ancestor', reference.source, 'origin/main'], { cwd: root, stdio: 'pipe' })
-        execFileSync('git', ['merge-base', '--is-ancestor', reference.source, source], { cwd: root, stdio: 'pipe' })
         const directories = { '1.x': referenceDirectory, '2.x': candidate }
         for (const line of DELIVERY_LINES) {
             const directory = directories[line]
