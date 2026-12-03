@@ -27,12 +27,21 @@ function fixture(t, mode = 'pass') {
             schemaVersion: 1, effects: [id], dsl: 'example().write(o0)\nrender(o0)',
             surface: 'o0', resolution: [2, 2], epsilon: 0, requireColorVariation: true,
         })
+        if (mode.startsWith('near')) {
+            const parityCase = JSON.parse(fs.readFileSync(path.join(root, base, 'parity-case.json')))
+            if (mode === 'near-wrong-case') parityCase.dsl = 'example(seed: 2).write(o0)\nrender(o0)'
+            write(`${base}/parity-near.json`, {
+                schemaVersion: 1, effect: id, decision: 'Test approval', cause: 'Test fixture', review: 'Test review',
+                cases: [{ case: parityCase, channels: [{ x: 0, y: 0, channel: 0, maxDiff: 1, webgl2: 11, webgpu: 10 }] }],
+            })
+        }
     }
     // The GPU recorder is the process boundary of this CPU contract test.
     // It writes real files and can fail, skip, or change another case's source.
     write('scripts/attest-shader-parity.mjs', `
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import { computeFileHash, computeParitySourceHash, PARITY_ATTESTATION_SCHEMA_VERSION } from ${JSON.stringify(parityLibrary)}
 const root = process.cwd()
 const id = process.argv[2]
@@ -55,6 +64,14 @@ const evidence = {
 if (mode === 'mismatch') evidence.parity.mismatchCount = 1
 if (mode === 'empty') evidence.frames.webgpu = { ...frame, nonzeroRgbPixels: 0 }
 if (mode === 'stale') evidence.sourceHash = 'stale'
+if (mode.startsWith('near')) {
+    const differences = [{ x: 0, y: 0, channel: 0, webgl2: 11, webgpu: 10, difference: 1 }]
+    if (mode === 'near-extra') differences.push({ x: 1, y: 0, channel: 0, webgl2: 11, webgpu: 10, difference: 1 })
+    evidence.parity = { epsilon: 0, maxDiff: 1, meanDiff: differences.length / 16,
+        mismatchCount: differences.length, mismatchPercent: differences.length / 16 * 100 }
+    evidence.near = { status: 'near', differences,
+        policyHash: crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, 'parity-near.json'))).digest('hex') }
+}
 const output = path.join(dir, 'parity-attestation.json')
 fs.writeFileSync(output, JSON.stringify(evidence))
 if (mode === 'drift' && id === 'synth/example') fs.appendFileSync(path.join(root, 'shaders/effects/filter/example/glsl/main.glsl'), '// changed\\n')
@@ -87,6 +104,23 @@ test('catalog recorder accepts native Windows paths reported by the GPU recorder
     assert.deepEqual(report.completedEffectIds, ids)
     assert.deepEqual(report.skipped, [])
     assert.deepEqual(report.failed, [])
+})
+
+test('catalog recorder keeps reviewed near metrics and names near cases separately', async t => {
+    const { root, ids } = fixture(t, 'near')
+    const report = await collect(root)
+    assert.deepEqual(report.completedEffectIds, ids)
+    assert.deepEqual(report.nearEffectIds, ids)
+    for (const id of ids) {
+        const evidence = JSON.parse(fs.readFileSync(path.join(root, 'shaders/effects', id, 'parity-attestation.json')))
+        assert.equal(evidence.parity.mismatchCount, 1)
+        assert.equal(evidence.near.status, 'near')
+    }
+})
+
+for (const mode of ['near-extra', 'near-wrong-case']) test(`catalog recorder refuses ${mode}`, async t => {
+    const { root } = fixture(t, mode)
+    await assert.rejects(collect(root))
 })
 
 for (const [name, mutate, error] of [

@@ -10,9 +10,9 @@ import {
     computeParitySourceHash,
     effectDirectory,
     registeredParityEffectIds,
-    validateParityAttestation,
     validateParityCase,
 } from './lib/shader-parity-attestation.mjs'
+import { readNearParityPolicy, validateRecordedParityAttestation } from './lib/shader-parity-near.mjs'
 
 const baselineRelative = 'shaders/tests/fixtures/portable/catalog-baseline.json'
 
@@ -75,6 +75,7 @@ export function attestPortableCatalog(repoRoot) {
         }
     }
     const completed = []
+    const nearEffectIds = []
     const artifacts = []
     for (const entry of catalog.entries) {
         assertUnchanged()
@@ -91,12 +92,15 @@ export function attestPortableCatalog(repoRoot) {
         const attestationPath = path.join(repoRoot, relative)
         const attestation = JSON.parse(fs.readFileSync(attestationPath, 'utf8'))
         const c = entry.parityCase
-        const errors = validateParityAttestation(attestation, {
+        const nearPolicy = readNearParityPolicy(repoRoot, entry.effectId, c)
+        const errors = validateRecordedParityAttestation(attestation, {
             effectId: entry.effectId, sourceHash: entry.sourceHash, caseHash: entry.caseHash,
             resolution: c.resolution, epsilon: c.epsilon,
             requireColorVariation: c.requireColorVariation, timeline: c.timeline, control: c.control,
-        })
+            parityCase: c,
+        }, nearPolicy)
         assert.equal(errors.length, 0, `${entry.effectId}: ${errors.join('; ')}`)
+        if (attestation.near) nearEffectIds.push(entry.effectId)
         completed.push(entry.effectId)
         artifacts.push({ effectId: entry.effectId, sourceHash: entry.sourceHash, caseHash: entry.caseHash,
             path: relative, sha256: computeFileHash(attestationPath) })
@@ -104,6 +108,7 @@ export function attestPortableCatalog(repoRoot) {
     assertUnchanged()
     return {
         completedEffectIds: completed,
+        nearEffectIds,
         backendResults: { webgl2: { effectIds: [...completed] }, webgpu: { effectIds: [...completed] } },
         skipped: [], failed: [], artifacts,
     }

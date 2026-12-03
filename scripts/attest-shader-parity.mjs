@@ -129,6 +129,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchShaderTestBrowser } from './lib/shader-test-browser.mjs'
+import { readNearParityPolicy, recordNearParityEvidence } from './lib/shader-parity-near.mjs'
 
 import {
     comparePixelFrames,
@@ -169,6 +170,7 @@ const parityCase = JSON.parse(fs.readFileSync(casePath, 'utf8'))
 assert.equal(computeFileHash(casePath), initialCaseHash, 'Parity case changed while loading')
 const caseErrors = validateParityCase(parityCase, effectId)
 if (caseErrors.length > 0) throw new Error(`Invalid parity case: ${caseErrors.join('; ')}`)
+const nearPolicy = readNearParityPolicy(repoRoot, effectId, parityCase)
 const resolution = parityCase.resolution
 const initialSourceHash = computeParitySourceHash(repoRoot, parityCase)
 
@@ -458,17 +460,23 @@ try {
     }
 
     const parity = comparePixelFrames(webgl, webgpu)
+    let near = null
     if (parity.mismatchCount !== 0 || parity.maxDiff !== 0) {
-        const samples = []
-        for (let y = 0; y < webgl.height && samples.length < 8; y++) {
-            for (let x = 0; x < webgl.width && samples.length < 8; x++) {
-                const gl = webgl.data.slice((y * webgl.width + x) * 4, (y * webgl.width + x + 1) * 4)
-                const gpuIndex = ((webgpu.height - 1 - y) * webgpu.width + x) * 4
-                const gpu = webgpu.data.slice(gpuIndex, gpuIndex + 4)
-                if (gl.some((value, channel) => value !== gpu[channel])) samples.push({ x, y, webgl2: gl, webgpu: gpu })
+        if (nearPolicy) {
+            near = recordNearParityEvidence(webgl, webgpu, parity, nearPolicy)
+            console.error(`NEAR ${effectId}: ${parity.mismatchCount} channels, maximum difference ${parity.maxDiff}; exact reviewed case/channel record, not exact parity`)
+        } else {
+            const samples = []
+            for (let y = 0; y < webgl.height && samples.length < 8; y++) {
+                for (let x = 0; x < webgl.width && samples.length < 8; x++) {
+                    const gl = webgl.data.slice((y * webgl.width + x) * 4, (y * webgl.width + x + 1) * 4)
+                    const gpuIndex = ((webgpu.height - 1 - y) * webgpu.width + x) * 4
+                    const gpu = webgpu.data.slice(gpuIndex, gpuIndex + 4)
+                    if (gl.some((value, channel) => value !== gpu[channel])) samples.push({ x, y, webgl2: gl, webgpu: gpu })
+                }
             }
+            throw new Error(`PIXEL PARITY FAILED: ${JSON.stringify({ ...parity, samples })}`)
         }
-        throw new Error(`PIXEL PARITY FAILED: ${JSON.stringify({ ...parity, samples })}`)
     }
 
     // A case with a control must show that its target matters: the control,
@@ -509,6 +517,7 @@ try {
         frames,
         execution,
         parity,
+        ...(near ? { near } : {}),
         ...(timelinePlan ? { timeline: { frames: timelinePlan.frames, loopSeconds: timelinePlan.loopSeconds } } : {}),
         ...(control ? { control } : {}),
     }

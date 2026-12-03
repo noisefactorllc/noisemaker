@@ -10,10 +10,10 @@ import {
     computeParitySourceHash,
     effectDirectory,
     registeredParityEffectIds,
-    validateParityAttestation,
     validateParityCase,
     validateWgslTextureBindings,
 } from './lib/shader-parity-attestation.mjs'
+import { readNearParityPolicy, validateRecordedParityAttestation } from './lib/shader-parity-near.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
@@ -89,7 +89,8 @@ for (const effectId of effectIds) {
         const caseErrors = validateParityCase(parityCase, effectId)
         if (caseErrors.length > 0) throw new Error(caseErrors.join('; '))
         const sourceHash = computeParitySourceHash(repoRoot, parityCase)
-        const errors = validateParityAttestation(attestation, {
+        const nearPolicy = readNearParityPolicy(repoRoot, effectId, parityCase)
+        const errors = validateRecordedParityAttestation(attestation, {
             effectId,
             sourceHash,
             caseHash: computeFileHash(casePath),
@@ -98,7 +99,8 @@ for (const effectId of effectIds) {
             requireColorVariation: parityCase.requireColorVariation === true,
             timeline: parityCase.timeline,
             control: parityCase.control,
-        })
+            parityCase,
+        }, nearPolicy)
         const definitionUrl = pathToFileURL(path.join(dir, 'definition.js'))
         definitionUrl.searchParams.set('paritySource', sourceHash)
         const definition = (await import(definitionUrl.href)).default
@@ -107,7 +109,7 @@ for (const effectId of effectIds) {
             failed = true
             console.error(`${effectId}: ${errors.join('; ')}`)
         } else {
-            console.log(`${effectId}: parity evidence is current`)
+            console.log(`${effectId}: ${attestation.near ? 'NEAR evidence is current (reviewed channel exception, not exact parity)' : 'parity evidence is current'}`)
         }
     } catch (error) {
         failed = true

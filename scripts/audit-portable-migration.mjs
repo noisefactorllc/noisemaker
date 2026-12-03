@@ -181,7 +181,7 @@ async function loadEngine(repo) {
 
 // The cross-backend parity gate's own files. They are recorded by that gate,
 // not by the catalog, so adding a missing parity case changes no snapshot.
-const PARITY_FILES = new Set(['parity-case.json', 'parity-attestation.json'])
+const PARITY_FILES = new Set(['parity-case.json', 'parity-attestation.json', 'parity-near.json'])
 
 /**
  * A value as its JSON file stores it. A key whose value is undefined is not
