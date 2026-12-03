@@ -129,13 +129,6 @@ for (const command of [
 fs.unlinkSync(applyInputPath)
 fs.unlinkSync(applyOutputPath)
 
-// Cross-surface major-2 version agreement. Every declared version is parsed
-// from in-memory text: pyproject.toml, package.json, noisemaker/__init__.py
-// and js/bin/noisemaker-js must all declare the same major-2 version, and
-// `node js/bin/noisemaker-js --version` must report it. The validators below
-// throw on any 1.x drift, cross-surface disagreement or missing declaration,
-// so a merge from main that leaves a 1.x version on any surface fails here
-// without needing Python or TensorFlow.
 function assertMajorTwoVersion(value, description) {
   if (typeof value !== 'string' || value.length === 0) {
     throw new Error(`${description} declares no version`)
@@ -194,8 +187,6 @@ const intactSurfaces = {
 
 const agreed = assertVersionAgreement(intactSurfaces)
 
-// Negative assertions run on mutated in-memory text only: no tracked file is
-// touched and no temporary file is written.
 assertValidatorThrows(() => assertVersionAgreement({
   ...intactSurfaces,
   pyprojectToml: intactSurfaces.pyprojectToml.replace(/^version\s*=\s*"[^"]*"/m, 'version = "1.5"'),
