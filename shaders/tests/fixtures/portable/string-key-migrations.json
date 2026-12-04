@@ -1,0 +1,63 @@
+{
+    "referenceVersion": "1.5.0",
+    "migrations": [
+        {
+            "effectId": "render/renderLandscape3d",
+            "commit": "abf051a9971fb9e24e91b4041214e2a4d6139348",
+            "reason": "Program camera migration: replace per-axis placement with rotation and translation; move field of view into the shared camera; retain the existing zoom key.",
+            "removed": [
+                "render/renderLandscape3d.fieldOfView",
+                "render/renderLandscape3d.posX",
+                "render/renderLandscape3d.posY",
+                "render/renderLandscape3d.posZ",
+                "render/renderLandscape3d.rotateX",
+                "render/renderLandscape3d.rotateY",
+                "render/renderLandscape3d.rotateZ"
+            ],
+            "added": [
+                "render/renderLandscape3d.rotation",
+                "render/renderLandscape3d.translation"
+            ]
+        },
+        {
+            "effectId": "render/pointsBillboardRender",
+            "commit": "71aeb041cebaf5cb7be70a59a663f1609425a991",
+            "reason": "Program camera migration: replace per-axis placement with rotation and translation; move field of view into the shared camera; replace viewScale with zoom.",
+            "removed": [
+                "render/pointsBillboardRender.fieldOfView",
+                "render/pointsBillboardRender.posX",
+                "render/pointsBillboardRender.posY",
+                "render/pointsBillboardRender.posZ",
+                "render/pointsBillboardRender.rotateX",
+                "render/pointsBillboardRender.rotateY",
+                "render/pointsBillboardRender.rotateZ",
+                "render/pointsBillboardRender.viewScale"
+            ],
+            "added": [
+                "render/pointsBillboardRender.rotation",
+                "render/pointsBillboardRender.translation",
+                "render/pointsBillboardRender.zoom"
+            ]
+        },
+        {
+            "effectId": "render/pointsRender",
+            "commit": "71aeb041cebaf5cb7be70a59a663f1609425a991",
+            "reason": "Program camera migration: replace per-axis placement with rotation and translation; move field of view into the shared camera; replace viewScale with zoom.",
+            "removed": [
+                "render/pointsRender.fieldOfView",
+                "render/pointsRender.posX",
+                "render/pointsRender.posY",
+                "render/pointsRender.posZ",
+                "render/pointsRender.rotateX",
+                "render/pointsRender.rotateY",
+                "render/pointsRender.rotateZ",
+                "render/pointsRender.viewScale"
+            ],
+            "added": [
+                "render/pointsRender.rotation",
+                "render/pointsRender.translation",
+                "render/pointsRender.zoom"
+            ]
+        }
+    ]
+}

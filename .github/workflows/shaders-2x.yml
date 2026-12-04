@@ -218,6 +218,9 @@ jobs:
     - name: Build shader bundles
       run: npm run bundle:shaders
 
+    - name: Check string key migration rules
+      run: node --test shaders/tests/test_portable_bundle_catalog_keys.mjs
+
     # The delivered bundle contract, on the dist/ just built, against the
     # release the catalog baseline records, read from its delivery URL.
     - name: Check the bundles against the reference release

@@ -13,7 +13,8 @@
 // For each effect, the candidate bundle has the reference bundle's export
 // names and default type and no runtime load the reference bundle does not
 // make. The manifest, the keys of each string catalog and the delivered file
-// names are the reference release's, and no generated definition.js drifts
+// names are the reference release's after the exact key migrations recorded
+// in string-key-migrations.json, and no generated definition.js drifts
 // from its definition.json.
 //
 //   node --test shaders/tests/test_portable_bundle_compat.mjs
@@ -27,11 +28,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { wrapperDrift } from '../../scripts/migrate-portable-effects.mjs'
+import { catalogKeys, assertCatalogKeys } from './helpers/bundle-catalog-keys.mjs'
+export { catalogKeys } from './helpers/bundle-catalog-keys.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const FIXTURES = path.join(ROOT, 'shaders/tests/fixtures/portable')
 const BASELINE = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'catalog-baseline.json'), 'utf8'))
 const REFERENCE = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'reference-release.json'), 'utf8'))
+const KEY_MIGRATIONS = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'string-key-migrations.json'), 'utf8'))
 const DIST = path.resolve(process.env.NOISEMAKER_BUNDLES ?? path.join(ROOT, 'dist'))
 
 // The loads a bundle can make at run time.
@@ -89,11 +93,6 @@ export function moduleProblems(id, candidate, reference) {
     return problems
 }
 
-/** The keys of a string catalog, for the compared effects. */
-export function catalogKeys(catalog, compared) {
-    return Object.keys(catalog).filter(key => compared.has(key.split('.')[0])).sort()
-}
-
 const explained = new Set(BASELINE.explainedDifferences.filter(entry => entry.change === 'added' || entry.change === 'removed').map(entry => entry.effectId))
 const COMPARED = new Set(BASELINE.effectIds.filter(id => BASELINE.referenceEffectIds.includes(id) && !explained.has(id)))
 
@@ -124,6 +123,7 @@ async function importText(text, name) {
 
 before(async () => {
     assert.equal(REFERENCE.version, BASELINE.reference.version, 'the pinned release is the one the catalog baseline records')
+    assert.equal(KEY_MIGRATIONS.referenceVersion, REFERENCE.version, 'key migrations apply to the pinned reference release')
     assert.ok(COMPARED.size > 0, 'the comparison has effects to compare')
     assert.ok(fs.existsSync(path.join(DIST, 'effects')) && fs.existsSync(path.join(DIST, 'shaders')),
         `${DIST} holds the effects/ and shaders/ that npm run bundle:shaders builds`)
@@ -182,7 +182,7 @@ test('each effect bundle has the reference bundle\'s exports and default type, a
     assert.deepEqual(problems.sort(), [])
 })
 
-test('the manifest and the keys of each string catalog are the reference release\'s', async () => {
+test('the manifest and string keys match the reference after explicit key migrations', async () => {
     const compared = object => Object.fromEntries(Object.entries(object).filter(([id]) => COMPARED.has(id)))
     const referenceManifest = JSON.parse((await readReference('effects/manifest.json')).toString('utf8'))
     const candidateManifest = JSON.parse(fs.readFileSync(path.join(DIST, distPath('effects/manifest.json')), 'utf8'))
@@ -190,9 +190,14 @@ test('the manifest and the keys of each string catalog are the reference release
     const catalogs = [...sums.keys()].filter(file => /^effects\/strings\.[\w-]+\.json$/.test(file))
     assert.ok(catalogs.length > 0, 'the reference release delivers string catalogs')
     for (const catalog of catalogs) {
-        const referenceKeys = catalogKeys(JSON.parse((await readReference(catalog)).toString('utf8')), COMPARED)
-        const candidateKeys = catalogKeys(JSON.parse(fs.readFileSync(path.join(DIST, distPath(catalog)), 'utf8')), COMPARED)
-        assert.deepEqual(candidateKeys, referenceKeys, catalog)
+        const reference = JSON.parse((await readReference(catalog)).toString('utf8'))
+        const candidate = JSON.parse(fs.readFileSync(path.join(DIST, distPath(catalog)), 'utf8'))
+        assertCatalogKeys(candidate, reference, {
+            compared: COMPARED,
+            migrations: KEY_MIGRATIONS.migrations,
+            explainedDifferences: BASELINE.explainedDifferences,
+            label: catalog
+        })
     }
 })
 
