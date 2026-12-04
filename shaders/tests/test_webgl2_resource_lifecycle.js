@@ -13,6 +13,7 @@
 
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
+import { swapGraph } from '../src/runtime/compiler.js'
 
 const tests = []
 
@@ -412,6 +413,135 @@ test('destroy during active outer program retention frees both current and retai
     // Simulate teardown occurring while retention is active
     backend.destroy()
     assertAllReleased(live, doubleDeletes, 'destroy during retention')
+})
+
+test('swapGraph reclaims programs, textures and FBOs the new graph drops', async () => {
+    const { gl, live, doubleDeletes } = createTrackingGL({ activeUniformBlocks: 1 })
+    const backend = new WebGL2Backend(gl, null)
+    await backend.init()
+
+    const texSpec = { width: 8, height: 8, format: 'rgba16f' }
+    const graphA = {
+        passes: [
+            { id: 'a0', program: 'prog_a', inputs: { src: 'global_gA' }, outputs: { color: 'texA' } },
+            { id: 'a1', program: 'prog_b', inputs: { src: 'texA' }, outputs: { color: 'o0' } }
+        ],
+        programs: new Map([['prog_a', VALID_SPEC], ['prog_b', VALID_SPEC]]),
+        textures: new Map([['texA', texSpec], ['global_gA', { ...texSpec }]])
+    }
+    const graphB = {
+        passes: [
+            { id: 'b0', program: 'prog_c', inputs: { src: 'global_gB' }, outputs: { color: 'texB' } },
+            { id: 'b1', program: 'prog_b', inputs: { src: 'texB' }, outputs: { color: 'o0' } }
+        ],
+        programs: new Map([['prog_c', VALID_SPEC], ['prog_b', VALID_SPEC]]),
+        textures: new Map([['texB', texSpec], ['global_gB', { ...texSpec }]])
+    }
+
+    const pipeline = new Pipeline(graphA, backend)
+    pipeline.width = 8
+    pipeline.height = 8
+    assert(swapGraph(pipeline, graphA), 'first install must succeed')
+    await pipeline.compilePrograms(graphA)
+    assert(backend.programs.has('prog_a'), 'precondition: prog_a compiled')
+    assert(backend.textures.has('texA'), 'precondition: texA allocated')
+    assert(pipeline.surfaces.get('gA'), 'precondition: gA surface allocated')
+    backend.clearTexture('texA')
+    const fbosBeforeKeys = new Set(backend.fbos.keys())
+    assert(backend.fbos.has('texA') && backend.fbos.has('global_gA_read'),
+        'precondition: graph framebuffers exist beside the fixed runtime globals')
+
+    // The real compile path runs the new graph's programs before the swap hands over.
+    await pipeline.compilePrograms(graphB)
+    assert(swapGraph(pipeline, graphB), 'the swap must succeed')
+
+    assert(!backend.programs.has('prog_a'), 'program only graph A rendered with must be released')
+    assert(backend.programs.has('prog_b'), 'program both graphs render with must survive')
+    assert(backend.programs.has('prog_c'), 'the new graph program must be present')
+    assert(!backend.textures.has('texA'), 'dropped graph texture must be destroyed')
+    assert(!backend.textures.has('global_gA_read') && !backend.textures.has('global_gA_write'),
+        'dropped surface textures must be destroyed')
+    assert(!pipeline.surfaces.has('gA'), 'dropped surface entry must be removed')
+    assert(backend.textures.has('texB'), 'new graph texture must exist')
+    assert(pipeline.surfaces.get('gB'), 'new surface entry must exist')
+    assert(!backend.fbos.has('texA') && !backend.fbos.has('global_gA_read'),
+        'framebuffers of destroyed textures must be released')
+    assert(!backend.fbos.has('global_gA_write'), 'the write half of the dropped surface must lose its framebuffer')
+    assert(backend.fbos.has('global_gB_read') && backend.fbos.has('global_gB_write'),
+        'the replacement surface must hold both framebuffers')
+    for (const id of fbosBeforeKeys) {
+        if (id === 'texA' || id === 'global_gA_read' || id === 'global_gA_write') continue
+        assert(backend.fbos.has(id), `framebuffer ${id} must survive the swap`)
+    }
+
+    const programsSteady = backend.programs.size
+    const texturesSteady = backend.textures.size
+    const fbosSteady = backend.fbos.size
+    for (let i = 0; i < 3; i++) {
+        await pipeline.compilePrograms(graphA)
+        assert(swapGraph(pipeline, graphA), 'swap back to A must succeed')
+        await pipeline.compilePrograms(graphB)
+        assert(swapGraph(pipeline, graphB), 'swap back to B must succeed')
+    }
+    assertEqual(backend.programs.size, programsSteady, 'program count must stay bounded across swaps')
+    assertEqual(backend.textures.size, texturesSteady, 'texture count must stay bounded across swaps')
+    assertEqual(backend.fbos.size, fbosSteady, 'framebuffer count must stay bounded across swaps')
+    assertEqual(doubleDeletes.length, 0, 'no GL double-deletes across swaps')
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'swap pruning + destroy')
+})
+
+test('a refused swapGraph preserves the accepted graph and its GPU resources', async () => {
+    const { gl, live, doubleDeletes } = createTrackingGL({ activeUniformBlocks: 1 })
+    const backend = new WebGL2Backend(gl, null)
+    await backend.init()
+
+    const texSpec = { width: 8, height: 8, format: 'rgba16f' }
+    const graphA = {
+        passes: [
+            { id: 'a0', program: 'prog_a', inputs: { src: 'global_gA' }, outputs: { color: 'texA' } },
+            { id: 'a1', program: 'prog_b', inputs: { src: 'texA' }, outputs: { color: 'o0' } }
+        ],
+        programs: new Map([['prog_a', VALID_SPEC], ['prog_b', VALID_SPEC]]),
+        textures: new Map([['texA', texSpec], ['global_gA', { ...texSpec }]])
+    }
+    const graphB = {
+        passes: [{ id: 'b0', program: 'prog_c', outputs: { color: 'o0' } }],
+        programs: new Map([['prog_c', VALID_SPEC]]),
+        textures: new Map()
+    }
+
+    const pipeline = new Pipeline(graphA, backend)
+    pipeline.width = 8
+    pipeline.height = 8
+    assert(swapGraph(pipeline, graphA), 'first install must succeed')
+    await pipeline.compilePrograms(graphA)
+    backend.clearTexture('texA')
+
+    const programsBefore = new Map(backend.programs)
+    const textureIdsBefore = Array.from(backend.textures.keys()).sort()
+    const surfacesBefore = new Map(pipeline.surfaces)
+
+    // Refuse the swap at its first step, before any resource is touched.
+    pipeline.resetSceneVolumeAtlasWarnings = () => {
+        throw { code: 'ERR_SWAP_REFUSED' }
+    }
+    assertEqual(swapGraph(pipeline, graphB), false, 'the swap must refuse')
+    assertEqual(pipeline.graph, graphA, 'the accepted graph must stay installed')
+    for (const [id, program] of programsBefore) {
+        assertEqual(backend.programs.get(id), program, `program ${id} must survive a refused swap`)
+    }
+    assertEqual(backend.programs.size, programsBefore.size, 'no program may be added or lost')
+    assertEqual(Array.from(backend.textures.keys()).sort().join(','), textureIdsBefore.join(','),
+        'no texture may be created or destroyed by a refused swap')
+    for (const [name, surface] of surfacesBefore) {
+        assertEqual(pipeline.surfaces.get(name), surface, `surface ${name} must survive`)
+    }
+    assertEqual(doubleDeletes.length, 0, 'no GL double-deletes on refusal')
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'refused swap + destroy')
 })
 
 async function runTests() {

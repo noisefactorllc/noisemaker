@@ -406,6 +406,13 @@ export function compileGraphFor(pipeline, newSource, options = {}) {
  * @returns {boolean} False when the pipeline could not take the graph
  */
 export function swapGraph(pipeline, newGraph) {
+    // Snapshot what the current graph owns before anything is rebuilt. After
+    // the swap succeeds, resources inside this set that the new graph does not
+    // also own are destroyed; a refused swap destroys nothing.
+    const previousTextureIds = typeof pipeline.collectGraphTextureIds === 'function'
+        ? pipeline.collectGraphTextureIds()
+        : null
+    const previousGraph = pipeline.graph
     try {
         // Swap graph on pipeline. The scene volume() constraint the runtime
         // guard enforces is read off the graph, so the guard's warn-once memo
@@ -433,8 +440,18 @@ export function swapGraph(pipeline, newGraph) {
         // production lifecycle hooks; skip them instead of failing recompile.
         pipeline.initLifecycleEffects?.()
 
+        // The swap took: reclaim the swapped-out graph's dynamic surfaces,
+        // graph textures and framebuffers, and release programs no pass
+        // renders with. This runs only after every allocation step succeeded,
+        // so a refused swap keeps the accepted graph's resources intact.
+        pipeline.pruneReplacedResources?.(previousTextureIds)
+        pipeline.pruneUnreferencedPrograms?.(newGraph)
+
         return true
     } catch (error) {
+        // A refused swap leaves the previously accepted graph installed: the
+        // candidate must not become current on failure.
+        pipeline.graph = previousGraph
         console.error('Recompilation failed:', formatError(error))
         return false
     }

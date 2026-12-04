@@ -1155,6 +1155,39 @@ export class WebGPUBackend extends Backend {
     }
 
     /**
+     * Delete a compiled program that no graph renders with. Destroys the
+     * program's pipelines and shader modules; WebGPU destroy() is idempotent,
+     * so a program released twice (retention handback, then prune) is safe.
+     * The backend's shared default vertex module outlives individual
+     * programs and is never destroyed here.
+     * @param {object} program - An entry of this.programs
+     */
+    releaseProgram(program) {
+        if (!program) return
+        if (program.pipelineCache instanceof Map) {
+            for (const pipeline of program.pipelineCache.values()) pipeline?.destroy?.()
+            program.pipelineCache.clear()
+        }
+        if (program.pipelines instanceof Map) {
+            for (const pipeline of program.pipelines.values()) pipeline?.destroy?.()
+            program.pipelines.clear()
+        }
+        if (program.pipeline) {
+            program.pipeline.destroy?.()
+            program.pipeline = null
+        }
+        if (program.module && program.module !== this.defaultVertexModule) {
+            program.module.destroy?.()
+        }
+        if (program.fragmentModule && program.fragmentModule !== this.defaultVertexModule) {
+            program.fragmentModule.destroy?.()
+        }
+        if (program.vertexModule && program.vertexModule !== this.defaultVertexModule) {
+            program.vertexModule.destroy?.()
+        }
+    }
+
+    /**
      * Detect entry point names from WGSL source.
      * Looks for @vertex fn name and @fragment fn name patterns.
      */
