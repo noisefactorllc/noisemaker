@@ -112,6 +112,72 @@ function formatOscillator(osc) {
  */
 const SCENE_BLOCK_CALLS = new Set(['scene', 'group'])
 
+// The comments the parser keeps inside a call, an array or an object
+// (keepComments in parser.js): before an entry, and after the last one.
+const commentsBefore = node => (node && typeof node === 'object' && node.commentsBefore) || []
+const commentsAtEnd = node => (node && typeof node === 'object' && node.commentsAtEnd) || []
+
+// The fields of the value nodes that osc(), audio() and midi() become, in the
+// parser's parameter order, with the call that writes each.
+const VALUE_NODE_FIELDS = Object.freeze({
+    Oscillator: { name: 'osc', keys: [['type', 'oscType'], 'min', 'max', 'speed', 'offset', 'seed'] },
+    Audio: { name: 'audio', keys: ['band', 'min', 'max', 'channel', 'name', 'id'] },
+    Midi: { name: 'midi', keys: ['channel', 'mode', 'min', 'max', 'sensitivity', 'cc', 'nrpn', 'zone', 'members', 'name', 'id'] }
+})
+
+/** A value node's call name and its written fields, as [keyword, node] pairs. */
+function valueNodeFields(node) {
+    const { name, keys } = VALUE_NODE_FIELDS[node.type]
+    const fields = []
+    for (const key of keys) {
+        const [keyword, field] = Array.isArray(key) ? key : [key, key]
+        if (node[field] !== undefined) fields.push([keyword, node[field]])
+    }
+    return { name, fields }
+}
+
+/** The entries of a call, array, object or value node that the scene emitter lays out. */
+function sceneChildren(node) {
+    if (!node || typeof node !== 'object') return []
+    switch (node.type) {
+        case 'Call': return [...Object.values(node.kwargs ?? {}), ...(node.args ?? [])]
+        case 'ArrayLiteral': return node.elements ?? []
+        case 'Object': return Object.values(node.properties ?? {})
+        case 'Chain': return node.chain ?? []
+        case 'Oscillator':
+        case 'Audio':
+        case 'Midi': return valueNodeFields(node).fields.map(([, value]) => value)
+        default: return []
+    }
+}
+
+/**
+ * Whether a comment is written anywhere inside a node: before one of its
+ * entries, after its last entry, or before a link of a chain within it.
+ */
+function hasSceneComments(node) {
+    if (commentsAtEnd(node).length) return true
+    const children = sceneChildren(node)
+    return children.some((child, index) => commentsBefore(child).length > 0 ||
+        (node.type === 'Chain' && index > 0 && (child?.leadingComments ?? []).length > 0) ||
+        hasSceneComments(child))
+}
+
+/**
+ * One entry per line at `inner`, each after its own comments, with the
+ * container's closing comments after the last entry.
+ * @param {{node: object, text: string}[]} entries
+ */
+function blockLines(entries, container, inner) {
+    const lines = []
+    entries.forEach(({ node, text }, index) => {
+        for (const comment of commentsBefore(node)) lines.push(`${inner}${comment}`)
+        lines.push(`${inner}${text}${index < entries.length - 1 ? ',' : ''}`)
+    })
+    for (const comment of commentsAtEnd(container)) lines.push(`${inner}${comment}`)
+    return lines.join('\n')
+}
+
 /**
  * @param {object} node - AST node from the preserved scene tree
  * @param {?string} [indent] - Current line indent when emitting the scene as
@@ -129,18 +195,20 @@ function formatSceneAst(node, indent = null) {
         case 'Call': {
             const positionals = node.args ?? []
             const keywords = Object.entries(node.kwargs ?? {})
-            if (indent !== null && SCENE_BLOCK_CALLS.has(node.name) &&
-                positionals.length + keywords.length > 0) {
+            if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node).length > 0 &&
+                (SCENE_BLOCK_CALLS.has(node.name) || hasSceneComments(node))) {
                 // Settings first, then children, one per line. Positional and
                 // keyword arguments are stored apart, so their interleaving in
                 // the source is not recoverable; this order reads naturally.
+                // Any other call with a comment inside it is laid out the same
+                // way, because a line comment cannot share a line with code.
                 const inner = `${indent}  `
-                const lines = keywords.map(([key, value]) =>
-                    `${inner}${key}: ${formatSceneAst(value)}`)
+                const entries = keywords.map(([key, value]) =>
+                    ({ node: value, text: `${key}: ${formatSceneAst(value, inner)}` }))
                 for (const arg of positionals) {
-                    lines.push(`${inner}${formatSceneAst(arg, inner)}`)
+                    entries.push({ node: arg, text: formatSceneAst(arg, inner) })
                 }
-                return `${node.name}(\n${lines.join(',\n')}\n${indent})`
+                return `${node.name}(\n${blockLines(entries, node, inner)}\n${indent})`
             }
             const parts = positionals.map(arg => formatSceneAst(arg))
             for (const [key, value] of keywords) {
@@ -149,37 +217,47 @@ function formatSceneAst(node, indent = null) {
             return `${node.name}(${parts.join(', ')})`
         }
         case 'Chain':
-            return (node.chain ?? []).map(el => formatSceneAst(el, indent)).join('.')
-        case 'ArrayLiteral':
-            return `[${(node.elements ?? []).map(formatSceneAst).join(', ')}]`
+            // A comment before a link of the chain goes on its own line, with
+            // the link on the next.
+            return (node.chain ?? []).map((el, index) => {
+                const text = formatSceneAst(el, indent)
+                const comments = index > 0 && indent !== null ? (el.leadingComments ?? []) : []
+                if (!comments.length) return index > 0 ? `.${text}` : text
+                const inner = `${indent}  `
+                return `\n${comments.map(comment => `${inner}${comment}`).join('\n')}\n${inner}.${text}`
+            }).join('')
+        case 'ArrayLiteral': {
+            const elements = node.elements ?? []
+            if (indent !== null && hasSceneComments(node)) {
+                const inner = `${indent}  `
+                const entries = elements.map(element => ({ node: element, text: formatSceneAst(element, inner) }))
+                return `[\n${blockLines(entries, node, inner)}\n${indent}]`
+            }
+            return `[${elements.map(element => formatSceneAst(element)).join(', ')}]`
+        }
         case 'Object': {
-            const entries = Object.entries(node.properties ?? {})
-                .map(([key, value]) => `${key}: ${formatSceneAst(value)}`)
+            const properties = Object.entries(node.properties ?? {})
+            if (indent !== null && hasSceneComments(node)) {
+                const inner = `${indent}  `
+                const entries = properties.map(([key, value]) => ({ node: value, text: `${key}: ${formatSceneAst(value, inner)}` }))
+                return `{\n${blockLines(entries, node, inner)}\n${indent}}`
+            }
+            const entries = properties.map(([key, value]) => `${key}: ${formatSceneAst(value)}`)
             return `{${entries.join(', ')}}`
         }
-        case 'Oscillator': {
-            // Field order matches the parser's parameter order so the emitted
-            // call reparses to the same node.
-            const parts = []
-            if (node.oscType !== undefined) parts.push(`type: ${formatSceneAst(node.oscType)}`)
-            for (const key of ['min', 'max', 'speed', 'offset', 'seed']) {
-                if (node[key] !== undefined) parts.push(`${key}: ${formatSceneAst(node[key])}`)
-            }
-            return `osc(${parts.join(', ')})`
-        }
-        case 'Audio': {
-            const parts = []
-            for (const key of ['band', 'min', 'max', 'channel', 'name', 'id']) {
-                if (node[key] !== undefined) parts.push(`${key}: ${formatSceneAst(node[key])}`)
-            }
-            return `audio(${parts.join(', ')})`
-        }
+        case 'Oscillator':
+        case 'Audio':
         case 'Midi': {
-            const parts = []
-            for (const key of ['channel', 'mode', 'min', 'max', 'sensitivity', 'cc', 'nrpn', 'zone', 'members', 'name', 'id']) {
-                if (node[key] !== undefined) parts.push(`${key}: ${formatSceneAst(node[key])}`)
+            // Field order matches the parser's parameter order so the emitted
+            // call reparses to the same node. A comment inside lays the call
+            // out one field per line, each after its comments.
+            const { name, fields } = valueNodeFields(node)
+            if (indent !== null && hasSceneComments(node)) {
+                const inner = `${indent}  `
+                const entries = fields.map(([key, value]) => ({ node: value, text: `${key}: ${formatSceneAst(value, inner)}` }))
+                return `${name}(\n${blockLines(entries, node, inner)}\n${indent})`
             }
-            return `midi(${parts.join(', ')})`
+            return `${name}(${fields.map(([key, value]) => `${key}: ${formatSceneAst(value)}`).join(', ')})`
         }
         case 'Member':
             return (node.path ?? []).join('.')
@@ -1275,6 +1353,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
     }
     const expr = value => {
         if (value?.type === '_RawDsl') return value.text
+        if (value?.type === 'Call' && value.name === 'scene' && !value._varRef) return formatSceneAst(value, indent)
         if (value?.type === 'Call' && !value._varRef) return wrapFrom(value, callText(value.name, value.args, value.kwargs))
         if (value?.type === 'Chain' && !value._varRef) return value.chain.map(el => element(el, indent)).join('.')
         return formatLetExpr(value, options)
@@ -1333,6 +1412,9 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 return `subchain(${meta.join(', ')}) {\n${(el.body || []).map(c => `${lineIndent}    .${element(c, lineIndent + '    ')}`).join('\n')}\n${lineIndent}}`
             }
             default: {
+                // A scene is written as the scene step is, one argument per
+                // line with the comments inside it.
+                if (el.name === 'scene') return formatSceneAst(el, lineIndent)
                 const edit = options.sourceCallEdits?.get(el)
                 return wrapFrom(el, callText(el.name, edit ? edit.args : el.args, edit ? edit.kwargs : el.kwargs))
             }
@@ -1650,19 +1732,27 @@ export function unparse(compiled, overrides = {}, options = {}) {
     const getEffectDef = options.getEffectDef || null
     const searchNamespaces = compiled.searchNamespaces || []
 
+    // Each directive is written after the comments that were written before
+    // it, so a program's header comments stay above its `search`.
+    const directiveComments = compiled.directiveComments ?? {}
+    const directive = (keyword, text) => {
+        for (const comment of directiveComments[keyword] ?? []) lines.push(comment)
+        lines.push(text)
+    }
+
     // Add search directive if present (with two line breaks after)
     if (searchNamespaces.length > 0 && !options.omitSearchDirective) {
-        lines.push(`search ${searchNamespaces.join(', ')}`)
+        directive('search', `search ${searchNamespaces.join(', ')}`)
         // The migration directive comes first after search, then gamut.
-        if (compiled.migration !== undefined) lines.push(`migration ${compiled.migration}`)
-        if (compiled.gamut !== undefined) lines.push(`gamut ${compiled.gamut}`)
+        if (compiled.migration !== undefined) directive('migration', `migration ${compiled.migration}`)
+        if (compiled.gamut !== undefined) directive('gamut', `gamut ${compiled.gamut}`)
         // The seed directive comes after every other directive.
-        if (compiled.seed !== undefined) lines.push(`seed ${compiled.seed}`)
+        if (compiled.seed !== undefined) directive('seed', `seed ${compiled.seed}`)
         lines.push('') // First blank line after search
     } else if (compiled.seed !== undefined || compiled.gamut !== undefined || compiled.migration !== undefined) {
-        if (compiled.migration !== undefined) lines.push(`migration ${compiled.migration}`)
-        if (compiled.gamut !== undefined) lines.push(`gamut ${compiled.gamut}`)
-        if (compiled.seed !== undefined) lines.push(`seed ${compiled.seed}`)
+        if (compiled.migration !== undefined) directive('migration', `migration ${compiled.migration}`)
+        if (compiled.gamut !== undefined) directive('gamut', `gamut ${compiled.gamut}`)
+        if (compiled.seed !== undefined) directive('seed', `seed ${compiled.seed}`)
         lines.push('')
     }
 
@@ -2251,6 +2341,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
     // Add render directive if present (surface name: o0-o7)
     if (compiled.render) {
         lines.push('')
+        for (const comment of compiled.renderComments ?? []) lines.push(comment)
         lines.push(`render(${compiled.render})`)
     }
 

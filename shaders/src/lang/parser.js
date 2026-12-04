@@ -150,20 +150,27 @@ export function parse(tokens, options = {}) {
     }
 
     /**
-     * Discard any pending COMMENT tokens.
+     * Keep comments written inside a call's parentheses, or inside an array or
+     * object literal, on the AST without changing its shape.
      *
-     * Comments were consumed only between statements and between chain links,
-     * so one written inside a call's parentheses — or an array or object
-     * literal — was `Unexpected token COMMENT`. scene() is the one construct
-     * that routinely runs to forty lines, and annotating its children is the
-     * first thing anyone tries.
+     * Comments were once consumed only between statements and between chain
+     * links, so one written inside a call's parentheses was `Unexpected token
+     * COMMENT`. scene() is the one construct that routinely runs to forty
+     * lines, and annotating its children is the first thing anyone tries.
      *
-     * These are DROPPED rather than attached: an argument list is re-emitted on
-     * one line (see formatSceneAst in unparser.js), where a line comment would
-     * swallow everything after it and the text would no longer reparse.
+     * An argument's comments are the ones written before it, after the comma
+     * that precedes it: `commentsBefore` on the argument's node. The comments
+     * after the last argument are `commentsAtEnd` on the call, the array or the
+     * object. Both are non-enumerable, so the IR, its JSON and every comparison
+     * of it are unchanged. Only the scene emitter (formatSceneAst in
+     * unparser.js) writes them back, with one argument per line. Every other
+     * call is emitted on one line, where a line comment would swallow the rest
+     * of the text, so it still does not write them.
      */
-    function skipComments() {
-        while (peek()?.type === 'COMMENT') advance()
+    function keepComments(node, key, comments) {
+        if (!comments.length || !node || typeof node !== 'object') return
+        const kept = Object.prototype.hasOwnProperty.call(node, key) ? node[key] : []
+        Object.defineProperty(node, key, { value: [...kept, ...comments], enumerable: false, configurable: true, writable: true })
     }
 
     // Random constructs. Their names are contextual: only a call of one of
@@ -216,6 +223,15 @@ export function parse(tokens, options = {}) {
      * offset: phase offset 0..1 (default 0)
      * seed: noise seed (default 1, only used for noise type)
      */
+    /**
+     * A value node made from a call keeps the comments written after the
+     * call's last argument (keepComments). Its arguments' nodes keep their own.
+     */
+    function keepCallComments(call, node) {
+        keepComments(node, 'commentsAtEnd', call.commentsAtEnd ?? [])
+        return node
+    }
+
     function transformOscInvocation(call, nameToken) {
         const args = Array.isArray(call.args) ? call.args : []
         const kwargs = call.kwargs || {}
@@ -570,6 +586,12 @@ export function parse(tokens, options = {}) {
         const parts = []
         const cameraStatements = []
         const trailingComments = []
+        // The comments written before each directive, by its keyword. A
+        // program's header comments are usually before its `search`.
+        const directiveComments = {}
+        const keepDirectiveComments = (directive, comments) => {
+            if (comments.length) directiveComments[directive] = [...(directiveComments[directive] ?? []), ...comments]
+        }
 
         const appendStatement = (stmt) => {
             if (!stmt || typeof stmt !== 'object') { return }
@@ -781,18 +803,22 @@ export function parse(tokens, options = {}) {
                     throw parserError('P004', `'search' directive must appear before other statements at line ${t.line} col ${t.col}`, t)
                 }
                 parseSearchDirective()
+                keepDirectiveComments('search', leadingComments)
                 continue
             }
             if (isSeedDirectiveStart()) {
                 parseSeedDirective()
+                keepDirectiveComments('seed', leadingComments)
                 continue
             }
             if (isGamutDirectiveStart()) {
                 parseGamutDirective()
+                keepDirectiveComments('gamut', leadingComments)
                 continue
             }
             if (isMigrationDirectiveStart()) {
                 parseMigrationDirective()
+                keepDirectiveComments('migration', leadingComments)
                 continue
             }
             if (isPartDeclStart()) {
@@ -838,6 +864,11 @@ export function parse(tokens, options = {}) {
         if (vars.length) { program.vars = vars }
         if (cameraStatements.length) { program.cameraStatements = cameraStatements }
         if (trailingComments.length) { program.trailingComments = trailingComments }
+        // Non-enumerable, so a program's IR is the same with header comments
+        // as without them; the unparser writes them back above each directive.
+        if (Object.keys(directiveComments).length) {
+            Object.defineProperty(program, 'directiveComments', { value: directiveComments, enumerable: false })
+        }
 
         const searchOrder = programSearchOrder.slice()
         let namespaceMeta = cloneNamespaceMeta({
@@ -1414,17 +1445,18 @@ export function parse(tokens, options = {}) {
         let keyword = false
         let positional = false
         const allowMixed = true
-        skipComments()
+        // The comments not yet given to an argument (keepComments).
+        let pending = collectComments()
         if (peek().type !== 'RPAREN') {
             while (true) {
-                skipComments()
+                pending.push(...collectComments())
                 if (peek().type === 'IDENT' && tokens[current + 1]?.type === 'COLON') {
                     if (positional && !allowMixed) {
                         const t = peek()
                         throw parserError('P007', `Cannot mix positional and keyword arguments at line ${t.line} col ${t.col}`, t)
                     }
                     keyword = true
-                    parseKwarg(kwargs)
+                    parseKwarg(kwargs, pending)
                 } else {
                     if (keyword && !allowMixed) {
                         const t = peek()
@@ -1432,11 +1464,12 @@ export function parse(tokens, options = {}) {
                     }
                     positional = true
                     args.push(parseArg())
+                    keepComments(args[args.length - 1], 'commentsBefore', pending)
                 }
-                skipComments()
+                pending = collectComments()
                 if (peek().type !== 'COMMA') break
                 advance()
-                skipComments()
+                pending.push(...collectComments())
                 if (peek().type === 'RPAREN') break
             }
         }
@@ -1445,6 +1478,7 @@ export function parse(tokens, options = {}) {
         // scene compiler as raw AST and it reports errors from `loc`; without
         // this every scene diagnostic reads "line 0 col 0".
         const call = {type: 'Call', name: nameToken.lexeme, args, loc: {line: nameToken.line, col: nameToken.col}}
+        keepComments(call, 'commentsAtEnd', pending)
         if (keyword) call.kwargs = kwargs
         if (nameToken.lexeme === 'from') {
             return transformFromInvocation(call, nameToken)
@@ -1461,15 +1495,15 @@ export function parse(tokens, options = {}) {
             const hasOnlyOscKwargs = kwargs && Object.keys(kwargs).length > 0 &&
                 Object.keys(kwargs).every(k => oscKwargs.has(k))
             if (hasTypeKwarg || firstArgIsOscKind || isBareOsc || hasOnlyOscKwargs) {
-                return transformOscInvocation(call, nameToken)
+                return keepCallComments(call, transformOscInvocation(call, nameToken))
             }
             // Fall through to return as regular Call node for synth effect
         }
         if (nameToken.lexeme === 'midi') {
-            return transformMidiInvocation(call, nameToken)
+            return keepCallComments(call, transformMidiInvocation(call, nameToken))
         }
         if (nameToken.lexeme === 'audio') {
-            return transformAudioInvocation(call, nameToken)
+            return keepCallComments(call, transformAudioInvocation(call, nameToken))
         }
         // read() is a pipeline built-in for reading 2D surfaces (semantic inverse of write)
         if (nameToken.lexeme === 'read') {
@@ -1612,16 +1646,19 @@ export function parse(tokens, options = {}) {
                 const bracketPosition = token.position
                 advance()
                 const elements = []
-                skipComments()
+                // Comments stay with the element that follows them (keepComments).
+                let pending = collectComments()
                 if (peek().type !== 'RBRACKET') {
                     elements.push(parseArg())
-                    skipComments()
+                    keepComments(elements[elements.length - 1], 'commentsBefore', pending)
+                    pending = collectComments()
                     while (peek().type === 'COMMA') {
                         advance()
-                        skipComments()
+                        pending.push(...collectComments())
                         if (peek().type === 'RBRACKET') break
                         elements.push(parseArg())
-                        skipComments()
+                        keepComments(elements[elements.length - 1], 'commentsBefore', pending)
+                        pending = collectComments()
                     }
                 }
                 if (peek().type !== 'RBRACKET') {
@@ -1630,6 +1667,7 @@ export function parse(tokens, options = {}) {
                 }
                 advance()
                 const arrayNode = {type: 'ArrayLiteral', elements, loc: { line: startLine, col: startCol }}
+                keepComments(arrayNode, 'commentsAtEnd', pending)
                 // Private source provenance for structured diagnostics; the public
                 // AST shape (loc line/col and enumeration) is unchanged.
                 if (bracketPosition) {
@@ -1736,26 +1774,31 @@ export function parse(tokens, options = {}) {
             case 'LBRACE': {
                 advance()
                 const properties = {}
-                skipComments()
+                // Comments stay with the property that follows them (keepComments).
+                let pending = collectComments()
                 if (peek().type !== 'RBRACE') {
                     const key = expect('IDENT', 'Expected property name').lexeme
                     expect('COLON', "Expect ':'")
-                    skipComments()
+                    pending.push(...collectComments())
                     properties[key] = parseAdditive()
-                    skipComments()
+                    keepComments(properties[key], 'commentsBefore', pending)
+                    pending = collectComments()
                     while (peek().type === 'COMMA') {
                         advance()
-                        skipComments()
+                        pending.push(...collectComments())
                         if (peek().type === 'RBRACE') break
                         const nextKey = expect('IDENT', 'Expected property name').lexeme
                         expect('COLON', "Expect ':'")
-                        skipComments()
+                        pending.push(...collectComments())
                         properties[nextKey] = parseAdditive()
-                        skipComments()
+                        keepComments(properties[nextKey], 'commentsBefore', pending)
+                        pending = collectComments()
                     }
                 }
                 expect('RBRACE', "Expect '}'")
-                return {type: 'Object', properties, loc: locOf(token)}
+                const objectNode = {type: 'Object', properties, loc: locOf(token)}
+                keepComments(objectNode, 'commentsAtEnd', pending)
+                return objectNode
             }
             default:
                 throw parserError('P001', `Unexpected token ${token.type} at line ${token.line} col ${token.col}`, token)
@@ -1776,16 +1819,18 @@ export function parse(tokens, options = {}) {
         return node.value
     }
 
-    function parseKwarg(obj) {
+    function parseKwarg(obj, before = []) {
         const key = expect('IDENT', 'Expected identifier').lexeme
         expect('COLON', "Expect ':'")
-        skipComments()
+        // Comments before the key and after its colon both stay with the value.
+        const comments = [...before, ...collectComments()]
         if (!exprStartTokens.has(peek().type)) {
             const t = peek()
             throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)
         }
         const at = peek()
         obj[key] = parseArg()
+        keepComments(obj[key], 'commentsBefore', comments)
         // An element id's diagnostics point at its value, whatever its form.
         if (key === '_id' && obj[key] && typeof obj[key] === 'object' && !obj[key].loc) {
             obj[key].loc = locOf(at)

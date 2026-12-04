@@ -12,8 +12,16 @@
  */
 
 import assert from 'node:assert'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { compile } from '../src/lang/index.js'
+import { lex } from '../src/lang/lexer.js'
 import { unparse } from '../src/lang/unparser.js'
+import { mergeIntoEnums } from '../src/lang/enums.js'
+import { stdEnums } from '../src/lang/std_enums.js'
+import { registerStarterOps } from '../src/lang/validator.js'
+import { CanvasRenderer, isStarterEffect } from '../src/renderer/canvas.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 
 let passed = 0
@@ -31,8 +39,12 @@ function test(name, fn) {
     }
 }
 
+// Every program this file round-trips, for the lossless checks at its end.
+const cases = []
+
 /** parse -> unparse -> parse -> unparse; the two texts must agree. */
 function assertStable(src, label) {
+    cases.push({ label, src })
     const once = unparse(compile(src))
     assert.ok(!/\[object Object\]/.test(once), `${label}: unparsed to [object Object]:\n${once}`)
     let twice
@@ -152,7 +164,7 @@ render(o0)`
 // ---------------------------------------------------------------------------
 
 test('a volume() scene child round-trips and recompiles to the same IR', () => {
-    const src = `search synth
+    const src = `search synth, synth3d
 noise3d().write3d(vol0, geo0)
 scene(
   camera(fov: 60, pos: [0, 2, -6]),
@@ -200,7 +212,7 @@ render(o0)`
 // ---------------------------------------------------------------------------
 
 test('volume() mode round-trips and recompiles to the same IR', () => {
-    const src = `search synth
+    const src = `search synth, synth3d
 noise3d().write3d(vol0, geo0)
 scene(
   camera(fov: 60, pos: [0, 2, -6]),
@@ -391,6 +403,236 @@ render(o0)`
     assert.strictEqual(position[2].channel, 2)
     assert.strictEqual(position[2].id, 'right')
     assert.deepStrictEqual(compileScene(compile(out)), original)
+})
+
+// ---------------------------------------------------------------------------
+// Lossless round trips (scene-preview design, Section 9, case 5).
+//
+// A scene program round-trips losslessly when parse and unparse give the
+// same IR, every comment survives, and a second unparse gives the same text:
+// the text reaches a fixed point after one normalization. The normalizations
+// that stay are settings before children inside scene() and group(), and
+// osc() written with its defaults.
+//
+// The effects these programs name are registered first, as the renderer
+// registers them, so that each program compiles in full. The checks above ran
+// before that, as they always have.
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const SCENE_FIXTURES = [
+    ...fs.readdirSync(path.join(root, 'demo/shaders/scenes')).filter(name => name.endsWith('.dsl')).sort()
+        .map(name => `demo/shaders/scenes/${name}`),
+    // Case 2's programs.
+    'shaders/tests/fixtures/camera/shared-camera.dsl',
+    'shaders/tests/fixtures/camera/shared-camera-ortho.dsl',
+]
+
+const renderer = new CanvasRenderer({ basePath: pathToFileURL(path.join(root, 'shaders')).href })
+const manifest = JSON.parse(fs.readFileSync(path.join(root, 'shaders/effects/manifest.json'), 'utf8'))
+const starters = []
+for (const id of Object.keys(manifest).sort()) {
+    const [namespace, name] = id.split('/')
+    const effect = await renderer.loadEffectDefinition(namespace, name)
+    const choices = renderer.registerEffectWithRuntime(effect)
+    if (choices) await mergeIntoEnums(choices)
+    if (manifest[id].starter || isStarterEffect(effect)) starters.push(name, `${namespace}.${name}`)
+}
+await mergeIntoEnums(stdEnums)
+registerStarterOps(starters)
+
+const commentsOf = text => lex(text).filter(token => token.type === 'COMMENT').map(token => token.lexeme.trim())
+// The IR without what records only how the text was written: source
+// positions, and the raw keyword syntax that the unparser normalizes (a
+// default value omitted, read(o1) written as o1).
+const irOf = text => JSON.stringify(compile(text), (key, value) =>
+    ['line', 'col', 'loc', 'position', 'rawKwargs'].includes(key) ? undefined : value)
+
+/** The lossless round trip of one program. Returns its first unparse. */
+function assertLossless(src, label) {
+    const errors = (compile(src).diagnostics ?? []).filter(diagnostic => diagnostic.severity === 'error')
+    assert.deepStrictEqual(errors.map(error => error.message), [], `${label}: the program must compile`)
+    const once = unparse(compile(src))
+    assert.strictEqual(irOf(once), irOf(src), `${label}: the IR changed`)
+    const kept = commentsOf(once)
+    const lost = commentsOf(src).filter(comment => !kept.includes(comment))
+    assert.deepStrictEqual(lost, [], `${label}: comments were lost`)
+    assert.strictEqual(kept.length, commentsOf(src).length, `${label}: a comment was written twice`)
+    assert.strictEqual(unparse(compile(once)), once, `${label}: a second unparse changed the text`)
+    return once
+}
+
+for (const file of SCENE_FIXTURES) {
+    test(`the scene fixture ${file} round-trips losslessly`, () => {
+        assertLossless(fs.readFileSync(path.join(root, file), 'utf8'), file)
+    })
+}
+
+test('every program of this file round-trips losslessly', () => {
+    assert.ok(cases.length >= 20, 'the programs above were recorded')
+    const failures = []
+    for (const { label, src } of cases) {
+        try { assertLossless(src, label) } catch (error) { failures.push(error.message.split('\n')[0]) }
+    }
+    assert.deepStrictEqual(failures, [])
+})
+
+test('comments inside scene() survive, each with what it was written before', () => {
+    const src = `// A header comment
+search synth, filter
+
+// before the scene statement
+scene(
+  // before a setting
+  ambient: 0.15,
+  background: [
+    // inside an array
+    0.05, 0.05, 0.1
+  ],
+  camera(
+    // inside the camera
+    fov: 60, pos: [0, 3, 8], target: [0, 0, 0]
+  ),
+  // before a group
+  group(id: "rig",
+    // before a child of the group
+    mesh("sphere", radius: 1.5, pos: [0, 1, 0])
+      // before the material
+      .material(solid(color: [0.9, 0.9, 0.95]))
+    // at the end of the group
+  ),
+  mesh("box", size: [1, 1, 1]), // after a child
+  // at the end of the scene
+).write(o0)
+
+// before render
+render(o0)
+// at the end of the program`
+    const out = assertLossless(src, 'every comment position')
+    const lines = out.split('\n')
+    const after = (comment) => lines[lines.findIndex(line => line.trim() === comment) + 1].trim()
+    assert.strictEqual(lines[0], '// A header comment')
+    assert.strictEqual(after('// A header comment'), 'search synth, filter')
+    assert.strictEqual(after('// before a setting'), 'ambient: 0.15,')
+    assert.strictEqual(after('// inside an array'), '0.05,')
+    assert.strictEqual(after('// inside the camera'), 'fov: 60,')
+    assert.strictEqual(after('// before a group'), 'group(')
+    assert.strictEqual(after('// before a child of the group'), 'mesh("sphere", radius: 1.5, pos: [0, 1, 0])')
+    assert.strictEqual(after('// before the material'), '.material(solid(color: [0.9, 0.9, 0.95]))')
+    assert.strictEqual(after('// at the end of the group'), '),')
+    assert.strictEqual(after('// at the end of the scene'), ')')
+    assert.strictEqual(after('// before render'), 'render(o0)')
+    assert.strictEqual(lines[lines.length - 1], '// at the end of the program')
+    // A comment after a comma is written before the argument that follows it,
+    // here the end of the scene; it stays there on the next pass.
+    assert.strictEqual(after('// after a child'), '// at the end of the scene')
+})
+
+test('a comment moves with its argument when settings are put before children', () => {
+    const src = `search synth
+scene(
+  // the box
+  mesh("box"),
+  // the setting
+  ambient: 0.2,
+  group(
+    // the spin
+    rot: [0, osc(), 0],
+    mesh("sphere")
+  )
+).write(o0)
+render(o0)`
+    const out = assertLossless(src, 'settings before children')
+    const lines = out.split('\n').map(line => line.trim())
+    assert.deepStrictEqual(lines.slice(lines.indexOf('scene(') + 1, lines.indexOf('scene(') + 5),
+        ['// the setting', 'ambient: 0.2,', '// the box', 'mesh("box"),'])
+    // osc() is written with its defaults, and the comment before it stays.
+    const spin = lines.indexOf('// the spin')
+    assert.ok(spin > 0 && /^rot: \[0, osc\(type: oscKind\.\w+, min: 0, max: 1, speed: 1, offset: 0, seed: 1\), 0\],$/.test(lines[spin + 1]),
+        `the spin and its comment:\n${out}`)
+})
+
+test('comments inside osc(), midi() and audio() in a scene survive', () => {
+    const src = `search synth
+scene(
+  camera(fov: 60, pos: [0, 0, 5]),
+  group(
+    rot: [0, osc(
+      // a slow turn
+      type: oscKind.saw,
+      // once a loop
+      speed: 1
+      // and nothing else
+    ), 0],
+    mesh("sphere", pos: [midi(
+      // the first channel
+      channel: 1
+    ), audio(
+      // the low band
+      band: audioBand.low
+      // at the end of the audio
+    ), 0])
+  )
+).write(o0)
+render(o0)`
+    const out = assertLossless(src, 'value node comments')
+    const lines = out.split('\n').map(line => line.trim())
+    const after = comment => lines[lines.indexOf(comment) + 1]
+    assert.strictEqual(after('// a slow turn'), 'type: oscKind.saw,')
+    assert.strictEqual(after('// once a loop'), 'speed: 1,')
+    assert.strictEqual(after('// and nothing else'), '),')
+    assert.strictEqual(after('// the first channel'), 'channel: 1,')
+    assert.strictEqual(after('// the low band'), 'band: audioBand.low,')
+    assert.strictEqual(after('// at the end of the audio'), '),')
+})
+
+test('a scene in a part or a structured plan keeps its comments', () => {
+    const scene = `scene(
+  // the camera
+  camera(fov: 60, pos: [0, 0, 5]),
+  mesh("box", size: [1, 1, 1])
+  // at the end of the scene
+)`
+    for (const [label, src] of [
+        ['a part whose head is the scene', `search synth, filter\npart p {\n  ${scene}.write(o0)\n}\nrender(o0)`],
+        ['a scene that uses a part', `search synth, filter\npart p {\n  .bloom()\n}\n${scene}.use(p).write(o0)\nrender(o0)`],
+        ['a scene with a maybe tail', `search synth, filter\n${scene}.maybe(0.5) {\n  .bloom()\n}.write(o0)\nrender(o0)`],
+        ['a scene in an if block', `search synth\nif (true) {\n  ${scene}.write(o0)\n}\nrender(o0)`],
+    ]) {
+        const out = assertLossless(src, label)
+        const lines = out.split('\n').map(line => line.trim())
+        assert.strictEqual(lines[lines.indexOf('// the camera') + 1], 'camera(fov: 60, pos: [0, 0, 5]),', `${label}:\n${out}`)
+        assert.strictEqual(lines[lines.indexOf('// at the end of the scene') + 1], ')', `${label}:\n${out}`)
+    }
+})
+
+test('the review\'s reproductions keep their comments', () => {
+    // Each program lost its one comment on the first unparse.
+    const node = value => `search synth\nscene(\n  mesh("sphere", pos: [${value}, 0, 0])\n).write(o0)\nrender(o0)`
+    for (const [label, src] of [
+        ['an osc() field comment', node('osc(\n  // its speed\n  speed: 1)')],
+        ['an empty osc() closing comment', node('osc(\n  // nothing set\n)')],
+        ['a midi() field comment', node('midi(\n  // its channel\n  channel: 1)')],
+        ['an audio() argument comment', node('audio(\n  // its band\n  audioBand.low)')],
+        ['a scene in a part that use() places', `search synth
+part globe {
+  scene(
+    // retain comment in part scene
+    mesh("sphere")).write(o0)
+}
+use(globe)
+render(o0)`],
+    ]) {
+        assertLossless(src, label)
+    }
+})
+
+test('a scene without comments keeps its layout', () => {
+    // Comments are what lay a call out one argument per line; without them
+    // every call but scene() and group() stays on one line, as before.
+    const out = assertLossless(`search synth
+scene(camera(fov: 60, pos: [0, 0, 5]), mesh("box", size: [1, 1, 1])).write(o0)
+render(o0)`, 'no comments')
+    assert.ok(out.includes('\n  camera(fov: 60, pos: [0, 0, 5]),\n  mesh("box", size: [1, 1, 1])\n'), out)
 })
 
 console.log(`\nScene round-trip: ${passed} passed, ${failed} failed`)

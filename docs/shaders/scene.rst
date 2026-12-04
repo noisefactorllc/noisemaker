@@ -1086,8 +1086,17 @@ Limits
   produce ``0..1``.
 - ``volume()`` samples a fixed 64-cube atlas.
 - A program re-emitted from its parsed form (as the demo does on a parameter
-  change) comes back with the whole ``scene()`` on one line and its interior
-  comments removed.
+  change) keeps its meaning and its comments, but not its layout. It keeps
+  every comment between statements and between chain links, and every comment
+  inside ``scene()``, including inside ``osc()``, ``midi()`` and ``audio()``,
+  and in a scene written in a ``part`` or a block. Inside a scene, ``scene()``
+  and ``group()`` are written one argument per line, settings before children,
+  and any other call, array or object with a comment inside it is written the
+  same way. A comment stays with the argument written after it; one after a
+  call's last argument stays at its end. ``osc()``, ``midi()`` and ``audio()``
+  are written with their defaults. Outside a scene, a call is written on one
+  line, so a comment inside its parentheses is not kept. Re-emitting the result
+  changes nothing.
 - The two backends agree to within float noise; what remains is listed under
   :ref:`shader-deferred-rendering`.
 

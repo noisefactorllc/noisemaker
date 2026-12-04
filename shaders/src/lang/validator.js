@@ -115,6 +115,25 @@ export function clamp(value, min, max) {
     return value
 }
 
+// The comments the parser keeps inside calls, arrays and objects
+// (keepComments in parser.js) are non-enumerable, so that the IR does not
+// change. Every copy of a scene node carries them over itself, so that the
+// unparser can write them back.
+// A chain link's `leadingComments` is carried only where it is non-enumerable,
+// as substitute() keeps it inside scene(); an enumerable one is copied with
+// the node's other fields.
+const KEPT_COMMENTS = ['commentsBefore', 'commentsAtEnd', 'leadingComments']
+function carryComments(from, to) {
+    if (!from || typeof from !== 'object' || !to || typeof to !== 'object' || from === to) return to
+    for (const key of KEPT_COMMENTS) {
+        const field = Object.getOwnPropertyDescriptor(from, key)
+        if (field && !field.enumerable && !Object.prototype.hasOwnProperty.call(to, key)) {
+            Object.defineProperty(to, key, { value: field.value, enumerable: false, configurable: true, writable: true })
+        }
+    }
+    return to
+}
+
 function toBoolean(value) {
     return typeof value === 'number' ? value !== 0 : !!value
 }
@@ -870,7 +889,7 @@ export function validate(ast, options = {}) {
     function withLiteralSource(node, result) {
         const source = sceneProgram && literalSources.get(node)
         if (source) literalSources.set(result, source)
-        return result
+        return carryComments(node, result)
     }
 
     // Each read owns its entire graph. Repeated references within that value
@@ -904,7 +923,7 @@ export function validate(ast, options = {}) {
                     }
                 }
             }
-            return out
+            return carryComments(value, out)
         }
         return copy(node)
     }
@@ -1239,7 +1258,15 @@ export function validate(ast, options = {}) {
                     for (const [k,v] of Object.entries(c.kwargs)) kw[k] = substitute(v, resolving)
                     mappedCall.kwargs = kw
                 }
-                return withLiteralSource(c, resolveCall(mappedCall))
+                const link = withLiteralSource(c, resolveCall(mappedCall))
+                // Inside scene(), a comment before a link of a chain stays with
+                // the link for the scene emitter. Not enumerable, so the
+                // compiled output is unchanged.
+                if (inScene && c.leadingComments?.length && link && typeof link === 'object' &&
+                    !Object.prototype.hasOwnProperty.call(link, 'leadingComments')) {
+                    Object.defineProperty(link, 'leadingComments', { value: c.leadingComments, enumerable: false, configurable: true, writable: true })
+                }
+                return link
             })
             return withLiteralSource(node, {type:'Chain', chain:mapped})
         }
@@ -1384,7 +1411,7 @@ export function validate(ast, options = {}) {
         if ((node.type === 'ArrayLiteral' || node.type === 'Object') && node._sceneLiteralLimit) {
             mapped._sceneLiteralLimit = source ?? node.loc ?? {}
         }
-        return mapped
+        return carryComments(node, mapped)
     }
 
     // Remove the marks this function leaves on call and array literal nodes
@@ -3428,6 +3455,11 @@ export function validate(ast, options = {}) {
     // every other program is unchanged, and kept by a copy.
     if (draws) result.draws = true
     if (ast.trailingComments) { result.trailingComments = ast.trailingComments }
+    // The comments before each directive, kept for the unparser as the
+    // parser keeps them: non-enumerable, so the IR does not change.
+    if (ast.directiveComments) Object.defineProperty(result, 'directiveComments', { value: ast.directiveComments, enumerable: false })
+    // The comments before render(), likewise: the compiled render is its name.
+    if (ast.render?.leadingComments?.length) Object.defineProperty(result, 'renderComments', { value: ast.render.leadingComments, enumerable: false })
     // The plans in source order. A let's `planIndex` points into this list,
     // so the unparser can keep statement order after hosts remove plans.
     Object.defineProperty(result, 'planOrder', { value: plans.slice(), enumerable: false })

@@ -162,4 +162,51 @@ noise().bloom().write(o1)`
     }
 })
 
+test('Comments before the search directive survive round-trip', () => {
+    // A program's header comment is written before its search directive.
+    const source = `// Header: what this program draws
+// and how
+search synth
+
+noise().write(o0)`
+    const result = roundTrip(source)
+    if (!result.startsWith('// Header: what this program draws\n// and how\nsearch synth')) {
+        throw new Error(`Expected the header comments before search. Got:\n${result}`)
+    }
+    if (roundTrip(result) !== result) throw new Error(`Expected a fixed point. Got:\n${roundTrip(result)}`)
+})
+
+test('A comment before render() survives round-trip', () => {
+    const source = `search synth
+
+noise().write(o0)
+
+// show it
+render(o0)`
+    const result = roundTrip(source)
+    if (!result.includes('// show it\nrender(o0)')) {
+        throw new Error(`Expected the comment before render. Got:\n${result}`)
+    }
+    if (roundTrip(result) !== result) throw new Error(`Expected a fixed point. Got:\n${roundTrip(result)}`)
+})
+
+test('Comments inside scene() survive round-trip', () => {
+    const source = `search synth
+
+scene(
+  // the camera
+  camera(fov: 60, pos: [0, 0, 5]),
+  mesh("box",
+    // its size
+    size: [1, 1, 1]
+  )
+  // nothing else
+).write(o0)`
+    const result = roundTrip(source)
+    for (const comment of ['// the camera', '// its size', '// nothing else']) {
+        if (!result.includes(comment)) throw new Error(`Expected ${comment} in output. Got:\n${result}`)
+    }
+    if (roundTrip(result) !== result) throw new Error(`Expected a fixed point. Got:\n${roundTrip(result)}`)
+})
+
 console.log('\n=== Comment Round-Trip Tests Complete ===')
