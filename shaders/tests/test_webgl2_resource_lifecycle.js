@@ -617,6 +617,82 @@ test('a swap refused mid-rebuild restores the accepted graph and its GPU resourc
     assertAllReleased(live, doubleDeletes, 'mid-rebuild refusal + destroy')
 })
 
+test('a repeatable late init-hook failure cannot abort the rollback cleanup', async () => {
+    const { gl, live, doubleDeletes } = createTrackingGL({ activeUniformBlocks: 1 })
+    const backend = new WebGL2Backend(gl, null)
+    await backend.init()
+
+    const texSpec = { width: 8, height: 8, format: 'rgba16f' }
+    const graphA = {
+        passes: [
+            { id: 'a0', program: 'prog_a', inputs: { src: 'global_gA' }, outputs: { color: 'texA' } },
+            { id: 'a1', program: 'prog_b', inputs: { src: 'texA' }, outputs: { color: 'o0' } }
+        ],
+        programs: new Map([['prog_a', VALID_SPEC], ['prog_b', VALID_SPEC]]),
+        textures: new Map([['texA', texSpec], ['global_gA', { ...texSpec }]])
+    }
+    const graphB = {
+        passes: [
+            { id: 'b0', program: 'prog_c', inputs: { src: 'global_gB' }, outputs: { color: 'texB' } },
+            { id: 'b1', program: 'prog_b', inputs: { src: 'texB' }, outputs: { color: 'o0' } },
+            { id: 'b2', program: 'prog_a', inputs: { src: 'global_gA' }, outputs: { color: 'o1' } }
+        ],
+        programs: new Map([['prog_c', VALID_SPEC], ['prog_b', VALID_SPEC], ['prog_a', VALID_SPEC]]),
+        textures: new Map([
+            ['texB', texSpec],
+            ['global_gB', { ...texSpec }],
+            ['global_gA', { width: 16, height: 16, format: 'rgba16f' }]
+        ])
+    }
+
+    const pipeline = new Pipeline(graphA, backend)
+    pipeline.width = 8
+    pipeline.height = 8
+    assert(swapGraph(pipeline, graphA), 'first install must succeed')
+    await pipeline.compilePrograms(graphA)
+
+    // Pin the exact accepted records before the refused swap: the rollback
+    // must hand back these very handles, not rebuilt stand-ins.
+    const acceptedTexA = backend.textures.get('texA')
+    const acceptedRead = backend.textures.get('global_gA_read')
+    const acceptedWrite = backend.textures.get('global_gA_write')
+    const surfacesBefore = new Map(pipeline.surfaces)
+
+    // The late hook fails every time. The forward swap refuses at the hook
+    // step, after the candidate already reshaped accepted surfaces, and the
+    // rollback's hook phase fails again — the cleanup must still complete.
+    pipeline.initLifecycleEffects = () => {
+        throw { code: 'ERR_INIT_HOOK' }
+    }
+
+    await pipeline.compilePrograms(graphB)
+    assertEqual(swapGraph(pipeline, graphB), false, 'the swap must refuse')
+
+    assertEqual(pipeline.graph, graphA, 'the accepted graph must stay installed')
+    assertEqual(backend.textures.get('texA'), acceptedTexA,
+        'the accepted texA record must be handed back as the same handle')
+    assertEqual(backend.textures.get('global_gA_read'), acceptedRead,
+        'the accepted gA read record must be handed back as the same handle')
+    assertEqual(backend.textures.get('global_gA_write'), acceptedWrite,
+        'the accepted gA write record must be handed back as the same handle')
+    assertEqual(backend.textures.get('global_gA_read').width, 8,
+        'the accepted surface must be back at its accepted size')
+    for (const [name, surface] of surfacesBefore) {
+        assertEqual(pipeline.surfaces.get(name), surface, `surface ${name} must survive`)
+    }
+    assert(!backend.textures.has('texB') && !backend.textures.has('global_gB_read') &&
+        !backend.textures.has('global_gB_write'),
+        'candidate allocations must be reclaimed despite the hook failure')
+    assert(!backend.programs.has('prog_c'),
+        'a program no accepted pass renders with must be released despite the hook failure')
+    assert(backend.programs.has('prog_a') && backend.programs.has('prog_b'),
+        'accepted programs must survive the refusal')
+    assertEqual(doubleDeletes.length, 0, 'no GL double-deletes on a hook-failure refusal')
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'hook-failure refusal + destroy')
+})
+
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

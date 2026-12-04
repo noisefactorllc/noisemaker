@@ -138,3 +138,173 @@ console.log('PASS: typed audio uniform and declared 3D sampler bindings')
         globalThis.GPUBufferUsage = previousUsage
     }
 }
+
+{
+    const backend = Object.create(WebGPUBackend.prototype)
+    const destroyed = []
+    const track = (label) => {
+        const resource = {
+            label,
+            destroyed: false,
+            destroy() {
+                this.destroyed = true
+                destroyed.push(this)
+            }
+        }
+        return resource
+    }
+    backend.defaultVertexModule = track('default-vertex')
+    const program = {
+        pipeline: track('eager-pipeline'),
+        pipelines: new Map([['main', track('pipelines-main')]]),
+        pipelineCache: new Map([['mrt', track('cache-mrt')]]),
+        module: track('module'),
+        fragmentModule: track('fragment-module'),
+        vertexModule: backend.defaultVertexModule
+    }
+
+    backend.releaseProgram(program)
+    for (const label of ['eager-pipeline', 'pipelines-main', 'cache-mrt', 'module', 'fragment-module']) {
+        assert.equal(destroyed.filter(resource => resource.label === label).length, 1,
+            `releaseProgram must destroy ${label} exactly once`)
+    }
+    assert.equal(program.pipeline, null, 'the eager pipeline reference must clear')
+    assert.equal(program.pipelineCache.size, 0, 'the pipeline cache must clear')
+    assert.equal(program.pipelines.size, 0, 'the pipelines map must clear')
+    assert.equal(backend.defaultVertexModule.destroyed, false,
+        'the shared default vertex module must outlive the program')
+
+    backend.releaseProgram(program)
+    for (const label of ['eager-pipeline', 'pipelines-main', 'cache-mrt']) {
+        assert.equal(destroyed.filter(resource => resource.label === label).length, 1,
+            `a second release must not destroy the ${label} again`)
+    }
+    backend.releaseProgram(null)
+    assert.equal(destroyed.length, 7,
+        'the second release only re-destroys the idempotent GPU modules')
+}
+console.log('PASS: releaseProgram tears down pipelines and modules once and is safe to repeat')
+
+{
+    // swapGraph rollback on a WebGPU-shaped resource model: a repeatable
+    // late init-hook failure must not abort the cleanup, and the accepted
+    // records must come back as the same handles with their contents.
+    const { Pipeline } = await import('../src/runtime/pipeline.js')
+    const { Backend } = await import('../src/runtime/backend.js')
+    const { swapGraph } = await import('../src/runtime/compiler.js')
+
+    class WebGPUShapedBackend extends Backend {
+        constructor() {
+            super(null)
+            this.textures = new Map()
+            this.programs = new Map()
+            this.destroyLog = []
+        }
+
+        createTexture(id, spec) {
+            const record = {
+                id,
+                handle: `tex_${id}`,
+                width: spec.width,
+                height: spec.height,
+                format: spec.format,
+                contents: []
+            }
+            this.textures.set(id, record)
+            return record
+        }
+
+        destroyTexture(id) {
+            const record = this.textures.get(id)
+            this.textures.delete(id)
+            this.destroyLog.push(record ?? id)
+        }
+
+        copyTexture(srcId, dstId) {
+            const src = this.textures.get(srcId)
+            const dst = this.textures.get(dstId)
+            if (src && dst) dst.contents = src.contents.slice()
+        }
+
+        async compileProgram(id, spec) {
+            const record = { id, handle: `prog_${id}`, type: spec.type || 'render' }
+            this.programs.set(id, record)
+            return record
+        }
+
+        releaseProgram(id) {
+            const record = this.programs.get(id)
+            this.programs.delete(id)
+            if (record) this.destroyLog.push(record)
+        }
+    }
+
+    const backend = new WebGPUShapedBackend()
+    const texSpec = { width: 8, height: 8, format: 'rgba16f' }
+    const programSpec = { type: 'render' }
+    const graphA = {
+        passes: [
+            { id: 'a0', program: 'prog_a', inputs: { src: 'global_gA' }, outputs: { color: 'texA' } },
+            { id: 'a1', program: 'prog_b', inputs: { src: 'texA' }, outputs: { color: 'o0' } }
+        ],
+        programs: new Map([['prog_a', programSpec], ['prog_b', programSpec]]),
+        textures: new Map([['texA', texSpec], ['global_gA', { ...texSpec }]])
+    }
+    const graphB = {
+        passes: [
+            { id: 'b0', program: 'prog_c', inputs: { src: 'global_gB' }, outputs: { color: 'texB' } },
+            { id: 'b1', program: 'prog_b', inputs: { src: 'texB' }, outputs: { color: 'o0' } },
+            { id: 'b2', program: 'prog_a', inputs: { src: 'global_gA' }, outputs: { color: 'o1' } }
+        ],
+        programs: new Map([['prog_c', programSpec], ['prog_b', programSpec], ['prog_a', programSpec]]),
+        textures: new Map([
+            ['texB', texSpec],
+            ['global_gB', { ...texSpec }],
+            ['global_gA', { width: 16, height: 16, format: 'rgba16f' }]
+        ])
+    }
+
+    const pipeline = new Pipeline(graphA, backend)
+    pipeline.width = 8
+    pipeline.height = 8
+    assert.equal(swapGraph(pipeline, graphA), true, 'first install must succeed')
+    await pipeline.compilePrograms(graphA)
+    const acceptedRead = backend.textures.get('global_gA_read')
+    acceptedRead.contents.push('accepted-state')
+    const acceptedWrite = backend.textures.get('global_gA_write')
+    const acceptedTexA = backend.textures.get('texA')
+
+    // The late hook fails every time, so the forward swap refuses at the
+    // hook step and the rollback's hook phase fails again.
+    pipeline.initLifecycleEffects = () => {
+        throw { code: 'ERR_INIT_HOOK' }
+    }
+    await pipeline.compilePrograms(graphB)
+    assert.equal(swapGraph(pipeline, graphB), false, 'the swap must refuse')
+
+    assert.equal(pipeline.graph, graphA, 'the accepted graph must stay installed')
+    assert.equal(backend.textures.get('global_gA_read'), acceptedRead,
+        'the accepted gA read record must come back as the same handle')
+    assert.equal(backend.textures.get('global_gA_write'), acceptedWrite,
+        'the accepted gA write record must come back as the same handle')
+    assert.equal(acceptedRead.width, 8, 'the accepted surface must be back at its accepted size')
+    assert.deepEqual(acceptedRead.contents, ['accepted-state'],
+        'the accepted surface contents must survive the refused candidate')
+    assert.equal(backend.textures.get('texA'), acceptedTexA,
+        'the accepted texA record must come back as the same handle')
+    assert(!backend.textures.has('texB') && !backend.textures.has('global_gB_read') &&
+        !backend.textures.has('global_gB_write'),
+        'candidate allocations must be reclaimed despite the hook failure')
+    assert(!backend.programs.has('prog_c'),
+        'a program no accepted pass renders with must be released despite the hook failure')
+    assert(backend.programs.has('prog_a') && backend.programs.has('prog_b'),
+        'accepted programs must survive the refusal')
+    const counts = new Map()
+    for (const entry of backend.destroyLog) {
+        counts.set(entry, (counts.get(entry) ?? 0) + 1)
+    }
+    for (const [entry, count] of counts) {
+        assert.equal(count, 1, `a refused swap must not double-destroy ${JSON.stringify(entry)}`)
+    }
+}
+console.log('PASS: WebGPU-shaped swapGraph rollback survives a repeatable init-hook failure')
