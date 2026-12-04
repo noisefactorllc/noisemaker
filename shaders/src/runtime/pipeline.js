@@ -631,6 +631,7 @@ export class Pipeline {
         // The per-step state of the graph that this one replaced (swapGraph()),
         // for a move from a position key (isRenameOf()). A new pipeline has none.
         this.previousStepStateKeys = null
+        this._renameStateTextureIds = new Set()
         this.backend = backend
         // The view context effect passes take their view globals from. A
         // renderer passes its own, which its scene renderer also reads; a
@@ -674,6 +675,9 @@ export class Pipeline {
         this.lastTime = 0
         this._hasTimeReference = false
         this.surfaces = new Map()        // Global surfaces (o0-o7)
+        // Surface names the current graph declares; pruneReplacedResources()
+        // drops every other dynamic surface after a graph swap.
+        this._activeSurfaceNames = null
         this._mipTargets = []            // Texture ids whose mip chains regenerate each frame
         this.globalUniforms = {}
         this.width = 0
@@ -987,6 +991,115 @@ export class Pipeline {
         }
 
         return null
+    }
+
+    /**
+     * Backend texture ids the current graph layout owns: graph texture ids
+     * and the surface textures of every entry in this.surfaces. Pooling
+     * members alias ids that are themselves graph texture ids, so alias
+     * targets need no separate collection.
+     * @returns {Set<string>} Texture ids owned by the current graph
+     */
+    collectGraphTextureIds() {
+        const ids = new Set(this._renameStateTextureIds)
+        if (this.graph?.textures instanceof Map) {
+            for (const texId of this.graph.textures.keys()) ids.add(texId)
+        }
+        for (const surface of this.surfaces.values()) {
+            for (const texId of [surface.read, surface.write, surface.positions,
+                surface.normals, surface.uvs]) {
+                if (typeof texId === 'string') ids.add(texId)
+            }
+        }
+        return ids
+    }
+
+    /**
+     * Reclaim GPU resources the previous graph owned and the current one does
+     * not. Called by swapGraph() after every allocation step of a successful
+     * swap, so a refused swap never destroys anything.
+     *
+     * Only ids in `previousTextureIds` are candidates, and a texture whose
+     * backend record is shared with a live id (pooled-alias leftovers from the
+     * previous plan) drops its map entry instead of the shared storage.
+     * Runtime-managed textures — the MIDI grid, media uploads, scene render
+     * targets — are absent from both sets and are never touched.
+     * @param {Set<string>} previousTextureIds - collectGraphTextureIds() of the swapped-out graph
+     */
+    pruneReplacedResources(previousTextureIds) {
+        const backend = this.backend
+        if (!backend) return
+
+        // 2.x exposes moveState() after recompilation. Keep only state from
+        // the immediately preceding program that can be renamed into a current
+        // element. The next swap includes these ids in its ownership snapshot
+        // and reclaims them when they leave that one-program window.
+        const renameKeys = new Set()
+        const currentKeys = Object.values(this.graph?.elementKeys || {})
+            .flatMap(element => Object.values(element.state))
+        for (const step of Object.values(this.previousStepStateKeys || {})) {
+            for (const key of Object.values(step.state)) {
+                if (currentKeys.some(target => this.isRenameOf(key, target))) renameKeys.add(key)
+            }
+        }
+        this._renameStateTextureIds = new Set(
+            [...renameKeys].filter(key => backend.textures?.has(key)))
+
+        // Dynamic surfaces the swapped-out graph declared. The base surfaces
+        // (o0-o7, geo0-7, vol0-7) are declared by every graph and mesh
+        // surfaces are pipeline fixtures, so only per-graph globals go stale.
+        // Their textures die through the id diff below.
+        if (this._activeSurfaceNames instanceof Set) {
+            for (const name of Array.from(this.surfaces.keys())) {
+                if (this._activeSurfaceNames.has(name) || renameKeys.has(`global_${name}`) || /^mesh[0-7]$/.test(name)) continue
+                this.surfaces.delete(name)
+            }
+        }
+
+        if (!(previousTextureIds instanceof Set) || previousTextureIds.size === 0) return
+        const textures = backend.textures
+        if (!(textures instanceof Map)) return
+        const active = this.collectGraphTextureIds()
+        const activeRecords = new Set()
+        for (const texId of active) {
+            const record = textures.get(texId)
+            if (record) activeRecords.add(record)
+        }
+        const destroyedRecords = new Set()
+        for (const texId of previousTextureIds) {
+            if (active.has(texId) || !textures.has(texId)) continue
+            const record = textures.get(texId)
+            if (activeRecords.has(record) || destroyedRecords.has(record)) {
+                // A live or already-destroyed shared record: drop only this
+                // id's alias entry.
+                textures.delete(texId)
+                continue
+            }
+            destroyedRecords.add(record)
+            backend.destroyTexture(texId)
+        }
+    }
+
+    /**
+     * Release compiled programs no pass of `graph` renders with. Scene
+     * runtime programs (the scene_ G-buffer, lighting and post ids
+     * SceneRenderer compiles outside the pass list) are fixed runtime
+     * globals and survive graph swaps on a shared backend.
+     * @param {object} graph - The graph that just became current
+     */
+    pruneUnreferencedPrograms(graph) {
+        const backend = this.backend
+        const programs = backend?.programs
+        if (!(programs instanceof Map)) return
+        const referenced = new Set()
+        for (const pass of graph?.passes ?? []) {
+            if (typeof pass?.program === 'string') referenced.add(pass.program)
+        }
+        for (const [id, program] of Array.from(programs)) {
+            if (referenced.has(id) || id.startsWith('scene_')) continue
+            backend.releaseProgram?.(program)
+            programs.delete(id)
+        }
     }
 
     /**
@@ -1862,6 +1975,10 @@ export class Pipeline {
             this._simulation = this.analyzeSimulation()
             this.clock.reset()
         }
+
+        // The surface set this graph declares. swapGraph() prunes every other
+        // dynamic surface — and its textures — once the swap has succeeded.
+        this._activeSurfaceNames = surfaceNames
 
         // Check if any pass references midiNoteGrid texture
         this._needsMidiNoteGrid = false

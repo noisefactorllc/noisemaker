@@ -313,3 +313,49 @@ test('an overlay effect with _id: draws into its element-keyed texture', () => {
     assert.equal(`${pipeline.stateIdOf(nodeId)}_overlayTex`, key)
     assert.ok(pipeline.graph.textures.has(key))
 })
+
+
+test('a rename keeps only the preceding program state window and prunes older resources', () => {
+    const pipeline = pipelineFor(program(BASE))
+    const renderer = rendererFor(pipeline)
+    const oldSurface = pipeline.surfaces.get(renderer.keyOf('pond', 'global_rd_state').slice('global_'.length))
+    const oldLoop = renderer.keyOf('loop', '_selfTex')
+    const oldReadRecord = pipeline.backend.textures.get(oldSurface.read)
+    const oldLoopRecord = pipeline.backend.textures.get(oldLoop)
+    recompile(pipeline, program(BASE.replace('"pond"', '"lake"').replace('"loop"', '"ring"')))
+    assert.equal(pipeline.backend.textures.get(oldSurface.read), oldReadRecord)
+    assert.equal(pipeline.backend.textures.get(oldLoop), oldLoopRecord)
+    const previousSurface = renderer.keyOf('lake', 'global_rd_state')
+    const previousLoop = renderer.keyOf('ring', '_selfTex')
+    recompile(pipeline, program(BASE.replace('"pond"', '"sea"').replace('"loop"', '"halo"')))
+    assert.equal(pipeline.backend.textures.has(oldSurface.read), false)
+    assert.equal(pipeline.backend.textures.has(oldSurface.write), false)
+    assert.equal(pipeline.backend.textures.has(oldLoop), false)
+    assert.equal(pipeline.surfaces.has(`rd_state_${POND}`), false)
+    assert.equal(renderer.moveState(previousSurface, renderer.keyOf('sea', 'global_rd_state')), true)
+    assert.equal(renderer.moveState(previousLoop, renderer.keyOf('halo', '_selfTex')), true)
+    recompile(pipeline, program('solid().write(o0)'))
+    assert.equal(pipeline.backend.textures.has(previousLoop), false)
+    assert.equal(pipeline.surfaces.has(previousSurface.slice('global_'.length)), false)
+})
+
+
+test('a refused swap preserves the accepted program rename window', () => {
+    const pipeline = pipelineFor(program(BASE))
+    const renderer = rendererFor(pipeline)
+    const from = renderer.keyOf('pond', 'global_rd_state')
+    recompile(pipeline, program(BASE.replace('"pond"', '"lake"')))
+    const to = renderer.keyOf('lake', 'global_rd_state')
+    const accepted = pipeline.graph
+    const previousKeys = pipeline.previousStepStateKeys
+    const init = pipeline.initAsyncEffects
+    pipeline.initAsyncEffects = () => { throw new Error('late candidate refusal') }
+    try {
+        assert.equal(recompile(pipeline, program('solid().write(o0)')), null)
+    } finally {
+        pipeline.initAsyncEffects = init
+    }
+    assert.equal(pipeline.graph, accepted)
+    assert.equal(pipeline.previousStepStateKeys, previousKeys)
+    assert.equal(renderer.moveState(from, to), true)
+})
