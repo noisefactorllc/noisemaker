@@ -2252,6 +2252,9 @@ export class CanvasRenderer {
         }
         if (namespace !== undefined && namespace !== 'user') fail('namespace must be user')
         if (starter !== undefined && typeof starter !== 'boolean') fail('starter must be boolean')
+        for (const field of ['onInit', 'onUpdate', 'onDestroy', 'asyncInit']) {
+            if (definition[field] !== undefined && typeof definition[field] !== 'function') fail(`${field} must be a function`)
+        }
         if (!Array.isArray(passes) || passes.length === 0) fail('passes must be a nonempty array')
         if (!isRecord(shaders)) fail('loaded shaders are required')
         const hasSource = source => typeof source === 'string' && source.trim().length > 0
