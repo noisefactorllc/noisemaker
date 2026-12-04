@@ -68,7 +68,7 @@ WGSL
 
    @fragment
    fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-       let uv = vec2<f32>(position.x, resolution.y - position.y) / resolution;
+       let uv = position.xy / resolution;
        let color = vec3<f32>(uv, 0.5);
        return vec4<f32>(color, 1.0);
    }
@@ -80,8 +80,9 @@ Key differences in the WGSL version:
   instead of writing to ``fragColor``.
 - The fragment position comes from ``@builtin(position)``, not
   ``gl_FragCoord``.
-- The Y axis is flipped: ``resolution.y - position.y`` matches WebGL's
-  bottom-left origin.
+- ``position.y`` counts up from the bottom of the image, as
+  ``gl_FragCoord.y`` does, so the two versions use the same expression
+  (:ref:`shader-camera`).
 - Types are explicit: ``vec2<f32>``, ``f32`` and ``i32`` instead of ``vec2``,
   ``float`` and ``int``.
 
@@ -180,7 +181,7 @@ WGSL
 
    @fragment
    fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-       let uv = vec2<f32>(position.x, resolution.y - position.y) / resolution;   // Normalized 0-1 (Y-flipped)
+       let uv = position.xy / resolution;   // Normalized 0-1
        let px = position.xy;                                                       // Pixel coordinates
        let centered = (uv - 0.5) * vec2<f32>(aspect, 1.0);                        // Centered, aspect-corrected
        // ...
@@ -206,24 +207,24 @@ WGSL
 ^^^^
 
 WGSL uses ``@builtin(position)``, which provides pixel coordinates with the
-origin at the **top left**. To match WebGL's bottom-left origin, flip the Y
+origin at the bottom left, as ``gl_FragCoord`` does: a 2D surface holds its
+bottom row first on both backends (:ref:`shader-camera`). Do not flip the Y
 axis:
 
 .. code-block:: wgsl
 
    @fragment
    fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-       var uv = vec2<f32>(position.x, resolution.y - position.y) / resolution;
+       var uv = position.xy / resolution;
        uv = uv - 0.5;               // Center at origin
        uv.x = uv.x * aspect;        // Aspect correction
        // ...
    }
 
-The Y flip (``resolution.y - position.y``) gives visual parity between the
-GLSL and WGSL versions of the same starter effect. Filter effects that sample
-an input texture do NOT flip: they use ``position.xy / resolution`` directly,
-since input textures are already in screen space. Volume writers do not flip
-either (:ref:`portable-format`, Section 8.6).
+The same expression gives visual parity between the GLSL and WGSL versions
+of an effect. Filter effects that sample an input texture use
+``position.xy / resolution`` too, and volume writers do not flip either
+(:ref:`portable-format`, Section 8.6).
 
 Starter Effects
 ---------------
@@ -263,7 +264,7 @@ WGSL
 
    @fragment
    fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-       let uv = vec2<f32>(position.x, resolution.y - position.y) / resolution * scale;
+       let uv = position.xy / resolution * scale;
        let pattern = sin(uv.x * 10.0) * sin(uv.y * 10.0) * 0.5 + 0.5;
        return vec4<f32>(vec3<f32>(pattern), 1.0);
    }
@@ -417,7 +418,7 @@ WGSL:
 
    @fragment
    fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-       var uv = vec2<f32>(position.x, resolution.y - position.y) / resolution - 0.5;
+       var uv = position.xy / resolution - 0.5;
        uv.x = uv.x * aspect;
        let r = length(uv);
        let theta = atan2(uv.y, uv.x);
@@ -453,7 +454,7 @@ WGSL:
    @fragment
    fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
        let t = time * TAU;
-       var uv = vec2<f32>(position.x, resolution.y - position.y) / resolution;
+       var uv = position.xy / resolution;
        uv = uv + vec2<f32>(sin(t), cos(t)) * 0.1;
        // ...
    }
@@ -483,7 +484,7 @@ WGSL:
 
    @fragment
    fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-       var uv = vec2<f32>(position.x, resolution.y - position.y) / resolution;
+       var uv = position.xy / resolution;
        uv = fract(uv + direction * time * speed);
        // ...
    }
@@ -628,7 +629,7 @@ effect:
 
 When porting between the languages, check:
 
-- **Y-axis origin:** GLSL is bottom-left and WGSL top-left; flip with
+- **Y-axis origin:** both are bottom-left. Do not flip with
   ``resolution.y - position.y``.
 - **Uniform bindings:** WGSL requires explicit ``@group`` and ``@binding``
   annotations.

@@ -270,6 +270,8 @@ own lines between statements survive that round trip.
 
 Numeric arguments support inline arithmetic (``+``, ``-``, ``*``, ``/``) and constants like ``Math.PI``. Color arguments accept unquoted ``#RGB``, ``#RRGGBB``, or ``#RRGGBBAA`` hex codes. Color parameters also accept ``vec3(r, g, b)`` and ``vec4(r, g, b, a)`` constructors.
 
+.. _shader-language-vectors:
+
 **Vector parameters:**
 
 Some effects accept multi-component vector parameters. Use the built-in vector constructors:

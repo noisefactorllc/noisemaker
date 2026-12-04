@@ -66,6 +66,8 @@ Noisemaker's GPU rendering engine. Dual WebGL2 and WebGPU backends, a composable
    shaders/integration
    shaders/effect-i18n
    shaders/specs
+   shaders/camera
+   shaders/migration
    shaders/features
    case-studies
 

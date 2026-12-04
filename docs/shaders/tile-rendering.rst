@@ -15,7 +15,7 @@ Call ``CanvasRenderer.setTileRegion`` before rendering each tile. The ``offset``
        fullResolution: [outputWidth, outputHeight],
        renderScale: outputScale,
    })
-   renderer.render(time)
+   await renderer.render(time)
    renderer.clearTileRegion()
 
 Set the region again with the next tile's offset. Call ``CanvasRenderer.clearTileRegion`` after the final tile. The canvas size remains local to one rendered tile.
