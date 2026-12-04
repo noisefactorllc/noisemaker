@@ -2197,6 +2197,11 @@ export class WebGL2Backend extends Backend {
         }
     }
 
+    abortFrame() {
+        this._inFrame = false
+        this._offFrameUploadBytes = 0
+    }
+
     /**
      * Resolve once the GL pipeline has retired all submitted work.
      *

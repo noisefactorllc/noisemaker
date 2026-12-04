@@ -324,5 +324,58 @@ await test('WebGL2Backend.updateTextureFromSource bounds off-frame uploads witho
     }
 })
 
+await test('a pass error inside Pipeline.render clears WebGL2 in-frame state so later off-frame uploads stay bounded', async () => {
+    const saved = {
+        HTMLVideoElement: globalThis.HTMLVideoElement,
+        HTMLImageElement: globalThis.HTMLImageElement,
+        HTMLCanvasElement: globalThis.HTMLCanvasElement,
+        ImageBitmap: globalThis.ImageBitmap
+    }
+    class FakeHTMLVideoElement {}
+    class FakeHTMLImageElement {}
+    class FakeImageBitmap {}
+    class FakeHTMLCanvasElement {
+        constructor(width, height) {
+            this.width = width
+            this.height = height
+        }
+    }
+    globalThis.HTMLVideoElement = FakeHTMLVideoElement
+    globalThis.HTMLImageElement = FakeHTMLImageElement
+    globalThis.HTMLCanvasElement = FakeHTMLCanvasElement
+    globalThis.ImageBitmap = FakeImageBitmap
+    try {
+        const { gl, counts } = createFakeGL()
+        const backend = new WebGL2Backend(gl)
+        const graph = compileGraph('search synth\nasyncUploadProbe(seed: 1).write(o0)\nrender(o0)')
+        graph.renderSurface = null
+        const pipeline = new Pipeline(graph, backend)
+        backend.executePass = () => { throw new Error('simulated pass failure') }
+
+        assert.throws(() => pipeline.render(0), /simulated pass failure/)
+
+        // After the failed render, WebGL2Backend must no longer be stuck in-frame:
+        // subsequent off-frame uploads must flush immediately and drain at 64 MiB.
+        const fullHd = new FakeHTMLCanvasElement(1920, 1080)
+        counts.flush = 0
+        counts.finish = 0
+        backend.updateTextureFromSource('tex0', fullHd)
+        assert.equal(counts.flush, 1, 'off-frame upload after render error must flush immediately')
+        assert.equal(counts.finish, 0, 'single off-frame upload after render error must not call gl.finish()')
+        for (let i = 0; i < 8; i++) {
+            backend.updateTextureFromSource('tex0', fullHd)
+        }
+        assert.equal(counts.finish, 1,
+            `expected 1 off-frame GPU drain across 9 full-HD uploads after render error, got ${counts.finish}`)
+
+        pipeline.dispose()
+    } finally {
+        for (const [key, value] of Object.entries(saved)) {
+            if (value === undefined) delete globalThis[key]
+            else globalThis[key] = value
+        }
+    }
+})
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed > 0 ? 1 : 0)

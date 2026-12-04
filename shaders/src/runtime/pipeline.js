@@ -2678,83 +2678,89 @@ export class Pipeline {
         // Begin frame
         this.backend.beginFrame(this.getFrameState())
 
-        // Upload coalesced async-init overlay canvases once per rendered frame
-        // before any pass samples them.
-        this._flushPendingAsyncUploads()
-
         // Track passes executed this frame
         let passCount = 0
+        let frameEnded = false
 
-        // Execute passes
-        if (this.graph && this.graph.passes) {
-            try {
-                for (let i = 0; i < this.graph.passes.length; i++) {
-                    const originalPass = this.graph.passes[i]
-                    // Resolve authored viewport specs before the
-                    // oscillator proxy is built so the proxy can carry the
-                    // cached resolved box; re-resolve after uniform
-                    // resolution so param-driven viewports track the
-                    // frame's uniform values.
-                    if (originalPass.viewport !== undefined) {
-                        this.resolvePassViewport(originalPass)
-                    }
-                    let pass = this.resolvePassUniforms(originalPass, time)
-                    if (originalPass.viewport !== undefined) {
-                        this.resolvePassViewport(pass, originalPass)
-                    }
-                    // Bind onUpdate-returned uniforms. Fallback
-                    // semantics: a returned uniform binds only when the pass
-                    // does not already resolve that key, so authored and
-                    // step-provided values keep priority. Rare: only effects
-                    // with an onUpdate hook that returned uniforms contribute.
-                    if (this._hasRuntimeUniforms && pass.effectKey !== undefined) {
-                        const runtimeUniforms = this._runtimeUniforms.get(pass.effectKey)
-                        if (runtimeUniforms) {
-                            pass = this._withRuntimeUniforms(pass, runtimeUniforms)
+        try {
+            // Upload coalesced async-init overlay canvases once per rendered frame
+            // before any pass samples them.
+            this._flushPendingAsyncUploads()
+
+            // Execute passes
+            if (this.graph && this.graph.passes) {
+                try {
+                    for (let i = 0; i < this.graph.passes.length; i++) {
+                        const originalPass = this.graph.passes[i]
+                        // Resolve authored viewport specs before the
+                        // oscillator proxy is built so the proxy can carry the
+                        // cached resolved box; re-resolve after uniform
+                        // resolution so param-driven viewports track the
+                        // frame's uniform values.
+                        if (originalPass.viewport !== undefined) {
+                            this.resolvePassViewport(originalPass)
                         }
-                    }
-                    // Check pass conditions
-                    if (this.shouldSkipPass(pass)) {
-                        continue
-                    }
-
-                    // Determine iteration count (repeat N times per frame)
-                    const repeatCount = this.resolveRepeatCount(pass)
-
-                    for (let iter = 0; iter < repeatCount; iter++) {
-                        // Execute pass
-                        try {
-                            const state = this.getFrameState()
-                            this.backend.executePass(pass, state)
-                            passCount++
-                            this.updateFrameSurfaceBindings(pass, state)
-                        } catch (err) {
-                            console.error(`[Pipeline.render] ERROR executing pass ${pass.id}: ${err.detail || err.message || JSON.stringify(err)}`)
-                            throw err
+                        let pass = this.resolvePassUniforms(originalPass, time)
+                        if (originalPass.viewport !== undefined) {
+                            this.resolvePassViewport(pass, originalPass)
+                        }
+                        // Bind onUpdate-returned uniforms. Fallback
+                        // semantics: a returned uniform binds only when the pass
+                        // does not already resolve that key, so authored and
+                        // step-provided values keep priority. Rare: only effects
+                        // with an onUpdate hook that returned uniforms contribute.
+                        if (this._hasRuntimeUniforms && pass.effectKey !== undefined) {
+                            const runtimeUniforms = this._runtimeUniforms.get(pass.effectKey)
+                            if (runtimeUniforms) {
+                                pass = this._withRuntimeUniforms(pass, runtimeUniforms)
+                            }
+                        }
+                        // Check pass conditions
+                        if (this.shouldSkipPass(pass)) {
+                            continue
                         }
 
-                        // Adopt this iteration's frame-local ping-pong bindings into
-                        // the cross-frame surface record (frame-local maps remain
-                        // the source of truth -- see adoptIterationBindings() doc).
-                        if (repeatCount > 1) {
-                            this.adoptIterationBindings(pass)
+                        // Determine iteration count (repeat N times per frame)
+                        const repeatCount = this.resolveRepeatCount(pass)
+
+                        for (let iter = 0; iter < repeatCount; iter++) {
+                            // Execute pass
+                            try {
+                                const state = this.getFrameState()
+                                this.backend.executePass(pass, state)
+                                passCount++
+                                this.updateFrameSurfaceBindings(pass, state)
+                            } catch (err) {
+                                console.error(`[Pipeline.render] ERROR executing pass ${pass.id}: ${err.detail || err.message || JSON.stringify(err)}`)
+                                throw err
+                            }
+
+                            // Adopt this iteration's frame-local ping-pong bindings into
+                            // the cross-frame surface record (frame-local maps remain
+                            // the source of truth -- see adoptIterationBindings() doc).
+                            if (repeatCount > 1) {
+                                this.adoptIterationBindings(pass)
+                            }
                         }
                     }
+                } catch (loopErr) {
+                    console.error(`[Pipeline.render] LOOP ERROR: ${loopErr.detail || loopErr.message || JSON.stringify(loopErr)}`)
+                    throw loopErr
                 }
-            } catch (loopErr) {
-                console.error(`[Pipeline.render] LOOP ERROR: ${loopErr.detail || loopErr.message || JSON.stringify(loopErr)}`)
-                throw loopErr
             }
-        }
 
-        // Regenerate mip chains of mipmapped textures from their level-0
-        // contents written by this frame's passes.
-        if (this._mipTargets.length > 0 && typeof this.backend.generateMipmaps === 'function') {
-            this.backend.generateMipmaps(this._mipTargets)
-        }
+            // Regenerate mip chains of mipmapped textures from their level-0
+            // contents written by this frame's passes.
+            if (this._mipTargets.length > 0 && typeof this.backend.generateMipmaps === 'function') {
+                this.backend.generateMipmaps(this._mipTargets)
+            }
 
-        // End frame
-        this.backend.endFrame()
+            // End frame
+            this.backend.endFrame()
+            frameEnded = true
+        } finally {
+            if (!frameEnded) this.backend.abortFrame?.()
+        }
 
         // Present the render surface to screen
         // Use explicit render() directive or the last surface written to
