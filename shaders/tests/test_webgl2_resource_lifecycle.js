@@ -88,6 +88,10 @@ function createTrackingGL(options = {}) {
             let value
             if (prop === 'NO_ERROR') {
                 value = 0
+            } else if (prop === 'FRAMEBUFFER_COMPLETE') {
+                value = 0x8cd6
+            } else if (prop === 'checkFramebufferStatus') {
+                value = () => 0x8cd6
             } else if (prop === 'getError') {
                 value = () => 0
             } else if (prop === 'getExtension') {

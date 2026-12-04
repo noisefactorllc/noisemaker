@@ -186,60 +186,50 @@ console.log('PASS: typed audio uniform and declared 3D sampler bindings')
 console.log('PASS: releaseProgram tears down pipelines and modules once and is safe to repeat')
 
 {
-    // swapGraph rollback on a WebGPU-shaped resource model: a repeatable
-    // late init-hook failure must not abort the cleanup, and the accepted
-    // records must come back as the same handles with their contents.
+    // swapGraph rollback on the real WebGPUBackend resource model: a
+    // repeatable late init-hook failure must not abort the cleanup, and the
+    // accepted records must come back as the same handles with their
+    // contents. Only the GPU-device calls are stubbed; texture lifecycle and
+    // releaseProgram run the real backend code.
     const { Pipeline } = await import('../src/runtime/pipeline.js')
-    const { Backend } = await import('../src/runtime/backend.js')
     const { swapGraph } = await import('../src/runtime/compiler.js')
 
-    class WebGPUShapedBackend extends Backend {
-        constructor() {
-            super(null)
-            this.textures = new Map()
-            this.programs = new Map()
-            this.destroyLog = []
+    const backend = Object.create(WebGPUBackend.prototype)
+    backend.textures = new Map()
+    backend.programs = new Map()
+    const destroyed = []
+    let texSeq = 0
+    backend.createTexture = (id, spec) => {
+        const label = `tex_${id}#${++texSeq}`
+        const record = {
+            id,
+            handle: { label, destroy: () => destroyed.push(label) },
+            width: spec.width,
+            height: spec.height,
+            format: spec.format,
+            contents: []
         }
-
-        createTexture(id, spec) {
-            const record = {
-                id,
-                handle: `tex_${id}`,
-                width: spec.width,
-                height: spec.height,
-                format: spec.format,
-                contents: []
-            }
-            this.textures.set(id, record)
-            return record
-        }
-
-        destroyTexture(id) {
-            const record = this.textures.get(id)
-            this.textures.delete(id)
-            this.destroyLog.push(record ?? id)
-        }
-
-        copyTexture(srcId, dstId) {
-            const src = this.textures.get(srcId)
-            const dst = this.textures.get(dstId)
-            if (src && dst) dst.contents = src.contents.slice()
-        }
-
-        async compileProgram(id, spec) {
-            const record = { id, handle: `prog_${id}`, type: spec.type || 'render' }
-            this.programs.set(id, record)
-            return record
-        }
-
-        releaseProgram(id) {
-            const record = this.programs.get(id)
-            this.programs.delete(id)
-            if (record) this.destroyLog.push(record)
-        }
+        backend.textures.set(id, record)
+        return record
     }
-
-    const backend = new WebGPUShapedBackend()
+    backend.copyTexture = (srcId, dstId) => {
+        const src = backend.textures.get(srcId)
+        const dst = backend.textures.get(dstId)
+        if (src && dst) dst.contents = src.contents.slice()
+    }
+    backend.compileProgram = async (id, spec) => {
+        const record = {
+            id,
+            type: spec.type || 'render',
+            pipeline: null,
+            pipelines: new Map(),
+            pipelineCache: new Map(),
+            module: null,
+            fragmentModule: null
+        }
+        backend.programs.set(id, record)
+        return record
+    }
     const texSpec = { width: 8, height: 8, format: 'rgba16f' }
     const programSpec = { type: 'render' }
     const graphA = {
@@ -299,12 +289,22 @@ console.log('PASS: releaseProgram tears down pipelines and modules once and is s
         'a program no accepted pass renders with must be released despite the hook failure')
     assert(backend.programs.has('prog_a') && backend.programs.has('prog_b'),
         'accepted programs must survive the refusal')
+    // Candidate textures must be destroyed exactly once each; the accepted
+    // records must never be destroyed at all.
+    const acceptedLabels = new Set([
+        acceptedRead.handle.label,
+        acceptedWrite.handle.label,
+        acceptedTexA.handle.label
+    ])
     const counts = new Map()
-    for (const entry of backend.destroyLog) {
-        counts.set(entry, (counts.get(entry) ?? 0) + 1)
+    for (const label of destroyed) counts.set(label, (counts.get(label) ?? 0) + 1)
+    for (const [label, count] of counts) {
+        assert.equal(count, 1, `a refused swap must not double-destroy ${label}`)
     }
-    for (const [entry, count] of counts) {
-        assert.equal(count, 1, `a refused swap must not double-destroy ${JSON.stringify(entry)}`)
+    for (const label of acceptedLabels) {
+        assert(!destroyed.includes(label), `the accepted ${label} must not be destroyed`)
     }
+    assert(destroyed.length >= 3,
+        'the candidate texture records must be destroyed exactly once each')
 }
-console.log('PASS: WebGPU-shaped swapGraph rollback survives a repeatable init-hook failure')
+console.log('PASS: WebGPUBackend swapGraph rollback survives a repeatable init-hook failure')
