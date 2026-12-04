@@ -3436,7 +3436,18 @@ export async function createPipeline(graph, options = {}) {
     }
 
     const pipeline = new Pipeline(graph, backend, options)
-    await pipeline.init(options.width || 800, options.height || 600)
+    try {
+        await pipeline.init(options.width || 800, options.height || 600)
+    } catch (err) {
+        // A half-initialized pipeline must not leak the GPU resources its
+        // backend already allocated; dispose what was built, then rethrow.
+        try {
+            pipeline.dispose?.()
+        } catch (disposeError) {
+            console.warn('Failed to dispose a pipeline whose init failed', disposeError)
+        }
+        throw err
+    }
 
     return pipeline
 }

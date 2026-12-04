@@ -1,0 +1,228 @@
+#!/usr/bin/env node
+// A failed CanvasRenderer.compile() fallback must not break the retained
+// pipeline's canvas presentation. When swapGraph() refuses the candidate,
+// compile() falls back to building a replacement pipeline. On WebGPU that
+// replacement requests its own GPUDevice and reconfigures the canvas'
+// shared GPUCanvasContext before its asyncInit hook throws, so the
+// replacement's failure left the accepted pipeline presenting swapchain
+// textures from a foreign device: the canvas went blank and every later
+// render emitted uncaptured validation errors.
+//
+// For each backend: compile and render program A (red), then compile a
+// program whose asyncInit hook throws twice (once inside the refused
+// swapGraph, once inside the replacement pipeline's init). The accepted
+// pipeline must stay installed, later frames must render with no error,
+// the canvas must still show program A, and no uncaptured WebGPU
+// validation error may appear.
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { chromium } from 'playwright'
+import { PNG } from 'pngjs'
+import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const repoRoot = path.resolve(__dirname, '../..')
+const effectsDir = path.join(repoRoot, 'shaders', 'effects')
+
+process.env.SHADE_EFFECTS_DIR = effectsDir
+process.env.SHADE_PROJECT_ROOT = repoRoot
+
+const { acquireServer, releaseServer } = await import(pathToFileURL(path.join(repoRoot, 'vendor/shade-mcp/harness/index.js')).href)
+
+const args = process.argv.slice(2)
+assert.ok(args.length === 0 || (args.length === 2 && args[0] === '--backend' && ['webgl2', 'webgpu'].includes(args[1])),
+    'usage: test_failed_compile_context_restore.mjs [--backend webgl2|webgpu]')
+const requestedBackends = args.length ? [args[1]] : ['webgl2', 'webgpu']
+
+const SIZE = 64
+const ACCEPTED = 'search synth\n\nsolid(color: #ff0000).write(o0)\n\nrender(o0)'
+const FAILING = 'search synth\n\nfailingInitProbe().write(o0)\n\nrender(o0)'
+
+async function installHarness(page, baseUrl, preferWebGPU) {
+    await page.setContent(`<!doctype html>
+<meta charset="utf-8">
+<style>
+html, body { margin: 0; width: ${SIZE}px; height: ${SIZE}px; overflow: hidden; background: black; }
+canvas#canvas { display: block; width: ${SIZE}px; height: ${SIZE}px; }
+</style>
+<canvas id="canvas" width="${SIZE}" height="${SIZE}"></canvas>
+<script type="module">
+import { CanvasRenderer, Effect, registerEffect, registerOp, registerStarterOps } from '${baseUrl}/shaders/src/index.js';
+
+class FailingInitProbe extends Effect {
+    constructor() {
+        super({
+            name: 'Failing Init Probe',
+            namespace: 'synth',
+            func: 'failingInitProbe',
+            tags: ['noise'],
+            description: 'Throws inside asyncInit, twice per failed recompile',
+            shaders: {
+                failingInitProbeFrag: {
+                    glsl: '#version 300 es\\nprecision highp float;\\nout vec4 fragColor;\\nvoid main() { fragColor = vec4(0.0, 1.0, 0.0, 1.0); }',
+                    wgsl: '@fragment\\nfn main() -> @location(0) vec4<f32> { return vec4<f32>(0.0, 1.0, 0.0, 1.0); }'
+                }
+            },
+            passes: [
+                {
+                    name: 'main',
+                    program: 'failingInitProbeFrag',
+                    inputs: {},
+                    outputs: { color: 'outputTex' }
+                }
+            ]
+        })
+    }
+
+    // A synchronous throw: asyncInit rejects are swallowed by
+    // _startAsyncInit, but a synchronous throw propagates out of
+    // initAsyncEffects and refuses the swap, which is the documented path.
+    asyncInit() {
+        throw new Error('simulated init hook failure')
+    }
+}
+const failingProbeInstance = new FailingInitProbe();
+registerEffect('failingInitProbe', failingProbeInstance);
+registerEffect('synth.failingInitProbe', failingProbeInstance);
+// Make the effect usable from the DSL: register its op and starter form.
+registerOp('synth.failingInitProbe', { name: 'failingInitProbe', args: [] });
+registerStarterOps(['synth.failingInitProbe']);
+
+window.validationErrors = [];
+window.deviceErrors = [];
+const renderer = new CanvasRenderer({
+    canvas: document.getElementById('canvas'),
+    width: ${SIZE},
+    height: ${SIZE},
+    basePath: '${baseUrl}/shaders',
+    preferWebGPU: ${preferWebGPU ? 'true' : 'false'},
+    onError: (error) => window.validationErrors.push(error?.code ?? String(error))
+});
+await renderer.loadManifest();
+await renderer.loadEffects(['synth/solid']);
+renderer.stop();
+
+const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+window.pipelineId = () => (renderer.pipeline ? Object.prototype.toString.call(renderer.pipeline).slice(8, -1) + ':' +
+    (renderer.pipeline.backend ? renderer.pipeline.backend.getName?.() : 'none') : 'none');
+window.state = () => ({
+    currentDsl: renderer.currentDsl,
+    frameCount: renderer.frameCount,
+    errors: [...window.validationErrors]
+});
+window.compileDsl = async (dsl) => {
+    try {
+        await renderer.compile(dsl);
+        return { ok: true, backend: renderer.pipeline?.backend?.getName?.() || 'unknown' };
+    } catch (error) {
+        return { ok: false, code: error?.code ?? 'no-code', message: JSON.stringify(error?.cause ?? error?.details ?? error?.message ?? error) };
+    }
+};
+window.renderFrames = async (count) => {
+    for (let i = 0; i < count; i++) {
+        renderer.render(i / 60);
+        await frame();
+    }
+};
+// Watch the active device for uncaptured WebGPU validation errors.
+const watchDevice = () => {
+    const device = renderer.pipeline?.backend?.device;
+    if (device && device !== watchDevice.last) {
+        device.addEventListener?.('uncapturederror', (event) => {
+            window.deviceErrors.push(String(event?.error?.message ?? event));
+        });
+        watchDevice.last = device;
+    }
+};
+setInterval(watchDevice, 50);
+watchDevice();
+</script>`, { waitUntil: 'load' })
+    await page.waitForFunction(() => typeof window.compileDsl === 'function', null, { timeout: 30000 })
+}
+
+async function centre(page) {
+    const png = PNG.sync.read(await (await page.$('canvas#canvas')).screenshot({ type: 'png' }))
+    const i = ((png.height >> 1) * png.width + (png.width >> 1)) * 4
+    return [png.data[i], png.data[i + 1], png.data[i + 2]]
+}
+
+const isRed = ([r, g, b]) => r > 200 && g < 40 && b < 40
+
+async function runBackend(browser, baseUrl, { preferWebGPU, expectedName }) {
+    const page = await browser.newPage({ viewport: { width: SIZE, height: SIZE } })
+    page.setDefaultTimeout(30000)
+    const webgpuConsoleErrors = []
+    page.on('console', (message) => {
+        if (/uncaptured webgpu|validation error/i.test(message.text())) {
+            webgpuConsoleErrors.push(message.text())
+        }
+    })
+    const pageErrors = []
+    page.on('pageerror', (error) => pageErrors.push(error.message))
+    try {
+        // about:blank has no trustworthy origin and silently denies WebGPU.
+        await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
+        await installHarness(page, baseUrl, preferWebGPU)
+
+        const accepted = await page.evaluate((dsl) => window.compileDsl(dsl), ACCEPTED)
+        assert.deepEqual(accepted, { ok: true, backend: expectedName },
+            `${expectedName}: program A compiles on the requested backend`)
+        await page.evaluate(() => window.renderFrames(3))
+        const before = await page.evaluate(() => window.state())
+        const pipelineBefore = await page.evaluate(() => window.pipelineId())
+        assert.ok(isRed(await centre(page)), `${expectedName}: program A renders red`)
+
+        const failed = await page.evaluate((dsl) => window.compileDsl(dsl), FAILING)
+        assert.equal(failed.ok, false, `${expectedName}: the failing asyncInit program must fail to compile`)
+        if (!/simulated init hook failure/.test(failed.code) && !/simulated init hook failure/.test(failed.message)) {
+            console.log(`${expectedName}: unexpected failure shape:`, JSON.stringify(failed))
+        }
+
+        const afterFailure = await page.evaluate(() => window.state())
+        assert.equal(afterFailure.currentDsl, ACCEPTED,
+            `${expectedName}: currentDsl returns to program A after the failure`)
+        const pipelineAfter = await page.evaluate(() => window.pipelineId())
+        assert.equal(pipelineAfter, pipelineBefore,
+            `${expectedName}: the accepted pipeline must stay installed after the failed compile`)
+
+        await page.evaluate(() => window.renderFrames(5))
+        const rendered = await page.evaluate(() => window.state())
+        assert.equal(rendered.frameCount, afterFailure.frameCount + 5,
+            `${expectedName}: later frames advance the frame counter`)
+        assert.deepEqual(rendered.errors, [],
+            `${expectedName}: later frames report no error`)
+        assert.deepEqual(await page.evaluate(() => window.deviceErrors), [],
+            `${expectedName}: no uncaptured WebGPU validation errors`)
+        assert.deepEqual(webgpuConsoleErrors, [],
+            `${expectedName}: no uncaptured WebGPU errors on the console`)
+        assert.ok(isRed(await centre(page)),
+            `${expectedName}: the canvas still shows program A after the failed compile`)
+
+        assert.deepEqual(pageErrors, [], `${expectedName}: page errors`)
+        console.log(`${expectedName}: failed compile kept program A presenting, ` +
+            `frames ${afterFailure.frameCount} -> ${rendered.frameCount}, 0 device errors`)
+        return expectedName
+    } finally {
+        await page.close()
+    }
+}
+
+async function main() {
+    const baseUrl = await acquireServer(undefined, repoRoot, effectsDir)
+    const browser = await chromium.launch(shaderTestBrowserOptions())
+    try {
+        const ran = []
+        for (const backend of requestedBackends) {
+            const expectedName = backend === 'webgpu' ? 'WebGPU' : 'WebGL2'
+            ran.push(await runBackend(browser, baseUrl, { preferWebGPU: backend === 'webgpu', expectedName }))
+        }
+        assert.equal(ran.length, requestedBackends.length, 'every requested backend must execute')
+        console.log(`PASS test_failed_compile_context_restore (${ran.join(', ')})`)
+    } finally {
+        await browser.close()
+        await releaseServer()
+    }
+}
+
+await main()

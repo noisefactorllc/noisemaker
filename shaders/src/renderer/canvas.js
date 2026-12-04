@@ -1749,14 +1749,42 @@ export class CanvasRenderer {
                     // takes the same external-input replay as the branch above.
                     compilationPipeline.isCompiling = false
                     const previousPipeline = compilationPipeline
-                    const replacementPipeline = await this._createRuntime(dsl, {
-                        canvas: this._canvas,
-                        width: this._width,
-                        height: this._height,
-                        preferWebGPU: this._preferWebGPU,
-                        shaderOverrides,
-                        graph
-                    })
+                    // A WebGPU replacement backend requests its own device and
+                    // reconfigures the canvas' shared context before its init
+                    // can fail. If the replacement does not take over, the
+                    // retained accepted graph cannot present: the swapchain
+                    // textures belong to another device. Hand the context back
+                    // to the accepted device whenever the replacement throws.
+                    const acceptedBackend = previousPipeline?.backend
+                    const restoreCanvasContext = acceptedBackend?.device && acceptedBackend?.context &&
+                        typeof navigator !== 'undefined' && navigator.gpu
+                        ? () => {
+                            try {
+                                acceptedBackend.context.configure({
+                                    device: acceptedBackend.device,
+                                    format: navigator.gpu.getPreferredCanvasFormat(),
+                                    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
+                                    alphaMode: 'premultiplied'
+                                })
+                            } catch (contextError) {
+                                console.warn('Failed to restore WebGPU canvas context', contextError)
+                            }
+                        }
+                        : null
+                    let replacementPipeline
+                    try {
+                        replacementPipeline = await this._createRuntime(dsl, {
+                            canvas: this._canvas,
+                            width: this._width,
+                            height: this._height,
+                            preferWebGPU: this._preferWebGPU,
+                            shaderOverrides,
+                            graph
+                        })
+                    } catch (replacementError) {
+                        restoreCanvasContext?.()
+                        throw replacementError
+                    }
                     if (!this._isLifecycleCurrent(lifecycleGeneration) ||
                         this._pipeline !== previousPipeline) {
                         this._disposeStalePipeline(replacementPipeline, lifecycleGeneration)
