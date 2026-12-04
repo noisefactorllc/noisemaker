@@ -22,6 +22,13 @@ import { DIAGNOSTIC_CODES, DiagnosticCollector, ShaderDiagnostic, parseGLSLInfoL
 // window after each compile/allocation and skipped in steady state.
 const GL_ERROR_CHECK_FRAMES = 3
 
+// Cumulative RGBA8 upload bytes permitted outside a beginFrame/endFrame pair
+// before forcing a synchronous GPU drain. Without a presenting frame, ANGLE
+// Metal retains staging buffers for queued texImage2D uploads until the command
+// buffer is submitted and retired; flushing every off-frame upload and draining
+// past this budget bounds GPU-process memory for any direct caller.
+const OFF_FRAME_UPLOAD_DRAIN_BYTES = 64 * 1024 * 1024
+
 /**
  * Full mip chain length for a 2D texture dimension pair.
  * @param {number} width
@@ -68,6 +75,8 @@ export class WebGL2Backend extends Backend {
         // after endFrame()'s decrement in Pipeline.render(), and reading the
         // live counter there would silently skip the last armed frame.
         this._glCheckThisFrame = false
+        this._inFrame = false
+        this._offFrameUploadBytes = 0
         // Queryable structured diagnostics for the historically-silent
         // unknown-format fallback; thrown failures use the
         // ShaderDiagnostic union directly.
@@ -760,6 +769,17 @@ export class WebGL2Backend extends Backend {
 
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
         gl.bindTexture(gl.TEXTURE_2D, null)
+
+        if (!this._inFrame) {
+            this._offFrameUploadBytes += width * height * 4
+            if (this._offFrameUploadBytes >= OFF_FRAME_UPLOAD_DRAIN_BYTES) {
+                this._offFrameUploadBytes = 0
+                if (typeof gl.finish === 'function') gl.finish()
+                else if (typeof gl.flush === 'function') gl.flush()
+            } else if (typeof gl.flush === 'function') {
+                gl.flush()
+            }
+        }
 
         return { width, height }
     }
@@ -2155,6 +2175,8 @@ export class WebGL2Backend extends Backend {
 
     beginFrame() {
         const gl = this.gl
+        this._inFrame = true
+        this._offFrameUploadBytes = 0
         gl.clearColor(0, 0, 0, 0)
 
         // Latch the error-check state for this whole frame (see constructor)
@@ -2163,6 +2185,8 @@ export class WebGL2Backend extends Backend {
 
     endFrame() {
         const gl = this.gl
+        this._inFrame = false
+        this._offFrameUploadBytes = 0
         gl.flush()
 
         // Burn down the post-compile/allocation error-check window one frame
@@ -2310,6 +2334,8 @@ export class WebGL2Backend extends Backend {
         this.depthBuffers.clear()
 
         this.fbos.clear()
+        this._inFrame = false
+        this._offFrameUploadBytes = 0
 
         if (options?.loseContext) {
             const loseCtx = gl.getExtension('WEBGL_lose_context')

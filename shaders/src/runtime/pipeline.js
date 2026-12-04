@@ -642,6 +642,7 @@ export class Pipeline {
         // Track effect instances for asyncInit lifecycle
         this._asyncRenders = new Map()  // nodeId → cancel function
         this._asyncInitPromises = new Map()  // nodeId → in-flight asyncInit promise
+        this._pendingAsyncUploads = new Map()  // texId → { nodeId, canvas }
 
         // Production lifecycle hooks: effects in the current graph
         // that carry onInit/onUpdate/onDestroy, keyed by effectKey. Rebuilt
@@ -1028,6 +1029,7 @@ export class Pipeline {
         // rendered with effect defaults while the UI reports the real value.
         for (const cancel of this._asyncRenders.values()) cancel()
         this._asyncRenders.clear()
+        this._pendingAsyncUploads.clear()
         if (this._asyncDebounceTimers) {
             for (const timer of this._asyncDebounceTimers.values()) clearTimeout(timer)
             this._asyncDebounceTimers.clear()
@@ -1135,6 +1137,27 @@ export class Pipeline {
         }
     }
 
+    _clearPendingAsyncUploads(nodeId) {
+        if (!this._pendingAsyncUploads?.size) return
+        for (const [texId, pending] of this._pendingAsyncUploads.entries()) {
+            if (pending.nodeId === nodeId) this._pendingAsyncUploads.delete(texId)
+        }
+    }
+
+    _flushPendingAsyncUploads(nodeId = null) {
+        if (!this._pendingAsyncUploads?.size || this._disposed || !this.backend) return
+        for (const [texId, pending] of Array.from(this._pendingAsyncUploads.entries())) {
+            if (nodeId !== null && pending.nodeId !== nodeId) continue
+            this._pendingAsyncUploads.delete(texId)
+            const canvas = pending.canvas
+            // An overlay canvas is the effect's own 2D canvas: its
+            // context tells WebGPU to upload a willReadFrequently overlay
+            // with the bytes WebGL2 uploads. Other sources (an
+            // ImageBitmap) have no context to pass.
+            this.backend.updateTextureFromSource(texId, canvas, { flipY: true, context2d: canvas.getContext?.('2d') })
+        }
+    }
+
     _startAsyncInit(nodeId, effectDef, { debounce = false, params = null } = {}) {
         if (debounce) {
             // Debounce: wait for slider to settle before regenerating
@@ -1153,7 +1176,10 @@ export class Pipeline {
         if (prevCancel) prevCancel()
 
         let cancelled = false
-        this._asyncRenders.set(nodeId, () => { cancelled = true })
+        this._asyncRenders.set(nodeId, () => {
+            cancelled = true
+            this._clearPendingAsyncUploads(nodeId)
+        })
 
         // An automated param (oscillator, MIDI, audio) is a config object, not
         // a number; an overlay drawn once cannot follow it, so it is drawn at
@@ -1176,14 +1202,13 @@ export class Pipeline {
 
         const context = {
             updateTexture: (texName, canvas) => {
-                if (cancelled) return
-                // Map effect-local texture name to graph-scoped name
+                if (cancelled || !canvas) return
+                // Map effect-local texture name to graph-scoped name.
+                // Coalesce progressive uploads until the next rendered frame or
+                // asyncInit completion so paused or headless hosts never queue
+                // thousands of unconsumed full-resolution GPU uploads.
                 const texId = `${nodeId}_${texName}`
-                // An overlay canvas is the effect's own 2D canvas: its
-                // context tells WebGPU to upload a willReadFrequently overlay
-                // with the bytes WebGL2 uploads. Other sources (an
-                // ImageBitmap) have no context to pass.
-                this.backend.updateTextureFromSource(texId, canvas, { flipY: true, context2d: canvas.getContext?.('2d') })
+                this._pendingAsyncUploads.set(texId, { nodeId, canvas })
             },
             width: this.width,
             height: this.height,
@@ -1192,10 +1217,14 @@ export class Pipeline {
         }
 
         const run = Promise.resolve(effectDef.asyncInit(context))
+            .then(() => {
+                if (!cancelled) this._flushPendingAsyncUploads(nodeId)
+            })
             .catch(err => {
                 console.error(`[Pipeline] asyncInit error for ${nodeId}:`, err)
             })
             .finally(() => {
+                this._clearPendingAsyncUploads(nodeId)
                 if (this._asyncInitPromises.get(nodeId) === run) this._asyncInitPromises.delete(nodeId)
             })
         this._asyncInitPromises.set(nodeId, run)
@@ -2649,6 +2678,10 @@ export class Pipeline {
         // Begin frame
         this.backend.beginFrame(this.getFrameState())
 
+        // Upload coalesced async-init overlay canvases once per rendered frame
+        // before any pass samples them.
+        this._flushPendingAsyncUploads()
+
         // Track passes executed this frame
         let passCount = 0
 
@@ -3277,6 +3310,7 @@ export class Pipeline {
             }
         }
         this._asyncRenders.clear()
+        this._pendingAsyncUploads.clear()
 
         // Pending debounced regens would fire _startAsyncInit after dispose —
         // a full CPU worm trace whose uploads all no-op on the dead backend.
