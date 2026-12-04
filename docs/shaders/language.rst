@@ -20,7 +20,8 @@ Grammar
    Namespace      ::= Ident | Keyword
    SeedDirective  ::= 'seed' Digit+
    GamutDirective ::= 'gamut' 'p3'
-   Statement      ::= VarAssign | ChainStmt | IfStmt | Break | Continue | Return
+   Statement      ::= VarAssign | ChainStmt | CameraStmt | IfStmt | Break | Continue | Return
+   CameraStmt     ::= CameraCall
    RenderDirective::= 'render' '(' OutputRef ')'
    Block          ::= '{' ( Statement ';'* )* '}'
    IfStmt         ::= 'if' '(' Expr ')' Block ('elif' '(' Expr ')' Block)* ('else' Block)?
@@ -54,6 +55,7 @@ Grammar
    Member         ::= Ident ( '.' Segment )+
    SceneCall      ::= 'scene' '(' SceneArg ( ',' SceneArg )* ')'  (experimental)
    SceneArg       ::= Kwarg | CameraCall | LightCall | EnvironmentCall | NodeChain
+   CameraCall     ::= 'camera' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'
    NodeChain      ::= ( MeshCall | VolumeCall | GroupCall ) ( '.' NodeLink )*
    VolumeCall     ::= 'volume' '(' ArgList ')'  (experimental)
    NodeLink       ::= MaterialCall | 'reflector' '(' ')'
@@ -109,6 +111,8 @@ Productions marked ``(experimental)`` are experimental. See :ref:`shader-experim
 ``SceneCall`` and everything reachable from it (``SceneArg``, ``NodeChain``,
 ``VolumeCall``, ``NodeLink``, ``MaterialCall``, ``MaterialSpec`` and
 ``MaterialTerm``) form the scene vocabulary: see :ref:`shader-scene`.
+``CameraCall`` is both a ``SceneArg`` and, as ``CameraStmt``, a statement of a
+program with no scene: see :ref:`shader-language-camera`.
 
 .. _shader-language-object-literals:
 
@@ -600,6 +604,93 @@ You can omit both arguments or pass ``name`` as a positional argument. Keyword a
 * Defining reusable patterns within complex compositions.
 * Enabling downstream tools to identify and operate on logical effect groups.
 
+.. _shader-language-camera:
+
+Camera
+^^^^^^
+
+A program has one camera. A program with a scene declares it with the scene's
+``camera()`` node (see :ref:`shader-scene`). A program with no scene declares
+it with a ``camera(…)`` statement in the program body, after the directives.
+The statement has no ``write()``: it declares the camera and draws nothing.
+
+.. code-block:: none
+
+  search synth
+
+  let sweep = osc(type: oscKind.saw)
+  camera(pos: vec3(sweep, 0, 5), target: [0, 0, 0], fov: 50)
+
+  noise().write(o0)
+  render(o0)
+
+The statement and the node take the same keywords, and every keyword has a
+default. A program with no declaration has the default camera.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 12 18 18 52
+
+   * - Keyword
+     - Default
+     - Binding range
+     - Rule
+   * - ``pos``
+     - ``[0, 0, 5]``
+     - ``-100..100``
+     - Eye position. It must not equal ``target``.
+   * - ``target``
+     - ``[0, 0, 0]``
+     - ``-100..100``
+     - Look-at point.
+   * - ``up``
+     - ``[0, 1, 0]``
+     - ``-1..1``
+     - Up direction. A ``up`` parallel to the view takes the fallback of
+       :ref:`shader-scene`.
+   * - ``fov``
+     - ``60``
+     - ``1..179``
+     - Vertical field of view of a perspective view, in degrees: greater
+       than ``0`` and at most ``179``.
+   * - ``height``
+     - ``2``
+     - ``0.01..100``
+     - Vertical extent of an orthographic view: greater than ``0``.
+   * - ``near``
+     - ``0.1``
+     - ``0.0001..10000``
+     - Near clip distance: greater than ``0``.
+   * - ``far``
+     - ``1000``
+     - ``0.0001..10000``
+     - Far clip distance: greater than ``near``.
+
+``camera()`` takes keyword arguments only. ``pos``, ``target`` and ``up`` take
+three numbers, written as an array or ``vec3()``. A value outside its rule is
+a compile error with its line and column, and so is a ``pos`` equal to its
+``target``, defaults included: ``camera(pos: [0, 0, 0])`` meets the default
+``target``.
+
+``fov``, ``height``, ``near`` and ``far`` accept ``osc()``, ``midi()`` and
+``audio()``, and ``pos``, ``target`` and ``up`` accept them per component. A
+bound field selects within its binding range by the rule of an effect
+parameter: ``fov: osc(type: oscKind.saw)`` sweeps ``1`` to ``179`` degrees
+once per loop. The renderer evaluates the bound fields for each frame, and
+checks the whole camera before the frame does any work. A frame whose camera
+breaks a rule is not drawn: the camera keeps its last valid value and the
+renderer reports the error. A ``let`` name may stand for a value or a
+component.
+
+A second declaration, in any combination of the statement and the node, is a
+compile error at the second one. A ``camera(…)`` statement in a program with a
+scene is an error that asks for the camera inside ``scene()``, and one inside a
+block is an error too.
+
+The host reads and writes the camera as ``renderer.camera``. A write takes
+effect on the next frame. A bound field the host writes holds for that frame,
+and the binding resumes after it.
+
 Scenes
 ^^^^^^
 
@@ -642,16 +733,18 @@ and instead raises ``scene() is a generator and must start a chain``. The other
 eleven names are scene *children*; they live inside a ``scene()`` call and never
 reach the chain. Used as a chain element with no effect behind them they raise
 ``Unknown effect: '<name>'. Scene nodes like <name>() are only valid inside
-scene().``
+scene().`` One of them has a second place: a ``camera(…)`` statement on its
+own, with no ``write()``, declares the camera of a program with no scene (see
+:ref:`shader-language-camera`).
 
 Arguments inside ``scene()`` are preserved as AST and handed to the scene
 compiler rather than validated against the effect registry, which is why terms
 like ``reflector()`` need no registration and why scene errors surface as
 ``SyntaxError`` with a line and column rather than as validator diagnostics.
 
-Transform components and light intensity accept the same three automation
-descriptors as effect uniforms in place of numbers: ``osc()``, ``midi()`` and
-``audio()``. They are evaluated against the same normalized loop time and the
+Transform components, light intensity and the camera's keywords accept the
+same three automation descriptors as effect uniforms in place of numbers:
+``osc()``, ``midi()`` and ``audio()``. They are evaluated against the same normalized loop time and the
 same live MIDI and audio state, so a scene and the effects around it respond to
 one performance.
 

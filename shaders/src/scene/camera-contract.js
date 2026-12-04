@@ -150,10 +150,15 @@ export function validateProgramCamera(camera) {
  * with the rest of the camera and refused whole, leaving every field as it
  * was. set() writes several fields at once, so that a move of both pos and
  * target is judged on the pair. A write does not change the program text.
+ *
+ * The camera records the fields a write names, even when the value is the
+ * same, so the runtime knows what a host wrote (programCameraWrites()). The
+ * runtime's own commits (commitProgramCamera()) are not recorded.
  */
 export class ProgramCamera {
     constructor(fields) {
         this._state = defaultProgramCamera()
+        Object.defineProperty(this, '_written', { value: new Set(), enumerable: false })
         // Sealed, so that a write to a field the camera does not have fails
         // instead of adding a property nothing reads.
         Object.seal(this)
@@ -166,17 +171,8 @@ export class ProgramCamera {
      * @returns {ProgramCamera} this
      */
     set(fields) {
-        if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) {
-            throw new TypeError('camera fields must be an object')
-        }
-        const next = { ...this._state }
-        for (const [name, value] of Object.entries(fields)) {
-            if (!Object.hasOwn(CAMERA_FIELDS, name)) throw new TypeError(`camera has no field '${name}'`)
-            next[name] = CAMERA_FIELDS[name].type === 'vec3' && value != null && typeof value === 'object'
-                ? Array.from(value)
-                : value
-        }
-        this._state = validateProgramCamera(next)
+        applyCameraFields(this, fields)
+        for (const name of Object.keys(fields)) this._written.add(name)
         return this
     }
 
@@ -186,6 +182,52 @@ export class ProgramCamera {
         for (const name of Object.keys(CAMERA_FIELDS)) out[name] = this[name]
         return out
     }
+}
+
+// Validate the fields with the rest of the camera and replace its state, or
+// throw and leave it as it was.
+function applyCameraFields(camera, fields) {
+    if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) {
+        throw new TypeError('camera fields must be an object')
+    }
+    const next = { ...camera._state }
+    for (const [name, value] of Object.entries(fields)) {
+        if (!Object.hasOwn(CAMERA_FIELDS, name)) throw new TypeError(`camera has no field '${name}'`)
+        next[name] = CAMERA_FIELDS[name].type === 'vec3' && value != null && typeof value === 'object'
+            ? Array.from(value)
+            : value
+    }
+    camera._state = validateProgramCamera(next)
+}
+
+/**
+ * The runtime's write of a program camera, from its program: the same
+ * validation as ProgramCamera.set(), not recorded as a host write.
+ * @param {ProgramCamera} camera
+ * @param {object} fields - Any of the program camera's fields
+ * @returns {ProgramCamera} camera
+ */
+export function commitProgramCamera(camera, fields) {
+    applyCameraFields(camera, fields)
+    return camera
+}
+
+/**
+ * The names of the fields that writes have named since the runtime last
+ * cleared them (clearProgramCameraWrites()). The set is the camera's own.
+ * @param {ProgramCamera} camera
+ * @returns {Set<string>}
+ */
+export function programCameraWrites(camera) {
+    return camera._written
+}
+
+/**
+ * Forget the recorded writes, once the runtime has taken them.
+ * @param {ProgramCamera} camera
+ */
+export function clearProgramCameraWrites(camera) {
+    camera._written.clear()
 }
 
 for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {

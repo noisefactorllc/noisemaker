@@ -402,8 +402,6 @@ function irFor(src) {
 // would put a descriptor object where a number is read.
 {
   const cases = [
-    ['camera pos',    'scene(camera(pos: [midi(1), 0, 5])).write(o0)'],
-    ['camera target', 'scene(camera(target: [0, audio(audioBand.low), 0])).write(o0)'],
     ['light pos',     'scene(camera(fov: 60), light(type: "point", pos: [midi(1), 2, 0])).write(o0)'],
     ['light dir',     'scene(camera(fov: 60), light(type: "directional", dir: [audio(audioBand.low), -1, 0])).write(o0)'],
     ['light color',   'scene(camera(fov: 60), light(type: "point", color: [midi(1), 1, 1])).write(o0)'],
@@ -416,6 +414,20 @@ function irFor(src) {
     assert.throws(() => irFor('search synth\n' + body),
       /must contain finite numbers|must be|midi|audio/i,
       `${label}: expected a compile error rather than a descriptor reaching the GPU`)
+  }
+}
+
+// The program camera's fields animate: a camera's pos and
+// target take each descriptor kind per component, and its fov one whole.
+{
+  for (const kind of ['osc(oscKind.saw)', 'midi(1)', 'audio(audioBand.low)']) {
+    for (const body of [
+      `scene(camera(pos: [${kind}, 0, 5])).write(o0)`,
+      `scene(camera(target: [0, ${kind}, 0])).write(o0)`,
+      `scene(camera(fov: ${kind})).write(o0)`
+    ]) {
+      assert.doesNotThrow(() => irFor('search synth\n' + body), `a bound camera field compiles: ${body}`)
+    }
   }
 }
 
@@ -762,13 +774,12 @@ function irFor(src) {
 
 // osc() is rejected where it is not supported, instead of reaching the GPU.
 //
-// buildCamera/buildLight read vectors with a bare kw(), so an oscillator
-// descriptor object flowed through to uniform3fv and the light position or
-// view matrix became NaN with no error anywhere.
+// buildLight read vectors with a bare kw(), so an oscillator descriptor
+// object flowed through to uniform3fv and the light position became NaN with
+// no error anywhere. The camera's fields animate since the program camera
+// as the program camera; the renderer evaluates them for each frame.
 {
   const cases = [
-    ['camera pos',  'scene(camera(pos: [osc(), 0, 5])).write(o0)'],
-    ['camera target', 'scene(camera(target: [0, osc(), 0])).write(o0)'],
     ['light pos',   'scene(camera(fov: 60), light(type: "point", pos: [osc(), 2, 0])).write(o0)'],
     ['light dir',   'scene(camera(fov: 60), light(type: "directional", dir: [osc(), -1, 0])).write(o0)'],
   ]
@@ -1337,21 +1348,14 @@ function irFor(src) {
 
 // A descriptor written where only a plain number is read names that fact.
 //
-// Camera and light vectors are read by vectorKw, whose "must contain finite
-// numbers" sent authors looking for a typo in a perfectly well-formed osc().
-// Only a node's pos/rot/scale and a light's intensity animate.
+// Light vectors are read by vectorKw, whose "must contain finite numbers"
+// sent authors looking for a typo in a perfectly well-formed osc(). A node's
+// pos/rot/scale, a light's intensity and the camera's fields animate.
 {
-  assert.throws(() => irFor(`
+  assert.doesNotThrow(() => irFor(`
     search synth
-    scene(camera(pos: [osc(type: oscKind.sine), 0, 5])).write(o0)
-  `), /camera\(\) pos does not accept osc\(\), midi\(\) or audio\(\).*line/s,
-    'camera pos descriptor names the real problem')
-
-  assert.throws(() => irFor(`
-    search synth
-    scene(camera(target: [audio(band: audioBand.low), 0, 0])).write(o0)
-  `), /camera\(\) target does not accept osc\(\), midi\(\) or audio\(\).*line/s,
-    'camera target descriptor names the real problem')
+    scene(camera(pos: [osc(type: oscKind.sine), 0, 5], target: [audio(band: audioBand.low), 0, 0])).write(o0)
+  `), 'camera pos and target take descriptors per component')
 
   assert.throws(() => irFor(`
     search synth
@@ -1393,7 +1397,7 @@ function irFor(src) {
     ['mesh type', 'scene(mesh("cone")).write(o0)',
       /Unknown mesh type 'cone' \(expected: sphere, box, plane, cylinder, torus\).*line/s],
     ['camera keyword', 'scene(camera(fow: 60)).write(o0)',
-      /Unknown keyword 'fow' for camera\(\) \(expected: fov, near, far, pos, target\).*line/s],
+      /Unknown keyword 'fow' for camera\(\) \(expected: pos, target, up, fov, height, near, far\).*line/s],
     ['scene setting', 'scene(ambiant: 0.2, mesh("box")).write(o0)',
       /Unknown keyword 'ambiant' for scene\(\) \(expected: ambient, background, exposure, ground, sky, reflections, reflectionProbe, reflectionProbeSize, ssao, ssaoRadius\).*line/s],
     ['group keyword', 'scene(group(position: [0,1,0], mesh("box"))).write(o0)',
@@ -1650,7 +1654,7 @@ scene(
   const mat = term => `scene(mesh("sphere").material(${term})).write(o0)`
   for (const [label, program, message] of [
     ['camera()', 'scene(camera(60)).write(o0)',
-      /camera\(\) takes keyword arguments only; found '60' \(expected: fov, near, far, pos, target\)/],
+      /camera\(\) takes keyword arguments only; found '60' \(expected: pos, target, up, fov, height, near, far\)/],
     ['camera() beside a keyword', 'scene(camera(60, fov: 50)).write(o0)',
       /camera\(\) takes keyword arguments only; found '60'/],
     ['light()', 'scene(light("point")).write(o0)',

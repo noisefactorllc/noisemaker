@@ -440,24 +440,24 @@
             "width": 64,
             "height": 64,
             "nonzeroRgbPixels": 4096,
-            "uniqueColors": 2004,
-            "sha256": "203bd83aaac159d449db537ac83a699492414cb12cc3ea85432a76753283c937"
+            "uniqueColors": 2020,
+            "sha256": "134175243bdd7ac2a81270d6045e02c3a4f5d8e30df8a483c31879fe06e9cbb4"
           },
           "opaque": {
             "method": "frameExport",
             "width": 64,
             "height": 64,
             "nonzeroRgbPixels": 4096,
-            "uniqueColors": 1510,
-            "sha256": "005003eff55f11365cac17995f5a953c26e92d0a1a64b8001fef5b43b8d821c3"
+            "uniqueColors": 1519,
+            "sha256": "a656895904f26fe2ad3bb4ed255315993f8aca3a485dfb0a972ed0a945a2b0ad"
           },
           "premultiplied": {
             "method": "frameExport",
             "width": 64,
             "height": 64,
             "nonzeroRgbPixels": 4096,
-            "uniqueColors": 1921,
-            "sha256": "92cff6bb35ce1a60a7b6a07228adcaf580bc2bb3271bd71687277899c420769f"
+            "uniqueColors": 1957,
+            "sha256": "fa8cf5f1ce8ec7dcbc5d7f249256382386c6408ebd0a81622ac0b0c6bbb681f4"
           }
         },
         "webgpu": {
@@ -466,24 +466,24 @@
             "width": 64,
             "height": 64,
             "nonzeroRgbPixels": 4096,
-            "uniqueColors": 2004,
-            "sha256": "203bd83aaac159d449db537ac83a699492414cb12cc3ea85432a76753283c937"
+            "uniqueColors": 2020,
+            "sha256": "134175243bdd7ac2a81270d6045e02c3a4f5d8e30df8a483c31879fe06e9cbb4"
           },
           "opaque": {
             "method": "frameExport",
             "width": 64,
             "height": 64,
             "nonzeroRgbPixels": 4096,
-            "uniqueColors": 1510,
-            "sha256": "005003eff55f11365cac17995f5a953c26e92d0a1a64b8001fef5b43b8d821c3"
+            "uniqueColors": 1519,
+            "sha256": "a656895904f26fe2ad3bb4ed255315993f8aca3a485dfb0a972ed0a945a2b0ad"
           },
           "premultiplied": {
             "method": "frameExport",
             "width": 64,
             "height": 64,
             "nonzeroRgbPixels": 4096,
-            "uniqueColors": 1921,
-            "sha256": "92cff6bb35ce1a60a7b6a07228adcaf580bc2bb3271bd71687277899c420769f"
+            "uniqueColors": 1957,
+            "sha256": "fa8cf5f1ce8ec7dcbc5d7f249256382386c6408ebd0a81622ac0b0c6bbb681f4"
           }
         }
       },

@@ -539,6 +539,14 @@ export function parse(tokens, options = {}) {
         return line > previousLine
     }
 
+    // A program statement that is a single camera(…) call with no write():
+    // the program camera of a program with no scene (the validator checks
+    // the rest). A camera(…) chain with a write() stays an ordinary chain.
+    function isProgramCameraStatement(stmt) {
+        return stmt.chain?.length === 1 && stmt.chain[0]?.type === 'Call' &&
+            stmt.chain[0].name === 'camera' && !stmt.write && !stmt.write3d
+    }
+
     function parseRenderDirective() {
         advance()
         expect('LPAREN', "Expect '('")
@@ -557,6 +565,7 @@ export function parse(tokens, options = {}) {
         let programSeed = null
         let programGamut = null
         const parts = []
+        const cameraStatements = []
         const trailingComments = []
 
         const appendStatement = (stmt) => {
@@ -566,6 +575,16 @@ export function parse(tokens, options = {}) {
                 // let. Non-enumerable, so the AST shape is unchanged.
                 Object.defineProperty(stmt, 'planIndex', { value: plans.length, enumerable: false })
                 vars.push(stmt)
+            } else if (isProgramCameraStatement(stmt)) {
+                // A camera(…) call with no write() declares the program
+                // camera and draws nothing. It is kept beside the plans, as a
+                // let is, so a plan position counts only statements that draw.
+                // Its statement order is the plans, lets and parts written
+                // before it. Non-enumerable, so the AST shape is unchanged.
+                Object.defineProperty(stmt, 'planIndex', { value: plans.length, enumerable: false })
+                Object.defineProperty(stmt, 'varsBefore', { value: vars.length, enumerable: false })
+                Object.defineProperty(stmt, 'partsBefore', { value: parts.length, enumerable: false })
+                cameraStatements.push(stmt)
             } else {
                 plans.push(stmt)
             }
@@ -777,6 +796,7 @@ export function parse(tokens, options = {}) {
         if (programGamut !== null) { program.gamut = programGamut }
         if (parts.length) { program.parts = parts }
         if (vars.length) { program.vars = vars }
+        if (cameraStatements.length) { program.cameraStatements = cameraStatements }
         if (trailingComments.length) { program.trailingComments = trailingComments }
 
         const searchOrder = programSearchOrder.slice()

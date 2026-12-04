@@ -243,7 +243,7 @@ where a lexer-produced token is available.
 
 These are new features that exist to seed the Noisemaker 2.x feature set. Node names, keywords, defaults, argument shapes, and rendered output may all change without a deprecation period. There is no flag to turn them on.
 
-- **The scene vocabulary** (`scene`): `scene()` adds a third dimension to the Polymorphic DSL. A scene program describes a camera, lights, and a hierarchy of meshes and volumes with PBR materials. Current limits: One `scene()` per program, one `environment()`. An outermost array or object literal may read at most 4096 syntax nodes from `let` values, including stored call arguments and repeated written and resolved array elements. Nested literals share the count; separate outer literals have separate counts. Above the limit the literal stays as written; only scene consumption raises `Array too large for scene(): the lets it names hold more than 4096 nodes at line N col M`. Primitives only; no loaded models inside `scene()`. The camera cannot be animated from the DSL; a light's position and direction cannot either. A program re-emitted from its parsed form comes back with the whole `scene()` on one line and its interior comments removed. [Documentation](https://docs.noisemaker.app/shaders/scene/)
+- **The scene vocabulary** (`scene`): `scene()` adds a third dimension to the Polymorphic DSL. A scene program describes a camera, lights, and a hierarchy of meshes and volumes with PBR materials. Current limits: One `scene()` per program, one `environment()`. An outermost array or object literal may read at most 4096 syntax nodes from `let` values, including stored call arguments and repeated written and resolved array elements. Nested literals share the count; separate outer literals have separate counts. Above the limit the literal stays as written; only scene consumption raises `Array too large for scene(): the lets it names hold more than 4096 nodes at line N col M`. Primitives only; no loaded models inside `scene()`. A light's position and direction cannot be animated from the DSL. A program re-emitted from its parsed form comes back with the whole `scene()` on one line and its interior comments removed. [Documentation](https://docs.noisemaker.app/shaders/scene/)
 - **The deferred renderer** (`scene.deferred`): The renderer that draws `scene()` programs. It fills a G-buffer from the mesh hierarchy, lights it once in screen space with a Cook-Torrance BRDF, adds ambient occlusion and reflections, tonemaps, and presents into a texture the 2D pipeline then treats as an ordinary source. Current limits: One `reflector()` per scene. No cast shadows. [Documentation](https://docs.noisemaker.app/shaders/deferred-rendering/)
 - **Volume nodes** (`scene.volume`): `volume()` places a density volume in the scene graph. Its positional argument is one of the pipeline's eight volume surfaces, so a 3D program that fills an atlas with `write3d()` becomes a node beside the meshes rather than a separate fullscreen marcher with its own camera and lights. Current limits: `volume()` samples a fixed 64-cube atlas. [Documentation](https://docs.noisemaker.app/shaders/scene/#shader-scene-volumes)
 - **External inputs in scenes** (`scene.inputs`): Transform components and light intensity accept `midi()` for a MIDI channel and `audio()` for a frequency band, in place of numbers. Current limits: Descriptors on `pos`, `scale` and `intensity` produce `0..1`. [Documentation](https://docs.noisemaker.app/shaders/scene/#shader-scene-animation)
@@ -747,6 +747,8 @@ scene compiler, not the parser, imposes the shape:
 SceneCall      ::= "scene" "(" SceneArg { "," SceneArg } ")"
 SceneArg       ::= KeywordArg | CameraCall | LightCall | EnvironmentCall |
                    NodeChain
+CameraCall     ::= "camera" "(" [ KeywordArg { "," KeywordArg } [ "," ] ] ")"
+CameraStmt     ::= CameraCall
 NodeChain      ::= ( MeshCall | VolumeCall | GroupCall ) { "." NodeLink }
 VolumeCall     ::= "volume" "(" ArgList ")"
 NodeLink       ::= MaterialCall | "reflector" "(" ")"
@@ -769,6 +771,30 @@ Resolution and position rules:
   typo into a no-op that compiled clean and rendered nothing. `solid` is the
   exception in practice: `synth/solid` is a registered effect, so a top-level
   `solid()` under `search synth` resolves to that 2D generator.
+- `camera` has a second place. A program has one camera: the scene's
+  `camera()` node, or, in a program with no scene, a `camera(…)` statement
+  (`CameraStmt`) in the program body with no `write()`. The statement and the
+  node take the keywords `pos`, `target`, `up` (vec3, defaults `[0, 0, 5]`,
+  `[0, 0, 0]`, `[0, 1, 0]`), `fov` (`60`), `height` (`2`, the orthographic
+  vertical extent), `near` (`0.1`) and `far` (`1000`). Rules: `0 < fov <= 179`,
+  `height > 0`, `0 < near < far`, and `pos` not equal to `target`, defaults
+  included. A second declaration in any combination, a statement in a program
+  with a scene, and a statement inside a block are validator errors (S001) at
+  the declaration; a literal outside a rule is a compile error with its line
+  and column. A program with none has the default camera. The compiled camera
+  is `graph.camera` and becomes `renderer.camera`.
+- `fov`, `height`, `near` and `far` accept `osc()`, `midi()` and `audio()`, and
+  `pos`, `target` and `up` accept them per component (an array or `vec3()`).
+  A bound camera field selects within its binding range by the effect-uniform
+  rule, not the scene rule: `pos`/`target` `-100..100`, `up` `-1..1`, `fov`
+  `1..179`, `height` `0.01..100`, `near`/`far` `0.0001..10000`. The renderer
+  evaluates them for each requested time and checks the whole camera before
+  any work of the frame. A refused request draws nothing, adds no frame count
+  and keeps the last valid camera. `render()` and `renderCubemap()` report
+  every refusal (`ERR_CAMERA_REFUSED`); the live loop reports once for each
+  run of refused frames and keeps running. A host write to `renderer.camera`
+  takes effect on the next frame; a bound field the host wrote holds for that
+  frame and its binding resumes after it.
 - Permitted direct children of `scene()` are `camera`, `light`, `environment`,
   `mesh`, `volume`, and `group`. Permitted links on a node are `.material()` and
   `.reflector()`; transforms are keyword arguments on the node itself, so
@@ -788,9 +814,9 @@ Resolution and position rules:
   `synth/osc` generator); `midi()` and `audio()` take any of the three enum
   spellings. Descriptors are hoisted out of the tree at compile time and
   advanced against the same clock and the same `MidiState` / `AudioState` the
-  pipeline resolves effect uniforms from. Camera keywords, a light's `pos`,
-  `dir` and `color`, `volume()`'s `threshold` and every `scene()` setting do
-  not accept them.
+  pipeline resolves effect uniforms from. A light's `pos`, `dir` and `color`,
+  `volume()`'s `threshold` and every `scene()` setting do not accept them; the
+  camera's keywords do, by the rule above.
 
 `volume()` is the one node whose argument list mixes forms. Exactly one argument
 is positional and must be a `VolRef` (or an identifier bound to one by `let`)
@@ -921,12 +947,16 @@ does and cannot be read out of a diagnostics array:
 | unknown link on a node | scene compiler, throw | `Unknown link '<name>()' on <kind>(); a scene node accepts only .material() and .reflector()` |
 | unknown node keyword | scene compiler, throw | `Unknown keyword '<key>' for volume() (expected: id, pos, rot, scale, threshold, mode)` (and the same form for `mesh("<type>")`, `group()`, `camera()`, `light()`, `environment()` and the material terms) |
 | unknown light or mesh type | scene compiler, throw | `Unknown light type '<value>' (expected: directional, point, spot)`, `Unknown mesh type '<value>' (expected: sphere, box, plane, cylinder, torus)` |
-| descriptor where a plain number is required | scene compiler, throw | `camera() pos does not accept osc(), midi() or audio(); descriptors animate a node's pos, rot and scale, and a light's intensity` |
+| descriptor where a plain number is required | scene compiler, throw | `light() dir does not accept osc(), midi() or audio(); descriptors animate a node's pos, rot and scale, and a light's intensity` |
 | descriptor `min`/`max` outside 0..1 | scene compiler, throw | `osc() min must be between 0 and 1: min and max are a normalized sub-range of the channel's own range, not values in it` |
 | `scene()` setting of the wrong shape | scene compiler, throw | `<setting> must be a finite number`, `<setting> must be non-negative`, `ssaoRadius must be greater than zero`, `<setting> must contain exactly 3 values`, `<setting> values must be non-negative`; a descriptor: `scene() <setting> does not accept osc(), midi() or audio(); ...` |
 | bad `intensity` | scene compiler, throw | light: `intensity must be a finite number or osc(), midi() or audio()`; environment: `intensity must be a finite number`, `environment() intensity does not accept osc(), midi() or audio(); ...`; both: `intensity must be non-negative` |
 | two `environment()` calls in one scene | scene compiler, throw | `Only one environment() per scene is supported` (anchored to the second) |
-| two `camera()` calls in one scene | scene compiler, throw | `Only one camera() per scene is supported` (anchored to the second) |
+| two camera declarations (statement or scene node, any combination) | validator, `S001` | `A program has one camera: this camera() is a second declaration; the first is earlier (line N, column M)` at the second; two in one scene also throw `Only one camera() per scene is supported` from the scene compiler |
+| `camera(…)` statement in a program with a scene | validator, `S001` | `A program with a scene declares its camera inside scene(): move this camera() into the scene` |
+| `camera(…)` statement inside a block | validator, `S001` | `camera() is a program statement: write it in the program body, not inside a block` |
+| camera literal outside its rule | scene compiler, throw | `fov must be between 0 and 179 degrees`, `height must be greater than zero`, `near must be greater than zero`, `far must be greater than near`, `camera() pos must not equal its target`, each `at line N col M` |
+| bound camera invalid at a requested time | renderer, `onError` / rejection | `RangeError` with `code: 'ERR_CAMERA_REFUSED'`: `The program camera at time <t> is refused: <rule>`; the request draws nothing |
 | link on `camera()`, `light()` or `environment()` | scene compiler, throw | `Unknown link 'emit()' on light(); light() takes no links` |
 | bad `volume()` positional | scene compiler, throw | `volume() expects a volume reference (vol0..vol7)` |
 | second `volume()` positional | scene compiler, throw | `volume() takes one positional argument, the volume reference` |
@@ -1955,6 +1985,7 @@ type CompiledGraph = {
   renderSurface: string | null
   _isScene: boolean
   sceneIR: SceneIR | null
+  camera: {source: 'statement' | 'scene' | 'default', fields: {pos, target, up, fov, height, near, far}, bound: string[]} // the program camera; a bound field holds its descriptor, evaluated per frame
   sceneVolumeAtlasScopes: Record<string, {surface: string, size: number}>
   mediaSteps: Array<{textureId: string, uniform: string, stepIndex: number, effect: string}> // per-step external texture bindings, one entry per distinct texture id in program order
   gamut: 'p3' | null                 // the program's gamut directive; 'p3' skips the sRGB clamp on a Display P3 canvas and in a display-p3 frame export, and media decode in Display P3

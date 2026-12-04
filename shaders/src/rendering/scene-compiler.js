@@ -14,6 +14,7 @@
 import { resolveDescriptorEnum } from '../lang/descriptorEnums.js'
 import { decodeJsonStringLiteralContent } from '../lang/stringLiterals.js'
 import { SURFACE } from '../stability.js'
+import { CAMERA_FIELDS } from '../scene/camera-contract.js'
 
 /** Texture the scene renderer presents into. */
 export const SCENE_COLOR_TEXTURE = 'scene_color'
@@ -97,7 +98,7 @@ const VOLUME_REF = /^vol[0-7]$/
  * the check a mistyped keyword is dropped in silence and the node renders with
  * a default in its place.
  */
-const CAMERA_KEYS = new Set(['fov', 'near', 'far', 'pos', 'target'])
+const CAMERA_KEYS = new Set(Object.keys(CAMERA_FIELDS))
 const ENVIRONMENT_KEYS = new Set(['intensity'])
 const SOLID_KEYS = new Set(['color'])
 const PBR_KEYS = new Set(['metallic', 'roughness'])
@@ -595,24 +596,127 @@ function defaultCamera() {
     }
 }
 
-function buildCamera(call) {
+/**
+ * Compile one camera() call, the scene's camera node or the program's camera
+ * statement, into the program camera.
+ *
+ * Every field takes its literal value, its binding or its default. pos, target
+ * and up are `[x, y, z]` or `vec3(x, y, z)`, each component a number or an
+ * osc(), midi() or audio(); fov, height, near and far are a number or one of
+ * those. A bound field selects within CAMERA_FIELDS' range for it when it is
+ * evaluated, by the effect parameters' rule, and is checked then. What is not
+ * bound is checked here, by the Rule column: 0 < fov <= 179, height > 0,
+ * 0 < near < far, and pos not equal to target, the default standing in for a
+ * field the call does not write.
+ * @param {object} call - The camera() Call node, with let names resolved
+ * @returns {{fields: object, bound: string[]}} The fields, a bound one
+ *   holding its descriptors, and the names of the bound fields
+ */
+export function compileProgramCameraCall(call) {
     assertKeywordsOnly(call, CAMERA_KEYS)
     assertKnownKeywords(call, CAMERA_KEYS)
-    // Validated rather than read bare: an osc() descriptor or a wrong-arity
-    // array used to travel all the way to the view matrix and turn it to NaN,
-    // with nothing reporting why the scene had gone black.
-    const near = numberKw(call, 'near', DEFAULT_CAMERA.near, { min: 1e-6, rangeLabel: 'greater than zero' })
-    const far = numberKw(call, 'far', DEFAULT_CAMERA.far, { min: 1e-6, rangeLabel: 'greater than zero' })
-    if (far <= near) {
-        throw sceneError('far must be greater than near', located(call.kwargs?.far, call))
+    const fields = {}
+    const bound = []
+    const at = (name) => located(call.kwargs?.[name], call)
+    for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
+        const node = call.kwargs?.[name]
+        if (node === undefined) {
+            fields[name] = spec.type === 'vec3' ? [...spec.default] : spec.default
+            continue
+        }
+        if (spec.type === 'vec3') {
+            const source = node.type === 'Call' && node.name === 'vec3' && !node.kwargs
+                ? { type: 'ArrayLiteral', elements: node.args ?? [], ...(node.loc && { loc: node.loc }) }
+                : node
+            const value = litValue(source, call)
+            if (isAnimationDescriptor(value)) {
+                throw sceneError(`camera() ${name} takes three components; bind a component, as in vec3(0, osc(), 0)`, at(name))
+            }
+            if (!Array.isArray(value) || value.length !== 3) {
+                throw sceneError(`${name} must contain exactly 3 values`, at(name))
+            }
+            if (!value.every(c => (typeof c === 'number' && Number.isFinite(c)) || isAnimationDescriptor(c))) {
+                throw sceneError(`${name} must contain finite numbers, or osc(), midi() or audio() components`, at(name))
+            }
+            fields[name] = value
+            if (value.some(c => isAnimationDescriptor(c))) bound.push(name)
+        } else {
+            const value = litValue(node, call)
+            if (isAnimationDescriptor(value)) {
+                fields[name] = value
+                bound.push(name)
+                continue
+            }
+            if (typeof value !== 'number' || !Number.isFinite(value)) {
+                throw sceneError(`${name} must be a finite number`, at(name))
+            }
+            fields[name] = value
+        }
     }
-    return {
-        fov: numberKw(call, 'fov', DEFAULT_CAMERA.fov, { min: 1e-6, max: 179, rangeLabel: 'between 0 and 179 degrees' }),
-        near,
-        far,
-        position: vectorKw(call, 'pos', DEFAULT_CAMERA.position, 3),
-        target: vectorKw(call, 'target', DEFAULT_CAMERA.target, 3)
+    const literal = (name) => !bound.includes(name)
+    if (literal('fov') && !(fields.fov > 0 && fields.fov <= 179)) {
+        throw sceneError('fov must be between 0 and 179 degrees', at('fov'))
     }
+    if (literal('height') && !(fields.height > 0)) throw sceneError('height must be greater than zero', at('height'))
+    if (literal('near') && !(fields.near > 0)) throw sceneError('near must be greater than zero', at('near'))
+    if (literal('far') && !(fields.far > 0)) throw sceneError('far must be greater than zero', at('far'))
+    if (literal('near') && literal('far') && !(fields.far > fields.near)) {
+        throw sceneError('far must be greater than near', at(call.kwargs?.far !== undefined ? 'far' : 'near'))
+    }
+    // Compared at float32, as validateProgramCamera() and lookAtMatrix() do.
+    if (literal('pos') && literal('target') &&
+        [0, 1, 2].every(i => Math.fround(fields.pos[i]) === Math.fround(fields.target[i]))) {
+        throw sceneError('camera() pos must not equal its target', at(call.kwargs?.pos !== undefined ? 'pos' : 'target'))
+    }
+    return { fields, bound }
+}
+
+/**
+ * The program's one camera: its camera statement, its scene's camera() node, or
+ * the default camera. The validator has already refused a second declaration.
+ * @param {object} compilationResult - Output of compile() from lang/index.js
+ * @returns {{source: 'statement'|'scene'|'default', fields: object, bound: string[]}}
+ */
+export function compileProgramCamera(compilationResult) {
+    const statement = compilationResult?.cameraStatement
+    if (statement) return { source: 'statement', ...compileProgramCameraCall(statement.call) }
+    for (const plan of compilationResult?.plans ?? []) {
+        for (const step of plan.chain ?? []) {
+            if (step.op !== '_scene.scene') continue
+            for (const child of step.args?._ast?.args ?? []) {
+                const resolved = asCallChain(child)
+                if (resolved?.head?.name === 'camera') {
+                    return { source: 'scene', ...compileProgramCameraCall(resolved.head) }
+                }
+            }
+        }
+    }
+    return { source: 'default', ...compileProgramCameraCall({ type: 'Call', name: 'camera', args: [], kwargs: {} }) }
+}
+
+/**
+ * The scene IR's camera: the program camera with each bound field at its
+ * default, which the renderer replaces each frame with the evaluated value.
+ * `up` and `height` are present only when written, so the IR of a scene that
+ * writes neither is as it was.
+ */
+function buildCamera(call) {
+    const { fields, bound } = compileProgramCameraCall(call)
+    const value = (name) => {
+        if (!bound.includes(name)) return fields[name]
+        const fallback = CAMERA_FIELDS[name].default
+        return Array.isArray(fallback) ? [...fallback] : fallback
+    }
+    const camera = {
+        fov: value('fov'),
+        near: value('near'),
+        far: value('far'),
+        position: value('pos'),
+        target: value('target')
+    }
+    if (call.kwargs?.up !== undefined) camera.up = value('up')
+    if (call.kwargs?.height !== undefined) camera.height = value('height')
+    return camera
 }
 
 /**

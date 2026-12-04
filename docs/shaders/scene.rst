@@ -223,7 +223,8 @@ other eleven names — ``camera``, ``light``, ``environment``, ``mesh``,
 ``emit`` — are children *inside* a ``scene()`` call and never reach the chain.
 Written as a chain element with no effect behind them they raise
 ``Unknown effect: '<name>'. Scene nodes like <name>() are only valid inside
-scene().``
+scene().`` A ``camera(…)`` statement on its own, with no ``write()``, is the
+camera of a program with no scene (see :ref:`shader-language-camera`).
 
 ``scene()`` is a generator: it must start its chain. ``noise().scene(...)`` has
 no meaning — the incoming surface would simply be discarded — and raises
@@ -285,16 +286,19 @@ triples, and none accepts an automation descriptor — a descriptor raises
 Camera
 ------
 
-``camera()`` is optional. Every keyword has a default, so the node as a whole
-does too: a scene that declares no camera gets ``fov: 60``, ``near: 0.1``,
-``far: 1000``, ``pos: [0, 0, 5]`` and ``target: [0, 0, 0]``. Declaring
-``camera()`` with no keywords is the same thing written out.
+``camera()`` declares the program's one camera (see
+:ref:`shader-language-camera`). It is optional. Every keyword has a default, so
+the node as a whole does too: a scene that declares no camera gets ``fov: 60``,
+``near: 0.1``, ``far: 1000``, ``pos: [0, 0, 5]``, ``target: [0, 0, 0]``,
+``up: [0, 1, 0]`` and ``height: 2``. Declaring ``camera()`` with no keywords is
+the same thing written out.
 
 Unknown keywords are errors, and so is a positional argument: ``camera(60)``
 raises ``camera() takes keyword arguments only``. ``fov`` must lie between
-``0`` and ``179`` degrees, ``near`` and ``far`` must both be greater than zero,
-and ``far`` must be greater than ``near``. Declare at most one camera: a second
-raises ``Only one camera() per scene is supported``.
+``0`` and ``179`` degrees, ``height``, ``near`` and ``far`` must be greater
+than zero, ``far`` must be greater than ``near``, and ``pos`` must not equal
+``target``. Declare at most one camera: a second ``camera()``, in the scene or
+as a statement beside it, is a compile error at the second one.
 
 .. code-block:: none
 
@@ -322,18 +326,25 @@ raises ``Only one camera() per scene is supported``.
    * - ``target``
      - ``[0, 0, 0]``
      - Look-at point.
+   * - ``up``
+     - ``[0, 1, 0]``
+     - Up direction.
+   * - ``height``
+     - ``2``
+     - Vertical extent of an orthographic view.
 
-The camera's up vector is ``+Y``. A camera aimed exactly straight down or
-straight up cannot use it, and takes ``-Z`` as up when it looks down and
-``+Z`` when it looks up: the frame a viewer on the ``+Z`` side reaches by
-tilting until the view is vertical, with ``+X`` still on the right.
+The camera's up vector is ``up``, ``+Y`` by default. A camera aimed exactly
+straight down or straight up cannot use ``+Y``, and takes ``-Z`` as up when it
+looks down and ``+Z`` when it looks up: the frame a viewer on the ``+Z`` side
+reaches by tilting until the view is vertical, with ``+X`` still on the right.
 
-Camera keywords take numbers only —
-the DSL has no way to orbit or dolly the camera over time, and a descriptor in
-``pos`` or ``target`` is rejected with a message that says so. To move the
-camera, drive it from host code (see `Controlling a scene from host code`_),
-or move the world instead: put your meshes in a ``group()`` and animate its
-``rot``.
+Every camera keyword accepts ``osc()``, ``midi()`` and ``audio()``, and
+``pos``, ``target`` and ``up`` accept them per component, so the DSL can orbit
+or dolly the camera over time. A bound field selects within its binding range,
+not within ``0..1`` (see :ref:`shader-language-camera`):
+``pos: [osc(type: oscKind.saw), 2, 8]`` sweeps ``x`` from ``-100`` to ``100``.
+Host code can also drive the camera (see `Controlling a scene from host
+code`_).
 
 Lights
 ------
@@ -803,10 +814,11 @@ descriptors <shader-language>` an effect uniform does, in place of numbers:
    render(o0)
 
 What accepts a descriptor: the components of ``pos``, ``rot`` and ``scale`` on
-``mesh()``, ``volume()`` and ``group()``, and a light's ``intensity``. What
-does not: camera keywords, a light's ``pos``, ``dir`` and ``color``, material
-values, ``threshold`` and every ``scene()`` setting. Those take plain numbers,
-and a descriptor there is an error naming the line.
+``mesh()``, ``volume()`` and ``group()``, a light's ``intensity``, and every
+camera keyword (the components of ``pos``, ``target`` and ``up``). What does
+not: a light's ``pos``, ``dir`` and ``color``, material values, ``threshold``
+and every ``scene()`` setting. Those take plain numbers, and a descriptor there
+is an error naming the line.
 
 Each call means what it means in an effect uniform — same arguments, same
 enums, same defaults. Descriptors are hoisted out of the tree at compile time
@@ -828,6 +840,9 @@ the value lands depends on the channel:
   bobs between ``y = 1`` and ``y = 2``. A descriptor on ``scale`` runs from
   zero to one, so a mesh scaled by ``audio()`` collapses on silence; other
   ranges need host code.
+- A camera keyword selects within its binding range by the rule of an effect
+  parameter, so ``fov: osc(type: oscKind.saw)`` sweeps ``1`` to ``179``
+  degrees (see :ref:`shader-language-camera`).
 
 A ``min`` or ``max`` outside ``0..1`` — ``osc(min: 0, max: 360)`` written by
 someone reading "degrees" — is a compile error in a scene, naming the line.
@@ -1052,9 +1067,9 @@ Limits
   4096 nodes at line N col M``.
 - Primitives only; no loaded models inside ``scene()``.
 - No cast shadows.
-- The camera cannot be animated from the DSL; a light's position and direction
-  cannot either.
-- Descriptors on ``pos``, ``scale`` and ``intensity`` produce ``0..1``.
+- A light's position and direction cannot be animated from the DSL.
+- Descriptors on a node's ``pos`` and ``scale`` and a light's ``intensity``
+  produce ``0..1``.
 - ``volume()`` samples a fixed 64-cube atlas.
 - A program re-emitted from its parsed form (as the demo does on a parameter
   change) comes back with the whole ``scene()`` on one line and its interior

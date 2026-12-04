@@ -398,6 +398,12 @@ export function validate(ast) {
     // Active compile-time control-flow and part-selection decisions, for
     // reseed recompile detection without exposing extra fields on plans.
     const compileDecisions = []
+    // The program camera: every camera() declaration, the
+    // scene's camera node or the top-level statement, in source order, and the
+    // statement itself. A program declares at most one.
+    const cameraDeclarations = []
+    let cameraStatement = null
+    let programHasScene = false
     let partUseCounter = 0
     const partUseIds = []
     // The seeds of the enclosing `_seed:` scopes, innermost last.
@@ -1580,6 +1586,14 @@ export function validate(ast) {
         }
         pendingLets = new Set(topLevelVars.slice(nextVar).map(v => v.name))
     }
+    // Declare the first `count` top-level lets, in order: those written
+    // before a statement that the parser keeps beside the plans.
+    function declareVarCount(count) {
+        while (nextVar < topLevelVars.length && nextVar < count) {
+            declareVar(topLevelVars[nextVar++])
+        }
+        pendingLets = new Set(topLevelVars.slice(nextVar).map(v => v.name))
+    }
 
     // A statement that reads a variable before any let assigns it gets
     // S003 "Variable used before assignment" at the identifier. Other
@@ -2226,6 +2240,14 @@ export function validate(ast) {
                             sceneAst = useResolvedElements(resolved)
                         } finally {
                             inScene = false
+                        }
+                        programHasScene = true
+                        // The scene's camera() node declares the program camera.
+                        for (const child of sceneAst?.args ?? []) {
+                            const head = child?.type === 'Chain' ? child.chain?.[0] : child
+                            if (head?.type === 'Call' && head.name === 'camera') {
+                                cameraDeclarations.push({ node: head, kind: 'scene' })
+                            }
                         }
                         const idx = tempIndex++
                         const step = {
@@ -3097,7 +3119,46 @@ export function validate(ast) {
         return plan
     }
 
+    // A camera() call statement: the program camera of a program with no
+    // scene. It writes no surface, so it has no write().
+    function isCameraStatement(stmt) {
+        return stmt?.chain?.length === 1 && stmt.chain[0]?.type === 'Call' &&
+            stmt.chain[0].name === 'camera' && !stmt.write && !stmt.write3d
+    }
+
+    // Record the program's camera statement. Its let names resolve as an
+    // effect argument's do, array elements included, which substitute()
+    // otherwise leaves as written outside scene(). The scene compiler reads
+    // the resolved call (compileProgramCamera); the unparser writes `source`.
+    function declareCameraStatement(stmt) {
+        const call = stmt.chain[0]
+        reportReadsBeforeLet(stmt.chain)
+        const resolved = substitute(clone(call))
+        for (const [key, value] of Object.entries(resolved.kwargs ?? {})) {
+            if (value?.type === 'ArrayLiteral') {
+                resolved.kwargs[key] = { ...value, elements: (value.elements ?? []).map(element => substitute(element)) }
+            }
+        }
+        cameraDeclarations.push({ node: call, kind: 'statement' })
+        if (!cameraStatement) {
+            // Its statement order, as the parser counted it: the plans, lets
+            // and parts written before it.
+            cameraStatement = {
+                source: stmt,
+                call: resolved,
+                planIndex: stmt.planIndex ?? plans.length,
+                varsBefore: stmt.varsBefore ?? 0,
+                partsBefore: stmt.partsBefore ?? 0
+            }
+        }
+    }
+
     function compileStmt(stmt) {
+        if (isCameraStatement(stmt)) {
+            // Statements inside a block, a branch or a part body reach here.
+            pushDiag('S001', stmt.chain[0], 'camera() is a program statement: write it in the program body, not inside a block')
+            return null
+        }
         if (stmt.type === 'IfStmt') {
             const ifKey = `if_${++ifCount}`
             const resolveCondition = (condition, k) => {
@@ -3208,13 +3269,41 @@ export function validate(ast) {
     // last statement are still declared, so their own checks run.
     const statements = ast.plans || []
     namingBody = newNamingBody([ast.plans || [], ast.vars || []])
+    // The parser keeps a program's camera(…) statements beside its plans, as
+    // it keeps its lets. Each one is declared in statement order: after the
+    // lets written before it and before those written after it, so a name it
+    // reads takes the value it has where the camera is written.
+    const programCameraStatements = ast.cameraStatements || []
+    let nextCamera = 0
+    function declareCamerasBefore(planIndex) {
+        while (nextCamera < programCameraStatements.length &&
+            (programCameraStatements[nextCamera].planIndex ?? 0) <= planIndex) {
+            const stmt = programCameraStatements[nextCamera++]
+            declareVarCount(stmt.varsBefore ?? 0)
+            declareCameraStatement(stmt)
+        }
+    }
     for (let index = 0; index < statements.length; index++) {
         statementIndex = index
+        declareCamerasBefore(index)
         declareVarsBefore(index)
         const compiled = compileStmt(statements[index])
         if (compiled) plans.push(compiled)
     }
+    declareCamerasBefore(Infinity)
     declareVarsBefore(Infinity)
+    // One camera per program: a second declaration, in any combination of the
+    // statement and the scene's node, is an error where it is written.
+    if (cameraDeclarations.length > 1) {
+        const first = cameraDeclarations[0].node
+        const where = first.loc ? ` (line ${first.loc.line}, column ${first.loc.col ?? first.loc.column})` : ''
+        for (const { node } of cameraDeclarations.slice(1)) {
+            pushDiag('S001', node, `A program has one camera: this camera() is a second declaration; the first is earlier${where}`)
+        }
+    } else if (cameraStatement && programHasScene) {
+        pushDiag('S001', cameraStatement.source.chain[0],
+            'A program with a scene declares its camera inside scene(): move this camera() into the scene')
+    }
     settleElementIds(plans)
     dropMarks(plans)
 
@@ -3231,6 +3320,10 @@ export function validate(ast) {
     if (ast.parts) { result.parts = ast.parts }
     Object.defineProperty(result, 'letSources', { value: letSources, enumerable: false })
     Object.defineProperty(result, 'compileDecisions', { value: compileDecisions, enumerable: false })
+    // The program's camera statement, kept beside the plans like the lets: its
+    // parser node for the unparser, its resolved call for compileProgramCamera,
+    // and the plan it comes before. A program without one carries none.
+    if (cameraStatement) Object.defineProperty(result, 'cameraStatement', { value: cameraStatement, enumerable: false })
     // Recorded only for a program that draws, so the compiled output of
     // every other program is unchanged, and kept by a copy.
     if (draws) result.draws = true

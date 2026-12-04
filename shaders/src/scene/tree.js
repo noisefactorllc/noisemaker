@@ -26,7 +26,7 @@ function assertNodeType(type) {
  */
 function programCameraFromIR(camera) {
   const fields = defaultProgramCamera()
-  for (const [from, to] of [['fov', 'fov'], ['near', 'near'], ['far', 'far'], ['position', 'pos'], ['target', 'target'], ['up', 'up']]) {
+  for (const [from, to] of [['fov', 'fov'], ['near', 'near'], ['far', 'far'], ['position', 'pos'], ['target', 'target'], ['up', 'up'], ['height', 'height']]) {
     if (camera[from] !== undefined) fields[to] = camera[from]
   }
   if ([0, 1, 2].every(i => Math.fround(fields.pos[i]) === Math.fround(fields.target[i]))) {
@@ -34,7 +34,16 @@ function programCameraFromIR(camera) {
     fields.target = [0, 0, -1]
     fields.up = [0, 1, 0]
   }
-  return new ProgramCamera(fields)
+  // A bound field stands at its default in the IR (scene-compiler buildCamera),
+  // which can break a rule between two fields, as a bound near past a literal
+  // far. The renderer replaces this camera with the evaluated program camera,
+  // so such an IR takes the default camera here rather than failing the tree.
+  try {
+    return new ProgramCamera(fields)
+  } catch (error) {
+    if (error instanceof RangeError) return new ProgramCamera()
+    throw error
+  }
 }
 
 export class SceneTree {

@@ -280,7 +280,8 @@ test('keywords that take no descriptor, and a short vec3, are unchanged or refus
     }
     refused(`${H}scene(light(type: "point", pos: vec3(0, 4, 0)), mesh("box")).write(o0)`, /Unsupported scene value 'Call'/)
     refused(`${H}scene(light(type: "directional", dir: vec3(0, -1, 0)), mesh("box")).write(o0)`, /Unsupported scene value 'Call'/)
-    refused(`${H}scene(camera(pos: vec3(0, 0, 5)), mesh("box")).write(o0)`, /Unsupported scene value 'Call'/)
+    // The camera keywords take vec3(), as the program camera's fields.
+    compileScene(compileClean(`${H}scene(camera(pos: vec3(0, osc(type: oscKind.saw), 5)), mesh("box")).write(o0)`))
     refused(`${H}scene(mesh("box", pos: vec3(0, 1))).write(o0)`, /pos must contain exactly 3 values/)
     refused(`${H}scene(mesh("box", pos: vec3(0, "a", 0))).write(o0)`, /pos values must be finite numbers or osc\(\), midi\(\) or audio\(\)/)
 })

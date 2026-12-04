@@ -37,7 +37,8 @@ import { stdEnums } from '../lang/std_enums.js'
 import { MidiState, AudioState, MidiInputManager, AudioInputManager, ExternalInputManager } from '../runtime/external-input.js'
 import { expandPalette } from '../runtime/palette-expansion.js'
 import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
-import { ProgramCamera } from '../scene/camera-contract.js'
+import { ProgramCamera, CAMERA_FIELDS, programCameraState, validateProgramCamera,
+    commitProgramCamera, programCameraWrites, clearProgramCameraWrites } from '../scene/camera-contract.js'
 import { ViewContext } from './view-context.js'
 import { normalizePortableDefinition } from '../portable/definition.js'
 import { defaultCapabilityRegistry } from '../portable/capabilities.js'
@@ -388,6 +389,12 @@ export class CanvasRenderer {
         // (_beginSceneFrameView, _presentSceneView).
         this._camera = new ProgramCamera()
         this._view = new ViewContext(this._camera)
+        // The compiled program's camera (compileGraph's graph.camera), its
+        // literal fields until a valid camera commits them, and whether the
+        // live loop is refusing.
+        this._programCamera = null
+        this._cameraLiteralPending = null
+        this._cameraRefusing = false
 
         // Tile region for tiled hi-res export, or null. The pipeline keeps its
         // own copy for the 2D passes; the scene renderer is handed this one on
@@ -1144,7 +1151,14 @@ export class CanvasRenderer {
      */
     async renderCubemap(config) {
         if (!this._pipeline) return []
+        // A scene export checks its camera once it holds the export guard
+        // (_renderSceneCubemap), so a refused or reentrant call never touches
+        // the camera of an export in flight.
         if (this._isScene) return this._renderSceneCubemap(config)
+        // The camera at the export's time is checked before any face: a
+        // refused export rejects, with no faces.
+        const refusal = this._preflightCamera(config?.time ?? 0)
+        if (refusal) throw refusal
         return this._pipeline.renderCubemap(config)
     }
 
@@ -1190,6 +1204,12 @@ export class CanvasRenderer {
             // recompiles shaders), and the loop starts at most one at a time,
             // so this drains rather than spins.
             while (this._sceneRenderPending) await this._sceneRenderPending
+            // A teardown or a recompile can land during the drain. Then the
+            // camera at the export's time is checked before any face or scene
+            // state: a refused export rejects, with no faces.
+            if (!this._sceneRenderer || !this._sceneTree || !this._pipeline) return []
+            const refusal = this._preflightCamera(config?.time ?? 0)
+            if (refusal) throw refusal
             const running = this._runSceneCubemapExport(config)
             // Frames reusing the guard await THIS promise, so it must never
             // reject: a failed export would otherwise become an unhandled
@@ -1376,6 +1396,16 @@ export class CanvasRenderer {
         // the canvas back — so the readback would see the previous frame.
         // A scene program with simulation state advances the simulation
         // first, so the scene samples this render's state, then draws.
+        //
+        // The program camera is checked first. A refused request does no
+        // work: no simulation step, scene state, pass or frame count, and it
+        // reports every time, so a capture never takes an old frame for it.
+        const refusal = this._preflightCamera(normalizedTime)
+        if (refusal) {
+            console.error('Render error:', refusal)
+            if (this._onError) this._onError(refusal)
+            return
+        }
         const pipeline = this._pipeline
         const simulationScene = this._isScene && pipeline?.hasSimulation && !this._isContextLost
         if (this._isScene) this._beginSceneFrameView(!this._sceneRenderPending)
@@ -1441,6 +1471,83 @@ export class CanvasRenderer {
         })
         this._sceneRenderPending = pending
         return pending
+    }
+
+    /**
+     * Take a compiled program's camera (compileGraph's graph.camera) as the
+     * renderer's camera. Its literal fields commit with the first valid
+     * camera; here, when the camera is valid at the last rendered time, so a
+     * host reads the program's camera as soon as compile() resolves.
+     * Otherwise the camera stays as it was until a frame's camera is valid.
+     * The program's camera replaces what a host wrote before it.
+     * @private
+     * @param {{fields: object, bound: string[]}|null|undefined} programCamera
+     */
+    _commitProgramCamera(programCamera) {
+        this._programCamera = programCamera ?? null
+        this._cameraRefusing = false
+        this._cameraLiteralPending = null
+        clearProgramCameraWrites(this._camera)
+        if (!programCamera) return
+        const literal = {}
+        for (const [name, value] of Object.entries(programCamera.fields)) {
+            if (!programCamera.bound.includes(name)) literal[name] = value
+        }
+        this._cameraLiteralPending = literal
+        this._preflightCamera(this.lastTime ?? 0)
+    }
+
+    /**
+     * Evaluate and check the program camera for one requested time, before any
+     * work of that frame.
+     *
+     * Each bound field selects within its CAMERA_FIELDS range by the effect
+     * parameters' rule (Pipeline.resolveUniformValue), with the time and the
+     * external input of this request. The whole candidate is checked against
+     * the camera's rules first, and committed only if it holds, so the camera
+     * never holds an invalid value. A refused request leaves the camera, its
+     * matrices and every other state as they were.
+     *
+     * A field a host wrote since the last commit, whatever its value, keeps
+     * the host's value for the next frame that commits: a bound field the host
+     * wrote is not evaluated for that frame, and its binding resumes after it.
+     * A literal field still to commit is the host's from the write on, and
+     * literal fields are never written again after their commit, so a host
+     * write to one stays.
+     * @private
+     * @param {number} normalizedTime - The requested loop position in [0, 1]
+     * @returns {Error|null} The refusal, or null when the frame may proceed
+     */
+    _preflightCamera(normalizedTime) {
+        const programCamera = this._programCamera
+        const pending = this._cameraLiteralPending
+        if (!programCamera || (programCamera.bound.length === 0 && !pending)) return null
+        const state = programCameraState(this._camera)
+        const hostWritten = programCameraWrites(this._camera)
+        const candidate = {}
+        for (const [name, value] of Object.entries(pending ?? {})) {
+            if (!hostWritten.has(name)) candidate[name] = value
+        }
+        const pipeline = this._pipeline
+        if (pipeline) {
+            for (const name of programCamera.bound) {
+                if (hostWritten.has(name)) continue
+                const [min, max] = CAMERA_FIELDS[name].range
+                candidate[name] = pipeline.resolveUniformValue(programCamera.fields[name], normalizedTime, { min, max })
+            }
+        }
+        try {
+            validateProgramCamera({ ...state, ...candidate })
+        } catch (error) {
+            const refusal = new RangeError(`The program camera at time ${normalizedTime} is refused: ${error.message}`)
+            refusal.code = 'ERR_CAMERA_REFUSED'
+            refusal.time = normalizedTime
+            return refusal
+        }
+        commitProgramCamera(this._camera, candidate)
+        this._cameraLiteralPending = null
+        clearProgramCameraWrites(this._camera)
+        return null
     }
 
     /**
@@ -1596,6 +1703,22 @@ export class CanvasRenderer {
         // and awaiting anyway moves every draw out of the rAF callback and into
         // a microtask after it.
         const deferRender = this._pipeline && this._pipeline.shouldDeferRender?.()
+        // A frame that draws from the camera checks it first: a program with
+        // no scene, or a scene frame that starts a render. A refused frame
+        // does no work and keeps the last image; the loop stays alive and
+        // reports once for each run of refused frames.
+        if (!deferRender && this._pipeline && (!this._isScene || !this._sceneRenderPending)) {
+            const refusal = this._preflightCamera(normalizedTime)
+            if (refusal) {
+                if (!this._cameraRefusing) {
+                    this._cameraRefusing = true
+                    console.error('Render loop error:', refusal)
+                    if (this._onError) this._onError(refusal)
+                }
+                return
+            }
+            this._cameraRefusing = false
+        }
         // A scene program with simulation state advances the simulation before
         // the scene render, so the scene samples this render's state.
         const pipeline = this._pipeline
@@ -1798,6 +1921,12 @@ export class CanvasRenderer {
             this._sceneRenderer?.backend?.isContextLost
         )
         this._clearSceneState({ disposeRenderer: !sceneBackendLost })
+
+        // A disposed renderer has no program, so no program camera to
+        // evaluate. Its camera keeps its last value for a host that reads it.
+        this._programCamera = null
+        this._cameraLiteralPending = null
+        this._cameraRefusing = false
 
         if (!this._pipeline) {
             if (resetCanvas) {
@@ -2072,11 +2201,13 @@ export class CanvasRenderer {
 
         // Commit the scene state only after the replacement pipeline is ready.
         // A failed recompile must leave the previous scene usable.
+        // The program camera, from the camera statement, the scene's camera()
+        // node or the default, becomes the renderer's camera here, for every
+        // program, scene or not.
+        this._commitProgramCamera(graph.camera)
         if (graph._isScene) {
-            // The scene's camera() statement is the program camera: its fields
-            // become the renderer's camera, and the tree holds that camera, so
-            // a host write to renderer.camera reaches the next frame.
-            this._camera.set(nextSceneTree.camera.toJSON())
+            // The tree holds the renderer's camera, so a host write to
+            // renderer.camera reaches the next frame.
             nextSceneTree.camera = this._camera
             this._view.hold()
             this._isScene = true

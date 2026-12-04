@@ -151,16 +151,16 @@
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 2004,
-          "sha256": "0a45e4acab65f9c92a75e982ead3bb2724388694bb6246fdb496ab23b600f45f"
+          "uniqueColors": 2020,
+          "sha256": "1e9c1a08056a3caf3c11f3cdf76ab72be0df82d45118eb4544ab49b4951eeb7d"
         },
         "webgpu": {
           "method": "toBlob",
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 2004,
-          "sha256": "452bcc17119fba1b31f65aa1ce011f605c14bb0d81854a34b5ebedc4b9b271aa"
+          "uniqueColors": 2020,
+          "sha256": "8140423116d686c0054ec5c9444e5a40a9c7fdcdfd91e9898ee3dc74ad38ffc0"
         }
       },
       "shaders/tests/fixtures/wide-gamut/cases/curated/1feolq.json": {

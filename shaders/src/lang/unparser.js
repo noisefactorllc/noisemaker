@@ -1673,23 +1673,38 @@ export function unparse(compiled, overrides = {}, options = {}) {
     const varsBefore = new Map()
     const declarations = [...(compiled.vars || []), ...(compiled.parts || [])]
         .sort((a, b) => (a.planIndex ?? 0) - (b.planIndex ?? 0))
-    for (const v of declarations) {
-        let at = plans.length
-        for (let k = v.planIndex ?? 0; k < planOrder.length; k++) {
-            if (remaining.has(planOrder[k])) {
-                at = plans.indexOf(planOrder[k])
-                break
-            }
+    const placeAt = (planIndex) => {
+        if (plans.length === 0) return 0
+        for (let k = planIndex ?? 0; k < planOrder.length; k++) {
+            if (remaining.has(planOrder[k])) return plans.indexOf(planOrder[k])
         }
-        if (plans.length === 0) at = 0
+        return plans.length
+    }
+    for (const v of declarations) {
+        const at = placeAt(v.planIndex)
         if (!varsBefore.has(at)) varsBefore.set(at, [])
         varsBefore.get(at).push(v)
     }
+
+    // The program's camera statement, written as authored
+    // where it was written: before the plan that followed it, and among that
+    // plan's lets and parts, before the first one written after it.
+    const cameraStatement = compiled.cameraStatement
+    const cameraAt = cameraStatement ? placeAt(cameraStatement.planIndex) : null
+    const writtenAfterCamera = (v) => v.type === 'PartDecl'
+        ? (compiled.parts || []).indexOf(v) >= (cameraStatement.partsBefore ?? 0)
+        : (compiled.vars || []).indexOf(v) >= (cameraStatement.varsBefore ?? 0)
+
     const emitVars = (at) => {
-        const group = varsBefore.get(at)
-        if (!group) return
+        const group = varsBefore.get(at) || []
+        let cameraPending = cameraStatement !== undefined && cameraAt === at
+        if (group.length === 0 && !cameraPending) return
         if (lines.length > 0 && lines[lines.length - 1] !== '') lines.push('')
         for (const v of group) {
+            if (cameraPending && writtenAfterCamera(v)) {
+                lines.push(formatSourceStatement(cameraStatement.source, options))
+                cameraPending = false
+            }
             if (v.leadingComments && v.leadingComments.length > 0) {
                 for (const c of v.leadingComments) {
                     lines.push(c)
@@ -1703,6 +1718,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
             visibleLets.add(v.name)
             lines.push(`let ${v.name} = ${exprStr}`)
         }
+        if (cameraPending) lines.push(formatSourceStatement(cameraStatement.source, options))
         // Blank line separator after a let block that comes before a plan
         if (at < plans.length || plans.length === 0) lines.push('')
     }

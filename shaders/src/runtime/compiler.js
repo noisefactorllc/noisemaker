@@ -7,7 +7,7 @@ import { compile } from '../lang/index.js'
 import { expand } from './expander.js'
 import { allocateResources } from './resources.js'
 import { createPipeline } from './pipeline.js'
-import { compileScene } from '../rendering/scene-compiler.js'
+import { compileScene, compileProgramCamera } from '../rendering/scene-compiler.js'
 
 /**
  * Compile DSL source into an executable graph
@@ -37,6 +37,10 @@ export function compileGraph(source, options = {}) {
     // Stage 1b: Compile any scene() program into scene IR. Null for ordinary
     // effect programs, which are unaffected.
     const sceneIR = compileScene(compilationResult)
+    // Stage 1c: The program's one camera: its camera
+    // statement, its scene's camera() node, or the default. Literal fields are
+    // checked here; bound fields are evaluated each frame by the renderer.
+    const camera = compileProgramCamera(compilationResult)
 
     // Stage 2: Expand logical graph into render passes
     const { passes, errors: expandErrors, programs, textureSpecs, renderSurface, mediaSteps, elementKeys, stepStateKeys } = expand(
@@ -75,6 +79,7 @@ export function compileGraph(source, options = {}) {
         renderSurface, // Which surface to present to screen (e.g., 'o0', 'o2')
         _isScene: sceneIR !== null,
         sceneIR,
+        camera,
         // The same constraint the check above enforced, in the form the runtime
         // needs it: which volumeSize uniform scopes are pinned, and to what.
         sceneVolumeAtlasScopes: collectSceneVolumeAtlasScopes(volumeProducers),
