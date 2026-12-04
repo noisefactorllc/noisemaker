@@ -70,6 +70,9 @@ export {
 } from './renderer/canvas.js'
 export { detectSoftwareRendering, classifySoftwareRendering } from './renderer/software-rendering.js'
 
+// Program camera contract
+export { CAMERA_FIELDS, defaultProgramCamera, validateProgramCamera } from './scene/camera-contract.js'
+
 // Stability registry
 export { featureStability, listFeatures } from './stability.js'
 

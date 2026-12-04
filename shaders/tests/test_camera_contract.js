@@ -12,6 +12,7 @@ import { CameraNode } from '../src/scene/camera.js'
 import { compile } from '../src/lang/index.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
+import * as publicEntry from '../src/index.js'
 import {
     ANGLES,
     CAMERA_FIELDS,
@@ -352,6 +353,13 @@ check('renderer.camera reads and writes the program camera', () => {
     assert.throws(() => { renderer.camera = null }, TypeError)
 
     assert.equal(renderer.currentDsl, program, 'a camera write does not change the program text')
+})
+
+check('the public entry re-exports the program camera contract', () => {
+    assert.equal(publicEntry.CAMERA_FIELDS, CAMERA_FIELDS, 'CAMERA_FIELDS is re-exported from shaders/src/index.js')
+    assert.equal(publicEntry.defaultProgramCamera, defaultProgramCamera, 'defaultProgramCamera is re-exported from shaders/src/index.js')
+    assert.equal(publicEntry.validateProgramCamera, validateProgramCamera, 'validateProgramCamera is re-exported from shaders/src/index.js')
+    assert.deepEqual(publicEntry.validateProgramCamera(publicEntry.defaultProgramCamera()), defaultProgramCamera())
 })
 
 console.log(`camera contract: ${checks} checks passed`)
