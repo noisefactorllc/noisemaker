@@ -61,24 +61,31 @@ const UNKNOWN_COMMIT = 'c'.repeat(40)
 
 let observed
 
-// The commits the real baseline's explainedDifferences name, which are on main.
-const onRealMain = new Set((baseline.explainedDifferences || []).map(entry => entry.commit).filter(sha => {
-    try {
-        execFileSync('git', ['-C', REPO_ROOT, 'merge-base', '--is-ancestor', sha, 'origin/main'], { stdio: 'ignore' })
-        return true
-    } catch {
-        return false
-    }
-}))
+// The fixture may include explained 2.x changes after Wave E closes. Resolve
+// their real ancestry without treating a 2.x explanation as a main commit.
+const explainedCommits = [...new Set((baseline.explainedDifferences || []).map(entry => entry.commit))]
+function explainedCommitsOn(ref) {
+    return new Set(explainedCommits.filter(sha => {
+        try {
+            execFileSync('git', ['-C', REPO_ROOT, 'merge-base', '--is-ancestor', sha, ref], { stdio: 'ignore' })
+            return true
+        } catch {
+            return false
+        }
+    }))
+}
+const onRealMain = explainedCommitsOn('origin/main')
+const onRealLine = explainedCommitsOn('HEAD')
+const migrationClosed = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/tests/fixtures/portable/waves.json'), 'utf8')).closed
 
 function context(overrides = {}) {
     return {
         mergeBaseIds: baseline.effectIds,
-        closed: false,
+        closed: migrationClosed,
         commitOn: sha => ({
             main: sha === MAIN_COMMIT || onRealMain.has(sha),
             published: sha === MAIN_COMMIT || sha === baseline.sourceSha || onRealMain.has(sha),
-            line: sha === LINE_COMMIT || sha === MAIN_COMMIT || sha === baseline.sourceSha || onRealMain.has(sha),
+            line: sha === LINE_COMMIT || sha === MAIN_COMMIT || sha === baseline.sourceSha || onRealLine.has(sha),
         }),
         ...overrides,
     }
@@ -438,7 +445,7 @@ test('the record refuses a runtime commit that leaves the effect alone, and one 
 
 test('until the migration is closed, the IDs must equal the merge base\'s; once closed, a 2.x commit needs a reason', () => {
     const changed = baseline.effectIds[2]
-    assert.ok(compareCatalog(baseline, copy(), context({ mergeBaseIds: baseline.effectIds.slice(1) }))
+    assert.ok(compareCatalog(baseline, copy(), context({ mergeBaseIds: baseline.effectIds.slice(1), closed: false }))
         .some(problem => problem.includes('merge base')))
     assert.deepEqual(compareCatalog(baseline, copy(), context({ mergeBaseIds: baseline.effectIds.slice(1), closed: true })), [])
 
@@ -453,7 +460,7 @@ test('until the migration is closed, the IDs must equal the merge base\'s; once 
     assert.deepEqual(withReason.explainedDifferences.at(-1), { effectId: changed, change: 'changed', commit: LINE_COMMIT, reason: 'regenerated meshes' })
     assert.deepEqual(withReason.effectIds, baseline.effectIds)
     // Before the migration is closed, only a main commit explains an entry.
-    assert.ok(compareCatalog(withReason, copy(), context()).some(problem => problem.includes(`names ${LINE_COMMIT}`)))
+    assert.ok(compareCatalog(withReason, copy(), context({ closed: false })).some(problem => problem.includes(`names ${LINE_COMMIT}`)))
     assert.deepEqual(compareCatalog(withReason, copy(), context({ closed: true })), [])
     const noReason = structuredClone(withReason)
     delete noReason.explainedDifferences.at(-1).reason
