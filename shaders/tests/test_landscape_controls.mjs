@@ -12,10 +12,11 @@ const artifacts = process.env.LANDSCAPE_CONTROL_ARTIFACTS
 if (artifacts) fs.mkdirSync(artifacts, { recursive: true })
 const results = []
 const failures = []
-const perspectiveKeys = ['rotateX', 'rotateY', 'rotateZ', 'posX', 'posY', 'posZ', 'fieldOfView']
-const sharedKeys = ['zoom', 'panX', 'panY', 'ambient', 'diffuseIntensity', 'specularIntensity', 'bgAlpha', 'bgColor', 'lightDirection']
+// The program camera's model transforms act in both views (design Section 7).
+const vectorKeys = ['lightDirection', 'rotation', 'translation']
+const sharedKeys = ['zoom', 'panX', 'panY', 'ambient', 'diffuseIntensity', 'specularIntensity', 'bgAlpha', 'bgColor']
 assert.deepEqual(Object.keys(landscape.globals).filter(key => landscape.globals[key].ui?.control !== false).sort(),
-    [...sharedKeys, ...perspectiveKeys, 'viewMode', 'filtering'].sort(), 'every renderer control must have an audit case')
+    [...sharedKeys, ...vectorKeys, 'viewMode', 'filtering'].sort(), 'every renderer control must have an audit case')
 assert.deepEqual(Object.keys(heightmap.globals).sort(), ['heightTex', 'tex', 'volumeSize', 'heightScale', 'baseHeight'].sort())
 
 function program(mode, renderArgs = {}, heightArgs = {}, auxiliary = false) {
@@ -179,26 +180,19 @@ try {
         for (const mode of ['ortho', 'perspective']) {
             await check(mode, 'hidden-controls', async () => {
                 await start(program(mode))
-                for (const key of ['threshold', 'densitySource', 'viewScale', 'volumeSize'])
+                for (const key of ['threshold', 'densitySource', 'volumeSize'])
                     assert.equal(await rendererPanel.locator(`[data-param-key="${key}"]`).count(), 0)
             })
-            for (const key of [...sharedKeys.filter(k => !['bgColor', 'lightDirection'].includes(k)), ...perspectiveKeys]) {
+            for (const key of sharedKeys.filter(k => k !== 'bgColor')) {
                 await check(mode, key, async () => {
-                    const setup = key === 'specularIntensity' ? { ambient: 0, diffuseIntensity: 0,
-                        lightDirection: mode === 'ortho' ? [-0.57735, 0.57735, -0.57735] : [0, 0, 1], rotateX: 0 } : {}
+                    // Lighting is in world space in both views, and both cameras look down -Z.
+                    // 1.x's content-frame light (-0.57735, 0.57735, -0.57735), turned by the
+                    // default isometric rotation: its half vector with the view is the top face's
+                    // normal, so the highlight is at full strength.
+                    const setup = key === 'specularIntensity' ? { ambient: 0, diffuseIntensity: 0, lightDirection: [0, 0.942809, -0.333333] } : {}
                     const before = await start(program(mode, setup))
                     const group = rendererPanel.locator(`[data-param-key="${key}"]`)
-                    if (mode === 'ortho' && perspectiveKeys.includes(key)) {
-                        assert.equal(await group.evaluate(el => el.classList.contains('disabled')), true)
-                        for (const element of await group.locator('input, [contenteditable]').all()) {
-                            await element.focus()
-                            assert.equal(await element.evaluate(el => document.activeElement === el), false,
-                                'non-applicable controls must not accept keyboard focus')
-                        }
-                        for (const value of [landscape.globals[key].min, landscape.globals[key].max])
-                            assert.ok((await expected(program(mode, { [key]: value }))).equals(before), 'non-applicable parameter must not change the render')
-                        return
-                    }
+                    assert.equal(await group.evaluate(el => el.classList.contains('disabled')), false, 'no landscape control is gated')
                     const spec = landscape.globals[key]
                     for (const value of [spec.min, spec.max]) {
                         const actual = await scalar(rendererPanel, key, value)
@@ -207,8 +201,7 @@ try {
                         await compare(program(mode, { ...setup, [key]: actual }), `${mode}-${key}-${value}`)
                     }
                     const representative = { zoom: 1.2, panX: 0.1, panY: -0.05, ambient: 0.1, diffuseIntensity: 0.2,
-                        specularIntensity: 1, bgAlpha: 0.4, rotateX: 0.7, rotateY: 0.5, rotateZ: 0.2,
-                        posX: 10, posY: 10, posZ: -20, fieldOfView: 90 }[key]
+                        specularIntensity: 1, bgAlpha: 0.4 }[key]
                     await scalar(rendererPanel, key, representative)
                     const after = await compare(program(mode, { ...setup, [key]: representative }), `${mode}-${key}-representative`)
                     assert.equal(after.equals(before), false, 'an applicable control must affect the rendered result')
@@ -225,16 +218,23 @@ try {
                     await compare(program(mode, { ...setup, [key]: clicked }), `${mode}-${key}-pointer`)
                 })
             }
-            await check(mode, 'lightDirection', async () => {
+            // translation's z moves the content along the orthographic view,
+            // which leaves the image unchanged, so its values move x and y.
+            const vectorValues = {
+                lightDirection: [[0.6, 0.85, 0.6], [-0.4, 0.2, 0.6], [-0.4, 0.85, -0.6], [0, 0, 0]],
+                rotation: [[0, 0, 0], [90, 45, 10], [45, 324.7, 300]],
+                translation: [[0.3, 0, 0], [0, -0.3, 0], [0.2, 0.2, 0.5]],
+            }
+            for (const key of vectorKeys) await check(mode, key, async () => {
                 const before = await start(program(mode))
-                await rendererPanel.locator('[data-param-key="lightDirection"]').getByRole('button').click()
+                await rendererPanel.locator(`[data-param-key="${key}"]`).getByRole('button').click()
                 const dialog = editor.getByRole('dialog', { name: '3D Vector picker' })
-                for (const value of [[0.6, 0.85, 0.6], [-0.4, 0.2, 0.6], [-0.4, 0.85, -0.6], [0, 0, 0]]) {
+                for (const value of vectorValues[key]) {
                     for (let i = 0; i < 3; i++) {
                         await dialog.getByRole('textbox').nth(i).fill(String(value[i]))
                         await dialog.getByRole('textbox').nth(i).press('Enter')
                     }
-                    const after = await compare(program(mode, { lightDirection: value }), `${mode}-light-${value.join('-')}`)
+                    const after = await compare(program(mode, { [key]: value }), `${mode}-${key}-${value.join('-')}`)
                     assert.equal(after.equals(before), false)
                 }
                 await dialog.getByRole('button', { name: 'close', exact: true }).click()
@@ -333,16 +333,18 @@ try {
                     if (key === 'heightTex' || key === 'tex') {
                         assert.match(await heightPanel.locator(`[data-param-key="${key}"]`).textContent(), /inline/,
                             'inline sources must not be mislabeled as none')
+                        // The zoom the control holds after each choice, which the next choice keeps.
+                        let held = {}
                         for (const choice of ['o1', 'o2', 'none']) {
                             await dropdown(heightPanel, key, choice)
                             await editor.waitForFunction(() => !window.__noisemakerCanvasRenderer.pipeline.isCompiling)
                             const value = choice === 'none' ? 'none' : `read(${choice})`
-                            assert.equal((await compare(program(mode, {}, { [key]: value }, true), `${mode}-${key}-${choice}`)).equals(original), false)
+                            assert.equal((await compare(program(mode, held, { [key]: value }, true), `${mode}-${key}-${choice}`)).equals(original), false)
                             // Producer removal must also rebind downstream uniform controls.
                             if (await editor.getByText('view…', { exact: true }).isVisible()) await editor.getByText('view…', { exact: true }).click()
                             await scalar(rendererPanel, 'zoom', 1.2)
                             await compare(program(mode, { zoom: 1.2 }, { [key]: value }, true), `${mode}-${key}-${choice}-zoom`)
-                            await scalar(rendererPanel, 'zoom', 1)
+                            held = { zoom: await scalar(rendererPanel, 'zoom', 1) }
                         }
                     } else {
                         for (const value of key === 'volumeSize' ? ['x16', 'x32', 'x64', 'x128'] : [0, 0.6, 1]) {

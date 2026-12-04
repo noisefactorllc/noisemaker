@@ -1,30 +1,26 @@
 # renderLandscape3d
 
-Raymarch a voxel volume (from `heightmap3d`, or any other volume/geometry generator) as a lit landscape, in either a fixed isometric view or a movable perspective camera. Voxel mode shades flat faces; isosurface mode interpolates geometry density and diffuse color, refines threshold crossings, and shades smooth normals. The background shows through where the ray never hits geometry.
+Raymarch a voxel volume (from `heightmap3d`, or any other volume/geometry generator) as a lit landscape, seen through the program camera in an orthographic or a perspective view. Voxel mode shades flat faces; isosurface mode interpolates geometry density and diffuse color, refines threshold crossings, and shades smooth normals. The background shows through where the ray never hits geometry.
+
+The landscape's volume is the world cube from -1 to 1 on each axis: atlas x is X, the row within a slice is Y and the slice index is Z, with +Y up. `rotation` turns it about its centre and `translation` then moves it; both act in either view. The camera itself is the program's camera, which every renderer in the program shares.
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
 | volumeSize | int | 64 | - | Voxel grid resolution; inherited from the upstream 3D generator |
 | threshold | float | 0.5 | 0-1 | Density cutoff below which a voxel is treated as empty |
 | densitySource | int | geometry | geometry | Reserved; occupancy always comes from the volume's geometry buffer |
-| zoom | float | 1 | 0.25-4 | Camera zoom, shared between isometric and perspective view |
-| panX | float | 0 | -1-1 | Horizontal pan |
-| panY | float | 0 | -1-1 | Vertical pan |
-| lightDirection | vec3 | -0.4, 0.85, 0.6 | -1-1 | Direction toward the light source |
+| zoom | float | 0.567012 | 0.01-100 | Scales the projected image about its centre; the default fits the isometric view |
+| panX | float | 0 | -1-1 | Horizontal pan, applied before the zoom |
+| panY | float | 0 | -1-1 | Vertical pan, applied before the zoom |
+| lightDirection | vec3 | -0.634361, 0.549373, 0.543852 | -1-1 | Direction toward the light source, in world space |
 | ambient | float | 0.35 | 0-1 | Ambient light applied to every voxel regardless of orientation |
 | diffuseIntensity | float | 0.85 | 0-2 | Lambertian shading strength from the face normal and light direction |
 | specularIntensity | float | 0.12 | 0-1 | Specular highlight strength |
 | bgColor | color | 0.025, 0.045, 0.075 | - | Color shown where the ray misses all geometry |
 | bgAlpha | float | 1 | 0-1 | Background opacity |
-| viewMode | int | ortho | ortho/perspective | Isometric orthographic camera, or a movable perspective camera |
-| rotateX | float | 0.3 | 0-6.283185 | Perspective camera rotation around X (perspective mode only) |
-| rotateY | float | 0 | 0-6.283185 | Perspective camera rotation around Y (perspective mode only) |
-| rotateZ | float | 0 | 0-6.283185 | Perspective camera rotation around Z (perspective mode only) |
-| viewScale | float | 0.8 | 0.1-10 | Perspective camera scale; the isometric view uses `zoom` instead |
-| posX | float | 0 | -50-50 | Perspective camera position X (perspective mode only) |
-| posY | float | 0 | -50-50 | Perspective camera position Y (perspective mode only) |
-| posZ | float | 0 | -200-200 | Perspective camera position Z (perspective mode only) |
-| fieldOfView | float | 60 | 10-150 | Perspective camera field of view in degrees (perspective mode only) |
+| viewMode | int | ortho | ortho/perspective | The camera's orthographic view, with its height, or its perspective view, with its field of view |
+| rotation | vec3 | 45, 324.73561, 330 | 0-360 | Rotates the content about its centre, in degrees, about X, then Y, then Z; the default is the isometric view |
+| translation | vec3 | 0, 0, 0 | -100-100 | Moves the rotated content, in world units |
 | filtering | int | voxel | isosurface/voxel | Smooth interpolated surface or flat voxel faces; changing modes compiles a shader variant that prunes the inactive path |
 
-The perspective camera shares its projection with `pointsRender`/`pointsBillboardRender`'s own `viewMode: perspective`, so a landscape and a particle system can be composited from the same virtual camera. `threshold` and `volumeSize` normally come from the upstream generator (e.g. `heightmap3d`) and rarely need overriding by hand.
+The geometry output holds the normal in world space and the view depth over 8 world units. Rays start 0.0025 world units in front of the camera and have no far plane. `threshold` and `volumeSize` normally come from the upstream generator (e.g. `heightmap3d`) and rarely need overriding by hand.

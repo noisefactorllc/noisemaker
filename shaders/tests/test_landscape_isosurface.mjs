@@ -34,8 +34,18 @@ try {
             await r.loadEffects(['synth/testPattern', 'synth/solid', 'synth3d/heightmap3d',
                 'synth3d/shape3d', 'synth3d/noise3d', 'filter3d/palette3d', 'render/renderLandscape3d'])
         }, { baseUrl, backend })
-        async function frame(name, view, filtering, source = terrain, extra = '', rotateX = 0.62) {
-            const dsl = `search synth, synth3d, filter3d, render\n${source}.renderLandscape3d(viewMode: ${view}, bgAlpha: 0, rotateX: ${rotateX}, rotateY: 0.5, posY: 12${filtering ? `, filtering: ${filtering}` : ''}${extra}).write(o0)\nrender(o0)`
+        // rotateX is 1.x's rotation in radians. In perspective, 1.x's rotateX,
+        // rotateY 0.5 and posY 12 become rotation in degrees and translation
+        // in world units, 2 world units in front of the default camera as 1.x's
+        // camera at Z = 80 units put it, with 1.x's view scale of 0.8 as the
+        // zoom and its light (design Section 8.2). 1.x's orthographic view
+        // ignored them, so it takes the isometric defaults. A fixture can give
+        // its rotation in degrees instead.
+        async function frame(name, view, filtering, source = terrain, extra = '', rotateX = 0.62, degrees = null) {
+            const camera = view === 'perspective'
+                ? `, rotation: vec3(${degrees ?? `${(rotateX * 180 / Math.PI).toFixed(4)}, 28.6479`}, 0), translation: vec3(0, 0.3, 3), zoom: 0.8, lightDirection: vec3(-0.4, 0.85, 0.6)`
+                : ''
+            const dsl = `search synth, synth3d, filter3d, render\n${source}.renderLandscape3d(viewMode: ${view}, bgAlpha: 0${camera}${filtering ? `, filtering: ${filtering}` : ''}${extra}).write(o0)\nrender(o0)`
             const result = await page.evaluate(async dsl => {
                 try { await r.compile(dsl) } catch (error) { throw new Error(JSON.stringify(error)) }
                 r.stop(); r.render(0); r.render(0)
@@ -104,6 +114,18 @@ try {
                     'empty voxels must not dim constant diffuse color at any threshold')
             }
             if (view === 'perspective') {
+                // The white heightfield of the original report, at 1.x's rotateX
+                // 0.62 and rotateY 0.5 radians: these degrees reach the shader as
+                // the same binary32 radians as 1.x's, which the rounded fixtures
+                // above do not. Its backends must agree exactly, as above.
+                const original = await frame('perspective-white-0-radians', view, 'isosurface',
+                    'heightmap3d(heightTex: solid(color: #ffffff), tex: solid(color: #ffffff), volumeSize: x16, heightScale: 0.5)',
+                    ', threshold: 0, ambient: 1, diffuseIntensity: 0, specularIntensity: 0', undefined, '35.523383, 28.64789')
+                assert.ok(hitCount(original) > 100, 'white heightfield must render')
+                const uploaded = await page.evaluate(() => Array.from(new Uint32Array(Float32Array.from(
+                    r.pipeline._withLandscapeRadians({ uniforms: { rotation: [35.523383, 28.64789, 0] } }).uniforms.rotation).buffer)))
+                assert.deepEqual(uploaded.slice(0, 2), Array.from(new Uint32Array(Float32Array.of(0.62, 0.5).buffer)),
+                    'the rotation must reach the shader as 1.x\'s radians')
                 // These rays refine very close to the empty side of a slab.
                 // Vary the camera so boundary arithmetic is not GPU-specific.
                 for (const rotateX of [0.207, 0.214, 0.228, 0.543, 0.627]) {

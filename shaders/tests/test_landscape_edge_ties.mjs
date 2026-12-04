@@ -49,19 +49,20 @@ heightmap3d(heightTex: read(o1), tex: read(o2), volumeSize: x128).renderLandscap
 render(o0)`
 }
 
-// Portrait framing of the same program exercises the width-fit branch of the
-// isometric span calculation across both backends.
+// Portrait framing of the same program, on both backends. The orthographic
+// view's height does not depend on the aspect (design Section 8.4, case 2).
 const portraitMeasured = {
     width: 129, height: 257,
     dsl: measured.dsl
 }
 
-// Portrait tiled rendering at non-unit zoom exercises nonzero tileOffset,
-// fullResolution, width-fit division, and zoom scaling on both backends.
+// Portrait tiled rendering at a non-default zoom exercises nonzero
+// tileOffset, fullResolution and zoom scaling on both backends. The zoom is
+// 1.x's 1.25 times the isometric fit (design Section 8.2).
 const portraitTiled = {
     width: 64, height: 96, tileWidth: 32, tileHeight: 48,
     dsl: `search synth3d, render
-shape3d(volumeSize: x32).renderLandscape3d(zoom: 1.25, panY: -0.18).write(o0)
+shape3d(volumeSize: x32).renderLandscape3d(zoom: 0.708765, panY: -0.18).write(o0)
 render(o0)`
 }
 
@@ -73,11 +74,14 @@ heightmap3d(heightTex: read(o1), tex: solid(color: #ffffff), volumeSize: x16, he
 render(o0)`
 // Orthographic view of a cliff that faces +z. The frame is an odd number of
 // pixels wide, so the rays of its center column cross x and z boundaries at
-// one distance all the way.
-const centerCliff = { width: 129, height: 129, fill: [0, 8, 16, 8], dsl: cliffProgram('lightDirection: vec3(0, 0, 1)') }
+// one distance all the way. The light is the content's +z, which the default
+// isometric rotation turns to (-0.707107, -0.408248, 0.57735) in the world.
+const centerCliff = { width: 129, height: 129, fill: [0, 8, 16, 8], dsl: cliffProgram('lightDirection: vec3(-0.707107, -0.408248, 0.57735)') }
 // Perspective view, from the volume's axis, of a cliff that faces -x. Every
-// ray of the screen diagonal crosses x and y boundaries at one distance.
-const diagonalCliff = { width: 128, height: 128, fill: [12, 0, 4, 16], dsl: cliffProgram('viewMode: perspective, rotateX: 0, lightDirection: vec3(-1, 0, 0)') }
+// ray of the screen diagonal crosses x and y boundaries at one distance. The
+// content sits 2 world units in front of the default camera, as 1.x's camera
+// at Z = 80 units put it, and the zoom is 1.x's view scale of 0.8.
+const diagonalCliff = { width: 128, height: 128, fill: [12, 0, 4, 16], dsl: cliffProgram('viewMode: perspective, rotation: vec3(0, 0, 0), translation: vec3(0, 0, 3), zoom: 0.8, lightDirection: vec3(-1, 0, 0)') }
 const WHITE = '255,255,255,255'
 
 async function openRenderer(backend, { width, height }) {

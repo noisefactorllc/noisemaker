@@ -572,7 +572,7 @@ render(o0)`;
 
 test('renderLandscape3d never emits its inherited volumeSize', () => {
     const source = `search synth3d, render
-heightmap3d(volumeSize: x128).renderLandscape3d(viewMode: perspective, rotateX: 1.5708).write(o0)
+heightmap3d(volumeSize: x128).renderLandscape3d(viewMode: perspective, rotation: vec3(90.0002, 0, 0)).write(o0)
 render(o0)`;
 
     const extractCall = (text) => {
@@ -586,7 +586,7 @@ render(o0)`;
     assertNotIncludes(extractCall(rendered), 'volumeSize', 'Consumer volumeSize must not be written');
 
     // State overrides that still carry the consumer's own copy are dropped too.
-    const withOverrides = unparse(compile(source), { 1: { volumeSize: 128, rotateX: 1.5708 } }, inlineOptions);
+    const withOverrides = unparse(compile(source), { 1: { volumeSize: 128, rotation: [90.0002, 0, 0] } }, inlineOptions);
     assertNotIncludes(extractCall(withOverrides), 'volumeSize', 'Override volumeSize on the consumer must not be written');
 
     // Playground-style unparse without effect definitions: the op schema the

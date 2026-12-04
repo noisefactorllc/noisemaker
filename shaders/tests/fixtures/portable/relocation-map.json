@@ -383,6 +383,9 @@
         "shaders/tests/test_landscape_controls.mjs": {
             "role": "generated-module"
         },
+        "shaders/tests/test_landscape_program_camera.mjs": {
+            "role": "generated-module"
+        },
         "shaders/tests/test_let_naming_oracle.mjs": {
             "role": "generated-module"
         },

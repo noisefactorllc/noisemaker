@@ -1144,6 +1144,24 @@ export class Pipeline {
     }
 
     /**
+     * The landscape renderer's pass as its shaders take it. Its rotation
+     * parameter is in degrees and its shaders read radians, converted here
+     * in double precision, once per submission. The conversion goes into a
+     * copy: the pass, its resolved values and the values passed downstream
+     * stay in degrees.
+     * @param {object} pass - The landscape pass, its uniforms resolved
+     * @returns {object} The pass, or a copy whose rotation is in radians
+     */
+    _withLandscapeRadians(pass) {
+        const degrees = pass.uniforms?.rotation
+        let rotation
+        if (typeof degrees === 'number') rotation = degrees * Math.PI / 180
+        else if (Array.isArray(degrees) || ArrayBuffer.isView(degrees)) rotation = Array.from(degrees, (d) => d * Math.PI / 180)
+        else return pass
+        return Object.assign({}, pass, { uniforms: Object.assign({}, pass.uniforms, { rotation }) })
+    }
+
+    /**
      * Initialize effects that have asyncInit handlers.
      * Called after texture allocation and on seed change.
      */
@@ -3298,6 +3316,9 @@ export class Pipeline {
             if (runtimeUniforms) {
                 pass = this._withRuntimeUniforms(pass, runtimeUniforms)
             }
+        }
+        if (originalPass.effectNamespace === 'render' && originalPass.effectFunc === 'renderLandscape3d') {
+            pass = this._withLandscapeRadians(pass)
         }
         // Check pass conditions
         if (this.shouldSkipPass(pass)) {

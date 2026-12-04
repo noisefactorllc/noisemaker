@@ -1380,7 +1380,7 @@
           "height": 64,
           "nonzeroRgbPixels": 4096,
           "uniqueColors": 4062,
-          "sha256": "e52bf4fd3135ae18f451aff83b8235e504926b1222af4782ead8d0c7116acf80"
+          "sha256": "9df07cfdaab5bb66cc6eabb3905ce94e01007c31d971a090c18bf6a52f926390"
         },
         "webgpu": {
           "method": "toBlob",
@@ -1388,7 +1388,7 @@
           "height": 64,
           "nonzeroRgbPixels": 4096,
           "uniqueColors": 4062,
-          "sha256": "518e1d355b7ef54276846d61706478684dc141844f74c6184d2b385e9e762fc9"
+          "sha256": "d440d8d1107a863821e1d0f3747cc1ce66b1a1b82a43c969b9572e7cc4e3ca76"
         }
       },
       "shaders/tests/fixtures/wide-gamut/cases/curated/kgbx4w.json": {
@@ -1542,7 +1542,7 @@
           "height": 64,
           "nonzeroRgbPixels": 4096,
           "uniqueColors": 2696,
-          "sha256": "e2b32c129f157129520ddb060bf13271aff96d575913dcd7fbca111e82fdb981"
+          "sha256": "6fb2fbb4c006a79aeb082306d884ebfe7c54e7f1606dca98b6707d5b3f16f346"
         },
         "webgpu": {
           "method": "toBlob",
@@ -1550,7 +1550,7 @@
           "height": 64,
           "nonzeroRgbPixels": 4096,
           "uniqueColors": 2696,
-          "sha256": "df57dd1eab734ef57f47a93b85d9ceacfaeabbea1846b8f5fe45cb512c6775a0"
+          "sha256": "fe59c65537c6baed8cc586f3ca567e34f1ac10b0066b5bea7e8f73bcfafcb94a"
         }
       },
       "shaders/tests/fixtures/wide-gamut/cases/curated/m9joow.json": {
@@ -2668,7 +2668,7 @@
           "height": 64,
           "nonzeroRgbPixels": 4096,
           "uniqueColors": 3991,
-          "sha256": "5017d642afdfef4b1d6e3ade5547f1a6ba384f9a3f0f992d4bfa6f1ac1790e57"
+          "sha256": "13e6448981f339946f9ed7b80baed917e55c84401048a17bbb514d68e37a61d5"
         },
         "webgpu": {
           "method": "toBlob",
@@ -2676,7 +2676,7 @@
           "height": 64,
           "nonzeroRgbPixels": 4096,
           "uniqueColors": 3991,
-          "sha256": "86f5228256597b64fe7fab4b50b3c0a958ec2ec4268eb6e66502759da77aa224"
+          "sha256": "8e1832d0235e2a85eee4c2ab926c27d530046233347b08b523999fb7d231d97b"
         }
       },
       "shaders/tests/fixtures/wide-gamut/cases/curated/yiui8q.json": {

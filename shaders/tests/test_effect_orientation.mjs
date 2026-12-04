@@ -188,6 +188,36 @@ render(o0)`,
             }
         },
     })),
+    // The landscape reads the program camera (design Section 7). The same cube,
+    // turned by its own rotation, under the default camera and under a moved
+    // camera, in both projections: +X is screen right and +Y screen up, and
+    // seen from above, the image's top row, -Z, is screen top (#306). Its
+    // rotation (90, 0, 0) turns the content's +Y toward the camera.
+    ...[['from the front', [0, 0, 0]], ['from directly above', [90, 0, 0]]].flatMap(([view, rotation]) =>
+        ['perspective', 'ortho'].flatMap(projection => [
+            ['the default camera', undefined],
+            ['a moved camera', { pos: [0.4, 0.3, 6], target: [0.4, 0.3, 0], up: [0, 1, 0] }],
+        ].map(([cameraName, camera]) => ({
+            name: `render/renderLandscape3d shows the volume as authored ${view}, ${projection}, under ${cameraName}`,
+            effects: ['render/renderLandscape3d', 'synth3d/heightmap3d', 'synth/solid', 'synth/media'],
+            media: 'cube',
+            matchWebGL2: true,
+            camera,
+            dsl: `search synth3d, render, synth
+heightmap3d(heightTex: solid(color: #ffffff), tex: media(imageSize: [${size}, ${size}]), volumeSize: x64, heightScale: 1)
+  .renderLandscape3d(viewMode: ${projection}, rotation: vec3(${rotation.join(', ')}), translation: vec3(0, 0, 0), zoom: ${projection === 'ortho' ? 0.8 : 2}, ambient: 1, diffuseIntensity: 0, specularIntensity: 0).write(o0)
+render(o0)`,
+            check(rendered, authored, label) {
+                const greener = (r, g) => g - r
+                const across = litMean(rendered, size * 5 / 8, 0, size, size, greener) - litMean(rendered, 0, 0, size * 3 / 8, size, greener)
+                assert.ok(across > 32, `${label}: image right must be screen right (green minus red, right minus left: ${across.toFixed(0)})`)
+                if (view === 'from directly above') {
+                    const bluer = (r, g, b) => b - r
+                    const down = litMean(rendered, 0, 0, size, size * 3 / 8, bluer) - litMean(rendered, 0, size * 5 / 8, size, size, bluer)
+                    assert.ok(down > 32, `${label}: image top must be screen top (blue minus red, top minus bottom: ${down.toFixed(0)})`)
+                }
+            },
+        })))),
     // A cubemap export hands back each face as an image with its top row
     // first, on both backends. The same media image lies as a floor under the
     // camera, which stands at the middle of the volume. A face that looks
@@ -272,11 +302,14 @@ try {
             // never carries over from the previous case.
             // The presented frame of a program, or the six faces of its
             // cubemap export as renderCubemap() returns them.
-            async function frame(dsl, effects = [], frames = 2, media = 'uv', cubemap = false) {
-                const { name, faces } = await page.evaluate(async ({ dsl, effects, frames, media, cubemap, size }) => {
+            async function frame(dsl, effects = [], frames = 2, media = 'uv', cubemap = false, camera = undefined) {
+                const { name, faces } = await page.evaluate(async ({ dsl, effects, frames, media, cubemap, size, camera }) => {
                     await renderer.loadEffects(effects)
                     await renderer.dispose()
                     await renderer.compile(dsl)
+                    // The program camera, as a host writes it: the default
+                    // unless the case moves it, so no case inherits another's.
+                    renderer.camera = camera ?? { pos: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2, near: 0.1, far: 1000 }
                     renderer.stop()
                     renderer.render(0)
                     for (const pass of renderer.pipeline.graph.passes.filter(p => p.effectFunc === 'media')) {
@@ -292,7 +325,7 @@ try {
                         return btoa(binary)
                     }
                     return { name, faces: (await renderer.renderCubemap({ size })).map(face => text(face.data)) }
-                }, { dsl, effects, frames, media, cubemap, size })
+                }, { dsl, effects, frames, media, cubemap, size, camera })
                 assert.equal(name, backend, 'requested backend must execute')
                 if (cubemap) {
                     const images = faces.map(data => ({ data: Buffer.from(data, 'base64') }))
@@ -306,7 +339,7 @@ try {
             for (const c of cases) {
                 const label = `${backend} ${c.name}`
                 try {
-                    const view = await frame(c.dsl, c.effects, c.frames, c.media, c.cubemap)
+                    const view = await frame(c.dsl, c.effects, c.frames, c.media, c.cubemap, c.camera)
                     if (c.check) c.check(view, authored, label)
                     if (c.matchWebGL2 && backend === 'webgl2') webgl2Frames.set(c.name, view)
                     if (c.matchWebGL2 && backend === 'webgpu') {

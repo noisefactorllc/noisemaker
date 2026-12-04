@@ -213,7 +213,7 @@ render(o0)`, { o1: height, o2: texel })
         const authored = PNG.sync.read(await page.locator('canvas').screenshot())
         await compile(`search synth, synth3d, render
 heightmap3d(heightTex: solid(color: #ffffff), tex: testPattern(pattern: uvMap), volumeSize: x16, heightScale: 1)
-  .renderLandscape3d(viewMode: perspective, rotateX: 1.5708, posZ: -40, ambient: 1, diffuseIntensity: 0, specularIntensity: 0).write(o0)
+  .renderLandscape3d(viewMode: perspective, rotation: vec3(90.0002, 0, 0), translation: vec3(0, 0, 2), zoom: 0.8, ambient: 1, diffuseIntensity: 0, specularIntensity: 0).write(o0)
 render(o0)`)
         const topDown = PNG.sync.read(await page.locator('canvas').screenshot())
         // The cube's top face covers pixels 20-108 of the 128-pixel frame.
@@ -254,7 +254,9 @@ render(o0)`)
 }
 // Seen from directly above, the terrain has the proportions of the frame, and it
 // shows its images as authored on a frame of any shape: a square frame, a wide
-// one and a tall one. Each terrain here fits inside its frame.
+// one and a tall one. Each terrain here fits inside its frame. posZ is 1.x's
+// content offset in its units; in world units it is posZ / 40, 2 world units
+// in front of the default camera as 1.x's camera at Z = 80 units put it.
 const frameShapes = [
     { width: 128, height: 128, posZ: -40 },
     { width: 256, height: 128, posZ: -40 },
@@ -295,7 +297,7 @@ async function runFrameShapes(preferWebGPU) {
             const authored = await frame('search synth\ntestPattern(pattern: uvMap).write(o0)\nrender(o0)')
             const topDown = await frame(`search synth, synth3d, render
 heightmap3d(heightTex: solid(color: #ffffff), tex: testPattern(pattern: uvMap), volumeSize: x16, heightScale: 1)
-  .renderLandscape3d(viewMode: perspective, rotateX: 1.5708, posZ: ${posZ}, bgAlpha: 0, ambient: 1, diffuseIntensity: 0, specularIntensity: 0).write(o0)
+  .renderLandscape3d(viewMode: perspective, rotation: vec3(90.0002, 0, 0), translation: vec3(0, 0, ${posZ / 40 + 3}), zoom: 0.8, bgAlpha: 0, ambient: 1, diffuseIntensity: 0, specularIntensity: 0).write(o0)
 render(o0)`)
             // The box of the terrain's pixels; the background is transparent.
             const box = { x0: width, x1: -1, y0: height, y1: -1 }

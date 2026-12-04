@@ -43,9 +43,9 @@ export default new Effect({
         },
         "zoom": {
             "type": "float",
-            "default": 1,
-            "min": 0.25,
-            "max": 4,
+            "default": 0.567012,
+            "min": 0.01,
+            "max": 100,
             "uniform": "zoom",
             "ui": {
                 "label": "zoom",
@@ -77,9 +77,9 @@ export default new Effect({
         "lightDirection": {
             "type": "vec3",
             "default": [
-                -0.4,
-                0.85,
-                0.6
+                -0.634361,
+                0.549373,
+                0.543852
             ],
             "uniform": "lightDirection",
             "min": -1,
@@ -160,135 +160,38 @@ export default new Effect({
                 "category": "view"
             }
         },
-        "rotateX": {
-            "type": "float",
-            "default": 0.3,
+        "rotation": {
+            "type": "vec3",
+            "default": [
+                45,
+                324.73561,
+                330
+            ],
             "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
-            "uniform": "rotateX",
-            "ui": {
-                "label": "rotate x",
-                "control": "slider",
-                "category": "view",
-                "enabledBy": {
-                    "param": "viewMode",
-                    "eq": 2
-                }
-            }
-        },
-        "rotateY": {
-            "type": "float",
-            "default": 0,
-            "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
-            "uniform": "rotateY",
-            "ui": {
-                "label": "rotate y",
-                "control": "slider",
-                "category": "view",
-                "enabledBy": {
-                    "param": "viewMode",
-                    "eq": 2
-                }
-            }
-        },
-        "rotateZ": {
-            "type": "float",
-            "default": 0,
-            "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
-            "uniform": "rotateZ",
-            "ui": {
-                "label": "rotate z",
-                "control": "slider",
-                "category": "view",
-                "enabledBy": {
-                    "param": "viewMode",
-                    "eq": 2
-                }
-            }
-        },
-        "viewScale": {
-            "type": "float",
-            "default": 0.8,
-            "min": 0.1,
-            "max": 10,
-            "step": 0.01,
-            "uniform": "viewScale",
-            "ui": {
-                "label": "zoom",
-                "control": false
-            }
-        },
-        "posX": {
-            "type": "float",
-            "default": 0,
-            "min": -50,
-            "max": 50,
+            "max": 360,
             "step": 0.1,
-            "uniform": "posX",
+            "uniform": "rotation",
             "ui": {
-                "label": "pos x",
-                "control": "slider",
-                "category": "view",
-                "enabledBy": {
-                    "param": "viewMode",
-                    "eq": 2
-                }
+                "label": "rotation",
+                "control": "vector3",
+                "category": "view"
             }
         },
-        "posY": {
-            "type": "float",
-            "default": 0,
-            "min": -50,
-            "max": 50,
-            "step": 0.1,
-            "uniform": "posY",
+        "translation": {
+            "type": "vec3",
+            "default": [
+                0,
+                0,
+                0
+            ],
+            "min": -100,
+            "max": 100,
+            "step": 0.01,
+            "uniform": "translation",
             "ui": {
-                "label": "pos y",
-                "control": "slider",
-                "category": "view",
-                "enabledBy": {
-                    "param": "viewMode",
-                    "eq": 2
-                }
-            }
-        },
-        "posZ": {
-            "type": "float",
-            "default": 0,
-            "min": -200,
-            "max": 200,
-            "step": 0.1,
-            "uniform": "posZ",
-            "ui": {
-                "label": "pos z",
-                "control": "slider",
-                "category": "view",
-                "enabledBy": {
-                    "param": "viewMode",
-                    "eq": 2
-                }
-            }
-        },
-        "fieldOfView": {
-            "type": "float",
-            "default": 60,
-            "min": 10,
-            "max": 150,
-            "step": 1,
-            "uniform": "fieldOfView",
-            "ui": {
-                "label": "field of view",
-                "control": "slider",
-                "category": "view",
-                "enabledBy": {
-                    "param": "viewMode",
-                    "eq": 2
-                }
+                "label": "translation",
+                "control": "vector3",
+                "category": "view"
             }
         },
         "filtering": {
@@ -330,5 +233,5 @@ export default new Effect({
     },
     "outputTex3d": "inputTex3d",
     "outputGeo": "screenGeoBuffer",
-    "defaultProgram": "search synth, synth3d, render\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(zoom: 1.4, panY: -0.31, viewMode: perspective, rotateX: 0.77, rotateY: 5.66, rotateZ: 5.77, posZ: -40).write(o0)\nrender(o0)"
+    "defaultProgram": "search synth, synth3d, render\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)"
 })
