@@ -30,6 +30,7 @@ const EXCLUDED = [
     ['shaders/tests/fixtures/portable/providers/', 'copies of effect declarations, which test_portable_capabilities.mjs compares with the effects'],
     ['shaders/tests/fixtures/portable/catalog/', 'catalog definitions, whose default programs are effect data, as in shaders/effects/'],
     ['shaders/tests/fixtures/portable/package-forms.json', 'package definitions, whose default programs are effect data, as in shaders/effects/'],
+    ['shaders/tests/fixtures/camera/framing-corpus', 'the framing corpus: 1.x programs from the ports, the program lists, the definitions and documentation and the 1.x camera tests, which the framing check migrates'],
 ]
 
 // A program: optional comments, then a search line that ends with a newline.

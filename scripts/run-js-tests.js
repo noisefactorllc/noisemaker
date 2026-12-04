@@ -67,6 +67,7 @@ const testEntries = [
   { file: 'shaders/tests/test_gl_error_gating.js', parity: false },
   { file: 'shaders/tests/test_camera_contract.js', parity: false },
   { file: 'shaders/tests/test_view_context.js', parity: false },
+  { file: 'shaders/tests/test_framing_corpus_fixture.mjs', parity: false },
   { file: 'shaders/tests/test_cube_driver.js', parity: false },
   { file: 'shaders/tests/test_cube_texture.js', parity: false },
   { file: 'shaders/tests/test_webgpu_binding_parser.js', parity: false },
