@@ -1,0 +1,141 @@
+// Per-case lifecycle and frame-boundary enforcement for test_framing_corpus.mjs.
+// Pure ESM (no Node-only imports) so both the browser harness and Node CPU tests
+// execute the exact same teardown and rendering-boundary assertions.
+
+export const CASES_PER_PAGE = 16
+
+/**
+ * Fully tear down a single case's CanvasRenderer, Pipeline, Backend, and canvas
+ * so neither 1.5.0 GL program handles nor WebGPU devices nor renderer/camera
+ * state can survive across cases.
+ *
+ * @param {object|null|undefined} renderer
+ * @param {'webgl2'|'webgpu'} backend
+ */
+export async function disposeCaseRenderer(renderer, backend) {
+    if (!renderer) return
+    const pipeline = renderer.pipeline ?? null
+    const gpuDevice = backend === 'webgpu' ? (pipeline?.backend?.device ?? null) : null
+    const canvas = renderer.canvas ?? null
+    try {
+        await renderer.dispose?.({ loseContext: backend === 'webgl2', resetCanvas: false })
+    } finally {
+        try {
+            gpuDevice?.destroy?.()
+        } finally {
+            canvas?.remove?.()
+        }
+    }
+    if (renderer.pipeline != null) {
+        throw new Error(`disposeCaseRenderer(${backend}): renderer.pipeline remained attached after dispose`)
+    }
+}
+
+/**
+ * Render one frame on a freshly compiled pipeline and assert that every
+ * beginFrame() and executePass() call at the rendering boundary observes
+ * `expectedFrame` (default 0) and advances `pipeline.frameIndex` by 1.
+ *
+ * @param {object} renderer
+ * @param {number} renderTime
+ * @param {number} [expectedFrame=0]
+ * @returns {Promise<{ frameIndexBefore: number, frameIndexAfter: number, beginFrames: number[], passFrames: number[] }>}
+ */
+export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0) {
+    const pipeline = renderer?.pipeline
+    const backend = pipeline?.backend
+    if (!pipeline || !backend) {
+        throw new Error('renderCaseAtFrame: renderer has no compiled pipeline/backend')
+    }
+    const frameIndexBefore = pipeline.frameIndex
+    if (frameIndexBefore !== expectedFrame) {
+        throw new Error(`Expected pipeline.frameIndex === ${expectedFrame} before render, got ${frameIndexBefore}`)
+    }
+
+    const beginFrames = []
+    const passFrames = []
+
+    const hadOwnBeginFrame = Object.prototype.hasOwnProperty.call(backend, 'beginFrame')
+    const origBeginFrame = backend.beginFrame
+    const hadOwnExecutePass = Object.prototype.hasOwnProperty.call(backend, 'executePass')
+    const origExecutePass = backend.executePass
+
+    if (typeof origBeginFrame === 'function') {
+        backend.beginFrame = function (state, ...rest) {
+            beginFrames.push(state?.globalUniforms?.frame)
+            return origBeginFrame.call(this, state, ...rest)
+        }
+    }
+    if (typeof origExecutePass === 'function') {
+        backend.executePass = function (...args) {
+            passFrames.push(pipeline.globalUniforms?.frame)
+            return origExecutePass.apply(this, args)
+        }
+    }
+
+    try {
+        await renderer.render(renderTime)
+    } finally {
+        if (typeof origBeginFrame === 'function') {
+            if (hadOwnBeginFrame) backend.beginFrame = origBeginFrame
+            else delete backend.beginFrame
+        }
+        if (typeof origExecutePass === 'function') {
+            if (hadOwnExecutePass) backend.executePass = origExecutePass
+            else delete backend.executePass
+        }
+    }
+
+    const frameIndexAfter = pipeline.frameIndex
+    if (beginFrames.length === 0) {
+        throw new Error('renderCaseAtFrame: backend.beginFrame was not called during render')
+    }
+    if (beginFrames.some(frame => frame !== expectedFrame)) {
+        throw new Error(`Expected beginFrame globalUniforms.frame === ${expectedFrame}, observed [${beginFrames.join(', ')}]`)
+    }
+    const graphPassCount = pipeline.graph?.passes?.length ?? 0
+    if (graphPassCount > 0 && passFrames.length === 0) {
+        throw new Error(`renderCaseAtFrame: expected at least one executePass for ${graphPassCount}-pass graph`)
+    }
+    if (passFrames.some(frame => frame !== expectedFrame)) {
+        throw new Error(`Expected executePass globalUniforms.frame === ${expectedFrame}, observed [${passFrames.join(', ')}]`)
+    }
+    if (frameIndexAfter !== expectedFrame + 1) {
+        throw new Error(`Expected pipeline.frameIndex === ${expectedFrame + 1} after render, got ${frameIndexAfter}`)
+    }
+
+    return { frameIndexBefore, frameIndexAfter, beginFrames, passFrames }
+}
+
+/**
+ * Execute one corpus case in a fresh CanvasRenderer instance and unconditionally
+ * tear down its pipeline, compiled programs, textures, WebGL2 context / WebGPU
+ * device, and canvas element before returning.
+ *
+ * @param {() => Promise<object>|object} createRenderer
+ * @param {{ dsl: string, backend: 'webgl2'|'webgpu', renderTime?: number, expectedFrame?: number, prepare?: (renderer: object) => Promise<void>|void, afterRender?: (renderer: object, frameTrace: object) => Promise<any>|any }} options
+ */
+export async function runIsolatedCase(createRenderer, {
+    dsl,
+    backend,
+    renderTime = 0,
+    expectedFrame = 0,
+    prepare = null,
+    afterRender = null,
+}) {
+    const renderer = await createRenderer()
+    try {
+        if (renderer.pipeline != null) {
+            throw new Error(`runIsolatedCase(${backend}): createRenderer must return a fresh renderer without an active pipeline`)
+        }
+        await renderer.compile(dsl)
+        renderer.stop?.()
+        await renderer.pipeline?.whenAsyncInitsSettled?.()
+        if (prepare) await prepare(renderer)
+        const frameTrace = await renderCaseAtFrame(renderer, renderTime, expectedFrame)
+        if (afterRender) return await afterRender(renderer, frameTrace)
+        return frameTrace
+    } finally {
+        await disposeCaseRenderer(renderer, backend)
+    }
+}

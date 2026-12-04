@@ -19,10 +19,13 @@
 //     buffer directly without altering downstream blending (covered iff any RGBA
 //     channel > 0).
 //
-// Particle programs render at fixed frame 0 (time = 0, no time advance) with a
-// full per-case pipeline state reset so persistent textures never leak between
-// cases. Section 8.4 exemptions (case 1: orthographic particles on non-square
-// outputs) are enforced strictly by case number and resolution.
+// Particle programs render at fixed frame 0 (time = 0, no time advance) using a
+// fresh CanvasRenderer, canvas, Pipeline, and GPU context/device per case with
+// explicit frame-0 boundary assertions and bounded page recycling, so neither
+// frameIndex/SimulationClock/ProgramCamera state nor 1.5.0 GL program handles
+// can survive across cases. Section 8.4 exemptions (case 1: orthographic
+// particles on non-square outputs) are enforced strictly by case number and
+// resolution.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -33,6 +36,7 @@ import { lex } from '../src/lang/lexer.js'
 import { migrate } from '../src/lang/migration.js'
 import { FIXTURE, proofProblems, renderProblems } from '../scripts/framing-corpus.mjs'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
+import { CASES_PER_PAGE } from './framing-corpus-lifecycle.mjs'
 import { fetchDeliveryReference } from './portable-delivery-reference.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -88,25 +92,27 @@ try {
         byFunc.get(fn).push(id)
     }
 
-    const usedEffects = new Set()
     const cases = fixture.cases.map(entry => {
         const dsl1x = fs.readFileSync(path.join(root, entry.file), 'utf8')
         const dsl2x = migrate(dsl1x).source
-        const tokens = lex(dsl1x)
-        for (let i = 0; i + 1 < tokens.length; i++) {
-            if (tokens[i].type === 'IDENT' && tokens[i + 1].type === 'LPAREN') {
-                for (const effectId of byFunc.get(tokens[i].lexeme) || []) usedEffects.add(effectId)
+        const caseEffects = new Set()
+        for (const source of [dsl1x, dsl2x]) {
+            const tokens = lex(source)
+            for (let i = 0; i + 1 < tokens.length; i++) {
+                if (tokens[i].type === 'IDENT' && tokens[i + 1].type === 'LPAREN') {
+                    for (const effectId of byFunc.get(tokens[i].lexeme) || []) caseEffects.add(effectId)
+                }
             }
         }
         return {
             id: entry.ids[0].id,
             exempt: entry.exempt,
             coverage: entry.coverage,
+            effects: [...caseEffects].sort(),
             dsl1x,
             dsl2x,
         }
     })
-    const effectList = [...usedEffects].sort()
 
     process.env.SHADE_PROJECT_ROOT = root
     process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
@@ -145,8 +151,8 @@ try {
             await route.abort('blockedbyclient')
         })
         await page.goto(`${baseUrl}/shaders/tests/blank.html`)
-        await page.setContent(`<canvas width="${width}" height="${height}"></canvas>`)
-        await page.evaluate(async ({ baseUrl, prefix, refCoreRelative, line, backend, width, height, effectList }) => {
+        await page.setContent('<div id="framing-stage"></div>')
+        await page.evaluate(async ({ baseUrl, prefix, refCoreRelative, line, backend, width, height }) => {
             // In 1.5.0 WebGL2, CPU overlay progress callbacks (filter/fibers) can
             // invoke thousands of full-resolution Canvas2D texImage2D uploads in a
             // single un-flushed Metal command buffer at 1920x1080, exhausting staging
@@ -166,123 +172,132 @@ try {
             const coreUrl = line === '1.x'
                 ? `${baseUrl}${prefix}${refCoreRelative}`
                 : `${baseUrl}/shaders/src/index.js`
-            const { CanvasRenderer } = await import(coreUrl)
-            const renderer = new CanvasRenderer({
-                canvas: document.querySelector('canvas'),
-                width,
-                height,
-                basePath: line === '1.x' ? `${baseUrl}${prefix}shaders` : `${baseUrl}/shaders`,
-                ...(line === '1.x' ? { useBundles: true, bundlePath: `${baseUrl}${prefix}effects` } : {}),
-                preferWebGPU: backend === 'webgpu',
-            })
-            await renderer.loadManifest()
-            const loaded = await renderer.loadEffects(effectList)
-            if (loaded.failed?.length) {
-                throw new Error(`${line} ${backend}: loadEffects failed for ${loaded.failed.map(item => item.effectId).join(', ')}`)
+            const [{ CanvasRenderer }, lifecycle] = await Promise.all([
+                import(coreUrl),
+                import(`${baseUrl}/shaders/tests/framing-corpus-lifecycle.mjs`),
+            ])
+            const stage = document.getElementById('framing-stage')
+            window.__framingHost = {
+                line,
+                backend,
+                lifecycle,
+                async createCaseRenderer(caseEffects) {
+                    const canvas = document.createElement('canvas')
+                    canvas.width = width
+                    canvas.height = height
+                    stage.replaceChildren(canvas)
+                    const renderer = new CanvasRenderer({
+                        canvas,
+                        canvasContainer: stage,
+                        width,
+                        height,
+                        basePath: line === '1.x' ? `${baseUrl}${prefix}shaders` : `${baseUrl}/shaders`,
+                        ...(line === '1.x' ? { useBundles: true, bundlePath: `${baseUrl}${prefix}effects` } : {}),
+                        preferWebGPU: backend === 'webgpu',
+                    })
+                    await renderer.loadManifest()
+                    const loaded = await renderer.loadEffects(caseEffects)
+                    if (loaded.failed?.length) {
+                        await lifecycle.disposeCaseRenderer(renderer, backend)
+                        throw new Error(`${line} ${backend}: loadEffects failed for ${loaded.failed.map(item => item.effectId).join(', ')}`)
+                    }
+                    await Promise.resolve()
+                    await Promise.resolve()
+                    return renderer
+                },
             }
-            await Promise.resolve()
-            await Promise.resolve()
-            window.__framingRenderer = renderer
-            window.__framingLine = line
-            window.__framingBackend = backend
-        }, { baseUrl, prefix, refCoreRelative, line, backend, width, height, effectList })
+        }, { baseUrl, prefix, refCoreRelative, line, backend, width, height })
         return { page, errors }
     }
 
-    async function renderCaseMasks(page, dsl, renderTime) {
-        return page.evaluate(async ({ dsl, renderTime }) => {
-            const renderer = window.__framingRenderer
-            const line = window.__framingLine
-            const backend = window.__framingBackend
-            if (renderer.pipeline) {
-                renderer.pipeline.reset?.()
-                if (renderer.pipeline.backend?.textures) {
-                    for (const texId of [...renderer.pipeline.backend.textures.keys()]) {
-                        renderer.pipeline.backend.destroyTexture?.(texId)
+    async function renderCaseMasks(page, dsl, caseEffects, renderTime, expectedFrame) {
+        return page.evaluate(async ({ dsl, caseEffects, renderTime, expectedFrame }) => {
+            const { line, backend, lifecycle, createCaseRenderer } = window.__framingHost
+            let targetSteps = null
+            return lifecycle.runIsolatedCase(() => createCaseRenderer(caseEffects), {
+                dsl,
+                backend,
+                renderTime,
+                expectedFrame,
+                prepare(renderer) {
+                    const b = renderer.pipeline.backend
+                    if (b.getName().toLowerCase() !== backend) {
+                        throw new Error(`${line}: requested ${backend}, got ${b.getName()}`)
                     }
-                }
-                renderer.pipeline.frameCount = 0
-                renderer.pipeline.globalFrameCount = 0
-                renderer.pipeline.surfaces?.clear?.()
-                renderer.pipeline.frameReadTextures?.clear?.()
-            }
-            await renderer.compile(dsl)
-            renderer.stop()
-            await renderer.pipeline.whenAsyncInitsSettled?.()
-            const b = renderer.pipeline.backend
-            if (b.getName().toLowerCase() !== backend) {
-                throw new Error(`${line}: requested ${backend}, got ${b.getName()}`)
-            }
-            const passes = renderer.pipeline.graph.passes
-            const targetSteps = new Map()
-            for (const p of passes) {
-                if (['renderLandscape3d', 'pointsRender', 'pointsBillboardRender'].includes(p.effectFunc)) {
-                    if (!targetSteps.has(p.stepIndex)) targetSteps.set(p.stepIndex, { func: p.effectFunc, passes: [] })
-                    targetSteps.get(p.stepIndex).passes.push({ program: p.program, inputs: p.inputs, outputs: p.outputs })
-                }
-            }
-            const overrides = {}
-            for (const [stepIndex, info] of targetSteps) {
-                if (info.func === 'renderLandscape3d') overrides[`step_${stepIndex}`] = { bgAlpha: 0 }
-            }
-            if (Object.keys(overrides).length) renderer.applyStepParameterValues(overrides)
-            await renderer.render(renderTime)
-            await b.device?.queue.onSubmittedWorkDone()
-            // 1.5.0 WebGPUBackend.readPixels returned bottom-up rows before the 2.x
-            // readbackOrder contract unified both backends to top-row-first.
-            const flipY = line === '1.x' && backend === 'webgpu' && !b.readbackOrder
-            const steps = []
-            for (const [, info] of targetSteps) {
-                const lastPass = info.passes[info.passes.length - 1]
-                const texId = info.func === 'renderLandscape3d'
-                    ? (lastPass.outputs?.color || lastPass.outputs?.fragColor)
-                    : (info.passes.find(p => p.program === 'blend' || p.program?.endsWith('_blend')) || lastPass).inputs?.trailTex
-                let resolvedId = texId
-                if (texId && !b.textures.has(texId)) {
-                    const surfName = texId.startsWith('global_') ? texId.slice(7) : texId
-                    const surf = renderer.pipeline.surfaces?.get(surfName)
-                    resolvedId = renderer.pipeline.frameReadTextures?.get(surfName) ?? surf?.read ?? texId
-                }
-                if (!resolvedId || !b.textures.has(resolvedId)) {
-                    throw new Error(`${line} ${backend}: missing coverage texture ${texId} -> ${resolvedId} for ${info.func}`)
-                }
-                const px = await b.readPixels(resolvedId)
-                const w = px.width
-                const h = px.height
-                const data = px.data
-                const bits = new Uint8Array(((w * h) + 7) >> 3)
-                let lit = 0
-                for (let y = 0; y < h; y++) {
-                    const srcY = flipY ? (h - 1 - y) : y
-                    const rowOff = srcY * w * 4
-                    const dstRow = y * w
-                    if (info.func === 'renderLandscape3d') {
-                        for (let x = 0; x < w; x++) {
-                            if (data[rowOff + x * 4 + 3] > 0) {
-                                const idx = dstRow + x
-                                bits[idx >> 3] |= (1 << (idx & 7))
-                                lit++
-                            }
-                        }
-                    } else {
-                        for (let x = 0; x < w; x++) {
-                            const o = rowOff + x * 4
-                            if (data[o] > 0 || data[o + 1] > 0 || data[o + 2] > 0 || data[o + 3] > 0) {
-                                const idx = dstRow + x
-                                bits[idx >> 3] |= (1 << (idx & 7))
-                                lit++
-                            }
+                    const passes = renderer.pipeline.graph.passes
+                    targetSteps = new Map()
+                    for (const p of passes) {
+                        if (['renderLandscape3d', 'pointsRender', 'pointsBillboardRender'].includes(p.effectFunc)) {
+                            if (!targetSteps.has(p.stepIndex)) targetSteps.set(p.stepIndex, { func: p.effectFunc, passes: [] })
+                            targetSteps.get(p.stepIndex).passes.push({ program: p.program, inputs: p.inputs, outputs: p.outputs })
                         }
                     }
-                }
-                let bin = ''
-                for (let i = 0; i < bits.length; i += 0x8000) {
-                    bin += String.fromCharCode(...bits.subarray(i, i + 0x8000))
-                }
-                steps.push({ renderer: info.func, lit, b64: btoa(bin) })
-            }
-            return steps
-        }, { dsl, renderTime })
+                    const overrides = {}
+                    for (const [stepIndex, info] of targetSteps) {
+                        if (info.func === 'renderLandscape3d') overrides[`step_${stepIndex}`] = { bgAlpha: 0 }
+                    }
+                    if (Object.keys(overrides).length) renderer.applyStepParameterValues(overrides)
+                },
+                async afterRender(renderer) {
+                    const b = renderer.pipeline.backend
+                    await b.device?.queue.onSubmittedWorkDone()
+                    // 1.5.0 WebGPUBackend.readPixels returned bottom-up rows before the 2.x
+                    // readbackOrder contract unified both backends to top-row-first.
+                    const flipY = line === '1.x' && backend === 'webgpu' && !b.readbackOrder
+                    const steps = []
+                    for (const [, info] of targetSteps) {
+                        const lastPass = info.passes[info.passes.length - 1]
+                        const texId = info.func === 'renderLandscape3d'
+                            ? (lastPass.outputs?.color || lastPass.outputs?.fragColor)
+                            : (info.passes.find(p => p.program === 'blend' || p.program?.endsWith('_blend')) || lastPass).inputs?.trailTex
+                        let resolvedId = texId
+                        if (texId && !b.textures.has(texId)) {
+                            const surfName = texId.startsWith('global_') ? texId.slice(7) : texId
+                            const surf = renderer.pipeline.surfaces?.get(surfName)
+                            resolvedId = renderer.pipeline.frameReadTextures?.get(surfName) ?? surf?.read ?? texId
+                        }
+                        if (!resolvedId || !b.textures.has(resolvedId)) {
+                            throw new Error(`${line} ${backend}: missing coverage texture ${texId} -> ${resolvedId} for ${info.func}`)
+                        }
+                        const px = await b.readPixels(resolvedId)
+                        const w = px.width
+                        const h = px.height
+                        const data = px.data
+                        const bits = new Uint8Array(((w * h) + 7) >> 3)
+                        let lit = 0
+                        for (let y = 0; y < h; y++) {
+                            const srcY = flipY ? (h - 1 - y) : y
+                            const rowOff = srcY * w * 4
+                            const dstRow = y * w
+                            if (info.func === 'renderLandscape3d') {
+                                for (let x = 0; x < w; x++) {
+                                    if (data[rowOff + x * 4 + 3] > 0) {
+                                        const idx = dstRow + x
+                                        bits[idx >> 3] |= (1 << (idx & 7))
+                                        lit++
+                                    }
+                                }
+                            } else {
+                                for (let x = 0; x < w; x++) {
+                                    const o = rowOff + x * 4
+                                    if (data[o] > 0 || data[o + 1] > 0 || data[o + 2] > 0 || data[o + 3] > 0) {
+                                        const idx = dstRow + x
+                                        bits[idx >> 3] |= (1 << (idx & 7))
+                                        lit++
+                                    }
+                                }
+                            }
+                        }
+                        let bin = ''
+                        for (let i = 0; i < bits.length; i += 0x8000) {
+                            bin += String.fromCharCode(...bits.subarray(i, i + 0x8000))
+                        }
+                        steps.push({ renderer: info.func, lit, b64: btoa(bin) })
+                    }
+                    return steps
+                },
+            })
+        }, { dsl, caseEffects, renderTime, expectedFrame })
     }
 
     const renderResults = new Map(cases.map(entry => [entry.id, {}]))
@@ -290,41 +305,42 @@ try {
     for (const backend of fixture.check.backends) {
         for (const [width, height] of fixture.check.resolutions) {
             const key = `${backend}:${width}x${height}`
-            const p1 = await openLinePage('1.x', backend, width, height)
-            const p2 = await openLinePage('2.x', backend, width, height)
             let nonEmptyCompared = 0
             let exemptCase1 = 0
             let emptyExpected = 0
             let minNonExemptIou = 1
-            try {
-                for (const entry of cases) {
-                    const s1 = await renderCaseMasks(p1.page, entry.dsl1x, fixture.check.time)
-                    const s2 = await renderCaseMasks(p2.page, entry.dsl2x, fixture.check.time)
-                    assert.equal(s1.length, s2.length, `${entry.id} (${key}): 1.x/2.x step count mismatch (${s1.length} vs ${s2.length})`)
-                    const stepRows = []
-                    for (let i = 0; i < s1.length; i++) {
-                        assert.equal(s1[i].renderer, s2[i].renderer, `${entry.id} (${key}) step ${i}: renderer mismatch`)
-                        const { inter, uni, iou } = maskIoU(s1[i].b64, s2[i].b64)
-                        stepRows.push({ renderer: s1[i].renderer, lit1: s1[i].lit, lit2: s2[i].lit, inter, uni, iou })
-                        const plan = entry.coverage[i]
-                        const isExempt = width !== height && plan?.mode === 'ortho' &&
-                            plan.renderer !== 'renderLandscape3d' && entry.exempt.includes(1)
-                        if (s1[i].lit === 0 && s2[i].lit === 0) emptyExpected++
-                        else if (isExempt) exemptCase1++
-                        else {
-                            nonEmptyCompared++
-                            if (iou < minNonExemptIou) minNonExemptIou = iou
+            for (let offset = 0; offset < cases.length; offset += CASES_PER_PAGE) {
+                const chunk = cases.slice(offset, offset + CASES_PER_PAGE)
+                const p1 = await openLinePage('1.x', backend, width, height)
+                const p2 = await openLinePage('2.x', backend, width, height)
+                try {
+                    for (const entry of chunk) {
+                        const s1 = await renderCaseMasks(p1.page, entry.dsl1x, entry.effects, fixture.check.time, fixture.check.frame)
+                        const s2 = await renderCaseMasks(p2.page, entry.dsl2x, entry.effects, fixture.check.time, fixture.check.frame)
+                        assert.equal(s1.length, s2.length, `${entry.id} (${key}): 1.x/2.x step count mismatch (${s1.length} vs ${s2.length})`)
+                        const stepRows = []
+                        for (let i = 0; i < s1.length; i++) {
+                            assert.equal(s1[i].renderer, s2[i].renderer, `${entry.id} (${key}) step ${i}: renderer mismatch`)
+                            const { inter, uni, iou } = maskIoU(s1[i].b64, s2[i].b64)
+                            stepRows.push({ renderer: s1[i].renderer, lit1: s1[i].lit, lit2: s2[i].lit, inter, uni, iou })
+                            const plan = entry.coverage[i]
+                            const isExempt = width !== height && plan?.mode === 'ortho' &&
+                                plan.renderer !== 'renderLandscape3d' && entry.exempt.includes(1)
+                            if (s1[i].lit === 0 && s2[i].lit === 0) emptyExpected++
+                            else if (isExempt) exemptCase1++
+                            else {
+                                nonEmptyCompared++
+                                if (iou < minNonExemptIou) minNonExemptIou = iou
+                            }
                         }
+                        renderResults.get(entry.id)[key] = stepRows
                     }
-                    renderResults.get(entry.id)[key] = stepRows
+                    assert.deepEqual(p1.errors, [], `${key} 1.x browser errors (cases ${offset}-${offset + chunk.length - 1})`)
+                    assert.deepEqual(p2.errors, [], `${key} 2.x browser errors (cases ${offset}-${offset + chunk.length - 1})`)
+                } finally {
+                    await p1.page.close()
+                    await p2.page.close()
                 }
-                assert.deepEqual(p1.errors, [], `${key} 1.x browser errors`)
-                assert.deepEqual(p2.errors, [], `${key} 2.x browser errors`)
-            } finally {
-                await p1.page.evaluate(() => window.__framingRenderer?.dispose()).catch(() => {})
-                await p2.page.evaluate(() => window.__framingRenderer?.dispose()).catch(() => {})
-                await p1.page.close()
-                await p2.page.close()
             }
             const summary = { key, cases: cases.length, nonEmptyCompared, exemptCase1, emptyExpected, minNonExemptIou: +minNonExemptIou.toFixed(6) }
             summaries.push(summary)

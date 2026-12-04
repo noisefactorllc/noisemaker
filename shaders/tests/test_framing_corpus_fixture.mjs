@@ -12,6 +12,14 @@ import { fileURLToPath } from 'node:url'
 import { CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, checkCases, checkFixture, coveragePlan, exemptionsOf, inventoryDigest, legacyCopy, legacyPrograms, proofPlan, proofProblems,
     renderProblems, renderersOf, sha256 } from '../scripts/framing-corpus.mjs'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
+import { CASES_PER_PAGE, disposeCaseRenderer, renderCaseAtFrame, runIsolatedCase } from './framing-corpus-lifecycle.mjs'
+import { CanvasRenderer } from '../src/renderer/canvas.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
+import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
+import { Effect } from '../src/runtime/effect.js'
+import { registerEffect } from '../src/runtime/registry.js'
+import { registerOp } from '../src/lang/ops.js'
+import { registerStarterOps } from '../src/lang/validator.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const fixture = JSON.parse(fs.readFileSync(path.join(root, FIXTURE), 'utf8'))
@@ -296,4 +304,268 @@ test('a renderer call is an identifier token followed by a parenthesis, not a na
     assert.deepEqual(renderersOf('search synth, points, render\nnoise().pointsEmit().pointsRender().write(o0)\nrender(o0)\n'), ['pointsRender'])
     assert.deepEqual(renderersOf('// pointsRender(viewMode: ortho) in a comment\nnoise().write(o0)\n'), [])
     assert.deepEqual(renderersOf('│ pointsRender (render) │'), [])
+})
+
+const LIFECYCLE_PROBE_DSL = 'search synth\nframingLifecycleProbe().write(o0)\nrender(o0)'
+const lifecycleProbeDef = {
+    name: 'Framing Lifecycle Probe',
+    namespace: 'synth',
+    func: 'framingLifecycleProbe',
+    description: 'Minimal effect used by framing corpus lifecycle CPU tests',
+    tags: ['util'],
+    globals: {},
+    shaders: {
+        probe: {
+            fragment: '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }',
+            wgsl: '@fragment\nfn main() -> @location(0) vec4<f32> { return vec4f(1.0); }',
+            fragmentEntryPoint: 'main',
+        },
+    },
+    passes: [{ name: 'probePass', program: 'probe', inputs: {}, outputs: { color: 'o0' } }],
+}
+const lifecycleProbeEffect = new Effect(lifecycleProbeDef)
+lifecycleProbeEffect.shaders = lifecycleProbeDef.shaders
+registerEffect(lifecycleProbeDef.func, lifecycleProbeEffect)
+registerEffect(`synth.${lifecycleProbeDef.func}`, lifecycleProbeEffect)
+registerOp(`synth.${lifecycleProbeDef.func}`, { name: lifecycleProbeDef.func, args: [] })
+registerStarterOps([`synth.${lifecycleProbeDef.func}`])
+
+class FakeHTMLCanvasElement {
+    constructor(width = 64, height = 64, removed = null) {
+        this._w = width
+        this._h = height
+        this._removed = removed
+    }
+    get width() { return this._w }
+    set width(v) { this._w = v }
+    get height() { return this._h }
+    set height(v) { this._h = v }
+    addEventListener() {}
+    removeEventListener() {}
+    remove() { this._removed?.push(this) }
+    cloneNode() { return new FakeHTMLCanvasElement(this._w, this._h, this._removed) }
+}
+
+async function withFakeCanvasGlobal(fn) {
+    const prevCanvas = globalThis.HTMLCanvasElement
+    globalThis.HTMLCanvasElement = FakeHTMLCanvasElement
+    try {
+        return await fn()
+    } finally {
+        if (prevCanvas === undefined) delete globalThis.HTMLCanvasElement
+        else globalThis.HTMLCanvasElement = prevCanvas
+    }
+}
+
+test('runIsolatedCase establishes frame zero across sequential cases (standard and simulation) and rejects reused pipelines', async () => {
+    await withFakeCanvasGlobal(async () => {
+        for (const hasSimulation of [false, true]) {
+            const removed = []
+            const seenPipelines = new Set()
+            const observedBegin = []
+            const observedPass = []
+
+            const createRenderer = () => {
+                const canvas = new FakeHTMLCanvasElement(64, 64, removed)
+                const renderer = new CanvasRenderer({ canvas, width: 64, height: 64 })
+                renderer._createRuntime = async () => {
+                    const graph = {
+                        passes: hasSimulation
+                            ? [{ id: 'step', program: 'p', inputs: { prev: 'global_state' }, outputs: { color: 'global_state' } },
+                                { id: 'draw', program: 'p', inputs: { state: 'global_state' }, outputs: { color: 'o0' } }]
+                            : [{ id: 'draw', program: 'p', inputs: {}, outputs: { color: 'o0' } }],
+                        textures: hasSimulation ? new Map([['global_state', { width: 64, height: 64, format: 'rgba16f' }]]) : new Map(),
+                        programs: new Map([['p', { type: 'render', source: '#version 300 es\nvoid main() {}' }]]),
+                    }
+                    const backend = {
+                        textures: new Map(),
+                        programs: new Map(),
+                        async init() {},
+                        createTexture(id, spec) { const t = { id, ...spec }; this.textures.set(id, t); return t },
+                        destroyTexture(id) { this.textures.delete(id) },
+                        async compileProgram(id, spec) { return { handle: id, type: spec.type } },
+                        beginFrame(state) { observedBegin.push(state.globalUniforms.frame) },
+                        executePass() { observedPass.push(pipeline.globalUniforms.frame) },
+                        endFrame() {},
+                        destroy() {},
+                    }
+                    const pipeline = new Pipeline(graph, backend)
+                    await pipeline.init(64, 64)
+                    assert.equal(pipeline.hasSimulation, hasSimulation)
+                    seenPipelines.add(pipeline)
+                    return pipeline
+                }
+                return renderer
+            }
+
+            for (let index = 0; index < 3; index++) {
+                const trace = await runIsolatedCase(createRenderer, {
+                    dsl: LIFECYCLE_PROBE_DSL,
+                    backend: 'webgl2',
+                    renderTime: 0,
+                    expectedFrame: 0,
+                })
+                assert.equal(trace.frameIndexBefore, 0)
+                assert.equal(trace.frameIndexAfter, 1)
+                assert.deepEqual(trace.beginFrames, [0])
+                assert.ok(trace.passFrames.length > 0 && trace.passFrames.every(f => f === 0))
+            }
+
+            assert.equal(seenPipelines.size, 3, 'every case must run on its own fresh Pipeline')
+            assert.equal(removed.length, 3, 'every case canvas must be removed on teardown')
+            assert.deepEqual(observedBegin, [0, 0, 0], `sequential beginFrame frames must be [0,0,0] (hasSimulation=${hasSimulation})`)
+            assert.ok(observedPass.length >= 3 && observedPass.every(f => f === 0), `every pass must observe frame 0 (hasSimulation=${hasSimulation})`)
+        }
+    })
+
+    // Fail-closed regression: reusing a Pipeline with the old no-op reset leaves
+    // frameIndex at 1, and renderCaseAtFrame must refuse it immediately.
+    const backend = { textures: new Map(), beginFrame() {}, executePass() {}, endFrame() {}, destroy() {} }
+    const reused = new Pipeline({ passes: [{ id: 'draw', program: 'p', inputs: {}, outputs: {} }] }, backend)
+    reused.width = 64
+    reused.height = 64
+    const fakeRenderer = { pipeline: reused, async render(t) { reused.render(t) } }
+    await renderCaseAtFrame(fakeRenderer, 0, 0)
+    // Simulate the old broken reset block (no-op reset + unused fields).
+    reused.reset?.()
+    reused.frameCount = 0
+    reused.globalFrameCount = 0
+    await assert.rejects(
+        () => renderCaseAtFrame(fakeRenderer, 0, 0),
+        /Expected pipeline\.frameIndex === 0 before render, got 1/
+    )
+})
+
+test('runIsolatedCase releases every compiled WebGL2 program handle, loses GL context, and destroys WebGPU devices per case', async () => {
+    await withFakeCanvasGlobal(async () => {
+        let serial = 0
+        const livePrograms = new Set()
+        const deletedPrograms = []
+        let loseContextCalls = 0
+        const removed = []
+
+        const makeGl = () => ({
+            VERTEX_SHADER: 1,
+            FRAGMENT_SHADER: 2,
+            LINK_STATUS: 3,
+            createProgram() { const handle = ++serial; livePrograms.add(handle); return handle },
+            attachShader() {},
+            bindAttribLocation() {},
+            linkProgram() {},
+            getProgramParameter() { return true },
+            deleteShader() {},
+            getAttribLocation() { return 0 },
+            deleteProgram(handle) { deletedPrograms.push(handle); livePrograms.delete(handle) },
+            deleteTexture() {},
+            deleteFramebuffer() {},
+            deleteVertexArray() {},
+            deleteRenderbuffer() {},
+            deleteBuffer() {},
+            getExtension(name) {
+                return name === 'WEBGL_lose_context' ? { loseContext() { loseContextCalls++ } } : null
+            },
+        })
+
+        const createWebGLRenderer = () => {
+            const canvas = new FakeHTMLCanvasElement(64, 64, removed)
+            const renderer = new CanvasRenderer({ canvas, width: 64, height: 64 })
+            renderer._createRuntime = async () => {
+                const gl = makeGl()
+                const backend = Object.create(WebGL2Backend.prototype)
+                Object.assign(backend, {
+                    gl,
+                    programs: new Map(),
+                    textures: new Map(),
+                    fbos: new Map(),
+                    depthBuffers: new Map(),
+                    compileShader: () => ({}),
+                    extractUniforms: () => new Map(),
+                    extractUniformBlocks: () => new Map(),
+                    beginFrame() {},
+                    executePass() {},
+                    endFrame() {},
+                })
+                const graph = {
+                    passes: [{ id: 'draw', program: 'same', inputs: {}, outputs: {} }],
+                    programs: new Map([['same', { source: '#version 300 es\nvoid main() {}' }]]),
+                }
+                const pipeline = new Pipeline(graph, backend)
+                pipeline.width = 64
+                pipeline.height = 64
+                await pipeline.compilePrograms(graph)
+                return pipeline
+            }
+            return renderer
+        }
+
+        for (let index = 0; index < 3; index++) {
+            await runIsolatedCase(createWebGLRenderer, {
+                dsl: LIFECYCLE_PROBE_DSL,
+                backend: 'webgl2',
+                renderTime: 0,
+                expectedFrame: 0,
+            })
+            assert.deepEqual([...livePrograms], [], `case ${index}: no GL program handle may survive teardown`)
+        }
+        assert.deepEqual(deletedPrograms, [1, 2, 3], 'every compiled GL program handle must be explicitly deleted')
+        assert.equal(loseContextCalls, 3, 'every WebGL2 case teardown must lose its context')
+        assert.equal(removed.length, 3, 'every case canvas must be detached')
+
+        // WebGPU path: verify device.destroy() and context.unconfigure() run per case.
+        let deviceDestroyCalls = 0
+        let unconfigureCalls = 0
+        const removedGpu = []
+        const createWebGPURenderer = () => {
+            const canvas = new FakeHTMLCanvasElement(64, 64, removedGpu)
+            const renderer = new CanvasRenderer({ canvas, width: 64, height: 64, preferWebGPU: true })
+            renderer._createRuntime = async () => {
+                const device = { destroy() { deviceDestroyCalls++ } }
+                const backend = {
+                    device,
+                    context: { unconfigure() { unconfigureCalls++ } },
+                    textures: new Map(),
+                    programs: new Map(),
+                    beginFrame() {},
+                    executePass() {},
+                    endFrame() {},
+                    destroy() { this.context.unconfigure() },
+                }
+                const pipeline = new Pipeline({ passes: [{ id: 'draw', program: 'p', inputs: {}, outputs: {} }] }, backend)
+                pipeline.width = 64
+                pipeline.height = 64
+                return pipeline
+            }
+            return renderer
+        }
+
+        for (let index = 0; index < 3; index++) {
+            await runIsolatedCase(createWebGPURenderer, {
+                dsl: LIFECYCLE_PROBE_DSL,
+                backend: 'webgpu',
+                renderTime: 0,
+                expectedFrame: 0,
+            })
+        }
+        assert.equal(deviceDestroyCalls, 3, 'every WebGPU case teardown must destroy its GPUDevice')
+        assert.equal(unconfigureCalls, 3, 'every WebGPU case teardown must unconfigure its canvas context')
+        assert.equal(removedGpu.length, 3)
+    })
+
+    // disposeCaseRenderer fails closed if a broken dispose leaves pipeline attached.
+    await assert.rejects(
+        () => disposeCaseRenderer({ pipeline: {}, async dispose() {} }, 'webgl2'),
+        /remained attached/
+    )
+})
+
+test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle and bounded page recycling', () => {
+    const harness = fs.readFileSync(path.join(root, 'shaders/tests/test_framing_corpus.mjs'), 'utf8')
+    assert.ok(CASES_PER_PAGE > 0 && CASES_PER_PAGE <= 32, 'bounded page recycling cadence')
+    assert.match(harness, /framing-corpus-lifecycle\.mjs/)
+    assert.match(harness, /lifecycle\.runIsolatedCase\(/)
+    assert.match(harness, /CASES_PER_PAGE/)
+    assert.match(harness, /fixture\.check\.frame/)
+    assert.doesNotMatch(harness, /pipeline\.reset\?\.\(\)/, 'broken no-op pipeline.reset?.() must be gone')
+    assert.doesNotMatch(harness, /globalFrameCount\s*=\s*0/, 'unused globalFrameCount pseudo-reset must be gone')
+    assert.doesNotMatch(harness, /pipeline\.frameCount\s*=\s*0/, 'unused pipeline.frameCount pseudo-reset must be gone')
 })
