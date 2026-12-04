@@ -2934,7 +2934,7 @@
             "min": 0,
             "max": 100,
             "ui": {
-              "label": "refract a → b",
+              "label": "refract a \u2192 b",
               "control": "slider",
               "category": "refract"
             }
@@ -2946,7 +2946,7 @@
             "min": 0,
             "max": 100,
             "ui": {
-              "label": "refract b → a",
+              "label": "refract b \u2192 a",
               "control": "slider",
               "category": "refract"
             }
@@ -10108,7 +10108,7 @@
             "step": 0.01,
             "uniform": "replaceAlpha",
             "ui": {
-              "label": "matched α",
+              "label": "matched \u03b1",
               "control": "slider"
             }
           },
@@ -10120,7 +10120,7 @@
             "step": 0.01,
             "uniform": "keepAlpha",
             "ui": {
-              "label": "unmatched α",
+              "label": "unmatched \u03b1",
               "control": "slider"
             }
           }
@@ -12052,7 +12052,7 @@
             "max": 100,
             "uniform": "refractAAmt",
             "ui": {
-              "label": "refract a→b",
+              "label": "refract a\u2192b",
               "control": "slider",
               "category": "refract"
             }
@@ -12064,7 +12064,7 @@
             "max": 100,
             "uniform": "refractBAmt",
             "ui": {
-              "label": "refract b→a",
+              "label": "refract b\u2192a",
               "control": "slider",
               "category": "refract"
             }
@@ -31700,7 +31700,7 @@
             "max": 30,
             "step": 0.5,
             "ui": {
-              "label": "kernel μ",
+              "label": "kernel \u03bc",
               "control": "slider",
               "category": "kernel"
             }
@@ -31713,7 +31713,7 @@
             "max": 10,
             "step": 0.1,
             "ui": {
-              "label": "kernel σ",
+              "label": "kernel \u03c3",
               "control": "slider",
               "category": "kernel"
             }
@@ -31726,7 +31726,7 @@
             "max": 2,
             "step": 0.01,
             "ui": {
-              "label": "growth μ",
+              "label": "growth \u03bc",
               "control": "slider",
               "category": "growth"
             }
@@ -31739,7 +31739,7 @@
             "max": 0.5,
             "step": 0.01,
             "ui": {
-              "label": "growth σ",
+              "label": "growth \u03c3",
               "control": "slider",
               "category": "growth"
             }
@@ -43567,7 +43567,7 @@
             ],
             "uniform": "zone0_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43584,7 +43584,7 @@
             ],
             "uniform": "zone0_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43601,7 +43601,7 @@
             ],
             "uniform": "zone0_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43618,7 +43618,7 @@
             ],
             "uniform": "zone0_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43635,7 +43635,7 @@
             ],
             "uniform": "zone0_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43652,7 +43652,7 @@
             ],
             "uniform": "zone0_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43669,7 +43669,7 @@
             ],
             "uniform": "zone0_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43686,7 +43686,7 @@
             ],
             "uniform": "zone0_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43703,7 +43703,7 @@
             ],
             "uniform": "zone0_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43720,7 +43720,7 @@
             ],
             "uniform": "zone0_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43737,7 +43737,7 @@
             ],
             "uniform": "zone0_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43754,7 +43754,7 @@
             ],
             "uniform": "zone0_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43771,7 +43771,7 @@
             ],
             "uniform": "zone0_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43788,7 +43788,7 @@
             ],
             "uniform": "zone0_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43805,7 +43805,7 @@
             ],
             "uniform": "zone0_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43822,7 +43822,7 @@
             ],
             "uniform": "zone0_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43839,7 +43839,7 @@
             ],
             "uniform": "zone0_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43856,7 +43856,7 @@
             ],
             "uniform": "zone0_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43873,7 +43873,7 @@
             ],
             "uniform": "zone0_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43890,7 +43890,7 @@
             ],
             "uniform": "zone0_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43907,7 +43907,7 @@
             ],
             "uniform": "zone0_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43924,7 +43924,7 @@
             ],
             "uniform": "zone0_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43941,7 +43941,7 @@
             ],
             "uniform": "zone0_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43958,7 +43958,7 @@
             ],
             "uniform": "zone0_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43975,7 +43975,7 @@
             ],
             "uniform": "zone0_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43992,7 +43992,7 @@
             ],
             "uniform": "zone0_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44009,7 +44009,7 @@
             ],
             "uniform": "zone0_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44026,7 +44026,7 @@
             ],
             "uniform": "zone0_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44043,7 +44043,7 @@
             ],
             "uniform": "zone0_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44060,7 +44060,7 @@
             ],
             "uniform": "zone0_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44077,7 +44077,7 @@
             ],
             "uniform": "zone0_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44094,7 +44094,7 @@
             ],
             "uniform": "zone0_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44174,7 +44174,7 @@
             ],
             "uniform": "zone1_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44191,7 +44191,7 @@
             ],
             "uniform": "zone1_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44208,7 +44208,7 @@
             ],
             "uniform": "zone1_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44225,7 +44225,7 @@
             ],
             "uniform": "zone1_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44242,7 +44242,7 @@
             ],
             "uniform": "zone1_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44259,7 +44259,7 @@
             ],
             "uniform": "zone1_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44276,7 +44276,7 @@
             ],
             "uniform": "zone1_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44293,7 +44293,7 @@
             ],
             "uniform": "zone1_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44310,7 +44310,7 @@
             ],
             "uniform": "zone1_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44327,7 +44327,7 @@
             ],
             "uniform": "zone1_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44344,7 +44344,7 @@
             ],
             "uniform": "zone1_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44361,7 +44361,7 @@
             ],
             "uniform": "zone1_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44378,7 +44378,7 @@
             ],
             "uniform": "zone1_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44395,7 +44395,7 @@
             ],
             "uniform": "zone1_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44412,7 +44412,7 @@
             ],
             "uniform": "zone1_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44429,7 +44429,7 @@
             ],
             "uniform": "zone1_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44446,7 +44446,7 @@
             ],
             "uniform": "zone1_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44463,7 +44463,7 @@
             ],
             "uniform": "zone1_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44480,7 +44480,7 @@
             ],
             "uniform": "zone1_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44497,7 +44497,7 @@
             ],
             "uniform": "zone1_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44514,7 +44514,7 @@
             ],
             "uniform": "zone1_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44531,7 +44531,7 @@
             ],
             "uniform": "zone1_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44548,7 +44548,7 @@
             ],
             "uniform": "zone1_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44565,7 +44565,7 @@
             ],
             "uniform": "zone1_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44582,7 +44582,7 @@
             ],
             "uniform": "zone1_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44599,7 +44599,7 @@
             ],
             "uniform": "zone1_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44616,7 +44616,7 @@
             ],
             "uniform": "zone1_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44633,7 +44633,7 @@
             ],
             "uniform": "zone1_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44650,7 +44650,7 @@
             ],
             "uniform": "zone1_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44667,7 +44667,7 @@
             ],
             "uniform": "zone1_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44684,7 +44684,7 @@
             ],
             "uniform": "zone1_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44701,7 +44701,7 @@
             ],
             "uniform": "zone1_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44781,7 +44781,7 @@
             ],
             "uniform": "zone2_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44798,7 +44798,7 @@
             ],
             "uniform": "zone2_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44815,7 +44815,7 @@
             ],
             "uniform": "zone2_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44832,7 +44832,7 @@
             ],
             "uniform": "zone2_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44849,7 +44849,7 @@
             ],
             "uniform": "zone2_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44866,7 +44866,7 @@
             ],
             "uniform": "zone2_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44883,7 +44883,7 @@
             ],
             "uniform": "zone2_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44900,7 +44900,7 @@
             ],
             "uniform": "zone2_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44917,7 +44917,7 @@
             ],
             "uniform": "zone2_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44934,7 +44934,7 @@
             ],
             "uniform": "zone2_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44951,7 +44951,7 @@
             ],
             "uniform": "zone2_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44968,7 +44968,7 @@
             ],
             "uniform": "zone2_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44985,7 +44985,7 @@
             ],
             "uniform": "zone2_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45002,7 +45002,7 @@
             ],
             "uniform": "zone2_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45019,7 +45019,7 @@
             ],
             "uniform": "zone2_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45036,7 +45036,7 @@
             ],
             "uniform": "zone2_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45053,7 +45053,7 @@
             ],
             "uniform": "zone2_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45070,7 +45070,7 @@
             ],
             "uniform": "zone2_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45087,7 +45087,7 @@
             ],
             "uniform": "zone2_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45104,7 +45104,7 @@
             ],
             "uniform": "zone2_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45121,7 +45121,7 @@
             ],
             "uniform": "zone2_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45138,7 +45138,7 @@
             ],
             "uniform": "zone2_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45155,7 +45155,7 @@
             ],
             "uniform": "zone2_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45172,7 +45172,7 @@
             ],
             "uniform": "zone2_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45189,7 +45189,7 @@
             ],
             "uniform": "zone2_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45206,7 +45206,7 @@
             ],
             "uniform": "zone2_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45223,7 +45223,7 @@
             ],
             "uniform": "zone2_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45240,7 +45240,7 @@
             ],
             "uniform": "zone2_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45257,7 +45257,7 @@
             ],
             "uniform": "zone2_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45274,7 +45274,7 @@
             ],
             "uniform": "zone2_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45291,7 +45291,7 @@
             ],
             "uniform": "zone2_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45308,7 +45308,7 @@
             ],
             "uniform": "zone2_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45388,7 +45388,7 @@
             ],
             "uniform": "zone3_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45405,7 +45405,7 @@
             ],
             "uniform": "zone3_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45422,7 +45422,7 @@
             ],
             "uniform": "zone3_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45439,7 +45439,7 @@
             ],
             "uniform": "zone3_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45456,7 +45456,7 @@
             ],
             "uniform": "zone3_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45473,7 +45473,7 @@
             ],
             "uniform": "zone3_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45490,7 +45490,7 @@
             ],
             "uniform": "zone3_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45507,7 +45507,7 @@
             ],
             "uniform": "zone3_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45524,7 +45524,7 @@
             ],
             "uniform": "zone3_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45541,7 +45541,7 @@
             ],
             "uniform": "zone3_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45558,7 +45558,7 @@
             ],
             "uniform": "zone3_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45575,7 +45575,7 @@
             ],
             "uniform": "zone3_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45592,7 +45592,7 @@
             ],
             "uniform": "zone3_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45609,7 +45609,7 @@
             ],
             "uniform": "zone3_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45626,7 +45626,7 @@
             ],
             "uniform": "zone3_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45643,7 +45643,7 @@
             ],
             "uniform": "zone3_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45660,7 +45660,7 @@
             ],
             "uniform": "zone3_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45677,7 +45677,7 @@
             ],
             "uniform": "zone3_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45694,7 +45694,7 @@
             ],
             "uniform": "zone3_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45711,7 +45711,7 @@
             ],
             "uniform": "zone3_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45728,7 +45728,7 @@
             ],
             "uniform": "zone3_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45745,7 +45745,7 @@
             ],
             "uniform": "zone3_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45762,7 +45762,7 @@
             ],
             "uniform": "zone3_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45779,7 +45779,7 @@
             ],
             "uniform": "zone3_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45796,7 +45796,7 @@
             ],
             "uniform": "zone3_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45813,7 +45813,7 @@
             ],
             "uniform": "zone3_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45830,7 +45830,7 @@
             ],
             "uniform": "zone3_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45847,7 +45847,7 @@
             ],
             "uniform": "zone3_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45864,7 +45864,7 @@
             ],
             "uniform": "zone3_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45881,7 +45881,7 @@
             ],
             "uniform": "zone3_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45898,7 +45898,7 @@
             ],
             "uniform": "zone3_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45915,7 +45915,7 @@
             ],
             "uniform": "zone3_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45995,7 +45995,7 @@
             ],
             "uniform": "zone4_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46012,7 +46012,7 @@
             ],
             "uniform": "zone4_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46029,7 +46029,7 @@
             ],
             "uniform": "zone4_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46046,7 +46046,7 @@
             ],
             "uniform": "zone4_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46063,7 +46063,7 @@
             ],
             "uniform": "zone4_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46080,7 +46080,7 @@
             ],
             "uniform": "zone4_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46097,7 +46097,7 @@
             ],
             "uniform": "zone4_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46114,7 +46114,7 @@
             ],
             "uniform": "zone4_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46131,7 +46131,7 @@
             ],
             "uniform": "zone4_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46148,7 +46148,7 @@
             ],
             "uniform": "zone4_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46165,7 +46165,7 @@
             ],
             "uniform": "zone4_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46182,7 +46182,7 @@
             ],
             "uniform": "zone4_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46199,7 +46199,7 @@
             ],
             "uniform": "zone4_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46216,7 +46216,7 @@
             ],
             "uniform": "zone4_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46233,7 +46233,7 @@
             ],
             "uniform": "zone4_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46250,7 +46250,7 @@
             ],
             "uniform": "zone4_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46267,7 +46267,7 @@
             ],
             "uniform": "zone4_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46284,7 +46284,7 @@
             ],
             "uniform": "zone4_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46301,7 +46301,7 @@
             ],
             "uniform": "zone4_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46318,7 +46318,7 @@
             ],
             "uniform": "zone4_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46335,7 +46335,7 @@
             ],
             "uniform": "zone4_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46352,7 +46352,7 @@
             ],
             "uniform": "zone4_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46369,7 +46369,7 @@
             ],
             "uniform": "zone4_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46386,7 +46386,7 @@
             ],
             "uniform": "zone4_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46403,7 +46403,7 @@
             ],
             "uniform": "zone4_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46420,7 +46420,7 @@
             ],
             "uniform": "zone4_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46437,7 +46437,7 @@
             ],
             "uniform": "zone4_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46454,7 +46454,7 @@
             ],
             "uniform": "zone4_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46471,7 +46471,7 @@
             ],
             "uniform": "zone4_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46488,7 +46488,7 @@
             ],
             "uniform": "zone4_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46505,7 +46505,7 @@
             ],
             "uniform": "zone4_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46522,7 +46522,7 @@
             ],
             "uniform": "zone4_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46602,7 +46602,7 @@
             ],
             "uniform": "zone5_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46619,7 +46619,7 @@
             ],
             "uniform": "zone5_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46636,7 +46636,7 @@
             ],
             "uniform": "zone5_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46653,7 +46653,7 @@
             ],
             "uniform": "zone5_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46670,7 +46670,7 @@
             ],
             "uniform": "zone5_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46687,7 +46687,7 @@
             ],
             "uniform": "zone5_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46704,7 +46704,7 @@
             ],
             "uniform": "zone5_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46721,7 +46721,7 @@
             ],
             "uniform": "zone5_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46738,7 +46738,7 @@
             ],
             "uniform": "zone5_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46755,7 +46755,7 @@
             ],
             "uniform": "zone5_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46772,7 +46772,7 @@
             ],
             "uniform": "zone5_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46789,7 +46789,7 @@
             ],
             "uniform": "zone5_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46806,7 +46806,7 @@
             ],
             "uniform": "zone5_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46823,7 +46823,7 @@
             ],
             "uniform": "zone5_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46840,7 +46840,7 @@
             ],
             "uniform": "zone5_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46857,7 +46857,7 @@
             ],
             "uniform": "zone5_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46874,7 +46874,7 @@
             ],
             "uniform": "zone5_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46891,7 +46891,7 @@
             ],
             "uniform": "zone5_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46908,7 +46908,7 @@
             ],
             "uniform": "zone5_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46925,7 +46925,7 @@
             ],
             "uniform": "zone5_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46942,7 +46942,7 @@
             ],
             "uniform": "zone5_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46959,7 +46959,7 @@
             ],
             "uniform": "zone5_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46976,7 +46976,7 @@
             ],
             "uniform": "zone5_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46993,7 +46993,7 @@
             ],
             "uniform": "zone5_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47010,7 +47010,7 @@
             ],
             "uniform": "zone5_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47027,7 +47027,7 @@
             ],
             "uniform": "zone5_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47044,7 +47044,7 @@
             ],
             "uniform": "zone5_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47061,7 +47061,7 @@
             ],
             "uniform": "zone5_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47078,7 +47078,7 @@
             ],
             "uniform": "zone5_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47095,7 +47095,7 @@
             ],
             "uniform": "zone5_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47112,7 +47112,7 @@
             ],
             "uniform": "zone5_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47129,7 +47129,7 @@
             ],
             "uniform": "zone5_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47209,7 +47209,7 @@
             ],
             "uniform": "zone6_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47226,7 +47226,7 @@
             ],
             "uniform": "zone6_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47243,7 +47243,7 @@
             ],
             "uniform": "zone6_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47260,7 +47260,7 @@
             ],
             "uniform": "zone6_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47277,7 +47277,7 @@
             ],
             "uniform": "zone6_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47294,7 +47294,7 @@
             ],
             "uniform": "zone6_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47311,7 +47311,7 @@
             ],
             "uniform": "zone6_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47328,7 +47328,7 @@
             ],
             "uniform": "zone6_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47345,7 +47345,7 @@
             ],
             "uniform": "zone6_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47362,7 +47362,7 @@
             ],
             "uniform": "zone6_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47379,7 +47379,7 @@
             ],
             "uniform": "zone6_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47396,7 +47396,7 @@
             ],
             "uniform": "zone6_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47413,7 +47413,7 @@
             ],
             "uniform": "zone6_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47430,7 +47430,7 @@
             ],
             "uniform": "zone6_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47447,7 +47447,7 @@
             ],
             "uniform": "zone6_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47464,7 +47464,7 @@
             ],
             "uniform": "zone6_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47481,7 +47481,7 @@
             ],
             "uniform": "zone6_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47498,7 +47498,7 @@
             ],
             "uniform": "zone6_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47515,7 +47515,7 @@
             ],
             "uniform": "zone6_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47532,7 +47532,7 @@
             ],
             "uniform": "zone6_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47549,7 +47549,7 @@
             ],
             "uniform": "zone6_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47566,7 +47566,7 @@
             ],
             "uniform": "zone6_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47583,7 +47583,7 @@
             ],
             "uniform": "zone6_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47600,7 +47600,7 @@
             ],
             "uniform": "zone6_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47617,7 +47617,7 @@
             ],
             "uniform": "zone6_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47634,7 +47634,7 @@
             ],
             "uniform": "zone6_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47651,7 +47651,7 @@
             ],
             "uniform": "zone6_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47668,7 +47668,7 @@
             ],
             "uniform": "zone6_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47685,7 +47685,7 @@
             ],
             "uniform": "zone6_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47702,7 +47702,7 @@
             ],
             "uniform": "zone6_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47719,7 +47719,7 @@
             ],
             "uniform": "zone6_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47736,7 +47736,7 @@
             ],
             "uniform": "zone6_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47816,7 +47816,7 @@
             ],
             "uniform": "zone7_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47833,7 +47833,7 @@
             ],
             "uniform": "zone7_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47850,7 +47850,7 @@
             ],
             "uniform": "zone7_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47867,7 +47867,7 @@
             ],
             "uniform": "zone7_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47884,7 +47884,7 @@
             ],
             "uniform": "zone7_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47901,7 +47901,7 @@
             ],
             "uniform": "zone7_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47918,7 +47918,7 @@
             ],
             "uniform": "zone7_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47935,7 +47935,7 @@
             ],
             "uniform": "zone7_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47952,7 +47952,7 @@
             ],
             "uniform": "zone7_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47969,7 +47969,7 @@
             ],
             "uniform": "zone7_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47986,7 +47986,7 @@
             ],
             "uniform": "zone7_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48003,7 +48003,7 @@
             ],
             "uniform": "zone7_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48020,7 +48020,7 @@
             ],
             "uniform": "zone7_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48037,7 +48037,7 @@
             ],
             "uniform": "zone7_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48054,7 +48054,7 @@
             ],
             "uniform": "zone7_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48071,7 +48071,7 @@
             ],
             "uniform": "zone7_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48088,7 +48088,7 @@
             ],
             "uniform": "zone7_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48105,7 +48105,7 @@
             ],
             "uniform": "zone7_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48122,7 +48122,7 @@
             ],
             "uniform": "zone7_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48139,7 +48139,7 @@
             ],
             "uniform": "zone7_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48156,7 +48156,7 @@
             ],
             "uniform": "zone7_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48173,7 +48173,7 @@
             ],
             "uniform": "zone7_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48190,7 +48190,7 @@
             ],
             "uniform": "zone7_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48207,7 +48207,7 @@
             ],
             "uniform": "zone7_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48224,7 +48224,7 @@
             ],
             "uniform": "zone7_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48241,7 +48241,7 @@
             ],
             "uniform": "zone7_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48258,7 +48258,7 @@
             ],
             "uniform": "zone7_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48275,7 +48275,7 @@
             ],
             "uniform": "zone7_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48292,7 +48292,7 @@
             ],
             "uniform": "zone7_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48309,7 +48309,7 @@
             ],
             "uniform": "zone7_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48326,7 +48326,7 @@
             ],
             "uniform": "zone7_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48343,7 +48343,7 @@
             ],
             "uniform": "zone7_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
