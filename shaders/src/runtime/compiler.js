@@ -413,6 +413,10 @@ export function swapGraph(pipeline, newGraph) {
         ? pipeline.collectGraphTextureIds()
         : null
     const previousGraph = pipeline.graph
+    const backendTextures = pipeline.backend?.textures
+    const textureIdsBefore = backendTextures instanceof Map
+        ? new Set(backendTextures.keys())
+        : null
     try {
         // Swap graph on pipeline. The scene volume() constraint the runtime
         // guard enforces is read off the graph, so the guard's warn-once memo
@@ -440,18 +444,39 @@ export function swapGraph(pipeline, newGraph) {
         // production lifecycle hooks; skip them instead of failing recompile.
         pipeline.initLifecycleEffects?.()
 
-        // The swap took: reclaim the swapped-out graph's dynamic surfaces,
-        // graph textures and framebuffers, and release programs no pass
-        // renders with. This runs only after every allocation step succeeded,
-        // so a refused swap keeps the accepted graph's resources intact.
-        pipeline.pruneReplacedResources?.(previousTextureIds)
+        // The swap took: release programs no pass renders with, then reclaim
+        // the swapped-out graph's dynamic surfaces, graph textures and
+        // framebuffers. The resource prune runs last: it destroys, so a
+        // refusal at any earlier step must leave it unexecuted.
         pipeline.pruneUnreferencedPrograms?.(newGraph)
+        pipeline.pruneReplacedResources?.(previousTextureIds)
 
         return true
     } catch (error) {
         // A refused swap leaves the previously accepted graph installed: the
         // candidate must not become current on failure.
         pipeline.graph = previousGraph
+        // The refused candidate may already have resized or replaced accepted
+        // surfaces and textures before it threw, and it may have allocated
+        // textures of its own. Rebuild the accepted graph's resources from its
+        // restored specs — the setup steps are idempotent — then reclaim what
+        // the candidate allocated that the accepted graph does not own, and
+        // release the candidate's programs no accepted pass renders with.
+        try {
+            pipeline.createSurfaces()
+            pipeline.recreateTextures(pipeline.collectDefaultUniforms())
+            pipeline.initAsyncEffects?.()
+            pipeline.initLifecycleEffects?.()
+            const addedTextureIds = backendTextures instanceof Map && textureIdsBefore
+                ? new Set(Array.from(backendTextures.keys())
+                    .filter((texId) => !textureIdsBefore.has(texId)))
+                : null
+            pipeline.pruneReplacedResources?.(
+                addedTextureIds && addedTextureIds.size > 0 ? addedTextureIds : null)
+            pipeline.pruneUnreferencedPrograms?.(previousGraph)
+        } catch (rollbackError) {
+            console.error('Recompilation rollback failed:', formatError(rollbackError))
+        }
         console.error('Recompilation failed:', formatError(error))
         return false
     }

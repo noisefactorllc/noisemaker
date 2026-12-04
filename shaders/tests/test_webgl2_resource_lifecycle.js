@@ -544,6 +544,79 @@ test('a refused swapGraph preserves the accepted graph and its GPU resources', a
     assertAllReleased(live, doubleDeletes, 'refused swap + destroy')
 })
 
+test('a swap refused mid-rebuild restores the accepted graph and its GPU resources', async () => {
+    const { gl, live, doubleDeletes } = createTrackingGL({ activeUniformBlocks: 1 })
+    const backend = new WebGL2Backend(gl, null)
+    await backend.init()
+
+    const texSpec = { width: 8, height: 8, format: 'rgba16f' }
+    const graphA = {
+        passes: [
+            { id: 'a0', program: 'prog_a', inputs: { src: 'global_gA' }, outputs: { color: 'texA' } },
+            { id: 'a1', program: 'prog_b', inputs: { src: 'texA' }, outputs: { color: 'o0' } }
+        ],
+        programs: new Map([['prog_a', VALID_SPEC], ['prog_b', VALID_SPEC]]),
+        textures: new Map([['texA', texSpec], ['global_gA', { ...texSpec }]])
+    }
+    // The candidate re-reads the accepted gA surface at a larger size, so a
+    // refusal at the last swap step catches the case where createSurfaces()
+    // already reshaped an accepted surface before the candidate threw.
+    const graphB = {
+        passes: [
+            { id: 'b0', program: 'prog_c', inputs: { src: 'global_gB' }, outputs: { color: 'texB' } },
+            { id: 'b1', program: 'prog_b', inputs: { src: 'texB' }, outputs: { color: 'o0' } },
+            { id: 'b2', program: 'prog_a', inputs: { src: 'global_gA' }, outputs: { color: 'o1' } }
+        ],
+        programs: new Map([['prog_c', VALID_SPEC], ['prog_b', VALID_SPEC], ['prog_a', VALID_SPEC]]),
+        textures: new Map([
+            ['texB', texSpec],
+            ['global_gB', { ...texSpec }],
+            ['global_gA', { width: 16, height: 16, format: 'rgba16f' }]
+        ])
+    }
+
+    const pipeline = new Pipeline(graphA, backend)
+    pipeline.width = 8
+    pipeline.height = 8
+    assert(swapGraph(pipeline, graphA), 'first install must succeed')
+    await pipeline.compilePrograms(graphA)
+    const acceptedReadWidth = backend.textures.get('global_gA_read').width
+    assertEqual(acceptedReadWidth, 8, 'precondition: the accepted surface is 8 wide')
+
+    // Refuse at the last swap step, after createSurfaces() and
+    // recreateTextures() already reshaped accepted resources.
+    const realPrune = pipeline.pruneUnreferencedPrograms.bind(pipeline)
+    let refuse = true
+    pipeline.pruneUnreferencedPrograms = (graph) => {
+        if (refuse) {
+            refuse = false
+            throw { code: 'ERR_SWAP_REFUSED' }
+        }
+        realPrune(graph)
+    }
+
+    await pipeline.compilePrograms(graphB)
+    assertEqual(swapGraph(pipeline, graphB), false, 'the swap must refuse')
+
+    assertEqual(pipeline.graph, graphA, 'the accepted graph must stay installed')
+    assertEqual(backend.textures.get('global_gA_read').width, acceptedReadWidth,
+        'the accepted surface must be rebuilt at its accepted size after the refusal')
+    assert(pipeline.surfaces.get('gA'), 'the accepted surface entry must survive')
+    assert(!pipeline.surfaces.has('gB'), 'the candidate surface entry must be dropped')
+    assert(!backend.textures.has('texB') && !backend.textures.has('global_gB_read') &&
+        !backend.textures.has('global_gB_write'),
+        'textures the refused candidate allocated must be reclaimed')
+    assert(backend.textures.has('texA'), 'accepted graph textures must survive')
+    assert(!backend.programs.has('prog_c'),
+        'a program no accepted pass renders with must be released after a refusal')
+    assert(backend.programs.has('prog_a') && backend.programs.has('prog_b'),
+        'accepted programs must survive the refusal')
+    assertEqual(doubleDeletes.length, 0, 'no GL double-deletes on a mid-rebuild refusal')
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'mid-rebuild refusal + destroy')
+})
+
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {
