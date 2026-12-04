@@ -1,0 +1,570 @@
+// The forward migration: migrate() takes a program's text and returns a new
+// text and a report. These tests fix its header handling (the 1.x shader
+// pragma, the migration directive and revisions), the camera rules' output
+// text, bound values, scene programs, the report's cases, and the entry form.
+// The framing proof is in test_migration_projection.mjs, and the draw keys of
+// renamed effects and inputs in test_migration_draw_keys.mjs.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import test from 'node:test'
+import { lex } from '../src/lang/lexer.js'
+import { parse } from '../src/lang/parser.js'
+import {
+    ISOMETRIC_ROTATION, ISOMETRIC_ZOOM, MIGRATION_ENTRIES, MIGRATION_REVISION,
+    drawKeyEffectName, drawKeyParamName, formatEndpoint, migrate, writeMigrationDirective
+} from '../src/lang/migration.js'
+import * as langIndex from '../src/lang/index.js'
+import { evaluateOscillator } from '../src/runtime/pipeline.js'
+import * as engineIndex from '../src/index.js'
+
+const FIXTURES = JSON.parse(fs.readFileSync(new URL('./fixtures/migration/camera.json', import.meta.url), 'utf8'))
+const PRAGMAS = JSON.parse(fs.readFileSync(new URL('./fixtures/migration/pragma.json', import.meta.url), 'utf8'))
+const H = 'search synth, render, synth3d\n'
+const CAMERA = 'camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)'
+
+// A number as the migration writes it: six decimals, no trailing zeros.
+const six = v => String(Number(v.toFixed(6)))
+// A bound value's remapped min or max for c(x) = a·x + b from the 1.x range
+// [L, H] to the current range [L', H']: alpha + beta · u, with
+// alpha = (c(L) − L') / (H' − L') and beta = a · (H − L) / (H' − L'), as the
+// migration computes it. It is written as the number it is.
+const remapped = (a, b, [L, H], [L2, H2]) => u => {
+    const span = H2 - L2
+    return (a * L + b - L2) / span + a * (H - L) / span * u
+}
+const rotationValue = remapped(180 / Math.PI, 0, [0, 6.283185], [0, 360])
+const rotationUnit = u => formatEndpoint(rotationValue(u))
+// posX over ±50 units into translation over ±100: min' = (2.5 · min + 98.75) / 200.
+const posX = u => formatEndpoint(remapped(1 / 40, 0, [-50, 50], [-100, 100])(u))
+// fieldOfView over 10 to 150 degrees into the camera's fov over 1 to 179.
+const fovUnit = u => formatEndpoint(remapped(1, 0, [10, 150], [1, 179])(u))
+// An oscillator's unit value at time 0, as the runtime evaluates it.
+const atTimeZero = (oscType, min, max, offset = 0) => evaluateOscillator({ oscType, min, max, speed: 1, offset, seed: 1 }, 0, null)
+// The text of the line that holds `needle`.
+const lineWith = (text, needle) => text.split('\n').find(line => line.includes(needle))
+const cases = report => [...new Set(report.filter(e => e.kind === 'case').map(e => e.case))].sort((a, b) => a - b)
+
+// ------------------------------------------------------------- the header
+
+test('a program that declares the 1.x shader pragma comes back unchanged, with a report that says so', () => {
+    assert.ok(PRAGMAS.legacy.length >= 3)
+    for (const src of PRAGMAS.legacy) {
+        const result = migrate(src)
+        assert.equal(result.source, src)
+        assert.equal(result.changed, false)
+        assert.deepEqual(result.revision, { from: 0, to: 0 })
+        assert.equal(result.report.length, 1)
+        assert.equal(result.report[0].kind, 'pragma')
+        assert.match(result.report[0].version, /^1(\.\d+){0,2}$/)
+    }
+    // Each precision has a fixture: major, major.minor and major.minor.patch.
+    const versions = PRAGMAS.legacy.map(src => migrate(src).report[0].version)
+    for (const precision of [/^1$/, /^1\.\d+$/, /^1\.\d+\.\d+$/]) {
+        assert.ok(versions.some(v => precision.test(v)), `a fixture at ${precision}`)
+    }
+})
+
+test('a pragma that names another major version does not stop the rules, and stays as written', () => {
+    for (const src of PRAGMAS.other) {
+        const result = migrate(src)
+        assert.equal(result.changed, true)
+        const pragma = src.split('\n')[1]
+        assert.equal(result.source.split('\n')[1], pragma, 'the pragma line stays where it was')
+        assert.equal(result.source.split('\n')[2], `migration ${MIGRATION_REVISION}`, 'the directive follows the pragma')
+        assert.match(result.source, /rotation: vec3\(/)
+    }
+})
+
+test('a rule that gives a program the pragma stops every later rule, and no directive is written', () => {
+    const givePragma = {
+        revision: 1, kind: 'rule', name: 'retired',
+        apply: text => ({ source: text.replace(/^(search[^\n]*\n)/, '$1shaders 1\n'), report: [{ kind: 'pragma', note: 'retired effect' }], pragma: true })
+    }
+    const src = FIXTURES.pointsPerspective.dsl
+    const result = migrate(src, { entries: [givePragma, ...MIGRATION_ENTRIES] })
+    assert.equal(result.source, src.replace(/^(search[^\n]*\n)/, '$1shaders 1\n'))
+    assert.doesNotMatch(result.source, /rotation|migration/)
+    assert.deepEqual(result.revision, { from: 0, to: 0 })
+    assert.deepEqual(result.report.map(e => e.kind), ['pragma'])
+    // The pragma is now in the text, so the next call leaves it alone.
+    assert.equal(migrate(result.source).source, result.source)
+})
+
+test('the directive goes after search, before gamut and seed, and a program at the current revision comes back byte for byte', () => {
+    const src = `search synth, render\n// a comment\ngamut p3\nseed 4\nnoise().pointsRender(viewMode: perspective).write(o0)\n`
+    const result = migrate(src)
+    assert.deepEqual(result.revision, { from: 0, to: MIGRATION_REVISION })
+    const lines = result.source.split('\n')
+    assert.deepEqual(lines.slice(0, 5), ['search synth, render', `migration ${MIGRATION_REVISION}`, '// a comment', 'gamut p3', 'seed 4'])
+    const again = migrate(result.source)
+    assert.equal(again.source, result.source)
+    assert.equal(again.changed, false)
+    assert.deepEqual(again.report, [])
+    assert.deepEqual(again.revision, { from: MIGRATION_REVISION, to: MIGRATION_REVISION })
+    // A program with no renderer still takes the directive, and nothing else.
+    assert.equal(migrate('search synth\nnoise().write(o0)').source, `search synth\nmigration ${MIGRATION_REVISION}\nnoise().write(o0)`)
+})
+
+test('a program at a later revision than the engine comes back unchanged, with a report', () => {
+    const src = `search synth, render\nmigration ${MIGRATION_REVISION + 6}\nnoise().pointsRender(rotateX: 1).write(o0)`
+    const result = migrate(src)
+    assert.equal(result.source, src)
+    assert.equal(result.changed, false)
+    assert.deepEqual(result.report.map(e => [e.kind, e.revision]), [['newer', MIGRATION_REVISION + 6]])
+})
+
+test('only the rules after a program\'s revision run, and the directive takes the current revision', () => {
+    const ran = []
+    const rule = (revision, tag) => ({
+        revision, kind: 'rule', name: tag,
+        apply: text => { ran.push(tag); return { source: `${text}\n// ${tag}`, report: [{ kind: 'note', tag }] } }
+    })
+    const entries = [rule(1, 'one'), rule(2, 'two'), rule(3, 'three')]
+    const base = 'search synth\nnoise().write(o0)'
+    const none = migrate(base, { entries })
+    assert.deepEqual(ran.splice(0), ['one', 'two', 'three'])
+    assert.equal(none.source, 'search synth\nmigration 3\nnoise().write(o0)\n// one\n// two\n// three')
+    const atOne = migrate('search synth\nmigration 1\nnoise().write(o0)', { entries })
+    assert.deepEqual(ran.splice(0), ['two', 'three'])
+    assert.equal(atOne.source, 'search synth\nmigration 3\nnoise().write(o0)\n// two\n// three')
+    assert.deepEqual(atOne.revision, { from: 1, to: 3 })
+    assert.deepEqual(atOne.report.map(e => e.tag), ['two', 'three'])
+    const atThree = migrate(atOne.source, { entries })
+    assert.deepEqual(ran.splice(0), [])
+    assert.equal(atThree.source, atOne.source)
+})
+
+test('MIGRATION_REVISION is the highest entry revision, the entries are frozen, and both entry points export the module', () => {
+    assert.equal(MIGRATION_REVISION, 1)
+    assert.equal(Math.max(...MIGRATION_ENTRIES.map(e => e.revision)), MIGRATION_REVISION)
+    assert.ok(Object.isFrozen(MIGRATION_ENTRIES) && MIGRATION_ENTRIES.every(Object.isFrozen))
+    for (const index of [langIndex, engineIndex]) {
+        assert.equal(index.migrate, migrate)
+        assert.equal(index.MIGRATION_REVISION, MIGRATION_REVISION)
+        assert.equal(index.MIGRATION_ENTRIES, MIGRATION_ENTRIES)
+        assert.equal(index.drawKeyEffectName, drawKeyEffectName)
+        assert.equal(index.drawKeyParamName, drawKeyParamName)
+    }
+})
+
+// ----------------------------------------------- every fixture, as a whole
+
+test('for every fixture, migrating the result changes nothing, the output parses, and the original text is kept', () => {
+    const all = [
+        ...Object.entries(FIXTURES).map(([name, f]) => [name, f.dsl]),
+        ...PRAGMAS.legacy.map((src, k) => [`legacy pragma ${k}`, src]),
+        ...PRAGMAS.other.map((src, k) => [`other pragma ${k}`, src])
+    ]
+    for (const [name, src] of all) {
+        const copy = `${src}`
+        const once = migrate(src)
+        assert.equal(src, copy, `${name}: the original`)
+        assert.equal(migrate(once.source).source, once.source, `${name}: migrate(migrate(p)) is migrate(p)`)
+        if (!PRAGMAS.legacy.includes(src) && !PRAGMAS.other.includes(src)) {
+            assert.doesNotThrow(() => parse(lex(once.source)), `${name}: the output parses`)
+        }
+        // The report is plain data.
+        assert.deepEqual(JSON.parse(JSON.stringify(once.report)), once.report, `${name}: the report`)
+    }
+})
+
+test('each fixture reports exactly the cases it names', () => {
+    const seen = new Set()
+    for (const [name, fixture] of Object.entries(FIXTURES)) {
+        const found = cases(migrate(fixture.dsl).report)
+        assert.deepEqual(found, fixture.cases, name)
+        for (const c of found) seen.add(c)
+    }
+    // Each of the nine cases has a fixture.
+    assert.deepEqual([...seen].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9])
+    for (const [name, fixture] of Object.entries(FIXTURES)) {
+        for (const entry of migrate(fixture.dsl).report.filter(e => e.kind === 'case')) {
+            assert.ok(entry.renderer && Number.isInteger(entry.line) && entry.input && typeof entry.note === 'string', `${name}: case ${entry.case} names its renderer, line, input and note`)
+            assert.ok('value' in entry, `${name}: case ${entry.case} names its value`)
+        }
+    }
+})
+
+// ------------------------------------------------------------- the rules
+
+test('per-axis rotation, offset and view scale become rotation, translation and zoom, with one camera', () => {
+    const out = migrate(FIXTURES.pointsPerspective.dsl).source
+    assert.equal(out, `${H}migration 1\n${CAMERA.replace('fov: 60', 'fov: 75')}\nnoise()\n  .pointsRender(viewMode: perspective, rotation: vec3(40.107046, 108.861981, 234.912696), translation: vec3(0.3, -0.175, 0.75), zoom: 1.3)\n  .write(o0)`)
+})
+
+test('an input the program does not write gets its converted 1.x default', () => {
+    assert.equal(lineWith(migrate(FIXTURES.pointsPerspectiveDefaults.dsl).source, 'pointsRender'),
+        'noise().pointsRender(viewMode: perspective, rotation: vec3(17.188734, 0, 0), translation: vec3(0, 0, 0), zoom: 0.8).write(o0)')
+    assert.equal(lineWith(migrate(FIXTURES.billboardDefaults.dsl).source, 'pointsBillboardRender'),
+        'noise().pointsBillboardRender(viewMode: ortho, rotation: vec3(17.188734, 0, 0), translation: vec3(0, 0, 0), zoom: 0.8, focalDistance: 2, sizeDistance: 0, brightnessDistance: 0).write(o0)')
+})
+
+test('F is the field of view of the first renderer that can draw in perspective, and every other renderer folds against it', () => {
+    const two = migrate(FIXTURES.twoPerspective.dsl).source
+    assert.equal(lineWith(two, 'camera('), CAMERA)
+    // 2 · f(100) / f(60), f(x) = 1 / tan(x / 2).
+    assert.equal(lineWith(two, 'pointsBillboardRender'),
+        'noise().pointsBillboardRender(viewMode: perspective, rotation: vec3(17.188734, 28.64789, 0), translation: vec3(-0.225, 0, 0), zoom: 0.968909, focalDistance: 2, sizeDistance: 0, brightnessDistance: 0).write(o1)')
+    const first = migrate(FIXTURES.firstPerspectiveSetsF.dsl)
+    assert.equal(lineWith(first.source, 'camera('), CAMERA.replace('fov: 60', 'fov: 80'))
+    assert.match(lineWith(first.source, 'pointsBillboardRender'), /zoom: 1\.439564,/)
+    // The orthographic renderer's field of view had no effect, and is dropped.
+    assert.ok(first.report.some(e => e.kind === 'dropped' && e.input === 'fieldOfView' && e.value === 30))
+    // A particle renderer whose bound view mode reaches perspective can draw in it.
+    assert.equal(lineWith(migrate(FIXTURES.boundViewModeSetsF.dsl).source, 'camera('), CAMERA.replace('fov: 60', 'fov: 45'))
+    // No renderer that can draw in perspective: F is 60.
+    assert.equal(lineWith(migrate(FIXTURES.noPerspective.dsl).source, 'camera('), CAMERA)
+})
+
+test('particles in ortho take zoom = viewScale, and in flat mode their field of view is dropped', () => {
+    const ortho = migrate(FIXTURES.pointsOrtho.dsl)
+    assert.equal(lineWith(ortho.source, 'pointsRender'),
+        'noise().pointsRender(viewMode: ortho, rotation: vec3(51.566202, 0, 126.050715), translation: vec3(0.2, 0.075, 0), zoom: 1.4).write(o0)')
+    const flat = migrate(FIXTURES.pointsFlat.dsl)
+    assert.equal(lineWith(flat.source, 'pointsRender'),
+        'noise().pointsRender(rotation: vec3(17.188734, 0, 0), translation: vec3(0, 0, 0), zoom: 1.2).write(o0)')
+    assert.deepEqual(flat.report.filter(e => e.kind === 'dropped').map(e => [e.input, e.value]), [['fieldOfView', 90]])
+})
+
+test('the billboard distances are divided by 40, and aperture is unchanged', () => {
+    assert.equal(lineWith(migrate(FIXTURES.billboardDistances.dsl).source, 'pointsBillboardRender'),
+        'noise().pointsBillboardRender(viewMode: perspective, rotation: vec3(17.188734, 0, 0), translation: vec3(0, 0, -0.5), zoom: 0.8, focalDistance: 1.5, sizeDistance: 3, brightnessDistance: 7.5, aperture: 2).write(o0)')
+})
+
+test('a literal outside its 1.x range takes the value the validator clamped it to', () => {
+    const out = migrate(`${H}noise().pointsRender(viewMode: perspective, rotateX: 9, posX: 80, viewScale: 20, fieldOfView: 5).write(o0)`).source
+    assert.equal(lineWith(out, 'camera('), CAMERA.replace('fov: 60', 'fov: 10'))
+    assert.match(lineWith(out, 'pointsRender'), /rotation: vec3\(359\.999982, 0, 0\), translation: vec3\(1\.25, 0, 0\), zoom: 10\)/)
+})
+
+test('the perspective landscape folds its own zoom and keeps its pan and its light', () => {
+    assert.equal(lineWith(migrate(FIXTURES.landscapePerspective.dsl).source, 'renderLandscape3d'),
+        'noise().renderLandscape3d(viewMode: perspective, rotation: vec3(22.918312, 11.459156, 0), translation: vec3(0, -0.25, 0.5), zoom: 1.65, lightDirection: vec3(0.3, 0.6, 0.2), panX: 0.1, panY: -0.05).write(o0)')
+})
+
+test('the isometric landscape becomes a model rotation with the isometric fit, and its light turns with it', () => {
+    assert.deepEqual(ISOMETRIC_ROTATION.map(v => Number(v.toFixed(6))), [45, 324.73561, 330])
+    assert.equal(Number(ISOMETRIC_ZOOM.toFixed(6)), 0.567012)
+    const iso = migrate(FIXTURES.landscapeIsometric.dsl)
+    assert.equal(lineWith(iso.source, 'renderLandscape3d'),
+        'noise().renderLandscape3d(rotation: vec3(45, 324.73561, 330), translation: vec3(0, 0, 0), zoom: 0.737115, lightDirection: vec3(-0.422159, 0.649956, 0.631933), panX: 0.05).write(o0)')
+    assert.deepEqual(iso.report.filter(e => e.kind === 'dropped').map(e => [e.input, e.value]), [['rotateX', 1], ['viewScale', 2]])
+    // The default light, normalized and rotated.
+    assert.match(lineWith(migrate(FIXTURES.landscapeIsometricDefaults.dsl).source, 'renderLandscape3d'),
+        /zoom: 0\.567012, lightDirection: vec3\(-0\.634361, 0\.549373, 0\.543852\)\)/)
+})
+
+test('a light whose squared length is at most 1e-6 in binary32 migrates as the rotated (0, 1, 0)', () => {
+    assert.match(migrate(FIXTURES.landscapeZeroLight.dsl).source, /lightDirection: vec3\(0, 0\.816497, 0\.57735\)/)
+    // (0.001, 0, 0) squares to 1e-6 exactly in binary64, but to more than
+    // binary32's 1e-6 in binary32, so the shader normalizes it.
+    assert.match(migrate(FIXTURES.landscapeLightBinary32.dsl).source, /lightDirection: vec3\(0\.707107, -0\.408248, 0\.57735\)/)
+    assert.match(migrate(FIXTURES.landscapeSmallLight.dsl).source, /lightDirection: vec3\(0, 0, 1\)/)
+})
+
+test('a bound landscape view mode takes the isometric row', () => {
+    const result = migrate(FIXTURES.landscapeBoundViewMode.dsl)
+    assert.match(lineWith(result.source, 'renderLandscape3d'), /^noise\(\)\.renderLandscape3d\(viewMode: ortho, rotation: vec3\(45, 324\.73561, 330\),/)
+    assert.deepEqual(result.report.filter(e => e.kind === 'dropped').map(e => e.input), ['viewMode', 'fieldOfView'])
+})
+
+test('a renderer that already takes rotation, or a value the rules cannot read, is left as written', () => {
+    const current = `${H}migration 1\n${CAMERA}\nnoise().pointsRender(rotation: vec3(1, 2, 3), translation: vec3(0, 0, 0), zoom: 1).write(o0)`
+    assert.equal(migrate(current.replace('migration 1\n', '')).source, current)
+    const drawn = migrate(`${H}noise().pointsRender(viewMode: perspective, rotateX: rand(0, 1)).write(o0)`)
+    assert.match(drawn.source, /pointsRender\(viewMode: perspective, rotateX: rand\(0, 1\)\)/)
+    assert.deepEqual(drawn.report.map(e => [e.kind, e.input]), [['unsupported', 'rotateX']])
+})
+
+// --------------------------------------------------------- bound values
+
+test('the worked examples of bound values hold', () => {
+    // rotateY: osc(…) over 0 to 6.283185 changes min and max by less than 1e-7,
+    // and each is written as the number it is.
+    const rot = migrate(`${H}noise().pointsRender(viewMode: perspective, rotateY: osc(type: oscKind.sine, min: 0.2, max: 0.7)).write(o0)`).source
+    assert.ok(lineWith(rot, 'pointsRender').includes(`rotation: vec3(17.188734, osc(type: oscKind.sine, min: ${rotationUnit(0.2)}, max: ${rotationUnit(0.7)}), 0)`), rot)
+    for (const u of [0.2, 0.7]) {
+        assert.ok(Math.abs(rotationValue(u) - u) < 1e-7, `${u}`)
+        assert.equal(Number(rotationUnit(u)), rotationValue(u))
+    }
+    // sizeDistance: osc(min: 0.2, max: 0.4) is unchanged.
+    assert.match(migrate(FIXTURES.sizeDistanceBound.dsl).source, /sizeDistance: osc\(min: 0\.2, max: 0\.4\),/)
+    // posX: min' = (2.5 · min + 98.75) / 200.
+    const out = migrate(FIXTURES.boundRotationTranslation.dsl).source
+    const min = 0.2
+    const max = 0.7
+    assert.ok(out.includes(`translation: vec3(osc(type: oscKind.sine, min: ${posX(min)}, max: ${posX(max)}),`), out)
+})
+
+test('nested bindings remap recursively', () => {
+    // posZ over ±200 units: min' = 0.475 + 0.05 · min.
+    assert.match(migrate(FIXTURES.boundRotationTranslation.dsl).source,
+        /osc\(min: osc\(type: oscKind\.tri, min: 0\.48, max: 0\.49\), max: 0\.52\)\), zoom: 0\.8\)/)
+})
+
+test('a remapped min or max is written as the number the remap computes, and reads back as it', () => {
+    for (const value of [0.25, 0.48999997604431667, 0.9999999511108503, 1 / 3, 2.5e-9, 0]) {
+        const text = formatEndpoint(value)
+        assert.match(text, /^\d+(\.\d+)?$/, `${value} is written without an exponent`)
+        assert.equal(Number(text), value, `${value} reads back`)
+    }
+    assert.equal(formatEndpoint(0.25), '0.25', 'six decimals are kept where they read back')
+    assert.equal(formatEndpoint(-0), '0')
+    // A let that the rotation and another input read: the rotation's copy holds
+    // the remap, and its degrees at the use site are 1.x's radians.
+    const out = migrate(`${H}let r = osc(type: oscKind.noise, min: 0.49, max: 0.51, seed: 7877)\nnoise(scaleX: r).pointsRender(viewMode: perspective, rotateY: r).write(o0)`).source
+    assert.equal(lineWith(out, 'let r '), 'let r = osc(type: oscKind.noise, min: 0.49, max: 0.51, seed: 7877)')
+    assert.equal(lineWith(out, 'let rRotation'), `let rRotation = osc(type: oscKind.noise, min: ${rotationUnit(0.49)}, max: ${rotationUnit(0.51)}, seed: 7877)`)
+    for (const u of [0.49, 0.51]) assert.ok(Math.abs(Number(rotationUnit(u)) * 360 * Math.PI / 180 - u * 6.283185) < 1e-12, `${u}`)
+    // A nested descriptor's min and max are remapped and written the same way.
+    const nested = migrate(`${H}noise().pointsRender(viewMode: perspective, rotateY: osc(min: osc(type: oscKind.tri, min: 0.2, max: 0.3), max: 0.7)).write(o0)`).source
+    assert.ok(lineWith(nested, 'pointsRender').includes(`rotation: vec3(17.188734, osc(min: osc(type: oscKind.tri, min: ${rotationUnit(0.2)}, max: ${rotationUnit(0.3)}), max: ${rotationUnit(0.7)}), 0)`), nested)
+    for (const text of [out, nested]) assert.equal(migrate(text).source, text, 'migrating the result changes nothing')
+})
+
+test('a let read with different conversions is copied, keeping its type, speed, offset and seed', () => {
+    const out = migrate(FIXTURES.sharedLet.dsl).source
+    assert.equal(lineWith(out, 'let o '), 'let o = osc(type: oscKind.tri, min: 0.2, max: 0.4, speed: 2, offset: 0.25, seed: 3)')
+    assert.equal(lineWith(out, 'let oRotation'), `let oRotation = osc(type: oscKind.tri, min: ${rotationUnit(0.2)}, max: ${rotationUnit(0.4)}, speed: 2, offset: 0.25, seed: 3)`)
+    assert.equal(lineWith(out, 'let oTranslation'), `let oTranslation = osc(type: oscKind.tri, min: ${posX(0.2)}, max: ${posX(0.4)}, speed: 2, offset: 0.25, seed: 3)`)
+    assert.equal(lineWith(out, 'pointsRender'), 'noise(scaleX: o).pointsRender(viewMode: perspective, rotation: vec3(17.188734, oRotation, 0), translation: vec3(oTranslation, oTranslation, 0), zoom: 0.8).write(o0)')
+})
+
+test('a bound field of view goes to the camera, and a bound view scale to zoom', () => {
+    const fov = migrate(FIXTURES.boundFieldOfView.dsl).source
+    // The camera's fov is 1 to 179, so min' = (9 + 140 · min) / 178.
+    assert.equal(lineWith(fov, 'let fov'), `let fov = osc(type: oscKind.sine, min: ${fovUnit(0.2)}, max: ${fovUnit(0.6)})`)
+    assert.equal(lineWith(fov, 'camera('), CAMERA.replace('fov: 60', 'fov: fov'))
+    assert.ok(fov.indexOf('let fov') < fov.indexOf('camera('), 'the let comes before the camera that reads it')
+    // zoom is 0.01 to 100, so min' = (0.1 + 9.9 · min − 0.01) / 99.99.
+    const viewScale = u => formatEndpoint(remapped(1, 0, [0.1, 10], [0.01, 100])(u))
+    assert.ok(migrate(FIXTURES.boundViewScale.dsl).source.includes(`zoom: osc(min: ${viewScale(0.1)}, max: ${viewScale(0.5)}))`))
+    // A bound landscape zoom in the isometric view takes the isometric fit.
+    const k = ISOMETRIC_ZOOM
+    const remap = u => formatEndpoint(remapped(k, 0, [0.25, 4], [0.01, 100])(u))
+    assert.ok(migrate(FIXTURES.landscapeBoundZoom.dsl).source.includes(`zoom: osc(type: oscKind.sine, min: ${remap(0.2)}, max: ${remap(0.8)}),`))
+})
+
+// --------------------------------------------------------- scene programs
+
+test('a scene camera whose target is its position becomes the identity view, and the renderers compose with it', () => {
+    const result = migrate(FIXTURES.sceneTargetIsPosition.dsl)
+    assert.equal(result.source, `${H}migration 1\nscene(camera(pos: [0, 0, 0], target: [0, 0, -1], up: [0, 1, 0], fov: 45), mesh("box")).write(o0)\nnoise().pointsRender(viewMode: perspective, rotation: vec3(17.188734, 0, 0), translation: vec3(0.1, 0, -2), zoom: 0.8).write(o1)`)
+    assert.ok(result.report.some(e => e.kind === 'camera' && e.input === 'target'))
+})
+
+test('a scene program writes no camera statement, and its renderers compose with the scene camera', () => {
+    const def = migrate(FIXTURES.sceneDefaultCamera.dsl).source
+    assert.doesNotMatch(def, /^camera\(/m)
+    // The scene's default camera sits at [0, 0, 5]: (0, 0.125, 0) − (0, 0, 2) + (0, 0, 5).
+    assert.match(def, /translation: vec3\(0, 0\.125, 3\), zoom: 0\.8\)/)
+    // 1.2 · f(65) / f(50), under the scene's fov.
+    assert.match(migrate(FIXTURES.scenePerspective.dsl).source, /zoom: 0\.878348\)/)
+    // Orthographic: zoom stays viewScale.
+    assert.match(migrate(FIXTURES.sceneOrtho.dsl).source, /zoom: 1\.1\)/)
+})
+
+// ------------------------------------------------------------- the cases
+
+test('what the migration writes in each case', () => {
+    // Case 3: the binding of the renderer that sets F goes to the camera, and
+    // the other renderer folds against F at time 0, over 10 to 150 degrees.
+    const three = migrate(FIXTURES.case3.dsl)
+    assert.match(lineWith(three.source, 'camera('), /fov: osc\(type: oscKind\.sine,/)
+    const f = x => 1 / Math.tan(x * Math.PI / 360)
+    const F = 10 + atTimeZero(0, 0.2, 0.6) * 140
+    assert.match(lineWith(three.source, 'pointsBillboardRender'), new RegExp(`zoom: ${six(0.8 * f(90) / f(F))},`))
+    assert.equal(three.report.find(e => e.case === 3).value, F)
+    // Case 4: zoom keeps its binding, viewScale folds at time 0, over 0.1 to 10.
+    const four = migrate(FIXTURES.case4.dsl)
+    const vs = 0.1 + atTimeZero(2, 0, 1, 0.5) * 9.9
+    assert.equal(four.report.find(e => e.case === 4).value, vs)
+    assert.match(lineWith(four.source, 'renderLandscape3d'), /zoom: osc\(type: oscKind\.sine, min: [0-9.]+, max: [0-9.]+\)/)
+    // Case 5: the renderer keeps its own bindings.
+    assert.ok(lineWith(migrate(FIXTURES.case5.dsl).source, 'pointsRender').includes(`rotation: vec3(17.188734, osc(type: oscKind.saw, max: ${rotationUnit(1)}), 0)`))
+    // Case 6: clamped, and the report names the value before the clamp.
+    const clampedZoom = migrate(FIXTURES.case6Zoom.dsl)
+    assert.match(lineWith(clampedZoom.source, 'pointsBillboardRender'), /zoom: 100,/)
+    assert.ok(clampedZoom.report.find(e => e.case === 6).value > 100)
+    const clampedTranslation = migrate(FIXTURES.case6Translation.dsl)
+    assert.match(lineWith(clampedTranslation.source, 'pointsRender'), /translation: vec3\(0, 0, 100\)/)
+    assert.equal(clampedTranslation.report.find(e => e.case === 6).value, 298)
+    // Case 9: the perspective zoom is written, and the report names the scale.
+    const nine = migrate(FIXTURES.case9.dsl)
+    const fold = f(40) / f(80)
+    assert.match(lineWith(nine.source, 'pointsRender'), new RegExp(`zoom: ${six(1.5 * fold)}\\)`))
+    assert.ok(nine.report.find(e => e.case === 9).note.includes(six(fold)))
+})
+
+// ------------------------------------------------- values read with care
+
+// A renderer the rules cannot read is left as written, with an unsupported
+// entry that names the input.
+const leftAsWritten = (src, input) => {
+    const result = migrate(src)
+    assert.equal(result.source, writeMigrationDirective(src), 'the program changes only by the directive')
+    assert.ok(result.report.some(e => e.kind === 'unsupported' && e.input === input),
+        `an unsupported entry for ${input}: ${JSON.stringify(result.report)}`)
+    return result
+}
+
+test('a min or max that a let holds is read through the let, and one the rules cannot read leaves the renderer as written', () => {
+    // A let that holds a descriptor: its remapped copy takes the let's place.
+    const nested = migrate(`${H}let inner = osc(type: oscKind.sine, min: 0.2, max: 0.8)\nnoise().pointsRender(viewMode: perspective, posX: osc(type: oscKind.tri, min: inner, max: 0.9)).write(o0)`)
+    assert.equal(lineWith(nested.source, 'let inner'), 'let inner = osc(type: oscKind.sine, min: 0.2, max: 0.8)')
+    assert.match(lineWith(nested.source, 'pointsRender'), new RegExp(`translation: vec3\\(osc\\(type: oscKind\\.tri, min: osc\\(type: oscKind\\.sine, min: ${posX(0.2)}, max: ${posX(0.8)}\\), max: ${posX(0.9)}\\), 0, 0\\)`))
+    assert.deepEqual(nested.report.filter(e => e.kind !== 'case'), [])
+    // A let that holds a number: the remapped number.
+    const number = migrate(`${H}let lo = 0.5\nnoise().pointsRender(viewMode: perspective, fieldOfView: osc(type: oscKind.sine, min: lo, max: 0.9)).write(o0)`)
+    assert.equal(lineWith(number.source, 'camera('), CAMERA.replace('fov: 60', `fov: osc(type: oscKind.sine, min: ${fovUnit(0.5)}, max: ${fovUnit(0.9)})`))
+    // Arithmetic on numbers is a number to the parser.
+    assert.match(migrate(`${H}noise().pointsRender(viewMode: perspective, posX: osc(type: oscKind.sine, min: 0.1 + 0.1, max: 0.8)).write(o0)`).source,
+        new RegExp(`translation: vec3\\(osc\\(type: oscKind\\.sine, min: ${posX(0.2)}, max: ${posX(0.8)}\\), 0, 0\\)`))
+    // A random call, a list or a name that is not a let.
+    leftAsWritten(`${H}noise().pointsRender(viewMode: perspective, posX: midi(channel: 1, min: rand(0, 0.2), max: 0.8)).write(o0)`, 'posX')
+    leftAsWritten(`${H}noise().pointsRender(viewMode: perspective, posX: osc(type: oscKind.sine, min: [0.1, 0.2], max: 0.8)).write(o0)`, 'posX')
+    leftAsWritten(`${H}noise().pointsRender(viewMode: perspective, posX: osc(type: oscKind.sine, min: unknown, max: 0.8)).write(o0)`, 'posX')
+    // A let whose descriptor holds a random call.
+    leftAsWritten(`${H}let w = osc(type: oscKind.sine, min: rand(0, 0.2), max: 0.8)\nnoise().pointsRender(viewMode: perspective, posX: w).write(o0)`, 'posX')
+})
+
+test('a let read with an unchanged conversion and with another is kept for the first and copied for the second', () => {
+    const src = `${H}let w = osc(type: oscKind.sine, min: 0.2, max: 0.4)\nnoise().pointsBillboardRender(viewMode: perspective, sizeDistance: w, posX: w).write(o0)`
+    const out = migrate(src).source
+    assert.equal(lineWith(out, 'let w '), 'let w = osc(type: oscKind.sine, min: 0.2, max: 0.4)')
+    assert.equal(lineWith(out, 'let wTranslation'), `let wTranslation = osc(type: oscKind.sine, min: ${posX(0.2)}, max: ${posX(0.4)})`)
+    assert.match(lineWith(out, 'pointsBillboardRender'), /translation: vec3\(wTranslation, 0, 0\)/)
+    assert.match(lineWith(out, 'pointsBillboardRender'), /sizeDistance: w,/)
+})
+
+test('a name reads the let its place in the program gives it', () => {
+    // A part's let is not the top level's.
+    const part = migrate(`${H}let x = 20\nnoise().pointsRender(viewMode: perspective, posX: x).write(o0)\npart p {\n  let x = -40\n  .tint(alpha: 0.5)\n}`).source
+    assert.match(lineWith(part, 'pointsRender'), /translation: vec3\(0\.5, 0, 0\)/)
+    assert.equal(lineWith(part, 'let x = -40'), '  let x = -40')
+    // A let defined after the renderer is not the one it reads.
+    const later = migrate(`${H}let a = 0.2\nnoise().pointsRender(viewMode: perspective, fieldOfView: osc(type: oscKind.sine, min: a, max: 0.8)).write(o0)\nlet a = 0.9\nnoise().pointsRender(viewMode: perspective, fieldOfView: 90).write(o1)`)
+    const F = 10 + atTimeZero(0, 0.2, 0.8) * 140
+    assert.equal(later.report.find(e => e.case === 3 && e.line === 3).value, F)
+    const f = x => 1 / Math.tan(x * Math.PI / 360)
+    assert.match(lineWith(later.source, 'write(o1)'), new RegExp(`zoom: ${six(0.8 * f(90) / f(F))}\\)`))
+    // A let that a let reads, two deep.
+    const twoDeep = migrate(`${H}let x = 0.8\nlet a = osc(type: oscKind.saw, min: x, max: 0.9)\nlet b = osc(type: oscKind.saw, min: a, max: 0.95)\nnoise().pointsRender(viewMode: perspective, fieldOfView: b).write(o0)\nnoise().pointsRender(viewMode: perspective, fieldOfView: 90).write(o1)`)
+    const inner = { type: 'Oscillator', oscType: 2, min: 0.8, max: 0.9, speed: 1, offset: 0, seed: 1 }
+    const u = evaluateOscillator({ type: 'Oscillator', oscType: 2, min: inner, max: 0.95, speed: 1, offset: 0, seed: 1 }, 0, null)
+    assert.equal(twoDeep.report.find(e => e.case === 3 && e.line === 5).value, 10 + 140 * u)
+    // A let that reads itself is not read.
+    const cycle = `${H}let a = osc(type: oscKind.square, min: a, max: 1)\nnoise().pointsRender(viewMode: a).write(o0)`
+    assert.doesNotThrow(() => migrate(cycle))
+    leftAsWritten(cycle, 'viewMode')
+})
+
+test('a let value is read whole: a sign, parentheses and arithmetic', () => {
+    const renderer = 'noise().pointsRender(viewMode: perspective, posX: x).write(o0)'
+    // A value that starts with a sign or a parenthesis.
+    assert.match(lineWith(migrate(`${H}let x = -10\n${renderer}`).source, 'pointsRender'), /translation: vec3\(-0\.25, 0, 0\)/)
+    assert.match(lineWith(migrate(`${H}let x = (5)\n${renderer}`).source, 'pointsRender'), /translation: vec3\(0\.125, 0, 0\)/)
+    // The later of two top-level lets, whatever its value starts with.
+    assert.match(lineWith(migrate(`${H}let x = 20\nlet x = -10\n${renderer}`).source, 'pointsRender'), /translation: vec3\(-0\.25, 0, 0\)/)
+    const sceneOf = fov => `scene(camera(pos: [0, 3, 8], target: [0, 0.5, 0], fov: ${fov}), mesh("box")).write(o0)\nnoise().pointsRender(viewMode: perspective, posX: 6).write(o1)`
+    assert.equal(lineWith(migrate(`${H}let f = 50\nlet f = (70)\n${sceneOf('f')}`).source, 'pointsRender'),
+        lineWith(migrate(`${H}${sceneOf('70')}`).source, 'pointsRender'))
+    // A let in a branch that may not run.
+    leftAsWritten(`${H}let x = 20\nif (chance(0.5)) {\n  let x = -40\n}\n${renderer}`, 'posX')
+    // Arithmetic: the camera is written after the whole let, and the program parses.
+    for (const [lets, fov] of [
+        ['let s = 1 + 1', 'osc(type: oscKind.sine, min: 0.2, max: 0.8, speed: s)'],
+        ['let a = 0.1 + 0.2', 'osc(type: oscKind.sine, min: a, max: 0.8)'],
+        ['let s = 2 * 3', 'osc(type: oscKind.sine, min: 0.2, max: 0.8, speed: s)'],
+        ['let s = 4 - -1 / 2', 'osc(type: oscKind.sine, min: 0.2, max: 0.8, speed: s)']
+    ]) {
+        const out = migrate(`${H}${lets}\nnoise().pointsRender(viewMode: perspective, fieldOfView: ${fov}).write(o0)`).source
+        assert.doesNotThrow(() => parse(lex(out)), out)
+        const lines = out.split('\n')
+        assert.equal(lines[lines.indexOf(lets) + 1].startsWith('camera('), true, out)
+    }
+    // In a part's body, a `.` that starts a line ends the let and continues the part's chain.
+    const part = `${H}part p {\n  let f = osc(type: oscKind.sine, min: 0.2, max: 0.6)\n  .pointsRender(viewMode: perspective, posX: f)\n}\nnoise().use(p).write(o0)`
+    const migrated = migrate(part).source
+    assert.doesNotThrow(() => parse(lex(migrated)), migrated)
+    assert.match(lineWith(migrated, 'let f'), /^ {2}let f = osc\(type: oscKind\.sine, min: 0\.49625, max: 0\.50125\)$/)
+    assert.match(lineWith(migrated, 'pointsRender'), /^ {2}\.pointsRender\(viewMode: perspective, .*translation: vec3\(f, 0, 0\)/)
+})
+
+test('the camera statement is written at the top level, after the lets its fov reads', () => {
+    // A part's let named like a descriptor's keyword is not read by the fov.
+    const out = migrate(`${H}noise().pointsRender(viewMode: perspective, fieldOfView: osc(type: oscKind.sine, min: 0.2, max: 0.6)).write(o0)\npart p {\n  let min = 0.5\n  .tint(alpha: min)\n}\nread(o0).use(p).write(o1)`).source
+    assert.equal(out.split('\n')[2], CAMERA.replace('fov: 60', `fov: osc(type: oscKind.sine, min: ${fovUnit(0.2)}, max: ${fovUnit(0.6)})`))
+    assert.equal(lineWith(out, 'let min'), '  let min = 0.5')
+    // A fov that reads a part's let cannot go to a top-level camera.
+    leftAsWritten(`${H}part p {\n  let f = osc(type: oscKind.sine, min: 0.2, max: 0.6)\n  .pointsRender(viewMode: perspective, fieldOfView: f)\n}\nnoise().use(p).write(o0)`, 'fieldOfView')
+})
+
+test('a landscape camera input written as a positional argument leaves the renderer as written', () => {
+    // zoom is the landscape's fourth input.
+    leftAsWritten(`${H}noise().renderLandscape3d(64, 0.5, 0, 2.5).write(o0)`, undefined)
+    assert.match(migrate(`${H}noise().renderLandscape3d(64, 0.5, 0).write(o0)`).source, /renderLandscape3d\(64, 0\.5, 0, rotation: /)
+})
+
+test('a scene camera is read through its lets, and one the rules cannot read leaves the renderers as written', () => {
+    const renderer = 'noise().pointsRender(viewMode: perspective, posX: 6).write(o1)'
+    const literal = migrate(`${H}scene(camera(pos: [0, 3, 8], target: [0, 0.5, 0], fov: 50), mesh("box")).write(o0)\n${renderer}`)
+    const viaLets = migrate(`${H}let p = [0, 3, 8]\nlet t = [0, 0.5, 0]\nlet f = 50\nscene(camera(pos: p, target: t, fov: f), mesh("box")).write(o0)\n${renderer}`)
+    const defaults = migrate(`${H}scene(camera(), mesh("box")).write(o0)\n${renderer}`)
+    assert.equal(lineWith(viaLets.source, 'pointsRender'), lineWith(literal.source, 'pointsRender'))
+    assert.notEqual(lineWith(literal.source, 'pointsRender'), lineWith(defaults.source, 'pointsRender'))
+    assert.deepEqual(viaLets.report.filter(e => e.kind !== 'case'), [])
+    leftAsWritten(`${H}scene(camera(pos: [0, 3, 8], target: [0, 0.5, 0], fov: osc(type: oscKind.sine)), mesh("box")).write(o0)\n${renderer}`, 'fov')
+    leftAsWritten(`${H}scene(camera(pos: vec3(osc(type: oscKind.sine), 3, 8), target: [0, 0, 0], fov: 50), mesh("box")).write(o0)\n${renderer}`, 'pos')
+})
+
+test('case 5 names each bound input and its binding', () => {
+    const bound = 'osc(type: oscKind.sine, min: 0.2, max: 0.8)'
+    const result = migrate(`${H}scene(camera(pos: [0, 3, 8], target: [0, 0.5, 0], fov: 50), mesh("box")).write(o0)\nnoise().pointsRender(viewMode: perspective, posX: ${bound}).write(o1)`)
+    assert.deepEqual(result.report.filter(e => e.case === 5).map(e => [e.input, e.value]), [['translation', `posX: ${bound}`]])
+    assert.deepEqual(migrate(FIXTURES.case5.dsl).report.filter(e => e.case === 5).map(e => [e.input, e.value]),
+        [['rotation', 'rotateY: osc(type: oscKind.saw)']])
+})
+
+test('a perspective landscape without a scene keeps a light it does not turn, with no report', () => {
+    const light = 'vec3(osc(type: oscKind.sine), 0.6, 0.2)'
+    const result = migrate(`${H}noise().renderLandscape3d(viewMode: perspective, lightDirection: ${light}).write(o0)`)
+    assert.match(lineWith(result.source, 'renderLandscape3d'), new RegExp(`lightDirection: ${light.replace(/[()]/g, '\\$&')}\\)`))
+    assert.deepEqual(result.report.filter(e => e.kind === 'unsupported'), [])
+    // Turned by the isometric view or a scene, it is reported.
+    for (const src of [`${H}noise().renderLandscape3d(lightDirection: ${light}).write(o0)`,
+        `${H}scene(camera(), mesh("box")).write(o1)\nnoise().renderLandscape3d(viewMode: perspective, lightDirection: ${light}).write(o0)`]) {
+        assert.ok(migrate(src).report.some(e => e.kind === 'unsupported' && e.input === 'lightDirection'), src)
+    }
+})
+
+// -------------------------------------------------------- the entry form
+
+test('rename and merge entries keep the old name, and draws are keyed by the first name in the chain', () => {
+    const entries = [
+        { revision: 2, kind: 'renameEffect', from: 'filter.old', to: 'filter.middle' },
+        { revision: 3, kind: 'renameEffect', from: 'filter.middle', to: 'filter.new' },
+        { revision: 2, kind: 'renameParam', op: 'filter.old', from: 'amount', to: 'strength' },
+        { revision: 3, kind: 'renameParam', op: 'filter.new', from: 'strength', to: 'mix' },
+        { revision: 4, kind: 'mergeEffect', from: 'filter.single', to: 'filter.joined' },
+        { revision: 4, kind: 'mergeEffect', from: 'filter.a', to: 'filter.both' },
+        { revision: 4, kind: 'mergeEffect', from: 'filter.b', to: 'filter.both' }
+    ]
+    assert.equal(drawKeyEffectName('filter.new', entries), 'filter.old')
+    assert.equal(drawKeyEffectName('filter.middle', entries), 'filter.old')
+    assert.equal(drawKeyEffectName('filter.other', entries), 'filter.other')
+    assert.equal(drawKeyParamName('filter.new', 'mix', entries), 'amount')
+    assert.equal(drawKeyParamName('filter.new', 'other', entries), 'other')
+    assert.equal(drawKeyEffectName('filter.joined', entries), 'filter.single')
+    // Two effects merged into one: the merged call no longer says which it
+    // was, so it keys under its own name.
+    assert.equal(drawKeyEffectName('filter.both', entries), 'filter.both')
+    // A cycle ends.
+    assert.equal(drawKeyEffectName('filter.x', [
+        { revision: 2, kind: 'renameEffect', from: 'filter.x', to: 'filter.y' },
+        { revision: 3, kind: 'renameEffect', from: 'filter.y', to: 'filter.x' }
+    ]), 'filter.y')
+    // The current entries rename nothing.
+    assert.equal(drawKeyEffectName('synth.noise'), 'synth.noise')
+    assert.equal(drawKeyParamName('synth.noise', 'scaleX'), 'scaleX')
+})

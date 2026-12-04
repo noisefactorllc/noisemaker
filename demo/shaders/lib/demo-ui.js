@@ -18,7 +18,7 @@
  * });
  */
 
-import { lex, unparseCall, formatValue, formatDslError, isDslSyntaxError } from '../../../shaders/src/lang/index.js'
+import { lex, unparseCall, formatValue, formatDslError, isDslSyntaxError, writeMigrationDirective } from '../../../shaders/src/lang/index.js'
 import {
     getEffect,
     cloneParamValue,
@@ -1565,11 +1565,16 @@ export class UIController {
     }
 
     /**
-     * Build DSL source from an effect and parameter values
+     * Build DSL source from an effect and parameter values. The program is a
+     * new one on the 2.x line, so it carries the migration directive.
      * @param {object} effect - Effect object
      * @returns {string} Generated DSL
      */
     buildDslSource(effect) {
+        return writeMigrationDirective(this._buildStarterSource(effect))
+    }
+
+    _buildStarterSource(effect) {
         if (!effect || !effect.instance) {
             return ''
         }

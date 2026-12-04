@@ -15,11 +15,13 @@ Grammar
 
 .. code-block:: none
 
-   Program        ::= Ignored SearchDirective ( Ignored GamutDirective ( Ignored SeedDirective )? | Ignored SeedDirective ( Ignored GamutDirective )? )? ( Ignored Statement )* ( Ignored RenderDirective )? Ignored
+   Program        ::= Ignored SearchDirective ( Ignored HeaderDirective )* ( Ignored Statement )* ( Ignored RenderDirective )? Ignored
+   HeaderDirective::= GamutDirective | SeedDirective | MigrationDirective   // Each at most once, in any order
    SearchDirective::= 'search' Namespace ( ',' Namespace )*
    Namespace      ::= Ident | Keyword
    SeedDirective  ::= 'seed' Digit+
    GamutDirective ::= 'gamut' 'p3'
+   MigrationDirective ::= 'migration' Digit+
    Statement      ::= VarAssign | ChainStmt | CameraStmt | IfStmt | Break | Continue | Return
    CameraStmt     ::= CameraCall
    RenderDirective::= 'render' '(' OutputRef ')'
@@ -1362,6 +1364,10 @@ Diagnostics
      - Parser
      - Error
      - Invalid gamut directive
+   * - P013
+     - Parser
+     - Error
+     - Invalid migration directive
    * - S001
      - Semantic
      - Error

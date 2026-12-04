@@ -10,6 +10,7 @@ import { SURFACE } from '../stability.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
 import { argValueKey } from './argValues.js'
+import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName } from './migration-entries.js'
 
 /**
  * STRICT ALLOWLIST FOR STRING PARAMETERS
@@ -153,8 +154,21 @@ function callToSurface(node) {
  * @param {object} ast
  * @returns {object} PlannedChain {chain, out, final, diagnostics}
  */
-export function validate(ast) {
+export function validate(ast, options = {}) {
     const diagnosticsList = []
+    // An element whose op a migration entry renamed or merged draws under the
+    // op's first name, and an input under its own first name, so a migrated
+    // program draws the values it drew before (migration-entries.js).
+    const migrationEntries = options.migrationEntries ?? MIGRATION_ENTRIES
+    const drawOp = op => drawKeyEffectName(op, migrationEntries)
+    const drawParam = (op, param) => drawKeyParamName(op, param, migrationEntries)
+    // The name an element's occurrence is counted under: its op's first name,
+    // or the name as written when no entry renames its op.
+    function occurrenceOf(call) {
+        const op = opNameOf(call)
+        const first = op ? drawOp(op) : null
+        return first && first !== op ? first.slice(first.lastIndexOf('.') + 1) : call.name
+    }
     // Identifier nodes that already have their S003 for a read before the let
     const readsBeforeLet = new WeakSet()
     function pushDiag(code, node, message = diagnostics[code].message) {
@@ -1431,7 +1445,7 @@ export function validate(ast) {
         const own = []
         for (const c of chainCalls(node)) {
             if (c._letKey === undefined) {
-                Object.assign(c, marks, { _letOccurrence: nextOccurrence(c.name) })
+                Object.assign(c, marks, { _letOccurrence: nextOccurrence(occurrenceOf(c)) })
                 own.push(c)
             } else if (c.letCallName) {
                 Object.assign(c, marks, { _letName: undefined })
@@ -1479,7 +1493,7 @@ export function validate(ast) {
         for (const c of chainCalls(node)) {
             if (!c._letCounted && c._letKey === undefined) {
                 c._letCounted = true
-                nextOccurrence(c.name)
+                nextOccurrence(occurrenceOf(c))
             }
             for (const value of effectValuesOf(c)) markLetValue(value)
         }
@@ -2299,7 +2313,8 @@ export function validate(ast) {
                     : outerLet
                         ? joinKey(partScope(), 'outer', call._letScope, call._letKey)
                         : joinKey(call._letScope, call._letKey)
-                const occurrence = heldByLet ? (call._letOccurrence ?? call.name) : nextOccurrence(call.name)
+                const occurrence = heldByLet ? (call._letOccurrence ?? occurrenceOf(call)) : nextOccurrence(occurrenceOf(call))
+                const keyOp = drawOp(opName)
                 const keyName = !heldByLet
                     ? keyNameFor(occurrence, call.kwargs?._id, original)
                     : letKey !== undefined ? letKeyName(call, call.kwargs?._id, original) : occurrence
@@ -2329,18 +2344,18 @@ export function validate(ast) {
                     (heldByLet && parentAbsolute === 'let'))
                 const absoluteKind = restartsKeys || parentAbsolute === 'seed' ? 'seed' : absoluteKey ? 'let' : false
                 const elementKey = restartsKeys
-                    ? opName
+                    ? keyOp
                     : letKey !== undefined
-                        ? joinKey(letKey, `${opName}@${keyName}`)
+                        ? joinKey(letKey, `${keyOp}@${keyName}`)
                         : valueKeys.length
-                            ? `${valueKeys[valueKeys.length - 1]}/e:${opName}`
-                            : `${opName}@${keyName}`
+                            ? `${valueKeys[valueKeys.length - 1]}/e:${keyOp}`
+                            : `${keyOp}@${keyName}`
                 // The element's key without the scope it is used in, for a
                 // value written where a let is called: that value draws in the
                 // scope it is written in.
                 const elementKeyHere = letKey === undefined
                     ? elementKey
-                    : joinKey(outerLet ? joinKey('outer', call._letScope, call._letKey) : call._letKey, `${opName}@${keyName}`)
+                    : joinKey(outerLet ? joinKey('outer', call._letScope, call._letKey) : call._letKey, `${keyOp}@${keyName}`)
                 // Whether unseeded effect seeds inherit here: with a seed
                 // directive, or inside a `_seed:` scope.
                 const inherits = hasSeedDirective || restartsKeys || inOwnSeed()
@@ -2403,7 +2418,7 @@ export function validate(ast) {
                     }
                     if (node && containsRandom(node)) {
                         const source = node
-                        node = resolveRandomAt(node, joinKey(elementKey, def.name), callSeed, restartsKeys || absoluteKey)
+                        node = resolveRandomAt(node, joinKey(elementKey, drawParam(opName, def.name)), callSeed, restartsKeys || absoluteKey)
                         if (node !== undefined) {
                             randomSources = randomSources || {}
                             randomSources[argKey] = source
@@ -2460,7 +2475,7 @@ export function validate(ast) {
                     if (inlineSurface) {
                         surf = inlineSurface
                     } else if (node && node.type === 'Chain') {
-                        valueKeys.push(joinKey(writtenInLet(node) ? elementKey : elementKeyHere, argKey))
+                        valueKeys.push(joinKey(writtenInLet(node) ? elementKey : elementKeyHere, drawParam(opName, argKey)))
                         valueAbsolute.push(absoluteKind === 'seed' ? 'seed' : writtenInLet(node) && absoluteKind)
                         seedScopes.push(callSeed)
                         seedScopeOwn.push(restartsKeys || inOwnSeed())
@@ -2477,7 +2492,7 @@ export function validate(ast) {
                             surf = {kind:'temp', index: idx}
                         }
                     } else if (node && node.type === 'Call') {
-                        valueKeys.push(joinKey(writtenInLet(node) ? elementKey : elementKeyHere, argKey))
+                        valueKeys.push(joinKey(writtenInLet(node) ? elementKey : elementKeyHere, drawParam(opName, argKey)))
                         valueAbsolute.push(absoluteKind === 'seed' ? 'seed' : writtenInLet(node) && absoluteKind)
                         seedScopes.push(callSeed)
                         seedScopeOwn.push(restartsKeys || inOwnSeed())
@@ -2912,8 +2927,8 @@ export function validate(ast) {
                 for (const def of inheritable) {
                     if (!Number.isFinite(def.min) || !Number.isFinite(def.max)) continue
                     const key = restartsKeys || absoluteKey
-                        ? joinKey(elementKey, def.name, 'inherit')
-                        : joinKey(...keyScope, elementKey, def.name, 'inherit')
+                        ? joinKey(elementKey, drawParam(opName, def.name), 'inherit')
+                        : joinKey(...keyScope, elementKey, drawParam(opName, def.name), 'inherit')
                     draws = true
                     args[def.name] = randIntFrom(drawU32(callSeed, key), Math.ceil(def.min), Math.floor(def.max))
                     inheritedSeeds = inheritedSeeds || {}
@@ -3317,6 +3332,7 @@ export function validate(ast) {
     const result = {plans, diagnostics: diagnosticsList, render, vars, searchNamespaces}
     if (hasSeedDirective) { result.seed = programSeed }
     if (ast.gamut) { result.gamut = ast.gamut.value }
+    if (ast.migration) { result.migration = ast.migration.value }
     if (ast.parts) { result.parts = ast.parts }
     Object.defineProperty(result, 'letSources', { value: letSources, enumerable: false })
     Object.defineProperty(result, 'compileDecisions', { value: compileDecisions, enumerable: false })

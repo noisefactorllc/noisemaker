@@ -1,0 +1,1295 @@
+/**
+ * Forward migration for the 2.x line.
+ *
+ * A host calls migrate() where it imports a program written for an earlier
+ * revision. It takes the program's text and returns a new text and a report;
+ * the original is never changed. The new text carries the migration directive,
+ * `migration <revision>`, after `search`.
+ *
+ * - A program with no migration directive takes every rule.
+ * - A program at revision N takes only the rules added after N.
+ * - A program at the current revision comes back byte for byte, so migrating
+ *   a migrated program changes nothing.
+ * - A program that declares the 1.x shader pragma (`shaders 1`, `shaders 1.0`
+ *   or `shaders 1.0.353`) runs on the 1.x shaders and is not migrated. A rule
+ *   that gives a program the pragma stops every later rule.
+ *
+ * The module reads a program with the lexer and the parser, never the
+ * validator, because a program written for an earlier revision need not
+ * validate against the current effects. It rewrites only the spans that a rule
+ * changes, at the lexer's source offsets, so every other byte stays as written,
+ * comments included.
+ *
+ * Revision 1 holds the camera rules. The landscape and particle renderers'
+ * per-axis camera inputs become model and image transforms against one program
+ * camera: `rotation`, `translation` and `zoom`, with the camera written once
+ * per program. What the rules cannot keep exactly is named in the report,
+ * which is plain data for the host to show or keep.
+ */
+
+import { lex } from './lexer.js'
+import { parse } from './parser.js'
+import { evaluateOscillator } from '../runtime/pipeline.js'
+import { viewMatrix } from '../scene/camera-contract.js'
+import { MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName, revisionOf } from './migration-entries.js'
+
+export { MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName }
+
+const DEG = 180 / Math.PI
+
+/** f(x) = 1 / tan(x / 2): the focal length of a vertical field of view in degrees. */
+export function focalLength(fovDegrees) {
+    return 1 / Math.tan(fovDegrees * Math.PI / 360)
+}
+
+/** A 1.x renderer's field of view, which its shaders clamp to 10 to 150 degrees. */
+const legacyFov = fov => Math.min(150, Math.max(10, fov))
+
+// The 1.x inputs that the camera rules read. They are fixed here because a
+// program for an earlier revision is read against the effects it was written
+// for, not the current ones.
+const ROTATE = { min: 0, max: 6.283185 }
+const POS_XY = { min: -50, max: 50 }
+const POS_Z = { min: -200, max: 200 }
+const LEGACY = Object.freeze({
+    rotateX: { default: 0.3, ...ROTATE },
+    rotateY: { default: 0, ...ROTATE },
+    rotateZ: { default: 0, ...ROTATE },
+    posX: { default: 0, ...POS_XY },
+    posY: { default: 0, ...POS_XY },
+    posZ: { default: 0, ...POS_Z },
+    viewScale: { default: 0.8, min: 0.1, max: 10 },
+    fieldOfView: { default: 60, min: 10, max: 150 },
+    zoom: { default: 1, min: 0.25, max: 4 },
+    focalDistance: { default: 80, min: 1, max: 500 },
+    sizeDistance: { default: 0, min: 0, max: 500 },
+    brightnessDistance: { default: 0, min: 0, max: 500 },
+    pointsViewMode: { default: 0, min: 0, max: 2 },
+    lightDirection: { default: [-0.4, 0.85, 0.6] }
+})
+
+// The current inputs' ranges.
+const RANGE = Object.freeze({
+    rotation: { min: 0, max: 360 },
+    translation: { min: -100, max: 100 },
+    zoom: { min: 0.01, max: 100 },
+    distance: { min: 0, max: 12.5 },
+    fov: { min: 1, max: 179 }
+})
+
+const RENDERERS = Object.freeze({
+    renderLandscape3d: { kind: 'landscape', id: 'render/renderLandscape3d' },
+    pointsRender: { kind: 'points', id: 'render/pointsRender' },
+    pointsBillboardRender: { kind: 'billboard', id: 'render/pointsBillboardRender' }
+})
+
+// Positional arguments bind in definition order. These are the 1.x inputs
+// before the first one that the camera rules read.
+const POSITIONAL_LIMIT = Object.freeze({ landscape: 3, points: 3, billboard: 11 })
+
+const CAMERA_INPUTS = ['rotateX', 'rotateY', 'rotateZ', 'posX', 'posY', 'posZ', 'viewScale', 'fieldOfView']
+const DISTANCES = ['focalDistance', 'sizeDistance', 'brightnessDistance']
+const VIEW_MODES = Object.freeze({ flat: 0, ortho: 1, perspective: 2 })
+const MODE_NAMES = ['flat', 'ortho', 'perspective']
+
+/**
+ * The landscape's isometric view as a model rotation: it turns the direction
+ * toward 1.x's isometric camera, (1, 1, 1)/√3, to +Z and the isometric up,
+ * (-1, 2, -1)/√6, to +Y.
+ */
+const ISO_MATRIX = (() => {
+    const back = [1, 1, 1].map(v => v / Math.sqrt(3))
+    const up = [-1, 2, -1].map(v => v / Math.sqrt(6))
+    const right = cross(up, back)
+    return [right, up, back]
+})()
+/** The isometric rotation in X, then Y, then Z degrees, each from 0 to 360. */
+export const ISOMETRIC_ROTATION = Object.freeze(eulerDegrees(ISO_MATRIX))
+/**
+ * The isometric fit: the camera's height of 2 over 1.x's isometric vertical
+ * extent, 1.6329931619 × 1.08 × 2 world units at aspect 0.866 and wider.
+ */
+export const ISOMETRIC_ZOOM = 2 / (1.6329931619 * 1.08 * 2)
+
+/** The camera that every migrated program without a scene declares, apart from its fov. */
+export const MIGRATED_CAMERA = Object.freeze({ pos: Object.freeze([0, 0, 2]), target: Object.freeze([0, 0, 0]), up: Object.freeze([0, 1, 0]), height: 2 })
+
+// ------------------------------------------------------------------ the rules
+
+/**
+ * The rules, by the name their entries give. A rule takes a program's text
+ * and returns `{ source, report, pragma }`; `pragma: true` means the rule gave
+ * the program the 1.x shader pragma, and no later rule runs.
+ */
+const RULES = Object.freeze({
+    camera: (text) => migrateCamera(text)
+})
+
+// ------------------------------------------------------------------ migrate
+
+/**
+ * Migrate a program to the current revision.
+ *
+ * @param {string} source - The program's text
+ * @param {object} [options]
+ * @param {object[]} [options.entries] - The migration entries (MIGRATION_ENTRIES).
+ *   A rule entry may carry its own `apply` in place of a rule name.
+ * @returns {{source: string, report: object[], revision: {from: number, to: number}, changed: boolean}}
+ *   The migrated text, the report entries, the revision the program was at
+ *   (0 without a directive) and the one it is at now, and whether the text
+ *   changed.
+ */
+export function migrate(source, options = {}) {
+    if (typeof source !== 'string') throw new TypeError('migrate() takes the program text')
+    const entries = options.entries ?? MIGRATION_ENTRIES
+    const current = revisionOf(entries)
+    const header = readHeader(source)
+    const from = header.migration?.value ?? 0
+    const unchanged = (report) => ({ source, report, revision: { from, to: from }, changed: false })
+
+    if (header.pragma?.legacy) {
+        return unchanged([{ kind: 'pragma', version: header.pragma.version, note: 'The program declares the 1.x shader pragma, so it is not migrated.' }])
+    }
+    if (from >= current) {
+        return unchanged(from > current
+            ? [{ kind: 'newer', revision: from, note: `The program is at migration revision ${from}, after this engine's ${current}.` }]
+            : [])
+    }
+
+    let text = source
+    const report = []
+    const rules = entries.filter(e => e.kind === 'rule' && e.revision > from)
+        .sort((a, b) => a.revision - b.revision)
+    for (const rule of rules) {
+        const apply = rule.apply ?? RULES[rule.name]
+        if (!apply) throw new Error(`no migration rule named '${rule.name}'`)
+        const result = apply(text)
+        report.push(...result.report)
+        text = result.source
+        if (result.pragma) {
+            return { source: text, report, revision: { from, to: from }, changed: text !== source }
+        }
+    }
+    text = writeMigrationDirective(text, current)
+    return { source: text, report, revision: { from, to: current }, changed: text !== source }
+}
+
+// ------------------------------------------------------------------ the header
+
+// The header directives: search, then gamut, seed, migration and the shader
+// pragma. Only their tokens are read here; the pragma is not yet part of the
+// grammar, so a program that declares it is read with that line blanked.
+function readHeader(source) {
+    let tokens
+    try {
+        tokens = lex(source)
+    } catch {
+        return {}
+    }
+    const header = { tokens }
+    let i = 0
+    const skip = () => { while (tokens[i] && (tokens[i].type === 'COMMENT' || tokens[i].type === 'SEMICOLON')) i++ }
+    skip()
+    if (tokens[i]?.type !== 'SEARCH') return header
+    header.search = { index: i }
+    i++
+    // The namespaces: one, then one after each comma. A namespace may be a
+    // keyword, such as `render`.
+    const isNamespace = t => t && t.type !== 'EOF' && t.type !== 'COMMA' && t.type !== 'COMMENT' &&
+        t.type !== 'SEMICOLON' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(t.lexeme)
+    while (tokens[i]?.type === 'COMMENT') i++
+    if (isNamespace(tokens[i])) {
+        i++
+        for (;;) {
+            let j = i
+            while (tokens[j]?.type === 'COMMENT') j++
+            if (tokens[j]?.type !== 'COMMA') break
+            j++
+            while (tokens[j]?.type === 'COMMENT') j++
+            if (!isNamespace(tokens[j])) break
+            i = j + 1
+        }
+    }
+    header.search.last = previousSignificant(tokens, i, true)
+    for (;;) {
+        skip()
+        const t = tokens[i]
+        const next = tokens[i + 1]
+        if (t?.type !== 'IDENT' || next?.type === 'LPAREN' || next?.type === 'DOT') break
+        if (t.lexeme === 'gamut' || t.lexeme === 'seed') {
+            header.last = i + 1
+            i += 2
+        } else if (t.lexeme === 'migration' && next?.type === 'NUMBER' && /^[0-9]+$/.test(next.lexeme)) {
+            header.migration = { index: i, valueIndex: i + 1, value: Number(next.lexeme) }
+            header.last = i + 1
+            i += 2
+        } else if (t.lexeme === 'shaders' && next?.type === 'NUMBER') {
+            // `shaders 1.0.353` lexes as `1.0` and `.353`.
+            let j = i + 1
+            while (tokens[j + 1]?.type === 'NUMBER' && tokens[j + 1].lexeme.startsWith('.') &&
+                tokens[j + 1].position.start === tokens[j].position.end) j++
+            const version = source.slice(tokens[i + 1].position.start, tokens[j].position.end)
+            header.pragma = { index: i, last: j, version, legacy: /^1(\.[0-9]+){0,2}$/.test(version) }
+            header.last = j
+            i = j + 1
+        } else {
+            break
+        }
+    }
+    if (header.last === undefined) header.last = header.search.last
+    return header
+}
+
+function previousSignificant(tokens, i, index = false) {
+    for (let j = i - 1; j >= 0; j--) {
+        if (tokens[j].type !== 'COMMENT') return index ? j : tokens[j]
+    }
+    return index ? -1 : null
+}
+
+// The text with the pragma line blanked, for the parser. Offsets are kept.
+function parseableText(source, header) {
+    if (!header.pragma) return source
+    const start = header.tokens[header.pragma.index].position.start
+    const end = header.tokens[header.pragma.last].position.end
+    return source.slice(0, start) + ' '.repeat(end - start) + source.slice(end)
+}
+
+// Where a new header line goes: after the line that ends at token `index`.
+function lineEndAfter(source, offset) {
+    const newline = source.indexOf('\n', offset)
+    return newline === -1 ? -1 : newline + 1
+}
+
+/**
+ * The text with the migration directive at a revision, after `search` (and
+ * after the shader pragma when the program declares one), or with an existing
+ * directive's revision replaced. A host writes it into a program it creates
+ * on the 2.x line, so that migrate() leaves that program as it is. A program
+ * with no search directive comes back unchanged, because the directive
+ * follows search.
+ * @param {string} source - The program's text
+ * @param {number} [revision] - The revision (MIGRATION_REVISION)
+ * @returns {string}
+ */
+export function writeMigrationDirective(source, revision = MIGRATION_REVISION) {
+    const header = readHeader(source)
+    if (!header.search) return source
+    const { tokens } = header
+    if (header.migration) {
+        const value = tokens[header.migration.valueIndex]
+        return source.slice(0, value.position.start) + String(revision) + source.slice(value.position.end)
+    }
+    // After search, and after the pragma when there is one.
+    const anchor = header.pragma ? header.pragma.last : header.search.last
+    const at = lineEndAfter(source, tokens[anchor].position.end)
+    if (at === -1) return `${source}\nmigration ${revision}\n`
+    return `${source.slice(0, at)}migration ${revision}\n${source.slice(at)}`
+}
+
+// ------------------------------------------------------------ source spans
+
+class Source {
+    constructor(text) {
+        this.text = text
+        this.tokens = lex(text)
+        this.byLoc = new Map()
+        this.tokens.forEach((t, i) => {
+            if (t.type !== 'COMMENT') this.byLoc.set(`${t.line}:${t.col}`, i)
+        })
+    }
+
+    start(i) { return this.tokens[i].position.start }
+    end(i) { return this.tokens[i].position.end }
+    slice(a, b) { return this.text.slice(this.start(a), this.end(b)) }
+    indexAt(loc) { return loc ? this.byLoc.get(`${loc.line}:${loc.col}`) : undefined }
+
+    next(i) {
+        let j = i + 1
+        while (this.tokens[j]?.type === 'COMMENT') j++
+        return j
+    }
+
+    /**
+     * The argument list of the call whose name is token `i`: the parentheses
+     * and each item, with its leading comments, its keyword and its value.
+     */
+    args(i) {
+        const toks = this.tokens
+        const open = this.next(i)
+        if (toks[open]?.type !== 'LPAREN') return null
+        const items = []
+        let depth = 0
+        let item = null
+        for (let j = open + 1; j < toks.length; j++) {
+            const t = toks[j]
+            if (t.type === 'EOF') return null
+            if (depth === 0 && (t.type === 'COMMA' || t.type === 'RPAREN')) {
+                if (item && item.first !== undefined) items.push(this._finish(item))
+                item = null
+                if (t.type === 'RPAREN') return { name: i, open, close: j, items }
+                continue
+            }
+            if (t.type === 'LPAREN' || t.type === 'LBRACKET' || t.type === 'LBRACE') depth++
+            else if (t.type === 'RPAREN' || t.type === 'RBRACKET' || t.type === 'RBRACE') depth--
+            if (!item) item = { lead: j }
+            if (t.type !== 'COMMENT') {
+                if (item.first === undefined) item.first = j
+                item.last = j
+            }
+        }
+        return null
+    }
+
+    _finish(item) {
+        const toks = this.tokens
+        const second = this.next(item.first)
+        if (toks[item.first].type === 'IDENT' && toks[second]?.type === 'COLON' && second < item.last + 1) {
+            item.name = toks[item.first].lexeme
+            item.value = this.next(second)
+        } else {
+            item.value = item.first
+        }
+        return item
+    }
+
+    valueText(item) { return this.slice(item.value, item.last) }
+    leadText(item) { return this.text.slice(this.start(item.lead), this.start(item.first)) }
+}
+
+// Rebuild a call's argument list: items in `remove` go, the first removed
+// item's place takes the `add` items, an item in `set` takes a new value, and
+// every other item stays as written. The list keeps its layout.
+function rebuildArgs(src, span, { remove = new Set(), set = new Map(), add = [] }) {
+    const texts = []
+    let inserted = false
+    const additions = add.map(([name, value]) => `${name}: ${value}`)
+    for (const item of span.items) {
+        if (item.name && remove.has(item.name)) {
+            if (!inserted) { texts.push(...additions); inserted = true }
+            continue
+        }
+        if (item.name && set.has(item.name)) {
+            texts.push(`${src.leadText(item)}${item.name}: ${set.get(item.name)}`)
+        } else {
+            texts.push(src.slice(item.lead, item.last))
+        }
+    }
+    if (!inserted) texts.push(...additions)
+    const { text } = src
+    const openEnd = src.end(span.open)
+    const closeStart = src.start(span.close)
+    if (texts.length === 0) return '()'
+    if (span.items.length === 0) return `(${texts.join(', ')})`
+    const first = span.items[0]
+    const last = span.items[span.items.length - 1]
+    const prefix = text.slice(openEnd, src.start(first.lead))
+    const suffix = text.slice(src.end(last.last), closeStart)
+    let separator = ', '
+    if (span.items.length > 1) {
+        const between = text.slice(src.end(first.last), src.start(span.items[1].lead))
+        separator = between.trim() === ',' ? between : (prefix.includes('\n') ? `,\n${indentOf(prefix)}` : ', ')
+    } else if (prefix.includes('\n')) {
+        separator = `,\n${indentOf(prefix)}`
+    }
+    return `(${prefix}${texts.join(separator)}${suffix})`
+}
+
+function indentOf(whitespace) {
+    const at = whitespace.lastIndexOf('\n')
+    return at === -1 ? '' : whitespace.slice(at + 1)
+}
+
+// ----------------------------------------------------------------- numbers
+
+/** A number as the migration writes it: at most six decimals, no exponent. */
+export function formatNumber(value) {
+    if (!Number.isFinite(value)) throw new RangeError(`cannot write ${value}`)
+    let text = Math.abs(value) >= 1e15 ? value.toFixed(0) : value.toFixed(6)
+    if (text.includes('.')) text = text.replace(/0+$/, '').replace(/\.$/, '')
+    return text === '-0' ? '0' : text
+}
+
+/**
+ * A remapped binding endpoint as the migration writes it: the number's own
+ * value, as the shortest decimal without an exponent, of at most 100 places,
+ * that reads back as that number. Six decimals are kept where they already
+ * read back.
+ */
+export function formatEndpoint(value) {
+    const six = formatNumber(value)
+    if (Number(six) === value) return six
+    let text = six
+    for (let places = 7; places <= 100; places++) {
+        text = value.toFixed(places).replace(/0+$/, '').replace(/\.$/, '')
+        if (Number(text) === value) break
+    }
+    return text === '-0' ? '0' : text
+}
+
+const vec3Text = (parts) => `vec3(${parts.join(', ')})`
+const arrayText = (v) => `[${v.map(formatNumber).join(', ')}]`
+
+function cross(a, b) {
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+function normalize(v) {
+    const length = Math.hypot(v[0], v[1], v[2])
+    return v.map(c => c / length)
+}
+
+// Rows of R = Rz·Ry·Rx, from X, then Y, then Z degrees.
+export function rotationMatrix(degrees) {
+    const [x, y, z] = degrees.map(d => d * Math.PI / 180)
+    const cx = Math.cos(x), sx = Math.sin(x)
+    const cy = Math.cos(y), sy = Math.sin(y)
+    const cz = Math.cos(z), sz = Math.sin(z)
+    return [
+        [cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx],
+        [sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx],
+        [-sy, cy * sx, cy * cx]
+    ]
+}
+
+// X, then Y, then Z degrees of a rotation R = Rz·Ry·Rx, each from 0 to 360.
+function eulerDegrees(m) {
+    const sy = Math.min(1, Math.max(-1, -m[2][0]))
+    const y = Math.asin(sy)
+    let x
+    let z
+    if (Math.abs(Math.cos(y)) > 1e-9) {
+        x = Math.atan2(m[2][1], m[2][2])
+        z = Math.atan2(m[1][0], m[0][0])
+    } else {
+        x = Math.atan2(-m[1][2], m[1][1])
+        z = 0
+    }
+    return [x, y, z].map(r => {
+        const d = r * DEG
+        const wrapped = ((d % 360) + 360) % 360
+        return Math.abs(wrapped - 360) < 1e-9 ? 0 : wrapped
+    })
+}
+
+const apply3 = (m, v) => m.map(row => row[0] * v[0] + row[1] * v[1] + row[2] * v[2])
+const matmul3 = (a, b) => a.map(row => [0, 1, 2].map(c => row[0] * b[0][c] + row[1] * b[1][c] + row[2] * b[2][c]))
+
+// ------------------------------------------------------- values and bindings
+
+const DESCRIPTORS = new Set(['Oscillator', 'Midi', 'Audio'])
+
+function oscKind(node) {
+    const name = node?.type === 'Ident' ? node.name : node?.type === 'Member' ? node.path[node.path.length - 1] : null
+    const kinds = { sine: 0, tri: 1, saw: 2, sawInv: 3, square: 4, noise: 5, noise1d: 5, noise2d: 6 }
+    if (name in kinds) return kinds[name]
+    if (node?.type === 'Number') return node.value
+    return 0
+}
+
+// A value's runtime form, for its value at time 0. A value is a number or a
+// descriptor whose fields are values, as migrateCamera reads it.
+function configOf(v) {
+    if (v.kind === 'number') return v.value
+    const { node, fields } = v
+    const field = name => fields[name] ? configOf(fields[name])
+        : node[name]?.type === 'Number' ? node[name].value : undefined
+    if (node.type === 'Oscillator') {
+        return {
+            type: 'Oscillator', oscType: oscKind(node.oscType),
+            min: field('min'), max: field('max'), speed: field('speed'), offset: field('offset'), seed: field('seed')
+        }
+    }
+    return { type: node.type, min: field('min'), max: field('max') }
+}
+
+// A descriptor's value in its unit range at time 0, with no external input: an
+// oscillator at phase 0, and a midi() or audio() with no input, which gives its
+// minimum.
+function unitAtTimeZero(config) {
+    if (typeof config === 'number') return config
+    if (!config) return 0
+    if (config.type === 'Oscillator') return evaluateOscillator(config, 0, null)
+    return unitAtTimeZero(config.min ?? 0)
+}
+
+// The interval a value's unit value can reach.
+function intervalOf(v) {
+    if (v.kind === 'number') return [v.value, v.value]
+    const end = (name, fallback) => v.fields[name] ? intervalOf(v.fields[name])
+        : v.node[name]?.type === 'Number' ? [v.node[name].value, v.node[name].value] : [fallback, fallback]
+    const a = end('min', 0)
+    const b = end('max', 1)
+    return [Math.min(a[0], b[0]), Math.max(a[1], b[1])]
+}
+
+// The affine remap of a binding's unit range for a conversion c(x) = a·x + b
+// from the 1.x range [L, H] to the current range [L', H']:
+// min' = (c(L + min·(H − L)) − L') / (H' − L'), and the same for max.
+function remapOf(a, b, from, to) {
+    const span = to.max - to.min
+    return {
+        alpha: (a * from.min + b - to.min) / span,
+        beta: a * (from.max - from.min) / span
+    }
+}
+
+// ------------------------------------------------------------------- report
+
+function entry(caseNumber, renderer, input, value, note) {
+    return {
+        kind: 'case', case: caseNumber,
+        renderer: renderer?.id, line: renderer?.line, input, value, note
+    }
+}
+
+// ------------------------------------------------------------- camera rules
+
+/**
+ * The camera rules (revision 1).
+ * @param {string} text
+ * @returns {{source: string, report: object[]}}
+ */
+export function migrateCamera(text) {
+    const header = readHeader(text)
+    const parseable = parseableText(text, header)
+    const src = new Source(parseable)
+    const ast = parse(lex(parseable))
+    const report = []
+    const edits = []
+
+    // Every node, in source order where it has a location.
+    const calls = []
+    const scenes = []
+    const idents = []
+    const letDefs = []
+    walk(ast, node => {
+        if (node.type === 'Call' && RENDERERS[node.name]) calls.push(node)
+        else if (node.type === 'Call' && node.name === 'scene') scenes.push(node)
+        else if (node.type === 'Ident') idents.push(node)
+        else if (node.type === 'VarAssign') letDefs.push(node)
+    })
+    const cameraStatements = ast.cameraStatements ?? []
+
+    // The lets. A let has no location, so its `let` token is paired with the
+    // definition whose value starts at the token's value, or, for a value
+    // with no location, with the next definition of that name in the same
+    // scope: the top level, whose lets the parser keeps in `vars`, or a block.
+    const pairs = bracePairs(src.tokens)
+    const blockOf = i => {
+        let inner = null
+        for (const pair of pairs) if (pair.open < i && i < pair.close && (!inner || pair.open > inner.open)) inner = pair
+        return inner
+    }
+    const topLevel = new Set(ast.vars ?? [])
+    const unpaired = [...letDefs]
+    const lets = []
+    src.tokens.forEach((t, index) => {
+        if (t.type !== 'LET') return
+        const nameIndex = src.next(index)
+        const name = src.tokens[nameIndex]?.lexeme
+        const exprIndex = src.next(src.next(nameIndex))
+        const block = blockOf(index)
+        // In a part's body, a `.` that starts a line ends the value.
+        const partName = block && previousSignificant(src.tokens, block.open, true)
+        const partBody = Boolean(block) && src.tokens[previousSignificant(src.tokens, partName, true)]?.lexeme === 'part'
+        const last = expressionLast(src, exprIndex, partBody)
+        // The parser gives a value the place of its first number or call, so
+        // a sign or a parenthesis can come before it.
+        const within = d => {
+            const at = src.indexAt(d.expr?.loc)
+            return at !== undefined && at >= exprIndex && at <= last
+        }
+        const candidates = unpaired.filter(d => d.name === name && topLevel.has(d) === (block === null))
+        const def = candidates.find(within) ?? candidates.find(d => !d.expr?.loc)
+        if (!def) return
+        unpaired.splice(unpaired.indexOf(def), 1)
+        lets.push({ def, name, index, exprIndex, last, start: src.start(index), end: src.end(last), block })
+    })
+    // Whether a let is defined before an offset, outside its own value.
+    const before = (l, offset) => l.start < offset && !(offset >= src.start(l.exprIndex) && offset < l.end)
+    // The let that a name at token `at` reads. At the top level, it is the
+    // last top-level let of that name before it. A part's body is read where
+    // the part is used, and a branch may not run, so a name inside a block,
+    // or after a block that declares it, is read only when the program
+    // declares it once, before it. AMBIGUOUS when the rules cannot tell which
+    // let it reads, null when no let has that name.
+    const letFor = (name, offset, inBlock) => {
+        const named = lets.filter(l => l.name === name)
+        if (!named.length) return null
+        if (inBlock) return named.length === 1 && before(named[0], offset) ? named[0] : AMBIGUOUS
+        const visible = named.filter(l => before(l, offset))
+        if (visible.some(l => l.block)) return AMBIGUOUS
+        return visible.length ? visible[visible.length - 1] : null
+    }
+    const letAtToken = (name, at) => letFor(name, src.start(at), blockOf(at) !== null)
+
+    // A value as the rules read it, through the lets it names: a number, or a
+    // descriptor whose min, max, speed, offset and seed are values. null for a
+    // value they cannot read: an expression, a random call, a list, a
+    // positional argument, a name that is not one let, or a let that reads
+    // itself. `lets` holds each let read on the way. A descriptor that a min
+    // or max reads through a let is written in that min or max, so each let
+    // it names must be the same one there.
+    const readValue = (node, at, seen = new Set(), inline = false) => {
+        if (!node) return null
+        if (node.type === 'Number') return { kind: 'number', value: node.value, lets: [] }
+        if (node.type === 'Unary' && node.arg?.type === 'Number') return { kind: 'number', value: -node.arg.value, lets: [] }
+        if (node.type === 'Ident') {
+            const l = letAtToken(node.name, at)
+            if (!l || l === AMBIGUOUS || seen.has(l)) return null
+            const value = readValue(l.def.expr, l.exprIndex, new Set([...seen, l]))
+            if (!value) return null
+            if (inline && value.kind === 'descriptor' && value.lets.some(k => letAtToken(k.name, at) !== k)) return null
+            return { ...value, via: l, lets: [l, ...value.lets] }
+        }
+        if (!DESCRIPTORS.has(node.type)) return null
+        const span = src.args(at)
+        if (!span || span.items.some(item => !item.name)) return null
+        const typeItem = span.items.find(item => item.name === 'type')
+        if (typeItem && node.oscType?.type === 'Ident' && letAtToken(node.oscType.name, typeItem.value) !== null) return null
+        if (node.oscType && !['Ident', 'Member', 'Number'].includes(node.oscType.type)) return null
+        const fields = {}
+        const read = []
+        for (const field of ['min', 'max', 'speed', 'offset', 'seed']) {
+            const item = span.items.find(i => i.name === field)
+            if (!item) continue
+            const value = readValue(node[field], item.value, seen, field === 'min' || field === 'max')
+            if (!value) return null
+            fields[field] = value
+            read.push(...value.lets)
+        }
+        return { kind: 'descriptor', node, index: at, span, fields, lets: read }
+    }
+
+    const renderers = []
+    for (const call of calls) {
+        const index = src.indexAt(call.loc)
+        if (index === undefined) continue
+        const span = src.args(index)
+        if (!span) continue
+        const meta = RENDERERS[call.name]
+        const r = { call, span, index, start: src.start(index), line: call.loc.line, ...meta }
+        r.items = new Map(span.items.filter(i => i.name).map(i => [i.name, i]))
+        const positional = span.items.filter(i => !i.name).length
+        if (r.items.has('rotation') || r.items.has('translation')) {
+            report.push({ kind: 'skipped', renderer: r.id, line: r.line, note: 'The renderer already takes rotation and translation, so the camera rules leave it as written.' })
+            continue
+        }
+        if (positional > POSITIONAL_LIMIT[r.kind]) {
+            report.push({ kind: 'unsupported', renderer: r.id, line: r.line, note: 'A camera input is written as a positional argument, so the camera rules leave the renderer as written.' })
+            continue
+        }
+        renderers.push(r)
+    }
+    renderers.sort((a, b) => a.start - b.start)
+
+    // The scene camera, if the program has a scene.
+    const scene = sceneCamera(scenes, src, report, edits, (name, at) => {
+        const l = at === undefined ? AMBIGUOUS : letAtToken(name, at)
+        return l && l !== AMBIGUOUS ? l.def.expr : null
+    })
+    if (scene?.unreadable) {
+        for (const r of renderers) {
+            report.push({ kind: 'unsupported', renderer: r.id, line: r.line, input: scene.unreadable, value: scene.text, note: "The rules cannot read this value of the scene's camera, so the renderer is not composed with it and is left as written." })
+        }
+        return { source: applyEdits(parseable, edits, text, header), report }
+    }
+
+    if (!renderers.length) {
+        return { source: applyEdits(parseable, edits, text, header), report }
+    }
+
+    // An input as written: its default, a literal, an enum name, or a binding.
+    const input = (r, name) => {
+        const item = r.items.get(name)
+        const node = r.call.kwargs?.[name]
+        if (!item || !node) return { kind: 'default', name }
+        const base = { name, item, node }
+        if (node.type === 'Number') return { ...base, kind: 'literal', value: node.value }
+        if (node.type === 'Ident' || node.type === 'Member') {
+            const bound = node.type === 'Ident' ? letAtToken(node.name, item.value) : null
+            if (bound === AMBIGUOUS) return { ...base, kind: 'other' }
+            if (bound) {
+                const expr = bound.def.expr
+                if (expr?.type === 'Number') return { ...base, kind: 'literal', value: expr.value }
+                const value = DESCRIPTORS.has(expr?.type) ? readValue(expr, bound.exprIndex, new Set([bound])) : null
+                return value ? { ...base, kind: 'let', let: bound, value } : { ...base, kind: 'other' }
+            }
+            const enumName = node.type === 'Ident' ? node.name : node.path[node.path.length - 1]
+            return { ...base, kind: 'enum', value: enumName }
+        }
+        if (DESCRIPTORS.has(node.type)) {
+            const value = readValue(node, item.value)
+            return value ? { ...base, kind: 'descriptor', value } : { ...base, kind: 'other' }
+        }
+        if (node.type === 'Unary' && node.arg?.type === 'Number') return { ...base, kind: 'literal', value: -node.arg.value }
+        return { ...base, kind: 'other' }
+    }
+    const isBound = i => i.kind === 'descriptor' || i.kind === 'let'
+    // A literal takes its 1.x range, as the validator clamps it.
+    const valueOf = (i, spec) => {
+        if (i.kind === 'default') return spec.default
+        if (i.kind !== 'literal') return null
+        return spec.min === undefined ? i.value : Math.min(spec.max, Math.max(spec.min, i.value))
+    }
+    const atTimeZero = (i, spec) => {
+        if (!isBound(i)) return valueOf(i, spec)
+        const u = unitAtTimeZero(configOf(i.value))
+        return spec.min + u * (spec.max - spec.min)
+    }
+
+    // The view mode, and whether the renderer can draw in perspective.
+    for (const r of renderers) {
+        const vm = input(r, 'viewMode')
+        r.viewModeInput = vm
+        if (r.kind === 'landscape') {
+            if (vm.kind === 'default') r.mode = 'ortho'
+            else if (vm.kind === 'enum' && (vm.value === 'ortho' || vm.value === 'perspective')) r.mode = vm.value
+            else if (vm.kind === 'literal' && (vm.value === 1 || vm.value === 2)) r.mode = MODE_NAMES[vm.value]
+            else r.mode = 'bound'
+            r.canPerspective = r.mode === 'perspective'
+            r.canOrtho = r.mode !== 'perspective'
+        } else {
+            if (vm.kind === 'default') r.mode = 'flat'
+            else if (vm.kind === 'enum' && vm.value in VIEW_MODES) r.mode = vm.value
+            else if (vm.kind === 'literal' && [0, 1, 2].includes(Math.round(vm.value))) r.mode = MODE_NAMES[Math.round(vm.value)]
+            else if (isBound(vm)) {
+                r.mode = 'bound'
+                const [lo, hi] = intervalOf(vm.value)
+                const reach = [LEGACY.pointsViewMode.min + lo * 2, LEGACY.pointsViewMode.min + hi * 2]
+                const rounds = k => reach[1] >= k - 0.5 && reach[0] < k + 0.5
+                r.reach = { flat: rounds(0), ortho: rounds(1), perspective: rounds(2) }
+            } else r.mode = 'flat'
+            r.canPerspective = r.mode === 'perspective' || (r.mode === 'bound' && r.reach.perspective)
+            r.canOrtho = r.mode === 'ortho' || (r.mode === 'bound' && r.reach.ortho)
+        }
+        r.fov = input(r, 'fieldOfView')
+    }
+
+    // An input that the rules cannot read (an expression, a draw, a name that
+    // is not a let) leaves its renderer as written.
+    for (const r of [...renderers]) {
+        const isometric = r.kind === 'landscape' && r.mode !== 'perspective'
+        const read = isometric ? ['zoom'] : r.kind === 'landscape' ? [...CAMERA_INPUTS, 'zoom']
+            : r.kind === 'billboard' ? [...CAMERA_INPUTS, ...DISTANCES] : CAMERA_INPUTS
+        const unreadable = read.find(name => ['other', 'enum'].includes(input(r, name).kind)) ??
+            (r.kind !== 'landscape' && r.viewModeInput.kind === 'other' ? 'viewMode' : null) ??
+            (r.kind !== 'landscape' && r.viewModeInput.kind === 'enum' && !(r.viewModeInput.value in VIEW_MODES) ? 'viewMode' : null)
+        if (unreadable) {
+            report.push({ kind: 'unsupported', renderer: r.id, line: r.line, input: unreadable, value: src.valueText(r.items.get(unreadable)), note: 'The camera rules cannot read this value, so the renderer is left as written.' })
+            renderers.splice(renderers.indexOf(r), 1)
+        }
+    }
+    if (!renderers.length) {
+        return { source: applyEdits(parseable, edits, text, header), report }
+    }
+
+    // The lets that the camera statement follows to read a bound field of
+    // view, or null when the top level cannot read the binding: a let in a
+    // block, or a name that reads another let where the camera is written.
+    const cameraLets = (i) => {
+        if (i.kind === 'let') return i.let.block ? null : [i.let]
+        const read = i.value.lets
+        if (read.some(l => l.block)) return null
+        const after = Math.max(-1, ...read.map(l => l.end))
+        return read.every(l => letFor(l.name, after, false) === l) ? read : null
+    }
+    // The renderer that sets F gives its binding to the camera statement,
+    // which is written at the top level. A binding the top level cannot read
+    // leaves that renderer as written, and F comes from the next one.
+    if (!scene && !cameraStatements.length) {
+        for (;;) {
+            const first = renderers.find(r => r.canPerspective)
+            if (!first || !isBound(first.fov) || cameraLets(first.fov)) break
+            report.push({ kind: 'unsupported', renderer: first.id, line: first.line, input: 'fieldOfView', value: src.valueText(first.fov.item), note: 'The field of view reads a let that the program camera, at the top level, cannot read, so the renderer is left as written.' })
+            renderers.splice(renderers.indexOf(first), 1)
+        }
+        if (!renderers.length) {
+            return { source: applyEdits(parseable, edits, text, header), report }
+        }
+    }
+
+    // F: the field of view of the first renderer that can draw in perspective,
+    // in program order, or 60.
+    const fRenderer = renderers.find(r => r.canPerspective) ?? null
+    const fInput = fRenderer ? fRenderer.fov : { kind: 'default' }
+    const F0 = legacyFov(atTimeZero(fInput, LEGACY.fieldOfView))
+    const perspectiveCount = renderers.filter(r => r.canPerspective).length
+
+    // Bindings that a rule converts: each use records the remap it needs.
+    const letUses = new Map()
+    const bindingText = (i, remap, target, suffix, r) => {
+        if (i.kind === 'descriptor') return remapText(src, i.value, remap, target, r, report)
+        const use = { input: i, remap, target, suffix, renderer: r }
+        const list = letUses.get(i.let) ?? []
+        list.push(use)
+        letUses.set(i.let, list)
+        return use
+    }
+
+    const writes = new Map()
+    const removedNodes = new Set()
+    // The program camera's fov: F, or the binding of the renderer that sets
+    // F. A program with a scene keeps its scene's camera.
+    let cameraFov = null
+    if (!scene && !cameraStatements.length) {
+        cameraFov = formatNumber(F0)
+        if (fRenderer && isBound(fInput)) {
+            cameraFov = bindingText(fInput, remapOf(1, 0, LEGACY.fieldOfView, RANGE.fov), 'fov', 'Fov', fRenderer)
+        }
+    }
+    for (const r of renderers) {
+        const w = { remove: new Set(), add: [], set: new Map() }
+        writes.set(r, w)
+        const written = name => r.items.has(name)
+        const drop = (name, note) => {
+            if (!written(name)) return
+            w.remove.add(name)
+            const i = input(r, name)
+            report.push({ kind: 'dropped', renderer: r.id, line: r.line, input: name, value: isBound(i) ? src.valueText(i.item) : valueOf(i, LEGACY[name] ?? {}), note })
+        }
+        for (const name of CAMERA_INPUTS) if (written(name)) w.remove.add(name)
+        for (const name of [...CAMERA_INPUTS, 'zoom', 'lightDirection', ...DISTANCES]) {
+            if (r.call.kwargs?.[name]) removedNodes.add(r.call.kwargs[name])
+        }
+
+        const isometric = r.kind === 'landscape' && r.mode !== 'perspective'
+        let rotation
+        let translation
+        let zoom
+        let light = null
+
+        if (isometric) {
+            if (r.mode === 'bound') {
+                w.set.set('viewMode', 'ortho')
+                report.push({ kind: 'dropped', renderer: r.id, line: r.line, input: 'viewMode', value: src.valueText(r.viewModeInput.item), note: 'A bound landscape view mode does not compile in 1.x, so the program takes the isometric view.' })
+            }
+            for (const name of CAMERA_INPUTS) drop(name, 'The input has no effect in the isometric view.')
+            rotation = ISOMETRIC_ROTATION.map(formatNumber)
+            translation = ['0', '0', '0']
+            const zl = input(r, 'zoom')
+            if (written('zoom')) w.remove.add('zoom')
+            zoom = zoomOf(r, [{ input: zl, spec: LEGACY.zoom }], ISOMETRIC_ZOOM)
+            light = lightOf(r, input(r, 'lightDirection'), ISO_MATRIX)
+            report.push(entry(2, r, 'viewMode', 'ortho', 'The isometric view keeps 1.x framing at aspect 0.866 and wider, and is narrower than 1.x on narrower outputs.'))
+        } else {
+            rotation = ['rotateX', 'rotateY', 'rotateZ'].map(name => {
+                const i = input(r, name)
+                if (!isBound(i)) return formatNumber(valueOf(i, LEGACY[name]) * DEG)
+                return bindingText(i, remapOf(DEG, 0, LEGACY[name], RANGE.rotation), 'rotation', 'Rotation', r)
+            })
+            translation = ['posX', 'posY', 'posZ'].map(name => {
+                const i = input(r, name)
+                if (!isBound(i)) return formatNumber(valueOf(i, LEGACY[name]) / 40)
+                return bindingText(i, remapOf(1 / 40, 0, LEGACY[name], RANGE.translation), 'translation', 'Translation', r)
+            })
+            // The fold: f(fieldOfView) / f(F) for a renderer that can draw in
+            // perspective, 1 for one that cannot.
+            let fold = 1
+            if (r.canPerspective) {
+                if (r === fRenderer && !scene) {
+                    fold = 1
+                } else {
+                    const fov = legacyFov(atTimeZero(r.fov, LEGACY.fieldOfView))
+                    const against = scene ? scene.fov : F0
+                    fold = focalLength(fov) / focalLength(against)
+                }
+                if (isBound(r.fov) && (perspectiveCount > 1 || scene)) {
+                    report.push(entry(3, r, 'fieldOfView', atTimeZero(r.fov, LEGACY.fieldOfView),
+                        r === fRenderer && !scene
+                            ? "The binding goes to the camera's fov. Every other renderer is folded against its value at time 0."
+                            : 'The renderer is folded at its field of view at time 0.'))
+                }
+                if (r.mode === 'bound') {
+                    // Exact when the field of view it is folded against is its own.
+                    const ownFov = isBound(r.fov) ? null : legacyFov(valueOf(r.fov, LEGACY.fieldOfView))
+                    const exact = scene
+                        ? ownFov !== null && ownFov === scene.fov
+                        : r === fRenderer || (ownFov !== null && !isBound(fInput) && ownFov === F0)
+                    if (!exact) {
+                        report.push(entry(9, r, 'viewMode', src.valueText(r.viewModeInput.item),
+                            `The perspective zoom is written. Its orthographic frames are scaled by ${formatNumber(fold)}.`))
+                    }
+                }
+            } else if (written('fieldOfView')) {
+                drop('fieldOfView', 'The renderer never draws in perspective, so its field of view has no effect.')
+            }
+            const factors = [{ input: input(r, 'viewScale'), spec: LEGACY.viewScale }]
+            if (r.kind === 'landscape') {
+                factors.push({ input: input(r, 'zoom'), spec: LEGACY.zoom })
+                if (written('zoom')) w.remove.add('zoom')
+            }
+            zoom = zoomOf(r, factors, fold)
+            if (r.kind === 'landscape') {
+                light = lightOf(r, input(r, 'lightDirection'), null)
+            }
+            if (r.kind !== 'landscape' && r.canOrtho) {
+                report.push(entry(1, r, 'viewMode', r.mode === 'bound' ? src.valueText(r.viewModeInput.item) : r.mode, 'On a non-square output the orthographic view is aspect-correct, so the horizontal framing changes by the aspect.'))
+            }
+        }
+        if (r.kind !== 'landscape') {
+            report.push(entry(8, r, 'viewMode', r.mode === 'bound' ? src.valueText(r.viewModeInput.item) : r.mode, 'In a tiled export the particles take the sub-frustum of their tile, so the tiles join.'))
+        }
+
+        // Under a scene's camera: the content transform composes with it.
+        if (scene) {
+            const bound = isometric ? [] : [['rotation', ['rotateX', 'rotateY', 'rotateZ']], ['translation', ['posX', 'posY', 'posZ']]]
+                .map(([target, names]) => [target, names.filter(name => isBound(input(r, name)))])
+                .filter(([, names]) => names.length)
+            if (bound.length) {
+                for (const [target, names] of bound) {
+                    report.push(entry(5, r, target, names.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
+                        "The renderer keeps its own bindings, and its framing follows the scene's camera."))
+                }
+            } else {
+                const R = rotationMatrix(rotation.map(Number))
+                const composed = matmul3(scene.basis, R)
+                const t = translation.map(Number)
+                const moved = apply3(scene.basis, [t[0], t[1], t[2] - MIGRATED_CAMERA.pos[2]]).map((v, k) => v + scene.pos[k])
+                rotation = eulerDegrees(composed).map(formatNumber)
+                translation = moved.map(v => {
+                    if (v < RANGE.translation.min || v > RANGE.translation.max) {
+                        report.push(entry(6, r, 'translation', v, 'The composed translation is outside ±100 world units, so it is clamped.'))
+                        return formatNumber(Math.min(RANGE.translation.max, Math.max(RANGE.translation.min, v)))
+                    }
+                    return formatNumber(v)
+                })
+                if (light?.literal) light = lightOf(r, input(r, 'lightDirection'), isometric ? matmul3(scene.basis, ISO_MATRIX) : scene.basis)
+                else if (light && !isometric) report.push({ kind: 'unsupported', renderer: r.id, line: r.line, input: 'lightDirection', note: 'The light direction is not a literal, so it is written unchanged.' })
+            }
+        }
+        if (r.kind === 'landscape' && (isometric || scene)) {
+            const notes = []
+            if (isometric) notes.push("The isometric view's geometry output changes: its depth scale and origin, and the frame of its normals.")
+            if (scene) notes.push("In a scene program the landscape's geometry normals are in the world frame.")
+            report.push(entry(7, r, 'viewMode', isometric ? 'ortho' : 'perspective', notes.join(' ')))
+        }
+
+        w.add.push(['rotation', rotation], ['translation', translation], ['zoom', zoom])
+        if (light) {
+            w.remove.add('lightDirection')
+            w.add.push(['lightDirection', light.text])
+        }
+        if (r.kind === 'billboard') {
+            for (const name of DISTANCES) {
+                const i = input(r, name)
+                if (written(name)) w.remove.add(name)
+                const value = isBound(i)
+                    ? bindingText(i, remapOf(1 / 40, 0, LEGACY[name], RANGE.distance), name, name[0].toUpperCase() + name.slice(1), r)
+                    : formatNumber(valueOf(i, LEGACY[name]) / 40)
+                w.add.push([name, value])
+            }
+        }
+        r.write = w
+    }
+
+    // The zoom of a renderer: the product of its 1.x factors and a constant
+    // fold. One bound factor becomes a binding on zoom; with two, the second
+    // is folded at its value at time 0.
+    function zoomOf(r, factors, fold) {
+        let k = fold
+        const bound = factors.filter(f => isBound(f.input))
+        for (const f of factors) if (!isBound(f.input)) k *= valueOf(f.input, f.spec)
+        if (bound.length === 0) {
+            if (k < RANGE.zoom.min || k > RANGE.zoom.max) {
+                report.push(entry(6, r, 'zoom', k, 'The folded zoom is outside 0.01 to 100, so it is clamped.'))
+                k = Math.min(RANGE.zoom.max, Math.max(RANGE.zoom.min, k))
+            }
+            return formatNumber(k)
+        }
+        // A perspective landscape with both bound: zoom keeps its binding.
+        let keep = bound[bound.length - 1]
+        if (bound.length > 1) {
+            for (const f of bound.slice(0, -1)) {
+                const v = atTimeZero(f.input, f.spec)
+                k *= v
+                report.push(entry(4, r, f.input.name, v, `Both zoom and viewScale are bound, so viewScale is folded at its value at time 0, ${formatNumber(v)}.`))
+            }
+        }
+        const remap = remapOf(k, 0, keep.spec, RANGE.zoom)
+        return bindingText(keep.input, remap, 'zoom', 'Zoom', r)
+    }
+
+    // The landscape's light, normalized and rotated with the content.
+    function lightOf(r, i, rotate) {
+        const literalOf = (node) => {
+            if (!node) return null
+            const parts = node.type === 'ArrayLiteral' ? node.elements
+                : node.type === 'Call' && node.name === 'vec3' ? node.args : null
+            if (!parts || parts.length !== 3 || parts.some(p => p.type !== 'Number' && !(p.type === 'Unary' && p.arg?.type === 'Number'))) return null
+            return parts.map(p => p.type === 'Number' ? p.value : -p.arg.value)
+        }
+        const value = i.kind === 'default' ? [...LEGACY.lightDirection.default] : literalOf(i.node)
+        if (!value) {
+            if (rotate) report.push({ kind: 'unsupported', renderer: r.id, line: r.line, input: 'lightDirection', note: 'The light direction is not a literal, so it is written unchanged.' })
+            return { text: src.valueText(i.item), literal: false }
+        }
+        if (!rotate) return { text: vec3Text(value.map(formatNumber)), literal: true }
+        // The shader replaces a near-zero vector with (0, 1, 0), at binary32.
+        const f32 = Math.fround
+        const squared = f32(f32(f32(value[0]) * f32(value[0])) + f32(f32(value[1]) * f32(value[1])) + f32(f32(value[2]) * f32(value[2])))
+        const direction = squared <= f32(1e-6) ? [0, 1, 0] : normalize(value)
+        return { text: vec3Text(apply3(rotate, direction).map(formatNumber)), literal: true }
+    }
+
+    // The lets that a converted input reads. A let read with one conversion
+    // is remapped in place; a let read with different conversions, or also
+    // read as written, is copied into one let for each conversion.
+    const letNames = new Set(idents.map(n => n.name).concat(lets.map(l => l.name)))
+    for (const t of src.tokens) if (t.type === 'IDENT') letNames.add(t.lexeme)
+    for (const [bound, uses] of letUses) {
+        const descriptorIndex = bound.exprIndex
+        const original = src.slice(descriptorIndex, bound.last)
+        const groups = new Map()
+        for (const use of uses) {
+            const textOf = remapText(src, use.input.value, use.remap, use.target, use.renderer, report)
+            const list = groups.get(textOf) ?? []
+            list.push(use)
+            groups.set(textOf, list)
+        }
+        const convertedIdents = new Set(uses.map(u => u.input.node))
+        const readAsWritten = idents.some(n => n.name === bound.name && !convertedIdents.has(n) && !removedNodes.has(n))
+        const inPlace = !readAsWritten && groups.size === 1
+        for (const [textOf, list] of groups) {
+            if (textOf === original) {
+                for (const use of list) use.name = bound.name
+                continue
+            }
+            if (inPlace) {
+                edits.push({ start: src.start(descriptorIndex), end: bound.end, text: textOf })
+                for (const use of list) use.name = bound.name
+                continue
+            }
+            let name = `${bound.name}${list[0].suffix}`
+            for (let n = 2; letNames.has(name); n++) name = `${bound.name}${list[0].suffix}${n}`
+            letNames.add(name)
+            const lineStart = parseable.lastIndexOf('\n', bound.start) + 1
+            const indent = parseable.slice(lineStart, bound.start)
+            edits.push({ start: bound.end, end: bound.end, text: `\n${indent}let ${name} = ${textOf}` })
+            for (const use of list) use.name = name
+        }
+    }
+    const resolve = v => typeof v === 'string' ? v : v.name
+    let cameraAfter = null
+    if (cameraFov && typeof cameraFov !== 'string') {
+        // After the let the camera reads, or after its copy.
+        cameraAfter = cameraFov.input.let.end
+    }
+
+    for (const r of renderers) {
+        const w = r.write
+        const add = w.add.map(([name, value]) => [name, Array.isArray(value) ? vec3Text(value.map(resolve)) : resolve(value)])
+        const text = rebuildArgs(src, r.span, { remove: w.remove, set: w.set, add })
+        edits.push({ start: src.start(r.span.open), end: src.end(r.span.close), text })
+    }
+
+    // The program camera: one statement, written once, at the top level of a
+    // program without a scene: after the header, or after the lets its fov
+    // reads.
+    if (cameraFov !== null) {
+        const fov = resolve(cameraFov)
+        const statement = `camera(pos: ${arrayText(MIGRATED_CAMERA.pos)}, target: ${arrayText(MIGRATED_CAMERA.target)}, up: ${arrayText(MIGRATED_CAMERA.up)}, fov: ${fov}, height: ${MIGRATED_CAMERA.height})`
+        const read = typeof cameraFov === 'string' && fRenderer && isBound(fInput) ? cameraLets(fInput) : []
+        const latest = read.length ? read.reduce((a, b) => (b.end > a.end ? b : a)) : null
+        if (cameraAfter !== null || latest) {
+            const at = cameraAfter ?? latest.end
+            edits.push({ start: at, end: at, text: `\n${statement}` })
+        } else {
+            const anchor = header.last >= 0 ? header.tokens[header.last] : null
+            const at = anchor ? lineEndAfter(parseable, anchor.position.end) : 0
+            edits.push({ start: at === -1 ? parseable.length : at, end: at === -1 ? parseable.length : at, text: at === -1 ? `\n${statement}\n` : `${statement}\n` })
+        }
+    } else if (cameraStatements.length && !scene) {
+        report.push({ kind: 'skipped', note: 'The program already declares its camera, so no camera statement is written.' })
+    }
+
+    return { source: applyEdits(parseable, edits, text, header), report }
+}
+
+// A name that the camera rules cannot resolve to one let.
+const AMBIGUOUS = Symbol('ambiguous')
+
+// The brace pairs of a token list, by token index: part bodies, branches and
+// object values. A let is only ever in a block.
+function bracePairs(tokens) {
+    const pairs = []
+    const open = []
+    tokens.forEach((t, i) => {
+        if (t.type === 'LBRACE') open.push(i)
+        else if (t.type === 'RBRACE' && open.length) pairs.push({ open: open.pop(), close: i })
+    })
+    return pairs
+}
+
+const OPENERS = new Set(['LBRACKET', 'LBRACE', 'LPAREN'])
+const CLOSERS = new Set(['RBRACKET', 'RBRACE', 'RPAREN'])
+const OPERATORS = new Set(['PLUS', 'MINUS', 'STAR', 'SLASH'])
+
+// The last token of the value that starts at token `i`, as the parser reads a
+// let's value: operands joined by + - * and /. In a part's body, a `.` that
+// starts a line ends the value, because it continues the part's chain.
+function expressionLast(src, i, partBody = false) {
+    let j = operandLast(src, i, partBody)
+    while (OPERATORS.has(src.tokens[src.next(j)]?.type)) j = operandLast(src, src.next(src.next(j)), partBody)
+    return j
+}
+
+// The last token of one operand, after its signs: a bracketed group, or a
+// name with the calls, arguments and dotted names that follow it.
+function operandLast(src, i, partBody) {
+    const toks = src.tokens
+    while (toks[i]?.type === 'PLUS' || toks[i]?.type === 'MINUS') i = src.next(i)
+    if (!toks[i]) return i
+    if (OPENERS.has(toks[i].type)) {
+        let depth = 0
+        for (let j = i; j < toks.length; j++) {
+            if (OPENERS.has(toks[j].type)) depth++
+            else if (CLOSERS.has(toks[j].type) && --depth === 0) return j
+        }
+        return i
+    }
+    let j = i
+    for (;;) {
+        if (toks[src.next(j)]?.type === 'LPAREN') j = src.args(j)?.close ?? j
+        const dot = src.next(j)
+        const segment = src.next(dot)
+        if (toks[dot]?.type !== 'DOT' || !toks[segment] || toks[segment].type === 'EOF') return j
+        if (partBody && toks[dot].line > toks[j].line) return j
+        j = segment
+    }
+}
+
+// A descriptor's text with its min and max remapped, recursively through
+// nested descriptors and through lets: a let's number is written remapped,
+// and a let's descriptor as its remapped copy. A range outside 0 to 1 is
+// clamped and reported. `v` is a descriptor as migrateCamera reads it.
+function remapText(src, v, remap, target, r, report) {
+    const { span, index } = v
+    if (remap.alpha === 0 && remap.beta === 1) return src.slice(index, span.close)
+    const head = src.text.slice(src.start(index), src.start(span.open))
+    const set = new Map()
+    const add = []
+    for (const [field, fallback] of [['min', 0], ['max', 1]]) {
+        const item = span.items.find(i => i.name === field)
+        const child = v.fields[field]
+        if (child?.kind === 'descriptor') {
+            set.set(field, remapText(src, child, remap, target, r, report))
+            continue
+        }
+        const value = child ? child.value : fallback
+        let next = remap.alpha + remap.beta * value
+        if (next < 0 || next > 1) {
+            report.push(entry(6, r, target, next, `The binding's ${field} is outside its range after the conversion, so it is clamped.`))
+            next = Math.min(1, Math.max(0, next))
+        }
+        const textOf = formatEndpoint(next)
+        if (item) set.set(field, textOf)
+        else if (next !== fallback) add.push([field, textOf])
+    }
+    return head + rebuildArgs(src, span, { set, add })
+}
+
+// The scene's camera() node: its view basis, position and fov, each a literal
+// or a let that holds one. A camera whose target equals its position shows
+// the identity view in 1.x, and is written as that view. A field that is
+// neither, or a positional argument, is returned as `unreadable`.
+// `letValue(name, at)` is the value of the let that a name at token `at`
+// reads, or null.
+function sceneCamera(scenes, src, report, edits, letValue) {
+    if (!scenes.length) return null
+    let node = null
+    for (const s of scenes) {
+        for (const a of s.args ?? []) {
+            if (a?.type === 'Call' && a.name === 'camera') { node = a; break }
+            if (a?.type === 'Chain' && a.chain?.[0]?.type === 'Call' && a.chain[0].name === 'camera') { node = a.chain[0]; break }
+        }
+        if (node) break
+    }
+    const kw = node?.kwargs ?? {}
+    const nodeIndex = node ? src.indexAt(node.loc) : undefined
+    const nodeSpan = nodeIndex === undefined ? null : src.args(nodeIndex)
+    const items = new Map((nodeSpan?.items ?? []).filter(i => i.name).map(i => [i.name, i]))
+    let unreadable = node && (!nodeSpan || nodeSpan.items.some(i => !i.name)) ? 'camera' : null
+    const valueOf = name => {
+        const v = kw[name]
+        return v?.type === 'Ident' ? letValue(v.name, items.get(name)?.value) : v
+    }
+    const number = p => p?.type === 'Number' ? p.value : p?.type === 'Unary' && p.arg?.type === 'Number' ? -p.arg.value : NaN
+    const vec = (name, fallback) => {
+        if (kw[name] === undefined) return fallback
+        const v = valueOf(name)
+        const parts = v?.type === 'ArrayLiteral' ? v.elements : v?.type === 'Call' && v.name === 'vec3' ? v.args : null
+        const values = parts?.length === 3 ? parts.map(number) : null
+        if (!values || values.some(Number.isNaN)) {
+            unreadable ??= name
+            return fallback
+        }
+        return values
+    }
+    let pos = vec('pos', [0, 0, 5])
+    let target = vec('target', [0, 0, 0])
+    let up = vec('up', [0, 1, 0])
+    let fov = 60
+    if (kw.fov !== undefined) {
+        fov = number(valueOf('fov'))
+        if (Number.isNaN(fov)) unreadable ??= 'fov'
+    }
+    if (unreadable) {
+        const item = items.get(unreadable)
+        return { node, unreadable, text: item ? src.valueText(item) : undefined }
+    }
+    if (node && pos.every((v, k) => v === target[k])) {
+        const span = nodeSpan
+        if (span) {
+            const set = new Map([['pos', '[0, 0, 0]'], ['target', '[0, 0, -1]']])
+            const add = []
+            const names = new Set(span.items.map(i => i.name))
+            if (!names.has('pos')) add.push(['pos', '[0, 0, 0]'])
+            if (!names.has('target')) add.push(['target', '[0, 0, -1]'])
+            if (names.has('up')) set.set('up', '[0, 1, 0]')
+            edits.push({ start: src.start(span.open), end: src.end(span.close), text: rebuildArgs(src, span, { set, add }) })
+            report.push({ kind: 'camera', line: node.loc.line, input: 'target', value: target, note: 'The camera\'s target equals its position, so it is written as the identity view that 1.x shows.' })
+        }
+        pos = [0, 0, 0]
+        target = [0, 0, -1]
+        up = [0, 1, 0]
+    }
+    // The camera's basis: the columns of V⁻¹'s rotation, in world space.
+    const m = viewMatrix(new Float64Array(16), { pos, target, up })
+    // Column-major: the view rotation's rows are the camera axes.
+    const axes = [[m[0], m[4], m[8]], [m[1], m[5], m[9]], [m[2], m[6], m[10]]]
+    const basis = [0, 1, 2].map(row => [axes[0][row], axes[1][row], axes[2][row]])
+    return { node, pos, target, up, fov, basis }
+}
+
+function walk(node, visit) {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) {
+        for (const n of node) walk(n, visit)
+        return
+    }
+    if (typeof node.type === 'string') visit(node)
+    for (const [key, value] of Object.entries(node)) {
+        if (key === 'loc') continue
+        walk(value, visit)
+    }
+}
+
+// Apply the edits to the parseable text, then restore the pragma line, which
+// the parseable text blanked.
+function applyEdits(parseable, edits, original, header) {
+    const sorted = edits.map((e, k) => ({ ...e, k })).sort((a, b) => b.start - a.start || b.k - a.k)
+    let text = parseable
+    let last = Infinity
+    for (const e of sorted) {
+        if (e.end > last) throw new Error('migration edits overlap')
+        text = text.slice(0, e.start) + e.text + text.slice(e.end)
+        last = e.start
+    }
+    if (!header.pragma) return text
+    // The pragma line precedes every edit, so its offsets are unchanged.
+    const start = header.tokens[header.pragma.index].position.start
+    const end = header.tokens[header.pragma.last].position.end
+    return text.slice(0, start) + original.slice(start, end) + text.slice(end)
+}

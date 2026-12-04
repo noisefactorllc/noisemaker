@@ -2,11 +2,13 @@
  * Recursive-descent parser for the Polymorphic DSL.
  *
  * Grammar (EBNF). docs/shaders/language.rst states the same grammar.
- * Program        ::= Ignored SearchDirective ( Ignored GamutDirective ( Ignored SeedDirective )? | Ignored SeedDirective ( Ignored GamutDirective )? )? ( Ignored Statement )* ( Ignored RenderDirective )? Ignored
+ * Program        ::= Ignored SearchDirective ( Ignored HeaderDirective )* ( Ignored Statement )* ( Ignored RenderDirective )? Ignored
+ * HeaderDirective::= GamutDirective | SeedDirective | MigrationDirective   // Each at most once, in any order
  * SearchDirective::= 'search' Namespace ( ',' Namespace )*    // Required (P004)
  * Namespace      ::= Ident | Keyword                          // A registered namespace (P004)
  * SeedDirective  ::= 'seed' Digit+                           // The program seed, 0 to 4294967295 (P011)
- * GamutDirective ::= 'gamut' 'p3'                            // The program's colors may leave sRGB, at most once, before or after seed (P012)
+ * GamutDirective ::= 'gamut' 'p3'                            // The program's colors may leave sRGB (P012)
+ * MigrationDirective ::= 'migration' Digit+                  // The forward-migration revision the program is at, 1 to 4294967295 (P013)
  * Statement      ::= VarAssign | ChainStmt | IfStmt | MaybeStmt | Break | Continue | Return
  * PartDecl       ::= 'part' Ident '{' ( VarAssign | MaybeStmt | ChainStmt | ChainTail )* '}'   // Top level only
  * ChainTail      ::= ( Comment* '.' ChainElement | MaybeTail )+   // A part's chain fragment
@@ -564,6 +566,7 @@ export function parse(tokens, options = {}) {
         let render = null
         let programSeed = null
         let programGamut = null
+        let programMigration = null
         const parts = []
         const cameraStatements = []
         const trailingComments = []
@@ -681,6 +684,38 @@ export function parse(tokens, options = {}) {
             while (peek().type === 'SEMICOLON') advance()
         }
 
+        // `migration` begins the migration directive only where a statement
+        // could not begin, as `seed` does.
+        function isMigrationDirectiveStart() {
+            const t = peek()
+            if (t.type !== 'IDENT' || t.lexeme !== 'migration') return false
+            const next = tokens[current + 1]?.type
+            return next !== 'LPAREN' && next !== 'DOT'
+        }
+
+        // Parse the migration directive: migration <revision>. The revision is
+        // the forward migration the program is at (shaders/src/lang/migration.js).
+        function parseMigrationDirective() {
+            const t = advance() // consume 'migration'
+            if (programMigration !== null) {
+                throw parserError('P013', `Only one migration directive is allowed per program at line ${t.line} col ${t.col}`, t)
+            }
+            if (plans.length || vars.length || parts.length || cameraStatements.length || render) {
+                throw parserError('P013', `'migration' directive must appear before other statements at line ${t.line} col ${t.col}`, t)
+            }
+            if (programSearchOrder === null) {
+                throw parserError('P013', `'migration' directive must follow the search directive at line ${t.line} col ${t.col}`, t)
+            }
+            const valueToken = peek()
+            if (valueToken.type !== 'NUMBER' || !/^[0-9]+$/.test(valueToken.lexeme) ||
+                Number(valueToken.lexeme) < 1 || Number(valueToken.lexeme) > 4294967295) {
+                throw parserError('P013', `The migration revision must be a whole number from 1 to 4294967295 at line ${valueToken.line} col ${valueToken.col}`, valueToken)
+            }
+            advance()
+            programMigration = {value: Number(valueToken.lexeme), loc: locOf(t)}
+            while (peek().type === 'SEMICOLON') advance()
+        }
+
         // Parse the search directive: search ns1, ns2, ns3
         function parseSearchDirective() {
             if (programSearchOrder !== null) {
@@ -756,6 +791,10 @@ export function parse(tokens, options = {}) {
                 parseGamutDirective()
                 continue
             }
+            if (isMigrationDirectiveStart()) {
+                parseMigrationDirective()
+                continue
+            }
             if (isPartDeclStart()) {
                 const decl = parsePartDecl()
                 if (leadingComments.length > 0) decl.leadingComments = leadingComments
@@ -794,6 +833,7 @@ export function parse(tokens, options = {}) {
         const program = { type: 'Program', plans, render }
         if (programSeed !== null) { program.seed = programSeed }
         if (programGamut !== null) { program.gamut = programGamut }
+        if (programMigration !== null) { program.migration = programMigration }
         if (parts.length) { program.parts = parts }
         if (vars.length) { program.vars = vars }
         if (cameraStatements.length) { program.cameraStatements = cameraStatements }

@@ -21,6 +21,7 @@
  */
 
 import { loadPortablePackage } from '../../../shaders/src/portable/package.js'
+import { writeMigrationDirective } from '../../../shaders/src/lang/index.js'
 
 const SOURCE = 'portable-viewer'
 
@@ -29,13 +30,14 @@ const PACKAGE_BACKEND = { glsl: 'webgl2', wgsl: 'webgpu' }
 
 /**
  * The program that shows a package: its defaultProgram, or, for a starter
- * without one, the effect alone (through render3d for a volume).
+ * without one, the effect alone (through render3d for a volume). It is a new
+ * program on the 2.x line, so it carries the migration directive.
  */
 export function packageProgram(definition, isStarter) {
-    if (typeof definition.defaultProgram === 'string' && definition.defaultProgram.trim()) return definition.defaultProgram
+    if (typeof definition.defaultProgram === 'string' && definition.defaultProgram.trim()) return writeMigrationDirective(definition.defaultProgram)
     if (!isStarter) throw new Error('A portable filter or volume renderer needs a defaultProgram with its input chain.')
     const renderVolume = definition.outputTex3d ? '.render3d()' : ''
-    return `search user, render\n${definition.func}()${renderVolume}.write(o0)\nrender(o0)`
+    return writeMigrationDirective(`search user, render\n${definition.func}()${renderVolume}.write(o0)\nrender(o0)`)
 }
 
 /** The text of an error, with a package's diagnostics joined. */

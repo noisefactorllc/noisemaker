@@ -8,6 +8,7 @@
 // Language & Compiler
 export { lex, parse, validate, compile, unparse, applyParameterUpdates, formatValue, unparseCall, replaceEffect, listSteps, getCompatibleReplacements, predictReplacement } from './lang/index.js'
 export { registerOp } from './lang/ops.js'
+export { migrate, writeMigrationDirective, MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName } from './lang/migration.js'
 export { registerStarterOps, registerValidatorHook } from './lang/validator.js'
 export { mergeIntoEnums } from './lang/enums.js'
 export { default as stdEnums } from './lang/enums.js'

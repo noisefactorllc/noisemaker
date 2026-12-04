@@ -1,0 +1,319 @@
+{
+  "pointsPerspective": {
+    "dsl": "search synth, render, synth3d\nnoise()\n  .pointsRender(viewMode: perspective, rotateX: 0.7, rotateY: 1.9, rotateZ: 4.1, posX: 12, posY: -7, posZ: 30, viewScale: 1.3, fieldOfView: 75)\n  .write(o0)",
+    "proof": "all",
+    "cases": [
+      8
+    ],
+    "note": "Every per-axis input converts, and F is the renderer's own field of view."
+  },
+  "pointsPerspectiveDefaults": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsRender(viewMode: perspective).write(o0)",
+    "proof": "all",
+    "cases": [
+      8
+    ],
+    "note": "An input the program does not write takes its converted 1.x default."
+  },
+  "twoPerspective": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsRender(viewMode: perspective, rotateX: 0.2, fieldOfView: 60).write(o0)\nnoise().pointsBillboardRender(viewMode: perspective, rotateY: 0.5, posX: -9, viewScale: 2, fieldOfView: 100).write(o1)",
+    "proof": "all",
+    "cases": [
+      8
+    ],
+    "note": "The second renderer is folded against F, the first one's field of view."
+  },
+  "pointsOrtho": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsRender(viewMode: ortho, rotateX: 0.9, rotateZ: 2.2, posX: 8, posY: 3, viewScale: 1.4, fieldOfView: 40).write(o0)",
+    "proof": "square",
+    "cases": [
+      1,
+      8
+    ],
+    "note": "Orthographic: zoom is viewScale, and the field of view, which 1.x ignores, is dropped."
+  },
+  "pointsOrtho2d": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsRender(viewMode: ortho, rotateZ: 0.6, posX: 0.1, posY: -0.05, viewScale: 0.9).write(o0)",
+    "proof": "square",
+    "cases": [
+      1,
+      8
+    ],
+    "note": "A 2D-range particle system in orthographic mode."
+  },
+  "pointsFlat": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsRender(viewScale: 1.2, fieldOfView: 90).write(o0)",
+    "proof": null,
+    "cases": [
+      8
+    ],
+    "note": "Flat mode ignores the view inputs. The field of view is dropped."
+  },
+  "billboardDistances": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsBillboardRender(viewMode: perspective, posZ: -20, focalDistance: 60, sizeDistance: 120, brightnessDistance: 300, aperture: 2).write(o0)",
+    "proof": "all",
+    "cases": [
+      8
+    ],
+    "note": "The billboard distances are divided by 40, and aperture is unchanged."
+  },
+  "billboardDefaults": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsBillboardRender(viewMode: ortho).write(o0)",
+    "proof": "square",
+    "cases": [
+      1,
+      8
+    ],
+    "note": "The billboard distances take their converted defaults."
+  },
+  "boundRotationTranslation": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsRender(viewMode: perspective, rotateY: osc(type: oscKind.saw), posX: osc(type: oscKind.sine, min: 0.2, max: 0.7), posZ: osc(min: osc(type: oscKind.tri, min: 0.1, max: 0.3), max: 0.9)).write(o0)",
+    "proof": "all",
+    "cases": [
+      8
+    ],
+    "note": "Bindings remap their min and max, nested ones recursively."
+  },
+  "sizeDistanceBound": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsBillboardRender(viewMode: perspective, sizeDistance: osc(min: 0.2, max: 0.4)).write(o0)",
+    "proof": "all",
+    "cases": [
+      8
+    ],
+    "note": "The worked example: min and max are unchanged."
+  },
+  "sharedLet": {
+    "dsl": "search synth, render, synth3d\nlet o = osc(type: oscKind.tri, min: 0.2, max: 0.4, speed: 2, offset: 0.25, seed: 3)\nnoise(scaleX: o).pointsRender(viewMode: perspective, rotateY: o, posX: o, posY: o).write(o0)",
+    "proof": "all",
+    "cases": [
+      8
+    ],
+    "note": "A let read with different conversions, and as written, is copied into one let for each conversion."
+  },
+  "boundFieldOfView": {
+    "dsl": "search synth, render, synth3d\nlet fov = osc(type: oscKind.sine, min: 0.2, max: 0.6)\nnoise().pointsRender(viewMode: perspective, posX: 5, fieldOfView: fov).write(o0)",
+    "proof": "all",
+    "cases": [
+      8
+    ],
+    "note": "The field of view of the renderer that sets F, bound, goes to the camera's fov."
+  },
+  "boundViewScale": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsRender(viewMode: perspective, viewScale: osc(min: 0.1, max: 0.5)).write(o0)",
+    "proof": "all",
+    "cases": [
+      8
+    ],
+    "note": "A bound viewScale becomes a binding on zoom."
+  },
+  "landscapePerspective": {
+    "dsl": "search synth, render, synth3d\nnoise().renderLandscape3d(viewMode: perspective, rotateX: 0.4, rotateY: 0.2, posY: -10, posZ: 20, viewScale: 1.1, zoom: 1.5, panX: 0.1, panY: -0.05, fieldOfView: 70, lightDirection: vec3(0.3, 0.6, 0.2)).write(o0)",
+    "proof": "all",
+    "cases": [],
+    "note": "The landscape folds its own zoom into zoom, keeps its pan, and keeps its light."
+  },
+  "landscapeIsometric": {
+    "dsl": "search synth, render, synth3d\nnoise().renderLandscape3d(zoom: 1.3, panX: 0.05, lightDirection: vec3(-0.2, 0.9, 0.4), rotateX: 1, viewScale: 2).write(o0)",
+    "proof": "all",
+    "cases": [
+      2,
+      7
+    ],
+    "note": "The isometric view becomes a model rotation. Inputs 1.x ignores in this mode are dropped."
+  },
+  "landscapeIsometricDefaults": {
+    "dsl": "search synth, render, synth3d\nnoise().renderLandscape3d().write(o0)",
+    "proof": "all",
+    "cases": [
+      2,
+      7
+    ],
+    "note": "The landscape's defaults."
+  },
+  "landscapeZeroLight": {
+    "dsl": "search synth, render, synth3d\nnoise().renderLandscape3d(lightDirection: vec3(0.0005, 0.0005, 0.0005)).write(o0)",
+    "proof": "all",
+    "cases": [
+      2,
+      7
+    ],
+    "note": "A light whose squared length is at most 1e-6 in binary32 migrates as the rotated (0, 1, 0)."
+  },
+  "landscapeSmallLight": {
+    "dsl": "search synth, render, synth3d\nnoise().renderLandscape3d(lightDirection: vec3(0.0006, 0.0006, 0.0006)).write(o0)",
+    "proof": "all",
+    "cases": [
+      2,
+      7
+    ],
+    "note": "A light just above the threshold is normalized and rotated."
+  },
+  "landscapeLightBinary32": {
+    "dsl": "search synth, render, synth3d\nnoise().renderLandscape3d(lightDirection: vec3(0.001, 0, 0)).write(o0)",
+    "proof": "all",
+    "cases": [
+      2,
+      7
+    ],
+    "note": "The squared length is above 1e-6 in binary32, where the shader evaluates it, and exactly 1e-6 in binary64. The light is normalized."
+  },
+  "landscapeBoundZoom": {
+    "dsl": "search synth, render, synth3d\nnoise().renderLandscape3d(zoom: osc(type: oscKind.sine, min: 0.2, max: 0.8)).write(o0)",
+    "proof": "all",
+    "cases": [
+      2,
+      7
+    ],
+    "note": "A bound landscape zoom in the isometric view takes the isometric fit."
+  },
+  "landscapeBoundViewMode": {
+    "dsl": "search synth, render, synth3d\nnoise().renderLandscape3d(viewMode: osc(type: oscKind.square), fieldOfView: 90).write(o0)",
+    "proof": null,
+    "cases": [
+      2,
+      7
+    ],
+    "note": "A bound landscape view mode, which 1.x does not compile, migrates by the isometric row."
+  },
+  "firstPerspectiveSetsF": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsRender(viewMode: ortho, fieldOfView: 30).write(o0)\nnoise().renderLandscape3d(viewMode: perspective, fieldOfView: 80, viewScale: 0.9).write(o1)\nnoise().pointsBillboardRender(viewMode: perspective, fieldOfView: 50).write(o2)",
+    "proof": "square",
+    "cases": [
+      1,
+      8
+    ],
+    "note": "F is the field of view of the first renderer that can draw in perspective, in program order."
+  },
+  "boundViewModeSetsF": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsRender(viewMode: osc(type: oscKind.square, min: 0.8, max: 1), fieldOfView: 45).write(o0)\nnoise().renderLandscape3d(viewMode: perspective, fieldOfView: 80).write(o1)",
+    "proof": null,
+    "cases": [
+      8
+    ],
+    "note": "A particle renderer whose bound view mode reaches only perspective sets F."
+  },
+  "noPerspective": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsRender(viewMode: ortho).write(o0)\nnoise().renderLandscape3d().write(o1)",
+    "proof": "square",
+    "cases": [
+      1,
+      2,
+      7,
+      8
+    ],
+    "note": "With no renderer that can draw in perspective, F is 60."
+  },
+  "scenePerspective": {
+    "dsl": "search synth, render, synth3d\nscene(camera(pos: [0, 3, 8], target: [0, 0.5, 0], fov: 50), mesh(\"box\")).write(o0)\nnoise().pointsRender(viewMode: perspective, rotateX: 0.5, rotateY: 1.2, posX: 6, posZ: -15, viewScale: 1.2, fieldOfView: 65).write(o1)",
+    "proof": "all",
+    "cases": [
+      8
+    ],
+    "note": "Under a scene's camera the content transform composes with it."
+  },
+  "sceneOrtho": {
+    "dsl": "search synth, render, synth3d\nscene(camera(pos: [0, 3, 8], target: [0, 0.5, 0], fov: 50), mesh(\"box\")).write(o0)\nnoise().pointsRender(viewMode: ortho, rotateX: 0.5, posY: 4, viewScale: 1.1).write(o1)",
+    "proof": "square",
+    "cases": [
+      1,
+      8
+    ],
+    "note": "An orthographic renderer under the scene's camera."
+  },
+  "sceneIsometric": {
+    "dsl": "search synth, render, synth3d\nscene(camera(pos: [0, 3, 8], target: [0, 0.5, 0], fov: 50), mesh(\"box\")).write(o0)\nnoise().renderLandscape3d(zoom: 1.2, lightDirection: vec3(0.1, 0.8, 0.3)).write(o1)",
+    "proof": "all",
+    "cases": [
+      2,
+      7
+    ],
+    "note": "The isometric landscape under a scene: its light turns with the composed rotation."
+  },
+  "sceneLandscapePerspective": {
+    "dsl": "search synth, render, synth3d\nscene(camera(pos: [0, 3, 8], target: [0, 0.5, 0], fov: 50), mesh(\"box\")).write(o0)\nnoise().renderLandscape3d(viewMode: perspective, rotateY: 0.3, posZ: 10, fieldOfView: 70, lightDirection: vec3(0.2, 0.7, 0.4)).write(o1)",
+    "proof": "all",
+    "cases": [
+      7
+    ],
+    "note": "A perspective landscape under a scene."
+  },
+  "sceneTargetIsPosition": {
+    "dsl": "search synth, render, synth3d\nscene(camera(pos: [1, 2, 3], target: [1, 2, 3], up: [1, 0, 0], fov: 45), mesh(\"box\")).write(o0)\nnoise().pointsRender(viewMode: perspective, posX: 4, fieldOfView: 45).write(o1)",
+    "proof": "all",
+    "cases": [
+      8
+    ],
+    "note": "A scene camera whose target equals its position becomes the identity view."
+  },
+  "sceneDefaultCamera": {
+    "dsl": "search synth, render, synth3d\nscene(mesh(\"box\")).write(o0)\nnoise().pointsRender(viewMode: perspective, posY: 5).write(o1)",
+    "proof": "all",
+    "cases": [
+      8
+    ],
+    "note": "A scene with no camera node has 1.x's default camera."
+  },
+  "case3": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsRender(viewMode: perspective, fieldOfView: osc(type: oscKind.sine, min: 0.2, max: 0.6)).write(o0)\nnoise().pointsBillboardRender(viewMode: perspective, fieldOfView: 90).write(o1)",
+    "proof": null,
+    "cases": [
+      3,
+      8
+    ],
+    "note": "A bound field of view beside another renderer that can draw in perspective."
+  },
+  "case3Scene": {
+    "dsl": "search synth, render, synth3d\nscene(camera(pos: [0, 3, 8], target: [0, 0.5, 0], fov: 50), mesh(\"box\")).write(o0)\nnoise().pointsRender(viewMode: perspective, fieldOfView: osc(type: oscKind.saw, min: 0.25, max: 0.75)).write(o1)",
+    "proof": null,
+    "cases": [
+      3,
+      8
+    ],
+    "note": "A bound field of view in a scene program is folded at its value at time 0."
+  },
+  "case4": {
+    "dsl": "search synth, render, synth3d\nnoise().renderLandscape3d(viewMode: perspective, zoom: osc(type: oscKind.sine, min: 0.1, max: 0.4), viewScale: osc(type: oscKind.saw, offset: 0.5)).write(o0)",
+    "proof": null,
+    "cases": [
+      4
+    ],
+    "note": "A perspective landscape with zoom and viewScale bound."
+  },
+  "case5": {
+    "dsl": "search synth, render, synth3d\nscene(camera(pos: [0, 3, 8], target: [0, 0.5, 0], fov: 50), mesh(\"box\")).write(o0)\nnoise().pointsRender(viewMode: perspective, rotateY: osc(type: oscKind.saw)).write(o1)",
+    "proof": null,
+    "cases": [
+      5,
+      8
+    ],
+    "note": "A scene program whose renderer has a bound rotation."
+  },
+  "case6Zoom": {
+    "dsl": "search synth, render, synth3d\nnoise().pointsRender(viewMode: perspective, fieldOfView: 150).write(o0)\nnoise().pointsBillboardRender(viewMode: perspective, viewScale: 10, fieldOfView: 10).write(o1)",
+    "proof": null,
+    "cases": [
+      6,
+      8
+    ],
+    "note": "A folded zoom outside 0.01 to 100 is clamped."
+  },
+  "case6Translation": {
+    "dsl": "search synth, render, synth3d\nscene(camera(pos: [0, 0, 300], target: [0, 0, 0]), mesh(\"box\")).write(o0)\nnoise().pointsRender(viewMode: perspective).write(o1)",
+    "proof": null,
+    "cases": [
+      6,
+      8
+    ],
+    "note": "A composed translation beyond 100 world units is clamped."
+  },
+  "case9": {
+    "dsl": "search synth, render, synth3d\nnoise().renderLandscape3d(viewMode: perspective, fieldOfView: 80).write(o0)\nnoise().pointsRender(viewMode: osc(type: oscKind.square), viewScale: 1.5, fieldOfView: 40).write(o1)",
+    "proof": null,
+    "cases": [
+      1,
+      8,
+      9
+    ],
+    "note": "A bound view mode that can draw in perspective, with a field of view other than F."
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "legacy": [
+    "search synth, render\nshaders 1\nnoise().pointsRender(viewMode: perspective, rotateX: 1, posX: 4).write(o0)\nrender(o0)",
+    "search synth, render\nshaders 1.0\nnoise().pointsRender(viewMode: perspective, rotateX: 1, posX: 4).write(o0)\nrender(o0)",
+    "search synth, render\nshaders 1.0.353\nnoise().pointsRender(viewMode: perspective, rotateX: 1, posX: 4).write(o0)\nrender(o0)",
+    "search synth, render\nshaders 1.5.9\nnoise().pointsRender(viewMode: perspective, rotateX: 1, posX: 4).write(o0)\nrender(o0)"
+  ],
+  "other": [
+    "search synth, render\nshaders 2\nnoise().pointsRender(viewMode: perspective, rotateX: 1, posX: 4).write(o0)\nrender(o0)",
+    "search synth, render\nshaders 2.0.1\nnoise().pointsRender(viewMode: perspective, rotateX: 1, posX: 4).write(o0)\nrender(o0)"
+  ]
+}
