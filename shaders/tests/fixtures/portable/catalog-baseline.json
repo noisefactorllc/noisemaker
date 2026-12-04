@@ -509,6 +509,30 @@
       "effectId": "filter/text",
       "change": "changed",
       "commit": "f4a1382a1dc863bebe5a3204acfdec425a19c983"
+    },
+    {
+      "effectId": "render/renderLandscape3d",
+      "change": "changed",
+      "commit": "abf051a9971fb9e24e91b4041214e2a4d6139348",
+      "reason": "Use the program camera with world-space rotation and translation, isometric-fit zoom, and migrated lighting defaults."
+    },
+    {
+      "effectId": "points/heightGrid",
+      "change": "changed",
+      "commit": "71aeb041cebaf5cb7be70a59a663f1609425a991",
+      "reason": "Replace particle camera controls with rotation, translation and zoom, convert billboard distances to world units, and migrate the heightGrid default program to an explicit program camera."
+    },
+    {
+      "effectId": "render/pointsBillboardRender",
+      "change": "changed",
+      "commit": "71aeb041cebaf5cb7be70a59a663f1609425a991",
+      "reason": "Replace particle camera controls with rotation, translation and zoom, convert billboard distances to world units, and migrate the heightGrid default program to an explicit program camera."
+    },
+    {
+      "effectId": "render/pointsRender",
+      "change": "changed",
+      "commit": "71aeb041cebaf5cb7be70a59a663f1609425a991",
+      "reason": "Replace particle camera controls with rotation, translation and zoom, convert billboard distances to world units, and migrate the heightGrid default program to an explicit program camera."
     }
   ],
   "exportKinds": [
@@ -2892,7 +2916,7 @@
             "min": 0,
             "max": 100,
             "ui": {
-              "label": "refract a → b",
+              "label": "refract a \u2192 b",
               "control": "slider",
               "category": "refract"
             }
@@ -2904,7 +2928,7 @@
             "min": 0,
             "max": 100,
             "ui": {
-              "label": "refract b → a",
+              "label": "refract b \u2192 a",
               "control": "slider",
               "category": "refract"
             }
@@ -10066,7 +10090,7 @@
             "step": 0.01,
             "uniform": "replaceAlpha",
             "ui": {
-              "label": "matched α",
+              "label": "matched \u03b1",
               "control": "slider"
             }
           },
@@ -10078,7 +10102,7 @@
             "step": 0.01,
             "uniform": "keepAlpha",
             "ui": {
-              "label": "unmatched α",
+              "label": "unmatched \u03b1",
               "control": "slider"
             }
           }
@@ -12010,7 +12034,7 @@
             "max": 100,
             "uniform": "refractAAmt",
             "ui": {
-              "label": "refract a→b",
+              "label": "refract a\u2192b",
               "control": "slider",
               "category": "refract"
             }
@@ -12022,7 +12046,7 @@
             "max": 100,
             "uniform": "refractBAmt",
             "ui": {
-              "label": "refract b→a",
+              "label": "refract b\u2192a",
               "control": "slider",
               "category": "refract"
             }
@@ -31334,7 +31358,7 @@
           "source",
           "terrain"
         ],
-        "defaultProgram": "search synth, points, render\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotateX: 0.55, posY: -12, posZ: 22, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, sizeDistance: 150, brightnessDistance: 180, aperture: 1.5, focalDistance: 65)\n  .write(o0)\n\nrender(o0)"
+        "defaultProgram": "search synth, points, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)"
       }
     },
     "points/hydraulic": {
@@ -31658,7 +31682,7 @@
             "max": 30,
             "step": 0.5,
             "ui": {
-              "label": "kernel μ",
+              "label": "kernel \u03bc",
               "control": "slider",
               "category": "kernel"
             }
@@ -31671,7 +31695,7 @@
             "max": 10,
             "step": 0.1,
             "ui": {
-              "label": "kernel σ",
+              "label": "kernel \u03c3",
               "control": "slider",
               "category": "kernel"
             }
@@ -31684,7 +31708,7 @@
             "max": 2,
             "step": 0.01,
             "ui": {
-              "label": "growth μ",
+              "label": "growth \u03bc",
               "control": "slider",
               "category": "growth"
             }
@@ -31697,7 +31721,7 @@
             "max": 0.5,
             "step": 0.01,
             "ui": {
-              "label": "growth σ",
+              "label": "growth \u03c3",
               "control": "slider",
               "category": "growth"
             }
@@ -33944,54 +33968,46 @@
               "category": "view"
             }
           },
-          "rotateX": {
-            "type": "float",
-            "default": 0.3,
-            "uniform": "rotateX",
+          "rotation": {
+            "type": "vec3",
+            "default": [
+              17.1887,
+              0,
+              0
+            ],
+            "uniform": "rotation",
             "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
+            "max": 360,
             "ui": {
-              "label": "rotate x",
-              "control": "slider",
+              "label": "rotation",
+              "control": "vector3",
               "category": "view",
               "enabledBy": "viewMode"
             }
           },
-          "rotateY": {
-            "type": "float",
-            "default": 0,
-            "uniform": "rotateY",
-            "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
+          "translation": {
+            "type": "vec3",
+            "default": [
+              0,
+              0,
+              0
+            ],
+            "uniform": "translation",
+            "min": -100,
+            "max": 100,
             "ui": {
-              "label": "rotate y",
-              "control": "slider",
+              "label": "translation",
+              "control": "vector3",
               "category": "view",
               "enabledBy": "viewMode"
             }
           },
-          "rotateZ": {
-            "type": "float",
-            "default": 0,
-            "uniform": "rotateZ",
-            "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
-            "ui": {
-              "label": "rotate z",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": "viewMode"
-            }
-          },
-          "viewScale": {
+          "zoom": {
             "type": "float",
             "default": 0.8,
-            "uniform": "viewScale",
-            "min": 0.1,
-            "max": 10,
+            "uniform": "zoom",
+            "min": 0.01,
+            "max": 100,
             "step": 0.01,
             "ui": {
               "label": "zoom",
@@ -34000,72 +34016,13 @@
               "enabledBy": "viewMode"
             }
           },
-          "posX": {
-            "type": "float",
-            "default": 0,
-            "uniform": "posX",
-            "min": -50,
-            "max": 50,
-            "step": 0.1,
-            "ui": {
-              "label": "pos x",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": "viewMode"
-            }
-          },
-          "posY": {
-            "type": "float",
-            "default": 0,
-            "uniform": "posY",
-            "min": -50,
-            "max": 50,
-            "step": 0.1,
-            "ui": {
-              "label": "pos y",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": "viewMode"
-            }
-          },
-          "posZ": {
-            "type": "float",
-            "default": 0,
-            "uniform": "posZ",
-            "min": -200,
-            "max": 200,
-            "step": 0.1,
-            "ui": {
-              "label": "pos z",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": "viewMode"
-            }
-          },
-          "fieldOfView": {
-            "type": "float",
-            "default": 60,
-            "uniform": "fieldOfView",
-            "min": 10,
-            "max": 150,
-            "step": 1,
-            "ui": {
-              "label": "field of view",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": {
-                "param": "viewMode",
-                "eq": 2
-              }
-            }
-          },
           "sizeDistance": {
             "type": "float",
             "default": 0,
             "uniform": "sizeDistance",
             "min": 0,
-            "max": 500,
-            "step": 1,
+            "max": 12.5,
+            "step": 0.025,
             "ui": {
               "label": "size fade distance",
               "control": "slider",
@@ -34078,8 +34035,8 @@
             "default": 0,
             "uniform": "brightnessDistance",
             "min": 0,
-            "max": 500,
-            "step": 1,
+            "max": 12.5,
+            "step": 0.025,
             "ui": {
               "label": "brightness fade distance",
               "control": "slider",
@@ -34103,11 +34060,11 @@
           },
           "focalDistance": {
             "type": "float",
-            "default": 80,
+            "default": 2,
             "uniform": "focalDistance",
-            "min": 1,
-            "max": 500,
-            "step": 1,
+            "min": 0,
+            "max": 12.5,
+            "step": 0.025,
             "ui": {
               "label": "focal dist",
               "control": "slider",
@@ -34152,9 +34109,8 @@
             },
             "uniforms": {
               "viewMode": "viewMode",
-              "rotateX": "rotateX",
-              "rotateY": "rotateY",
-              "posZ": "posZ"
+              "rotation": "rotation",
+              "translation": "translation"
             },
             "outputs": {
               "fragColor": "depthOrderA"
@@ -34190,9 +34146,8 @@
             },
             "uniforms": {
               "viewMode": "viewMode",
-              "rotateX": "rotateX",
-              "rotateY": "rotateY",
-              "posZ": "posZ"
+              "rotation": "rotation",
+              "translation": "translation"
             },
             "outputs": {
               "fragColor": "depthOrderA"
@@ -34953,14 +34908,9 @@
               "rotationVar": "rotationVar",
               "seed": "seed",
               "viewMode": "viewMode",
-              "rotateX": "rotateX",
-              "rotateY": "rotateY",
-              "rotateZ": "rotateZ",
-              "viewScale": "viewScale",
-              "posX": "posX",
-              "posY": "posY",
-              "posZ": "posZ",
-              "fieldOfView": "fieldOfView",
+              "rotation": "rotation",
+              "translation": "translation",
+              "zoom": "zoom",
               "sizeDistance": "sizeDistance",
               "brightnessDistance": "brightnessDistance",
               "aperture": "aperture",
@@ -35021,14 +34971,9 @@
               "rotationVar": "rotationVar",
               "seed": "seed",
               "viewMode": "viewMode",
-              "rotateX": "rotateX",
-              "rotateY": "rotateY",
-              "rotateZ": "rotateZ",
-              "viewScale": "viewScale",
-              "posX": "posX",
-              "posY": "posY",
-              "posZ": "posZ",
-              "fieldOfView": "fieldOfView",
+              "rotation": "rotation",
+              "translation": "translation",
+              "zoom": "zoom",
               "sizeDistance": "sizeDistance",
               "brightnessDistance": "brightnessDistance",
               "aperture": "aperture",
@@ -35106,14 +35051,9 @@
               "rotationVar": "rotationVar",
               "seed": "seed",
               "viewMode": "viewMode",
-              "rotateX": "rotateX",
-              "rotateY": "rotateY",
-              "rotateZ": "rotateZ",
-              "viewScale": "viewScale",
-              "posX": "posX",
-              "posY": "posY",
-              "posZ": "posZ",
-              "fieldOfView": "fieldOfView",
+              "rotation": "rotation",
+              "translation": "translation",
+              "zoom": "zoom",
               "sizeDistance": "sizeDistance",
               "brightnessDistance": "brightnessDistance",
               "aperture": "aperture",
@@ -35164,14 +35104,9 @@
               "rotationVar": "rotationVar",
               "seed": "seed",
               "viewMode": "viewMode",
-              "rotateX": "rotateX",
-              "rotateY": "rotateY",
-              "rotateZ": "rotateZ",
-              "viewScale": "viewScale",
-              "posX": "posX",
-              "posY": "posY",
-              "posZ": "posZ",
-              "fieldOfView": "fieldOfView",
+              "rotation": "rotation",
+              "translation": "translation",
+              "zoom": "zoom",
               "sizeDistance": "sizeDistance",
               "brightnessDistance": "brightnessDistance",
               "aperture": "aperture",
@@ -35222,14 +35157,9 @@
               "rotationVar": "rotationVar",
               "seed": "seed",
               "viewMode": "viewMode",
-              "rotateX": "rotateX",
-              "rotateY": "rotateY",
-              "rotateZ": "rotateZ",
-              "viewScale": "viewScale",
-              "posX": "posX",
-              "posY": "posY",
-              "posZ": "posZ",
-              "fieldOfView": "fieldOfView",
+              "rotation": "rotation",
+              "translation": "translation",
+              "zoom": "zoom",
               "sizeDistance": "sizeDistance",
               "brightnessDistance": "brightnessDistance",
               "aperture": "aperture",
@@ -35283,14 +35213,9 @@
               "rotationVar": "rotationVar",
               "seed": "seed",
               "viewMode": "viewMode",
-              "rotateX": "rotateX",
-              "rotateY": "rotateY",
-              "rotateZ": "rotateZ",
-              "viewScale": "viewScale",
-              "posX": "posX",
-              "posY": "posY",
-              "posZ": "posZ",
-              "fieldOfView": "fieldOfView",
+              "rotation": "rotation",
+              "translation": "translation",
+              "zoom": "zoom",
               "sizeDistance": "sizeDistance",
               "brightnessDistance": "brightnessDistance",
               "aperture": "aperture",
@@ -35344,14 +35269,9 @@
               "rotationVar": "rotationVar",
               "seed": "seed",
               "viewMode": "viewMode",
-              "rotateX": "rotateX",
-              "rotateY": "rotateY",
-              "rotateZ": "rotateZ",
-              "viewScale": "viewScale",
-              "posX": "posX",
-              "posY": "posY",
-              "posZ": "posZ",
-              "fieldOfView": "fieldOfView",
+              "rotation": "rotation",
+              "translation": "translation",
+              "zoom": "zoom",
               "sizeDistance": "sizeDistance",
               "brightnessDistance": "brightnessDistance",
               "aperture": "aperture",
@@ -35405,14 +35325,9 @@
               "rotationVar": "rotationVar",
               "seed": "seed",
               "viewMode": "viewMode",
-              "rotateX": "rotateX",
-              "rotateY": "rotateY",
-              "rotateZ": "rotateZ",
-              "viewScale": "viewScale",
-              "posX": "posX",
-              "posY": "posY",
-              "posZ": "posZ",
-              "fieldOfView": "fieldOfView",
+              "rotation": "rotation",
+              "translation": "translation",
+              "zoom": "zoom",
               "sizeDistance": "sizeDistance",
               "brightnessDistance": "brightnessDistance",
               "aperture": "aperture",
@@ -35876,119 +35791,52 @@
               "category": "view"
             }
           },
-          "rotateX": {
-            "type": "float",
-            "default": 0.3,
-            "uniform": "rotateX",
+          "rotation": {
+            "type": "vec3",
+            "default": [
+              17.1887,
+              0,
+              0
+            ],
+            "uniform": "rotation",
             "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
+            "max": 360,
             "ui": {
-              "label": "rotate x",
-              "control": "slider",
+              "label": "rotation",
+              "control": "vector3",
               "category": "view",
               "enabledBy": "viewMode"
             }
           },
-          "rotateY": {
-            "type": "float",
-            "default": 0,
-            "uniform": "rotateY",
-            "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
+          "translation": {
+            "type": "vec3",
+            "default": [
+              0,
+              0,
+              0
+            ],
+            "uniform": "translation",
+            "min": -100,
+            "max": 100,
             "ui": {
-              "label": "rotate y",
-              "control": "slider",
+              "label": "translation",
+              "control": "vector3",
               "category": "view",
               "enabledBy": "viewMode"
             }
           },
-          "rotateZ": {
-            "type": "float",
-            "default": 0,
-            "uniform": "rotateZ",
-            "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
-            "ui": {
-              "label": "rotate z",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": "viewMode"
-            }
-          },
-          "viewScale": {
+          "zoom": {
             "type": "float",
             "default": 0.8,
-            "uniform": "viewScale",
-            "min": 0.1,
-            "max": 10,
+            "uniform": "zoom",
+            "min": 0.01,
+            "max": 100,
             "step": 0.01,
             "ui": {
               "label": "zoom",
               "control": "slider",
               "category": "view",
               "enabledBy": "viewMode"
-            }
-          },
-          "posX": {
-            "type": "float",
-            "default": 0,
-            "uniform": "posX",
-            "min": -50,
-            "max": 50,
-            "step": 0.1,
-            "ui": {
-              "label": "pos x",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": "viewMode"
-            }
-          },
-          "posY": {
-            "type": "float",
-            "default": 0,
-            "uniform": "posY",
-            "min": -50,
-            "max": 50,
-            "step": 0.1,
-            "ui": {
-              "label": "pos y",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": "viewMode"
-            }
-          },
-          "posZ": {
-            "type": "float",
-            "default": 0,
-            "uniform": "posZ",
-            "min": -200,
-            "max": 200,
-            "step": 0.1,
-            "ui": {
-              "label": "pos z",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": "viewMode"
-            }
-          },
-          "fieldOfView": {
-            "type": "float",
-            "default": 60,
-            "uniform": "fieldOfView",
-            "min": 10,
-            "max": 150,
-            "step": 1,
-            "ui": {
-              "label": "field of view",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": {
-                "param": "viewMode",
-                "eq": 2
-              }
             }
           },
           "matteOpacity": {
@@ -36042,14 +35890,9 @@
             "uniforms": {
               "density": "density",
               "viewMode": "viewMode",
-              "rotateX": "rotateX",
-              "rotateY": "rotateY",
-              "rotateZ": "rotateZ",
-              "viewScale": "viewScale",
-              "posX": "posX",
-              "posY": "posY",
-              "posZ": "posZ",
-              "fieldOfView": "fieldOfView"
+              "rotation": "rotation",
+              "translation": "translation",
+              "zoom": "zoom"
             },
             "outputs": {
               "fragColor": "global_points_trail"
@@ -36079,14 +35922,9 @@
             "uniforms": {
               "density": "density",
               "viewMode": "viewMode",
-              "rotateX": "rotateX",
-              "rotateY": "rotateY",
-              "rotateZ": "rotateZ",
-              "viewScale": "viewScale",
-              "posX": "posX",
-              "posY": "posY",
-              "posZ": "posZ",
-              "fieldOfView": "fieldOfView"
+              "rotation": "rotation",
+              "translation": "translation",
+              "zoom": "zoom"
             },
             "outputs": {
               "fragColor": "global_points_trail"
@@ -36116,14 +35954,9 @@
             "uniforms": {
               "density": "density",
               "viewMode": "viewMode",
-              "rotateX": "rotateX",
-              "rotateY": "rotateY",
-              "rotateZ": "rotateZ",
-              "viewScale": "viewScale",
-              "posX": "posX",
-              "posY": "posY",
-              "posZ": "posZ",
-              "fieldOfView": "fieldOfView"
+              "rotation": "rotation",
+              "translation": "translation",
+              "zoom": "zoom"
             },
             "outputs": {
               "fragColor": "global_points_trail"
@@ -36791,9 +36624,9 @@
           },
           "zoom": {
             "type": "float",
-            "default": 1,
-            "min": 0.25,
-            "max": 4,
+            "default": 0.567012,
+            "min": 0.01,
+            "max": 100,
             "uniform": "zoom",
             "ui": {
               "label": "zoom",
@@ -36825,9 +36658,9 @@
           "lightDirection": {
             "type": "vec3",
             "default": [
-              -0.4,
-              0.85,
-              0.6
+              -0.634361,
+              0.549373,
+              0.543852
             ],
             "uniform": "lightDirection",
             "min": -1,
@@ -36908,135 +36741,38 @@
               "category": "view"
             }
           },
-          "rotateX": {
-            "type": "float",
-            "default": 0.3,
+          "rotation": {
+            "type": "vec3",
+            "default": [
+              45,
+              324.73561,
+              330
+            ],
             "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
-            "uniform": "rotateX",
-            "ui": {
-              "label": "rotate x",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": {
-                "param": "viewMode",
-                "eq": 2
-              }
-            }
-          },
-          "rotateY": {
-            "type": "float",
-            "default": 0,
-            "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
-            "uniform": "rotateY",
-            "ui": {
-              "label": "rotate y",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": {
-                "param": "viewMode",
-                "eq": 2
-              }
-            }
-          },
-          "rotateZ": {
-            "type": "float",
-            "default": 0,
-            "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
-            "uniform": "rotateZ",
-            "ui": {
-              "label": "rotate z",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": {
-                "param": "viewMode",
-                "eq": 2
-              }
-            }
-          },
-          "viewScale": {
-            "type": "float",
-            "default": 0.8,
-            "min": 0.1,
-            "max": 10,
-            "step": 0.01,
-            "uniform": "viewScale",
-            "ui": {
-              "label": "zoom",
-              "control": false
-            }
-          },
-          "posX": {
-            "type": "float",
-            "default": 0,
-            "min": -50,
-            "max": 50,
+            "max": 360,
             "step": 0.1,
-            "uniform": "posX",
+            "uniform": "rotation",
             "ui": {
-              "label": "pos x",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": {
-                "param": "viewMode",
-                "eq": 2
-              }
+              "label": "rotation",
+              "control": "vector3",
+              "category": "view"
             }
           },
-          "posY": {
-            "type": "float",
-            "default": 0,
-            "min": -50,
-            "max": 50,
-            "step": 0.1,
-            "uniform": "posY",
+          "translation": {
+            "type": "vec3",
+            "default": [
+              0,
+              0,
+              0
+            ],
+            "min": -100,
+            "max": 100,
+            "step": 0.01,
+            "uniform": "translation",
             "ui": {
-              "label": "pos y",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": {
-                "param": "viewMode",
-                "eq": 2
-              }
-            }
-          },
-          "posZ": {
-            "type": "float",
-            "default": 0,
-            "min": -200,
-            "max": 200,
-            "step": 0.1,
-            "uniform": "posZ",
-            "ui": {
-              "label": "pos z",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": {
-                "param": "viewMode",
-                "eq": 2
-              }
-            }
-          },
-          "fieldOfView": {
-            "type": "float",
-            "default": 60,
-            "min": 10,
-            "max": 150,
-            "step": 1,
-            "uniform": "fieldOfView",
-            "ui": {
-              "label": "field of view",
-              "control": "slider",
-              "category": "view",
-              "enabledBy": {
-                "param": "viewMode",
-                "eq": 2
-              }
+              "label": "translation",
+              "control": "vector3",
+              "category": "view"
             }
           },
           "filtering": {
@@ -37078,7 +36814,7 @@
         },
         "outputTex3d": "inputTex3d",
         "outputGeo": "screenGeoBuffer",
-        "defaultProgram": "search synth, synth3d, render\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(zoom: 1.4, panY: -0.31, viewMode: perspective, rotateX: 0.77, rotateY: 5.66, rotateZ: 5.77, posZ: -40).write(o0)\nrender(o0)"
+        "defaultProgram": "search synth, synth3d, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)"
       }
     },
     "render/renderLit3d": {
@@ -43789,7 +43525,7 @@
             ],
             "uniform": "zone0_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43806,7 +43542,7 @@
             ],
             "uniform": "zone0_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43823,7 +43559,7 @@
             ],
             "uniform": "zone0_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43840,7 +43576,7 @@
             ],
             "uniform": "zone0_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43857,7 +43593,7 @@
             ],
             "uniform": "zone0_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43874,7 +43610,7 @@
             ],
             "uniform": "zone0_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43891,7 +43627,7 @@
             ],
             "uniform": "zone0_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43908,7 +43644,7 @@
             ],
             "uniform": "zone0_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43925,7 +43661,7 @@
             ],
             "uniform": "zone0_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43942,7 +43678,7 @@
             ],
             "uniform": "zone0_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43959,7 +43695,7 @@
             ],
             "uniform": "zone0_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43976,7 +43712,7 @@
             ],
             "uniform": "zone0_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43993,7 +43729,7 @@
             ],
             "uniform": "zone0_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44010,7 +43746,7 @@
             ],
             "uniform": "zone0_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44027,7 +43763,7 @@
             ],
             "uniform": "zone0_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44044,7 +43780,7 @@
             ],
             "uniform": "zone0_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44061,7 +43797,7 @@
             ],
             "uniform": "zone0_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44078,7 +43814,7 @@
             ],
             "uniform": "zone0_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44095,7 +43831,7 @@
             ],
             "uniform": "zone0_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44112,7 +43848,7 @@
             ],
             "uniform": "zone0_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44129,7 +43865,7 @@
             ],
             "uniform": "zone0_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44146,7 +43882,7 @@
             ],
             "uniform": "zone0_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44163,7 +43899,7 @@
             ],
             "uniform": "zone0_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44180,7 +43916,7 @@
             ],
             "uniform": "zone0_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44197,7 +43933,7 @@
             ],
             "uniform": "zone0_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44214,7 +43950,7 @@
             ],
             "uniform": "zone0_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44231,7 +43967,7 @@
             ],
             "uniform": "zone0_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44248,7 +43984,7 @@
             ],
             "uniform": "zone0_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44265,7 +44001,7 @@
             ],
             "uniform": "zone0_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44282,7 +44018,7 @@
             ],
             "uniform": "zone0_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44299,7 +44035,7 @@
             ],
             "uniform": "zone0_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44316,7 +44052,7 @@
             ],
             "uniform": "zone0_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44396,7 +44132,7 @@
             ],
             "uniform": "zone1_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44413,7 +44149,7 @@
             ],
             "uniform": "zone1_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44430,7 +44166,7 @@
             ],
             "uniform": "zone1_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44447,7 +44183,7 @@
             ],
             "uniform": "zone1_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44464,7 +44200,7 @@
             ],
             "uniform": "zone1_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44481,7 +44217,7 @@
             ],
             "uniform": "zone1_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44498,7 +44234,7 @@
             ],
             "uniform": "zone1_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44515,7 +44251,7 @@
             ],
             "uniform": "zone1_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44532,7 +44268,7 @@
             ],
             "uniform": "zone1_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44549,7 +44285,7 @@
             ],
             "uniform": "zone1_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44566,7 +44302,7 @@
             ],
             "uniform": "zone1_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44583,7 +44319,7 @@
             ],
             "uniform": "zone1_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44600,7 +44336,7 @@
             ],
             "uniform": "zone1_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44617,7 +44353,7 @@
             ],
             "uniform": "zone1_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44634,7 +44370,7 @@
             ],
             "uniform": "zone1_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44651,7 +44387,7 @@
             ],
             "uniform": "zone1_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44668,7 +44404,7 @@
             ],
             "uniform": "zone1_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44685,7 +44421,7 @@
             ],
             "uniform": "zone1_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44702,7 +44438,7 @@
             ],
             "uniform": "zone1_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44719,7 +44455,7 @@
             ],
             "uniform": "zone1_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44736,7 +44472,7 @@
             ],
             "uniform": "zone1_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44753,7 +44489,7 @@
             ],
             "uniform": "zone1_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44770,7 +44506,7 @@
             ],
             "uniform": "zone1_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44787,7 +44523,7 @@
             ],
             "uniform": "zone1_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44804,7 +44540,7 @@
             ],
             "uniform": "zone1_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44821,7 +44557,7 @@
             ],
             "uniform": "zone1_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44838,7 +44574,7 @@
             ],
             "uniform": "zone1_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44855,7 +44591,7 @@
             ],
             "uniform": "zone1_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44872,7 +44608,7 @@
             ],
             "uniform": "zone1_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44889,7 +44625,7 @@
             ],
             "uniform": "zone1_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44906,7 +44642,7 @@
             ],
             "uniform": "zone1_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44923,7 +44659,7 @@
             ],
             "uniform": "zone1_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45003,7 +44739,7 @@
             ],
             "uniform": "zone2_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45020,7 +44756,7 @@
             ],
             "uniform": "zone2_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45037,7 +44773,7 @@
             ],
             "uniform": "zone2_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45054,7 +44790,7 @@
             ],
             "uniform": "zone2_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45071,7 +44807,7 @@
             ],
             "uniform": "zone2_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45088,7 +44824,7 @@
             ],
             "uniform": "zone2_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45105,7 +44841,7 @@
             ],
             "uniform": "zone2_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45122,7 +44858,7 @@
             ],
             "uniform": "zone2_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45139,7 +44875,7 @@
             ],
             "uniform": "zone2_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45156,7 +44892,7 @@
             ],
             "uniform": "zone2_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45173,7 +44909,7 @@
             ],
             "uniform": "zone2_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45190,7 +44926,7 @@
             ],
             "uniform": "zone2_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45207,7 +44943,7 @@
             ],
             "uniform": "zone2_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45224,7 +44960,7 @@
             ],
             "uniform": "zone2_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45241,7 +44977,7 @@
             ],
             "uniform": "zone2_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45258,7 +44994,7 @@
             ],
             "uniform": "zone2_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45275,7 +45011,7 @@
             ],
             "uniform": "zone2_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45292,7 +45028,7 @@
             ],
             "uniform": "zone2_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45309,7 +45045,7 @@
             ],
             "uniform": "zone2_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45326,7 +45062,7 @@
             ],
             "uniform": "zone2_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45343,7 +45079,7 @@
             ],
             "uniform": "zone2_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45360,7 +45096,7 @@
             ],
             "uniform": "zone2_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45377,7 +45113,7 @@
             ],
             "uniform": "zone2_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45394,7 +45130,7 @@
             ],
             "uniform": "zone2_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45411,7 +45147,7 @@
             ],
             "uniform": "zone2_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45428,7 +45164,7 @@
             ],
             "uniform": "zone2_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45445,7 +45181,7 @@
             ],
             "uniform": "zone2_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45462,7 +45198,7 @@
             ],
             "uniform": "zone2_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45479,7 +45215,7 @@
             ],
             "uniform": "zone2_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45496,7 +45232,7 @@
             ],
             "uniform": "zone2_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45513,7 +45249,7 @@
             ],
             "uniform": "zone2_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45530,7 +45266,7 @@
             ],
             "uniform": "zone2_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45610,7 +45346,7 @@
             ],
             "uniform": "zone3_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45627,7 +45363,7 @@
             ],
             "uniform": "zone3_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45644,7 +45380,7 @@
             ],
             "uniform": "zone3_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45661,7 +45397,7 @@
             ],
             "uniform": "zone3_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45678,7 +45414,7 @@
             ],
             "uniform": "zone3_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45695,7 +45431,7 @@
             ],
             "uniform": "zone3_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45712,7 +45448,7 @@
             ],
             "uniform": "zone3_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45729,7 +45465,7 @@
             ],
             "uniform": "zone3_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45746,7 +45482,7 @@
             ],
             "uniform": "zone3_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45763,7 +45499,7 @@
             ],
             "uniform": "zone3_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45780,7 +45516,7 @@
             ],
             "uniform": "zone3_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45797,7 +45533,7 @@
             ],
             "uniform": "zone3_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45814,7 +45550,7 @@
             ],
             "uniform": "zone3_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45831,7 +45567,7 @@
             ],
             "uniform": "zone3_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45848,7 +45584,7 @@
             ],
             "uniform": "zone3_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45865,7 +45601,7 @@
             ],
             "uniform": "zone3_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45882,7 +45618,7 @@
             ],
             "uniform": "zone3_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45899,7 +45635,7 @@
             ],
             "uniform": "zone3_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45916,7 +45652,7 @@
             ],
             "uniform": "zone3_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45933,7 +45669,7 @@
             ],
             "uniform": "zone3_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45950,7 +45686,7 @@
             ],
             "uniform": "zone3_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45967,7 +45703,7 @@
             ],
             "uniform": "zone3_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45984,7 +45720,7 @@
             ],
             "uniform": "zone3_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46001,7 +45737,7 @@
             ],
             "uniform": "zone3_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46018,7 +45754,7 @@
             ],
             "uniform": "zone3_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46035,7 +45771,7 @@
             ],
             "uniform": "zone3_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46052,7 +45788,7 @@
             ],
             "uniform": "zone3_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46069,7 +45805,7 @@
             ],
             "uniform": "zone3_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46086,7 +45822,7 @@
             ],
             "uniform": "zone3_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46103,7 +45839,7 @@
             ],
             "uniform": "zone3_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46120,7 +45856,7 @@
             ],
             "uniform": "zone3_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46137,7 +45873,7 @@
             ],
             "uniform": "zone3_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46217,7 +45953,7 @@
             ],
             "uniform": "zone4_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46234,7 +45970,7 @@
             ],
             "uniform": "zone4_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46251,7 +45987,7 @@
             ],
             "uniform": "zone4_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46268,7 +46004,7 @@
             ],
             "uniform": "zone4_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46285,7 +46021,7 @@
             ],
             "uniform": "zone4_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46302,7 +46038,7 @@
             ],
             "uniform": "zone4_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46319,7 +46055,7 @@
             ],
             "uniform": "zone4_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46336,7 +46072,7 @@
             ],
             "uniform": "zone4_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46353,7 +46089,7 @@
             ],
             "uniform": "zone4_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46370,7 +46106,7 @@
             ],
             "uniform": "zone4_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46387,7 +46123,7 @@
             ],
             "uniform": "zone4_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46404,7 +46140,7 @@
             ],
             "uniform": "zone4_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46421,7 +46157,7 @@
             ],
             "uniform": "zone4_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46438,7 +46174,7 @@
             ],
             "uniform": "zone4_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46455,7 +46191,7 @@
             ],
             "uniform": "zone4_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46472,7 +46208,7 @@
             ],
             "uniform": "zone4_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46489,7 +46225,7 @@
             ],
             "uniform": "zone4_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46506,7 +46242,7 @@
             ],
             "uniform": "zone4_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46523,7 +46259,7 @@
             ],
             "uniform": "zone4_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46540,7 +46276,7 @@
             ],
             "uniform": "zone4_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46557,7 +46293,7 @@
             ],
             "uniform": "zone4_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46574,7 +46310,7 @@
             ],
             "uniform": "zone4_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46591,7 +46327,7 @@
             ],
             "uniform": "zone4_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46608,7 +46344,7 @@
             ],
             "uniform": "zone4_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46625,7 +46361,7 @@
             ],
             "uniform": "zone4_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46642,7 +46378,7 @@
             ],
             "uniform": "zone4_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46659,7 +46395,7 @@
             ],
             "uniform": "zone4_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46676,7 +46412,7 @@
             ],
             "uniform": "zone4_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46693,7 +46429,7 @@
             ],
             "uniform": "zone4_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46710,7 +46446,7 @@
             ],
             "uniform": "zone4_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46727,7 +46463,7 @@
             ],
             "uniform": "zone4_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46744,7 +46480,7 @@
             ],
             "uniform": "zone4_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46824,7 +46560,7 @@
             ],
             "uniform": "zone5_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46841,7 +46577,7 @@
             ],
             "uniform": "zone5_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46858,7 +46594,7 @@
             ],
             "uniform": "zone5_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46875,7 +46611,7 @@
             ],
             "uniform": "zone5_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46892,7 +46628,7 @@
             ],
             "uniform": "zone5_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46909,7 +46645,7 @@
             ],
             "uniform": "zone5_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46926,7 +46662,7 @@
             ],
             "uniform": "zone5_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46943,7 +46679,7 @@
             ],
             "uniform": "zone5_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46960,7 +46696,7 @@
             ],
             "uniform": "zone5_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46977,7 +46713,7 @@
             ],
             "uniform": "zone5_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46994,7 +46730,7 @@
             ],
             "uniform": "zone5_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47011,7 +46747,7 @@
             ],
             "uniform": "zone5_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47028,7 +46764,7 @@
             ],
             "uniform": "zone5_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47045,7 +46781,7 @@
             ],
             "uniform": "zone5_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47062,7 +46798,7 @@
             ],
             "uniform": "zone5_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47079,7 +46815,7 @@
             ],
             "uniform": "zone5_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47096,7 +46832,7 @@
             ],
             "uniform": "zone5_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47113,7 +46849,7 @@
             ],
             "uniform": "zone5_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47130,7 +46866,7 @@
             ],
             "uniform": "zone5_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47147,7 +46883,7 @@
             ],
             "uniform": "zone5_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47164,7 +46900,7 @@
             ],
             "uniform": "zone5_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47181,7 +46917,7 @@
             ],
             "uniform": "zone5_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47198,7 +46934,7 @@
             ],
             "uniform": "zone5_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47215,7 +46951,7 @@
             ],
             "uniform": "zone5_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47232,7 +46968,7 @@
             ],
             "uniform": "zone5_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47249,7 +46985,7 @@
             ],
             "uniform": "zone5_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47266,7 +47002,7 @@
             ],
             "uniform": "zone5_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47283,7 +47019,7 @@
             ],
             "uniform": "zone5_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47300,7 +47036,7 @@
             ],
             "uniform": "zone5_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47317,7 +47053,7 @@
             ],
             "uniform": "zone5_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47334,7 +47070,7 @@
             ],
             "uniform": "zone5_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47351,7 +47087,7 @@
             ],
             "uniform": "zone5_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47431,7 +47167,7 @@
             ],
             "uniform": "zone6_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47448,7 +47184,7 @@
             ],
             "uniform": "zone6_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47465,7 +47201,7 @@
             ],
             "uniform": "zone6_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47482,7 +47218,7 @@
             ],
             "uniform": "zone6_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47499,7 +47235,7 @@
             ],
             "uniform": "zone6_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47516,7 +47252,7 @@
             ],
             "uniform": "zone6_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47533,7 +47269,7 @@
             ],
             "uniform": "zone6_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47550,7 +47286,7 @@
             ],
             "uniform": "zone6_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47567,7 +47303,7 @@
             ],
             "uniform": "zone6_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47584,7 +47320,7 @@
             ],
             "uniform": "zone6_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47601,7 +47337,7 @@
             ],
             "uniform": "zone6_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47618,7 +47354,7 @@
             ],
             "uniform": "zone6_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47635,7 +47371,7 @@
             ],
             "uniform": "zone6_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47652,7 +47388,7 @@
             ],
             "uniform": "zone6_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47669,7 +47405,7 @@
             ],
             "uniform": "zone6_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47686,7 +47422,7 @@
             ],
             "uniform": "zone6_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47703,7 +47439,7 @@
             ],
             "uniform": "zone6_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47720,7 +47456,7 @@
             ],
             "uniform": "zone6_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47737,7 +47473,7 @@
             ],
             "uniform": "zone6_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47754,7 +47490,7 @@
             ],
             "uniform": "zone6_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47771,7 +47507,7 @@
             ],
             "uniform": "zone6_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47788,7 +47524,7 @@
             ],
             "uniform": "zone6_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47805,7 +47541,7 @@
             ],
             "uniform": "zone6_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47822,7 +47558,7 @@
             ],
             "uniform": "zone6_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47839,7 +47575,7 @@
             ],
             "uniform": "zone6_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47856,7 +47592,7 @@
             ],
             "uniform": "zone6_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47873,7 +47609,7 @@
             ],
             "uniform": "zone6_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47890,7 +47626,7 @@
             ],
             "uniform": "zone6_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47907,7 +47643,7 @@
             ],
             "uniform": "zone6_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47924,7 +47660,7 @@
             ],
             "uniform": "zone6_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47941,7 +47677,7 @@
             ],
             "uniform": "zone6_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47958,7 +47694,7 @@
             ],
             "uniform": "zone6_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48038,7 +47774,7 @@
             ],
             "uniform": "zone7_v0",
             "ui": {
-              "label": "verts 0–1",
+              "label": "verts 0\u20131",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48055,7 +47791,7 @@
             ],
             "uniform": "zone7_v1",
             "ui": {
-              "label": "verts 2–3",
+              "label": "verts 2\u20133",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48072,7 +47808,7 @@
             ],
             "uniform": "zone7_v2",
             "ui": {
-              "label": "verts 4–5",
+              "label": "verts 4\u20135",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48089,7 +47825,7 @@
             ],
             "uniform": "zone7_v3",
             "ui": {
-              "label": "verts 6–7",
+              "label": "verts 6\u20137",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48106,7 +47842,7 @@
             ],
             "uniform": "zone7_v4",
             "ui": {
-              "label": "verts 8–9",
+              "label": "verts 8\u20139",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48123,7 +47859,7 @@
             ],
             "uniform": "zone7_v5",
             "ui": {
-              "label": "verts 10–11",
+              "label": "verts 10\u201311",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48140,7 +47876,7 @@
             ],
             "uniform": "zone7_v6",
             "ui": {
-              "label": "verts 12–13",
+              "label": "verts 12\u201313",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48157,7 +47893,7 @@
             ],
             "uniform": "zone7_v7",
             "ui": {
-              "label": "verts 14–15",
+              "label": "verts 14\u201315",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48174,7 +47910,7 @@
             ],
             "uniform": "zone7_v8",
             "ui": {
-              "label": "verts 16–17",
+              "label": "verts 16\u201317",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48191,7 +47927,7 @@
             ],
             "uniform": "zone7_v9",
             "ui": {
-              "label": "verts 18–19",
+              "label": "verts 18\u201319",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48208,7 +47944,7 @@
             ],
             "uniform": "zone7_v10",
             "ui": {
-              "label": "verts 20–21",
+              "label": "verts 20\u201321",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48225,7 +47961,7 @@
             ],
             "uniform": "zone7_v11",
             "ui": {
-              "label": "verts 22–23",
+              "label": "verts 22\u201323",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48242,7 +47978,7 @@
             ],
             "uniform": "zone7_v12",
             "ui": {
-              "label": "verts 24–25",
+              "label": "verts 24\u201325",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48259,7 +47995,7 @@
             ],
             "uniform": "zone7_v13",
             "ui": {
-              "label": "verts 26–27",
+              "label": "verts 26\u201327",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48276,7 +48012,7 @@
             ],
             "uniform": "zone7_v14",
             "ui": {
-              "label": "verts 28–29",
+              "label": "verts 28\u201329",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48293,7 +48029,7 @@
             ],
             "uniform": "zone7_v15",
             "ui": {
-              "label": "verts 30–31",
+              "label": "verts 30\u201331",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48310,7 +48046,7 @@
             ],
             "uniform": "zone7_v16",
             "ui": {
-              "label": "verts 32–33",
+              "label": "verts 32\u201333",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48327,7 +48063,7 @@
             ],
             "uniform": "zone7_v17",
             "ui": {
-              "label": "verts 34–35",
+              "label": "verts 34\u201335",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48344,7 +48080,7 @@
             ],
             "uniform": "zone7_v18",
             "ui": {
-              "label": "verts 36–37",
+              "label": "verts 36\u201337",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48361,7 +48097,7 @@
             ],
             "uniform": "zone7_v19",
             "ui": {
-              "label": "verts 38–39",
+              "label": "verts 38\u201339",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48378,7 +48114,7 @@
             ],
             "uniform": "zone7_v20",
             "ui": {
-              "label": "verts 40–41",
+              "label": "verts 40\u201341",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48395,7 +48131,7 @@
             ],
             "uniform": "zone7_v21",
             "ui": {
-              "label": "verts 42–43",
+              "label": "verts 42\u201343",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48412,7 +48148,7 @@
             ],
             "uniform": "zone7_v22",
             "ui": {
-              "label": "verts 44–45",
+              "label": "verts 44\u201345",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48429,7 +48165,7 @@
             ],
             "uniform": "zone7_v23",
             "ui": {
-              "label": "verts 46–47",
+              "label": "verts 46\u201347",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48446,7 +48182,7 @@
             ],
             "uniform": "zone7_v24",
             "ui": {
-              "label": "verts 48–49",
+              "label": "verts 48\u201349",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48463,7 +48199,7 @@
             ],
             "uniform": "zone7_v25",
             "ui": {
-              "label": "verts 50–51",
+              "label": "verts 50\u201351",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48480,7 +48216,7 @@
             ],
             "uniform": "zone7_v26",
             "ui": {
-              "label": "verts 52–53",
+              "label": "verts 52\u201353",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48497,7 +48233,7 @@
             ],
             "uniform": "zone7_v27",
             "ui": {
-              "label": "verts 54–55",
+              "label": "verts 54\u201355",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48514,7 +48250,7 @@
             ],
             "uniform": "zone7_v28",
             "ui": {
-              "label": "verts 56–57",
+              "label": "verts 56\u201357",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48531,7 +48267,7 @@
             ],
             "uniform": "zone7_v29",
             "ui": {
-              "label": "verts 58–59",
+              "label": "verts 58\u201359",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48548,7 +48284,7 @@
             ],
             "uniform": "zone7_v30",
             "ui": {
-              "label": "verts 60–61",
+              "label": "verts 60\u201361",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48565,7 +48301,7 @@
             ],
             "uniform": "zone7_v31",
             "ui": {
-              "label": "verts 62–63",
+              "label": "verts 62\u201363",
               "control": "slider",
               "hidden": true,
               "format": "vector",

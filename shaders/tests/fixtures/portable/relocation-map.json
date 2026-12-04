@@ -614,6 +614,26 @@
         "shaders/tests/test_portable_catalog_contracts.mjs": {
             "role": "generated-module",
             "note": "loads every generated definition and its real shaders in an isolated realm to compare native package language, initial-state and execution graph contracts"
+        },
+        "shaders/tests/fixtures/migration/migrated-programs.json": {
+            "role": "fixture"
+        },
+        "shaders/tests/test_migration_directive.mjs": {
+            "role": "generated-module"
+        },
+        "shaders/tests/test_migration_draw_keys.mjs": {
+            "role": "generated-module"
+        },
+        "shaders/tests/test_program_camera.mjs": {
+            "role": "generated-module",
+            "note": "loads a generated effect and the Portable definition normalizer to exercise program camera inputs"
+        },
+        "shaders/tests/test_vec3_bound_components.mjs": {
+            "role": "generated-module",
+            "note": "loads generated effects and the Portable definition normalizer to exercise bound vector components"
+        },
+        "shaders/tests/test_view_context.js": {
+            "role": "portable-package"
         }
     }
 }

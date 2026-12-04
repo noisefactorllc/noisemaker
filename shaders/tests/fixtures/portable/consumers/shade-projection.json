@@ -18724,97 +18724,109 @@
     ],
     "globals": {
       "heightTex": {
-        "name": "heightTex",
         "type": "surface",
-        "uniform": "heightTex",
         "default": "inputTex",
         "ui": {
           "label": "height map",
           "category": "source"
-        }
+        },
+        "name": "heightTex",
+        "uniform": "heightTex"
       },
       "diffuseTex": {
-        "name": "diffuseTex",
         "type": "surface",
-        "uniform": "diffuseTex",
         "default": "inputTex",
         "ui": {
           "label": "diffuse map",
           "category": "source"
-        }
+        },
+        "name": "diffuseTex",
+        "uniform": "diffuseTex"
       },
       "gridScale": {
-        "name": "gridScale",
         "type": "float",
-        "uniform": "gridScale",
         "default": 80,
         "min": 1,
         "max": 400,
         "step": 1,
+        "uniform": "gridScale",
         "ui": {
           "label": "grid width",
           "control": "slider",
           "category": "terrain"
-        }
+        },
+        "name": "gridScale"
       },
       "heightScale": {
-        "name": "heightScale",
         "type": "float",
-        "uniform": "heightScale",
         "default": 20,
         "min": -100,
         "max": 100,
         "step": 0.1,
+        "uniform": "heightScale",
         "ui": {
           "label": "height",
           "control": "slider",
           "category": "terrain"
-        }
+        },
+        "name": "heightScale"
       },
       "heightOffset": {
-        "name": "heightOffset",
         "type": "float",
-        "uniform": "heightOffset",
         "default": 0,
         "min": -100,
         "max": 100,
         "step": 0.1,
+        "uniform": "heightOffset",
         "ui": {
           "label": "height offset",
           "control": "slider",
           "category": "terrain"
-        }
+        },
+        "name": "heightOffset"
       }
     },
     "passes": [
       {
-        "name": "agent",
-        "program": "agent",
         "type": "compute",
+        "program": "agent",
+        "drawBuffers": 3,
         "inputs": {
           "xyzTex": "global_xyz",
           "velTex": "global_vel",
           "heightTex": "heightTex",
           "diffuseTex": "diffuseTex"
         },
+        "uniforms": {
+          "gridScale": "gridScale",
+          "heightScale": "heightScale",
+          "heightOffset": "heightOffset"
+        },
         "outputs": {
           "outXYZ": "global_xyz",
           "outVel": "global_vel",
           "outRGBA": "global_rgba"
-        }
+        },
+        "name": "agent"
       },
       {
-        "name": "passthrough",
         "program": "passthrough",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "passthrough"
       }
     ],
-    "format": "js"
+    "openCategories": [
+      "source",
+      "terrain"
+    ],
+    "textures": {},
+    "defaultProgram": "search synth, points, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)",
+    "format": "json"
   },
   "points/hydraulic": {
     "func": "hydraulic",
@@ -20167,12 +20179,11 @@
     ],
     "globals": {
       "shapeMode": {
-        "name": "shapeMode",
         "type": "int",
-        "uniform": "shapeMode",
         "default": 1,
         "min": 0,
         "max": 7,
+        "uniform": "shapeMode",
         "choices": {
           "texture": 0,
           "circle": 1,
@@ -20183,16 +20194,16 @@
           "star": 6,
           "soft": 7
         },
+        "randMin": 1,
         "ui": {
           "label": "shape",
           "control": "dropdown",
           "category": "source"
-        }
+        },
+        "name": "shapeMode"
       },
       "tex": {
-        "name": "tex",
         "type": "surface",
-        "uniform": "tex",
         "default": "none",
         "ui": {
           "label": "sprite",
@@ -20201,13 +20212,14 @@
             "param": "shapeMode",
             "eq": 0
           }
-        }
+        },
+        "name": "tex",
+        "uniform": "tex"
       },
       "blendMode": {
-        "name": "blendMode",
         "type": "int",
-        "uniform": "blendMode",
         "default": 0,
+        "uniform": "blendMode",
         "choices": {
           "additive": 0,
           "alpha": 1
@@ -20216,119 +20228,120 @@
           "label": "blend",
           "control": "dropdown",
           "category": "visual"
-        }
+        },
+        "name": "blendMode"
       },
       "depositOpacity": {
-        "name": "depositOpacity",
         "type": "float",
-        "uniform": "depositOpacity",
         "default": 20,
         "min": 1,
         "max": 100,
+        "uniform": "depositOpacity",
         "ui": {
           "label": "opacity",
           "control": "slider",
           "category": "visual"
-        }
+        },
+        "name": "depositOpacity"
       },
       "pointSize": {
-        "name": "pointSize",
         "type": "float",
-        "uniform": "pointSize",
         "default": 8,
         "min": 1,
         "max": 64,
+        "uniform": "pointSize",
         "ui": {
           "label": "point size",
           "control": "slider",
           "category": "visual"
-        }
+        },
+        "name": "pointSize"
       },
       "sizeVariation": {
-        "name": "sizeVariation",
         "type": "float",
-        "uniform": "sizeVariation",
         "default": 0,
         "min": 0,
         "max": 100,
+        "uniform": "sizeVariation",
         "ui": {
           "label": "size variation",
           "control": "slider",
           "category": "visual"
-        }
+        },
+        "name": "sizeVariation"
       },
       "rotationVar": {
-        "name": "rotationVar",
         "type": "float",
-        "uniform": "rotationVar",
         "default": 0,
         "min": 0,
         "max": 100,
+        "uniform": "rotationVar",
         "ui": {
           "label": "rot variation",
           "control": "slider",
           "category": "visual"
-        }
+        },
+        "name": "rotationVar"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 42,
         "min": 0,
         "max": 1000,
+        "uniform": "seed",
         "ui": {
           "label": "seed",
           "control": "slider",
           "category": "visual"
-        }
+        },
+        "name": "seed"
       },
       "density": {
-        "name": "density",
         "type": "float",
-        "uniform": "density",
         "default": 50,
         "min": 0,
         "max": 100,
+        "uniform": "density",
         "ui": {
           "label": "density",
           "control": "slider",
           "category": "visual"
-        }
+        },
+        "name": "density"
       },
       "intensity": {
-        "name": "intensity",
         "type": "float",
-        "uniform": "intensity",
         "default": 75,
         "min": 0,
         "max": 100,
+        "uniform": "intensity",
         "ui": {
           "label": "trail intensity",
           "control": "slider",
           "category": "visual"
-        }
+        },
+        "name": "intensity"
       },
       "inputIntensity": {
-        "name": "inputIntensity",
         "type": "float",
-        "uniform": "inputIntensity",
         "default": 10.15,
         "min": 0,
         "max": 100,
+        "randMin": 50,
+        "uniform": "inputIntensity",
         "ui": {
           "label": "input mix",
           "control": "slider",
           "category": "visual"
-        }
+        },
+        "name": "inputIntensity"
       },
       "viewMode": {
-        "name": "viewMode",
         "type": "int",
-        "uniform": "viewMode",
         "default": 0,
         "min": 0,
         "max": 2,
+        "uniform": "viewMode",
         "choices": {
           "flat": 0,
           "ortho": 1,
@@ -20338,166 +20351,94 @@
           "label": "view",
           "control": "dropdown",
           "category": "view"
-        }
+        },
+        "name": "viewMode"
       },
-      "rotateX": {
-        "name": "rotateX",
-        "type": "float",
-        "uniform": "rotateX",
-        "default": 0.3,
+      "rotation": {
+        "type": "vec3",
+        "default": [
+          17.1887,
+          0,
+          0
+        ],
+        "uniform": "rotation",
         "min": 0,
-        "max": 6.283185,
-        "step": 0.01,
+        "max": 360,
         "ui": {
-          "label": "rotate x",
-          "control": "slider",
+          "label": "rotation",
+          "control": "vector3",
           "category": "view",
           "enabledBy": "viewMode"
-        }
+        },
+        "name": "rotation"
       },
-      "rotateY": {
-        "name": "rotateY",
-        "type": "float",
-        "uniform": "rotateY",
-        "default": 0,
-        "min": 0,
-        "max": 6.283185,
-        "step": 0.01,
+      "translation": {
+        "type": "vec3",
+        "default": [
+          0,
+          0,
+          0
+        ],
+        "uniform": "translation",
+        "min": -100,
+        "max": 100,
         "ui": {
-          "label": "rotate y",
-          "control": "slider",
+          "label": "translation",
+          "control": "vector3",
           "category": "view",
           "enabledBy": "viewMode"
-        }
+        },
+        "name": "translation"
       },
-      "rotateZ": {
-        "name": "rotateZ",
+      "zoom": {
         "type": "float",
-        "uniform": "rotateZ",
-        "default": 0,
-        "min": 0,
-        "max": 6.283185,
-        "step": 0.01,
-        "ui": {
-          "label": "rotate z",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": "viewMode"
-        }
-      },
-      "viewScale": {
-        "name": "viewScale",
-        "type": "float",
-        "uniform": "viewScale",
         "default": 0.8,
-        "min": 0.1,
-        "max": 10,
+        "uniform": "zoom",
+        "min": 0.01,
+        "max": 100,
         "step": 0.01,
         "ui": {
           "label": "zoom",
           "control": "slider",
           "category": "view",
           "enabledBy": "viewMode"
-        }
-      },
-      "posX": {
-        "name": "posX",
-        "type": "float",
-        "uniform": "posX",
-        "default": 0,
-        "min": -50,
-        "max": 50,
-        "step": 0.1,
-        "ui": {
-          "label": "pos x",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": "viewMode"
-        }
-      },
-      "posY": {
-        "name": "posY",
-        "type": "float",
-        "uniform": "posY",
-        "default": 0,
-        "min": -50,
-        "max": 50,
-        "step": 0.1,
-        "ui": {
-          "label": "pos y",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": "viewMode"
-        }
-      },
-      "posZ": {
-        "name": "posZ",
-        "type": "float",
-        "uniform": "posZ",
-        "default": 0,
-        "min": -200,
-        "max": 200,
-        "step": 0.1,
-        "ui": {
-          "label": "pos z",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": "viewMode"
-        }
-      },
-      "fieldOfView": {
-        "name": "fieldOfView",
-        "type": "float",
-        "uniform": "fieldOfView",
-        "default": 60,
-        "min": 10,
-        "max": 150,
-        "step": 1,
-        "ui": {
-          "label": "field of view",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": {
-            "param": "viewMode",
-            "eq": 2
-          }
-        }
+        },
+        "name": "zoom"
       },
       "sizeDistance": {
-        "name": "sizeDistance",
         "type": "float",
-        "uniform": "sizeDistance",
         "default": 0,
+        "uniform": "sizeDistance",
         "min": 0,
-        "max": 500,
-        "step": 1,
+        "max": 12.5,
+        "step": 0.025,
         "ui": {
           "label": "size fade distance",
           "control": "slider",
           "category": "distance",
           "enabledBy": "viewMode"
-        }
+        },
+        "name": "sizeDistance"
       },
       "brightnessDistance": {
-        "name": "brightnessDistance",
         "type": "float",
-        "uniform": "brightnessDistance",
         "default": 0,
+        "uniform": "brightnessDistance",
         "min": 0,
-        "max": 500,
-        "step": 1,
+        "max": 12.5,
+        "step": 0.025,
         "ui": {
           "label": "brightness fade distance",
           "control": "slider",
           "category": "distance",
           "enabledBy": "viewMode"
-        }
+        },
+        "name": "brightnessDistance"
       },
       "aperture": {
-        "name": "aperture",
         "type": "float",
-        "uniform": "aperture",
         "default": 0,
+        "uniform": "aperture",
         "min": 0,
         "max": 20,
         "step": 0.1,
@@ -20506,16 +20447,16 @@
           "control": "slider",
           "category": "focus",
           "enabledBy": "viewMode"
-        }
+        },
+        "name": "aperture"
       },
       "focalDistance": {
-        "name": "focalDistance",
         "type": "float",
+        "default": 2,
         "uniform": "focalDistance",
-        "default": 80,
-        "min": 1,
-        "max": 500,
-        "step": 1,
+        "min": 0,
+        "max": 12.5,
+        "step": 0.025,
         "ui": {
           "label": "focal dist",
           "control": "slider",
@@ -20529,15 +20470,1336 @@
               }
             ]
           }
-        }
+        },
+        "name": "focalDistance"
       }
     },
-    "passes": [],
-    "format": "js",
-    "partial": true,
-    "partialReasons": [
-      "passes: ArrayExpression.flatMap(…) is computed at run time"
-    ]
+    "passes": [
+      {
+        "type": "compute",
+        "program": "depthKeys",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "xyzTex": "global_xyz"
+        },
+        "uniforms": {
+          "viewMode": "viewMode",
+          "rotation": "rotation",
+          "translation": "translation"
+        },
+        "outputs": {
+          "fragColor": "depthOrderA"
+        },
+        "defines": {
+          "VIEW_MODE": 1
+        },
+        "name": "depthKeys_1"
+      },
+      {
+        "type": "compute",
+        "program": "depthKeys",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 2
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "xyzTex": "global_xyz"
+        },
+        "uniforms": {
+          "viewMode": "viewMode",
+          "rotation": "rotation",
+          "translation": "translation"
+        },
+        "outputs": {
+          "fragColor": "depthOrderA"
+        },
+        "defines": {
+          "VIEW_MODE": 2
+        },
+        "name": "depthKeys_2"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderA"
+        },
+        "uniforms": {
+          "runLength": 1
+        },
+        "outputs": {
+          "fragColor": "depthOrderB"
+        },
+        "name": "depthMerge0"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderB"
+        },
+        "uniforms": {
+          "runLength": 2
+        },
+        "outputs": {
+          "fragColor": "depthOrderA"
+        },
+        "name": "depthMerge1"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderA"
+        },
+        "uniforms": {
+          "runLength": 4
+        },
+        "outputs": {
+          "fragColor": "depthOrderB"
+        },
+        "name": "depthMerge2"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderB"
+        },
+        "uniforms": {
+          "runLength": 8
+        },
+        "outputs": {
+          "fragColor": "depthOrderA"
+        },
+        "name": "depthMerge3"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderA"
+        },
+        "uniforms": {
+          "runLength": 16
+        },
+        "outputs": {
+          "fragColor": "depthOrderB"
+        },
+        "name": "depthMerge4"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderB"
+        },
+        "uniforms": {
+          "runLength": 32
+        },
+        "outputs": {
+          "fragColor": "depthOrderA"
+        },
+        "name": "depthMerge5"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderA"
+        },
+        "uniforms": {
+          "runLength": 64
+        },
+        "outputs": {
+          "fragColor": "depthOrderB"
+        },
+        "name": "depthMerge6"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderB"
+        },
+        "uniforms": {
+          "runLength": 128
+        },
+        "outputs": {
+          "fragColor": "depthOrderA"
+        },
+        "name": "depthMerge7"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderA"
+        },
+        "uniforms": {
+          "runLength": 256
+        },
+        "outputs": {
+          "fragColor": "depthOrderB"
+        },
+        "name": "depthMerge8"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderB"
+        },
+        "uniforms": {
+          "runLength": 512
+        },
+        "outputs": {
+          "fragColor": "depthOrderA"
+        },
+        "name": "depthMerge9"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderA"
+        },
+        "uniforms": {
+          "runLength": 1024
+        },
+        "outputs": {
+          "fragColor": "depthOrderB"
+        },
+        "name": "depthMerge10"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderB"
+        },
+        "uniforms": {
+          "runLength": 2048
+        },
+        "outputs": {
+          "fragColor": "depthOrderA"
+        },
+        "name": "depthMerge11"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderA"
+        },
+        "uniforms": {
+          "runLength": 4096
+        },
+        "outputs": {
+          "fragColor": "depthOrderB"
+        },
+        "name": "depthMerge12"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderB"
+        },
+        "uniforms": {
+          "runLength": 8192
+        },
+        "outputs": {
+          "fragColor": "depthOrderA"
+        },
+        "name": "depthMerge13"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderA"
+        },
+        "uniforms": {
+          "runLength": 16384
+        },
+        "outputs": {
+          "fragColor": "depthOrderB"
+        },
+        "name": "depthMerge14"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderB"
+        },
+        "uniforms": {
+          "runLength": 32768
+        },
+        "outputs": {
+          "fragColor": "depthOrderA"
+        },
+        "name": "depthMerge15"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderA"
+        },
+        "uniforms": {
+          "runLength": 65536
+        },
+        "outputs": {
+          "fragColor": "depthOrderB"
+        },
+        "name": "depthMerge16"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderB"
+        },
+        "uniforms": {
+          "runLength": 131072
+        },
+        "outputs": {
+          "fragColor": "depthOrderA"
+        },
+        "name": "depthMerge17"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderA"
+        },
+        "uniforms": {
+          "runLength": 262144
+        },
+        "outputs": {
+          "fragColor": "depthOrderB"
+        },
+        "name": "depthMerge18"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderB"
+        },
+        "uniforms": {
+          "runLength": 524288
+        },
+        "outputs": {
+          "fragColor": "depthOrderA"
+        },
+        "name": "depthMerge19"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderA"
+        },
+        "uniforms": {
+          "runLength": 1048576
+        },
+        "outputs": {
+          "fragColor": "depthOrderB"
+        },
+        "name": "depthMerge20"
+      },
+      {
+        "type": "compute",
+        "program": "depthMerge",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "orderTex": "depthOrderB"
+        },
+        "uniforms": {
+          "runLength": 2097152
+        },
+        "outputs": {
+          "fragColor": "depthOrderA"
+        },
+        "name": "depthMerge21"
+      },
+      {
+        "type": "compute",
+        "program": "spriteMeanTiles",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "shapeMode",
+              "equals": 0
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "aperture",
+              "equals": 0
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "spriteTex": "tex"
+        },
+        "uniforms": {
+          "shapeMode": "shapeMode",
+          "aperture": "aperture",
+          "viewMode": "viewMode"
+        },
+        "outputs": {
+          "fragColor": "spriteMeanTiles"
+        },
+        "name": "spriteMeanTiles"
+      },
+      {
+        "type": "compute",
+        "program": "spriteMean",
+        "conditions": {
+          "skipIf": [
+            {
+              "uniform": "aperture",
+              "equals": 0
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "tilesTex": "spriteMeanTiles"
+        },
+        "uniforms": {
+          "shapeMode": "shapeMode",
+          "aperture": "aperture",
+          "viewMode": "viewMode"
+        },
+        "outputs": {
+          "fragColor": "spriteMean"
+        },
+        "name": "spriteMean"
+      },
+      {
+        "program": "clearDefocus",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 0
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "aperture",
+              "equals": 0
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "uniforms": {
+          "clearValue": 0
+        },
+        "outputs": {
+          "fragColor": "defocus"
+        },
+        "name": "clearDefocus"
+      },
+      {
+        "program": "deposit",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 0
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 1
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "aperture",
+              "equals": 0
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "drawMode": "billboards",
+        "count": "input",
+        "blend": true,
+        "inputs": {
+          "xyzTex": "global_xyz",
+          "rgbaTex": "global_rgba",
+          "orderTex": "depthOrderA",
+          "spriteTex": "tex",
+          "spriteMeanTex": "spriteMean"
+        },
+        "uniforms": {
+          "shapeMode": "shapeMode",
+          "blendMode": "blendMode",
+          "blurLayer": 1,
+          "depositOpacity": "depositOpacity",
+          "density": "density",
+          "pointSize": "pointSize",
+          "sizeVariation": "sizeVariation",
+          "rotationVar": "rotationVar",
+          "seed": "seed",
+          "viewMode": "viewMode",
+          "rotation": "rotation",
+          "translation": "translation",
+          "zoom": "zoom",
+          "sizeDistance": "sizeDistance",
+          "brightnessDistance": "brightnessDistance",
+          "aperture": "aperture",
+          "focalDistance": "focalDistance"
+        },
+        "outputs": {
+          "fragColor": "defocus"
+        },
+        "defines": {
+          "VIEW_MODE": 1,
+          "BLEND_MODE": 0,
+          "BLUR_LAYER": 1
+        },
+        "name": "depositDefocus_1"
+      },
+      {
+        "program": "deposit",
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 0
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 2
+            }
+          ],
+          "skipIf": [
+            {
+              "uniform": "aperture",
+              "equals": 0
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "drawMode": "billboards",
+        "count": "input",
+        "blend": true,
+        "inputs": {
+          "xyzTex": "global_xyz",
+          "rgbaTex": "global_rgba",
+          "orderTex": "depthOrderA",
+          "spriteTex": "tex",
+          "spriteMeanTex": "spriteMean"
+        },
+        "uniforms": {
+          "shapeMode": "shapeMode",
+          "blendMode": "blendMode",
+          "blurLayer": 1,
+          "depositOpacity": "depositOpacity",
+          "density": "density",
+          "pointSize": "pointSize",
+          "sizeVariation": "sizeVariation",
+          "rotationVar": "rotationVar",
+          "seed": "seed",
+          "viewMode": "viewMode",
+          "rotation": "rotation",
+          "translation": "translation",
+          "zoom": "zoom",
+          "sizeDistance": "sizeDistance",
+          "brightnessDistance": "brightnessDistance",
+          "aperture": "aperture",
+          "focalDistance": "focalDistance"
+        },
+        "outputs": {
+          "fragColor": "defocus"
+        },
+        "defines": {
+          "VIEW_MODE": 2,
+          "BLEND_MODE": 0,
+          "BLUR_LAYER": 1
+        },
+        "name": "depositDefocus_2"
+      },
+      {
+        "program": "diffuse",
+        "inputs": {
+          "trailTex": "global_billboard_trail",
+          "defocusTex": "defocus"
+        },
+        "uniforms": {
+          "intensity": "intensity",
+          "aperture": "aperture",
+          "viewMode": "viewMode",
+          "blendMode": "blendMode"
+        },
+        "outputs": {
+          "fragColor": "global_billboard_trail"
+        },
+        "name": "diffuse"
+      },
+      {
+        "program": "copy",
+        "inputs": {
+          "sourceTex": "global_billboard_trail"
+        },
+        "outputs": {
+          "fragColor": "global_billboard_trail"
+        },
+        "name": "copy"
+      },
+      {
+        "program": "deposit",
+        "drawMode": "billboards",
+        "count": "input",
+        "blend": true,
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 0
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "xyzTex": "global_xyz",
+          "rgbaTex": "global_rgba",
+          "orderTex": "depthOrderA",
+          "spriteTex": "tex",
+          "spriteMeanTex": "spriteMean"
+        },
+        "uniforms": {
+          "shapeMode": "shapeMode",
+          "blendMode": "blendMode",
+          "blurLayer": 0,
+          "depositOpacity": "depositOpacity",
+          "density": "density",
+          "pointSize": "pointSize",
+          "sizeVariation": "sizeVariation",
+          "rotationVar": "rotationVar",
+          "seed": "seed",
+          "viewMode": "viewMode",
+          "rotation": "rotation",
+          "translation": "translation",
+          "zoom": "zoom",
+          "sizeDistance": "sizeDistance",
+          "brightnessDistance": "brightnessDistance",
+          "aperture": "aperture",
+          "focalDistance": "focalDistance"
+        },
+        "outputs": {
+          "fragColor": "global_billboard_trail"
+        },
+        "defines": {
+          "VIEW_MODE": 0,
+          "BLEND_MODE": 0,
+          "BLUR_LAYER": 0
+        },
+        "name": "deposit_0"
+      },
+      {
+        "program": "deposit",
+        "drawMode": "billboards",
+        "count": "input",
+        "blend": true,
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 0
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 1
+            }
+          ]
+        },
+        "inputs": {
+          "xyzTex": "global_xyz",
+          "rgbaTex": "global_rgba",
+          "orderTex": "depthOrderA",
+          "spriteTex": "tex",
+          "spriteMeanTex": "spriteMean"
+        },
+        "uniforms": {
+          "shapeMode": "shapeMode",
+          "blendMode": "blendMode",
+          "blurLayer": 0,
+          "depositOpacity": "depositOpacity",
+          "density": "density",
+          "pointSize": "pointSize",
+          "sizeVariation": "sizeVariation",
+          "rotationVar": "rotationVar",
+          "seed": "seed",
+          "viewMode": "viewMode",
+          "rotation": "rotation",
+          "translation": "translation",
+          "zoom": "zoom",
+          "sizeDistance": "sizeDistance",
+          "brightnessDistance": "brightnessDistance",
+          "aperture": "aperture",
+          "focalDistance": "focalDistance"
+        },
+        "outputs": {
+          "fragColor": "global_billboard_trail"
+        },
+        "defines": {
+          "VIEW_MODE": 1,
+          "BLEND_MODE": 0,
+          "BLUR_LAYER": 0
+        },
+        "name": "deposit_1"
+      },
+      {
+        "program": "deposit",
+        "drawMode": "billboards",
+        "count": "input",
+        "blend": true,
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 0
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 2
+            }
+          ]
+        },
+        "inputs": {
+          "xyzTex": "global_xyz",
+          "rgbaTex": "global_rgba",
+          "orderTex": "depthOrderA",
+          "spriteTex": "tex",
+          "spriteMeanTex": "spriteMean"
+        },
+        "uniforms": {
+          "shapeMode": "shapeMode",
+          "blendMode": "blendMode",
+          "blurLayer": 0,
+          "depositOpacity": "depositOpacity",
+          "density": "density",
+          "pointSize": "pointSize",
+          "sizeVariation": "sizeVariation",
+          "rotationVar": "rotationVar",
+          "seed": "seed",
+          "viewMode": "viewMode",
+          "rotation": "rotation",
+          "translation": "translation",
+          "zoom": "zoom",
+          "sizeDistance": "sizeDistance",
+          "brightnessDistance": "brightnessDistance",
+          "aperture": "aperture",
+          "focalDistance": "focalDistance"
+        },
+        "outputs": {
+          "fragColor": "global_billboard_trail"
+        },
+        "defines": {
+          "VIEW_MODE": 2,
+          "BLEND_MODE": 0,
+          "BLUR_LAYER": 0
+        },
+        "name": "deposit_2"
+      },
+      {
+        "program": "deposit",
+        "drawMode": "billboards",
+        "count": "input",
+        "blend": [
+          "ONE",
+          "ONE_MINUS_SRC_ALPHA"
+        ],
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "inputs": {
+          "xyzTex": "global_xyz",
+          "rgbaTex": "global_rgba",
+          "orderTex": "depthOrderA",
+          "spriteTex": "tex",
+          "spriteMeanTex": "spriteMean"
+        },
+        "uniforms": {
+          "shapeMode": "shapeMode",
+          "blendMode": "blendMode",
+          "blurLayer": 0,
+          "depositOpacity": "depositOpacity",
+          "density": "density",
+          "pointSize": "pointSize",
+          "sizeVariation": "sizeVariation",
+          "rotationVar": "rotationVar",
+          "seed": "seed",
+          "viewMode": "viewMode",
+          "rotation": "rotation",
+          "translation": "translation",
+          "zoom": "zoom",
+          "sizeDistance": "sizeDistance",
+          "brightnessDistance": "brightnessDistance",
+          "aperture": "aperture",
+          "focalDistance": "focalDistance"
+        },
+        "outputs": {
+          "fragColor": "global_billboard_trail"
+        },
+        "defines": {
+          "VIEW_MODE": 0,
+          "BLEND_MODE": 1,
+          "BLUR_LAYER": 0
+        },
+        "name": "deposit_alpha_0"
+      },
+      {
+        "program": "deposit",
+        "drawMode": "billboards",
+        "count": "input",
+        "blend": [
+          "ONE",
+          "ONE_MINUS_SRC_ALPHA"
+        ],
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 1
+            }
+          ]
+        },
+        "inputs": {
+          "xyzTex": "global_xyz",
+          "rgbaTex": "global_rgba",
+          "orderTex": "depthOrderA",
+          "spriteTex": "tex",
+          "spriteMeanTex": "spriteMean"
+        },
+        "uniforms": {
+          "shapeMode": "shapeMode",
+          "blendMode": "blendMode",
+          "blurLayer": 0,
+          "depositOpacity": "depositOpacity",
+          "density": "density",
+          "pointSize": "pointSize",
+          "sizeVariation": "sizeVariation",
+          "rotationVar": "rotationVar",
+          "seed": "seed",
+          "viewMode": "viewMode",
+          "rotation": "rotation",
+          "translation": "translation",
+          "zoom": "zoom",
+          "sizeDistance": "sizeDistance",
+          "brightnessDistance": "brightnessDistance",
+          "aperture": "aperture",
+          "focalDistance": "focalDistance"
+        },
+        "outputs": {
+          "fragColor": "global_billboard_trail"
+        },
+        "defines": {
+          "VIEW_MODE": 1,
+          "BLEND_MODE": 1,
+          "BLUR_LAYER": 0
+        },
+        "name": "deposit_alpha_1"
+      },
+      {
+        "program": "deposit",
+        "drawMode": "billboards",
+        "count": "input",
+        "blend": [
+          "ONE",
+          "ONE_MINUS_SRC_ALPHA"
+        ],
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "blendMode",
+              "equals": 1
+            },
+            {
+              "uniform": "viewMode",
+              "equals": 2
+            }
+          ]
+        },
+        "inputs": {
+          "xyzTex": "global_xyz",
+          "rgbaTex": "global_rgba",
+          "orderTex": "depthOrderA",
+          "spriteTex": "tex",
+          "spriteMeanTex": "spriteMean"
+        },
+        "uniforms": {
+          "shapeMode": "shapeMode",
+          "blendMode": "blendMode",
+          "blurLayer": 0,
+          "depositOpacity": "depositOpacity",
+          "density": "density",
+          "pointSize": "pointSize",
+          "sizeVariation": "sizeVariation",
+          "rotationVar": "rotationVar",
+          "seed": "seed",
+          "viewMode": "viewMode",
+          "rotation": "rotation",
+          "translation": "translation",
+          "zoom": "zoom",
+          "sizeDistance": "sizeDistance",
+          "brightnessDistance": "brightnessDistance",
+          "aperture": "aperture",
+          "focalDistance": "focalDistance"
+        },
+        "outputs": {
+          "fragColor": "global_billboard_trail"
+        },
+        "defines": {
+          "VIEW_MODE": 2,
+          "BLEND_MODE": 1,
+          "BLUR_LAYER": 0
+        },
+        "name": "deposit_alpha_2"
+      },
+      {
+        "program": "blend",
+        "inputs": {
+          "inputTex": "inputTex",
+          "trailTex": "global_billboard_trail"
+        },
+        "uniforms": {
+          "inputIntensity": "inputIntensity",
+          "blendMode": "blendMode"
+        },
+        "outputs": {
+          "fragColor": "outputTex"
+        },
+        "name": "blend"
+      }
+    ],
+    "openCategories": [
+      "source",
+      "visual"
+    ],
+    "textures": {
+      "depthOrderA": {
+        "width": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "format": "rgba32f"
+      },
+      "depthOrderB": {
+        "width": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "format": "rgba32f"
+      },
+      "spriteMeanTiles": {
+        "width": 160,
+        "height": 160,
+        "format": "rgba32f"
+      },
+      "spriteMean": {
+        "width": 5,
+        "height": 5,
+        "format": "rgba32f"
+      },
+      "defocus": {
+        "width": "25%",
+        "height": "25%",
+        "format": "rgba16f"
+      },
+      "global_billboard_trail": {
+        "width": "100%",
+        "height": "100%",
+        "format": "rgba16f"
+      }
+    },
+    "format": "json"
   },
   "render/pointsEmit": {
     "func": "pointsEmit",
@@ -20663,51 +21925,50 @@
     ],
     "globals": {
       "density": {
-        "name": "density",
         "type": "float",
-        "uniform": "density",
         "default": 50,
         "min": 0,
         "max": 100,
+        "uniform": "density",
         "ui": {
           "label": "density",
           "control": "slider",
           "category": "visual"
-        }
+        },
+        "name": "density"
       },
       "intensity": {
-        "name": "intensity",
         "type": "float",
-        "uniform": "intensity",
         "default": 75,
         "min": 0,
         "max": 100,
+        "uniform": "intensity",
         "ui": {
           "label": "trail intensity",
           "control": "slider",
           "category": "visual"
-        }
+        },
+        "name": "intensity"
       },
       "inputIntensity": {
-        "name": "inputIntensity",
         "type": "float",
-        "uniform": "inputIntensity",
         "default": 10.15,
         "min": 0,
         "max": 100,
+        "uniform": "inputIntensity",
         "ui": {
           "label": "input mix",
           "control": "slider",
           "category": "visual"
-        }
+        },
+        "name": "inputIntensity"
       },
       "viewMode": {
-        "name": "viewMode",
         "type": "int",
-        "uniform": "viewMode",
         "default": 0,
         "min": 0,
         "max": 2,
+        "uniform": "viewMode",
         "choices": {
           "flat": 0,
           "ortho": 1,
@@ -20717,151 +21978,219 @@
           "label": "view",
           "control": "dropdown",
           "category": "view"
-        }
+        },
+        "name": "viewMode"
       },
-      "rotateX": {
-        "name": "rotateX",
-        "type": "float",
-        "uniform": "rotateX",
-        "default": 0.3,
+      "rotation": {
+        "type": "vec3",
+        "default": [
+          17.1887,
+          0,
+          0
+        ],
+        "uniform": "rotation",
         "min": 0,
-        "max": 6.283185,
-        "step": 0.01,
+        "max": 360,
         "ui": {
-          "label": "rotate x",
-          "control": "slider",
+          "label": "rotation",
+          "control": "vector3",
           "category": "view",
           "enabledBy": "viewMode"
-        }
+        },
+        "name": "rotation"
       },
-      "rotateY": {
-        "name": "rotateY",
-        "type": "float",
-        "uniform": "rotateY",
-        "default": 0,
-        "min": 0,
-        "max": 6.283185,
-        "step": 0.01,
+      "translation": {
+        "type": "vec3",
+        "default": [
+          0,
+          0,
+          0
+        ],
+        "uniform": "translation",
+        "min": -100,
+        "max": 100,
         "ui": {
-          "label": "rotate y",
-          "control": "slider",
+          "label": "translation",
+          "control": "vector3",
           "category": "view",
           "enabledBy": "viewMode"
-        }
+        },
+        "name": "translation"
       },
-      "rotateZ": {
-        "name": "rotateZ",
+      "zoom": {
         "type": "float",
-        "uniform": "rotateZ",
-        "default": 0,
-        "min": 0,
-        "max": 6.283185,
-        "step": 0.01,
-        "ui": {
-          "label": "rotate z",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": "viewMode"
-        }
-      },
-      "viewScale": {
-        "name": "viewScale",
-        "type": "float",
-        "uniform": "viewScale",
         "default": 0.8,
-        "min": 0.1,
-        "max": 10,
+        "uniform": "zoom",
+        "min": 0.01,
+        "max": 100,
         "step": 0.01,
         "ui": {
           "label": "zoom",
           "control": "slider",
           "category": "view",
           "enabledBy": "viewMode"
-        }
-      },
-      "posX": {
-        "name": "posX",
-        "type": "float",
-        "uniform": "posX",
-        "default": 0,
-        "min": -50,
-        "max": 50,
-        "step": 0.1,
-        "ui": {
-          "label": "pos x",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": "viewMode"
-        }
-      },
-      "posY": {
-        "name": "posY",
-        "type": "float",
-        "uniform": "posY",
-        "default": 0,
-        "min": -50,
-        "max": 50,
-        "step": 0.1,
-        "ui": {
-          "label": "pos y",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": "viewMode"
-        }
-      },
-      "posZ": {
-        "name": "posZ",
-        "type": "float",
-        "uniform": "posZ",
-        "default": 0,
-        "min": -200,
-        "max": 200,
-        "step": 0.1,
-        "ui": {
-          "label": "pos z",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": "viewMode"
-        }
-      },
-      "fieldOfView": {
-        "name": "fieldOfView",
-        "type": "float",
-        "uniform": "fieldOfView",
-        "default": 60,
-        "min": 10,
-        "max": 150,
-        "step": 1,
-        "ui": {
-          "label": "field of view",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": {
-            "param": "viewMode",
-            "eq": 2
-          }
-        }
+        },
+        "name": "zoom"
       },
       "matteOpacity": {
-        "name": "matteOpacity",
         "type": "float",
-        "uniform": "matteOpacity",
         "default": 1,
         "min": 0,
         "max": 1,
+        "randMin": 0.75,
+        "uniform": "matteOpacity",
         "ui": {
           "label": "bg opacity",
           "control": "slider",
           "category": "visual"
-        }
+        },
+        "name": "matteOpacity"
       }
     },
-    "passes": [],
-    "format": "js",
-    "partial": true,
-    "partialReasons": [
-      "passes: ArrayExpression.flatMap(…) is computed at run time"
-    ]
+    "passes": [
+      {
+        "program": "diffuse",
+        "inputs": {
+          "trailTex": "global_points_trail"
+        },
+        "uniforms": {
+          "intensity": "intensity"
+        },
+        "outputs": {
+          "fragColor": "global_points_trail"
+        },
+        "name": "diffuse"
+      },
+      {
+        "program": "copy",
+        "inputs": {
+          "sourceTex": "global_points_trail"
+        },
+        "outputs": {
+          "fragColor": "global_points_trail"
+        },
+        "name": "copy"
+      },
+      {
+        "program": "deposit",
+        "drawMode": "points",
+        "count": "input",
+        "blend": true,
+        "inputs": {
+          "xyzTex": "global_xyz",
+          "rgbaTex": "global_rgba"
+        },
+        "uniforms": {
+          "density": "density",
+          "viewMode": "viewMode",
+          "rotation": "rotation",
+          "translation": "translation",
+          "zoom": "zoom"
+        },
+        "outputs": {
+          "fragColor": "global_points_trail"
+        },
+        "defines": {
+          "VIEW_MODE": 0
+        },
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 0
+            }
+          ]
+        },
+        "name": "deposit_0"
+      },
+      {
+        "program": "deposit",
+        "drawMode": "points",
+        "count": "input",
+        "blend": true,
+        "inputs": {
+          "xyzTex": "global_xyz",
+          "rgbaTex": "global_rgba"
+        },
+        "uniforms": {
+          "density": "density",
+          "viewMode": "viewMode",
+          "rotation": "rotation",
+          "translation": "translation",
+          "zoom": "zoom"
+        },
+        "outputs": {
+          "fragColor": "global_points_trail"
+        },
+        "defines": {
+          "VIEW_MODE": 1
+        },
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 1
+            }
+          ]
+        },
+        "name": "deposit_1"
+      },
+      {
+        "program": "deposit",
+        "drawMode": "points",
+        "count": "input",
+        "blend": true,
+        "inputs": {
+          "xyzTex": "global_xyz",
+          "rgbaTex": "global_rgba"
+        },
+        "uniforms": {
+          "density": "density",
+          "viewMode": "viewMode",
+          "rotation": "rotation",
+          "translation": "translation",
+          "zoom": "zoom"
+        },
+        "outputs": {
+          "fragColor": "global_points_trail"
+        },
+        "defines": {
+          "VIEW_MODE": 2
+        },
+        "conditions": {
+          "runIf": [
+            {
+              "uniform": "viewMode",
+              "equals": 2
+            }
+          ]
+        },
+        "name": "deposit_2"
+      },
+      {
+        "program": "blend",
+        "inputs": {
+          "inputTex": "inputTex",
+          "trailTex": "global_points_trail"
+        },
+        "uniforms": {
+          "inputIntensity": "inputIntensity",
+          "matteOpacity": "matteOpacity"
+        },
+        "outputs": {
+          "fragColor": "outputTex"
+        },
+        "name": "blend"
+      }
+    ],
+    "textures": {
+      "global_points_trail": {
+        "width": "100%",
+        "height": "100%",
+        "format": "rgba16f"
+      }
+    },
+    "format": "json"
   },
   "render/render3d": {
     "func": "render3d",
@@ -21222,31 +22551,29 @@
     ],
     "globals": {
       "volumeSize": {
-        "name": "volumeSize",
         "type": "int",
-        "uniform": "volumeSize",
         "default": 64,
+        "uniform": "volumeSize",
         "ui": {
           "label": "volume size",
           "control": false
-        }
+        },
+        "name": "volumeSize"
       },
       "threshold": {
-        "name": "threshold",
         "type": "float",
-        "uniform": "threshold",
         "default": 0.5,
         "min": 0,
         "max": 1,
+        "uniform": "threshold",
         "ui": {
           "label": "density threshold",
           "control": false
-        }
+        },
+        "name": "threshold"
       },
       "densitySource": {
-        "name": "densitySource",
         "type": "int",
-        "uniform": "densitySource",
         "default": 0,
         "choices": {
           "geometry": 0
@@ -21254,298 +22581,197 @@
         "ui": {
           "label": "density source",
           "control": false
-        }
+        },
+        "name": "densitySource",
+        "uniform": "densitySource"
       },
       "zoom": {
-        "name": "zoom",
         "type": "float",
+        "default": 0.567012,
+        "min": 0.01,
+        "max": 100,
         "uniform": "zoom",
-        "default": 1,
-        "min": 0.25,
-        "max": 4,
         "ui": {
           "label": "zoom",
           "control": "slider"
-        }
+        },
+        "name": "zoom"
       },
       "panX": {
-        "name": "panX",
         "type": "float",
-        "uniform": "panX",
         "default": 0,
         "min": -1,
         "max": 1,
+        "uniform": "panX",
         "ui": {
           "label": "pan x",
           "control": "slider"
-        }
+        },
+        "name": "panX"
       },
       "panY": {
-        "name": "panY",
         "type": "float",
-        "uniform": "panY",
         "default": 0,
         "min": -1,
         "max": 1,
+        "uniform": "panY",
         "ui": {
           "label": "pan y",
           "control": "slider"
-        }
+        },
+        "name": "panY"
       },
       "lightDirection": {
-        "name": "lightDirection",
         "type": "vec3",
-        "uniform": "lightDirection",
         "default": [
-          -0.4,
-          0.85,
-          0.6
+          -0.634361,
+          0.549373,
+          0.543852
         ],
+        "uniform": "lightDirection",
         "min": -1,
         "max": 1,
         "ui": {
           "label": "light direction",
           "control": "vector3"
-        }
+        },
+        "name": "lightDirection"
       },
       "ambient": {
-        "name": "ambient",
         "type": "float",
-        "uniform": "ambient",
         "default": 0.35,
         "min": 0,
         "max": 1,
+        "uniform": "ambient",
         "ui": {
           "label": "ambient light",
           "control": "slider"
-        }
+        },
+        "name": "ambient"
       },
       "diffuseIntensity": {
-        "name": "diffuseIntensity",
         "type": "float",
-        "uniform": "diffuseIntensity",
         "default": 0.85,
         "min": 0,
         "max": 2,
+        "uniform": "diffuseIntensity",
         "ui": {
           "label": "diffuse light",
           "control": "slider"
-        }
+        },
+        "name": "diffuseIntensity"
       },
       "specularIntensity": {
-        "name": "specularIntensity",
         "type": "float",
-        "uniform": "specularIntensity",
         "default": 0.12,
         "min": 0,
         "max": 1,
+        "uniform": "specularIntensity",
         "ui": {
           "label": "specular light",
           "control": "slider"
-        }
+        },
+        "name": "specularIntensity"
       },
       "bgColor": {
-        "name": "bgColor",
         "type": "color",
-        "uniform": "bgColor",
         "default": [
           0.025,
           0.045,
           0.075
         ],
+        "uniform": "bgColor",
         "ui": {
           "label": "background color",
           "control": "color"
-        }
+        },
+        "name": "bgColor"
       },
       "bgAlpha": {
-        "name": "bgAlpha",
         "type": "float",
-        "uniform": "bgAlpha",
         "default": 1,
         "min": 0,
         "max": 1,
+        "uniform": "bgAlpha",
         "ui": {
           "label": "background opacity",
           "control": "slider"
-        }
+        },
+        "name": "bgAlpha"
       },
       "viewMode": {
-        "name": "viewMode",
         "type": "int",
-        "uniform": "viewMode",
         "default": 1,
+        "define": "VIEW_MODE",
         "choices": {
           "ortho": 1,
           "perspective": 2
         },
-        "define": "VIEW_MODE",
         "ui": {
           "label": "view",
           "control": "dropdown",
           "category": "view"
-        }
+        },
+        "name": "viewMode",
+        "uniform": "viewMode"
       },
-      "rotateX": {
-        "name": "rotateX",
-        "type": "float",
-        "uniform": "rotateX",
-        "default": 0.3,
+      "rotation": {
+        "type": "vec3",
+        "default": [
+          45,
+          324.73561,
+          330
+        ],
         "min": 0,
-        "max": 6.283185,
-        "step": 0.01,
-        "ui": {
-          "label": "rotate x",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": {
-            "param": "viewMode",
-            "eq": 2
-          }
-        }
-      },
-      "rotateY": {
-        "name": "rotateY",
-        "type": "float",
-        "uniform": "rotateY",
-        "default": 0,
-        "min": 0,
-        "max": 6.283185,
-        "step": 0.01,
-        "ui": {
-          "label": "rotate y",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": {
-            "param": "viewMode",
-            "eq": 2
-          }
-        }
-      },
-      "rotateZ": {
-        "name": "rotateZ",
-        "type": "float",
-        "uniform": "rotateZ",
-        "default": 0,
-        "min": 0,
-        "max": 6.283185,
-        "step": 0.01,
-        "ui": {
-          "label": "rotate z",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": {
-            "param": "viewMode",
-            "eq": 2
-          }
-        }
-      },
-      "viewScale": {
-        "name": "viewScale",
-        "type": "float",
-        "uniform": "viewScale",
-        "default": 0.8,
-        "min": 0.1,
-        "max": 10,
-        "step": 0.01,
-        "ui": {
-          "label": "zoom",
-          "control": false
-        }
-      },
-      "posX": {
-        "name": "posX",
-        "type": "float",
-        "uniform": "posX",
-        "default": 0,
-        "min": -50,
-        "max": 50,
+        "max": 360,
         "step": 0.1,
+        "uniform": "rotation",
         "ui": {
-          "label": "pos x",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": {
-            "param": "viewMode",
-            "eq": 2
-          }
-        }
+          "label": "rotation",
+          "control": "vector3",
+          "category": "view"
+        },
+        "name": "rotation"
       },
-      "posY": {
-        "name": "posY",
-        "type": "float",
-        "uniform": "posY",
-        "default": 0,
-        "min": -50,
-        "max": 50,
-        "step": 0.1,
+      "translation": {
+        "type": "vec3",
+        "default": [
+          0,
+          0,
+          0
+        ],
+        "min": -100,
+        "max": 100,
+        "step": 0.01,
+        "uniform": "translation",
         "ui": {
-          "label": "pos y",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": {
-            "param": "viewMode",
-            "eq": 2
-          }
-        }
-      },
-      "posZ": {
-        "name": "posZ",
-        "type": "float",
-        "uniform": "posZ",
-        "default": 0,
-        "min": -200,
-        "max": 200,
-        "step": 0.1,
-        "ui": {
-          "label": "pos z",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": {
-            "param": "viewMode",
-            "eq": 2
-          }
-        }
-      },
-      "fieldOfView": {
-        "name": "fieldOfView",
-        "type": "float",
-        "uniform": "fieldOfView",
-        "default": 60,
-        "min": 10,
-        "max": 150,
-        "step": 1,
-        "ui": {
-          "label": "field of view",
-          "control": "slider",
-          "category": "view",
-          "enabledBy": {
-            "param": "viewMode",
-            "eq": 2
-          }
-        }
+          "label": "translation",
+          "control": "vector3",
+          "category": "view"
+        },
+        "name": "translation"
       },
       "filtering": {
-        "name": "filtering",
         "type": "int",
-        "uniform": "filtering",
         "default": 1,
+        "define": "FILTERING",
         "choices": {
           "isosurface": 0,
           "voxel": 1
         },
-        "define": "FILTERING",
         "ui": {
           "label": "filtering",
           "control": "dropdown"
-        }
+        },
+        "name": "filtering",
+        "uniform": "filtering"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "landscape",
         "type": "compute",
+        "drawBuffers": 2,
         "inputs": {
           "volumeCache": "inputTex3d",
           "analyticalGeo": "inputGeo"
@@ -21553,10 +22779,21 @@
         "outputs": {
           "color": "outputTex",
           "geoOut": "screenGeoBuffer"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "textures": {
+      "screenGeoBuffer": {
+        "width": "screen",
+        "height": "screen",
+        "format": "rgba16f"
+      }
+    },
+    "defaultProgram": "search synth, synth3d, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
+    "outputTex3d": "inputTex3d",
+    "outputGeo": "screenGeoBuffer",
+    "format": "json"
   },
   "render/renderLit3d": {
     "func": "renderLit3d",
