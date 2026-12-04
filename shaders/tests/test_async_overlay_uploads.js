@@ -377,5 +377,43 @@ await test('a pass error inside Pipeline.render clears WebGL2 in-frame state so 
     }
 })
 
+await test('a cancelled asyncInit completion does not clear its replacement generation pending upload', async () => {
+    let releaseOld
+    let releaseNew
+    const oldGate = new Promise(resolve => { releaseOld = resolve })
+    const newGate = new Promise(resolve => { releaseNew = resolve })
+    const oldCanvas = fakeCanvas('old').canvas
+    const newCanvas = fakeCanvas('replacement').canvas
+
+    activeAsyncDriver = async ({ updateTexture }) => {
+        updateTexture('overlayTex', oldCanvas)
+        await oldGate
+    }
+    const { pipeline, backend } = makePipeline()
+    await pipeline.init(64, 64)
+    const nodeId = [...pipeline._asyncInitPromises.keys()][0]
+    const oldRun = pipeline._asyncInitPromises.get(nodeId)
+
+    activeAsyncDriver = async ({ updateTexture }) => {
+        updateTexture('overlayTex', newCanvas)
+        await newGate
+    }
+    pipeline._startAsyncInit(nodeId, uploadProbeDef, { params: { seed: 2 } })
+
+    // Old cancelled promise settles after the replacement has already queued its canvas.
+    releaseOld()
+    await oldRun
+
+    // Replacement now completes while paused; its queued upload must survive and flush.
+    releaseNew()
+    await pipeline.whenAsyncInitsSettled()
+
+    assert.equal(backend.uploads.length, 1,
+        `expected replacement generation to upload once, got ${backend.uploads.length}`)
+    assert.equal(backend.uploads[0].source, newCanvas,
+        'cancelled completion must not delete its replacement upload')
+    pipeline.dispose()
+})
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed > 0 ? 1 : 0)

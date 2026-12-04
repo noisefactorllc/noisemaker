@@ -642,7 +642,7 @@ export class Pipeline {
         // Track effect instances for asyncInit lifecycle
         this._asyncRenders = new Map()  // nodeId → cancel function
         this._asyncInitPromises = new Map()  // nodeId → in-flight asyncInit promise
-        this._pendingAsyncUploads = new Map()  // texId → { nodeId, canvas }
+        this._pendingAsyncUploads = new Map()  // texId → { nodeId, canvas, generation }
 
         // Production lifecycle hooks: effects in the current graph
         // that carry onInit/onUpdate/onDestroy, keyed by effectKey. Rebuilt
@@ -1137,17 +1137,20 @@ export class Pipeline {
         }
     }
 
-    _clearPendingAsyncUploads(nodeId) {
+    _clearPendingAsyncUploads(nodeId, generation = null) {
         if (!this._pendingAsyncUploads?.size) return
         for (const [texId, pending] of this._pendingAsyncUploads.entries()) {
-            if (pending.nodeId === nodeId) this._pendingAsyncUploads.delete(texId)
+            if (pending.nodeId !== nodeId) continue
+            if (generation !== null && pending.generation !== generation) continue
+            this._pendingAsyncUploads.delete(texId)
         }
     }
 
-    _flushPendingAsyncUploads(nodeId = null) {
+    _flushPendingAsyncUploads(nodeId = null, generation = null) {
         if (!this._pendingAsyncUploads?.size || this._disposed || !this.backend) return
         for (const [texId, pending] of Array.from(this._pendingAsyncUploads.entries())) {
             if (nodeId !== null && pending.nodeId !== nodeId) continue
+            if (generation !== null && pending.generation !== generation) continue
             this._pendingAsyncUploads.delete(texId)
             const canvas = pending.canvas
             // An overlay canvas is the effect's own 2D canvas: its
@@ -1176,9 +1179,10 @@ export class Pipeline {
         if (prevCancel) prevCancel()
 
         let cancelled = false
+        const generation = {}
         this._asyncRenders.set(nodeId, () => {
             cancelled = true
-            this._clearPendingAsyncUploads(nodeId)
+            this._clearPendingAsyncUploads(nodeId, generation)
         })
 
         // An automated param (oscillator, MIDI, audio) is a config object, not
@@ -1208,7 +1212,7 @@ export class Pipeline {
                 // asyncInit completion so paused or headless hosts never queue
                 // thousands of unconsumed full-resolution GPU uploads.
                 const texId = `${nodeId}_${texName}`
-                this._pendingAsyncUploads.set(texId, { nodeId, canvas })
+                this._pendingAsyncUploads.set(texId, { nodeId, canvas, generation })
             },
             width: this.width,
             height: this.height,
@@ -1218,13 +1222,13 @@ export class Pipeline {
 
         const run = Promise.resolve(effectDef.asyncInit(context))
             .then(() => {
-                if (!cancelled) this._flushPendingAsyncUploads(nodeId)
+                if (!cancelled) this._flushPendingAsyncUploads(nodeId, generation)
             })
             .catch(err => {
                 console.error(`[Pipeline] asyncInit error for ${nodeId}:`, err)
             })
             .finally(() => {
-                this._clearPendingAsyncUploads(nodeId)
+                this._clearPendingAsyncUploads(nodeId, generation)
                 if (this._asyncInitPromises.get(nodeId) === run) this._asyncInitPromises.delete(nodeId)
             })
         this._asyncInitPromises.set(nodeId, run)
