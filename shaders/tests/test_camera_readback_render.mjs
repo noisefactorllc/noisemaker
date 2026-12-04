@@ -1,0 +1,335 @@
+#!/usr/bin/env node
+// readPixels() returns the image's top row first on both backends, for every
+// kind of target, and the runtime's fragment-to-image conversion gives the
+// image coordinates of the camera contract, untiled and in a tile.
+//
+// - A 2D probe writes its image coordinates as colour: red is x and green is y.
+//   Its top row therefore has a known colour, which must come back first.
+// - A scene holds a red box high and a blue box low on a floor that fills the
+//   lower part of the image. Its targets are of three kinds on WebGPU: the 2D
+//   surface o0, the G-buffer (held bottom row first), and the deferred
+//   fullscreen outputs (held top row first). Each must read back with the image
+//   top first: the red box above the blue one, the floor at the bottom, and
+//   each target in register with the others, which a target read with its rows
+//   turned over is not.
+// - With a mirror floor, the mirrored view sees the blue box, and its image
+//   lies below the box.
+//
+// Run: node shaders/tests/test_camera_readback_render.mjs [--backend webgl2|webgpu]
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const selected = process.argv.includes('--backend') ? process.argv[process.argv.indexOf('--backend') + 1] : null
+if (selected) assert.ok(['webgl2', 'webgpu'].includes(selected))
+const backends = selected ? [selected] : ['webgl2', 'webgpu']
+
+const TILE = 8
+const FULL = 16
+const SCENE_SIZE = 96
+
+const SCENE = `search synth
+scene(
+  background: [0.02, 0.02, 0.02],
+  ambient: 0.3,
+  camera(pos: [0, 0.6, 5], target: [0, 0, 0]),
+  light(type: "directional", dir: [0.3, -1, -0.4], intensity: 1.5),
+  mesh("plane", width: 12, height: 12, pos: [0, -1.6, 0])
+    .material(solid(color: [0.5, 0.5, 0.5])),
+  mesh("box", size: [0.8, 0.8, 0.8], pos: [0.4, 1.1, 0])
+    .material(solid(color: [1, 0.1, 0.1]).emit(strength: 1)),
+  mesh("box", size: [0.8, 0.8, 0.8], pos: [-0.5, -1.2, 0])
+    .material(solid(color: [0.1, 0.1, 1]).emit(strength: 1))
+).write(o0)
+render(o0)`
+
+const REFLECTING_SCENE = SCENE
+    .replace('ambient: 0.3,', 'ambient: 0.3,\n  reflections: 1,')
+    .replace(`pos: [0, -1.6, 0])
+    .material(solid(color: [0.5, 0.5, 0.5])),`, `pos: [0, -1.6, 0])
+    .reflector()
+    .material(solid(color: [0.25, 0.25, 0.25]).pbr(metallic: 1, roughness: 0.045)),`)
+
+/**
+ * The probe's expected bytes, top row first: pixel (column c, row r) of a
+ * height-pixel frame at offset (ox, oy) of the full output is image point
+ * ((ox + c + 0.5) / full, (oy + height - 1 - r + 0.5) / full).
+ */
+function expectedProbe(width, height, offset, full) {
+    const out = []
+    for (let r = 0; r < height; r++) for (let c = 0; c < width; c++) {
+        out.push([(offset[0] + c + 0.5) / full[0] * 255, (offset[1] + height - 1 - r + 0.5) / full[1] * 255])
+    }
+    return out
+}
+
+function assertProbe(capture, width, height, offset, full, label) {
+    assert.equal(capture.width, width, `${label}: width`)
+    assert.equal(capture.height, height, `${label}: height`)
+    const expected = expectedProbe(width, height, offset, full)
+    for (let i = 0; i < expected.length; i++) {
+        const [x, y] = expected[i]
+        const red = capture.data[i * 4]
+        const green = capture.data[i * 4 + 1]
+        const at = `${label}: column ${i % width}, row ${Math.floor(i / width)} from the top`
+        assert.ok(Math.abs(red - x) <= 1, `${at}: red ${red}, image x ${x.toFixed(2)}`)
+        assert.ok(Math.abs(green - y) <= 1, `${at}: green ${green}, image y ${y.toFixed(2)}`)
+    }
+}
+
+// Masks over a read-back image, one entry per pixel.
+const pixelsOf = image => Array.from({ length: image.width * image.height }, (_, i) => image.data.slice(i * 4, i * 4 + 4))
+const redMask = image => pixelsOf(image).map(([r, g, b]) => r > 100 && r > 2 * g && r > 2 * b)
+const blueMask = image => pixelsOf(image).map(([r, g, b]) => b > 100 && b > 2 * r && b > 2 * g)
+const nonzeroMask = image => pixelsOf(image).map(([r, g, b]) => r + g + b > 0)
+// The background is 0.02 grey, about 5 of 255; any lit surface is brighter.
+const litMask = image => pixelsOf(image).map(([r, g, b]) => Math.max(r, g, b) > 12)
+const occludedMask = image => pixelsOf(image).map(([r]) => r < 245)
+
+function count(mask) {
+    return mask.reduce((n, on) => n + (on ? 1 : 0), 0)
+}
+
+/** Mean row, counted from the top, of a mask's pixels. */
+function meanRow(mask, width) {
+    let sum = 0
+    let n = 0
+    mask.forEach((on, i) => { if (on) { sum += Math.floor(i / width); n++ } })
+    assert.ok(n > 0, 'the mask must not be empty')
+    return sum / n
+}
+
+/** The same mask with its rows turned over. */
+function flipRows(mask, width) {
+    const height = mask.length / width
+    return mask.map((_, i) => mask[(height - 1 - Math.floor(i / width)) * width + (i % width)])
+}
+
+/** Fraction of `mask`'s pixels that are also set in `within`. */
+function inside(mask, within) {
+    let hit = 0
+    let n = 0
+    mask.forEach((on, i) => { if (on) { n++; if (within[i]) hit++ } })
+    assert.ok(n > 0, 'the mask must not be empty')
+    return hit / n
+}
+
+/** Fraction of the rows from `first` to `last` (counted from the top) that a mask covers. */
+function rowCoverage(mask, width, first, last) {
+    let on = 0
+    for (let row = first; row <= last; row++) {
+        for (let column = 0; column < width; column++) if (mask[row * width + column]) on++
+    }
+    return on / ((last - first + 1) * width)
+}
+
+/** Fraction of pixels on which two masks agree. */
+function agreement(a, b) {
+    let same = 0
+    a.forEach((on, i) => { if (on === b[i]) same++ })
+    return same / a.length
+}
+
+/** Two masks agree as read, and not with the first's rows turned over. */
+function assertAgree(mask, reference, width, label, { least = 0.95, margin = 0.3 } = {}) {
+    const direct = agreement(mask, reference)
+    const flipped = agreement(flipRows(mask, width), reference)
+    assert.ok(direct >= least, `${label}: ${(direct * 100).toFixed(1)}% agree, need ${least * 100}%`)
+    assert.ok(direct - flipped >= margin,
+        `${label}: ${(direct * 100).toFixed(1)}% agree as read, ${(flipped * 100).toFixed(1)}% turned over`)
+}
+
+/** `mask` registers with `reference` as read, and not with its rows turned over. */
+function assertRegistered(mask, reference, width, label, { least = 0.95, margin = 0.3 } = {}) {
+    const direct = inside(mask, reference)
+    const flipped = inside(flipRows(mask, width), reference)
+    assert.ok(direct >= least, `${label}: ${(direct * 100).toFixed(1)}% in register, need ${least * 100}%`)
+    assert.ok(direct - flipped >= margin,
+        `${label}: in register ${(direct * 100).toFixed(1)}%, turned over ${(flipped * 100).toFixed(1)}%`)
+}
+
+async function inPage(browser, baseUrl, backend, size, fn, arg) {
+    const page = await browser.newPage()
+    const diagnostics = []
+    page.on('pageerror', error => diagnostics.push(error.message))
+    page.on('console', message => { if (message.type() === 'error') diagnostics.push(message.text()) })
+    try {
+        await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
+        await page.setContent(`<canvas width="${size}" height="${size}"></canvas>`)
+        const result = await page.evaluate(fn, { ...arg, baseUrl, backend, size })
+        assert.deepEqual(diagnostics, [], 'no page errors')
+        assert.equal(result.backend, backend, 'backend fallback cannot qualify the requested backend')
+        return result
+    } finally {
+        await page.close()
+    }
+}
+
+// Runs in the page, so it is self-contained. The probe is one pass that writes
+// nmImageCoord(), the contract's own conversion source, as red and green.
+async function renderProbe({ baseUrl, backend, size, full, offsets }) {
+    const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
+    const contract = await import(`${baseUrl}/shaders/src/scene/camera-contract.js`)
+    const renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: size, height: size,
+        basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+    const read = async () => {
+        await renderer.render(0)
+        await renderer.render(0)
+        const pipeline = renderer.pipeline
+        const target = pipeline.frameReadTextures?.get('o0') ?? pipeline.surfaces.get('o0').read
+        const pixels = await pipeline.backend.readPixels(target)
+        return { width: pixels.width, height: pixels.height, data: Array.from(pixels.data) }
+    }
+    try {
+        await renderer.loadManifest()
+        await renderer.registerPortableEffect({
+            namespace: 'user', name: 'imageCoordProbe', func: 'imageCoordProbe',
+            globals: {},
+            shaders: {
+                probe: {
+                    glsl: `#version 300 es
+precision highp float;
+uniform vec2 tileOffset;
+uniform vec2 fullResolution;
+out vec4 fragColor;
+${contract.IMAGE_COORD_GLSL}
+void main() {
+    fragColor = vec4(nmImageCoord(gl_FragCoord.xy, tileOffset, fullResolution), 0.0, 1.0);
+}`,
+                    wgsl: `struct Uniforms {
+    tileOffset: vec2<f32>,
+    fullResolution: vec2<f32>,
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+${contract.IMAGE_COORD_WGSL}
+@fragment fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(nmImageCoord(pos.xy, uniforms.tileOffset, uniforms.fullResolution), 0.0, 1.0);
+}`
+                }
+            },
+            passes: [{ program: 'probe', outputs: { fragColor: 'outputTex' } }]
+        })
+        await renderer.compile('search user\nimageCoordProbe().write(o0)\nrender(o0)')
+        const untiled = await read()
+        const tiles = []
+        for (const offset of offsets) {
+            renderer.setTileRegion({ offset, fullResolution: full, renderScale: 1 })
+            tiles.push({ offset, ...await read() })
+        }
+        renderer.clearTileRegion()
+        const pipelineBackend = renderer.pipeline.backend
+        return { backend: pipelineBackend.getName().toLowerCase(), readbackOrder: pipelineBackend.readbackOrder, untiled, tiles }
+    } finally {
+        await renderer.dispose()
+    }
+}
+
+async function renderScene({ baseUrl, backend, size, dsl, targets }) {
+    const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
+    const renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: size, height: size,
+        basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+    try {
+        await renderer.loadManifest()
+        await renderer.compile(dsl)
+        renderer.stop()
+        for (let i = 0; i < 3; i++) await renderer.render(0)
+        const pipeline = renderer.pipeline
+        await pipeline.backend.device?.queue.onSubmittedWorkDone()
+        const sceneBackend = renderer.sceneRenderer.backend
+        const images = {}
+        for (const target of targets) {
+            const id = target === 'o0' ? (pipeline.frameReadTextures?.get('o0') ?? pipeline.surfaces.get('o0').read) : target
+            const pixels = await sceneBackend.readPixels(id)
+            images[target] = { width: pixels.width, height: pixels.height, data: Array.from(pixels.data) }
+        }
+        return { backend: pipeline.backend.getName().toLowerCase(), images }
+    } finally {
+        await renderer.dispose()
+    }
+}
+
+test('readback returns the top row first, and the image conversion holds untiled and in a tile',
+    { timeout: 300000 }, async t => {
+        process.env.SHADE_PROJECT_ROOT = root
+        process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+        const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
+        const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
+        let browser
+        try {
+            browser = await launchShaderTestBrowser({ timeout: 30000 })
+            for (const backend of backends) {
+                await t.test(`${backend}: a 2D program's top row comes back first, at its image coordinates`,
+                    { timeout: 60000 }, async () => {
+                        const offsets = [[TILE, 0], [0, TILE]]
+                        const result = await inPage(browser, baseUrl, backend, TILE, renderProbe,
+                            { full: [FULL, FULL], offsets })
+                        assert.equal(result.readbackOrder, 'top-down', 'the backend declares its readback order')
+                        assertProbe(result.untiled, TILE, TILE, [0, 0], [TILE, TILE], `${backend} untiled`)
+                        assert.ok(result.untiled.data[1] > result.untiled.data[(TILE * TILE - 1) * 4 + 1],
+                            `${backend}: the first row read is the image top`)
+                        for (const tile of result.tiles) {
+                            assertProbe(tile, TILE, TILE, tile.offset, [FULL, FULL], `${backend} tile at ${tile.offset}`)
+                        }
+                    })
+
+                await t.test(`${backend}: every scene target reads back top row first`, { timeout: 60000 }, async () => {
+                    const targets = ['o0', 'scene_lit_color', 'scene_ssao', 'scene_gbuf_albedo_metallic', 'scene_gbuf_depth']
+                    const { images } = await inPage(browser, baseUrl, backend, SCENE_SIZE, renderScene, { dsl: SCENE, targets })
+                    const width = SCENE_SIZE
+                    for (const target of ['o0', 'scene_lit_color', 'scene_gbuf_albedo_metallic']) {
+                        const image = images[target]
+                        assert.deepEqual([image.width, image.height], [SCENE_SIZE, SCENE_SIZE], `${target} size`)
+                        const red = redMask(image)
+                        const blue = blueMask(image)
+                        assert.ok(count(red) > 20 && count(blue) > 20, `${backend} ${target}: both boxes are seen`)
+                        assert.ok(meanRow(red, width) + 10 < meanRow(blue, width),
+                            `${backend} ${target}: the red box reads above the blue box ` +
+                            `(rows ${meanRow(red, width).toFixed(1)} and ${meanRow(blue, width).toFixed(1)} from the top)`)
+                    }
+                    // The floor fills the bottom of the depth target, and the sky its top.
+                    const geometry = nonzeroMask(images.scene_gbuf_depth)
+                    const quarter = SCENE_SIZE / 4
+                    assert.ok(rowCoverage(geometry, width, SCENE_SIZE - quarter, SCENE_SIZE - 1) >= 0.95,
+                        `${backend}: the floor fills the bottom quarter of scene_gbuf_depth`)
+                    assert.ok(rowCoverage(geometry, width, 0, quarter - 1) <= 0.05,
+                        `${backend}: the top quarter of scene_gbuf_depth is mostly sky`)
+                    assertAgree(litMask(images.scene_lit_color), geometry, width, `${backend} lit surfaces on depth geometry`)
+                    assertRegistered(redMask(images.scene_lit_color), redMask(images.scene_gbuf_albedo_metallic), width,
+                        `${backend} lit red box on the albedo red box`)
+                    assertRegistered(redMask(images.o0), redMask(images.scene_gbuf_albedo_metallic), width,
+                        `${backend} o0 red box on the albedo red box`, { least: 0.9 })
+                    const occluded = occludedMask(images.scene_ssao)
+                    assert.ok(count(occluded) > 20, `${backend}: SSAO occludes some pixels`)
+                    assertRegistered(occluded, geometry, width, `${backend} SSAO occlusion within depth`, { least: 0.9 })
+                })
+
+                await t.test(`${backend}: reflection and planar targets read back top row first`, { timeout: 60000 }, async () => {
+                    const targets = ['scene_lit_color', 'scene_reflect_color', 'scene_planar_lit',
+                        'scene_planar_gbuf_albedo_metallic', 'scene_planar_gbuf_depth']
+                    const { images } = await inPage(browser, baseUrl, backend, SCENE_SIZE, renderScene,
+                        { dsl: REFLECTING_SCENE, targets })
+                    const width = SCENE_SIZE
+                    assertRegistered(redMask(images.scene_reflect_color), redMask(images.scene_lit_color), width,
+                        `${backend} reflect keeps the lit red box`)
+                    // The mirrored view sees the blue box, the one near the floor.
+                    const mirrored = blueMask(images.scene_planar_gbuf_albedo_metallic)
+                    assert.ok(count(mirrored) > 20, `${backend}: the mirrored view sees the blue box`)
+                    assertRegistered(blueMask(images.scene_planar_lit), mirrored, width,
+                        `${backend} planar lit blue box on the planar albedo`, { least: 0.9 })
+                    assertRegistered(mirrored, nonzeroMask(images.scene_planar_gbuf_depth), width,
+                        `${backend} planar albedo within planar depth`)
+                    // A mirror image of a box standing on the floor lies below the box.
+                    const box = meanRow(blueMask(images.scene_lit_color), width)
+                    const image = meanRow(blueMask(images.scene_planar_lit), width)
+                    assert.ok(image > box + 4,
+                        `${backend}: the mirror image lies below the blue box (rows ${image.toFixed(1)} and ${box.toFixed(1)} from the top)`)
+                })
+            }
+        } finally {
+            await browser?.close()
+            await releaseServer()
+        }
+    })

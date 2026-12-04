@@ -361,10 +361,9 @@ let settled = true;
 if (!tilePlan) {
     ({ capture, settled } = await captureSettled());
 } else {
-    // WebGL2 readback rows run top-first and WebGPU readback rows bottom-first;
-    // each stitched frame keeps its backend's row order, as an untiled capture does.
+    // Readback rows run top first on both backends, and tile offsets are
+    // measured from the bottom left, so the stitched frame runs top first too.
     const [fullWidth, fullHeight] = tilePlan.fullResolution;
-    const topFirst = renderer.pipeline.backend.getName() === 'WebGL2';
     const data = new Array(fullWidth * fullHeight * 4).fill(0);
     let id = null;
     for (const tile of tilePlan.tiles) {
@@ -376,7 +375,7 @@ if (!tilePlan) {
         const tileWidth = part.capture.width;
         const tileHeight = part.capture.height;
         for (let row = 0; row < tileHeight; row++) {
-            const fullRow = topFirst ? fullHeight - tile.offset[1] - tileHeight + row : tile.offset[1] + row;
+            const fullRow = fullHeight - tile.offset[1] - tileHeight + row;
             const from = row * tileWidth * 4;
             const to = (fullRow * fullWidth + tile.offset[0]) * 4;
             for (let i = 0; i < tileWidth * 4; i++) data[to + i] = part.capture.data[from + i];
@@ -470,8 +469,7 @@ try {
             for (let y = 0; y < webgl.height && samples.length < 8; y++) {
                 for (let x = 0; x < webgl.width && samples.length < 8; x++) {
                     const gl = webgl.data.slice((y * webgl.width + x) * 4, (y * webgl.width + x + 1) * 4)
-                    const gpuIndex = ((webgpu.height - 1 - y) * webgpu.width + x) * 4
-                    const gpu = webgpu.data.slice(gpuIndex, gpuIndex + 4)
+                    const gpu = webgpu.data.slice((y * webgpu.width + x) * 4, (y * webgpu.width + x + 1) * 4)
                     if (gl.some((value, channel) => value !== gpu[channel])) samples.push({ x, y, webgl2: gl, webgpu: gpu })
                 }
             }

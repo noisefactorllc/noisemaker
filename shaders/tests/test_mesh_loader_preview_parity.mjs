@@ -55,11 +55,11 @@ try {
     assert.ok(uniqueRgb(webgl) > 1, 'WebGL2 meshLoader preview must show uploaded mesh data')
     assert.ok(uniqueRgb(webgpu) > 1, 'WebGPU meshLoader preview must show uploaded mesh data')
     assert.deepEqual([webgpu.width, webgpu.height], [webgl.width, webgl.height])
+    // Both backends read back top row first, so the rows align as they are.
     for (let y = 0; y < webgl.height; y++) {
         for (let x = 0; x < webgl.width; x++) {
-            const gl = (y * webgl.width + x) * 4
-            const gpu = ((webgpu.height - 1 - y) * webgpu.width + x) * 4
-            assert.deepEqual(webgpu.data.slice(gpu, gpu + 4), webgl.data.slice(gl, gl + 4),
+            const i = (y * webgl.width + x) * 4
+            assert.deepEqual(webgpu.data.slice(i, i + 4), webgl.data.slice(i, i + 4),
                 `meshLoader preview differs at ${x},${y}`)
         }
     }

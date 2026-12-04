@@ -102,9 +102,8 @@ try {
                 try {
                     assert.equal(reference.backend, backend, 'requested backend must execute')
                     assert.ok(reference.frame.data.some((v, i) => i % 4 !== 3 && v > 0), `${label}: the untiled frame must not be empty`)
-                    // WebGL2 readback rows run top first and WebGPU readback
-                    // rows bottom first; the stitched frame keeps that order.
-                    const topFirst = backend === 'webgl2'
+                    // Readback rows run top first on both backends, and tile
+                    // offsets count from the bottom left.
                     const stitched = new Array(full * full * 4).fill(0)
                     for (const t of tiles) {
                         assert.equal(t.backend, backend, 'requested backend must execute')
@@ -113,7 +112,7 @@ try {
                             assert.ok(d.count === 0, `${label}: tile ${t.offset} volume ${name} must equal the untiled volume (${d.count} values differ, max ${d.max})`)
                         }
                         for (let row = 0; row < tile; row++) {
-                            const fullRow = topFirst ? full - t.offset[1] - tile + row : t.offset[1] + row
+                            const fullRow = full - t.offset[1] - tile + row
                             for (let i = 0; i < tile * 4; i++) stitched[(fullRow * full + t.offset[0]) * 4 + i] = t.frame.data[row * tile * 4 + i]
                         }
                     }

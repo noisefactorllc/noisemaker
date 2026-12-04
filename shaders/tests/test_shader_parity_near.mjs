@@ -91,7 +91,7 @@ test('capture checks every actual channel with the backend row orientation', () 
     const webgpu = { width: 64, height: 64, data: new Uint8Array(16384).fill(100) }
     for (const item of differences(measured45)) {
         webgl.data[(item.y * 64 + item.x) * 4 + item.channel] = item.webgl2
-        webgpu.data[((63 - item.y) * 64 + item.x) * 4 + item.channel] = item.webgpu
+        webgpu.data[(item.y * 64 + item.x) * 4 + item.channel] = item.webgpu
     }
     const parity = comparePixelFrames(webgl, webgpu)
     const near = recordNearParityEvidence(webgl, webgpu, parity, policy)

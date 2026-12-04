@@ -8,8 +8,9 @@
  * read format and yields nothing useful. Both returned garbage without
  * complaining, which is how a depth divergence stayed invisible.
  *
- * The contract stays what it always was — top-down RGBA8 — so a single-channel
- * texture reads back as greyscale: the value in R, G and B, alpha opaque.
+ * The contract is RGBA8, top row first on both backends (readbackOrder), so a
+ * single-channel texture reads back as greyscale: the value in R, G and B,
+ * alpha opaque.
  *
  * Run: node shaders/tests/test_readpixels_single_channel.js
  */
@@ -36,7 +37,8 @@ async function test(name, fn) {
 const WIDTH = 4
 const HEIGHT = 2
 
-// Top-down, as WebGPU stores it.
+// The image's rows, top row first. A G-buffer target holds them bottom row
+// first on both backends.
 const DEPTH_ROWS = [
     [0.125, 0.375, 0.625, 0.875],
     [0.0, 0.25, 0.5, 1.0]
@@ -71,11 +73,11 @@ globalThis.GPUMapMode = globalThis.GPUMapMode ?? { READ: 0x1 }
  * @param {(bytesPerRow: number) => ArrayBuffer} fill - Produces the mapped bytes.
  * @param {number} [width] - Texture width; wide enough rows expose bytes-per-pixel.
  */
-function webgpuBackend(gpuFormat, fill, width = WIDTH) {
+function webgpuBackend(gpuFormat, fill, width = WIDTH, rowOrder = undefined) {
     const copies = []
     const backend = Object.create(WebGPUBackend.prototype)
     backend.textures = new Map([['scene_gbuf_depth', {
-        handle: 'depth-handle', width, height: HEIGHT, gpuFormat
+        handle: 'depth-handle', width, height: HEIGHT, gpuFormat, rowOrder
     }]])
     let mapped = null
     backend.device = {
@@ -133,7 +135,7 @@ await test('WebGPU decodes r32float as greyscale, not as packed rgba8', async ()
         const view = new Float32Array(buf)
         for (let y = 0; y < HEIGHT; y++) {
             const rowStart = (y * bytesPerRow) / 4
-            for (let x = 0; x < WIDTH; x++) view[rowStart + x] = DEPTH_ROWS[y][x]
+            for (let x = 0; x < WIDTH; x++) view[rowStart + x] = DEPTH_ROWS[HEIGHT - 1 - y][x]
         }
         return buf
     })
@@ -159,7 +161,7 @@ await test('WebGPU decodes r16float through the half-float path', async () => {
         const view = new Uint16Array(buf)
         for (let y = 0; y < HEIGHT; y++) {
             const rowStart = (y * bytesPerRow) / 2
-            for (let x = 0; x < WIDTH; x++) view[rowStart + x] = HALF_BITS.get(DEPTH_ROWS[y][x])
+            for (let x = 0; x < WIDTH; x++) view[rowStart + x] = HALF_BITS.get(DEPTH_ROWS[HEIGHT - 1 - y][x])
         }
         return buf
     })
@@ -169,20 +171,53 @@ await test('WebGPU decodes r16float through the half-float path', async () => {
     assert.deepStrictEqual(Array.from(data), Array.from(expectedRGBA()))
 })
 
-await test('WebGPU rgba8unorm readback is byte-identical to before', async () => {
-    const source = new Uint8Array(WIDTH * HEIGHT * 4)
-    for (let i = 0; i < source.length; i++) source[i] = (i * 7) & 0xff
-    const { backend, copies } = webgpuBackend('rgba8unorm', (bytesPerRow) => {
+// An image whose every byte differs, top row first, and the texture holding it
+// in either row order.
+const IMAGE = Uint8Array.from({ length: WIDTH * HEIGHT * 4 }, (_, i) => (i * 7) & 0xff)
+function heldRows(order) {
+    return (bytesPerRow) => {
         const buf = new ArrayBuffer(bytesPerRow * HEIGHT)
         const view = new Uint8Array(buf)
         for (let y = 0; y < HEIGHT; y++) {
-            view.set(source.subarray(y * WIDTH * 4, (y + 1) * WIDTH * 4), y * bytesPerRow)
+            const row = order === 'top-down' ? y : HEIGHT - 1 - y
+            view.set(IMAGE.subarray(row * WIDTH * 4, (row + 1) * WIDTH * 4), y * bytesPerRow)
         }
         return buf
-    })
+    }
+}
+
+await test('WebGPU returns a texture held bottom row first top row first', async () => {
+    const { backend, copies } = webgpuBackend('rgba8unorm', heldRows('bottom-up'))
     const { data } = await backend.readPixels('scene_gbuf_depth')
     assert.strictEqual(copies[0].dst.bytesPerRow, 256)
-    assert.deepStrictEqual(Array.from(data), Array.from(source))
+    assert.deepStrictEqual(Array.from(data), Array.from(IMAGE))
+})
+
+await test('WebGPU returns a texture created top-down as it holds it', async () => {
+    const { backend } = webgpuBackend('rgba8unorm', heldRows('top-down'), WIDTH, 'top-down')
+    const { data } = await backend.readPixels('scene_gbuf_depth')
+    assert.deepStrictEqual(Array.from(data), Array.from(IMAGE))
+})
+
+await test('WebGPU records the row order a texture is created with', async () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    backend.textures = new Map()
+    backend.device = { createTexture: () => ({ createView: () => ({}), destroy() {} }) }
+    backend.resolveFormat = () => 'rgba16float'
+    backend.resolveUsage = () => 0
+    backend.createTexture('held', { width: 2, height: 2, format: 'rgba16f' })
+    backend.createTexture('fullscreen', { width: 2, height: 2, format: 'rgba16f', rowOrder: 'top-down' })
+    assert.strictEqual(backend.textures.get('held').rowOrder, 'bottom-up')
+    assert.strictEqual(backend.textures.get('fullscreen').rowOrder, 'top-down')
+})
+
+await test('Both backends declare top-down readback', async () => {
+    const webgl2 = new WebGL2Backend({}, null)
+    const webgpu = new WebGPUBackend({ queue: {}, addEventListener() {} }, null)
+    for (const backend of [webgl2, webgpu]) {
+        assert.ok(Object.hasOwn(backend, 'readbackOrder'), `${backend.constructor.name} declares its readback order`)
+        assert.strictEqual(backend.readbackOrder, 'top-down')
+    }
 })
 
 // --- WebGL2 ---------------------------------------------------------------
@@ -251,7 +286,7 @@ await test('WebGL2 decodes r32f as greyscale, bottom-up rows flipped', async () 
     assert.deepStrictEqual(Array.from(data), Array.from(expectedRGBA()))
 })
 
-await test('WebGL2 rgba8 readback is byte-identical to before', async () => {
+await test('WebGL2 rgba8 readback is top row first', async () => {
     const source = new Uint8Array(WIDTH * HEIGHT * 4)
     for (let i = 0; i < source.length; i++) source[i] = (i * 7) & 0xff
     const { backend, reads } = webgl2Backend(RGBA8_FORMAT, (format, type, buf) => {

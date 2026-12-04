@@ -44,11 +44,12 @@ try {
                 const program = r.pipeline.backend.programs.get(pass.program)
                 const color = await r.pipeline.backend.readPixels(pass.outputs.color)
                 const geo = await r.pipeline.backend.readPixels(pass.outputs.geoOut)
-                // Normalize the opposite row orders of these internal pass textures.
+                // readPixels() returns the top row first on both backends; the
+                // checks read these internal pass textures in texture row order.
                 const pixels = frame => {
                     const rows = Array.from({ length: frame.height }, (_, y) =>
                         Array.from(frame.data.slice(y * frame.width * 4, (y + 1) * frame.width * 4)))
-                    if (r.pipeline.backend.getName().toLowerCase() === 'webgl2') rows.reverse()
+                    rows.reverse()
                     return rows.flat()
                 }
                 return { backend: r.pipeline.backend.getName().toLowerCase(),

@@ -4,10 +4,8 @@
  *
  * The parity attestation (scripts/attest-shader-parity.mjs) asks "do the two
  * backends agree?". This asks a different question: "does each backend still
- * produce what it produced before?". It never compares WebGL2 against WebGPU:
- * the two readbacks arrive in opposite row order, so their raw bytes never
- * hash alike even when the rendered images are identical pixel for pixel.
- * Aligning the two rasters is the attestation's job — see comparePixelFrames
+ * produce what it produced before?". It never compares WebGL2 against WebGPU.
+ * Agreement between the backends is the attestation's job: see comparePixelFrames
  * in scripts/lib/shader-parity-attestation.mjs, and the epsilon-0
  * parity-attestation.json committed beside each volumetric marcher. Here each
  * backend is only ever compared against its own prior self, which is what
@@ -45,6 +43,11 @@
  * pin-baselines.mjs). --out records this machine's entry and keeps the others;
  * --check compares against this machine's entry and fails when there is none.
  *
+ * Each frame records the row order its backend read it in (readbackOrder, see
+ * pin-baselines.mjs). A frame recorded before the backends declared one has
+ * none, and holds its backend's legacy order. --check compares a frame in the
+ * order of the frame it is checked against.
+ *
  * --bundles <dir|url> renders from built bundles instead of the source: the
  * core and the effect bundles of a dist/ directory that
  * `npm run bundle:shaders` builds (dist/shaders/ and dist/effects/), or of a
@@ -66,7 +69,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { feedMidiInputs, matchesTargetEffectPass, midiNoteOnMessages, timelineTimes, TIMELINE_DEFAULT_LOOP_SECONDS } from '../../scripts/lib/shader-parity-attestation.mjs'
-import { baselineForGpu, pinCaseErrors, withGpuBaseline } from './pin-baselines.mjs'
+import { baselineForGpu, compareFrame, pinCaseErrors, readbackOrder, withGpuBaseline } from './pin-baselines.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..', '..')
@@ -330,7 +333,7 @@ while (Date.now() < settleDeadline) {
 const probe = document.createElement('canvas').getContext('webgl2');
 const info = probe?.getExtension('WEBGL_debug_renderer_info');
 const gpu = info ? probe.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
-window.pinResult = { backend: renderer.pipeline.backend.getName(), settled, gpu, capture };
+window.pinResult = { backend: renderer.pipeline.backend.getName(), readbackOrder: renderer.pipeline.backend.readbackOrder ?? null, settled, gpu, capture };
 </script>`, { waitUntil: 'load' })
         try {
             await page.waitForFunction(() => window.pinResult, null, { timeout: 60000 })
@@ -349,7 +352,8 @@ window.pinResult = { backend: renderer.pipeline.backend.getName(), settled, gpu,
         if (consoleMessages.length > 0) {
             console.error(`${expectedBackend} console output:\n  ${consoleMessages.join('\n  ')}`)
         }
-        return { ...result.capture, gpu: result.gpu }
+        // The order of the rows, as the backend declares it, or its legacy order.
+        return { ...result.capture, gpu: result.gpu, readbackOrder: readbackOrder(preferWebGPU ? 'webgpu' : 'webgl2', result.readbackOrder) }
     } finally {
         await page.close()
     }
@@ -369,6 +373,7 @@ function pinFrame(capture) {
         nonzeroRgbPixels: capture.nonzeroRgbPixels,
         uniqueColors: capture.uniqueColors,
         alpha: [alphaMin, alphaMax],
+        readbackOrder: capture.readbackOrder,
         sha256: crypto.createHash('sha256').update(Buffer.from(capture.data)).digest('hex'),
     }
 }
@@ -402,12 +407,16 @@ try {
         for (const backend of BACKENDS) captures[backend] = await renderBackend(browser, baseUrl, backend === 'webgpu', sources, prepared)
         const gpus = [...new Set(Object.values(captures).map(capture => capture.gpu))]
         assert.equal(gpus.length, 1, 'the two backends report different GPUs')
-        return {
+        const pin = {
             case: path.relative(repoRoot, path.resolve(casePath)).split(path.sep).join('/') + (prepared.name === null ? '' : `#${prepared.name}`),
             resolution: [prepared.width, prepared.height],
             gpu: gpus[0],
             ...Object.fromEntries(Object.entries(captures).map(([backend, capture]) => [backend, pinFrame(capture)])),
         }
+        // Not part of a pin file: the frames read, which a check compares in
+        // the row order of the pinned frames.
+        Object.defineProperty(pin, 'captures', { value: captures })
+        return pin
     }
     // The differences of a pin from the baseline of its file for its GPU.
     const pinChanges = (pin, file) => {
@@ -415,10 +424,13 @@ try {
         const failures = []
         for (const backend of BACKENDS) {
             const before = expected[backend]
-            const after = pin[backend]
-            const status = before?.sha256 === after.sha256 ? 'IDENTICAL' : 'CHANGED'
-            console.log(`  ${backend.padEnd(6)} ${status}  before=${before?.sha256} after=${after.sha256}`)
-            if (status === 'CHANGED') failures.push(`${backend}: ${before?.sha256} -> ${after.sha256}`)
+            // The frame read now, in the row order of the pinned frame. A
+            // changed frame that is the pinned image upside down still fails.
+            const { status, sha256, readOrder, pinnedOrder, rowsReversed } = compareFrame(backend, before, pin.captures[backend])
+            console.log(`  ${backend.padEnd(6)} ${status}  before=${before?.sha256} after=${sha256}` +
+                (readOrder === pinnedOrder ? '' : `  (read ${readOrder}, compared ${pinnedOrder} as pinned)`) +
+                (rowsReversed ? '  ROWS-REVERSED: the pinned image with its rows in reverse order' : ''))
+            if (status === 'CHANGED') failures.push(`${backend}: ${before?.sha256} -> ${sha256}`)
         }
         return failures
     }

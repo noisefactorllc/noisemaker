@@ -20293,7 +20293,9 @@ async function renderEffectFrame(session, effectId, options = {}) {
                   width = px.width;
                   height = px.height;
                   const raw = px.data instanceof Float32Array ? Uint8Array.from(px.data, (v) => Math.round(Math.max(0, Math.min(1, v)) * 255)) : new Uint8Array(px.data);
-                  if (gl) {
+                  const order = backend.readbackOrder;
+                  const flip = order === "top-down" ? false : order === "bottom-up" ? true : !gl;
+                  if (!flip) {
                     pixels2 = raw;
                   } else {
                     pixels2 = new Uint8Array(width * height * 4);

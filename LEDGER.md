@@ -1063,6 +1063,45 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
+  - 2026-12-04 — candidate C1/H1 integration on `2.x`: merges main
+    `710124d884481f4791189aa52ba4877c1c2c3895`, including the v0.7.3
+    vendor delivery at `a08dc448c14b4d946295a2f835592d4303d37c9d`, with
+    C1's camera/readback contract and Option 3b consumers on `fdc927a9`.
+    The configured server pin remains v0.7.2 at `d2108cbb`; the vendor
+    delivery is v0.7.3 at `12626d90`. C1 declares top-down backend
+    readback, which the new harness honors. The active completed
+    checkpoints and prior audit history remain unchanged. The main-only
+    audit below does not certify this branch. The full commit-bound
+    attestation refresh, exact-source suites and independent integration
+    review remain pending; this entry records integration only.
+  - 2026-12-04 — main-only completed delivery pair: Noisemaker
+    `a08dc448c14b4d946295a2f835592d4303d37c9d` and Shade MCP
+    `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
+    identities: the configured pin stays at the same pinned commit (its
+    package path now resolves through the repository's current
+    organization), and the vendor delivery moves to release v0.7.3
+    (tag target `12626d903aa6a3b4b9579a800583701718894574`); the delivered
+    `harness/`, `ai/`, `formats/`, and `analysis/` subtrees are
+    byte-identical to the release tarball. The delivered delta against
+    v0.7.1 is two source changes: the version 2 package reader keeps
+    `outputTex`, `outputXyz`, `outputVel`, and `outputRgba`, and the
+    browser capture verbs honor a backend's declared `readbackOrder`,
+    which changes no behavior through this repository's backends because
+    they declare none. This pass audited the drift since `fbfd91ba`: the
+    engine's async-init change now delivers each node's compiled uniforms
+    to `asyncInit(context.params)` on initial compile and hot recompile,
+    and the contract documents those params; the pin-path fix and the
+    remaining commits touch tests, lint configuration, and dependencies
+    only. Verified at the audited tip: `run-js-tests.js --skip-parity`
+    including the four contract guard tests, `npm run lint`,
+    `test-shade-mcp`'s language, runtime, structure, and non-parity legs,
+    one configured-pin MCP session (initialize, `tools/list` returning 24
+    tools, and the eight worked calls, matching the recorded transcript on
+    every constant field), and Shade's viewer smoke test against this
+    checkout. The local WebGL2 render-suite leg stopped in an element
+    screenshot timeout unrelated to these changes; the vendor drop's own
+    hosted gate ran that suite for the delivered tarball before it landed.
+    The checkpoint and the snapshot block name the same pair.
   - 2026-12-01 — candidate complete-pair integration on `2.x`: merges main
     `3b4c448397ea93d142227134ef3e126d63b3066a` into the configured-pin and
     active-record candidate `449649c1579caa527d69886f9f3bb6a21da79c61`.

@@ -59,6 +59,9 @@ export class WebGL2Backend extends Backend {
         this.canvas = canvas || context.canvas || null
         this.isContextLost = false
         this.colorOutput = colorOutput === DISPLAY_P3 ? DISPLAY_P3 : SRGB
+        // The row order readPixels() returns: row 0 is the image top, on both
+        // backends. A harness reads this to know that no row needs turning over.
+        this.readbackOrder = 'top-down'
 
         // A display-p3 request follows the display: when the window moves to a
         // display of another gamut, the drawing buffer is set again at the
@@ -1491,10 +1494,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
     /**
      * Read pixels from a texture for testing/parity diffing. Returns RGBA8
-     * (0-255) regardless of the texture's internal format, top row first:
-     * gl.readPixels is bottom-up, so the rows are flipped. WebGPUBackend's
-     * readPixels() returns the rows as its texture holds them, which is not top
-     * row first for every target: see its comment.
+     * (0-255) regardless of the texture's internal format, top row first
+     * (readbackOrder): gl.readPixels is bottom-up, so the rows are flipped.
+     * WebGPUBackend.readPixels() returns the same order.
      *
      * Single-channel attachments (R8/R16F/R32F — scene_gbuf_depth is r32f) are
      * read as RED, which is their implementation colour read format; asking for

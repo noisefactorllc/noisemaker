@@ -2,15 +2,17 @@
  * Pin baselines are keyed by GPU: a baseline file holds one entry for each
  * GPU it was recorded on, and a GPU with no entry is refused.
  *
- * This checks the lookup and the recording in shaders/scripts/pin-baselines.mjs,
- * and that the committed cases and baselines belong together. It renders
- * nothing; `npm run test:shaders:pins` compares rendered output.
+ * This checks the lookup, the recording and the row order of a comparison in
+ * shaders/scripts/pin-baselines.mjs, and that the committed cases and
+ * baselines belong together. It renders nothing; `npm run test:shaders:pins`
+ * compares rendered output.
  */
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { baselineForGpu, withGpuBaseline } from '../scripts/pin-baselines.mjs'
+import { baselineForGpu, compareFrame, LEGACY_READBACK_ORDER, readbackOrder, rowsInOrder, withGpuBaseline } from '../scripts/pin-baselines.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const caseDir = path.join(repoRoot, 'shaders', 'tests', 'pin-cases')
@@ -55,6 +57,63 @@ const otherCase = withGpuBaseline(both, { ...pin(M4, 'e'.repeat(64), 'f'.repeat(
 assert.deepEqual(Object.keys(otherCase.baselines), [M4], 'entries recorded for another case are dropped')
 assert.throws(() => withGpuBaseline(null, pin('', 'a'.repeat(64), 'b'.repeat(64))), /could not be identified/)
 
+const ordered = withGpuBaseline(null, { ...pin(M4, 'a'.repeat(64), 'b'.repeat(64)), webgpu: { ...frame('b'.repeat(64)), readbackOrder: 'top-down' } })
+assert.equal(baselineForGpu(ordered, M4).webgpu.readbackOrder, 'top-down', 'a recorded frame keeps the row order it was read in')
+
+// --- Row order ---
+
+// A backend that declares no order reads in its legacy order.
+assert.deepEqual({ ...LEGACY_READBACK_ORDER }, { webgl2: 'top-down', webgpu: 'bottom-up' })
+assert.equal(readbackOrder('webgl2', undefined), 'top-down')
+assert.equal(readbackOrder('webgpu', undefined), 'bottom-up')
+assert.equal(readbackOrder('webgpu', null), 'bottom-up')
+assert.equal(readbackOrder('webgpu', 'top-down'), 'top-down', 'a declared order is the order')
+assert.equal(readbackOrder('webgl2', 'bottom-up'), 'bottom-up')
+assert.throws(() => readbackOrder('webgpu', 'top-first'), /Unknown readback order "top-first" on webgpu/, 'an unknown order is refused')
+assert.throws(() => readbackOrder('metal', undefined), /Unknown backend "metal"/)
+
+// An image 1 pixel wide and 3 high, with a different color in each row.
+const top = [255, 0, 0, 255]
+const middle = [0, 255, 0, 255]
+const bottom = [0, 0, 255, 255]
+const topDown = [...top, ...middle, ...bottom]
+const bottomUp = [...bottom, ...middle, ...top]
+const sha = (bytes) => crypto.createHash('sha256').update(Uint8Array.from(bytes)).digest('hex')
+assert.deepEqual([...rowsInOrder(topDown, 1, 3, 'top-down', 'top-down')], topDown, 'the same order keeps the rows')
+assert.deepEqual([...rowsInOrder(topDown, 1, 3, 'top-down', 'bottom-up')], bottomUp, 'the other order reverses the rows')
+assert.deepEqual([...rowsInOrder(bottomUp, 1, 3, 'bottom-up', 'top-down')], topDown)
+assert.throws(() => rowsInOrder(topDown, 1, 2, 'top-down', 'bottom-up'), /12 bytes are not 1 x 2 RGBA8 pixels/)
+
+const pinned = (bytes, order) => ({ surface: 'global_o0_write', width: 1, height: 3, nonzeroRgbPixels: 3, uniqueColors: 3, ...(order ? { readbackOrder: order } : {}), sha256: sha(bytes) })
+const read = (bytes, order) => ({ width: 1, height: 3, nonzeroRgbPixels: 3, uniqueColors: 3, data: bytes, readbackOrder: order })
+
+// A WebGPU frame pinned before the backends declared an order holds its rows
+// bottom row first. The same image read top row first, as the backend now
+// declares, holds the pin.
+const legacyWebgpu = pinned(bottomUp)
+assert.deepEqual(compareFrame('webgpu', legacyWebgpu, read(topDown, 'top-down')),
+    { status: 'IDENTICAL', sha256: legacyWebgpu.sha256, readOrder: 'top-down', pinnedOrder: 'bottom-up', rowsReversed: false })
+assert.equal(compareFrame('webgpu', legacyWebgpu, read(bottomUp, undefined)).status, 'IDENTICAL', 'a bundle that declares no order reads in the legacy order')
+assert.equal(compareFrame('webgpu', legacyWebgpu, read(bottomUp, 'bottom-up')).status, 'IDENTICAL')
+// A WebGL2 frame pinned before the declaration holds its rows top row first.
+assert.equal(compareFrame('webgl2', pinned(topDown), read(topDown, 'top-down')).status, 'IDENTICAL')
+assert.equal(compareFrame('webgl2', pinned(topDown), read(topDown, undefined)).status, 'IDENTICAL')
+// A frame pinned with its order is compared in that order.
+assert.equal(compareFrame('webgpu', pinned(topDown, 'top-down'), read(topDown, 'top-down')).status, 'IDENTICAL')
+assert.equal(compareFrame('webgpu', pinned(topDown, 'top-down'), read(bottomUp, 'bottom-up')).status, 'IDENTICAL')
+
+// The image upside down fails, and is told apart from other changes.
+const upsideDown = compareFrame('webgpu', legacyWebgpu, read(bottomUp, 'top-down'))
+assert.equal(upsideDown.status, 'CHANGED', 'rows that are not in the order the backend declares fail')
+assert.equal(upsideDown.rowsReversed, true)
+assert.equal(upsideDown.sha256, sha(topDown), 'the digest is of the frame in the pinned order')
+assert.deepEqual(compareFrame('webgl2', pinned(topDown), read(bottomUp, 'top-down')).rowsReversed, true)
+const otherPixel = compareFrame('webgpu', legacyWebgpu, read([...top, ...top, ...bottom], 'top-down'))
+assert.equal(otherPixel.status, 'CHANGED')
+assert.equal(otherPixel.rowsReversed, false, 'a change of pixels is not a change of row order')
+assert.equal(compareFrame('webgpu', undefined, read(topDown, 'top-down')).status, 'CHANGED', 'a backend with no pinned frame fails')
+assert.throws(() => compareFrame('webgpu', { ...legacyWebgpu, readbackOrder: 'sideways' }, read(topDown, 'top-down')), /Unknown readback order "sideways"/)
+
 // --- The committed cases and baselines ---
 
 const caseNames = fs.readdirSync(caseDir).filter((file) => file.endsWith('.json')).map((file) => file.replace(/\.json$/, '')).sort()
@@ -76,6 +135,27 @@ for (const name of caseNames) {
     }
 }
 
+// Every committed frame holds a row order a check can compare in: its own,
+// or its backend's legacy order.
+const pinFiles = []
+const listPins = (directory) => {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+        const file = path.join(directory, entry.name)
+        if (entry.isDirectory()) listPins(file)
+        else if (entry.name.endsWith('.pin.json')) pinFiles.push(file)
+    }
+}
+listPins(path.join(repoRoot, 'shaders', 'tests'))
+assert.ok(pinFiles.length > caseNames.length, 'the row order check reads the pins of every directory')
+for (const file of pinFiles) {
+    const baselines = JSON.parse(fs.readFileSync(file, 'utf8')).baselines ?? {}
+    for (const [gpu, frames] of Object.entries(baselines)) {
+        for (const [backend, pinnedFrame] of Object.entries(frames)) {
+            assert.doesNotThrow(() => readbackOrder(backend, pinnedFrame.readbackOrder), `${path.relative(repoRoot, file)}: ${gpu} ${backend}`)
+        }
+    }
+}
+
 // A scene case pins the settled frame: one of the demo scenes is still
 // changing after its first renders.
 const sceneCases = caseNames.filter((name) => name.startsWith('scene-'))
@@ -92,4 +172,5 @@ for (const scene of ['hello-engine', 'materials-lab']) {
     assert.equal(pinCase.dsl, demo, `scene-${scene}: the case pins demo/shaders/scenes/${scene}.dsl as written`)
 }
 
-console.log(`test_pin_baselines: ${caseNames.length} pin cases, ${sceneCases.length} of them scenes; lookup and recording by GPU verified`)
+console.log(`test_pin_baselines: ${caseNames.length} pin cases, ${sceneCases.length} of them scenes; lookup and recording by GPU, ` +
+    `and the row order of ${pinFiles.length} pin files, verified`)

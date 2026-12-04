@@ -520,11 +520,11 @@ test('a throwing face still restores the pipeline size', async () => {
 })
 
 /**
- * A face is an image with its top row first, whichever backend drew it. WebGPU
- * holds a surface bottom row first and reads it back as it holds it, so those
- * rows are turned over on the way out. The backend here reads back a face in
- * which every byte differs from its neighbours, so a row that moved, or a
- * pixel or channel that moved inside its row, shows. An odd number of rows
+ * A face is an image with its top row first, whichever backend drew it. Both
+ * backends read a surface back top row first (readbackOrder), so a face is the
+ * readback as it comes, with no row turned over. The backend here reads back a
+ * face in which every byte differs from its neighbours, so a row that moved, or
+ * a pixel or channel that moved inside its row, shows. An odd number of rows
  * leaves one in the middle that must stay where it is.
  */
 const ROWS = 3
@@ -535,6 +535,7 @@ class RowsBackend extends MockBackend {
     constructor(name) {
         super()
         this.name = name
+        this.readbackOrder = 'top-down'
     }
 
     readPixels() {
@@ -544,7 +545,8 @@ class RowsBackend extends MockBackend {
     getName() { return this.name }
 }
 
-for (const [name, rows] of [['WebGL2', heldRows().flat().join(',')], ['WebGPU', heldRows().reverse().flat().join(',')]]) {
+for (const name of ['WebGL2', 'WebGPU']) {
+    const rows = heldRows().flat().join(',')
     test(`a cubemap effect's faces come back top row first on ${name}`, async () => {
         const backend = new RowsBackend(name)
         const graph = {

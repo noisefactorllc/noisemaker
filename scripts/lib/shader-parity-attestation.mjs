@@ -212,11 +212,11 @@ export function comparePixelFrames(webgl, webgpu) {
     let maxDiff = 0
     let mismatchCount = 0
     let totalDiff = 0
+    // Both backends read back top row first, so the rows align as they are.
     for (let y = 0; y < webgl.height; y++) {
-        const webglOffset = y * rowBytes
-        const webgpuOffset = (webgpu.height - 1 - y) * rowBytes
+        const offset = y * rowBytes
         for (let channel = 0; channel < rowBytes; channel++) {
-            const diff = Math.abs(webgl.data[webglOffset + channel] - webgpu.data[webgpuOffset + channel])
+            const diff = Math.abs(webgl.data[offset + channel] - webgpu.data[offset + channel])
             maxDiff = Math.max(maxDiff, diff)
             totalDiff += diff
             if (diff !== 0) mismatchCount++

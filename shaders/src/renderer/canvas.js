@@ -37,6 +37,7 @@ import { stdEnums } from '../lang/std_enums.js'
 import { MidiState, AudioState, MidiInputManager, AudioInputManager, ExternalInputManager } from '../runtime/external-input.js'
 import { expandPalette } from '../runtime/palette-expansion.js'
 import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
+import { ProgramCamera } from '../scene/camera-contract.js'
 import { normalizePortableDefinition } from '../portable/definition.js'
 import { defaultCapabilityRegistry } from '../portable/capabilities.js'
 import { abortPortableEffect, instantiatePortableEffect } from '../portable/instantiate.js'
@@ -376,6 +377,9 @@ export class CanvasRenderer {
         this._sceneTree = null
         this._sceneRenderer = null
         this._clock = null
+        // The program camera a host reads and writes (camera-contract.js).
+        // Nothing renders from it yet.
+        this._camera = new ProgramCamera()
 
         // Tile region for tiled hi-res export, or null. The pipeline keeps its
         // own copy for the 2D passes; the scene renderer is handed this one on
@@ -811,6 +815,23 @@ export class CanvasRenderer {
     /** @returns {SceneTree|null} Current scene tree (if scene program) */
     get sceneTree() {
         return this._sceneTree
+    }
+
+    /**
+     * The program camera: pos, target, up, fov, height, near and far.
+     *
+     * Each field reads as a copy and is validated on write; a refused write
+     * throws and changes nothing. Assigning an object writes its fields
+     * together, as camera.set() does. A write does not change the program text.
+     * @returns {ProgramCamera}
+     */
+    get camera() {
+        return this._camera
+    }
+
+    /** @param {object} fields - Program camera fields to write together */
+    set camera(fields) {
+        this._camera.set(fields)
     }
 
     /** @returns {SceneRenderer|null} Current scene renderer (if scene program) */

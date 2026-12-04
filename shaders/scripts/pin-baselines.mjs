@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import { validateParityCase } from '../../scripts/lib/shader-parity-attestation.mjs'
 
 // The fields a pin case shares with a parity case, which mean what they mean there.
@@ -83,4 +84,85 @@ export function withGpuBaseline(pinFile, pin) {
             [pin.gpu]: { webgl2: pin.webgl2, webgpu: pin.webgpu },
         },
     }
+}
+
+/**
+ * Row order.
+ *
+ * A backend declares the order of the rows its readPixels() returns in its
+ * readbackOrder: 'top-down' when row 0 is the top of the image, 'bottom-up'
+ * when row 0 is the bottom. A backend that declares none returns them in its
+ * legacy order: top-down on WebGL2, and bottom-up on WebGPU, whose surfaces
+ * hold their bottom row first.
+ *
+ * Each frame of a pin records the order it was read in. A frame with no
+ * readbackOrder was recorded before the backends declared one, and was read
+ * in its backend's legacy order. A check compares a capture in the order of
+ * the frame it is checked against, so a pinned frame keeps its bytes as its
+ * evidence when a backend changes the order it reads in.
+ */
+export const READBACK_ORDERS = Object.freeze(['top-down', 'bottom-up'])
+export const LEGACY_READBACK_ORDER = Object.freeze({ webgl2: 'top-down', webgpu: 'bottom-up' })
+
+/**
+ * The row order of a read-back: the order given, or the backend's legacy
+ * order when none is given.
+ * @param {string} backend - 'webgl2' or 'webgpu'
+ * @param {string|null|undefined} declared - A backend's readbackOrder, or a frame's
+ * @returns {'top-down'|'bottom-up'}
+ */
+export function readbackOrder(backend, declared) {
+    if (!Object.hasOwn(LEGACY_READBACK_ORDER, backend)) throw new Error(`Unknown backend ${JSON.stringify(backend)}`)
+    if (declared === undefined || declared === null) return LEGACY_READBACK_ORDER[backend]
+    if (!READBACK_ORDERS.includes(declared)) {
+        throw new Error(`Unknown readback order ${JSON.stringify(declared)} on ${backend}: it is 'top-down' or 'bottom-up'`)
+    }
+    return declared
+}
+
+/**
+ * RGBA8 rows read in one row order, in another: the same bytes when the
+ * orders agree, and a copy with its rows in reverse order when they differ.
+ * @param {ArrayLike<number>} data - width * height * 4 bytes
+ * @param {number} width
+ * @param {number} height
+ * @param {string} from - The order the rows are in
+ * @param {string} to - The order wanted
+ * @returns {Uint8Array}
+ */
+export function rowsInOrder(data, width, height, from, to) {
+    const bytes = data instanceof Uint8Array ? data : Uint8Array.from(data)
+    const rowBytes = width * 4
+    if (bytes.length !== rowBytes * height) throw new Error(`${bytes.length} bytes are not ${width} x ${height} RGBA8 pixels`)
+    if (from === to) return bytes
+    const reversed = new Uint8Array(bytes.length)
+    for (let y = 0; y < height; y++) reversed.set(bytes.subarray((height - 1 - y) * rowBytes, (height - y) * rowBytes), y * rowBytes)
+    return reversed
+}
+
+const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
+
+/**
+ * A captured frame against its pinned frame, compared in the pinned frame's
+ * row order.
+ * @param {string} backend - 'webgl2' or 'webgpu'
+ * @param {object|undefined} before - The pinned frame
+ * @param {{width: number, height: number, nonzeroRgbPixels: number, uniqueColors: number,
+ *   data: ArrayLike<number>, readbackOrder?: string}} capture - The frame read now,
+ *   with the order it was read in
+ * @returns {{status: 'IDENTICAL'|'CHANGED', sha256: string, readOrder: string,
+ *   pinnedOrder: string, rowsReversed: boolean}} sha256 is the capture's digest
+ *   in the pinned order. rowsReversed tells a changed frame that is the pinned
+ *   image upside down, at the pinned size and counts. It still fails.
+ */
+export function compareFrame(backend, before, capture) {
+    const pinnedOrder = readbackOrder(backend, before?.readbackOrder)
+    const readOrder = readbackOrder(backend, capture.readbackOrder)
+    const bytes = rowsInOrder(capture.data, capture.width, capture.height, readOrder, pinnedOrder)
+    const sha256 = digest(bytes)
+    const status = before?.sha256 === sha256 ? 'IDENTICAL' : 'CHANGED'
+    const rowsReversed = status === 'CHANGED' && before?.sha256 === digest(rowsInOrder(bytes, capture.width, capture.height, 'top-down', 'bottom-up')) &&
+        before.width === capture.width && before.height === capture.height &&
+        before.nonzeroRgbPixels === capture.nonzeroRgbPixels && before.uniqueColors === capture.uniqueColors
+    return { status, sha256, readOrder, pinnedOrder, rowsReversed }
 }

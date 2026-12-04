@@ -123,17 +123,14 @@ try {
     state = await inspect();
     assert(state.textures.some(t => /volume$/.test(t.id) && t.width === 16 && t.height === 256), JSON.stringify(state));
     assert.equal(state.backend, 'wgsl');
-    // Atlas rows are voxel addresses, not screen UVs. GLSL readback reverses
-    // rows for images; undo that conversion to compare logical voxel samples.
-    const reverseRows = (data, width, height) => Array.from({ length: height }, (_, y) =>
-        data.slice((height - y - 1) * width * 4, (height - y) * width * 4)).flat();
-    assert.deepEqual(state.volume, reverseRows(webgl.volume, 16, 256), 'voxel samples match across backends');
-    assert.deepEqual(state.geometry, reverseRows(webgl.geometry, 16, 256), 'geometry samples match across backends');
+    // Both backends read back top row first, so the atlas rows, voxel
+    // addresses, compare as they come.
+    assert.deepEqual(state.volume, webgl.volume, 'voxel samples match across backends');
+    assert.deepEqual(state.geometry, webgl.geometry, 'geometry samples match across backends');
     let differences = 0;
     for (let i = 0; i < state.frame.length; i++) if (state.frame[i] !== webgl.frame[i]) differences++;
     console.log('Frame channel differences:', differences);
-    const reversedFrame = reverseRows(state.frame, state.frameWidth, state.frameHeight);
-    assert.deepEqual(reversedFrame, webgl.frame, 'render targets agree in their native presentation orientation');
+    assert.deepEqual(state.frame, webgl.frame, 'render targets agree, both read back top row first');
     await (await realmOf(page)).locator('#canvas').screenshot({ path: join(tmpdir(), 'portable-volume-webgpu.png') });
     console.log('Displayed differences:', state.displayed.filter((v,i) => v !== webgl.displayed[i]).length);
     assert(state.displayed.some((v,i) => i % 4 === 0 && v > 60), 'displayed canvas contains colored voxel pixels');

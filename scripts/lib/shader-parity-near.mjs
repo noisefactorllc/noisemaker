@@ -87,7 +87,7 @@ export function recordNearParityEvidence(webgl, webgpu, parity, policy) {
     const differences = []
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) for (let channel = 0; channel < 4; channel++) {
         const webgl2 = webgl.data[(y * width + x) * 4 + channel]
-        const gpu = webgpu.data[((height - 1 - y) * width + x) * 4 + channel]
+        const gpu = webgpu.data[(y * width + x) * 4 + channel]
         if (webgl2 !== gpu) differences.push({ x, y, channel, webgl2, webgpu: gpu, difference: Math.abs(webgl2 - gpu) })
     }
     const near = { status: 'near', policyHash: policy.sha256, differences }

@@ -261,6 +261,9 @@ export class WebGPUBackend extends Backend {
         this.retiredStorageBuffers = [] // Replaced buffers awaiting submission completion
         this.commandEncoder = null
         this.defaultVertexModule = null
+        // The row order readPixels() returns: row 0 is the image top, on both
+        // backends. A harness reads this to know that no row needs turning over.
+        this.readbackOrder = 'top-down'
         // The canvas format is the one the canvas was configured with. A Display
         // P3 canvas has its own format (color-output.js), so the preferred
         // format at construction is only the last resort.
@@ -509,7 +512,12 @@ export class WebGPUBackend extends Backend {
             usage,  // Store the usage flags for later checks
             mipmaps: mipLevels > 1,
             mipLevels,
-            persistent: !!spec.persistent
+            persistent: !!spec.persistent,
+            // The order the texture holds the image's rows in. A 2D surface
+            // holds its bottom row first, as on WebGL2; a target that the
+            // scene's deferred fullscreen passes write holds its top row first,
+            // and its creator says so. readPixels() turns the first kind over.
+            rowOrder: spec.rowOrder === 'top-down' ? 'top-down' : 'bottom-up'
         })
         if (previous) {
             previous.handle?.destroy?.()
@@ -5259,11 +5267,11 @@ export class WebGPUBackend extends Backend {
      * Read pixels from a texture for testing purposes.
      * Note: This is async due to WebGPU's buffer mapping requirements.
      *
-     * Returns RGBA8 (0-255), whatever the texture's internal format, with the
-     * rows in the order the texture holds them. That is top row first for some
-     * targets and bottom row first for others, among them a surface a 2D
-     * program draws: Pipeline.renderCubemap() turns its faces over for that
-     * reason. Single-channel formats (r32float, r16float — scene_gbuf_depth is
+     * Returns RGBA8 (0-255), whatever the texture's internal format, top row
+     * first (readbackOrder), as WebGL2Backend.readPixels() does. A texture
+     * holds its bottom row first unless it was created with rowOrder
+     * 'top-down', so the rows of every other texture are turned over on the
+     * way out. Single-channel formats (r32float, r16float — scene_gbuf_depth is
      * r32f) expand to greyscale: the value in R, G and B with alpha opaque,
      * rather than R-only, so the same RGB-mean helpers that consume the colour
      * surfaces read a depth surface as the greyscale image it is. Float values
@@ -5317,8 +5325,10 @@ export class WebGPUBackend extends Backend {
             mapped = true
             const mappedRange = stagingBuffer.getMappedRange()
 
-            // Convert to Uint8Array output (0-255 per channel)
+            // Convert to Uint8Array output (0-255 per channel), top row first:
+            // source row `row` lands in output row outRow(row).
             const data = new Uint8Array(width * height * 4)
+            const outRow = tex.rowOrder === 'top-down' ? row => row : row => height - 1 - row
 
             if (gpuFormat === 'rgba16float') {
                 // Read as float16 and convert to uint8
@@ -5327,7 +5337,7 @@ export class WebGPUBackend extends Backend {
                     const srcRowOffset = (row * bytesPerRow) / 2 // Uint16Array offset
                     for (let col = 0; col < width; col++) {
                         const srcPixel = srcRowOffset + col * 4
-                        const dstPixel = (row * width + col) * 4
+                        const dstPixel = (outRow(row) * width + col) * 4
                         // Convert float16 to float32 then to uint8
                         for (let c = 0; c < 4; c++) {
                             const f16 = srcData[srcPixel + c]
@@ -5343,7 +5353,7 @@ export class WebGPUBackend extends Backend {
                     const srcRowOffset = (row * bytesPerRow) / 4 // Float32Array offset
                     for (let col = 0; col < width; col++) {
                         const srcPixel = srcRowOffset + col * 4
-                        const dstPixel = (row * width + col) * 4
+                        const dstPixel = (outRow(row) * width + col) * 4
                         for (let c = 0; c < 4; c++) {
                             const f32 = srcData[srcPixel + c]
                             data[dstPixel + c] = Math.max(0, Math.min(255, Math.round(f32 * 255)))
@@ -5364,7 +5374,7 @@ export class WebGPUBackend extends Backend {
                         const raw = srcData[srcRowOffset + col]
                         const f32 = isHalf ? float16ToFloat32(raw) : raw
                         const v = Math.max(0, Math.min(255, Math.round(f32 * 255)))
-                        const dstPixel = (row * width + col) * 4
+                        const dstPixel = (outRow(row) * width + col) * 4
                         data[dstPixel] = v
                         data[dstPixel + 1] = v
                         data[dstPixel + 2] = v
@@ -5376,7 +5386,7 @@ export class WebGPUBackend extends Backend {
                 const srcData = new Uint8Array(mappedRange)
                 for (let row = 0; row < height; row++) {
                     const srcOffset = row * bytesPerRow
-                    const dstOffset = row * width * 4
+                    const dstOffset = outRow(row) * width * 4
                     data.set(srcData.subarray(srcOffset, srcOffset + width * 4), dstOffset)
                 }
             }

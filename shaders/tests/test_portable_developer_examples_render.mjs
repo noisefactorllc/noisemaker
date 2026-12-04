@@ -56,9 +56,10 @@ function countPixels(frame, predicate) {
     return count
 }
 
+// readPixels() returns the top row first on both backends. These checks are
+// written in texture row order, bottom row first, so the rows are turned over.
 function textureRows(capture) {
     const data = new Uint8Array(capture.data)
-    if (capture.backend !== 'WebGL2') return { width: capture.width, height: capture.height, data }
     const rowBytes = capture.width * 4
     const rows = new Uint8Array(data.length)
     for (let y = 0; y < capture.height; y++) {

@@ -85,8 +85,9 @@ async function runBackend(preferWebGPU) {
         const volume = await readOutput('heightmap3d', 'color')
         const geometry = await readOutput('heightmap3d', 'geoOut')
         assert.deepEqual([volume.width, volume.height], [16, 256], 'volumeSize must size the native atlas')
+        // readPixels() returns the atlas top row first: texture row y + 16z is row 255 - y - 16z.
         function voxel(frame, x, y, z) {
-            const row = preferWebGPU ? y + z * 16 : 255 - y - z * 16
+            const row = 255 - y - z * 16
             return frame.data.slice((row * 16 + x) * 4, (row * 16 + x) * 4 + 4)
         }
         // Hand-derived column heights, including RGB luminance rather than red-channel height.

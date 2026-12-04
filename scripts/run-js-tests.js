@@ -65,6 +65,7 @@ const testEntries = [
   { file: 'shaders/tests/test_compiler_phase2_exit.js', parity: false },
   { file: 'shaders/tests/test-let-roundtrip.mjs', parity: false },
   { file: 'shaders/tests/test_gl_error_gating.js', parity: false },
+  { file: 'shaders/tests/test_camera_contract.js', parity: false },
   { file: 'shaders/tests/test_cube_driver.js', parity: false },
   { file: 'shaders/tests/test_cube_texture.js', parity: false },
   { file: 'shaders/tests/test_webgpu_binding_parser.js', parity: false },

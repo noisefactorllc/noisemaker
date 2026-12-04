@@ -25,11 +25,14 @@ const GBUF_TEXTURES = [
   { id: 'scene_gbuf_depth', format: 'r32f' }
 ]
 
+// `fullscreen`: a deferred fullscreen pass writes it. On WebGPU such a pass
+// keeps the default vertex stage's clip Y, so the texture holds its top row
+// first, and each reader inverts v (gbuffer.js). See textureSpec().
 const WORK_TEXTURES = [
-  { id: 'scene_lit_color', format: 'rgba16f' },
-  { id: 'scene_ssao', format: 'rgba16f' },
-  { id: 'scene_planar_lit', format: 'rgba16f' },
-  { id: 'scene_reflect_color', format: 'rgba16f' },
+  { id: 'scene_lit_color', format: 'rgba16f', fullscreen: true },
+  { id: 'scene_ssao', format: 'rgba16f', fullscreen: true },
+  { id: 'scene_planar_lit', format: 'rgba16f', fullscreen: true },
+  { id: 'scene_reflect_color', format: 'rgba16f', fullscreen: true },
   // Bound as u_albedoTexture when a material has no surface source. The
   // shader branch never samples it (u_hasAlbedoTexture == 0) — it exists
   // because WGSL declares the binding unconditionally and WebGPU requires
@@ -260,6 +263,18 @@ const GBUF_BYTES_PER_SAMPLE = GBUF_TEXTURES.reduce(
   (total, tex) => total + FORMAT_BYTES_PER_SAMPLE[tex.format], 0)
 
 const ALL_TEXTURES = [...GBUF_TEXTURES, ...PLANAR_GBUF_TEXTURES, ...WORK_TEXTURES]
+
+/**
+ * The createTexture() spec of one of ALL_TEXTURES. On WebGPU a fullscreen
+ * target is created with rowOrder 'top-down', which is how it holds its rows,
+ * so that the backend's readPixels() returns it top row first like every other
+ * target. Every other texture holds its bottom row first on both backends.
+ */
+function textureSpec(tex, width, height, shaderLang) {
+  const spec = { width, height, format: tex.format, usage: ['render', 'sample', 'copySrc'] }
+  if (tex.fullscreen && shaderLang === 'wgsl') spec.rowOrder = 'top-down'
+  return spec
+}
 
 /**
  * WebGPU's sampler for the reflection probe reads its filtered mip chain.
@@ -532,12 +547,7 @@ export class SceneRenderer {
     try {
       // Create G-buffer and work textures
       for (const tex of ALL_TEXTURES) {
-        this.backend.createTexture(tex.id, {
-          width,
-          height,
-          format: tex.format,
-          usage: ['render', 'sample', 'copySrc']
-        })
+        this.backend.createTexture(tex.id, textureSpec(tex, width, height, this._shaderLang))
         createdTextures.push(tex.id)
       }
       if (typeof this.backend.createCubeTexture === 'function') {
@@ -617,12 +627,7 @@ export class SceneRenderer {
     // Recreate textures at new size
     for (const tex of ALL_TEXTURES) {
       this.backend.destroyTexture(tex.id)
-      this.backend.createTexture(tex.id, {
-        width,
-        height,
-        format: tex.format,
-        usage: ['render', 'sample', 'copySrc']
-      })
+      this.backend.createTexture(tex.id, textureSpec(tex, width, height, this._shaderLang))
     }
   }
 

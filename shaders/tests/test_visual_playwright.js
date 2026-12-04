@@ -75,10 +75,8 @@ const CUBEMAP_ONLY = process.argv.includes('--cubemap-only')
  * Cross-backend maxDelta ceiling for the volume scene's lit colour.
  *
  * Measured 7 over 0.0026% of channels. The marcher itself contributes nothing:
- * diffing the four G-buffer targets directly (allowing for the MRT readback's
- * row-order difference — WebGL2's readPixels flips rows, the WGSL vertex stage
- * having already flipped clip Y) gives maxDelta 0 on albedo, position and
- * depth, and 1 on 0.00005% of the normal buffer. The residual is the same SSAO
+ * diffing the four G-buffer targets directly (both backends read them back top
+ * row first) gives maxDelta 0 on albedo, position and depth, and 1 on 0.00005% of the normal buffer. The residual is the same SSAO
  * effect the mesh case documents: samples crossing the hard
  * `gbufDist < sampleDist - 0.02` occlusion test land on either side depending
  * on float reassociation between the two shader compilers, quantising AO by one
@@ -1020,11 +1018,8 @@ render(o0)`
 /**
  * Count red (volume) vs blue (plane) fragments in the G-buffer albedo target.
  *
- * Counts, not per-pixel comparisons: the MRT targets read back with opposite
- * row order on the two backends (WebGL2's readPixels flips rows, and the WGSL
- * vertex stage has already flipped clip Y so the buffers themselves agree), so
- * a positional diff of these targets would compare mirrored images. A census is
- * orientation-independent and still catches a volume that failed to draw.
+ * Counts, not per-pixel comparisons: a census is orientation-independent and
+ * still catches a volume that failed to draw.
  */
 async function volumeAlbedoCensus(page) {
   return page.evaluate(async () => {
@@ -1629,11 +1624,10 @@ render(o0)`
 /**
  * What the mirrored G-buffer holds, and what the composite added over lighting.
  *
- * The mirrored G-buffer is an MRT target, so it is counted rather than diffed
- * positionally — WebGL2's readPixels flips rows and the WGSL vertex stage has
- * already flipped clip Y, so the two backends' MRT readbacks run opposite ways.
- * scene_reflect_color and scene_lit_color are fullscreen-pass outputs and do
- * agree, which is what testFlatPlanarReflection's row scan relies on.
+ * The mirrored G-buffer is counted rather than diffed positionally.
+ * scene_reflect_color and scene_lit_color read back top row first on both
+ * backends, as every target does, which is what testFlatPlanarReflection's row
+ * scan relies on.
  */
 async function planarVolumeCensus(page) {
   return page.evaluate(async () => {

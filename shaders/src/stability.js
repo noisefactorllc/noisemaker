@@ -78,6 +78,7 @@ export const SURFACE = Object.freeze({
         sceneTree: 'scene',
         clock: 'scene',
         sceneRenderer: 'scene.deferred',
+        camera: 'scene',
         loadGLTFFromURL: 'gltf',
         loadGLTFFromString: 'gltf'
     }),
@@ -117,7 +118,8 @@ export const SURFACE = Object.freeze({
     // one must render every existing program as before.
     sharedModules: Object.freeze([
         'geometry/geometry.js',
-        'rendering/marcher-fragments.js'
+        'rendering/marcher-fragments.js',
+        'scene/camera-contract.js'
     ])
 })
 
