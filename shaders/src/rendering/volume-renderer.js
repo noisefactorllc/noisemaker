@@ -148,9 +148,9 @@ export class VolumeRenderer {
       u_normals: `global_${handle.meshId}_normals`,
       u_uvs: `global_${handle.meshId}_uvs`,
       // frameState.surfaces already routes vol0..vol7 from the pipeline, so
-      // this resolves with no extra plumbing. The scene renders before the
-      // pipeline each tick, so the content is the previous frame's — the same
-      // contract surface(oN) materials and environment(oN) live under.
+      // this resolves with no extra plumbing. The content is this frame's when
+      // a chain before the scene wrote it, and the previous frame's otherwise,
+      // as for surface(oN) materials and environment(oN).
       u_volumeAtlas: `global_${node.surface}`
     }
     const uniforms = {

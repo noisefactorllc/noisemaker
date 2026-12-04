@@ -57,21 +57,26 @@ function harness({ sceneTicks = 1, gate = null, sceneError = null } = {}) {
             order.push('scene-end')
         }
     }
+    // A scene program without simulation state renders the chains before the
+    // scene, then the scene, then the rest of the frame.
     renderer._pipeline = {
         lastPassCount: 0,
         async compilePrograms() {},
-        render() { order.push('pipeline') }
+        render() { order.push('pipeline') },
+        renderBeforeScene() { order.push('pipeline-before'); return {} },
+        renderAfterScene() { order.push('pipeline'); return true },
+        cancelSceneSplit() { order.push('pipeline-cancel') }
     }
     return { renderer, order, errors }
 }
 
 const count = (order, entry) => order.filter(o => o === entry).length
 
-await test('render() completes the scene before running the pipeline', async () => {
+await test('render() runs the chains before the scene, the scene, then the rest of the frame', async () => {
     const { renderer, order } = harness({ sceneTicks: 3 })
     await renderer.render(0.5)
-    assert.deepStrictEqual(order, ['tree', 'scene-start', 'scene-end', 'pipeline'],
-        `pipeline must run after the scene finishes, got: ${order.join(' -> ')}`)
+    assert.deepStrictEqual(order, ['pipeline-before', 'tree', 'scene-start', 'scene-end', 'pipeline'],
+        `the scene renders at its chain's place in the program, got: ${order.join(' -> ')}`)
 })
 
 await test('render() returns a promise that settles after the frame', async () => {
@@ -146,7 +151,8 @@ await test('consecutive scene steps advance once each in order', async () => {
     renderer.setLoopDuration(10)
     renderer._pipeline.lastTime = 0
     const times = []
-    renderer._pipeline.render = time => { times.push(time); renderer._pipeline.lastTime = time }
+    // A scene frame takes its time where it starts: the chains before the scene.
+    renderer._pipeline.renderBeforeScene = time => { times.push(time); renderer._pipeline.lastTime = time; return {} }
     const requested = [renderer.stepFrame(), renderer.stepFrame(), renderer.stepFrame()]
     assert.deepStrictEqual(requested, [1 / 600, 2 / 600, 3 / 600])
     for (let i = 0; i < 30; i++) await tick()
@@ -158,7 +164,7 @@ await test('a scene step given null steps from the last time', async () => {
     const { renderer } = harness()
     renderer.setLoopDuration(10)
     renderer._pipeline.lastTime = 0.5
-    renderer._pipeline.render = time => { renderer._pipeline.lastTime = time }
+    renderer._pipeline.renderBeforeScene = time => { renderer._pipeline.lastTime = time; return {} }
     const first = renderer.stepFrame(null)
     assert.strictEqual(first, 0.5 + 1 / 600)
     assert.strictEqual(renderer.stepFrame(null), first + 1 / 600, 'a second step starts from the queued one')
@@ -250,6 +256,8 @@ function tileHarness() {
     renderer._pipeline = {
         lastPassCount: 0,
         render() {},
+        renderBeforeScene() { return {} },
+        renderAfterScene() { return true },
         setTileRegion(region) { pipelineRegions.push(region) },
         clearTileRegion() { pipelineRegions.push(null) }
     }

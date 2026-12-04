@@ -516,6 +516,9 @@
         "shaders/tests/test_reserved_choice_names.mjs": {
             "role": "generated-module"
         },
+        "shaders/tests/test_scene_previous_frame.mjs": {
+            "role": "generated-module"
+        },
         "shaders/tests/test_seeded_draw_agreement.mjs": {
             "role": "generated-module"
         },

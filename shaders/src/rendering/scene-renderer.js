@@ -724,9 +724,9 @@ export class SceneRenderer {
     frameState.screenHeight = height
 
     // Expose the pipeline's surfaces (read side) so scene passes can bind
-    // global_oN — surface(oN) materials and environment(oN) sample the
-    // surface's previous-frame content, since the scene renders before the
-    // pipeline's own frame each tick.
+    // global_oN. The scene renders at its chain's place in the program, so a
+    // surface that an earlier chain wrote this frame has that write as its
+    // read side, and any other surface has the previous frame's.
     //
     // The map is reused, so a name the pipeline has stopped publishing (a
     // recompile with fewer surfaces) has to be removed rather than left to
@@ -756,7 +756,7 @@ export class SceneRenderer {
     this._surfaceNames = currentNames
     this._surfaceNamesScratch = previousNames
 
-    // Scene lighting samples the previous-frame environment. Keep its author
+    // Scene lighting samples the environment surface's read side. Keep its author
     // surface's filtering policy intact: only this scene-owned copy receives
     // box-filtered mips for rough specular integration.
     const environment = sceneTree.environment

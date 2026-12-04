@@ -674,11 +674,11 @@ a surface() material``.
 
 .. note::
 
-   The scene draws before the pipeline each tick, so a scene pass reading
-   ``vol0`` samples the surface's **previous-frame** content. This is the same
-   contract ``surface(oN)`` materials and ``environment(oN)`` already live
-   under, and it is visible only as a one-frame lag between a volume's producer
-   and the scene that draws it.
+   The scene renders at its chain's place in the program, so a ``volume(vol0)``
+   reads the frame's ``vol0`` when a chain before the scene writes it, and the
+   previous frame's when only a later chain writes it. ``surface(oN)``
+   materials and ``environment(oN)`` follow the same rule (see
+   :ref:`the scene's place in the program <shader-scene-program-order>`).
 
 Three behaviours worth knowing:
 
@@ -884,9 +884,23 @@ programs feed back into the scene through ``surface()`` and ``environment()``.
 
    render(o1)
 
-The scene draws before the 2D pipeline each frame, so ``surface(oN)`` and
-``environment(oN)`` read the surface's previous-frame content — a one-frame
-lag that is invisible for anything but a hard cut.
+.. _shader-scene-program-order:
+
+The scene renders at its chain's place in the program, as any other chain's
+first step does. The chains before it render first, so ``surface(oN)``,
+``environment(oN)`` and ``volume(volN)`` read this frame of a surface that one
+of them writes, as ``noise`` and ``gradient`` are read above. A surface that
+only the scene's own chain or a later chain writes is read from the previous
+frame, the rule 2D chains follow (:ref:`shader-language`), and the compiler
+names it with an S015 info diagnostic. A part's ``use()`` stands where it is
+used. A surface that a chain reads before the program writes it, such as
+``read(o2).tint().write(o2)``, is simulation state: every render steps it
+before the scene, so the scene reads this render's state of it, and S015
+does not name it. So a single-frame render and an export read each surface
+as playback does at the same time. The live loop does not wait for a scene
+render still in flight: a frame that starts while one is drawing renders
+whole and composites the last completed scene image, and so does the frame
+that waits for that render once it lands.
 
 Controlling a scene from host code
 ----------------------------------

@@ -1384,8 +1384,9 @@ export class CanvasRenderer {
      * @param {number} normalizedTime - Time value 0-1
      */
     async render(normalizedTime) {
-        // Scene programs draw into SCENE_COLOR_TEXTURE first; the pipeline
-        // below then blits that into its surface and runs any 2D effects.
+        // Scene programs draw into SCENE_COLOR_TEXTURE at the scene chain's
+        // place in the program: after the chains before it, and before the
+        // pipeline passes that blit it into its surface and run the rest.
         // Awaited, so a single-shot render + readback sees the scene it just
         // asked for rather than the previous frame's.
         //
@@ -1408,11 +1409,21 @@ export class CanvasRenderer {
         }
         const pipeline = this._pipeline
         const simulationScene = this._isScene && pipeline?.hasSimulation && !this._isContextLost
+        // The scene renders at its chain's place in the program: the chains
+        // before it render first, so it reads this frame of what they write.
+        // A render that starts while a scene render is in flight reuses that
+        // render, as the live loop does, and renders its frame whole after it.
+        const splitScene = this._isScene && pipeline && !pipeline.hasSimulation && !this._isContextLost && !this._sceneRenderPending
         if (this._isScene) this._beginSceneFrameView(!this._sceneRenderPending)
-        if (simulationScene) {
+        let split = null
+        if (simulationScene || splitScene) {
             try {
-                pipeline.advance(normalizedTime)
-                pipeline.endSceneSplit()
+                if (simulationScene) {
+                    pipeline.advance(normalizedTime)
+                    pipeline.endSceneSplit()
+                } else {
+                    split = pipeline.renderBeforeScene(normalizedTime)
+                }
             } catch (err) {
                 console.error('Render error:', err)
                 if (this._onError) this._onError(err)
@@ -1423,12 +1434,18 @@ export class CanvasRenderer {
         if (this._isScene) {
             await this._renderScene(normalizedTime * this._loopDuration * 1000, normalizedTime)
         }
+        // A split that will not finish here gives its surfaces their
+        // frame-start bindings back: the context was lost, or the pipeline was
+        // replaced, during the scene render.
+        if (split && (this._isContextLost || this._pipeline !== pipeline)) pipeline.cancelSceneSplit(split)
 
         if (this._pipeline && !this._isContextLost) {
             try {
                 if (this._isScene) this._presentSceneView()
+                // A split that ended before its scene image landed renders
+                // whole instead, so the frame is still drawn and presented.
                 if (simulationScene && this._pipeline === pipeline) this._pipeline.draw()
-                else this._pipeline.render(normalizedTime)
+                else if (!(split && this._pipeline === pipeline && pipeline.renderAfterScene(split))) this._pipeline.render(normalizedTime)
                 this._lastPassCount = this._pipeline.lastPassCount
                 this._frameCount++
             } catch (err) {
@@ -1442,8 +1459,9 @@ export class CanvasRenderer {
 
     /**
      * Draw the scene tree into SCENE_COLOR_TEXTURE, if this is a scene
-     * program. No-op otherwise. Runs before pipeline execution so the
-     * pipeline's blit carries the result into its surface the same frame.
+     * program. No-op otherwise. Runs between the passes before the scene's
+     * chain and the rest, so the pipeline's blit carries the result into its
+     * surface the same frame.
      * @private
      * @param {number} timeMs - Timestamp to advance the scene clock with
      * @param {number} normalizedTime - Shared animation loop position in [0, 1]
@@ -1689,8 +1707,8 @@ export class CanvasRenderer {
         const elapsedSeconds = (time - this._loopStartTime) / 1000
         const normalizedTime = (elapsedSeconds % this._loopDuration) / this._loopDuration
 
-        // Scene programs draw into SCENE_COLOR_TEXTURE before the pipeline
-        // runs, so the pipeline's blit picks the result up this frame.
+        // Scene programs draw into SCENE_COLOR_TEXTURE after the chains before
+        // the scene, so the pipeline's blit picks the result up this frame.
         //
         // A render already in flight is deliberately NOT awaited here. One can
         // span many frames — SceneRenderer.render() recompiles shaders when the
@@ -1724,21 +1742,35 @@ export class CanvasRenderer {
         const pipeline = this._pipeline
         const simulationScene = !deferRender && this._isScene && pipeline?.hasSimulation
         let advanced = false
+        // A frame that starts a scene render renders the chains before the
+        // scene first, as render() does. A frame that composites the last
+        // completed scene image, while a render is in flight, renders whole.
+        // A frame that renders whole while this one waits for its scene ends
+        // this frame's split (Pipeline.render()); this frame then renders
+        // whole too when its scene image lands.
+        let split = null
         if (!deferRender && this._isScene && !this._sceneRenderPending) {
             this._beginSceneFrameView(true)
-            if (simulationScene) {
-                try {
+            try {
+                if (simulationScene) {
                     pipeline.advance(normalizedTime)
                     pipeline.endSceneSplit()
                     advanced = true
-                } catch (err) {
-                    console.error('Render loop error:', err)
-                    if (this._onError) this._onError(err)
-                    return
+                } else if (pipeline) {
+                    split = pipeline.renderBeforeScene(normalizedTime)
                 }
+            } catch (err) {
+                console.error('Render loop error:', err)
+                if (this._onError) this._onError(err)
+                return
             }
             await this._renderScene(time, normalizedTime)
-            // Teardown can land while the scene render is in flight.
+            // Teardown, a lost context or a replaced pipeline can land while
+            // the scene render is in flight. A split frame that will not
+            // finish gives its surfaces their frame-start bindings back.
+            if (split && (!this._isRunning || this._isContextLost || this._pipeline !== pipeline)) {
+                pipeline.cancelSceneSplit(split)
+            }
             if (!this._isRunning) return
         }
 
@@ -1755,7 +1787,7 @@ export class CanvasRenderer {
                 if (simulationScene && this._pipeline === pipeline) {
                     if (!advanced) pipeline.advance(normalizedTime)
                     pipeline.draw()
-                } else {
+                } else if (!(split && this._pipeline === pipeline && pipeline.renderAfterScene(split))) {
                     this._pipeline.render(normalizedTime)
                 }
                 const renderEnd = performance.now()

@@ -120,9 +120,9 @@ type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue }
 type Diagnostic = {
   code: "S001" | "S002" | "S003" | "S004" | "S005" | "S006" |
         "S007" | "S008" | "S009" | "S010" | "S011" | "S012" | "S013" |
-        "S014" | "P008" | "P009" | "P010"
+        "S014" | "S015" | "P008" | "P009" | "P010"
   message: string
-  severity: "error" | "warning"
+  severity: "error" | "warning" | "info"
   nodeId?: string | number | null  // null on the P008-P010 subchain warnings
   location?: { line: number, column: number | undefined }
   identifier?: string
@@ -912,6 +912,7 @@ Declared diagnostic codes are:
 | `S012` | semantic/error | an invalid random call: wrong, repeated or non-numeric arguments, an empty `pick()`, `choices()` outside `pick()`, a call-level `seed:` outside 0-4294967295, or a name a `let` hides |
 | `S013` | semantic/error | a random call where the value must be fixed: `_seed:`, `_skip:`, a call-level `seed:`, a surface, a run-time arrow function, or an effect held by a `let` |
 | `S014` | semantic/warning | an element's occurrence name is another element's `_id:`; the element draws under that name with a `'` suffix |
+| `S015` | semantic/info | a `scene()` reads a surface through `surface()`, `environment()` or `volume()` that no chain before it writes and its own or a later chain does, so it reads that surface's previous frame; a part's `use()` stands where it is used, and simulation state (a surface a chain reads before the program writes it) is stepped before the scene and not named |
 | `R001` | runtime/error | declared but not emitted by the compiler/backends shown here |
 
 Raw lexer/parser failures are `SyntaxError` instances with the unchanged legacy

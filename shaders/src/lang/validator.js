@@ -195,6 +195,88 @@ export function validate(ast, options = {}) {
         })
     }
 
+    /**
+     * A scene renders at its chain's place in the program, as any other
+     * chain's first step does. It reads this frame of a surface that an
+     * earlier chain writes, and the previous frame of a surface that only its
+     * own chain or a later one writes. S015 names each surface it reads that
+     * way, once.
+     *
+     * A part's use and each branch of an if or maybe stand at their place in
+     * the program. A surface that a chain reads before the program writes it
+     * is simulation state: every render steps it before the scene
+     * (Pipeline.analyzeSimulation()), so the scene reads this render's state
+     * of it, and S015 does not name it.
+     * @param {object[]} plans - The plans, in program order
+     */
+    function reportScenePreviousFrameReads(plans) {
+        const leaves = []
+        const walk = (nodes) => {
+            for (const node of nodes ?? []) {
+                if (node?.type === 'Branch') {
+                    walk(node.then)
+                    for (const branch of node.elif ?? []) walk(branch.then)
+                    walk(node.else)
+                } else if (node) {
+                    leaves.push(node)
+                }
+            }
+        }
+        walk(plans)
+        plans = leaves
+        const sceneAt = plans.findIndex(plan => plan?.chain?.some(step => step.op === '_scene.scene'))
+        if (sceneAt < 0) return
+        const writes = (plan) => {
+            const names = []
+            if (plan?.write?.name) names.push(plan.write.name)
+            if (plan?.write3d?.tex3d?.name) names.push(plan.write3d.tex3d.name)
+            for (const step of plan?.chain ?? []) {
+                if (step.op === '_write' && step.args?.tex?.name) names.push(step.args.tex.name)
+                if (step.op === '_write3d' && step.args?.tex3d?.name) names.push(step.args.tex3d.name)
+            }
+            return names
+        }
+        const earlier = new Set(plans.slice(0, sceneAt).flatMap(writes))
+        const later = new Set(plans.slice(sceneAt).flatMap(writes))
+        // The surfaces a chain other than the scene reads before the program
+        // has written them, in program order.
+        const surfaceRead = value => (value && typeof value === 'object' && (value.kind === 'output' || value.kind === 'vol') && typeof value.name === 'string') ? value.name : null
+        const state = new Set()
+        const written = new Set()
+        for (const plan of plans) {
+            for (const step of plan?.chain ?? []) {
+                if (step.op === '_write' || step.op === '_write3d') {
+                    const name = step.args?.tex?.name ?? step.args?.tex3d?.name
+                    if (name) written.add(name)
+                    continue
+                }
+                if (step.op === '_scene.scene') continue
+                for (const value of Object.values(step.args ?? {})) {
+                    const name = surfaceRead(value)
+                    if (name && !written.has(name)) state.add(name)
+                }
+            }
+            for (const name of writes(plan)) written.add(name)
+        }
+        const reported = new Set()
+        const visit = (node) => {
+            if (!node || typeof node !== 'object') return
+            if (Array.isArray(node)) { node.forEach(visit); return }
+            if (node.type === 'Call' && (node.name === 'surface' || node.name === 'environment' || node.name === 'volume')) {
+                const ref = node.args?.[0]
+                const name = (ref?.type === 'OutputRef' || ref?.type === 'VolRef') ? ref.name : null
+                if (name && !earlier.has(name) && later.has(name) && !state.has(name) && !reported.has(name)) {
+                    reported.add(name)
+                    pushDiag('S015', { ...ref, loc: ref.loc ?? node.loc },
+                        `scene() reads the previous frame of ${name}, because no chain before the scene writes it`)
+                }
+            }
+            for (const key of ['args', 'chain', 'elements']) visit(node[key])
+            for (const key of ['kwargs', 'properties']) if (node[key]) visit(Object.values(node[key]))
+        }
+        for (const step of plans[sceneAt].chain) if (step.op === '_scene.scene') visit(step.args?._ast)
+    }
+
     function extractIdentifierName(node) {
         if (!node) return null
         if (node.type === 'Ident') return node.name
@@ -3329,6 +3411,8 @@ export function validate(ast, options = {}) {
     const searchNamespaces = programSearchOrder || []
 
     // Preserve trailing comments from program
+    reportScenePreviousFrameReads(plans)
+
     const result = {plans, diagnostics: diagnosticsList, render, vars, searchNamespaces}
     if (hasSeedDirective) { result.seed = programSeed }
     if (ast.gamut) { result.gamut = ast.gamut.value }

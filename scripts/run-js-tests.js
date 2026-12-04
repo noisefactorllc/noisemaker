@@ -121,6 +121,8 @@ const testEntries = [
   { file: 'shaders/tests/test_scene_graph_wiring.js', parity: false },
   { file: 'shaders/tests/test_scene_bindings.js', parity: false },
   { file: 'shaders/tests/test_scene_integration.js', parity: false },
+  { file: 'shaders/tests/test_scene_split.mjs', parity: false },
+  { file: 'shaders/tests/test_scene_previous_frame.mjs', parity: false },
   { file: 'shaders/tests/test_gbuffer.js', parity: false },
   { file: 'shaders/tests/test_volume_shaders.js', parity: false },
   { file: 'shaders/tests/test_volume_atlas_size.js', parity: false },

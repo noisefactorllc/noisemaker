@@ -1424,6 +1424,10 @@ Diagnostics
      - Semantic
      - Warning
      - Key name taken by an _id
+   * - S015
+     - Semantic
+     - Info
+     - Scene reads the previous frame of a surface
    * - R001
      - Runtime
      - Error
@@ -1443,3 +1447,4 @@ Common Errors
 * **S012 (Invalid random call):** A random call has wrong arguments: an unknown or repeated argument, a missing or non-numeric bound, an empty ``pick()``, a ``choices()`` outside ``pick()``, a call-level ``seed:`` outside 0 to 4294967295, or a random function name that a ``let`` hides.
 * **S013 (Random call not allowed here):** A random call stands where its value must be fixed: in ``_seed:``, ``_skip:`` or a call-level ``seed:``, as a surface, in an arrow function evaluated at run time, or in an effect held by a ``let``.
 * **S014 (Key name taken by an _id):** An element's occurrence name, such as ``noise_2``, is another element's ``_id:``. The element draws under the name with a ``'`` suffix, such as ``noise_2'``. Give the element an ``_id:`` of its own, or pick a different id, to keep its draws under a name you chose.
+* **S015 (Scene reads the previous frame of a surface), info:** A ``scene()`` reads a surface through ``surface()``, ``environment()`` or ``volume()`` that no chain before the scene writes, and the scene's own chain or a later chain does. The scene renders at its chain's place in the program, so it reads that surface's previous frame. Write the surface in a chain before the scene to read this frame's. A part's ``use()`` stands where it is used. A surface that a chain reads before the program writes it is simulation state, which every render steps before the scene, so S015 does not name it.

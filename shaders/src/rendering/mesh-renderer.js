@@ -314,9 +314,9 @@ export class MeshRenderer {
 
       let hasAlbedoTexture = 0
       if (mat.albedoSurface) {
-        // A DSL surface as albedo: sampled by mesh UV. Content is the
-        // surface's previous-frame read side (the scene renders before the
-        // pipeline each frame) — standard feedback semantics.
+        // A DSL surface as albedo: sampled by mesh UV, from the surface's
+        // read side: this frame's write when a chain before the scene wrote
+        // it, the previous frame's otherwise.
         inputs.u_albedoTexture = `global_${mat.albedoSurface}`
         hasAlbedoTexture = 1
       } else if (albedoFallback) {

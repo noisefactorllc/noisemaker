@@ -1,0 +1,157 @@
+// A scene renders at its chain's place in the program, as any other chain's
+// first step does. It reads this frame of a surface that an earlier chain
+// writes, and the previous frame of one that only a later chain writes.
+//
+// On each backend:
+// - The seek test: a scene that reads an animated surface written earlier in
+//   the program renders the same frame after a seek as in playback.
+// - Same-frame reads: on its first frame, a scene reads what an earlier chain
+//   wrote in that frame, in materials-lab.dsl and in a scene of one box.
+// - Previous-frame reads: a scene reads the previous frame of a surface that
+//   only a later chain writes, and the compiler names that surface (S015).
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const SIZE = 128
+const EFFECTS = ['synth/solid', 'synth/noise', 'synth/gradient', 'filter/bloom', 'filter/vignette']
+
+const materialsLab = fs.readFileSync(path.join(root, 'demo/shaders/scenes/materials-lab.dsl'), 'utf8')
+// A box that fills the view, coloured by a surface. Its ambient light is the
+// only light, so the box shows the surface's colour.
+const boxScene = surface => `scene(
+  ambient: 1,
+  background: [0, 0, 0],
+  camera(pos: [0, 0, 3], target: [0, 0, 0], fov: 60),
+  mesh("box", size: [2, 2, 2]).material(surface(${surface}))
+).write(o0)`
+const animated = `search synth
+noise(scaleX: 4, scaleY: 4, speed: 1, colorMode: 1).write(o2)
+${boxScene('o2')}
+render(o0)`
+const earlierWriter = `search synth
+solid(color: #ff8000).write(o2)
+${boxScene('o2')}
+render(o0)`
+const laterWriter = `search synth
+${boxScene('o2')}
+solid(color: #ff8000).write(o2)
+render(o0)`
+
+process.env.SHADE_PROJECT_ROOT = root
+process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
+const { compile } = await import('../src/lang/index.js')
+const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+const browser = await launchShaderTestBrowser()
+let failures = 0
+const check = async (name, fn) => {
+    try {
+        await fn()
+        console.log(`PASS ${name}`)
+    } catch (error) {
+        failures++
+        console.error(`FAIL ${name}: ${error.message}`)
+    }
+}
+
+try {
+    for (const backend of ['webgl2', 'webgpu']) {
+        const page = await browser.newPage({ viewport: { width: SIZE, height: SIZE } })
+        const errors = []
+        page.on('pageerror', error => errors.push(error.message))
+        page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+        await page.goto(`${baseUrl}/shaders/tests/blank.html`)
+        await page.evaluate(async ({ baseUrl, effects }) => {
+            const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/renderer/canvas.js`)
+            window.programOrder = {
+                // A fresh renderer on its own canvas, so no frame carries over.
+                async open(backend, size) {
+                    const canvas = document.createElement('canvas')
+                    canvas.width = size
+                    canvas.height = size
+                    document.body.appendChild(canvas)
+                    const r = new CanvasRenderer({ canvas, width: size, height: size,
+                        basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                    await r.loadManifest()
+                    await r.loadEffects(effects)
+                    return r
+                },
+                // Render the times in order; return o0 after the last, and the backend.
+                async frames(backend, size, dsl, times) {
+                    const r = await this.open(backend, size)
+                    try {
+                        await r.compile(dsl)
+                        r.stop()
+                        for (const time of times) await r.render(time)
+                        await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
+                        const surface = r.pipeline.surfaces.get('o0')
+                        const pixels = await r.pipeline.backend.readPixels(surface.read)
+                        return { backend: r.pipeline.backend.getName().toLowerCase(), data: Array.from(pixels.data) }
+                    } finally {
+                        r.dispose?.()
+                    }
+                }
+            }
+        }, { baseUrl, effects: EFFECTS })
+        const frames = (dsl, times) => page.evaluate(({ backend, size, dsl, times }) =>
+            window.programOrder.frames(backend, size, dsl, times), { backend, size: SIZE, dsl, times })
+        const centre = data => data.slice(((SIZE / 2) * SIZE + SIZE / 2) * 4, ((SIZE / 2) * SIZE + SIZE / 2) * 4 + 4)
+        const differing = (a, b) => a.reduce((count, value, i) => count + (value !== b[i] ? 1 : 0), 0)
+
+        await check(`${backend}: materials-lab.dsl's scene reads this frame's o2 and o3 on its first frame`, async () => {
+            // Its scene reads surface(o2) and environment(o3), which the chains
+            // before it write. A first frame at a time renders as a second
+            // frame at the same time does, which reads the same o2 and o3 from
+            // the frame before. (After a seek through other times, the scene's
+            // own clock differs, so the test compares a repeated time.)
+            const first = await frames(materialsLab, [0.5])
+            assert.equal(first.backend, backend, 'the requested backend must execute')
+            const second = await frames(materialsLab, [0.5, 0.5])
+            assert.equal(differing(first.data, second.data), 0, 'the first frame differs from the second at the same time')
+        })
+
+        await check(`${backend}: a scene that reads an animated surface renders the same frame after a seek as in playback`, async () => {
+            const seek = await frames(animated, [0.5])
+            const playback = await frames(animated, [0.1, 0.2, 0.3, 0.4, 0.5])
+            assert.equal(differing(seek.data, playback.data), 0, 'o0 after a seek differs from o0 in playback')
+            // The surface moves, so the frame before does differ.
+            const before = await frames(animated, [0.4])
+            assert.ok(differing(before.data, playback.data) > 0, 'the animated surface must change between the frames')
+        })
+
+        await check(`${backend}: on its first frame, a scene reads what an earlier chain wrote in that frame`, async () => {
+            const [r, g, b] = centre((await frames(earlierWriter, [0])).data)
+            assert.ok(r > 128 && g > 32 && b < 32, `the box shows the earlier chain's orange: ${[r, g, b]}`)
+        })
+
+        await check(`${backend}: a scene reads the previous frame of a surface that only a later chain writes`, async () => {
+            const [r1, g1, b1] = centre((await frames(laterWriter, [0])).data)
+            assert.ok(r1 < 16 && g1 < 16 && b1 < 16, `the first frame's box has nothing to show yet: ${[r1, g1, b1]}`)
+            const [r2, g2, b2] = centre((await frames(laterWriter, [0, 0.1])).data)
+            assert.ok(r2 > 128 && g2 > 32 && b2 < 32, `the second frame's box shows the first frame's orange: ${[r2, g2, b2]}`)
+        })
+
+        assert.deepEqual(errors, [], `${backend}: browser errors`)
+        await page.close()
+    }
+
+    await check('the compiler names a surface that the scene reads from a later chain (S015)', async () => {
+        const named = program => compile(program).diagnostics.filter(d => d.code === 'S015').map(d => [d.severity, d.identifier])
+        assert.deepEqual(named(laterWriter), [['info', 'o2']])
+        assert.deepEqual(named(earlierWriter), [])
+        assert.deepEqual(named(materialsLab), [])
+    })
+} finally {
+    await browser.close()
+    await releaseServer()
+}
+
+if (failures) {
+    console.error(`\n${failures} program-order check(s) failed`)
+    process.exit(1)
+}
+console.log('\nAll scene program-order checks passed.')

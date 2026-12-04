@@ -2151,22 +2151,16 @@ export class Pipeline {
             }
         }
 
-        // For a scene program, the draw passes that depend on the scene image,
-        // directly or through an in-frame producer, run after the scene render,
-        // and so does each later draw pass that writes a texture one of them
-        // read or wrote, which keeps the order of reads and writes.
+        // For a scene program, the draw passes from the scene's chain on run
+        // after the scene render, in program order, as any chain's passes run
+        // after the chains before it. So the scene reads this render's state
+        // of what an earlier chain wrote, and the previous render's of what
+        // only its own chain or a later one writes. Step passes all run first.
         const sceneDrawPasses = new Set()
-        const sceneDependent = new Set()
-        const sceneRead = new Set()
-        for (let i = 0; i < passes.length; i++) {
-            if (stepPasses.has(i)) continue
-            const dependsOnScene = Object.values(passes[i].inputs || {}).includes(SCENE_COLOR_TEXTURE) ||
-                [...reads[i]].some(key => sceneDependent.has(key)) ||
-                writes[i].some(key => sceneDependent.has(key) || sceneRead.has(key))
-            if (dependsOnScene) {
-                sceneDrawPasses.add(i)
-                for (const key of writes[i]) sceneDependent.add(key)
-                for (const key of reads[i]) sceneRead.add(key)
+        const firstScenePass = passes.findIndex(pass => Object.values(pass.inputs || {}).includes(SCENE_COLOR_TEXTURE))
+        if (firstScenePass >= 0) {
+            for (let i = firstScenePass; i < passes.length; i++) {
+                if (!stepPasses.has(i)) sceneDrawPasses.add(i)
             }
         }
 
@@ -3221,6 +3215,11 @@ export class Pipeline {
             return
         }
 
+        // A frame that renders whole while a split frame waits for its scene
+        // ends that split first, so it starts from the frame-start bindings
+        // and the split frame cannot finish over it (see renderAfterScene()).
+        this.cancelSceneSplit()
+
         // A graph with simulation state runs on the fixed-step clock. A graph
         // without it renders exactly as before the clock.
         if (this.hasSimulation) {
@@ -3229,6 +3228,134 @@ export class Pipeline {
             return
         }
 
+        this._openFrame(time)
+        const passes = this.graph?.passes || []
+        const passCount = this._runFramePasses(0, passes.length, time)
+        this._closeFrame(presentationTimestamp, passCount)
+    }
+
+    /**
+     * The index of a scene program's first pass that composites the scene
+     * image: the first pass of the scene's chain, which is where the scene
+     * renders in program order. The passes before it are the earlier chains'.
+     * For a graph without a scene image it is the number of passes.
+     * @returns {number}
+     */
+    sceneStartIndex() {
+        const passes = this.graph?.passes || []
+        const index = passes.findIndex(pass => Object.values(pass.inputs || {}).includes(SCENE_COLOR_TEXTURE))
+        return index < 0 ? passes.length : index
+    }
+
+    /**
+     * Render the passes that come before a scene program's scene, in program
+     * order, and let the scene read what they wrote: a surface that one of
+     * them wrote has that write as its read buffer until renderAfterScene().
+     * A surface that only a later chain writes keeps the previous frame's.
+     * For a program without simulation state; one with it splits its render
+     * with advance(), endSceneSplit() and draw().
+     *
+     * One split is open at a time. A split still open is ended first, as
+     * cancelSceneSplit() ends it, and so is one that a whole render() starts
+     * over. If a pass throws, the backend frame is closed, no surface changes
+     * its bindings and no split is open.
+     * @param {number} time - Normalized loop time
+     * @returns {?object} The split, which renderAfterScene() and
+     *   cancelSceneSplit() take, or null when none began (while compiling)
+     */
+    renderBeforeScene(time) {
+        this.cancelSceneSplit()
+        if (this.isCompiling) return null
+        this._openFrame(time)
+        const passes = this.graph?.passes || []
+        const sceneStart = this.sceneStartIndex()
+        let passCount
+        try {
+            passCount = this._runFramePasses(0, sceneStart, time)
+        } finally {
+            this.backend.endFrame()
+        }
+        // Publish this frame's writes so far, and keep the frame-start
+        // bindings so the frame ends as an unsplit render does.
+        const frameStart = new Map()
+        for (const [name, surface] of this.surfaces.entries()) {
+            const written = this.frameReadTextures.get(name)
+            if (written && written !== surface.read) {
+                frameStart.set(name, { surface, read: surface.read, write: surface.write })
+                surface.read = written
+                surface.write = this.frameWriteTextures.get(name) ?? surface.write
+            }
+        }
+        this._sceneSplit = { graph: this.graph, time, sceneStart, passCount, frameStart, passes }
+        return this._sceneSplit
+    }
+
+    /**
+     * Render the scene program's passes from the scene's chain on, close the
+     * frame and present it. The scene image these passes composite was drawn
+     * after renderBeforeScene().
+     *
+     * A split that has ended (a whole render(), another renderBeforeScene()
+     * or cancelSceneSplit() since) does not finish: nothing renders, and the
+     * caller renders the frame whole instead.
+     * @param {object} [split] - The split renderBeforeScene() returned; when
+     *   given, only that split finishes
+     * @param {number} [presentationTimestamp]
+     * @returns {boolean} Whether the frame was rendered and presented
+     */
+    renderAfterScene(split, presentationTimestamp) {
+        if (!this._sceneSplit || (split && split !== this._sceneSplit)) return false
+        const open = this.cancelSceneSplit()
+        if (this.isCompiling) return false
+        // A recompile during the scene render replaced the graph: render the
+        // new graph whole at this time.
+        if (this.graph !== open.graph) {
+            this.render(open.time, presentationTimestamp)
+            return true
+        }
+        // A renderer that holds the view context set it to the scene image's
+        // view since the frame opened, so write it again, as draw() does.
+        this.writeViewGlobals()
+        this.backend.beginFrame(this.getFrameState())
+        let passCount
+        try {
+            passCount = open.passCount + this._runFramePasses(open.sceneStart, open.passes.length, open.time)
+        } catch (err) {
+            this.backend.endFrame()
+            throw err
+        }
+        this._closeFrame(presentationTimestamp, passCount)
+        return true
+    }
+
+    /**
+     * End a split that renderBeforeScene() began without rendering the rest
+     * of its frame: every surface gets its frame-start bindings back, so the
+     * next frame starts where this one did. renderAfterScene() calls it first.
+     * A surface that a recompile replaced since keeps its new bindings.
+     * @param {object} [split] - When given, only that split ends
+     * @returns {?object} The split that was ended, or null
+     */
+    cancelSceneSplit(split) {
+        if (split && split !== this._sceneSplit) return null
+        const open = this._sceneSplit
+        this._sceneSplit = null
+        for (const [name, bindings] of open?.frameStart ?? []) {
+            if (this.surfaces.get(name) === bindings.surface) {
+                bindings.surface.read = bindings.read
+                bindings.surface.write = bindings.write
+            }
+        }
+        return open
+    }
+
+    /**
+     * Open a frame without simulation state: the time, the global uniforms,
+     * the lifecycle hooks, the frame's surface bindings and the backend frame.
+     * @private
+     * @param {number} time - Normalized loop time
+     */
+    _openFrame(time) {
         // Normalized time wraps once per loop.
         let deltaTime = this._hasTimeReference ? time - this.lastTime : 0
         if (deltaTime < 0) deltaTime += 1
@@ -3252,22 +3379,33 @@ export class Pipeline {
 
         // Begin frame
         this.backend.beginFrame(this.getFrameState())
+    }
 
-        // Track passes executed this frame
+    /**
+     * Execute the graph's passes from `start` up to `end`.
+     * @private
+     * @returns {number} The number of pass executions
+     */
+    _runFramePasses(start, end, time) {
         let passCount = 0
-
-        // Execute passes
-        if (this.graph && this.graph.passes) {
-            try {
-                for (let i = 0; i < this.graph.passes.length; i++) {
-                    passCount += this.executeGraphPass(this.graph.passes[i], time)
-                }
-            } catch (loopErr) {
-                console.error(`[Pipeline.render] LOOP ERROR: ${loopErr.detail || loopErr.message || JSON.stringify(loopErr)}`)
-                throw loopErr
+        const passes = this.graph?.passes || []
+        try {
+            for (let i = start; i < end; i++) {
+                passCount += this.executeGraphPass(passes[i], time)
             }
+        } catch (loopErr) {
+            console.error(`[Pipeline.render] LOOP ERROR: ${loopErr.detail || loopErr.message || JSON.stringify(loopErr)}`)
+            throw loopErr
         }
+        return passCount
+    }
 
+    /**
+     * Close a frame without simulation state: mipmaps, the backend frame,
+     * presentation and the surface swap.
+     * @private
+     */
+    _closeFrame(presentationTimestamp, passCount) {
         // Regenerate mip chains of mipmapped textures from their level-0
         // contents written by this frame's passes.
         if (this._mipTargets.length > 0 && typeof this.backend.generateMipmaps === 'function') {

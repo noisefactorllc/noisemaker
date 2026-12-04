@@ -1,0 +1,315 @@
+/**
+ * A scene program's frame is split around its scene render: the chains before
+ * the scene render, the scene renders, then the rest of the frame
+ * (Pipeline.renderBeforeScene() and renderAfterScene()). These checks run a
+ * real Pipeline, on a backend that records each pass, and a CanvasRenderer
+ * over it:
+ * - a split frame ends with the bindings and presentation of a whole frame;
+ * - a frame that renders whole, or a second split, while a split waits for
+ *   its scene ends that split, and the waiting frame then renders whole, so
+ *   every frame presents once;
+ * - a pass that throws, a lost context and a replaced pipeline leave no frame
+ *   open, no split and no changed binding.
+ *
+ * Run: node shaders/tests/test_scene_split.mjs
+ */
+
+import assert from 'node:assert/strict'
+import { Pipeline } from '../src/runtime/pipeline.js'
+import { Backend } from '../src/runtime/backend.js'
+import { CanvasRenderer } from '../src/renderer/canvas.js'
+import { SCENE_COLOR_TEXTURE } from '../src/rendering/scene-compiler.js'
+
+class RecordingBackend extends Backend {
+    constructor() {
+        super(null)
+        this.log = []
+        this.open = 0
+        this.failPass = null
+    }
+    async init() {}
+    createTexture(id, spec) {
+        this.textures.set(id, { id, width: spec.width, height: spec.height, format: spec.format })
+        return this.textures.get(id)
+    }
+    destroyTexture(id) { this.textures.delete(id) }
+    async compileProgram(id) { this.programs.set(id, {}); return this.programs.get(id) }
+    executePass(pass, state) {
+        if (pass.id === this.failPass) throw new Error(`pass ${pass.id} failed`)
+        const inputs = {}
+        for (const [key, id] of Object.entries(pass.inputs || {})) {
+            const name = typeof id === 'string' && id.startsWith('global_') ? id.slice('global_'.length) : null
+            inputs[key] = name ? state.surfaces[name]?.id : id
+        }
+        this.log.push({ kind: 'pass', id: pass.id, time: state.globalUniforms.time, inputs })
+    }
+    beginFrame() { this.open++; this.log.push({ kind: 'begin' }) }
+    endFrame() { this.open--; this.log.push({ kind: 'end' }) }
+    resize() {}
+    clearTexture() {}
+    async readPixels() { return { width: 1, height: 1, data: new Uint8Array(4) } }
+    getName() { return 'Recording' }
+    static isAvailable() { return true }
+}
+
+const screen = { width: 'screen', height: 'screen', format: 'rgba16f' }
+
+// An earlier chain writes o2, the scene's chain composites the scene image
+// into o0, and a later chain reads o2 into o3.
+const sceneGraph = () => ({
+    passes: [
+        { id: 'pre_o2', program: 'p', inputs: {}, outputs: { c: 'global_o2' } },
+        { id: 'scene_blit', program: 'p', inputs: { s: SCENE_COLOR_TEXTURE }, outputs: { c: 'global_o0' } },
+        { id: 'post_o3', program: 'p', inputs: { s: 'global_o2' }, outputs: { c: 'global_o3' } },
+    ],
+    textures: new Map(),
+    programs: { p: { fragment: 'void main() {}' } },
+    renderSurface: 'o0',
+})
+
+async function pipelineFor() {
+    const backend = new RecordingBackend()
+    const pipeline = new Pipeline(sceneGraph(), backend)
+    pipeline.setLoopDuration(10)
+    await pipeline.init(16, 16)
+    backend.textures.set(SCENE_COLOR_TEXTURE, { id: SCENE_COLOR_TEXTURE, ...screen })
+    return { pipeline, backend }
+}
+
+const bindings = pipeline => Object.fromEntries(['o0', 'o2', 'o3'].map(name => {
+    const surface = pipeline.surfaces.get(name)
+    return [name, `${surface.read}/${surface.write}`]
+}))
+const passes = (backend, id) => backend.log.filter(entry => entry.kind === 'pass' && entry.id === id)
+
+const tests = []
+const test = (name, fn) => tests.push({ name, fn })
+
+test('a split frame reads this frame of an earlier write and ends as a whole frame does', async () => {
+    const whole = await pipelineFor()
+    whole.pipeline.render(0.1)
+    const split = await pipelineFor()
+    const before = bindings(split.pipeline)
+    const token = split.pipeline.renderBeforeScene(0.1)
+    assert.ok(token, 'a split began')
+    const o2 = split.pipeline.surfaces.get('o2')
+    assert.equal(passes(split.backend, 'pre_o2').length, 1)
+    assert.equal(o2.read, split.pipeline.frameReadTextures.get('o2'), 'the scene reads the write of the chain before it')
+    assert.notEqual(`${o2.read}/${o2.write}`, before.o2)
+    assert.equal(split.backend.open, 0, 'the backend frame is closed while the scene renders')
+    assert.equal(split.pipeline.renderAfterScene(token), true)
+    assert.deepEqual(bindings(split.pipeline), bindings(whole.pipeline), 'the split frame ends with a whole frame\'s bindings')
+    assert.equal(split.pipeline.frameIndex, 1)
+    assert.deepEqual(passes(split.backend, 'post_o3').map(p => p.inputs), passes(whole.backend, 'post_o3').map(p => p.inputs))
+    assert.equal(split.backend.open, 0)
+})
+
+test('a whole render while a split waits ends the split, and the split then does not finish', async () => {
+    const { pipeline, backend } = await pipelineFor()
+    const start = bindings(pipeline)
+    const first = pipeline.renderBeforeScene(0.1)
+    pipeline.render(0.2)
+    assert.equal(pipeline._sceneSplit, null, 'the whole render ended the split')
+    assert.equal(pipeline.frameIndex, 1)
+    assert.equal(pipeline.renderAfterScene(first), false, 'an ended split does not finish')
+    assert.equal(pipeline.frameIndex, 1, 'nothing rendered over the whole frame')
+    // The whole frame started from the frame-start bindings.
+    const reference = await pipelineFor()
+    assert.deepEqual(bindings(reference.pipeline), start)
+    reference.pipeline.render(0.2)
+    assert.deepEqual(bindings(pipeline), bindings(reference.pipeline))
+    assert.equal(passes(backend, 'post_o3').length, 1)
+    assert.equal(passes(backend, 'post_o3')[0].time, 0.2)
+    assert.equal(backend.open, 0)
+})
+
+test('a second split ends the first, and only the second finishes', async () => {
+    const { pipeline, backend } = await pipelineFor()
+    const first = pipeline.renderBeforeScene(0.1)
+    const second = pipeline.renderBeforeScene(0.5)
+    assert.notEqual(first, second)
+    assert.equal(pipeline.renderAfterScene(first), false)
+    assert.equal(pipeline.renderAfterScene(second), true)
+    assert.equal(pipeline.frameIndex, 1)
+    assert.deepEqual(passes(backend, 'post_o3').map(p => p.time), [0.5])
+    const reference = await pipelineFor()
+    reference.pipeline.render(0.5)
+    assert.deepEqual(bindings(pipeline), bindings(reference.pipeline))
+    assert.equal(backend.open, 0)
+})
+
+test('a pass that throws before the scene leaves no frame open, no split and no changed binding', async () => {
+    const { pipeline, backend } = await pipelineFor()
+    const start = bindings(pipeline)
+    backend.failPass = 'pre_o2'
+    const quiet = console.error
+    console.error = () => {}
+    try {
+        assert.throws(() => pipeline.renderBeforeScene(0.1), /pre_o2 failed/)
+    } finally {
+        console.error = quiet
+    }
+    assert.equal(backend.open, 0, 'the backend frame is closed')
+    assert.equal(pipeline._sceneSplit, null)
+    assert.deepEqual(bindings(pipeline), start)
+})
+
+test('a pass that throws after the scene closes the frame', async () => {
+    const { pipeline, backend } = await pipelineFor()
+    const start = bindings(pipeline)
+    const token = pipeline.renderBeforeScene(0.1)
+    backend.failPass = 'post_o3'
+    const quiet = console.error
+    console.error = () => {}
+    try {
+        assert.throws(() => pipeline.renderAfterScene(token), /post_o3 failed/)
+    } finally {
+        console.error = quiet
+    }
+    assert.equal(backend.open, 0)
+    assert.equal(pipeline._sceneSplit, null)
+    assert.deepEqual(bindings(pipeline), start, 'the unfinished frame keeps the frame-start bindings')
+})
+
+test('a surface that a recompile replaced keeps its new bindings when a split ends', async () => {
+    const { pipeline } = await pipelineFor()
+    const token = pipeline.renderBeforeScene(0.1)
+    const replaced = { read: 'new_read', write: 'new_write' }
+    pipeline.surfaces.set('o2', replaced)
+    pipeline.cancelSceneSplit(token)
+    assert.deepEqual(replaced, { read: 'new_read', write: 'new_write' })
+})
+
+// A CanvasRenderer over the real pipeline, with a scene render that waits on
+// a gate the test opens.
+async function canvasFor() {
+    const { pipeline, backend } = await pipelineFor()
+    const renderer = new CanvasRenderer({ width: 16, height: 16 })
+    let open
+    let gate = new Promise(resolve => { open = resolve })
+    const errors = []
+    renderer._isScene = true
+    renderer._sceneBindings = []
+    renderer._clock = null
+    renderer._onError = err => errors.push(err)
+    renderer._sceneTree = { updateWorldMatrices() {} }
+    renderer._sceneRenderer = {
+        async render() {
+            backend.log.push({ kind: 'scene', o2: pipeline.surfaces.get('o2').read })
+            await gate
+        }
+    }
+    renderer._pipeline = pipeline
+    const release = () => { open(); gate = new Promise(resolve => { open = resolve }) }
+    return { renderer, pipeline, backend, release, errors }
+}
+const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
+
+test('overlapping render() calls each present once, and only the first splits', async () => {
+    const { renderer, pipeline, backend, release, errors } = await canvasFor()
+    const first = renderer.render(0.1)
+    await settle()
+    const second = renderer.render(0.5)
+    await settle()
+    release()
+    await Promise.all([first, second])
+    assert.deepEqual(errors, [])
+    assert.equal(backend.log.filter(entry => entry.kind === 'scene').length, 1, 'the in-flight scene render is reused')
+    assert.equal(pipeline.frameIndex, 2, 'both frames rendered')
+    assert.equal(renderer._frameCount, 2)
+    assert.deepEqual(passes(backend, 'post_o3').map(p => p.time), [0.1, 0.5])
+    assert.equal(pipeline._sceneSplit, null)
+    assert.equal(backend.open, 0)
+})
+
+test('a live-loop frame that renders whole while a split waits leaves every frame presented once', async () => {
+    const { renderer, pipeline, backend, release, errors } = await canvasFor()
+    const previousRAF = globalThis.requestAnimationFrame
+    globalThis.requestAnimationFrame = () => 0
+    renderer._isRunning = true
+    renderer._loopStartTime = 0
+    renderer._loopDuration = 10
+    try {
+        const first = renderer._renderLoop(1000)
+        await settle()
+        assert.ok(pipeline._sceneSplit, 'the first frame waits for its scene with a split open')
+        await renderer._renderLoop(2000)
+        assert.equal(pipeline._sceneSplit, null, 'the whole frame ended the split')
+        assert.equal(pipeline.frameIndex, 1)
+        release()
+        await first
+    } finally {
+        globalThis.requestAnimationFrame = previousRAF
+        renderer._isRunning = false
+    }
+    assert.deepEqual(errors, [])
+    assert.equal(pipeline.frameIndex, 2, 'the waiting frame rendered whole when its scene landed')
+    assert.equal(renderer._frameCount, 2)
+    assert.equal(passes(backend, 'post_o3').length, 2)
+    assert.equal(pipeline._sceneSplit, null)
+    assert.equal(backend.open, 0)
+})
+
+// The live loop, which does not check the context before it renders, then
+// renders the frame whole on the same pipeline; with no pipeline it renders
+// nothing.
+for (const [what, interrupt, loopFrames] of [
+    ['a lost context', renderer => { renderer._isContextLost = true }, 1],
+    ['a replaced pipeline', renderer => { renderer._pipeline = null }, 0],
+]) {
+    test(`render() ends its split when ${what} lands during the scene render`, async () => {
+        const { renderer, pipeline, backend, release } = await canvasFor()
+        const start = bindings(pipeline)
+        const frame = renderer.render(0.1)
+        await settle()
+        assert.ok(pipeline._sceneSplit)
+        interrupt(renderer)
+        release()
+        await frame
+        assert.equal(pipeline._sceneSplit, null)
+        assert.deepEqual(bindings(pipeline), start)
+        assert.equal(backend.open, 0)
+    })
+
+    test(`the live loop ends its split when ${what} lands during the scene render`, async () => {
+        const { renderer, pipeline, backend, release } = await canvasFor()
+        const previousRAF = globalThis.requestAnimationFrame
+        globalThis.requestAnimationFrame = () => 0
+        renderer._isRunning = true
+        renderer._loopStartTime = 0
+        renderer._loopDuration = 10
+        const start = bindings(pipeline)
+        try {
+            const frame = renderer._renderLoop(1000)
+            await settle()
+            assert.ok(pipeline._sceneSplit)
+            interrupt(renderer)
+            release()
+            await frame
+        } finally {
+            globalThis.requestAnimationFrame = previousRAF
+            renderer._isRunning = false
+        }
+        assert.equal(pipeline._sceneSplit, null)
+        const reference = await pipelineFor()
+        assert.deepEqual(bindings(reference.pipeline), start)
+        for (let i = 0; i < loopFrames; i++) reference.pipeline.render(0.1)
+        assert.equal(pipeline.frameIndex, loopFrames)
+        assert.deepEqual(bindings(pipeline), bindings(reference.pipeline))
+        assert.equal(backend.open, 0)
+    })
+}
+
+let failed = 0
+for (const { name, fn } of tests) {
+    try {
+        await fn()
+        console.log(`PASS: ${name}`)
+    } catch (err) {
+        failed++
+        console.error(`FAIL: ${name}`)
+        console.error(err)
+    }
+}
+console.log(`\nScene split: ${tests.length - failed} passed, ${failed} failed`)
+if (failed) process.exit(1)

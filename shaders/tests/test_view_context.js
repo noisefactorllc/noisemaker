@@ -350,6 +350,11 @@ async function sceneCanvas(backend, { simulation = false } = {}) {
     const effects = []
     const record = phase => effects.push({ phase, view: [...pipeline.globalUniforms.viewMatrix] })
     pipeline.render = time => { pipeline.updateGlobalUniforms(time, 0); record('render') }
+    // A scene program renders the chains before its scene, the scene, then
+    // the rest of the frame.
+    pipeline.renderBeforeScene = time => { pipeline.updateGlobalUniforms(time, 0); record('before'); return {} }
+    pipeline.renderAfterScene = () => { pipeline.writeViewGlobals(); record('render'); return true }
+    pipeline.cancelSceneSplit = () => {}
     if (simulation) {
         Object.defineProperty(pipeline, 'hasSimulation', { get: () => true })
         pipeline.advance = time => { pipeline.updateGlobalUniforms(time, 0); record('advance') }
