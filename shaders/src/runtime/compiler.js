@@ -597,8 +597,10 @@ export function swapGraph(pipeline, newGraph) {
         // after the cleanup and in their own guard: a hook failure reports but
         // never undoes the restored resources.
         try {
-            pipeline.initAsyncEffects?.()
+            // Restore the accepted managed set before async init can fail again,
+            // matching the lifecycle-before-async order of the forward swap.
             pipeline.initLifecycleEffects?.()
+            pipeline.initAsyncEffects?.()
         } catch (hookError) {
             console.error('Recompilation rollback hooks failed:', formatError(hookError))
         }

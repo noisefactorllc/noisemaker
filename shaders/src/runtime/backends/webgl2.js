@@ -24,6 +24,13 @@ import { DIAGNOSTIC_CODES, DiagnosticCollector, ShaderDiagnostic, parseGLSLInfoL
 // window after each compile/allocation and skipped in steady state.
 const GL_ERROR_CHECK_FRAMES = 3
 
+// Cumulative RGBA8 upload bytes permitted outside a beginFrame/endFrame pair
+// before forcing a synchronous GPU drain. Without a presenting frame, ANGLE
+// Metal retains staging buffers for queued texImage2D uploads until the command
+// buffer is submitted and retired; flushing every off-frame upload and draining
+// past this budget bounds GPU-process memory for any direct caller.
+const OFF_FRAME_UPLOAD_DRAIN_BYTES = 64 * 1024 * 1024
+
 /**
  * Full mip chain length for a 2D texture dimension pair.
  * @param {number} width
@@ -90,6 +97,8 @@ export class WebGL2Backend extends Backend {
         // after endFrame()'s decrement in Pipeline.render(), and reading the
         // live counter there would silently skip the last armed frame.
         this._glCheckThisFrame = false
+        this._inFrame = false
+        this._offFrameUploadBytes = 0
         // Queryable structured diagnostics for the historically-silent
         // unknown-format fallback; thrown failures use the
         // ShaderDiagnostic union directly.
@@ -1259,6 +1268,17 @@ ${DISPLAY_P3_GLSL}
             this.textures.set(id, targetTex)
         }
 
+        if (!this._inFrame) {
+            this._offFrameUploadBytes += width * height * 4
+            if (this._offFrameUploadBytes >= OFF_FRAME_UPLOAD_DRAIN_BYTES) {
+                this._offFrameUploadBytes = 0
+                if (typeof gl.finish === 'function') gl.finish()
+                else if (typeof gl.flush === 'function') gl.flush()
+            } else if (typeof gl.flush === 'function') {
+                gl.flush()
+            }
+        }
+
         return { width, height }
     }
 
@@ -1351,6 +1371,18 @@ ${DISPLAY_P3_GLSL}
             if (existing) this.destroyTexture(id)
             this.textures.set(id, targetTex)
         }
+
+        if (!this._inFrame) {
+            this._offFrameUploadBytes += width * height * 8
+            if (this._offFrameUploadBytes >= OFF_FRAME_UPLOAD_DRAIN_BYTES) {
+                this._offFrameUploadBytes = 0
+                if (typeof gl.finish === 'function') gl.finish()
+                else if (typeof gl.flush === 'function') gl.flush()
+            } else if (typeof gl.flush === 'function') {
+                gl.flush()
+            }
+        }
+
         return { width, height }
     }
 
@@ -2945,6 +2977,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
     beginFrame() {
         const gl = this.gl
         if (this._colorOutputStale) this._reconfigureColorOutput()
+        this._inFrame = true
+        this._offFrameUploadBytes = 0
         gl.clearColor(0, 0, 0, 0)
 
         // Latch the error-check state for this whole frame (see constructor)
@@ -2953,6 +2987,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
     endFrame() {
         const gl = this.gl
+        this._inFrame = false
+        this._offFrameUploadBytes = 0
         gl.flush()
 
         // Burn down the post-compile/allocation error-check window one frame
@@ -2961,6 +2997,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
         if (this.glErrorCheckFrames > 0) {
             this.glErrorCheckFrames--
         }
+    }
+
+    abortFrame() {
+        this._inFrame = false
+        this._offFrameUploadBytes = 0
     }
 
     /**
@@ -3234,6 +3275,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
             }
         }
         this.depthBuffers.clear()
+
+        this._inFrame = false
+        this._offFrameUploadBytes = 0
 
         if (options?.loseContext) {
             const loseCtx = gl.getExtension('WEBGL_lose_context')

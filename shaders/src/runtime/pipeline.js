@@ -736,6 +736,7 @@ export class Pipeline {
         // a recompile replaces the graph or the pipeline is disposed. Each
         // regeneration has its own cancellation besides (_asyncRenders).
         this._asyncLifetimes = new Map()
+        this._pendingAsyncUploads = new Map()  // texId → { nodeId, canvas, generation }
 
         // Production lifecycle hooks: effects in the current graph
         // that carry onInit/onUpdate/onDestroy, keyed by effectKey. Rebuilt
@@ -1293,6 +1294,7 @@ export class Pipeline {
         // rendered with effect defaults while the UI reports the real value.
         for (const cancel of this._asyncRenders.values()) cancel()
         this._asyncRenders.clear()
+        this._pendingAsyncUploads.clear()
         if (this._asyncDebounceTimers) {
             for (const timer of this._asyncDebounceTimers.values()) clearTimeout(timer)
             this._asyncDebounceTimers.clear()
@@ -1429,6 +1431,31 @@ export class Pipeline {
         }
     }
 
+    _clearPendingAsyncUploads(nodeId, generation = null) {
+        if (!this._pendingAsyncUploads?.size) return
+        for (const [texId, pending] of this._pendingAsyncUploads.entries()) {
+            if (pending.nodeId !== nodeId) continue
+            if (generation !== null && pending.generation !== generation) continue
+            this._pendingAsyncUploads.delete(texId)
+        }
+    }
+
+    _flushPendingAsyncUploads(nodeId = null, generation = null) {
+        if (!this._pendingAsyncUploads?.size || this._disposed || !this.backend) return
+        for (const [texId, pending] of Array.from(this._pendingAsyncUploads.entries())) {
+            if (nodeId !== null && pending.nodeId !== nodeId) continue
+            if (generation !== null && pending.generation !== generation) continue
+            this._pendingAsyncUploads.delete(texId)
+            const canvas = pending.canvas
+            const orientation = pending.orientation ?? 'flipY'
+            // An overlay canvas is the effect's own 2D canvas: its
+            // context tells WebGPU to upload a willReadFrequently overlay
+            // with the bytes WebGL2 uploads. Other sources (an
+            // ImageBitmap) have no context to pass.
+            this.backend.updateTextureFromSource(texId, canvas, { flipY: orientation !== 'none', context2d: canvas.getContext?.('2d') })
+        }
+    }
+
     _startAsyncInit(nodeId, effectDef, { debounce = false, params = null } = {}) {
         // A disposed pipeline starts nothing: no regeneration, and no lifetime.
         if (this._disposed) return
@@ -1452,9 +1479,11 @@ export class Pipeline {
         // node cancels, apart from the node's lifetime, which ends when a
         // recompile replaces the graph or the pipeline is disposed.
         let cancelled = false
+        const generation = {}
         const regeneration = new AbortController()
         this._asyncRenders.set(nodeId, () => {
             cancelled = true
+            this._clearPendingAsyncUploads(nodeId, generation)
             regeneration.abort()
         })
         if (!this._asyncLifetimes) this._asyncLifetimes = new Map()
@@ -1497,14 +1526,11 @@ export class Pipeline {
             // orientation: 'flipY' (the default) turns the canvas over, so that
             // its top row is the texture's last row; 'none' uploads it as it is.
             updateTexture: (texName, canvas, { orientation = 'flipY' } = {}) => {
-                if (cancelled) return
-                // Map effect-local texture name to graph-scoped name
+                if (cancelled || !canvas) return
+                // Coalesce progressive uploads by stable element state id until
+                // a rendered frame or this async generation completes.
                 const texId = `${this.stateIdOf(nodeId)}_${texName}`
-                // An overlay canvas is the effect's own 2D canvas: its
-                // context tells WebGPU to upload a willReadFrequently overlay
-                // with the bytes WebGL2 uploads. Other sources (an
-                // ImageBitmap) have no context to pass.
-                this.backend.updateTextureFromSource(texId, canvas, { flipY: orientation !== 'none', context2d: canvas.getContext?.('2d') })
+                this._pendingAsyncUploads.set(texId, { nodeId, canvas, generation, orientation })
             },
             width: this.width,
             height: this.height,
@@ -1515,10 +1541,14 @@ export class Pipeline {
         }
 
         const run = Promise.resolve(effectDef.asyncInit(context))
+            .then(() => {
+                if (!cancelled) this._flushPendingAsyncUploads(nodeId, generation)
+            })
             .catch(err => {
                 console.error(`[Pipeline] asyncInit error for ${nodeId}:`, err)
             })
             .finally(() => {
+                this._clearPendingAsyncUploads(nodeId, generation)
                 if (this._asyncInitPromises.get(nodeId) === run) this._asyncInitPromises.delete(nodeId)
             })
         this._asyncInitPromises.set(nodeId, run)
@@ -3347,7 +3377,13 @@ export class Pipeline {
 
         this._openFrame(time)
         const passes = this.graph?.passes || []
-        const passCount = this._runFramePasses(0, passes.length, time)
+        let passCount
+        try {
+            passCount = this._runFramePasses(0, passes.length, time)
+        } catch (error) {
+            this.backend.abortFrame?.()
+            throw error
+        }
         this._closeFrame(presentationTimestamp, passCount)
     }
 
@@ -3496,6 +3532,12 @@ export class Pipeline {
 
         // Begin frame
         this.backend.beginFrame(this.getFrameState())
+        try {
+            this._flushPendingAsyncUploads()
+        } catch (error) {
+            this.backend.abortFrame?.()
+            throw error
+        }
     }
 
     /**
@@ -3523,14 +3565,21 @@ export class Pipeline {
      * @private
      */
     _closeFrame(presentationTimestamp, passCount) {
-        // Regenerate mip chains of mipmapped textures from their level-0
-        // contents written by this frame's passes.
-        if (this._mipTargets.length > 0 && typeof this.backend.generateMipmaps === 'function') {
-            this.backend.generateMipmaps(this._mipTargets)
-        }
+        let frameEnded = false
+        try {
+            // Regenerate mip chains of mipmapped textures from their level-0
+            // contents written by this frame's passes.
+            if (this._mipTargets.length > 0 && typeof this.backend.generateMipmaps === 'function') {
+                this.backend.generateMipmaps(this._mipTargets)
+            }
 
-        // End frame
-        this.backend.endFrame()
+            // End frame
+            this.backend.endFrame()
+
+            frameEnded = true
+        } finally {
+            if (!frameEnded) this.backend.abortFrame?.()
+        }
 
         this.presentRenderSurface(presentationTimestamp)
 
@@ -3682,6 +3731,7 @@ export class Pipeline {
         const stepSize = this.clock.stepSize
         const firstFrame = this.clock.stepsSinceStart - result.steps.length
         try {
+            this._flushPendingAsyncUploads()
             result.steps.forEach((step, index) => {
                 this._stepSurfaceStart = this.swapPhaseSurfaces(simulation.stepSurfaces, this._stepSurfaceStart)
                 const stepTime = this.clock.stepTime(step)
@@ -3766,11 +3816,17 @@ export class Pipeline {
             this.backend.beginFrame(this.getFrameState())
             this._frameOpen = true
         }
-        if (this._mipTargets.length > 0 && typeof this.backend.generateMipmaps === 'function') {
-            this.backend.generateMipmaps(this._mipTargets)
+        let frameEnded = false
+        try {
+            if (this._mipTargets.length > 0 && typeof this.backend.generateMipmaps === 'function') {
+                this.backend.generateMipmaps(this._mipTargets)
+            }
+            this.backend.endFrame()
+            frameEnded = true
+        } finally {
+            if (!frameEnded) this.backend.abortFrame?.()
+            this._frameOpen = false
         }
-        this.backend.endFrame()
-        this._frameOpen = false
 
         this.presentRenderSurface(presentationTimestamp)
         this.publishWrittenSurfaces()
@@ -4384,6 +4440,7 @@ export class Pipeline {
             }
         }
         this._asyncLifetimes?.clear()
+        this._pendingAsyncUploads?.clear()
 
         // Pending debounced regens would fire _startAsyncInit after dispose —
         // a full CPU worm trace whose uploads all no-op on the dead backend.

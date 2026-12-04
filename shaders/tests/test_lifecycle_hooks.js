@@ -345,6 +345,65 @@ await test('a hot recompile through compiler.recompile() rebuilds the managed se
     pipeline.dispose()
 })
 
+for (const repeatFailure of [false, true]) {
+    await test(`an async-init refusal restores lifecycle hooks before rollback async init (repeat=${repeatFailure})`, async () => {
+        const suffix = repeatFailure ? 'Repeat' : 'Once'
+        const calls = { acceptedUpdate: 0, refusedUpdate: 0, acceptedDestroy: 0, refusedDestroy: 0 }
+        const acceptedName = `lifecycleRollback${suffix}Accepted`
+        const refusedName = `lifecycleRollback${suffix}Refused`
+        for (const [func, update, destroy] of [
+            [acceptedName, 'acceptedUpdate', 'acceptedDestroy'],
+            [refusedName, 'refusedUpdate', 'refusedDestroy']
+        ]) {
+            const definition = probeSource()
+            definition.func = func
+            definition.onInit = () => {}
+            definition.onUpdate = () => { calls[update]++; return {} }
+            definition.onDestroy = () => { calls[destroy]++ }
+            const effect = new Effect(definition)
+            effect.shaders = definition.shaders
+            registerProbe(effect)
+        }
+
+        const { pipeline, graph } = pipelineFor(acceptedName)
+        await pipeline.init(64, 64)
+        const acceptedKeys = [...pipeline._lifecycleEffects.keys()]
+        const observed = []
+        const originalAsyncInit = pipeline.initAsyncEffects
+        const originalError = console.error
+        let result
+        try {
+            pipeline.initAsyncEffects = () => {
+                observed.push([...pipeline._lifecycleEffects.keys()])
+                if (pipeline.graph !== graph || repeatFailure) throw new Error('async init refused')
+            }
+            console.error = () => {}
+            result = recompile(pipeline, `search synth\n${refusedName}().write(o0)\nrender(o0)`)
+        } finally {
+            pipeline.initAsyncEffects = originalAsyncInit
+            console.error = originalError
+        }
+        try {
+            assert.equal(result, null, 'the candidate must be refused')
+            assert.equal(pipeline.graph, graph, 'the accepted graph must remain installed')
+            assert.equal(observed.length, 2, 'forward and rollback async init must both run')
+            assert.notDeepEqual(observed[0], acceptedKeys, 'the forward hook sees the candidate lifecycle')
+            assert.deepEqual(observed[1], acceptedKeys,
+                'rollback async init must see the accepted lifecycle, even when it throws again')
+            assert.deepEqual([...pipeline._lifecycleEffects.keys()], acceptedKeys,
+                'a repeated async-init refusal must not leave the candidate lifecycle installed')
+            pipeline.render(0)
+            assert.equal(calls.acceptedUpdate, 1, 'render must update the accepted effect')
+            assert.equal(calls.refusedUpdate, 0, 'render must not update the refused effect')
+        } finally {
+            pipeline.dispose()
+        }
+        assert.equal(calls.acceptedDestroy, 1, 'dispose must destroy the accepted managed effect')
+        assert.equal(calls.refusedDestroy, 0, 'dispose must not use the refused managed set')
+    })
+}
+
+
 await test('recompile() skips lifecycle init on stub pipelines without initLifecycleEffects', async () => {
     const stub = {
         graph: null,
