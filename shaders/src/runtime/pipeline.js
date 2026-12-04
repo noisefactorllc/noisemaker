@@ -10,6 +10,7 @@ import { getEffect } from './registry.js'
 import { ELEMENT_IDENTITY } from './expander.js'
 import { Effect } from './effect.js'
 import { CUBE_FACE_BASES } from '../renderer/cubeCamera.js'
+import { ViewContext } from '../renderer/view-context.js'
 import { CanvasSink, SinkManager } from './sink.js'
 import { preflightEffect, mrtFormatBytes } from './preflight.js'
 import { DiagnosticCollector } from './backends/diagnostics.js'
@@ -609,6 +610,10 @@ export class Pipeline {
         // for a move from a position key (isRenameOf()). A new pipeline has none.
         this.previousStepStateKeys = null
         this.backend = backend
+        // The view context effect passes take their view globals from. A
+        // renderer passes its own, which its scene renderer also reads; a
+        // pipeline made alone views through a default camera.
+        this.viewContext = options.viewContext ?? new ViewContext()
         // Opt-in consumption of the analyzer's physical allocation plan
         // (graph.allocations): pooled virtual textures share one backend
         // texture. Default off preserves the historical one-texture-per-virtual
@@ -691,6 +696,7 @@ export class Pipeline {
         // Tile region state for tiled large-resolution export
         this._tileOffset = null       // [x, y] pixel offset, or null when not tiling
         this._fullResolution = null   // [w, h] full image size, or null when not tiling
+        this._tileRegion = null       // the region setTileRegion() was given, for the view context
         // External input state (MIDI & Audio) - set by host application
         this.externalState = {
             midi: null,   // MidiState instance
@@ -2577,10 +2583,12 @@ export class Pipeline {
      * @param {number[]} region.fullResolution - [w, h] dimensions of the complete output image
      * @param {number} [region.renderScale] - scale factor vs original canvas (e.g. 5.86 for 6000px from 1024px)
      */
-    setTileRegion({ offset, fullResolution, renderScale }) {
+    setTileRegion(region) {
+        const { offset, fullResolution, renderScale } = region
         this._tileOffset = offset
         this._fullResolution = fullResolution
         this._renderScale = renderScale ?? 1
+        this._tileRegion = region
     }
 
     /**
@@ -2590,6 +2598,7 @@ export class Pipeline {
         this._tileOffset = null
         this._fullResolution = null
         this._renderScale = null
+        this._tileRegion = null
     }
 
     /**
@@ -3434,6 +3443,10 @@ export class Pipeline {
         }
         const simulation = this._simulation
         const passes = this.graph?.passes || []
+        // These passes composite the scene image, which was drawn after
+        // advance() wrote the globals. A renderer that holds the view context
+        // has set it to that image's view since, so write it again.
+        this.writeViewGlobals()
         if (simulation.sceneDrawPasses.size > 0) {
             if (!this._frameOpen) {
                 this.backend.beginFrame(this.getFrameState())
@@ -3568,6 +3581,25 @@ export class Pipeline {
             this.backend.uploadDataTexture('midiNoteGrid', this._emptyNoteGrid, 128, 16)
         }
         g.midiClockCount = g.midiClockCount || 0
+
+        // The view globals, written last: a WebGPU program with no parsed
+        // uniform layout packs the record in key order (packUniforms), so new
+        // keys go after every existing one and leave their offsets as they
+        // were. The tile region applies to every view, so a tiled frame's
+        // projection is the tile's sub-frustum, as the scene's is. A renderer
+        // that draws a scene over this context holds it and sets the frame's
+        // view itself (ViewContext.hold): the pipeline then writes that view
+        // rather than latching one of its own.
+        if (!this.viewContext.held) this.viewContext.latch(this.width, this.height, this._tileRegion)
+        this.writeViewGlobals()
+    }
+
+    /**
+     * Write the view context's current view into the global uniforms, as the
+     * view globals (VIEW_GLOBALS), without latching it.
+     */
+    writeViewGlobals() {
+        this.viewContext.writeGlobals(this.globalUniforms, this.backend?.getName?.() === 'WebGPU' ? 'webgpu' : 'webgl2')
     }
 
     /**
@@ -4117,6 +4149,8 @@ export class Pipeline {
  * @param {boolean} options.preferWebGPU - Use WebGPU if available
  * @param {'srgb'|'display-p3'} [options.colorOutput='srgb'] - The canvas color space. 'display-p3'
  *   falls back to 'srgb' when a support check fails; read the result from pipeline.colorOutput.
+ * @param {ViewContext} [options.viewContext] - The view context effect passes take their view
+ *   globals from; a default one when omitted
  */
 export async function createPipeline(graph, options = {}) {
     let backend

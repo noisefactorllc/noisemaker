@@ -212,6 +212,64 @@ export function tileFrustumMatrix(out, fovDeg, near, far, tile) {
   return out
 }
 
+/**
+ * A GL orthographic projection with vertical extent `height`, centred on the
+ * view axis. The horizontal extent is `height` times `aspect`.
+ *
+ * @param {Float32Array} out - Destination matrix
+ * @param {number} height - Vertical extent of the view, in world units
+ * @param {number} aspect - Width / height of the target
+ * @param {number} near - Near plane distance
+ * @param {number} far - Far plane distance
+ * @returns {Float32Array} out
+ */
+export function orthographicMatrix(out, height, aspect, near, far) {
+  const top = height / 2
+  const right = top * aspect
+  out.fill(0)
+  out[0] = 1 / right
+  out[5] = 1 / top
+  out[10] = -2 / (far - near)
+  out[14] = -(far + near) / (far - near)
+  out[15] = 1
+  return out
+}
+
+/**
+ * The orthographic projection for ONE TILE of a larger image: the counterpart
+ * of tileFrustumMatrix for orthographicMatrix. The full view's rectangle,
+ * `height` tall and `height` times the FULL image's aspect wide, is sliced by
+ * the tile's pixel fractions, so the tiles of a split tessellate the full view.
+ *
+ * @param {Float32Array} out - Destination matrix
+ * @param {number} height - Vertical extent of the full view, in world units
+ * @param {number} near - Near plane distance
+ * @param {number} far - Far plane distance
+ * @param {{x: number, y: number, width: number, height: number,
+ *          fullWidth: number, fullHeight: number}} tile - Tile rectangle in
+ *   full-image pixels, with the origin at the bottom-left
+ * @returns {Float32Array} out
+ */
+export function tileOrthographicMatrix(out, height, near, far, tile) {
+  const top = height / 2
+  const right = top * (tile.fullWidth / tile.fullHeight)
+
+  const left = -right + 2 * right * (tile.x / tile.fullWidth)
+  const tileRight = -right + 2 * right * ((tile.x + tile.width) / tile.fullWidth)
+  const bottom = -top + 2 * top * (tile.y / tile.fullHeight)
+  const tileTop = -top + 2 * top * ((tile.y + tile.height) / tile.fullHeight)
+
+  out.fill(0)
+  out[0] = 2 / (tileRight - left)
+  out[5] = 2 / (tileTop - bottom)
+  out[10] = -2 / (far - near)
+  out[12] = -(tileRight + left) / (tileRight - left)
+  out[13] = -(tileTop + bottom) / (tileTop - bottom)
+  out[14] = -(far + near) / (far - near)
+  out[15] = 1
+  return out
+}
+
 export function reflectPointAcrossPlane(out, point, planePoint, planeNormal) {
   const dx = point[0] - planePoint[0]
   const dy = point[1] - planePoint[1]

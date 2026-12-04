@@ -1,6 +1,6 @@
 // shaders/src/scene/tree.js
 import { SceneNode } from './node.js'
-import { CameraNode } from './camera.js'
+import { ProgramCamera, defaultProgramCamera } from './camera-contract.js'
 import { LightNode } from './light.js'
 import { MeshNode } from './mesh-node.js'
 import { VolumeNode } from './volume-node.js'
@@ -11,6 +11,30 @@ function assertNodeType(type) {
   if (!Object.hasOwn(SURFACE.nodeTypes, type)) {
     throw new Error(`Unknown scene node type '${type}'`)
   }
+}
+
+/**
+ * The program camera of a scene's camera() statement.
+ *
+ * The scene compiler gives every field it reads. A field an IR leaves out
+ * takes the program camera's default. A camera whose target equals its
+ * position takes the view it shows today, the identity view: at the origin,
+ * looking down -Z, with +Y up whatever its `up`. A program camera refuses
+ * equal points.
+ * @param {{fov?: number, near?: number, far?: number, position?: number[], target?: number[], up?: number[]}} camera
+ * @returns {ProgramCamera}
+ */
+function programCameraFromIR(camera) {
+  const fields = defaultProgramCamera()
+  for (const [from, to] of [['fov', 'fov'], ['near', 'near'], ['far', 'far'], ['position', 'pos'], ['target', 'target'], ['up', 'up']]) {
+    if (camera[from] !== undefined) fields[to] = camera[from]
+  }
+  if ([0, 1, 2].every(i => Math.fround(fields.pos[i]) === Math.fround(fields.target[i]))) {
+    fields.pos = [0, 0, 0]
+    fields.target = [0, 0, -1]
+    fields.up = [0, 1, 0]
+  }
+  return new ProgramCamera(fields)
 }
 
 export class SceneTree {
@@ -27,7 +51,7 @@ export class SceneTree {
 
     if (ir.camera) {
       assertNodeType('camera')
-      tree.camera = new CameraNode(ir.camera)
+      tree.camera = programCameraFromIR(ir.camera)
     }
 
     if (ir.lights) {

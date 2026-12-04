@@ -38,6 +38,7 @@ import { MidiState, AudioState, MidiInputManager, AudioInputManager, ExternalInp
 import { expandPalette } from '../runtime/palette-expansion.js'
 import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 import { ProgramCamera } from '../scene/camera-contract.js'
+import { ViewContext } from './view-context.js'
 import { normalizePortableDefinition } from '../portable/definition.js'
 import { defaultCapabilityRegistry } from '../portable/capabilities.js'
 import { abortPortableEffect, instantiatePortableEffect } from '../portable/instantiate.js'
@@ -377,9 +378,14 @@ export class CanvasRenderer {
         this._sceneTree = null
         this._sceneRenderer = null
         this._clock = null
-        // The program camera a host reads and writes (camera-contract.js).
-        // Nothing renders from it yet.
+        // The program camera a host reads and writes (camera-contract.js), and
+        // the view context over it. The pipeline hands effect passes the view
+        // globals from this context, and a scene render copies its view from
+        // it; a scene's tree holds this camera (see compile()). In a scene
+        // program the renderer holds the context and sets each frame's view
+        // (_beginSceneFrameView, _presentSceneView).
         this._camera = new ProgramCamera()
+        this._view = new ViewContext(this._camera)
 
         // Tile region for tiled hi-res export, or null. The pipeline keeps its
         // own copy for the 2D passes; the scene renderer is handed this one on
@@ -1370,6 +1376,7 @@ export class CanvasRenderer {
         // first, so the scene samples this render's state, then draws.
         const pipeline = this._pipeline
         const simulationScene = this._isScene && pipeline?.hasSimulation && !this._isContextLost
+        if (this._isScene) this._beginSceneFrameView(!this._sceneRenderPending)
         if (simulationScene) {
             try {
                 pipeline.advance(normalizedTime)
@@ -1387,6 +1394,7 @@ export class CanvasRenderer {
 
         if (this._pipeline && !this._isContextLost) {
             try {
+                if (this._isScene) this._presentSceneView()
                 if (simulationScene && this._pipeline === pipeline) this._pipeline.draw()
                 else this._pipeline.render(normalizedTime)
                 this._lastPassCount = this._pipeline.lastPassCount
@@ -1431,6 +1439,34 @@ export class CanvasRenderer {
         })
         this._sceneRenderPending = pending
         return pending
+    }
+
+    /**
+     * Set the view of a scene program's frame, before any pass of the frame
+     * runs.
+     *
+     * A frame that starts a scene render latches the view once, from the
+     * program camera. The scene render copies it (SceneRenderer.render), and
+     * the pipeline writes it for its passes before and after the scene
+     * render, so a camera write while the render is in flight reaches the
+     * next frame and not part of this one. A frame that only blits the last
+     * completed scene image takes the view that image was drawn with.
+     * @private
+     * @param {boolean} startsScene - Whether this frame starts a scene render
+     */
+    _beginSceneFrameView(startsScene) {
+        if (startsScene) this._view.latch(this._width, this._height, this._tileRegion, this._camera)
+        else this._presentSceneView()
+    }
+
+    /**
+     * Give the pipeline the view of the last completed scene image, which its
+     * passes composite. Before the first image, the frame keeps its own view.
+     * @private
+     */
+    _presentSceneView() {
+        const presented = this._sceneRenderer?.presentedView
+        if (presented) this._view.copyFrom(presented)
     }
 
     /**
@@ -1564,6 +1600,7 @@ export class CanvasRenderer {
         const simulationScene = !deferRender && this._isScene && pipeline?.hasSimulation
         let advanced = false
         if (!deferRender && this._isScene && !this._sceneRenderPending) {
+            this._beginSceneFrameView(true)
             if (simulationScene) {
                 try {
                     pipeline.advance(normalizedTime)
@@ -1587,6 +1624,9 @@ export class CanvasRenderer {
         } else if (this._pipeline) {
             try {
                 const renderStart = performance.now()
+                // The passes composite the last completed scene image: this
+                // frame's, or, while a render is in flight, the one before.
+                if (this._isScene) this._presentSceneView()
                 if (simulationScene && this._pipeline === pipeline) {
                     if (!advanced) pipeline.advance(normalizedTime)
                     pipeline.draw()
@@ -1713,6 +1753,8 @@ export class CanvasRenderer {
     _clearSceneState({ disposeRenderer = false } = {}) {
         const sceneRenderer = this._sceneRenderer
         this._isScene = false
+        // With no scene, the pipeline latches its view again for each render.
+        this._view.release()
         this._sceneTree = null
         this._sceneRenderer = null
         // A disposed or context-lost scene's in-flight render must not be handed
@@ -1882,7 +1924,8 @@ export class CanvasRenderer {
                     preferWebGPU: this._preferWebGPU,
                     colorOutput: this._requestedColorOutput,
                     shaderOverrides,
-                    graph
+                    graph,
+                    viewContext: this._view
                 })
             } catch (err) {
                 if (!this._isLifecycleCurrent(lifecycleGeneration)) return null
@@ -1971,7 +2014,8 @@ export class CanvasRenderer {
                         preferWebGPU: this._preferWebGPU,
                         colorOutput: this._requestedColorOutput,
                         shaderOverrides,
-                        graph
+                        graph,
+                        viewContext: this._view
                     })
                     if (!this._isLifecycleCurrent(lifecycleGeneration) ||
                         this._pipeline !== previousPipeline) {
@@ -2027,6 +2071,12 @@ export class CanvasRenderer {
         // Commit the scene state only after the replacement pipeline is ready.
         // A failed recompile must leave the previous scene usable.
         if (graph._isScene) {
+            // The scene's camera() statement is the program camera: its fields
+            // become the renderer's camera, and the tree holds that camera, so
+            // a host write to renderer.camera reaches the next frame.
+            this._camera.set(nextSceneTree.camera.toJSON())
+            nextSceneTree.camera = this._camera
+            this._view.hold()
             this._isScene = true
             this._sceneTree = nextSceneTree
             this._sceneBindings = nextSceneBindings
@@ -2057,6 +2107,7 @@ export class CanvasRenderer {
                     console.warn('Failed to dispose previous scene renderer', err)
                 }
                 const nextSceneRenderer = new SceneRenderer(this._pipeline.backend, this._pipeline)
+                nextSceneRenderer.viewContext = this._view
                 try {
                     await nextSceneRenderer.initialize(this._width, this._height)
                 } catch (err) {

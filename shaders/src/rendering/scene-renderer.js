@@ -10,6 +10,7 @@ import { volumeFragmentGLSL, volumeFragmentWGSL } from './volume-shaders.js'
 import { presentShader, tonemapPresentShader } from './post-shaders.js'
 import { CameraNode } from '../scene/camera.js'
 import { CUBE_FACES } from '../renderer/cubeCamera.js'
+import { ViewContext, resolveTile } from '../renderer/view-context.js'
 import {
   mat4,
   planeFromWorldMatrix,
@@ -123,41 +124,50 @@ const REFLECTION_PROBE_FALLBACK = 'scene_reflection_probe_fallback'
 const FILTERED_ENV_TEXTURE = 'scene_environment_filtered'
 
 /**
- * Turn a pipeline tile region into the camera's tile rectangle, or null.
+ * The scene's main view: a camera whose fields and matrices are those of the
+ * frame view a scene render takes (SceneRenderer.render).
  *
- * The region is the same object the 2D path receives through
- * Pipeline.setTileRegion: a bottom-left pixel offset into the full image, plus
- * the full image's size. The tile's own size is the size the scene renderer is
- * currently rendering at, which is what the export resizes between tiles.
- *
- * Null means "render the full frame", and so does a region that describes the
- * whole image: a degenerate tile is not a tile, and routing it through
- * mat4.frustum instead of mat4.perspective would perturb the matrix by an ulp
- * for no reason. Malformed regions are ignored rather than allowed to poison a
- * projection with NaN.
- *
- * The rectangle is a fresh object, but only on the tiled path — a live,
- * untiled render loop returns null here and allocates nothing. Tiled export is
- * a one-shot capture, not a loop.
- * @param {?{offset: number[], fullResolution: number[]}} region - Tile region
- * @param {number} width - Current render width (this tile's width)
- * @param {number} height - Current render height (this tile's height)
- * @returns {?{x: number, y: number, width: number, height: number,
- *             fullWidth: number, fullHeight: number}}
+ * The scene's passes draw through a camera, so the main view is one. Its
+ * matrices are the frame view's own buffers, which nothing but the next scene
+ * render rewrites, so the view cannot move under a render in flight. The
+ * reflection camera mirrors it.
  */
-function resolveTile(region, width, height) {
-  if (!region) return null
-  const { offset, fullResolution } = region
-  if (!Array.isArray(offset) || offset.length !== 2) return null
-  if (!Array.isArray(fullResolution) || fullResolution.length !== 2) return null
-  const [x, y] = offset
-  const [fullWidth, fullHeight] = fullResolution
-  for (const value of [x, y, fullWidth, fullHeight]) {
-    if (typeof value !== 'number' || !Number.isFinite(value)) return null
+class MainView extends CameraNode {
+  constructor() {
+    super({ id: '__scene_main_view__' })
+    /** @type {?ViewContext} */
+    this.view = null
   }
-  if (fullWidth <= 0 || fullHeight <= 0) return null
-  if (x === 0 && y === 0 && fullWidth === width && fullHeight === height) return null
-  return { x, y, width, height, fullWidth, fullHeight }
+
+  /**
+   * Take the fields of a latched view context.
+   * @param {ViewContext} view
+   */
+  readFrom(view) {
+    this.view = view
+    for (let i = 0; i < 3; i++) {
+      this._position[i] = view.position[i]
+      this.target[i] = view.target[i]
+      this.up[i] = view.up[i]
+    }
+    this.fov = view.fov
+    this.near = view.near
+    this.far = view.far
+    this.tile = view.tile
+  }
+
+  getViewMatrix() {
+    return this.view.viewMatrix
+  }
+
+  /**
+   * The context's GL perspective, for the tile when tiling. Its aspect is the
+   * width over the height the scene renders at, the `aspect` callers pass.
+   * @returns {Float32Array}
+   */
+  getProjectionMatrix() {
+    return this.view.matrices('webgl2', 'perspective').projection
+  }
 }
 
 /**
@@ -352,6 +362,25 @@ export class SceneRenderer {
     this._planePoint = new Float32Array(3)
     this._planeNormal = new Float32Array(3)
     this._clipPlane = new Float32Array(4)
+    /**
+     * The view context a scene render takes its view from. A renderer hands
+     * its own over, the one its pipeline's effect passes read, and holds it
+     * while it sets each frame's view (ViewContext.hold). Alone, the scene
+     * renderer latches a context of its own, through its tree's camera.
+     * @type {ViewContext}
+     */
+    this.viewContext = new ViewContext()
+    // The view of the render in flight: a copy of the context's, which the main
+    // view reads. A camera write or another frame's view during the render's
+    // awaits changes the context, not this copy.
+    this._frameView = new ViewContext()
+    /**
+     * The view of the last scene image a render completed, or null before the
+     * first. A renderer gives it to the passes that composite that image.
+     * @type {?ViewContext}
+     */
+    this.presentedView = null
+    this._mainView = new MainView()
     this._reflectionCamera = new CameraNode({
       id: '__planar_reflection_camera__',
       position: [0, 0, 0],
@@ -641,13 +670,13 @@ export class SceneRenderer {
    *   frame. The same object the 2D pipeline is given; the scene turns it into
    *   a camera sub-frustum rather than a fragment-coordinate shift.
    * @param {?CameraNode} [cameraOverride=null] - View to render instead of the
-   *   scene's own camera. Cubemap export passes one camera per cube face; the
-   *   scene tree is left untouched so the live view survives a capture.
+   *   main view. Cubemap export passes one camera per cube face; the scene
+   *   tree is left untouched so the live view survives a capture.
    */
   async render(sceneTree, clock, target = 'screen', tileRegion = null, cameraOverride = null) {
     if (!this._initialized || !this.backend) return
 
-    const camera = cameraOverride || sceneTree.camera
+    const camera = cameraOverride || this._mainView
     const meshNodes = sceneTree.getMeshNodes()
     const volumeNodes = sceneTree.getVolumeNodes()
     const lights = sceneTree.lights || []
@@ -657,13 +686,21 @@ export class SceneRenderer {
     const height = this._height
     const time = clock?.elapsed || 0
 
-    // Tiled hi-res export. Written on EVERY frame, null included, so a tile
-    // set for one export can never leak into a later untiled frame. Everything
-    // that projects the main view — the mesh and volume G-buffer fills, the
+    // The frame's view. A renderer that holds the view context has latched it
+    // for this frame; otherwise it is latched here, through the tree's camera.
+    // The render takes a copy, because it awaits below and the context can
+    // change meanwhile.
+    //
+    // The tile is written on EVERY frame, null included, so a tile set for
+    // one export can never leak into a later untiled frame. Everything that
+    // projects the main view — the mesh and volume G-buffer fills, the
     // mirrored planar view, and the view-projection SSAO and SSR reconstruct
-    // through — reads this camera, so this single assignment tiles all of them.
-    // The reflection probe deliberately does NOT: see _renderReflectionProbe.
-    camera.tile = resolveTile(tileRegion, width, height)
+    // through — reads this camera, so this tiles all of them. The reflection
+    // probe deliberately does NOT: see _renderReflectionProbe.
+    if (!this.viewContext.held) this.viewContext.latch(width, height, tileRegion, sceneTree.camera)
+    const view = this._frameView.copyFrom(this.viewContext)
+    if (cameraOverride) cameraOverride.tile = resolveTile(tileRegion, width, height)
+    else this._mainView.readFrom(view)
 
     const reflStrength = settings.reflections ?? 1
     const probeActive = reflStrength > 0 && this._prepareReflectionProbe(settings)
@@ -774,6 +811,12 @@ export class SceneRenderer {
       )
     } finally {
       this.backend.endFrame()
+    }
+
+    // The image is complete. The passes that composite it take its view.
+    if (!cameraOverride) {
+      if (!this.presentedView) this.presentedView = new ViewContext()
+      this.presentedView.copyFrom(view)
     }
   }
 
@@ -1203,8 +1246,9 @@ export class SceneRenderer {
    *
    * The full pass stack runs per face — G-buffer, SSAO, deferred lighting,
    * reflections, tone-mapped present — from a square 90-degree camera at the
-   * SCENE camera's position, aimed along the face axis. Never tiled: a face is
-   * sampled by direction, so a screen tile would capture a fraction of it.
+   * main view's position, aimed along the face axis, with its near and far.
+   * Never tiled: a face is sampled by direction, so a screen tile would
+   * capture a fraction of it.
    * @param {SceneTree} sceneTree - Scene to draw
    * @param {Clock} clock - Supplies elapsed time; ticked once per export, not
    *   per face, so all six faces are the same instant
@@ -1212,12 +1256,14 @@ export class SceneRenderer {
    * @param {string} target - Texture to present the face into
    */
   async renderCubemapFace(sceneTree, clock, face, target) {
-    const sceneCamera = sceneTree.camera
+    // The camera as it is now, latched into the frame view: the export takes
+    // no view from the context, and changes none there.
+    const view = this._frameView.latch(this._width, this._height, null, sceneTree.camera)
     const camera = this._cubeExportCamera
-    camera.near = sceneCamera.near
-    camera.far = sceneCamera.far
+    camera.near = view.near
+    camera.far = view.far
     // -1: the face is read back as an image, not sampled as a cube texture.
-    aimCameraAtCubeFace(camera, sceneCamera._position || DEFAULT_CAMERA_POSITION, face, -1)
+    aimCameraAtCubeFace(camera, view.position, face, -1)
 
     await this.render(sceneTree, clock, target, null, camera)
     this._probeFrozen = true

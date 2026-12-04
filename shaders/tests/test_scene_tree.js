@@ -2,6 +2,7 @@
 import assert from 'assert'
 import { SceneNode } from '../src/scene/node.js'
 import { CameraNode } from '../src/scene/camera.js'
+import { ProgramCamera, viewMatrix } from '../src/scene/camera-contract.js'
 import { LightNode } from '../src/scene/light.js'
 import { MeshNode } from '../src/scene/mesh-node.js'
 import { VolumeNode } from '../src/scene/volume-node.js'
@@ -128,7 +129,10 @@ function approx(a, b, eps = 1e-4) {
     settings: { background: [0, 0, 0], ambient: 0.1 }
   }
   const tree = SceneTree.fromIR(ir)
-  assert.ok(tree.camera instanceof CameraNode)
+  assert.ok(tree.camera instanceof ProgramCamera, 'the tree holds the program camera')
+  assert.deepStrictEqual(tree.camera.toJSON(),
+    { pos: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2, near: 0.1, far: 100 },
+    'the camera() fields become the program camera; height keeps its default')
   assert.strictEqual(tree.lights.length, 1)
   // tree.root is a synthetic root node; IR nodes are children of it
   const rootGroup = tree.root.children[0]
@@ -415,6 +419,29 @@ scene(
   assert.strictEqual(tree.getById(true)?.surface, 'vol0')
   assert.strictEqual(tree.getById('mesh_torus')?.meshType, 'torus', 'an empty id takes the default name')
   assert.strictEqual(tree.getById(''), null)
+}
+
+// The program camera of a camera() statement: omitted fields take the
+// program camera's defaults, and a camera whose target equals its position
+// takes the identity view it shows today.
+{
+  const omitted = SceneTree.fromIR({ camera: { fov: 45 } })
+  assert.deepStrictEqual(omitted.camera.toJSON(),
+    { pos: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], fov: 45, height: 2, near: 0.1, far: 1000 })
+
+  const degenerate = SceneTree.fromIR({ camera: { fov: 60, near: 0.1, far: 1000, position: [2, 1, 3], target: [2, 1, 3] } })
+  assert.deepStrictEqual(degenerate.camera.pos, [0, 0, 0])
+  assert.deepStrictEqual(degenerate.camera.target, [0, 0, -1])
+
+  // The identity view whatever the IR's up: the old camera's view of equal
+  // points was the identity, and an up of +X would roll it.
+  const rolled = SceneTree.fromIR({ camera: { fov: 60, near: 0.1, far: 1000, position: [2, 1, 3], target: [2, 1, 3], up: [1, 0, 0] } })
+  assert.deepStrictEqual(rolled.camera.up, [0, 1, 0])
+  // + 0 folds -0 into 0: a view from the origin translates by -0.
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  assert.deepStrictEqual(Array.from(viewMatrix(new Float32Array(16), rolled.camera), v => v + 0), identity)
+  const oldView = new CameraNode({ position: [2, 1, 3], target: [2, 1, 3], up: [1, 0, 0] }).getViewMatrix()
+  assert.deepStrictEqual(Array.from(oldView, v => v + 0), identity)
 }
 
 console.log('Scene tree tests passed')

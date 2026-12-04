@@ -2307,8 +2307,9 @@ export class WebGPUBackend extends Backend {
         const uniformVarName = bindingMatch[1]
 
         // Parse fields with WGSL type syntax
-        // Handles: fieldName: f32, fieldName: vec2f, fieldName: vec3<f32>, etc.
-        const fieldRegex = /(\w+)\s*:\s*(f32|i32|u32|vec2f|vec3f|vec4f|vec2<f32>|vec3<f32>|vec4<f32>|vec2i|vec3i|vec4i|vec2<i32>|vec3<i32>|vec4<i32>|vec2u|vec3u|vec4u|vec2<u32>|vec3<u32>|vec4<u32>)/gi
+        // Handles: fieldName: f32, fieldName: vec2f, fieldName: vec3<f32>,
+        // fieldName: mat4x4<f32> (the view globals), etc.
+        const fieldRegex = /(\w+)\s*:\s*(f32|i32|u32|vec2f|vec3f|vec4f|vec2<f32>|vec3<f32>|vec4<f32>|vec2i|vec3i|vec4i|vec2<i32>|vec3<i32>|vec4<i32>|vec2u|vec3u|vec4u|vec2<u32>|vec3<u32>|vec4<u32>|mat4x4f|mat4x4<f32>)/gi
 
         const layout = []
         let offset = 0
@@ -2386,6 +2387,9 @@ export class WebGPUBackend extends Backend {
             'vec3<u32>': { size: 12, align: 16, baseType: 'uint', components: 3 },
             'vec4u': { size: 16, align: 16, baseType: 'uint', components: 4 },
             'vec4<u32>': { size: 16, align: 16, baseType: 'uint', components: 4 },
+            // Four vec4<f32> columns, written from a column-major array of 16.
+            'mat4x4f': { size: 64, align: 16, baseType: 'float', components: 16 },
+            'mat4x4<f32>': { size: 64, align: 16, baseType: 'float', components: 16 },
         }
         return typeMap[type.toLowerCase()] || { size: 4, align: 4, baseType: 'float', components: 1 }
     }

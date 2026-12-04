@@ -4,6 +4,7 @@ import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
 
 import { SceneTree } from '../src/scene/tree.js'
+import { CameraNode } from '../src/scene/camera.js'
 import { mat4, vec3, lookAtMatrix, perspectiveMatrix } from '../src/scene/math.js'
 import { CUBE_FACES, faceBasisMat3 } from '../src/renderer/cubeCamera.js'
 
@@ -15,6 +16,22 @@ import { CUBE_FACES, faceBasisMat3 } from '../src/renderer/cubeCamera.js'
  * Identity is what a real SceneNode with no transform yields.
  */
 const IDENTITY_WORLD = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+
+/**
+ * The camera node a tree's program camera is drawn through, one per tree. The
+ * mesh and volume pass builders take a camera node, as the scene renderer's
+ * main view is one.
+ */
+const cameraNodes = new WeakMap()
+function cameraNodeOf(tree) {
+  if (!cameraNodes.has(tree)) {
+    const c = tree.camera
+    cameraNodes.set(tree, new CameraNode({
+      fov: c.fov, near: c.near, far: c.far, position: [...c.pos], target: [...c.target], up: [...c.up]
+    }))
+  }
+  return cameraNodes.get(tree)
+}
 
 /**
  * Minimal backend stub recording the passes SceneRenderer submits.
@@ -1080,7 +1097,7 @@ function treeWithLights(lights, settings = {}) {
     ]
   })
   const meshNodes = tree.getMeshNodes()
-  const camera = tree.camera
+  const camera = cameraNodeOf(tree)
 
   // Snapshotted: the returned LIST is reused too, so holding the array itself
   // would make every identity assertion below trivially true.
@@ -1543,7 +1560,7 @@ function reflectedVolumeTree(extraNodes = [], settings = {}) {
     { id: 'b', type: 'volume', surface: 'vol1', threshold: 0.6, transform: {}, children: [], parent: null }
   ])
   const volumeNodes = tree.getVolumeNodes()
-  const camera = tree.camera
+  const camera = cameraNodeOf(tree)
 
   // Snapshotted for the same reason as the mesh case: the list is reused, so
   // the array itself must not stand in for the passes it held.
@@ -1609,7 +1626,7 @@ function reflectedVolumeTree(extraNodes = [], settings = {}) {
   // Frame 1 is healthy, so the reused buffer holds a REAL inverse. Only then
   // does a stale carry-over differ from the identity mat4.create() left there,
   // which is what makes this assertion mean anything.
-  const first = renderer.volumeRenderer.buildVolumePasses(volumeNodes, {}, tree.camera, 320, 240, {})[0]
+  const first = renderer.volumeRenderer.buildVolumePasses(volumeNodes, {}, cameraNodeOf(tree), 320, 240, {})[0]
   assert.strictEqual(first.uniforms.u_invModelMatrix[0], 0.5, 'precondition: frame 1 inverted cleanly')
 
   volumeNodes[0].scale = [1, 1, 0]
@@ -1618,13 +1635,13 @@ function reflectedVolumeTree(extraNodes = [], settings = {}) {
   const realWarn = console.warn
   console.warn = (...args) => warnings.push(args.join(' '))
   try {
-    renderer.volumeRenderer.buildVolumePasses(volumeNodes, {}, tree.camera, 320, 240, {})
-    renderer.volumeRenderer.buildVolumePasses(volumeNodes, {}, tree.camera, 320, 240, {})
+    renderer.volumeRenderer.buildVolumePasses(volumeNodes, {}, cameraNodeOf(tree), 320, 240, {})
+    renderer.volumeRenderer.buildVolumePasses(volumeNodes, {}, cameraNodeOf(tree), 320, 240, {})
   } finally {
     console.warn = realWarn
   }
 
-  const pass = renderer.volumeRenderer.buildVolumePasses(volumeNodes, {}, tree.camera, 320, 240, {})[0]
+  const pass = renderer.volumeRenderer.buildVolumePasses(volumeNodes, {}, cameraNodeOf(tree), 320, 240, {})[0]
   const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
   assert.deepStrictEqual(
     Array.from(pass.uniforms.u_invModelMatrix), IDENTITY,
@@ -1654,7 +1671,7 @@ function reflectedVolumeTree(extraNodes = [], settings = {}) {
   })
   const meshNodes = tree.getMeshNodes()
 
-  const healthy = renderer.meshRenderer.buildMeshPasses(meshNodes, {}, tree.camera, 320, 240, {})[0]
+  const healthy = renderer.meshRenderer.buildMeshPasses(meshNodes, {}, cameraNodeOf(tree), 320, 240, {})[0]
   assert.strictEqual(healthy.uniforms.u_normalMatrix[0], 0.5, 'precondition: frame 1 inverted cleanly')
   meshNodes[0].scale = [1, 1, 0]
 
@@ -1662,13 +1679,13 @@ function reflectedVolumeTree(extraNodes = [], settings = {}) {
   const realWarn = console.warn
   console.warn = (...args) => warnings.push(args.join(' '))
   try {
-    renderer.meshRenderer.buildMeshPasses(meshNodes, {}, tree.camera, 320, 240, {})
-    renderer.meshRenderer.buildMeshPasses(meshNodes, {}, tree.camera, 320, 240, {})
+    renderer.meshRenderer.buildMeshPasses(meshNodes, {}, cameraNodeOf(tree), 320, 240, {})
+    renderer.meshRenderer.buildMeshPasses(meshNodes, {}, cameraNodeOf(tree), 320, 240, {})
   } finally {
     console.warn = realWarn
   }
 
-  const pass = renderer.meshRenderer.buildMeshPasses(meshNodes, {}, tree.camera, 320, 240, {})[0]
+  const pass = renderer.meshRenderer.buildMeshPasses(meshNodes, {}, cameraNodeOf(tree), 320, 240, {})[0]
   assert.deepStrictEqual(
     Array.from(pass.uniforms.u_normalMatrix), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
     'a singular mesh transform falls back to an identity normal matrix')
@@ -1703,7 +1720,7 @@ function reflectedVolumeTree(extraNodes = [], settings = {}) {
   }
 
   // And the defaults the frozen empties feed through are unchanged.
-  const pass = renderer.volumeRenderer.buildVolumePasses(volumeNodes, {}, tree.camera, 320, 240, {})[0]
+  const pass = renderer.volumeRenderer.buildVolumePasses(volumeNodes, {}, cameraNodeOf(tree), 320, 240, {})[0]
   assert.strictEqual(pass.uniforms.u_hasMaterial, 0)
   assert.strictEqual(pass.uniforms.u_metallic, 0)
   assert.strictEqual(pass.uniforms.u_roughness, 1)
@@ -1892,10 +1909,7 @@ function projectionOf(backend, program, passId) {
     { offset: [50, 50], fullResolution: [100, 100] })
 
   const projection = projectionOf(backend, 'scene_mesh_gbuf')
-  const view = SceneTree.fromIR({
-    camera: { fov: 90, near: 1, far: 1000, position: [0, 0, 5], target: [0, 0, 0] },
-    lights: [], settings: {}, materials: {}, nodes: []
-  }).camera.getViewMatrix()
+  const view = lookAtMatrix(mat4.create(), [0, 0, 5], [0, 0, 0], [0, 1, 0])
   const expected = mat4.multiply(mat4.create(), projection, view)
 
   const ssao = backend.passes.find(p => p.id === 'scene_ssao_pass')

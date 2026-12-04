@@ -2,6 +2,8 @@ import { Pipeline } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
 import { faceBasisMat3, CUBE_FACE_BASES } from '../src/renderer/cubeCamera.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
+import { ViewContext } from '../src/renderer/view-context.js'
+import { ProgramCamera } from '../src/scene/camera-contract.js'
 import { SCENE_COLOR_TEXTURE } from '../src/rendering/scene-compiler.js'
 
 const tests = []
@@ -223,6 +225,13 @@ async function cubeExportRenderer(isScene, events, backend = new MockBackend()) 
 
     const renderer = Object.create(CanvasRenderer.prototype)
     renderer._pipeline = pipeline
+    // The program camera and view context the constructor makes; a scene
+    // program holds the context, as compile() leaves it.
+    renderer._camera = new ProgramCamera()
+    renderer._view = new ViewContext(renderer._camera)
+    if (isScene) renderer._view.hold()
+    renderer._width = 8
+    renderer._height = 8
     renderer._isScene = isScene
     renderer._sceneRenderer = isScene ? sceneRendererStub(events) : null
     renderer._sceneTree = isScene ? { updateWorldMatrices() { events.push('matrices') } } : null

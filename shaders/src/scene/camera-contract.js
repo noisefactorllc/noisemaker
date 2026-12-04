@@ -1,5 +1,5 @@
 // shaders/src/scene/camera-contract.js
-import { lookAtMatrix, perspectiveMatrix } from './math.js'
+import { lookAtMatrix, orthographicMatrix, perspectiveMatrix } from './math.js'
 
 /**
  * The camera contract: the conventions every renderer and effect shares, the
@@ -203,6 +203,18 @@ for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
 }
 
 /**
+ * A program camera's fields as it holds them, without a copy, for the runtime's
+ * per-frame reads, which must not allocate. A write replaces this object and
+ * never changes it, so a reader takes what it needs and does not keep it.
+ * @param {ProgramCamera} camera
+ * @returns {{pos: number[], target: number[], up: number[], fov: number,
+ *   height: number, near: number, far: number}}
+ */
+export function programCameraState(camera) {
+    return camera._state
+}
+
+/**
  * The view matrix of a program camera, written into `out`.
  * @param {Float32Array} out
  * @param {{pos: ArrayLike<number>, target: ArrayLike<number>, up: ArrayLike<number>}} camera
@@ -250,21 +262,13 @@ export function projectionMatrix(out, camera, output, { projection = 'perspectiv
     return out
 }
 
-/** GL orthographic projection with vertical extent `height`, centred on the view axis. */
-function orthographicMatrix(out, height, aspect, near, far) {
-    const top = height / 2
-    const right = top * aspect
-    out.fill(0)
-    out[0] = 1 / right
-    out[5] = 1 / top
-    out[10] = -2 / (far - near)
-    out[14] = -(far + near) / (far - near)
-    out[15] = 1
-    return out
-}
-
-/** Left-multiply a GL projection by the WebGPU clip conversion: y' = -y, z' = (z + w) / 2. */
-function toWebGPUClip(m) {
+/**
+ * Left-multiply a GL projection by the WebGPU clip conversion, in place:
+ * y' = -y, z' = (z + w) / 2.
+ * @param {Float32Array} m - A GL projection, or a product that ends in one
+ * @returns {Float32Array} m
+ */
+export function toWebGPUClip(m) {
     for (let column = 0; column < 4; column++) {
         const i = column * 4
         m[i + 1] = -m[i + 1]

@@ -16,6 +16,8 @@ import {
 import { CanvasSink as DirectCanvasSink, SinkManager as DirectSinkManager } from '../src/runtime/sink.js'
 import { FrameExportQueue as DirectFrameExportQueue } from '../src/runtime/frame-export.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
+import { ProgramCamera } from '../src/scene/camera-contract.js'
+import { ViewContext } from '../src/renderer/view-context.js'
 
 /**
  * Minimal stand-in for HTMLCanvasElement, mirroring the DOM's width/height
@@ -76,6 +78,12 @@ function test(name, fn) {
     tests.push({ name, fn })
 }
 
+/** The program camera and view context the CanvasRenderer constructor makes. */
+function cameraState() {
+    const camera = new ProgramCamera()
+    return { _camera: camera, _view: new ViewContext(camera) }
+}
+
 function bareRenderer(pipeline = null) {
     const renderer = Object.create(CanvasRenderer.prototype)
     renderer._pipeline = pipeline
@@ -90,6 +98,7 @@ function bareRenderer(pipeline = null) {
     renderer._wasRunningBeforeContextLoss = false
     renderer._lifecycleGeneration = 0
     renderer._lastBackendInvalidationGeneration = -1
+    Object.assign(renderer, cameraState())
     return renderer
 }
 
@@ -1254,6 +1263,7 @@ test('context restore and _replaceLostContext abandon dead-backend SceneRenderer
             _currentDsl: '', _pipeline: makeScenePipelineStub(deadBackend),
             _sceneRenderer: { backend: deadBackend, dispose() { deadBackend.destroyTexture('scene_color') } },
             _sceneTree: {}, _isScene: true, _uniformBindings: new Map(), _meshCache: new Map(),
+            ...cameraState(),
             _setupCanvasObserver() {}
         })
         r._setupContextLossHandlers()
@@ -1269,6 +1279,7 @@ test('context restore and _replaceLostContext abandon dead-backend SceneRenderer
         const deadDestroyCalls = []
         const deadBackend = makeSceneBackendStub({ onDestroyTexture: (id) => deadDestroyCalls.push(id) })
         const freshBackend = makeSceneBackendStub()
+        let runtimeOptions = null
         const r = Object.create(CanvasRenderer.prototype)
         Object.assign(r, {
             _canvas: sceneLifecycleCanvas(), _canvasContainer: null, _width: 64, _height: 64,
@@ -1278,14 +1289,27 @@ test('context restore and _replaceLostContext abandon dead-backend SceneRenderer
             _currentDsl: SCENE_LIFECYCLE_DSL, _pipeline: makeScenePipelineStub(deadBackend),
             _sceneRenderer: { backend: deadBackend, dispose() { deadBackend.destroyTexture('scene_color') } },
             _sceneTree: {}, _isScene: true, _uniformBindings: new Map(), _meshCache: new Map(),
+            ...cameraState(),
             _loadedEffects: new Map(), _manifest: {}, _setupCanvasObserver() {},
             async _loadDependencies() {}, _uploadMediaAgainForGamut() {},
-            _createRuntime: async () => makeScenePipelineStub(freshBackend)
+            _createRuntime: async (dsl, options) => {
+                runtimeOptions = options
+                return makeScenePipelineStub(freshBackend)
+            }
         })
+        r.camera = { fov: 20 }
 
         await withSilencedConsole(() => r.compile(SCENE_LIFECYCLE_DSL))
         assert.deepEqual(deadDestroyCalls, [], 'scene compile after lost-context replacement must not destroy textures on dead backend')
         assert.equal(r.sceneRenderer?.backend, freshBackend, 'fresh SceneRenderer should be installed for the new backend')
+
+        // One program camera and one view context: the scene tree holds the
+        // renderer's camera, and the pipeline and the scene renderer read the
+        // renderer's view context.
+        assert.equal(r.sceneTree.camera, r.camera, 'sceneTree.camera is renderer.camera')
+        assert.equal(r.camera.fov, 60, 'the scene\'s camera() statement sets the program camera')
+        assert.equal(r.sceneRenderer.viewContext, r._view, 'the scene renderer reads the renderer\'s view context')
+        assert.equal(runtimeOptions.viewContext, r._view, 'the pipeline is made with the renderer\'s view context')
     }
 })
 
@@ -1297,7 +1321,7 @@ test('CanvasRenderer.dispose disposes live SceneRenderer and skips GPU destructi
         Object.assign(r, {
             _isDisposed: false, _isContextLost: false, _contextRecoveryTimer: null,
             _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
-            _isScene: true, _sceneTree: {}, _uniformBindings: new Map(),
+            _isScene: true, _sceneTree: {}, _uniformBindings: new Map(), ...cameraState(),
             _sceneRenderer: { backend: { isContextLost: false }, dispose() { events.push('scene dispose') } },
             _pipeline: { backend: { isContextLost: false }, dispose(opts) { events.push(['pipeline dispose', opts]) } }
         })
@@ -1314,7 +1338,7 @@ test('CanvasRenderer.dispose disposes live SceneRenderer and skips GPU destructi
         Object.assign(r, {
             _isDisposed: false, _isContextLost: false, _contextRecoveryTimer: null,
             _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
-            _isScene: true, _sceneTree: {}, _uniformBindings: new Map(),
+            _isScene: true, _sceneTree: {}, _uniformBindings: new Map(), ...cameraState(),
             _sceneRenderer: { backend: { isContextLost: false }, dispose() { sceneDisposed++ } },
             _pipeline: { backend: { isContextLost: false }, dispose() {} }
         })
@@ -1331,7 +1355,7 @@ test('CanvasRenderer.dispose disposes live SceneRenderer and skips GPU destructi
         Object.assign(r, {
             _isDisposed: false, _isContextLost: true, _contextRecoveryTimer: null,
             _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
-            _isScene: true, _sceneTree: {}, _uniformBindings: new Map(),
+            _isScene: true, _sceneTree: {}, _uniformBindings: new Map(), ...cameraState(),
             _sceneRenderer: { backend: { isContextLost: true }, dispose() { sceneDisposed++ } },
             _pipeline: { backend: { isContextLost: true }, dispose() {} }
         })
@@ -1354,6 +1378,7 @@ test('dispose during await loadSceneModules cancels scene compilation cleanly', 
         _contextRecoveryTimer: null, _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
         _currentDsl: '', _pipeline: null, _sceneRenderer: null, _sceneTree: null,
         _isScene: false, _isRunning: false, _uniformBindings: new Map(), _meshCache: new Map(),
+        ...cameraState(),
         _loadedEffects: new Map(), _manifest: {}, _setupCanvasObserver() {},
         async _loadDependencies() {},
         start() { startedCount++; r._isRunning = true },
@@ -1396,6 +1421,7 @@ test('dispose during SceneRenderer.initialize cancels completion and respects ba
             _contextRecoveryTimer: null, _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
             _currentDsl: '', _pipeline: null, _sceneRenderer: null, _sceneTree: null,
             _isScene: false, _isRunning: false, _uniformBindings: new Map(), _meshCache: new Map(),
+            ...cameraState(),
             _loadedEffects: new Map(), _manifest: {}, _setupCanvasObserver() {},
             async _loadDependencies() {},
             start() { startedCount++; r._isRunning = true },
@@ -1439,6 +1465,7 @@ test('failed SceneRenderer.initialize disposes partial textures and leaves scene
         _contextRecoveryTimer: null, _lifecycleGeneration: 0, _lastBackendInvalidationGeneration: -1,
         _currentDsl: '', _pipeline: null, _sceneRenderer: null, _sceneTree: null,
         _isScene: false, _isRunning: false, _uniformBindings: new Map(), _meshCache: new Map(),
+        ...cameraState(),
         _loadedEffects: new Map(), _manifest: {}, _setupCanvasObserver() {},
         async _loadDependencies() {}, _uploadMediaAgainForGamut() {},
         _createRuntime: async () => makeScenePipelineStub(backend)

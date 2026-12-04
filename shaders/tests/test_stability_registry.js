@@ -24,7 +24,7 @@ import {
 } from '../scripts/generate-stability-docs.mjs'
 import { SCENE_CALL_KINDS } from '../src/rendering/scene-compiler.js'
 import { SceneTree } from '../src/scene/tree.js'
-import { CameraNode } from '../src/scene/camera.js'
+import { ProgramCamera } from '../src/scene/camera-contract.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { compileGraph } from '../src/runtime/compiler.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
@@ -221,7 +221,7 @@ function builds(type) {
             ? [{ id: 'node', type, meshType: 'sphere', surface: 'vol0' }]
             : []
     })
-    if (type === 'camera') return tree.camera instanceof CameraNode
+    if (type === 'camera') return tree.camera instanceof ProgramCamera
     if (type === 'light') return tree.lights.length === 1
     if (type === 'environment') return tree.environment !== null
     return tree.getById('node') !== null
