@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "historicalSource": {
+    "commit": "2af66180919b9d2ead5cfa5f79423979ce057608",
+    "path": "shaders/tests/fixtures/portable/render-cases.json",
+    "sha256": "776aecc308a059127a066623ee23eb046e3dd7ba3b10521d03d8e88728e09915"
+  },
+  "cameraChanges": [
+    "abf051a9971fb9e24e91b4041214e2a4d6139348",
+    "71aeb041cebaf5cb7be70a59a663f1609425a991",
+    "9c9ab816cad1ea43d13617601d12392b423d0569"
+  ],
+  "historicalCaseIds": [
+    "points/heightGrid",
+    "render/pointsBillboardRender",
+    "render/pointsRender",
+    "render/renderLandscape3d",
+    "synth3d/heightmap3d"
+  ],
+  "requiredCapability": {
+    "capability": "noisemaker/program-camera",
+    "version": 1
+  },
+  "renderers": [
+    "render/pointsBillboardRender",
+    "render/pointsRender",
+    "render/renderLandscape3d"
+  ],
+  "requiredRefusalCaseIds": [
+    "points/attractor",
+    "points/buddhabrot",
+    "points/dla",
+    "points/flock",
+    "points/flow",
+    "points/heightGrid",
+    "points/hydraulic",
+    "points/lenia",
+    "points/life",
+    "points/physarum",
+    "points/physical",
+    "render/pointsBillboardRender",
+    "render/pointsEmit",
+    "render/pointsRender",
+    "render/renderLandscape3d",
+    "synth3d/heightmap3d"
+  ]
+}

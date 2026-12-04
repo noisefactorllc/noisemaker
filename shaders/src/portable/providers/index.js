@@ -7,11 +7,12 @@
 import { defaultCapabilityRegistry } from '../capabilities.js'
 import { mediaDimensionsProvider } from './media-dimensions.js'
 import { wormOverlayProvider } from './worm-overlay.js'
+import { programCameraProvider } from './program-camera.js'
 
-export const ENGINE_PROVIDERS = Object.freeze([wormOverlayProvider, mediaDimensionsProvider])
+export const ENGINE_PROVIDERS = Object.freeze([wormOverlayProvider, mediaDimensionsProvider, programCameraProvider])
 
 for (const provider of ENGINE_PROVIDERS) {
     if (!defaultCapabilityRegistry.get(provider.id, provider.version)) defaultCapabilityRegistry.register(provider)
 }
 
-export { mediaDimensionsProvider, wormOverlayProvider }
+export { mediaDimensionsProvider, wormOverlayProvider, programCameraProvider }

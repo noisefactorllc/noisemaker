@@ -601,6 +601,10 @@
         "shaders/tests/validate-webgpu-all.mjs": {
             "role": "discovery"
         },
+        "shaders/tests/portable-delivery-cases.mjs": {
+            "role": "text-reader",
+            "note": "verifies declared camera execution capabilities against the exact delivery-case dependency closure"
+        },
         "shaders/tests/portable-presented-catalog.mjs": {
             "role": "discovery"
         },

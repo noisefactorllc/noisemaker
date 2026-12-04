@@ -1571,5 +1571,11 @@
     "openCategories": [
         "source",
         "visual"
+    ],
+    "capabilities": [
+        {
+            "id": "noisemaker/program-camera",
+            "version": 1
+        }
     ]
 }

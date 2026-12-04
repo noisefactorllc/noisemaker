@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { normalizePortableDefinition } from '../../shaders/src/portable/definition.js'
 import { composeCatalogCapabilities } from '../../shaders/src/portable/instantiate.js'
 // The engine's capability providers, which the catalog's effects compose.
-import { mediaDimensionsProvider, wormOverlayProvider } from '../../shaders/src/portable/providers/index.js'
+import { mediaDimensionsProvider, wormOverlayProvider, programCameraProvider } from '../../shaders/src/portable/providers/index.js'
 import { loadPortablePackage } from '../../shaders/src/portable/package.js'
 import { Effect } from '../../shaders/src/runtime/effect.js'
 import { definitionSchema } from '../../shaders/tests/definition-schema.js'
@@ -172,6 +172,7 @@ export function definedMethods(instance) {
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 const LIFECYCLE_HOOKS = ['onInit', 'onUpdate', 'asyncInit', 'onDestroy']
 const PROVIDER_IMPORTS = [
+    { provider: programCameraProvider, name: 'programCameraProvider', module: 'program-camera' },
     { provider: wormOverlayProvider, name: 'wormOverlayProvider', module: 'worm-overlay' },
     { provider: mediaDimensionsProvider, name: 'mediaDimensionsProvider', module: 'media-dimensions' },
 ]
@@ -952,7 +953,7 @@ function definesClass({ definition, exportKind, className }) {
     if (exportKind !== 'instance' && exportKind !== 'class') {
         throw new Error(`${definition.func}: unknown export kind ${JSON.stringify(exportKind)}`)
     }
-    const named = exportKind === 'class' || declaresCapabilities(definition) || className !== undefined
+    const named = exportKind === 'class' || className !== undefined
     if (named && !IDENTIFIER.test(className ?? '')) {
         throw new Error(`${definition.func}: class name ${JSON.stringify(className)} is not an identifier`)
     }
@@ -978,7 +979,7 @@ function capabilityMembers(definition) {
  */
 export function instantiateCatalogDefinition(shape) {
     const { definition, className } = shape
-    if (!definesClass(shape)) return new Effect(structuredClone(definition))
+    if (!definesClass(shape) && !declaresCapabilities(definition)) return new Effect(structuredClone(definition))
     let Named
     if (declaresCapabilities(definition)) {
         const { composed, hooks, methods } = capabilityMembers(definition)
@@ -986,7 +987,8 @@ export function instantiateCatalogDefinition(shape) {
         // effect keeps the starter it declares. The fields follow in the
         // definition's order, as the generated module assigns them.
         const starter = starterConfig(definition.starter)
-        Named = { [className]: class extends Effect { constructor() { super(starter); Object.assign(this, structuredClone(composed.fields)); composed.attach(this) } } }[className]
+        const name = className ?? ''
+        Named = { [name]: class extends Effect { constructor() { super(starter); Object.assign(this, structuredClone(composed.fields)); composed.attach(this) } } }[name]
         for (const hook of hooks) {
             Object.defineProperty(Named.prototype, hook, { value: function (...args) { return composed.hooks[hook].apply(this, args) }, writable: true, configurable: true })
         }
@@ -1014,7 +1016,7 @@ const starterConfig = starter => (typeof starter === 'boolean' ? { starter } : u
 export function generateWrapper(shape) {
     const { definition, exportKind, className } = shape
     const lines = [GENERATED_HEADER, "import { Effect } from '../../../src/runtime/effect.js'"]
-    if (!definesClass(shape)) {
+    if (!definesClass(shape) && !declaresCapabilities(definition)) {
         lines.push('', `export default new Effect(${literal(definition)})`)
         return `${lines.join('\n')}\n`
     }
@@ -1039,7 +1041,8 @@ export function generateWrapper(shape) {
         // composition leaves it out of the fields. The fields follow in the
         // definition's order, as a class's own fields do.
         const starter = starterConfig(definition.starter)
-        lines.push(`class ${className} extends Effect {`, '    constructor() {', `        super(${starter ? JSON.stringify(starter) : ''})`,
+        lines.push(definesClass(shape) ? `class ${className} extends Effect {` : 'const effect = new class extends Effect {',
+            '    constructor() {', `        super(${starter ? JSON.stringify(starter) : ''})`,
             '        Object.assign(this, structuredClone(capabilities.fields))', '        capabilities.attach(this)', '    }')
         for (const hook of hooks) {
             lines.push('', `    ${hook}(...args) {`, `        return capabilities.hooks.${hook}.apply(this, args)`, '    }')
@@ -1047,6 +1050,10 @@ export function generateWrapper(shape) {
         for (const method of methods) {
             const name = IDENTIFIER.test(method) ? method : `[${JSON.stringify(method)}]`
             lines.push('', `    ${name}(...args) {`, `        return capabilities.methods[${JSON.stringify(method)}].apply(this, args)`, '    }')
+        }
+        if (!definesClass(shape)) {
+            lines.push('}()', '', 'export default effect')
+            return `${lines.join('\n')}\n`
         }
         lines.push('}')
     } else {

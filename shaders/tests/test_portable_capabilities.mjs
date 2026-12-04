@@ -19,6 +19,36 @@
 //
 // Run: node --test shaders/tests/test_portable_capabilities.mjs
 import assert from 'node:assert/strict'
+
+for (const name of ['pointsRender', 'pointsBillboardRender', 'renderLandscape3d']) {
+    test(`program-camera capability: ${name} refuses a core without camera globals`, async () => {
+        const { default: effect } = await import(`../effects/render/${name}/definition.js`)
+        assert.throws(() => effect.onUpdate({ time: 0, delta: 0, uniforms: { resolution: [96, 80], aspect: 1.2 } }), error => {
+            assert.equal(error.code, 'ERR_PORTABLE_EXECUTION_CAPABILITY')
+            assert.equal(error.capability, 'noisemaker/program-camera')
+            assert.equal(error.version, 1)
+            return true
+        })
+    })
+
+    test(`program-camera capability: ${name} accepts each real backend view without changing it`, async () => {
+        const { default: effect } = await import(`../effects/render/${name}/definition.js`)
+        const { ViewContext } = await import('../src/renderer/view-context.js')
+        const view = new ViewContext()
+        view.latch(96, 80)
+        for (const backend of ['webgl2', 'webgpu']) {
+            const uniforms = view.writeGlobals({}, backend)
+            const before = structuredClone(uniforms)
+            assert.doesNotThrow(() => effect.onUpdate({ time: 0, delta: 0, uniforms }))
+            assert.deepEqual(uniforms, before)
+            for (const key of Object.keys(uniforms)) {
+                const incomplete = { ...uniforms }
+                delete incomplete[key]
+                assert.throws(() => effect.onUpdate({ uniforms: incomplete }), { code: 'ERR_PORTABLE_EXECUTION_CAPABILITY' }, key)
+            }
+        }
+    })
+}
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

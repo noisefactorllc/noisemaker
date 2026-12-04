@@ -1,7 +1,12 @@
 // Generated from definition.json by scripts/migrate-portable-effects.mjs. Do not edit.
 import { Effect } from '../../../src/runtime/effect.js'
+import { composeCatalogCapabilities } from '../../../src/portable/instantiate.js'
+import { defaultCapabilityRegistry } from '../../../src/portable/capabilities.js'
+import { programCameraProvider } from '../../../src/portable/providers/program-camera.js'
 
-export default new Effect({
+if (!defaultCapabilityRegistry.get(programCameraProvider.id, programCameraProvider.version)) defaultCapabilityRegistry.register(programCameraProvider)
+
+const capabilities = composeCatalogCapabilities({
     "name": "Render Landscape 3D",
     "namespace": "render",
     "func": "renderLandscape3d",
@@ -233,5 +238,25 @@ export default new Effect({
     },
     "outputTex3d": "inputTex3d",
     "outputGeo": "screenGeoBuffer",
-    "defaultProgram": "search synth, synth3d, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)"
+    "defaultProgram": "search synth, synth3d, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
+    "capabilities": [
+        {
+            "id": "noisemaker/program-camera",
+            "version": 1
+        }
+    ]
 })
+
+const effect = new class extends Effect {
+    constructor() {
+        super()
+        Object.assign(this, structuredClone(capabilities.fields))
+        capabilities.attach(this)
+    }
+
+    onUpdate(...args) {
+        return capabilities.hooks.onUpdate.apply(this, args)
+    }
+}()
+
+export default effect

@@ -194,11 +194,14 @@ test('each catalog effect that converts reads the same from its version 2 JSON a
     } finally {
         fs.rmSync(root, { recursive: true, force: true })
     }
-    // Provider behavior in class methods remains outside the JSON declaration.
+    // Provider behavior in prototype methods remains outside the JSON declaration.
     assert.deepEqual(refused, {
         'filter/fibers': 'methods',
         'filter/scratches': 'methods',
         'filter/strayHair': 'methods',
+        'render/pointsBillboardRender': 'methods',
+        'render/pointsRender': 'methods',
+        'render/renderLandscape3d': 'methods',
         'synth/media': 'methods',
     })
 })
@@ -372,7 +375,7 @@ test('generated capability shims preserve pre-registered providers and the engin
             if (!coreFirst) await import(index)
             assert.equal(defaultCapabilityRegistry.get('noisemaker/media-dimensions', 1), registered)
             assert.deepEqual(defaultCapabilityRegistry.list().map(({ id }) => id).sort(),
-                ['noisemaker/media-dimensions', 'noisemaker/worm-overlay'])
+                ['noisemaker/media-dimensions', 'noisemaker/program-camera', 'noisemaker/worm-overlay'])
         } finally {
             fs.rmSync(root, { recursive: true, force: true })
         }

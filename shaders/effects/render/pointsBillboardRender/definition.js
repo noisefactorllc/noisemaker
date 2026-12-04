@@ -1,7 +1,12 @@
 // Generated from definition.json by scripts/migrate-portable-effects.mjs. Do not edit.
 import { Effect } from '../../../src/runtime/effect.js'
+import { composeCatalogCapabilities } from '../../../src/portable/instantiate.js'
+import { defaultCapabilityRegistry } from '../../../src/portable/capabilities.js'
+import { programCameraProvider } from '../../../src/portable/providers/program-camera.js'
 
-export default new Effect({
+if (!defaultCapabilityRegistry.get(programCameraProvider.id, programCameraProvider.version)) defaultCapabilityRegistry.register(programCameraProvider)
+
+const capabilities = composeCatalogCapabilities({
     "name": "Points Billboard Render",
     "namespace": "render",
     "func": "pointsBillboardRender",
@@ -716,5 +721,25 @@ export default new Effect({
     "openCategories": [
         "source",
         "visual"
+    ],
+    "capabilities": [
+        {
+            "id": "noisemaker/program-camera",
+            "version": 1
+        }
     ]
 })
+
+const effect = new class extends Effect {
+    constructor() {
+        super()
+        Object.assign(this, structuredClone(capabilities.fields))
+        capabilities.attach(this)
+    }
+
+    onUpdate(...args) {
+        return capabilities.hooks.onUpdate.apply(this, args)
+    }
+}()
+
+export default effect

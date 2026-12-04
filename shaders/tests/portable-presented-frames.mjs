@@ -101,9 +101,10 @@ export function validatePresentedCoverage(report, expectedIds) {
 }
 
 /** Each supported core/effect pairing must independently cover the whole catalog. */
-export function validateDeliveryCoverage(report, expectedIds) {
+export function validateDeliveryCoverage(report, expectedIds, requiredRefusals = {}) {
     assert.ok(Array.isArray(expectedIds) && expectedIds.length > 0, 'expected IDs must be non-empty')
     const ids = [...expectedIds].sort()
+    for (const id of Object.keys(requiredRefusals)) assert.ok(ids.includes(id), `${id}: refusal policy names an unknown ID`)
     assert.equal(new Set(ids).size, ids.length, 'expected IDs contain duplicates')
     assert.deepEqual(report.expectedEffectIds, expectedIds, 'the report names a different expected ID set')
     assert.deepEqual(report.skipped, [], 'the report contains skipped cases')
@@ -124,19 +125,22 @@ export function validateDeliveryCoverage(report, expectedIds) {
         assert.ok(CATALOG_BACKENDS.includes(backend), `unknown backend ${backend}`)
         assert.equal(observation.mode, 'bundles', 'delivery observations must use bundles')
         assert.equal(observation.scenario, 'catalog', 'unexpected delivery scenario')
-        assert.equal(observation.status, 'passed', `${effectId}: delivery case did not pass`)
+        const requiredRefusal = coreLine === '1.x' && effectLine === '2.x' ? requiredRefusals[effectId] : null
+        assert.equal(observation.status, requiredRefusal ? 'refused' : 'passed', `${effectId}: delivery case did not match its required outcome`)
         assert.equal(observation.coreSha256, report.deliveries[coreLine].coreSha256, `${effectId}: observed core digest differs from the delivery`)
         assert.ok(observation.effectSha256?.[effectId], `${effectId}: target bundle was not observed`)
         for (const [id, digest] of Object.entries(observation.effectSha256)) {
             assert.equal(digest, report.deliveries[effectLine].effectSha256[id], `${id}: observed effect digest differs from the delivery`)
         }
-        validatePresentedObservation(observation)
+        if (requiredRefusal) validateExecutionRefusal(observation, requiredRefusal)
+        else validatePresentedObservation(observation)
         if (gpus.has(backend)) assert.equal(observation.gpu, gpus.get(backend), `${backend}: GPU changed between delivery pairings`)
         else gpus.set(backend, observation.gpu)
         const key = `${coreLine}/${effectLine}/${backend}`
         if (!groups.has(key)) groups.set(key, [])
         assert.ok(!groups.get(key).includes(effectId), `${key}: duplicate effect ${effectId}`)
         groups.get(key).push(effectId)
+        if (requiredRefusal) continue
         // Qualify each pairing independently. Core simulation clocks and effect
         // algorithms can intentionally differ between release lines. The input
         // timeline and dimensions must still be the same across all pairings.
@@ -149,4 +153,22 @@ export function validateDeliveryCoverage(report, expectedIds) {
         const key = `${core}/${effects}/${backend}`
         assert.deepEqual((groups.get(key) ?? []).sort(), ids, `${key}: ID set differs from baseline`)
     }
+}
+
+/** An expected incompatibility must execute and refuse before any GPU pass. */
+export function validateExecutionRefusal(observation, required) {
+    assert.equal(observation.status, 'refused', 'the required capability was not refused')
+    assert.equal(observation.refusal?.code, 'ERR_PORTABLE_EXECUTION_CAPABILITY', 'not an execution capability refusal')
+    assert.equal(observation.refusal.capability, required.capability, 'wrong refused capability')
+    assert.equal(observation.refusal.version, required.version, 'wrong refused capability version')
+    assert.ok(['viewMatrix', 'projectionMatrix', 'inverseViewProjection', 'viewPosition',
+        'viewNear', 'viewFar', 'viewTanHalfFov', 'viewOrthoHeight'].includes(observation.refusal.uniform), 'missing camera global was not observed')
+    assert.equal(observation.renderAttempts, 1, 'the refusal must follow a real render attempt')
+    assert.equal(observation.targetPasses, 0, 'the refused target executed')
+    assert.equal(observation.executedPasses, 0, 'a pass executed before the refusal')
+    assert.equal(observation.presentations, 0, 'the refused program presented a frame')
+    assert.equal(observation.presentedFrames, 0, 'the refused program claims presented frames')
+    assert.deepEqual(observation.captures, [], 'the refused program claims captures')
+    assert.deepEqual(observation.frames, [], 'the refused program claims a timeline')
+    assert.ok(typeof observation.gpu === 'string' && observation.gpu.trim(), 'refusal GPU identity is missing')
 }

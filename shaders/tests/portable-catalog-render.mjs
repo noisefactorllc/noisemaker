@@ -5,10 +5,10 @@ import crypto from 'node:crypto'
 import { PNG } from 'pngjs'
 import { readDefinitionJson } from '../../scripts/lib/portable-catalog.mjs'
 import { isReadbackPerformanceWarning, matchesTargetEffectPass, midiNoteOnMessages } from '../../scripts/lib/shader-parity-attestation.mjs'
-import { presentedFramePlan, validatePresentedFrame } from './portable-presented-frames.mjs'
+import { presentedFramePlan, validatePresentedFrame, validateExecutionRefusal } from './portable-presented-frames.mjs'
 
 /** Render one frozen catalog case, observing the actual presentation calls. */
-export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, backend, effectId, renderCase, bundles, coreBundles = bundles, artifactDir, timeoutMs = 60000 }) {
+export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, backend, effectId, renderCase, bundles, coreBundles = bundles, artifactDir, timeoutMs = 60000, expectedRefusal }) {
     assert.ok(['native', 'modules', 'bundles'].includes(mode), `unsupported loading mode ${mode}`)
     assert.ok(['webgl2', 'webgpu'].includes(backend), `unsupported backend ${backend}`)
     assert.ok(renderCase.effects.includes(effectId), `${effectId}: absent from the case`)
@@ -79,7 +79,7 @@ export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, back
         await page.goto(`${baseUrl}/shaders/tests/blank.html`)
         // The recorder's identity predicate is shared, not reimplemented here.
         await page.addScriptTag({ content: `window.matchesCatalogTarget = ${matchesTargetEffectPass.toString()}` })
-        const result = await page.evaluate(async ({ baseUrl, backend, effectId, renderCase, packages, mode, plan, notes, engine }) => {
+        const result = await page.evaluate(async ({ baseUrl, backend, effectId, renderCase, packages, mode, plan, notes, engine, expectedRefusal }) => {
             const { CanvasRenderer } = await import(engine.core)
             const { readPresentedCanvas } = await import(`${baseUrl}/shaders/tests/portable-presented-canvas.js`)
             const { checkPresentedTextureFinite } = await import(`${baseUrl}/shaders/tests/portable-presented-finite.js`)
@@ -133,11 +133,12 @@ export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, back
                     gpu = info ? [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ') : ''
                 }
                 if (!gpu || /swiftshader|llvmpipe|lavapipe|software|basic render|\bwarp\b/i.test(gpu)) throw new Error(`Unqualified GPU: ${gpu}`)
-                let targetPasses = 0, presentations = 0, capture
+                let targetPasses = 0, executedPasses = 0, presentations = 0, capture
                 let pendingReadbacks = []
                 executePass = deviceBackend.executePass
                 present = deviceBackend.present
                 deviceBackend.executePass = function (pass, ...args) {
+                    executedPasses++
                     const result = executePass.call(this, pass, ...args)
                     if (window.matchesCatalogTarget(pass, effectId)) targetPasses++
                     return result
@@ -151,6 +152,20 @@ export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, back
                         value => ({ value }), error => ({ error: error.message })))
                     presentations++
                     return result
+                }
+                if (expectedRefusal) {
+                    let refusal = null
+                    try {
+                        // Exercise the actual delivered pipeline. Its lifecycle
+                        // must reject the bundle before executing any pass.
+                        // Calling the pipeline directly preserves the structured
+                        // error which CanvasRenderer reports to an onError host.
+                        await renderer.pipeline.render(plan.times[0])
+                    } catch (error) {
+                        refusal = { code: error.code, capability: error.capability,
+                            version: error.version, uniform: error.uniform, message: error.message }
+                    }
+                    return { captures: [], gpu, targetPasses, executedPasses, presentations, renderAttempts: 1, refusal }
                 }
                 function uploadInput(texture, source) {
                     const passes = renderer.pipeline.graph.passes.filter(pass => window.matchesCatalogTarget(pass, texture.effect) && typeof pass.inputs?.[texture.uniform] === 'string')
@@ -238,7 +253,7 @@ export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, back
                     canvas.remove()
                 }
             }
-        }, { baseUrl, backend, effectId, renderCase, packages, mode, plan, engine,
+        }, { baseUrl, backend, effectId, renderCase, packages, mode, plan, engine, expectedRefusal,
             notes: (renderCase.midiInputs || []).flatMap(input => midiNoteOnMessages([input])) })
         assert.deepEqual(errors, [], `${mode}/${backend}/${effectId}: browser errors`)
         if (mode === 'native') assert.deepEqual(moduleRequests, [], 'native loading fetched a generated effect module')
@@ -265,6 +280,12 @@ export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, back
                 assert.ok(bundleRequests.some(url => url === `${engine.bundlePath}/${id}.js`), `${id}: its delivered effect bundle was not requested`)
                 assert.ok(effectSha256[id], `${id}: its delivered effect bytes were not observed`)
             }
+        }
+        if (expectedRefusal) {
+            const observation = { mode, backend, effectId, scenario: 'catalog', status: 'refused',
+                ...result, frames: [], presentedFrames: 0, coreSha256, effectSha256 }
+            validateExecutionRefusal(observation, expectedRefusal)
+            return observation
         }
         const captures = result.captures.map(capture => ({ frame: capture.frame, time: capture.time, finiteSamples: capture.finiteSamples,
             ...validatePresentedFrame(capture, renderCase.resolution) }))

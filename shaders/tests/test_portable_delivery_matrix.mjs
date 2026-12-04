@@ -13,19 +13,21 @@ import { preparePresentedCatalog } from './portable-presented-catalog.mjs'
 import { fetchDeliveryReference, verifyMergedDeliveryReference } from './portable-delivery-reference.mjs'
 import { CATALOG_BACKENDS, DELIVERY_LINES, validateDeliveryCoverage } from './portable-presented-frames.mjs'
 import { renderCatalogCase } from './portable-catalog-render.mjs'
+import { prepareDeliveryCases } from './portable-delivery-cases.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const fileHash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 
 test('every catalog effect renders in all four supported delivery pairings on both backends', { timeout: 45 * 60 * 1000 }, async t => {
     const { ids, cases } = preparePresentedCatalog(root)
+    const { optionsFor, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
     assert.ok(process.env.NOISEMAKER_BUNDLES, 'NOISEMAKER_BUNDLES must name the candidate CI artifact')
     assert.ok(process.env.NOISEMAKER_PORTABLE_REPORT_DIR, 'NOISEMAKER_PORTABLE_REPORT_DIR must name the evidence directory')
     const candidate = fs.realpathSync(process.env.NOISEMAKER_BUNDLES)
     const output = path.resolve(process.env.NOISEMAKER_PORTABLE_REPORT_DIR)
     const source = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
     if (process.env.GITHUB_SHA) assert.equal(source, process.env.GITHUB_SHA, 'The artifact and checkout must belong to the same CI source')
-    const report = { source, expectedEffectIds: ids, deliveries: {}, observations: [], skipped: [], failed: [], started: new Date().toISOString() }
+    const report = { source, casePolicy: policy, expectedEffectIds: ids, deliveries: {}, observations: [], skipped: [], failed: [], started: new Date().toISOString() }
     fs.mkdirSync(output, { recursive: true })
     const save = () => fs.writeFileSync(path.join(output, 'delivery-matrix.json'), `${JSON.stringify(report, null, 2)}\n`)
     const referenceDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-delivery-reference-'))
@@ -59,10 +61,13 @@ test('every catalog effect renders in all four supported delivery pairings on bo
                 t.signal.throwIfAborted()
                 await t.test(`${coreLine}/${effectLine}/${backend}/${effectId}`, { timeout: 90000 }, async () => {
                     try {
+                        const selected = optionsFor(coreLine, effectLine, effectId)
                         const observation = { ...await renderCatalogCase({ browser, baseUrl, repoRoot: root,
-                            mode: 'bundles', backend, effectId, renderCase: cases[effectId],
+                            mode: 'bundles', backend, effectId, ...selected,
                             coreBundles: directories[coreLine], bundles: directories[effectLine],
-                            artifactDir: path.join(output, 'delivery-frames', `core-${coreLine}-effects-${effectLine}`) }), coreLine, effectLine }
+                            artifactDir: path.join(output, 'delivery-frames', `core-${coreLine}-effects-${effectLine}`) }), coreLine, effectLine,
+                        caseSource: effectLine === '1.x' && policy.historicalCaseIds.includes(effectId) ? policy.historicalSource.commit : source,
+                        inputDsl: selected.renderCase.dsl, refusalProbe: Boolean(selected.expectedRefusal) }
                         assert.equal(observation.coreSha256, report.deliveries[coreLine].coreSha256, 'The loaded core differs from the selected delivery')
                         for (const id of cases[effectId].effects) {
                             assert.equal(observation.effectSha256[id], report.deliveries[effectLine].effectSha256[id], `${id}: wrong effect delivery`)
@@ -75,7 +80,7 @@ test('every catalog effect renders in all four supported delivery pairings on bo
                 })
             }
         }
-        validateDeliveryCoverage(report, ids)
+        validateDeliveryCoverage(report, ids, requiredRefusals)
         for (const coreLine of DELIVERY_LINES) for (const effectLine of DELIVERY_LINES) for (const backend of CATALOG_BACKENDS) {
             console.log(JSON.stringify({ coreLine, effectLine, backend,
                 effectIds: report.observations.filter(item => item.coreLine === coreLine && item.effectLine === effectLine && item.backend === backend).map(item => item.effectId) }))
