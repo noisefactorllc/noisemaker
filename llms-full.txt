@@ -13,7 +13,7 @@ and WebGPU backends and must not be cited as evidence for an external port.
 
 Source snapshots used for this contract:
 
-- Noisemaker: `fbfd91bafd522b2c0abd9de4baff8b091a97afd7`.
+- Noisemaker: `a08dc448c14b4d946295a2f835592d4303d37c9d`.
 - Shade MCP: `5fdbd18368002545dbaea41950f97b1b65e7752c`.
 - Shade MCP protocol: server name `shade-mcp`, server version `0.7.1`. Its
   lockfile pins `@modelcontextprotocol/sdk` 1.32.2; the `npx` install below
@@ -26,14 +26,20 @@ Source snapshots used for this contract:
   immutable package pin, which is release v0.7.1; tag `v0.7.1` resolves to
   the Shade MCP snapshot
   above. The vendored harness is the independent delivery path: release
-  v0.7.2 is delivered to `vendor/shade-mcp/` (tag `v0.7.2` resolves to
-  `d2108cbb9e16a4a1bba1826647eafdfcdba92bba`). The delivered v0.7.2 delta
-  against v0.7.1 is exactly the version 2 package reader's field list: it
-  now also preserves `outputTex`, `outputXyz`, `outputVel`, and
-  `outputRgba` in the `EffectDefinition` that `formats/index.js`,
-  `formats/types.d.ts`, and the harness build, with their `.d.ts.map` and
-  `.js.map` reflections; `ai/` and `analysis/` are byte-identical. The
-  pinned v0.7.1 server is unchanged.
+  v0.7.3 is delivered to `vendor/shade-mcp/` (tag `v0.7.3` resolves to
+  `12626d903aa6a3b4b9579a800583701718894574`). The delivered v0.7.3 delta
+  against v0.7.1 is two source changes. The version 2 package reader's
+  field list (v0.7.2) now also preserves `outputTex`, `outputXyz`,
+  `outputVel`, and `outputRgba` in the `EffectDefinition` that
+  `formats/index.js`, `formats/types.d.ts`, and the harness build, with
+  their `.d.ts.map` and `.js.map` reflections. The browser capture verbs
+  (v0.7.3) read an optional `backend.readbackOrder`: `"top-down"` rows are
+  used as returned, `"bottom-up"` rows are flipped, and an absent or
+  unrecognized value keeps the previous rule, which flips a backend without
+  `gl`; the raw default-framebuffer fallback still always flips. The
+  repository's backends declare no `readbackOrder`, so this changes no
+  behavior through this repository's viewer. `ai/` stays byte-identical
+  across all three releases. The pinned v0.7.1 server is unchanged.
 
 Primary source roots:
 
@@ -1225,7 +1231,12 @@ The production pipeline
 invokes `asyncInit()` after texture allocation on resize and after a successful
 hot recompile. A full initialization cancels in-flight node renders, clears
 pending 300 ms debounce timers and the scalar parameter cache, then starts each
-current async node.
+current async node. Each started node's `context.params` starts from the
+host's `globalUniforms` and then carries every declared global's compiled
+value under the parameter name: the pass's DSL argument looked up through the
+global's `uniform` name, or the global's `default` when the pass holds none.
+Node-compiled values win over a same-named host global, so an initial compile
+and a hot recompile deliver the program's DSL arguments, not an empty object.
 
 Step-parameter writes also call `checkAsyncRegen()`. A
 changed, declared, scalar parameter other than `alpha` triggers a debounced
@@ -3600,7 +3611,9 @@ release adds the seed verbs `getProgramSeed`, `setProgramSeed`, and
 release reads a version 2 Portable package `definition.json` (see
 `analyzeEffect`). The 0.7.1 release makes `analyzeEffect` return every field
 of the loaded definition and makes `checkEffectStructure` accept indexed global
-names.
+names. The 0.7.2 release preserves `outputTex`, `outputXyz`, `outputVel`, and
+`outputRgba` when it reads a version 2 package, and the 0.7.3 release makes
+the browser capture verbs follow a backend's declared `readbackOrder`.
 Knowledge-search, library-search, and shader-check results are source
 guidance, not a rendered-loop validation result.
 

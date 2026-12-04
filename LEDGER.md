@@ -979,7 +979,7 @@ work, verify it, then update the checkpoint and append a log line.
 
 ## AI development contract (llms-full.txt)
 
-- **Checkpoint:** noisemaker `fbfd91bafd522b2c0abd9de4baff8b091a97afd7` / shade-mcp `5fdbd18368002545dbaea41950f97b1b65e7752c`, 2026-12-02
+- **Checkpoint:** noisemaker `a08dc448c14b4d946295a2f835592d4303d37c9d` / shade-mcp `5fdbd18368002545dbaea41950f97b1b65e7752c`, 2026-12-04
 - **Scope:** compatibility between Noisemaker and Shade MCP, recorded in
   this shared ledger and the hand-authored agent contract `llms-full.txt` — the
   executable-source companion served at the site root that describes
@@ -1063,6 +1063,34 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
+  - 2026-12-04 — completed delivery pair: Noisemaker
+    `a08dc448c14b4d946295a2f835592d4303d37c9d` and Shade MCP
+    `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
+    identities: the configured pin stays at the same pinned commit (its
+    package path now resolves through the repository's current
+    organization), and the vendor delivery moves to release v0.7.3
+    (tag target `12626d903aa6a3b4b9579a800583701718894574`); the delivered
+    `harness/`, `ai/`, `formats/`, and `analysis/` subtrees are
+    byte-identical to the release tarball. The delivered delta against
+    v0.7.1 is two source changes: the version 2 package reader keeps
+    `outputTex`, `outputXyz`, `outputVel`, and `outputRgba`, and the
+    browser capture verbs honor a backend's declared `readbackOrder`,
+    which changes no behavior through this repository's backends because
+    they declare none. This pass audited the drift since `fbfd91ba`: the
+    engine's async-init change now delivers each node's compiled uniforms
+    to `asyncInit(context.params)` on initial compile and hot recompile,
+    and the contract documents those params; the pin-path fix and the
+    remaining commits touch tests, lint configuration, and dependencies
+    only. Verified at the audited tip: `run-js-tests.js --skip-parity`
+    including the four contract guard tests, `npm run lint`,
+    `test-shade-mcp`'s language, runtime, structure, and non-parity legs,
+    one configured-pin MCP session (initialize, `tools/list` returning 24
+    tools, and the eight worked calls, matching the recorded transcript on
+    every constant field), and Shade's viewer smoke test against this
+    checkout. The local WebGL2 render-suite leg stopped in an element
+    screenshot timeout unrelated to these changes; the vendor drop's own
+    hosted gate ran that suite for the delivered tarball before it landed.
+    The checkpoint and the snapshot block name the same pair.
   - 2026-12-02 — completed delivery pair: Noisemaker
     `fbfd91bafd522b2c0abd9de4baff8b091a97afd7` and Shade MCP
     `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
