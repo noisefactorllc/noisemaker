@@ -122,3 +122,87 @@ for (const [name, mutate, pattern] of [
         assert.throws(() => coverage.validateDeliveryCoverage(r, ids), pattern)
     })
 }
+
+function particleDeliveryReport() {
+    const pIds = ['points/dla', 'synth/solid']
+    const deliveries = Object.fromEntries(['1.x', '2.x'].map((line, index) => [line, {
+        source: String(index + 1).repeat(40), coreSha256: String(index + 1).repeat(64),
+        effectSha256: Object.fromEntries(pIds.map(id => [id, String(index + 3).repeat(64)])),
+    }]))
+    deliveries['1.x'].version = '1.5.39'
+    const frames = [0, 1, 2, 12]
+    return {
+        expectedEffectIds: pIds,
+        casePolicy: { particleDepositCaseIds: ['points/dla'] },
+        deliveries, skipped: [], failed: [],
+        observations: ['1.x', '2.x'].flatMap(coreLine => ['1.x', '2.x'].flatMap(effectLine =>
+            ['webgl2', 'webgpu'].flatMap(backend => pIds.map(effectId => {
+                const isParticle = effectId === 'points/dla'
+                const isRefused = coreLine === '1.x' && effectLine === '2.x' && isParticle
+                if (isRefused) {
+                    return {
+                        mode: 'bundles', scenario: 'catalog', coreLine, effectLine, backend, effectId, status: 'refused',
+                        coreSha256: deliveries[coreLine].coreSha256,
+                        effectSha256: { [effectId]: deliveries[effectLine].effectSha256[effectId] },
+                        gpu: 'qualified GPU', frames: [], captures: [], presentedFrames: 0,
+                        targetPasses: 0, executedPasses: 0, presentations: 0, renderAttempts: 1,
+                        refusal: { code: 'ERR_PORTABLE_EXECUTION_CAPABILITY', capability: 'noisemaker/program-camera', version: 1, uniform: 'projectionMatrix' },
+                    }
+                }
+                const digestChar = ({ '1.x/1.x': 'a', '1.x/2.x': 'b', '2.x/1.x': 'c', '2.x/2.x': 'd' })[`${coreLine}/${effectLine}`]
+                const base = {
+                    mode: 'bundles', scenario: 'catalog', coreLine, effectLine, backend, effectId, status: 'passed',
+                    coreSha256: deliveries[coreLine].coreSha256,
+                    effectSha256: { [effectId]: deliveries[effectLine].effectSha256[effectId] },
+                    gpu: 'qualified GPU', frames, presentedFrames: 4, targetPasses: 4,
+                    captures: frames.map(frame => ({
+                        frame, time: frame / 600, width: 64, height: 64,
+                        finiteSamples: 64 * 64 * 4, presentCount: 1, targetPassCount: 1,
+                        nonzeroRgbPixels: isParticle ? 4095 : 4096,
+                        uniqueColors: isParticle ? 3448 : 1,
+                        sha256: digestChar.repeat(64),
+                    })),
+                }
+                if (isParticle) {
+                    base.inputDsl = 'search synth, points, render\n\nnoise(seed: 1).pointsEmit(stateSize: x64).dla().pointsRender().write(o0)\nrender(o0)'
+                    base.particleDepositControl = {
+                        kind: 'zero-density',
+                        dsl: 'search synth, points, render\n\nnoise(seed: 1).pointsEmit(stateSize: x64).dla().pointsRender(density: 0).write(o0)\nrender(o0)',
+                        frames, presentedFrames: 4, targetPasses: 4, gpu: 'qualified GPU',
+                        coreSha256: deliveries[coreLine].coreSha256,
+                        effectSha256: { [effectId]: deliveries[effectLine].effectSha256[effectId] },
+                        captures: frames.map(frame => ({
+                            frame, time: frame / 600, width: 64, height: 64,
+                            finiteSamples: 64 * 64 * 4, presentCount: 1, targetPassCount: 1,
+                            nonzeroRgbPixels: 4095, uniqueColors: 3448,
+                            sha256: 'e'.repeat(64), diffPixels: 1454,
+                        })),
+                    }
+                }
+                return base
+            })))),
+    }
+}
+
+test('delivery coverage enforces zero-density particle deposit controls while keeping solid-color effects accepted', () => {
+    const r = particleDeliveryReport()
+    const refusals = { 'points/dla': { capability: 'noisemaker/program-camera', version: 1 } }
+    assert.doesNotThrow(() => coverage.validateDeliveryCoverage(r, r.expectedEffectIds, refusals))
+    // Missing particle deposit control is refused.
+    const missing = particleDeliveryReport()
+    delete missing.observations.find(o => o.effectId === 'points/dla' && o.status === 'passed').particleDepositControl
+    assert.throws(() => coverage.validateDeliveryCoverage(missing, missing.expectedEffectIds, refusals), /zero-density.*missing/i)
+    // Equal-to-control frame on either WebGL2 or WebGPU is refused at any declared frame.
+    for (const backend of ['webgl2', 'webgpu']) {
+        const stale = particleDeliveryReport()
+        const obs = stale.observations.find(o => o.effectId === 'points/dla' && o.backend === backend && o.status === 'passed')
+        obs.particleDepositControl.captures[3].sha256 = obs.captures[3].sha256
+        assert.throws(() => coverage.validateDeliveryCoverage(stale, stale.expectedEffectIds, refusals), /frame 12 equals/)
+    }
+    // Single-pixel collapsed projection diff is refused.
+    const collapsed = particleDeliveryReport()
+    collapsed.observations.find(o => o.effectId === 'points/dla' && o.status === 'passed').particleDepositControl.captures[0].diffPixels = 1
+    assert.throws(() => coverage.validateDeliveryCoverage(collapsed, collapsed.expectedEffectIds, refusals), /collapsed particle deposits/)
+    // Unknown particle deposit ID is refused.
+    assert.throws(() => coverage.validateDeliveryCoverage(r, r.expectedEffectIds, refusals, { particleDepositIds: ['points/unknown'] }), /unknown ID/)
+})

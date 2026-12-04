@@ -8,7 +8,7 @@ import { isReadbackPerformanceWarning, matchesTargetEffectPass, midiNoteOnMessag
 import { presentedFramePlan, validatePresentedFrame, validateExecutionRefusal } from './portable-presented-frames.mjs'
 
 /** Render one frozen catalog case, observing the actual presentation calls. */
-export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, backend, effectId, renderCase, bundles, coreBundles = bundles, artifactDir, timeoutMs = 60000, expectedRefusal }) {
+export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, backend, effectId, renderCase, bundles, coreBundles = bundles, artifactDir, timeoutMs = 60000, expectedRefusal, allowEmpty = false, returnPixels = false }) {
     assert.ok(['native', 'modules', 'bundles'].includes(mode), `unsupported loading mode ${mode}`)
     assert.ok(['webgl2', 'webgpu'].includes(backend), `unsupported backend ${backend}`)
     assert.ok(renderCase.effects.includes(effectId), `${effectId}: absent from the case`)
@@ -288,7 +288,7 @@ export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, back
             return observation
         }
         const captures = result.captures.map(capture => ({ frame: capture.frame, time: capture.time, finiteSamples: capture.finiteSamples,
-            ...validatePresentedFrame(capture, renderCase.resolution) }))
+            ...validatePresentedFrame(capture, renderCase.resolution, { allowEmpty }) }))
         if (artifactDir) {
             const directory = path.join(artifactDir, mode, backend, effectId)
             fs.mkdirSync(directory, { recursive: true })
@@ -300,7 +300,8 @@ export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, back
         }
         return { mode, backend, effectId, scenario: 'catalog', status: 'passed', frames: plan.frames,
             presentedFrames: captures.length, captures, gpu: result.gpu, targetPasses: result.targetPasses,
-            ...(coreSha256 ? { coreSha256, effectSha256 } : {}) }
+            ...(coreSha256 ? { coreSha256, effectSha256 } : {}),
+            ...(returnPixels ? { rawCaptures: result.captures.map(capture => Buffer.from(capture.data)) } : {}) }
     } catch (error) {
         if (timedOut) throw new Error(`${mode}/${backend}/${effectId}: render timed out after ${timeoutMs}ms`, { cause: error })
         throw error
