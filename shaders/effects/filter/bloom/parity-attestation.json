@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/bloom",
-  "sourceHash": "8a740ad9be4e592572ace1b1912b3840feccd507022235ed71c7e233af87055c",
+  "sourceHash": "ac5f637eab08a6f5249b798b3a567e1d53802da83daf5da5d6218befea4f39e8",
   "caseHash": "cb0a40fcadecdbef6474e90e13b7e5dfd746b92474836a60f69e8383c8806560",
   "resolution": [
     64,
