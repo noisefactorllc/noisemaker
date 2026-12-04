@@ -479,12 +479,22 @@ test('under the pipeline: each node has its own state and lifetime, and each pip
     await new CanvasRenderer().registerPortableEffect(pkg('capabilityNodes', [stripes()]), { capabilities: registry })
     const source = 'search user\ncapabilityNodes().write(o0)\ncapabilityNodes().write(o1)\nrender(o0)'
 
+    const releases = []
+    events.gate = () => new Promise(resolve => releases.push(resolve))
     const first = await pipelineFor(source)
+    assert.equal(releases.length, 2, 'both nodes can report progress before either completes')
+    assert.equal(first.backend.uploads.length, 0, 'progress without a frame queues uploads instead of submitting them')
+    releases.forEach(resolve => resolve())
     await first.pipeline.whenAsyncInitsSettled()
+    events.gate = undefined
     assert.equal(events.creates.length, 1, 'create runs once for the registered effect, whatever its nodes')
     assert.equal(events.nodes.length, 2, 'each node has its own provider state')
     assert.notEqual(events.runs[0].lifetime, events.runs[1].lifetime)
-    assert.deepEqual(first.backend.uploads.map(upload => upload.flipY), [false, false, false, false], 'the declared orientation, none')
+    assert.deepEqual(first.backend.uploads.map(({ node, run, flipY }) => ({ node, run, flipY })), [
+        { node: 0, run: 0, flipY: false },
+        { node: 1, run: 1, flipY: false },
+    ], 'completion uploads each node once and keeps its declared orientation, none')
+    assert.equal(new Set(first.backend.uploads.map(upload => upload.id)).size, 2, 'each node uploads to its own texture')
     const initsAfterFirst = events.hooks.filter(([, hook]) => hook === 'onInit').length
 
     const other = await pipelineFor(source)
