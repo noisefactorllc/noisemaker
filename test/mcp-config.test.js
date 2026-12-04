@@ -17,7 +17,7 @@ test('Shade MCP resolves from an immutable Git commit', () => {
   assert.equal(shade.args?.[0], '-y')
   assert.match(
     shade.args?.[1] ?? '',
-    /^github:noisedeck\/shade-mcp#[0-9a-f]{40}$/,
+    /^github:noisefactorllc\/shade-mcp#[0-9a-f]{40}$/,
     'pin Shade MCP to a full lowercase Git commit SHA'
   )
 })
