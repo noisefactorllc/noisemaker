@@ -1,16 +1,17 @@
 // Deposit Shader - Scatter agents to trail texture
 
 struct Uniforms {
-    resolution: vec2<f32>,
     density: f32,
-    rotateX: f32,
-    rotateY: f32,
-    rotateZ: f32,
-    viewScale: f32,
-    posX: f32,
-    posY: f32,
-    posZ: f32,
-    fieldOfView: f32,
+    // 3D view: the content's own transform, read through the program camera
+    rotation: vec3<f32>,     // radians (the host converts the parameter's degrees), about the content's centre, X then Y then Z
+    translation: vec3<f32>,  // world units
+    zoom: f32,               // image scale about its centre
+    // The program camera's view globals
+    viewMatrix: mat4x4<f32>,
+    projectionMatrix: mat4x4<f32>,
+    viewTanHalfFov: f32,
+    viewOrthoHeight: f32,
+    aspect: f32,
 };
 
 struct VertexOutput {
@@ -22,22 +23,39 @@ struct VertexOutput {
 @group(0) @binding(1) var xyzTex: texture_2d<f32>;
 @group(0) @binding(2) var rgbaTex: texture_2d<f32>;
 
+// Rotate about X, then Y, then Z (R = Rz * Ry * Rx), angles in radians.
+fn rotateXYZ(q: vec3<f32>, a: vec3<f32>) -> vec3<f32> {
+    var p = vec3<f32>(q.x, q.y * cos(a.x) - q.z * sin(a.x), q.y * sin(a.x) + q.z * cos(a.x));
+    p = vec3<f32>(p.x * cos(a.y) + p.z * sin(a.y), p.y, -p.x * sin(a.y) + p.z * cos(a.y));
+    return vec3<f32>(p.x * cos(a.z) - p.y * sin(a.z), p.x * sin(a.z) + p.y * cos(a.z), p.z);
+}
+
+// A point of the full image, in normalized device coordinates, as this
+// target's clip position. The program camera's projection maps the plane at
+// view depth 1 onto the full image, so the result carries a tile's
+// sub-frustum and the backend's clip conversion. Depth is 0: particles write
+// none, and clip by their own distances.
+fn imageToClip(ndc: vec2<f32>) -> vec4<f32> {
+    let clip = u.projectionMatrix * vec4<f32>(ndc.x * u.aspect * u.viewTanHalfFov, ndc.y * u.viewTanHalfFov, -1.0, 1.0);
+    return vec4<f32>(clip.xy, 0.0, clip.w);
+}
+
 @vertex
 fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     var out: VertexOutput;
-    
+
     // Get state size from xyz texture dimensions (inherited from pointsEmit)
     let texSize = textureDimensions(xyzTex, 0);
     let stateSize = i32(texSize.x);
     let totalAgents = stateSize * stateSize;
-    
+
     // Cull vertices beyond texture size
     if (i32(vertexIndex) >= totalAgents) {
         out.position = vec4<f32>(2.0, 2.0, 0.0, 1.0);
         out.color = vec4<f32>(0.0);
         return out;
     }
-    
+
     // Density-based culling
     let cullThreshold = u.density / 100.0;
     let particleRandom = fract(f32(vertexIndex) * 0.618033988749895);
@@ -46,82 +64,64 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
         out.color = vec4<f32>(0.0);
         return out;
     }
-    
+
     // Calculate UV for this agent
     let x = i32(vertexIndex) % stateSize;
     let y = i32(vertexIndex) / stateSize;
-    
+
     // Read agent position and color
     let pos = textureLoad(xyzTex, vec2<i32>(x, y), 0);
     let col = textureLoad(rgbaTex, vec2<i32>(x, y), 0);
-    
+
     // Check if agent is alive (pos.w >= 0.5 means alive)
     if (pos.w < 0.5) {
         out.position = vec4<f32>(2.0, 2.0, 0.0, 1.0);
         out.color = vec4<f32>(0.0);
         return out;
     }
-    
-    var clipPos: vec2<f32>;
-    
+
+    var ndc: vec2<f32>;
+
     if (VIEW_MODE == 0) {
-        // 2D mode: positions are normalized 0..1
-        clipPos = vec2<f32>(pos.x * 2.0 - 1.0, 1.0 - pos.y * 2.0);
+        // 2D mode: positions are normalized 0..1 across the full image
+        ndc = pos.xy * 2.0 - 1.0;
     } else {
-        // 3D mode: rotate world coordinates before camera projection
         var p = pos.xyz;
-        
+
         // Detect if this is a 2D system (coords in 0-1) or 3D attractor (coords ±40)
         // 2D systems have Z near 0 and XY in 0-1 range
         let is2DSystem = VIEW_MODE == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0;
-        
+
         if (is2DSystem) {
             // Center 2D coords around origin: 0-1 -> -0.5 to 0.5
             p = vec3<f32>(p.x - 0.5, p.y - 0.5, 0.0);
         }
-        
-        // Apply rotation around X axis
-        let cosX = cos(u.rotateX);
-        let sinX = sin(u.rotateX);
-        p = vec3<f32>(p.x, p.y * cosX - p.z * sinX, p.y * sinX + p.z * cosX);
-        
-        // Apply rotation around Y axis
-        let cosY = cos(u.rotateY);
-        let sinY = sin(u.rotateY);
-        p = vec3<f32>(p.x * cosY + p.z * sinY, p.y, -p.x * sinY + p.z * cosY);
-        
-        // Apply rotation around Z axis
-        let cosZ = cos(u.rotateZ);
-        let sinZ = sin(u.rotateZ);
-        p = vec3<f32>(p.x * cosZ - p.y * sinZ, p.x * sinZ + p.y * cosZ, p.z);
-        
-        // Apply X/Y offset after rotation (pan in screen space)
-        p.x = p.x + u.posX;
-        p.y = p.y + u.posY;
-        
+
+        // Content to world: agent units over 40, rotated about the content's
+        // centre, then moved. Then into the program camera's view.
+        let world = rotateXYZ(p / 40.0, u.rotation) + u.translation;
+        let v = (u.viewMatrix * vec4<f32>(world, 1.0)).xyz;
+
         if (VIEW_MODE == 2) {
-            // Match the billboard camera at Z=80, looking down negative Z.
-            let cameraDepth = 80.0 - (p.z + u.posZ);
-            if (cameraDepth <= 0.1) {
+            // Perspective: cull at a view depth of 0.0025 world units, with no far plane.
+            let depth = -v.z;
+            if (depth <= 0.0025) {
                 out.position = vec4<f32>(2.0, 2.0, 0.0, 1.0);
                 out.color = vec4<f32>(0.0);
                 return out;
             }
-            let focalLength = 1.0 / tan(clamp(u.fieldOfView, 10.0, 150.0) * 0.00872664626);
-            clipPos = p.xy * focalLength * u.viewScale / cameraDepth;
-            clipPos.x = clipPos.x * u.resolution.y / u.resolution.x;
-        } else if (is2DSystem) {
-            // 2D systems: coords are now ±0.5, scale to fill viewport
-            // Use 3.5x multiplier for close-up view that's nice to pan around
-            clipPos = p.xy * 3.5 * u.viewScale;
+            ndc = v.xy / (depth * u.viewTanHalfFov * vec2<f32>(u.aspect, 1.0));
         } else {
-            // 3D attractors: coords range roughly ±40, normalize then scale
-            clipPos = p.xy / 40.0 * u.viewScale;
+            // Orthographic: aspect-correct, with the camera's height and no
+            // near or far plane. A 2D system projects at 140 times its view
+            // position, the close-up view it has always had.
+            let viewXY = select(v.xy, v.xy * 140.0, is2DSystem);
+            ndc = 2.0 * viewXY / (u.viewOrthoHeight * vec2<f32>(u.aspect, 1.0));
         }
-        clipPos.y = -clipPos.y;
+        ndc = ndc * u.zoom;
     }
-    
-    out.position = vec4<f32>(clipPos, 0.0, 1.0);
+
+    out.position = imageToClip(ndc);
     out.color = vec4<f32>(col.rgb, col.a);
     return out;
 }

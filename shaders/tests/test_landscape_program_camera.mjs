@@ -14,7 +14,8 @@
  * - The content's [-40, 40] units are the world cube [-1, 1]^3: atlas x is X,
  *   the row within a slice is Y and the slice index is Z, and +Y is up.
  *
- * The rotation the pipeline submits is checked too. The parameter is in
+ * The rotation the pipeline submits is checked too, for the landscape and the
+ * two particle renderers. The parameter is in
  * degrees and the shaders read radians: each submission carries the resolved
  * degrees times pi / 180, in double precision, for constant, default and
  * animated values, at any frame and after a seek back. The pass, its resolved
@@ -250,6 +251,9 @@ function register(namespace, instance) {
 await load('synth', 'solid')
 await load('synth3d', 'heightmap3d')
 await load('render', 'renderLandscape3d')
+await load('render', 'pointsEmit')
+await load('render', 'pointsRender')
+await load('render', 'pointsBillboardRender')
 // Another effect with a rotation uniform, which keeps its own units.
 register('render', {
     name: 'rotationProbe', namespace: 'render', func: 'rotationProbe',
@@ -266,6 +270,14 @@ function submissions(dsl) {
     pipeline.getFrameState = () => ({})
     pipeline.updateFrameSurfaceBindings = () => {}
     const find = (func) => graph.passes.find(p => p.effectFunc === func)
+    // Every pass of an effect that reads the rotation.
+    const all = (func) => graph.passes.filter(p => p.effectFunc === func && p.uniforms?.rotation !== undefined)
+    // The rotations a pass submits at a time: none when the pass is skipped.
+    const trySubmit = (pass, time) => {
+        submitted.length = 0
+        pipeline.executeGraphPass(pass, time)
+        return submitted.filter(s => s.id === pass.id).map(s => Array.from(s.rotation))
+    }
     const submit = (pass, time) => {
         submitted.length = 0
         pipeline.executeGraphPass(pass, time)
@@ -274,7 +286,7 @@ function submissions(dsl) {
         return Array.from(own[0].rotation)
     }
     const resolved = (pass, time) => Array.from(pipeline.resolvePassUniforms(pass, time).uniforms.rotation)
-    return { find, submit, resolved }
+    return { find, all, submit, trySubmit, resolved }
 }
 const H3 = 'search synth, synth3d, render\nheightmap3d(heightTex: solid(color: #ffffff), volumeSize: x16)'
 const radians = (degrees) => degrees.map(d => d * Math.PI / 180)
@@ -314,6 +326,58 @@ check('another effect\'s rotation is submitted as it resolves', () => {
     const run = submissions('search render\nrotationProbe(rotation: vec3(10, 20, 30)).write(o0)\nrender(o0)')
     assert.deepEqual(run.submit(run.find('rotationProbe'), 0), [10, 20, 30])
 })
+
+// The particle renderers on the program camera take their rotation in radians
+// the same way, in every pass whose shader reads it: the deposit, the defocused
+// deposit and, for alpha blending, the depth keys. Each case names the passes
+// that run, so a pass that is skipped cannot satisfy the check.
+const READS_ROTATION = /^(depthKeys|deposit|depositDefocus)_/
+for (const [func, mode, expected] of [
+    ['pointsRender', 'viewMode: ortho', ['deposit_1']],
+    ['pointsRender', 'viewMode: perspective', ['deposit_2']],
+    ['pointsBillboardRender', 'viewMode: perspective', ['deposit_2']],
+    ['pointsBillboardRender', 'viewMode: perspective, aperture: 10', ['depositDefocus_2', 'deposit_2']],
+    ['pointsBillboardRender', 'viewMode: ortho, blendMode: alpha', ['deposit_alpha_1', 'depthKeys_1']],
+    ['pointsBillboardRender', 'viewMode: perspective, blendMode: alpha', ['deposit_alpha_2', 'depthKeys_2']],
+]) {
+    const program = (rotation) => `search synth, render\nsolid(color: #ffffff).pointsEmit(stateSize: x64).${func}(${mode}, ${rotation}).write(o0)\nrender(o0)`
+    // Each submission of a pass that reads the rotation, by pass name.
+    const collect = (run, times) => {
+        const byName = new Map()
+        for (const pass of run.all(func).filter(p => READS_ROTATION.test(p.name))) {
+            for (const time of times) {
+                for (const submitted of run.trySubmit(pass, time)) {
+                    if (!byName.has(pass.name)) byName.set(pass.name, [])
+                    byName.get(pass.name).push({ pass, time, submitted })
+                }
+            }
+        }
+        return byName
+    }
+    check(`${func} (${mode}): ${expected.join(' and ')} submit a constant rotation in radians, and keep their degrees`, () => {
+        const run = submissions(program('rotation: vec3(17.188734, 324.73561, 146.677196)'))
+        const kept = run.all(func).map(snapshot)
+        const byName = collect(run, [0, 0.5, 0])
+        assert.deepEqual([...byName.keys()].sort(), [...expected].sort(), 'the passes that read the rotation and run')
+        for (const list of byName.values()) {
+            for (const { pass, time, submitted } of list) assert.deepEqual(submitted, radians([17.188734, 324.73561, 146.677196]), `${pass.name} at ${time}`)
+        }
+        assert.deepEqual(run.all(func).map(snapshot), kept, 'the passes keep their rotation in degrees')
+    })
+    check(`${func} (${mode}): an animated rotation is submitted in radians at each frame, and after a seek back`, () => {
+        const run = submissions(program('rotation: vec3(osc(type: oscKind.sine), 0, 330)'))
+        const kept = run.all(func).map(snapshot)
+        const byName = collect(run, [0.1, 0.35, 0.1])
+        assert.deepEqual([...byName.keys()].sort(), [...expected].sort(), 'the passes that read the rotation and run')
+        for (const [name, list] of byName) {
+            for (const { pass, time, submitted } of list) assert.deepEqual(submitted, radians(run.resolved(pass, time)), `${name} at ${time}`)
+            const frames = list.map(entry => entry.submitted)
+            assert.notDeepEqual(frames[0], frames[1], `${name}: the bound component moves between frames`)
+            assert.deepEqual(frames[2], frames[0], `${name}: a seek back submits the same radians`)
+        }
+        assert.deepEqual(run.all(func).map(snapshot), kept, 'the passes keep their binding and their degrees')
+    })
+}
 
 if (failures) {
     console.error(`\n${failures} check(s) failed`)

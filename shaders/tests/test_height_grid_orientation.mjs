@@ -103,8 +103,11 @@ try {
                 }
                 const image = (await frame('search synth\ntestPattern(pattern: uvMap).write(o0)\nrender(o0)')).rgb
                 assert.ok(Math.abs(across(image)) > 48 && Math.abs(down(image)) > 48, 'the uvMap reference must vary along both axes')
-                const renderer = 'pointsRender(viewMode: perspective, rotateX: 1.5708, density: 100, intensity: 0, inputIntensity: 0)'
+                // Seen from above: the content turned a quarter turn about X,
+                // under the 1.x camera at Z=80 written as the program camera.
+                const renderer = 'pointsRender(viewMode: perspective, rotation: [90.000210, 0, 0], density: 100, intensity: 0, inputIntensity: 0)'
                 const { box, rgb: view } = await frame(`search synth, points, render
+camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
 testPattern(pattern: uvMap).write(o1)
 solid(color: #ffffff).pointsEmit(stateSize: ${stateSize}).heightGrid(gridScale: ${gridScale}, heightScale: 0, diffuseTex: read(o1)).${renderer}.write(o0)
 render(o0)`)

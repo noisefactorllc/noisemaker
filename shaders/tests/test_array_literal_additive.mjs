@@ -78,6 +78,7 @@ async function collectDefaultPrograms() {
 // default program must contain no `[` or `]` and lex to no bracket tokens.
 const ARRAY_LITERAL_PROGRAMS = new Set([
     'synth/remap', // zone vertex lists (be6bb0eb)
+    'points/heightGrid', // the program camera's position and the content's rotation and translation
     'render/renderLandscape3d', // the program camera's position
 ])
 

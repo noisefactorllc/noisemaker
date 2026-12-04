@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import landscape from '../effects/render/renderLandscape3d/definition.js'
+import pointsRender from '../effects/render/pointsRender/definition.js'
+import pointsBillboardRender from '../effects/render/pointsBillboardRender/definition.js'
 import { mat4 } from '../src/scene/linalg.js'
 import { lookAtMatrix } from '../src/scene/math.js'
 
@@ -17,10 +19,13 @@ for (const key of ['rotateX', 'rotateY', 'rotateZ', 'viewScale', 'posX', 'posY',
     assert.equal(landscape.globals[key], undefined, `${key} is replaced by the program camera's inputs`)
 assert.deepEqual([landscape.globals.rotation.type, landscape.globals.rotation.min, landscape.globals.rotation.max], ['vec3', 0, 360])
 assert.deepEqual([landscape.globals.translation.type, landscape.globals.translation.min, landscape.globals.translation.max], ['vec3', -100, 100])
-// The renderers on the contract agree on the inputs they share. C6 adds the
-// particle renderers to this list when it moves them onto the contract.
-const onContract = { 'render/renderLandscape3d': landscape }
-for (const key of ['rotation', 'translation']) {
+// The renderers on the program camera agree on the inputs they share.
+const onContract = { 'render/renderLandscape3d': landscape, 'render/pointsRender': pointsRender, 'render/pointsBillboardRender': pointsBillboardRender }
+for (const def of [pointsRender, pointsBillboardRender]) {
+    for (const key of ['rotateX', 'rotateY', 'rotateZ', 'viewScale', 'posX', 'posY', 'posZ', 'fieldOfView'])
+        assert.equal(def.globals[key], undefined, `${def.func}: ${key} is replaced by the program camera's inputs`)
+}
+for (const key of ['rotation', 'translation', 'zoom']) {
     const specs = Object.values(onContract).map(def => def.globals[key])
     for (const field of ['type', 'min', 'max', 'uniform']) assert.equal(new Set(specs.map(spec => spec[field])).size, 1, `${key}.${field} agrees`)
 }

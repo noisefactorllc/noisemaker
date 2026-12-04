@@ -40,6 +40,9 @@ const SCOPED_PARTICLE_TEXTURE = new RegExp(`^(xyz|vel|rgba|points_trail)_(node_\
  * 6: noise2d - two-stage periodic noise
  */
 const TAU = Math.PI * 2
+// The program-camera renderers whose rotation parameter is in degrees and whose
+// shaders read radians (_withRotationRadians).
+const RADIAN_ROTATION_RENDERERS = new Set(['renderLandscape3d', 'pointsRender', 'pointsBillboardRender'])
 
 /**
  * Whether a surface name is a state surface, which keeps its final bindings at
@@ -1144,15 +1147,15 @@ export class Pipeline {
     }
 
     /**
-     * The landscape renderer's pass as its shaders take it. Its rotation
-     * parameter is in degrees and its shaders read radians, converted here
-     * in double precision, once per submission. The conversion goes into a
-     * copy: the pass, its resolved values and the values passed downstream
-     * stay in degrees.
-     * @param {object} pass - The landscape pass, its uniforms resolved
+     * A program-camera renderer's pass as its shaders take it: the landscape
+     * and the two particle renderers. Their rotation parameter is in degrees
+     * and their shaders read radians, converted here in double precision,
+     * once per submission. The conversion goes into a copy: the pass, its
+     * resolved values and the values passed downstream stay in degrees.
+     * @param {object} pass - The renderer's pass, its uniforms resolved
      * @returns {object} The pass, or a copy whose rotation is in radians
      */
-    _withLandscapeRadians(pass) {
+    _withRotationRadians(pass) {
         const degrees = pass.uniforms?.rotation
         let rotation
         if (typeof degrees === 'number') rotation = degrees * Math.PI / 180
@@ -3317,8 +3320,8 @@ export class Pipeline {
                 pass = this._withRuntimeUniforms(pass, runtimeUniforms)
             }
         }
-        if (originalPass.effectNamespace === 'render' && originalPass.effectFunc === 'renderLandscape3d') {
-            pass = this._withLandscapeRadians(pass)
+        if (originalPass.effectNamespace === 'render' && RADIAN_ROTATION_RENDERERS.has(originalPass.effectFunc)) {
+            pass = this._withRotationRadians(pass)
         }
         // Check pass conditions
         if (this.shouldSkipPass(pass)) {

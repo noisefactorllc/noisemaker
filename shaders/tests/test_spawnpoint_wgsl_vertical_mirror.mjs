@@ -65,6 +65,7 @@ export function defaultReferencePath(backend) {
 
 const BASE_DSL = `search filter, mixer, points, render, synth
 
+camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
 solid()
   .subchain(name: "life", id: "zxnr") {
     .pointsEmit(
@@ -93,12 +94,9 @@ solid()
       density: 100,
       intensity: 94.45,
       inputIntensity: 0,
-      rotateX: 4.221,
-      rotateY: 0.646,
-      rotateZ: 1.316,
-      viewScale: 1.546,
-      posX: -25.066,
-      posY: -19.438,
+      rotation: [241.845485, 37.013074, 75.401246],
+      translation: [-0.62665, -0.48595, 0],
+      zoom: 1.546,
       matteOpacity: 0.839
     )
   }

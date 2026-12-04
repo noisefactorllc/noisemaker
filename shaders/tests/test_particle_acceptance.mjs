@@ -24,16 +24,22 @@ const stats = (pixels, channel = 3) => {
     }
     return { mass, x: x / mass, y: y / mass, count, left, right, top, bottom, width: right - left + 1, height: bottom - top + 1 }
 }
-const camera = { viewMode: 2, rotateX: 0, rotateY: 0, rotateZ: 0, viewScale: 1, posX: 0, posY: 0, posZ: 0, fieldOfView: 90 }
+// The content transform, and the program camera's field of view (`fov`,
+// written as the camera statement). The camera sits at [0, 0, 2] looking down
+// -Z, the 1.x camera at Z=80 in world units; fixture positions are agent units.
+const camera = { viewMode: 2, rotation: [0, 0, 0], translation: [0, 0, 0], zoom: 1, fov: 90 }
+const degrees = radians => radians * 180 / Math.PI
 const center = [[0, 0, 0, 1, 1, 1, 1]]
 const overlap = [[0, 0, 20, 1, 0, 0, 1], [0, 0, -20, 0, 0, 1, 1]]
 function projection(position, c) {
-    let [x, y, z] = position
-    ;[y, z] = [y * Math.cos(c.rotateX) - z * Math.sin(c.rotateX), y * Math.sin(c.rotateX) + z * Math.cos(c.rotateX)]
-    ;[x, z] = [x * Math.cos(c.rotateY) + z * Math.sin(c.rotateY), -x * Math.sin(c.rotateY) + z * Math.cos(c.rotateY)]
-    ;[x, y] = [x * Math.cos(c.rotateZ) - y * Math.sin(c.rotateZ), x * Math.sin(c.rotateZ) + y * Math.cos(c.rotateZ)]
-    const scale = size / 2 / Math.tan(c.fieldOfView * Math.PI / 360) * c.viewScale / (80 - z - c.posZ)
-    return [size / 2 + (x + c.posX) * scale, size / 2 - (y + c.posY) * scale]
+    let [x, y, z] = position.map(v => v / 40)
+    const [ax, ay, az] = c.rotation.map(d => d * Math.PI / 180)
+    ;[y, z] = [y * Math.cos(ax) - z * Math.sin(ax), y * Math.sin(ax) + z * Math.cos(ax)]
+    ;[x, z] = [x * Math.cos(ay) + z * Math.sin(ay), -x * Math.sin(ay) + z * Math.cos(ay)]
+    ;[x, y] = [x * Math.cos(az) - y * Math.sin(az), x * Math.sin(az) + y * Math.cos(az)]
+    x += c.translation[0]; y += c.translation[1]; z += c.translation[2]
+    const scale = size / 2 / Math.tan(c.fov * Math.PI / 360) * c.zoom / (2 - z)
+    return [size / 2 + x * scale, size / 2 - y * scale]
 }
 try {
     for (const backend of ['webgl2', 'webgpu']) {
@@ -67,16 +73,20 @@ try {
             window.fixtureFrame = async ({ which, renderer, params, fixture, compile, sprite, time }) => {
                 const r = renderers[which]
                 if (compile) {
-                    const defaults = { density: 100, intensity: 0, inputIntensity: 0, ...params }
-                    const common = Object.entries(defaults).map(([k, v]) => `${k}: ${v}`).join(', ')
+                    const { fov = 90, ...rendererParams } = params
+                    const defaults = { density: 100, intensity: 0, inputIntensity: 0, ...rendererParams }
+                    const common = Object.entries(defaults).map(([k, v]) => `${k}: ${Array.isArray(v) ? `[${v.join(', ')}]` : v}`).join(', ')
                     const specific = renderer === 'pointsRender' ? 'matteOpacity: 0' : 'pointSize: 16, shapeMode: square, depositOpacity: 100, tex: read(o2)'
                     const omit = renderer === 'pointsRender' ? [] : ['pointSize', 'shapeMode', 'depositOpacity']
                     const extra = specific.split(', ').filter(entry => !omit.some(k => k in defaults && entry.startsWith(k + ':'))).join(', ')
-                    await r.compile(`search synth, render\n${sprite ? 'media(bgAlpha: 0, scaleAmt: 400).write(o2)\n' : ''}solid(color: #204080).pointsEmit(stateSize: x64).${renderer}(${extra}, ${common}).write(o0)\nrender(o0)`)
+                    const cameraStatement = `camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: ${fov}, height: 2)\n`
+                    await r.compile(`search synth, render\n${cameraStatement}${sprite ? 'media(bgAlpha: 0, scaleAmt: 400).write(o2)\n' : ''}solid(color: #204080).pointsEmit(stateSize: x64).${renderer}(${extra}, ${common}).write(o0)\nrender(o0)`)
                     r.stop(); watch(r)
                 } else {
+                    // The field of view is the camera's, written when the program compiles.
+                    const { fov, ...rendererParams } = params
                     const step = r.pipeline.graph.passes.find(p => p.effectFunc === renderer).stepIndex
-                    r.applyStepParameterValues({ [`step_${step}`]: params })
+                    r.applyStepParameterValues({ [`step_${step}`]: rendererParams })
                 }
                 const b = r.pipeline.backend
                 const xyz = new Float32Array(64 * 64 * 4), rgba = new Float32Array(xyz.length)
@@ -125,16 +135,19 @@ try {
         }
         // Billboard center geometry is derived independently, not from pointsRender.
         const particle = [[-12, 8, -10, 1, 1, 1, 1]]
-        for (const [name, change] of Object.entries({ baseline: {}, rotateX: { rotateX: 0.4 }, rotateY: { rotateY: 0.4 }, rotateZ: { rotateZ: 0.4 },
-            posX: { posX: 10 }, posY: { posY: -5 }, posZ: { posZ: 20 }, zoom: { viewScale: 1.4 }, fov: { fieldOfView: 60 } })) {
+        for (const [name, change] of Object.entries({ baseline: {}, 'rotation-x': { rotation: [degrees(0.4), 0, 0] },
+            'rotation-y': { rotation: [0, degrees(0.4), 0] }, 'rotation-z': { rotation: [0, 0, degrees(0.4)] },
+            'translation-x': { translation: [10 / 40, 0, 0] }, 'translation-y': { translation: [0, -5 / 40, 0] },
+            'translation-z': { translation: [0, 0, 20 / 40] }, zoom: { zoom: 1.4 }, fov: { fov: 60 } })) {
             const params = { ...camera, ...change, pointSize: 8 }
             const pixels = await capture(`camera-${name}`, params, particle, { parity: false })
             const actual = stats(pixels), [x, y] = projection(particle[0], params)
             assert.ok(actual.count > 0 && Math.abs(actual.x + 0.5 - x) <= 1 && Math.abs(actual.y + 0.5 - y) <= 1,
                 `${backend} ${name}: expected center ${x},${y}; got ${actual.x + 0.5},${actual.y + 0.5}`)
         }
-        for (const [name, posZ, visible] of [['in-front', 79.8, true], ['clipped', 79.95, false], ['behind', 81, false]]) {
-            const pixels = await capture(`billboard-near-${name}`, { ...camera, posZ, pointSize: 1 }, center)
+        // Perspective culls at a view depth of 0.0025 world units, 1.x's 0.1 units.
+        for (const [name, z, visible] of [['in-front', 79.8 / 40, true], ['clipped', 79.95 / 40, false], ['behind', 81 / 40, false]]) {
+            const pixels = await capture(`billboard-near-${name}`, { ...camera, translation: [0, 0, z], pointSize: 1 }, center)
             assert.equal(stats(pixels).count > 0, visible)
         }
         // Near textured red covers blue except where its central hole is transparent.
@@ -144,7 +157,7 @@ try {
         const sample = (pixels, x, y) => [...pixels.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)]
         assert.deepEqual(sample(hole, 124, 128), [0, 0, 255, 255], 'sprite hole must expose rear blue')
         assert.deepEqual(sample(hole, 143, 128), [255, 0, 0, 255], 'opaque foreground must cover rear blue')
-        const textured = { ...camera, pointSize: 48, shapeMode: 0, focalDistance: 20 }
+        const textured = { ...camera, pointSize: 48, shapeMode: 0, focalDistance: 20 / 40 }
         const sharp = await capture('multicolor-sharp', { ...textured, aperture: 0 }, center, { sprite: 'colors' })
         const soft = await capture('multicolor-defocus', { ...textured, aperture: 12 }, center, { sprite: 'colors', parity: false })
         for (const channel of [0, 1, 2]) {
@@ -159,14 +172,14 @@ try {
         for (const z of [-20, 20]) {
             const fixture = [[0, 0, z, 1, 1, 1, 1]]
             const a = await capture(`focus-${z}-sharp`, { ...camera, pointSize: 12, aperture: 0 }, fixture)
-            const b = await capture(`focus-${z}-plane`, { ...camera, pointSize: 12, aperture: 20, focalDistance: 80 - z }, fixture)
+            const b = await capture(`focus-${z}-plane`, { ...camera, pointSize: 12, aperture: 20, focalDistance: (80 - z) / 40 }, fixture)
             assert.deepEqual(a, b, 'correct focus depth must retain sharp particles')
-            const c = await capture(`focus-${z}-away`, { ...camera, pointSize: 12, aperture: 20, focalDistance: z === 20 ? 100 : 60 }, fixture)
+            const c = await capture(`focus-${z}-away`, { ...camera, pointSize: 12, aperture: 20, focalDistance: (z === 20 ? 100 : 60) / 40 }, fixture)
             assert.ok(stats(c).count > stats(a).count)
         }
         // Sample the whole aperture range and both sides of the sharp/coarse
         // handoff. One-pixel boundary quantization is allowed for spread.
-        const focusParams = { ...camera, pointSize: 8, shapeMode: 1, focalDistance: 20 }
+        const focusParams = { ...camera, pointSize: 8, shapeMode: 1, focalDistance: 20 / 40 }
         let previousWidth = 0
         for (const aperture of [0, 0.1, 1, 2, 4, 6, 8, 10, 12, 16, 20]) {
             const pixels = await capture(`aperture-sweep-${aperture}`, { ...focusParams, aperture }, center, { parity: false })
@@ -185,11 +198,12 @@ try {
         for (const control of ['sizeDistance', 'brightnessDistance']) {
             const base = await capture(`${control}-disabled`, { ...camera, pointSize: 32, [control]: 0 })
             let previous = Infinity
-            for (const distance of [500, 240, 160, 100, 80, 40]) {
+            // World units: the particle is 2 from the camera.
+            for (const distance of [12.5, 6, 4, 2.5, 2, 1]) {
                 const pixels = await capture(`${control}-${distance}`, { ...camera, pointSize: 32, [control]: distance }, center, { compile: false })
                 const value = control === 'sizeDistance' ? stats(pixels).count : stats(pixels).mass
                 assert.ok(value <= previous, `${control}: fade must be monotonic`)
-                if (distance <= 80) assert.equal(value, 0, `${control}: cutoff is at camera distance80`)
+                if (distance <= 2) assert.equal(value, 0, `${control}: cutoff is at camera distance 2`)
                 else assert.ok(value > 0)
                 previous = value
             }
@@ -209,15 +223,15 @@ try {
         }
         let first = true
         for (const [index, mode] of [
-            { viewMode: 2, blendMode: 0, aperture: 20, shapeMode: 0, rotateY: 0.3 },
-            { viewMode: 2, blendMode: 1, aperture: 20, shapeMode: 0, rotateY: 0.6 },
-            { viewMode: 0, blendMode: 1, aperture: 20, shapeMode: 0, rotateY: 0.6 },
-            { viewMode: 1, blendMode: 0, aperture: 20, shapeMode: 3, rotateY: 0.3 },
-            { viewMode: 2, blendMode: 0, aperture: 0, shapeMode: 0, rotateY: 0 },
-            { viewMode: 2, blendMode: 1, aperture: 20, shapeMode: 3, rotateY: 0 },
-            { viewMode: 2, blendMode: 0, aperture: 20, shapeMode: 0, rotateY: 0.3 }
+            { viewMode: 2, blendMode: 0, aperture: 20, shapeMode: 0, rotation: [0, degrees(0.3), 0] },
+            { viewMode: 2, blendMode: 1, aperture: 20, shapeMode: 0, rotation: [0, degrees(0.6), 0] },
+            { viewMode: 0, blendMode: 1, aperture: 20, shapeMode: 0, rotation: [0, degrees(0.6), 0] },
+            { viewMode: 1, blendMode: 0, aperture: 20, shapeMode: 3, rotation: [0, degrees(0.3), 0] },
+            { viewMode: 2, blendMode: 0, aperture: 0, shapeMode: 0, rotation: [0, 0, 0] },
+            { viewMode: 2, blendMode: 1, aperture: 20, shapeMode: 3, rotation: [0, 0, 0] },
+            { viewMode: 2, blendMode: 0, aperture: 20, shapeMode: 0, rotation: [0, degrees(0.3), 0] }
         ].entries()) {
-            const params = { ...camera, focalDistance: 1, pointSize: 24, ...mode }
+            const params = { ...camera, focalDistance: 1 / 40, pointSize: 24, ...mode }
             const live = await capture(`transition-${index}`, params, [[0.5, 0.5, 0, 1, 1, 1, 1]], { compile: first, sprite: 'colors', parity: false })
             first = false
             const fresh = await capture('reference', params, [[0.5, 0.5, 0, 1, 1, 1, 1]], { which: 1, sprite: 'colors' })
@@ -233,7 +247,7 @@ try {
                 cases.push({ key, expr: 'osc(type: oscKind.square)', samples: [[0.25, 0], [0.75, max], [0.25, 0]] })
             }
             for (const { key, expr, samples } of cases) {
-                const params = { ...camera, ...(renderer === 'pointsBillboardRender' ? { focalDistance: 1, pointSize: 24, shapeMode: 0, aperture: 20 } : {}) }
+                const params = { ...camera, ...(renderer === 'pointsBillboardRender' ? { focalDistance: 1 / 40, pointSize: 24, shapeMode: 0, aperture: 20 } : {}) }
                 let first = true
                 for (const [time, value] of samples) {
                     const fixture = [[0.35, 0.45, 0, 1, 1, 1, 1]], sprite = renderer === 'pointsBillboardRender' ? 'colors' : null
@@ -325,10 +339,11 @@ try {
         const isolated = await page.evaluate(async () => {
             const r = renderers[0]; r.resize(256, 256)
             await r.compile(`search synth, render
+camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
 solid(color: #ff0000).pointsEmit(stateSize: x64, layout: grid, resetState: true)
- .pointsBillboardRender(viewMode: ortho, rotateX: 0.4, blendMode: alpha, density: 100, pointSize: 2, intensity: 0, inputIntensity: 0).write(o0)
+ .pointsBillboardRender(viewMode: ortho, rotation: [22.918312, 0, 0], blendMode: alpha, density: 100, pointSize: 2, intensity: 0, inputIntensity: 0).write(o0)
 solid(color: #0000ff).pointsEmit(stateSize: x128, layout: grid, resetState: true)
- .pointsBillboardRender(viewMode: perspective, posX: 10, blendMode: additive, density: 100, pointSize: 2, intensity: 0, inputIntensity: 0).write(o1)
+ .pointsBillboardRender(viewMode: perspective, translation: [0.25, 0, 0], blendMode: additive, density: 100, pointSize: 2, intensity: 0, inputIntensity: 0).write(o1)
 render(o0)`)
             r.stop(); watch(r); r.render(0)
             const p = r.pipeline, b = p.backend
@@ -341,7 +356,7 @@ render(o0)`)
             const before = await image('o1'), original = await image('o0')
             const emitter = p.graph.passes.find(pass => pass.effectFunc === 'pointsEmit').stepIndex
             const renderer = p.graph.passes.find(pass => pass.effectFunc === 'pointsBillboardRender').stepIndex
-            r.applyStepParameterValues({ [`step_${emitter}`]: { stateSize: 128 }, [`step_${renderer}`]: { posX: 12, rotateY: 0.8, blendMode: 0 } })
+            r.applyStepParameterValues({ [`step_${emitter}`]: { stateSize: 128 }, [`step_${renderer}`]: { translation: [0.3, 0, 0], rotation: [17.188734, 45.836624, 0], blendMode: 0 } })
             r.render(0)
             const after = await image('o1'), changed = await image('o0')
             return { before, after, original, changed, sizesBefore, sizesAfter: dimensions() }

@@ -123,7 +123,7 @@ try {
                     ', threshold: 0, ambient: 1, diffuseIntensity: 0, specularIntensity: 0', undefined, '35.523383, 28.64789')
                 assert.ok(hitCount(original) > 100, 'white heightfield must render')
                 const uploaded = await page.evaluate(() => Array.from(new Uint32Array(Float32Array.from(
-                    r.pipeline._withLandscapeRadians({ uniforms: { rotation: [35.523383, 28.64789, 0] } }).uniforms.rotation).buffer)))
+                    r.pipeline._withRotationRadians({ uniforms: { rotation: [35.523383, 28.64789, 0] } }).uniforms.rotation).buffer)))
                 assert.deepEqual(uploaded.slice(0, 2), Array.from(new Uint32Array(Float32Array.of(0.62, 0.5).buffer)),
                     'the rotation must reach the shader as 1.x\'s radians')
                 // These rays refine very close to the empty side of a slab.

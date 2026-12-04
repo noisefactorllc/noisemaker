@@ -75,25 +75,26 @@ try {
                 if (lost) throw new Error('GPU device lost during FPS acceptance')
             }
             const cases = []
+            // Distances in world units; the content turns in degrees.
+            const degrees = radians => radians * 180 / Math.PI
             for (const parameters of depthSort ? [
-                { blendMode: 1, aperture: 0, focalDistance: 65 },
+                { blendMode: 1, aperture: 0, focalDistance: 1.625 },
                 { blendMode: 1, aperture: 0, animatedCamera: true }
             ] : [
-                { aperture: 0, focalDistance: 65 },
-                { aperture: 1.5, focalDistance: 65 },
-                { aperture: 20, focalDistance: 65 },
-                { aperture: 20, focalDistance: 200 },
-                { aperture: 20, focalDistance: 500 },
+                { aperture: 0, focalDistance: 1.625 },
+                { aperture: 1.5, focalDistance: 1.625 },
+                { aperture: 20, focalDistance: 1.625 },
+                { aperture: 20, focalDistance: 5 },
+                { aperture: 20, focalDistance: 12.5 },
                 { animated: true }
             ]) {
                 const renderFrame = frame => {
                     if (parameters.animated) apply({
                         aperture: 10 + 10 * Math.sin(frame * 0.08),
-                        focalDistance: 250 + 249 * Math.sin(frame * 0.05)
+                        focalDistance: (250 + 249 * Math.sin(frame * 0.05)) / 40
                     })
                     if (parameters.animatedCamera) apply({
-                        rotateX: 0.55 + 0.2 * Math.sin(frame * 0.06),
-                        rotateY: 0.5 * Math.sin(frame * 0.08)
+                        rotation: [degrees(0.55 + 0.2 * Math.sin(frame * 0.06)), degrees(0.5 * Math.sin(frame * 0.08)), 0]
                     })
                     renderer.render((frame % 100) / 100)
                 }

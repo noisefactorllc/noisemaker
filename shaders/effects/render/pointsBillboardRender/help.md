@@ -22,17 +22,12 @@ Each particle is rendered as a quad with a procedural SDF shape or external text
 | intensity | float | 75 | 0-100 | Trail intensity |
 | inputIntensity | float | 10.15 | 0-100 | Input mix |
 | viewMode | int | flat | flat/ortho/perspective | View |
-| rotateX | float | 0.3 | 0-6.283185 | Rotate X |
-| rotateY | float | 0 | 0-6.283185 | Rotate Y |
-| rotateZ | float | 0 | 0-6.283185 | Rotate Z |
-| viewScale | float | 0.8 | 0.1-10 | Zoom |
-| posX | float | 0 | -50-50 | Pos X |
-| posY | float | 0 | -50-50 | Pos Y |
-| posZ | float | 0 | -200-200 | Move the landscape toward or away from the camera; positive values move it closer |
-| fieldOfView | float | 60 | 10-150 | Vertical perspective field of view in degrees |
-| sizeDistance | float | 0 | 0-500 | Distance at which particle size reaches zero; 0 disables the fade |
-| brightnessDistance | float | 0 | 0-500 | Distance at which brightness and alpha reach zero; 0 disables the fade |
+| rotation | vec3 | 17.1887, 0, 0 | 0-360 per component | Turns the content about its centre, in degrees, X then Y then Z |
+| translation | vec3 | 0, 0, 0 | -100-100 per component | Moves the turned content, in world units |
+| zoom | float | 0.8 | 0.01-100 | Scales the projected image about its centre |
+| sizeDistance | float | 0 | 0-12.5 | Distance from the camera, in world units, at which particle size reaches zero; 0 disables the fade |
+| brightnessDistance | float | 0 | 0-12.5 | Distance from the camera, in world units, at which brightness and alpha reach zero; 0 disables the fade |
 | aperture | float | 0 | 0-20 | Defocus strength in pixels; 0 keeps particles sharp |
-| focalDistance | float | 80 | 1-500 | Distance along the camera axis where particles stay sharp |
+| focalDistance | float | 2 | 0-12.5 | Depth along the camera's view, in world units, where particles stay sharp |
 
-Perspective mode uses world coordinates, with the camera at Z=80 looking down the negative Z axis. Rotations apply first; X, Y, and Z offsets then move the scene in camera space. Use `heightGrid()` after `pointsEmit()` to create an XZ landscape with Y elevation. The distance fades use distance from the camera; focus uses depth along its viewing axis. Set trail intensity to 0 for clean camera movement. Flat mode ignores distance controls. Orthographic mode keeps its existing coordinate interpretation.
+The orthographic and perspective modes show the content through the program's camera, which `camera(…)` declares (or the scene's `camera()` node), and which `pointsRender` and the other 3D renderers share. Agent positions map to world units by dividing by 40. `rotation` and `translation` place the content in the world; the camera's `fov` sets the perspective view and its `height` the orthographic one. Use `heightGrid()` after `pointsEmit()` to create an XZ landscape with Y elevation. The distance fades use the distance from the camera; focus uses the depth along its view; both run in the orthographic mode too. Perspective clips particles at or behind a view depth of 0.0025 world units, with no far plane, and sizes each one by its depth, at its own size 2 world units from a 60 degree camera. Set trail intensity to 0 for clean camera movement. Flat mode ignores `rotation`, `translation`, `zoom`, the camera and the distance controls, and in a tiled export it takes the tile as an image offset.

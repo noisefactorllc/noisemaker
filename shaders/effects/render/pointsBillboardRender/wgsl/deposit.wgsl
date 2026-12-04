@@ -1,7 +1,9 @@
 // Billboard Deposit Shader - Scatter agents as billboard quads
 
 struct Uniforms {
+    fullResolution: vec2<f32>,
     resolution: vec2<f32>,
+    tileOffset: vec2<f32>,
     shapeMode: i32,
     depositOpacity: f32,
     density: f32,
@@ -9,18 +11,21 @@ struct Uniforms {
     sizeVariation: f32,
     rotationVar: f32,
     seed: i32,
-    rotateX: f32,
-    rotateY: f32,
-    rotateZ: f32,
-    viewScale: f32,
-    posX: f32,
-    posY: f32,
-    posZ: f32,
-    fieldOfView: f32,
+    // 3D view: the content's own transform, read through the program camera
+    rotation: vec3<f32>,     // radians (the host converts the parameter's degrees), about the content's centre, X then Y then Z
+    translation: vec3<f32>,  // world units
+    zoom: f32,               // image scale about its centre
+    // Distances, in world units
     sizeDistance: f32,
     brightnessDistance: f32,
     aperture: f32,
     focalDistance: f32,
+    // The program camera's view globals
+    viewMatrix: mat4x4<f32>,
+    projectionMatrix: mat4x4<f32>,
+    viewTanHalfFov: f32,
+    viewOrthoHeight: f32,
+    aspect: f32,
 };
 
 struct VertexOutput {
@@ -43,6 +48,23 @@ fn hash_uint_bb(seed: u32) -> u32 {
 
 fn hash(n: f32) -> f32 {
     return f32(hash_uint_bb(bitcast<u32>(n + f32(u.seed)))) / 4294967295.0;
+}
+
+// Rotate about X, then Y, then Z (R = Rz * Ry * Rx), angles in radians.
+fn rotateXYZ(q: vec3<f32>, a: vec3<f32>) -> vec3<f32> {
+    var p = vec3<f32>(q.x, q.y * cos(a.x) - q.z * sin(a.x), q.y * sin(a.x) + q.z * cos(a.x));
+    p = vec3<f32>(p.x * cos(a.y) + p.z * sin(a.y), p.y, -p.x * sin(a.y) + p.z * cos(a.y));
+    return vec3<f32>(p.x * cos(a.z) - p.y * sin(a.z), p.x * sin(a.z) + p.y * cos(a.z), p.z);
+}
+
+// A point of the full image, in normalized device coordinates, as this
+// target's clip position. The program camera's projection maps the plane at
+// view depth 1 onto the full image, so the result carries a tile's
+// sub-frustum and the backend's clip conversion. Depth is 0: particles write
+// none, and clip by their own distances.
+fn imageToClip(ndc: vec2<f32>) -> vec4<f32> {
+    let clip = u.projectionMatrix * vec4<f32>(ndc.x * u.aspect * u.viewTanHalfFov, ndc.y * u.viewTanHalfFov, -1.0, 1.0);
+    return vec4<f32>(clip.xy, 0.0, clip.w);
 }
 
 @vertex
@@ -100,65 +122,51 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
         return out;
     }
     
-    var clipPos: vec2<f32>;
-    var cameraDepth = 80.0;
+    // The center in the full image's normalized device coordinates
+    var ndc: vec2<f32>;
+    var cameraDepth = 0.0;
     var cameraDistance = 0.0;
     var projectedScale = 1.0;
-    
+
     if (VIEW_MODE == 0) {
-        // 2D mode: positions are normalized 0..1
-        clipPos = vec2<f32>(pos.x * 2.0 - 1.0, 1.0 - pos.y * 2.0);
+        // 2D mode: positions are normalized 0..1 across the full image
+        ndc = pos.xy * 2.0 - 1.0;
     } else {
-        // 3D mode: apply rotation and orthographic projection
         var p = pos.xyz;
-        
+
         // Detect if this is a 2D system or 3D attractor
         let is2DSystem = VIEW_MODE == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0;
-        
+
         if (is2DSystem) {
             p = vec3<f32>(p.x - 0.5, p.y - 0.5, 0.0);
         }
-        
-        // Apply rotation around X axis
-        let cosX = cos(u.rotateX);
-        let sinX = sin(u.rotateX);
-        p = vec3<f32>(p.x, p.y * cosX - p.z * sinX, p.y * sinX + p.z * cosX);
-        
-        // Apply rotation around Y axis
-        let cosY = cos(u.rotateY);
-        let sinY = sin(u.rotateY);
-        p = vec3<f32>(p.x * cosY + p.z * sinY, p.y, -p.x * sinY + p.z * cosY);
-        
-        // Apply rotation around Z axis
-        let cosZ = cos(u.rotateZ);
-        let sinZ = sin(u.rotateZ);
-        p = vec3<f32>(p.x * cosZ - p.y * sinZ, p.x * sinZ + p.y * cosZ, p.z);
-        
-        // Apply X/Y offset after rotation
-        p.x = p.x + u.posX;
-        p.y = p.y + u.posY;
-        p.z += u.posZ;
-        cameraDepth = 80.0 - p.z;
-        cameraDistance = length(vec3f(p.xy, cameraDepth));
-        
-        // Orthographic projection with scale
+
+        // Content to world: agent units over 40, rotated about the content's
+        // centre, then moved. Then into the program camera's view. The depth
+        // terms read the view depth and distance, in world units, in every 3D mode.
+        let world = rotateXYZ(p / 40.0, u.rotation) + u.translation;
+        let v = (u.viewMatrix * vec4<f32>(world, 1.0)).xyz;
+        cameraDepth = -v.z;
+        cameraDistance = length(v);
+
         if (VIEW_MODE == 2) {
-            if (cameraDepth <= 0.1) {
+            // Perspective: cull at a view depth of 0.0025 world units, before division.
+            if (cameraDepth <= 0.0025) {
                 out.position = vec4f(2.0, 2.0, 0.0, 1.0);
                 out.color = vec4f(0.0);
                 out.spriteUV = vec2f(0.0);
                 return out;
             }
-            let focalLength = 1.0 / tan(clamp(u.fieldOfView, 10.0, 150.0) * 0.00872664626);
-            clipPos = p.xy * focalLength * u.viewScale / cameraDepth;
-            clipPos.x *= u.resolution.y / u.resolution.x;
-            projectedScale = 80.0 * focalLength * u.viewScale / (1.732050808 * cameraDepth);
-        } else if (is2DSystem) {
-            clipPos = p.xy * 3.5 * u.viewScale;
+            ndc = v.xy / (cameraDepth * u.viewTanHalfFov * vec2<f32>(u.aspect, 1.0));
+            // Point size is normalized to the size at 2 world units under a 60 degree view.
+            projectedScale = 2.0 * u.zoom / (u.viewTanHalfFov * 1.732050808 * cameraDepth);
         } else {
-            clipPos = p.xy / 40.0 * u.viewScale;
+            // Orthographic: aspect-correct, with the camera's height. A 2D
+            // system projects at 140 times its view position.
+            let viewXY = select(v.xy, v.xy * 140.0, is2DSystem);
+            ndc = 2.0 * viewXY / (u.viewOrthoHeight * vec2<f32>(u.aspect, 1.0));
         }
-        clipPos.y = -clipPos.y;
+        ndc = ndc * u.zoom;
     }
     
     // Per-particle size variation (seeded deterministic)
@@ -170,7 +178,7 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     if (VIEW_MODE != 0) {
         if (u.sizeDistance > 0.0) { sizeFade = 1.0 - smoothstep(0.0, u.sizeDistance, cameraDistance); }
         if (u.brightnessDistance > 0.0) { brightnessFade = 1.0 - smoothstep(0.0, u.brightnessDistance, cameraDistance); }
-        blurPixels = min(32.0, u.aperture * abs(cameraDepth - u.focalDistance) / max(abs(cameraDepth), 0.1));
+        blurPixels = min(32.0, u.aperture * abs(cameraDepth - u.focalDistance) / max(abs(cameraDepth), 0.0025));
     }
     let baseSize = u.pointSize * sizeMultiplier * projectedScale;
     // Keep the source square padding only for textured spatial nodes.
@@ -194,12 +202,12 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     
     // Per-particle rotation (seeded deterministic)
     let rotationNoise = hash(f32(particleID) + 1234.5);
-    let rotation = (u.rotationVar / 100.0) * rotationNoise * 6.283185; // 0 to 2π
-    
-    // Convert pixel size to clip-space units
-    let pixelToClip = 2.0 / u.resolution;
+    let spriteAngle = (u.rotationVar / 100.0) * rotationNoise * 6.283185; // 0 to 2π
+
+    // Convert pixel size to the full image's normalized device units
+    let pixelToNdc = 2.0 / u.fullResolution;
     let halfSize = finalSize * 0.5;
-    let sizeClip = halfSize * pixelToClip;
+    let sizeNdc = halfSize * pixelToNdc;
     
     // Quad vertex offsets (two triangles: 0-1-2, 2-1-3)
     var offsets: array<vec2<f32>, 6>;
@@ -213,18 +221,26 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     let offset = offsets[vertexInQuad];
     
     // Apply rotation to offset
-    let cosR = cos(rotation);
-    let sinR = sin(rotation);
+    let cosR = cos(spriteAngle);
+    let sinR = sin(spriteAngle);
     let rotatedOffset = vec2<f32>(
         offset.x * cosR - offset.y * sinR,
         offset.x * sinR + offset.y * cosR
     );
-    
-    // Scale offset and add to center position
-    // WebGPU clip y runs opposite to GL's, as clipPos.y already does
-    let finalPos = clipPos + vec2<f32>(rotatedOffset.x, -rotatedOffset.y) * sizeClip;
-    
-    out.position = vec4<f32>(finalPos, 0.0, 1.0);
+
+    // Scale offset, add to center position, and place the corner on the target
+    if (VIEW_MODE == 0) {
+        // Flat mode takes a tiled export's tile as an image offset. Untiled,
+        // the scale is exactly 1 and the shift exactly 0, so the corner is
+        // written directly, with no projection round trip. WebGPU clip y
+        // runs opposite to GL's, so the corner and its shift change sign in y.
+        let corner = vec2<f32>(ndc.x, -ndc.y) + vec2<f32>(rotatedOffset.x, -rotatedOffset.y) * sizeNdc;
+        let tileScale = u.fullResolution / u.resolution;
+        let tileShift = (u.fullResolution - 2.0 * u.tileOffset - u.resolution) / u.resolution;
+        out.position = vec4<f32>(corner.x * tileScale.x + tileShift.x, corner.y * tileScale.y - tileShift.y, 0.0, 1.0);
+    } else {
+        out.position = imageToClip(ndc + rotatedOffset * sizeNdc);
+    }
     out.color = col * brightnessFade * layerWeight;
     
     // Sprite UV coordinates (0-1 range)

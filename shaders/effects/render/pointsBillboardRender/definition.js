@@ -173,54 +173,46 @@ export default new Effect({
                 "category": "view"
             }
         },
-        "rotateX": {
-            "type": "float",
-            "default": 0.3,
-            "uniform": "rotateX",
+        "rotation": {
+            "type": "vec3",
+            "default": [
+                17.1887,
+                0,
+                0
+            ],
+            "uniform": "rotation",
             "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
+            "max": 360,
             "ui": {
-                "label": "rotate x",
-                "control": "slider",
+                "label": "rotation",
+                "control": "vector3",
                 "category": "view",
                 "enabledBy": "viewMode"
             }
         },
-        "rotateY": {
-            "type": "float",
-            "default": 0,
-            "uniform": "rotateY",
-            "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
+        "translation": {
+            "type": "vec3",
+            "default": [
+                0,
+                0,
+                0
+            ],
+            "uniform": "translation",
+            "min": -100,
+            "max": 100,
             "ui": {
-                "label": "rotate y",
-                "control": "slider",
+                "label": "translation",
+                "control": "vector3",
                 "category": "view",
                 "enabledBy": "viewMode"
             }
         },
-        "rotateZ": {
-            "type": "float",
-            "default": 0,
-            "uniform": "rotateZ",
-            "min": 0,
-            "max": 6.283185,
-            "step": 0.01,
-            "ui": {
-                "label": "rotate z",
-                "control": "slider",
-                "category": "view",
-                "enabledBy": "viewMode"
-            }
-        },
-        "viewScale": {
+        "zoom": {
             "type": "float",
             "default": 0.8,
-            "uniform": "viewScale",
-            "min": 0.1,
-            "max": 10,
+            "uniform": "zoom",
+            "min": 0.01,
+            "max": 100,
             "step": 0.01,
             "ui": {
                 "label": "zoom",
@@ -229,72 +221,13 @@ export default new Effect({
                 "enabledBy": "viewMode"
             }
         },
-        "posX": {
-            "type": "float",
-            "default": 0,
-            "uniform": "posX",
-            "min": -50,
-            "max": 50,
-            "step": 0.1,
-            "ui": {
-                "label": "pos x",
-                "control": "slider",
-                "category": "view",
-                "enabledBy": "viewMode"
-            }
-        },
-        "posY": {
-            "type": "float",
-            "default": 0,
-            "uniform": "posY",
-            "min": -50,
-            "max": 50,
-            "step": 0.1,
-            "ui": {
-                "label": "pos y",
-                "control": "slider",
-                "category": "view",
-                "enabledBy": "viewMode"
-            }
-        },
-        "posZ": {
-            "type": "float",
-            "default": 0,
-            "uniform": "posZ",
-            "min": -200,
-            "max": 200,
-            "step": 0.1,
-            "ui": {
-                "label": "pos z",
-                "control": "slider",
-                "category": "view",
-                "enabledBy": "viewMode"
-            }
-        },
-        "fieldOfView": {
-            "type": "float",
-            "default": 60,
-            "uniform": "fieldOfView",
-            "min": 10,
-            "max": 150,
-            "step": 1,
-            "ui": {
-                "label": "field of view",
-                "control": "slider",
-                "category": "view",
-                "enabledBy": {
-                    "param": "viewMode",
-                    "eq": 2
-                }
-            }
-        },
         "sizeDistance": {
             "type": "float",
             "default": 0,
             "uniform": "sizeDistance",
             "min": 0,
-            "max": 500,
-            "step": 1,
+            "max": 12.5,
+            "step": 0.025,
             "ui": {
                 "label": "size fade distance",
                 "control": "slider",
@@ -307,8 +240,8 @@ export default new Effect({
             "default": 0,
             "uniform": "brightnessDistance",
             "min": 0,
-            "max": 500,
-            "step": 1,
+            "max": 12.5,
+            "step": 0.025,
             "ui": {
                 "label": "brightness fade distance",
                 "control": "slider",
@@ -332,11 +265,11 @@ export default new Effect({
         },
         "focalDistance": {
             "type": "float",
-            "default": 80,
+            "default": 2,
             "uniform": "focalDistance",
-            "min": 1,
-            "max": 500,
-            "step": 1,
+            "min": 0,
+            "max": 12.5,
+            "step": 0.025,
             "ui": {
                 "label": "focal dist",
                 "control": "slider",
@@ -383,9 +316,8 @@ export default new Effect({
                 },
                 "uniforms": {
                     "viewMode": "viewMode",
-                    "rotateX": "rotateX",
-                    "rotateY": "rotateY",
-                    "posZ": "posZ"
+                    "rotation": "rotation",
+                    "translation": "translation"
                 },
                 "outputs": {
                     "fragColor": "depthOrderA"
@@ -562,14 +494,9 @@ export default new Effect({
                     "rotationVar": "rotationVar",
                     "seed": "seed",
                     "viewMode": "viewMode",
-                    "rotateX": "rotateX",
-                    "rotateY": "rotateY",
-                    "rotateZ": "rotateZ",
-                    "viewScale": "viewScale",
-                    "posX": "posX",
-                    "posY": "posY",
-                    "posZ": "posZ",
-                    "fieldOfView": "fieldOfView",
+                    "rotation": "rotation",
+                    "translation": "translation",
+                    "zoom": "zoom",
                     "sizeDistance": "sizeDistance",
                     "brightnessDistance": "brightnessDistance",
                     "aperture": "aperture",
@@ -649,14 +576,9 @@ export default new Effect({
                     "rotationVar": "rotationVar",
                     "seed": "seed",
                     "viewMode": "viewMode",
-                    "rotateX": "rotateX",
-                    "rotateY": "rotateY",
-                    "rotateZ": "rotateZ",
-                    "viewScale": "viewScale",
-                    "posX": "posX",
-                    "posY": "posY",
-                    "posZ": "posZ",
-                    "fieldOfView": "fieldOfView",
+                    "rotation": "rotation",
+                    "translation": "translation",
+                    "zoom": "zoom",
                     "sizeDistance": "sizeDistance",
                     "brightnessDistance": "brightnessDistance",
                     "aperture": "aperture",
@@ -712,14 +634,9 @@ export default new Effect({
                     "rotationVar": "rotationVar",
                     "seed": "seed",
                     "viewMode": "viewMode",
-                    "rotateX": "rotateX",
-                    "rotateY": "rotateY",
-                    "rotateZ": "rotateZ",
-                    "viewScale": "viewScale",
-                    "posX": "posX",
-                    "posY": "posY",
-                    "posZ": "posZ",
-                    "fieldOfView": "fieldOfView",
+                    "rotation": "rotation",
+                    "translation": "translation",
+                    "zoom": "zoom",
                     "sizeDistance": "sizeDistance",
                     "brightnessDistance": "brightnessDistance",
                     "aperture": "aperture",

@@ -60,9 +60,12 @@ try {
             else if (!png.data.equals(captures.get(name))) failures.push(`${name}: backend pixels must match exactly`)
         }
 
+        // The 1.x camera at Z=80, written as the program camera: the views
+        // and point sizes are 1.x's.
         const dsl = (view, mode, extra = '') => `search synth, render
+camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
 solid(color: #804020).pointsEmit(stateSize: x64, layout: center, resetState: true)
-  .pointsBillboardRender(viewMode: ${view}, rotateX: 0, shapeMode: square, pointSize: 16,
+  .pointsBillboardRender(viewMode: ${view}, rotation: [0, 0, 0], shapeMode: square, pointSize: 16,
     blendMode: ${mode}, density: 100, depositOpacity: 20, intensity: 0, inputIntensity: 0${extra}).write(o0)
 render(o0)`
         for (const view of ['flat', 'ortho', 'perspective']) {
@@ -92,9 +95,9 @@ render(o0)`
         await capture('automated-additive', dsl('flat', 'osc(type: oscKind.square)'), null, [255, 255, 255, 255])
         await capture('automated-alpha', null, null, [128, 64, 32, 255], 'o0', 0.75)
         await capture('automated-additive-again', null, null, [255, 255, 255, 255], 'o0', 0.25)
-        await capture('defocused-additive', dsl('perspective', 'additive', ', aperture: 20, focalDistance: 1'), null, [255, 255, 255, 255])
+        await capture('defocused-additive', dsl('perspective', 'additive', ', aperture: 20, focalDistance: 0.025'), null, [255, 255, 255, 255])
         // Separate instances must retain their own blend selection in one graph.
-        const mixed = `${dsl('flat', 'additive').split('render(o0)')[0]}
+        const mixed = `${dsl('flat', 'additive').split('\nrender(o0)')[0]}
 solid(color: #804020).pointsEmit(stateSize: x64, layout: center, resetState: true)
   .pointsBillboardRender(blendMode: alpha, density: 100, shapeMode: square, pointSize: 16,
     depositOpacity: 20, intensity: 0, inputIntensity: 0).write(o1)

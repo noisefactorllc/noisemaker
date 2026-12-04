@@ -324,27 +324,23 @@ pointsRender
    * - ``viewMode``
      - enum
      - flat
-     - Viewport mode: flat (2D), ortho (fixed 3D rotation), or perspective (movable camera)
-   * - ``rotateX/Y/Z``
-     - float
-     - varies
-     - 3D rotation in radians (when viewMode=ortho or perspective)
-   * - ``viewScale``
+     - Viewport mode: flat (2D), ortho or perspective, the last two through
+       the program's camera (see :ref:`shader-language-camera`)
+   * - ``rotation``
+     - vec3
+     - [17.1887, 0, 0]
+     - Turns the content about its centre, in degrees, X then Y then Z (when
+       viewMode=ortho or perspective)
+   * - ``translation``
+     - vec3
+     - [0, 0, 0]
+     - Moves the turned content, in world units: agent positions over 40
+       (when viewMode=ortho or perspective)
+   * - ``zoom``
      - float
      - 0.8
-     - Zoom factor for ortho view; perspective view uses ``fieldOfView`` instead
-   * - ``posX/Y``
-     - float
-     - 0.0
-     - Camera position offset (when viewMode=ortho or perspective)
-   * - ``posZ``
-     - float
-     - 0.0
-     - Camera position offset along the depth axis (when viewMode=perspective)
-   * - ``fieldOfView``
-     - float
-     - 60.0
-     - Perspective camera field of view in degrees (when viewMode=perspective)
+     - Scales the projected image about its centre (when viewMode=ortho or
+       perspective); the camera's ``fov`` and ``height`` set the view itself
 
 **Internal Passes:**
 
@@ -404,16 +400,17 @@ texture or a procedural shape, size and rotation variation, and (in
      - float
      - 20.0
      - Per-billboard opacity contribution
-   * - ``viewMode`` / ``rotateX/Y/Z`` / ``viewScale`` / ``posX/Y/Z`` / ``fieldOfView``
+   * - ``viewMode`` / ``rotation`` / ``translation`` / ``zoom``
      - —
      - —
-     - Same camera model as ``pointsRender`` (flat / ortho / perspective)
+     - Same model as ``pointsRender`` (flat / ortho / perspective, through
+       the program's camera)
    * - ``sizeDistance`` / ``brightnessDistance``
      - float
      - 0.0
-     - When viewMode is ortho or perspective: distance (world units) over
-       which billboards shrink / dim as camera distance grows; 0 disables
-       the fade
+     - When viewMode is ortho or perspective: camera distance, in world
+       units (0 to 12.5), at which billboards shrink / dim to nothing; 0
+       disables the fade
    * - ``aperture``
      - float
      - 0.0
@@ -421,9 +418,9 @@ texture or a procedural shape, size and rotation variation, and (in
        disables it
    * - ``focalDistance``
      - float
-     - 80.0
-     - When viewMode is ortho or perspective: camera distance that stays in
-       focus when ``aperture`` > 0
+     - 2.0
+     - When viewMode is ortho or perspective: depth along the camera's view,
+       in world units (0 to 12.5), that stays in focus when ``aperture`` > 0
 
 ``blendMode: alpha`` sorts agents back-to-front every frame (a GPU merge
 sort over their camera-space depth) before drawing, so overlapping

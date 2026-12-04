@@ -9124,7 +9124,7 @@
         "points/heightGrid",
         "render/pointsBillboardRender"
       ],
-      "dsl": "search synth, points, render\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).pointsBillboardRender(viewMode: perspective, rotateX: 0.55, posY: -12, posZ: 10, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, sizeDistance: 160, brightnessDistance: 200, aperture: 0.5, focalDistance: 80).write(o0)\nrender(o0)",
+      "dsl": "search synth, points, render\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         96,
@@ -9143,7 +9143,7 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": "search synth, points, render\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).pointsBillboardRender(viewMode: perspective, rotateX: 0.55, posY: -12, posZ: 10, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, sizeDistance: 160, brightnessDistance: 200, aperture: 0.5, focalDistance: 80).write(o0)\nrender(o0)",
+      "withoutTarget": "search synth, points, render\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
       "seeds": [
         [
           "render.pointsEmit",
@@ -9773,7 +9773,7 @@
         "points/heightGrid",
         "render/pointsBillboardRender"
       ],
-      "dsl": "search synth, points, render\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).pointsBillboardRender(blendMode: alpha, depositOpacity: 100, viewMode: ortho, shapeMode: star, rotateX: 0.55, posY: -12, posZ: 10, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, sizeDistance: 160, brightnessDistance: 200, aperture: 0.5, focalDistance: 80).write(o0)\nrender(o0)",
+      "dsl": "search synth, points, render\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).pointsBillboardRender(blendMode: alpha, depositOpacity: 100, viewMode: ortho, shapeMode: star, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         96,
@@ -9809,17 +9809,25 @@
           "depositOpacity": 100,
           "viewMode": 1,
           "shapeMode": 6,
-          "rotateX": 0.55,
-          "posY": -12,
-          "posZ": 10,
+          "rotation": [
+            31.512679,
+            0,
+            0
+          ],
+          "translation": [
+            0,
+            -0.3,
+            0.25
+          ],
+          "zoom": 0.8,
           "pointSize": 2,
           "density": 100,
           "intensity": 0,
           "inputIntensity": 0,
-          "sizeDistance": 160,
-          "brightnessDistance": 200,
+          "sizeDistance": 4,
+          "brightnessDistance": 5,
           "aperture": 0.5,
-          "focalDistance": 80
+          "focalDistance": 2
         }
       ],
       "expectedAlpha": {
@@ -9913,7 +9921,7 @@
         "points/heightGrid",
         "render/pointsRender"
       ],
-      "dsl": "search synth, points, render\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 64, heightScale: 18).pointsRender(viewMode: perspective, rotateX: 0.55, posY: -10, posZ: 12, fieldOfView: 75, density: 100, intensity: 0, inputIntensity: 0, matteOpacity: 0).write(o0)\nrender(o0)",
+      "dsl": "search synth, points, render\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 75, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 64, heightScale: 18).pointsRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.25, 0.3), zoom: 0.8, density: 100, intensity: 0, inputIntensity: 0, matteOpacity: 0).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         160,
@@ -9942,10 +9950,17 @@
       "parameters": [
         {
           "viewMode": 2,
-          "rotateX": 0.55,
-          "posY": -10,
-          "posZ": 12,
-          "fieldOfView": 75,
+          "rotation": [
+            31.512679,
+            0,
+            0
+          ],
+          "translation": [
+            0,
+            -0.25,
+            0.3
+          ],
+          "zoom": 0.8,
           "density": 100,
           "intensity": 0,
           "inputIntensity": 0,

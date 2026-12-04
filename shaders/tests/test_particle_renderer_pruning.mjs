@@ -32,7 +32,7 @@ try {
         const dsl = (renderer, view = 'flat') => `search synth, render
 solid(color: #804020).pointsEmit(stateSize: x64, layout: center, resetState: true)
   .${renderer}(viewMode: ${view}, density: 100, intensity: 0, inputIntensity: 0${renderer === 'pointsBillboardRender'
-    ? ', tex: solid(color: #ffffff), shapeMode: square, pointSize: 8, depositOpacity: 20, focalDistance: 1' : ', matteOpacity: 0'}).write(o0)
+    ? ', tex: solid(color: #ffffff), shapeMode: square, pointSize: 8, depositOpacity: 20, focalDistance: 0.025' : ', matteOpacity: 0'}).write(o0)
 render(o0)`
         async function check(name, renderer, source, values, view, count, time = 0, blend = 0) {
             const result = await page.evaluate(async ({ renderer, source, values, time }) => {
@@ -71,8 +71,11 @@ render(o0)`
                     failures.push(`${backend} ${name}: blend/layer is not specialized`)
                 }
                 if (backend === 'webgl2') {
-                    const inactive = view === 0 ? ['rotateX', 'rotateY', 'rotateZ', 'viewScale', 'posX', 'posY', 'posZ', 'fieldOfView', 'aperture', 'focalDistance', 'spriteMeanTex']
-                        : view === 1 ? ['fieldOfView', ...(renderer === 'pointsRender' ? ['posZ'] : [])] : []
+                    // Flat mode places points through the camera's projection
+                    // alone, so the content transform and the view are inactive;
+                    // perspective reads no orthographic height.
+                    const inactive = view === 0 ? ['rotation', 'translation', 'zoom', 'viewMatrix', 'viewOrthoHeight', 'aperture', 'focalDistance', 'spriteMeanTex']
+                        : view === 2 ? ['viewOrthoHeight'] : []
                     if (view === 0 || blend === 0) inactive.push('orderTex')
                     for (const uniform of inactive) if (draw.uniforms.includes(uniform)) failures.push(`${backend} ${name}: inactive ${uniform} survives`)
                 }
@@ -104,7 +107,7 @@ render(o0)`
         await check('bb-aperture-off', bb, null, { aperture: 0 }, 2, 4)
         await check('bb-flat-focus-off', bb, null, { aperture: 20, viewMode: 0 }, 0, 4)
         await check('bb-focus-on-again', bb, null, { viewMode: 1 }, 1, 7)
-        const animatedFocus = dsl(bb, 'perspective').replace('focalDistance: 1', 'focalDistance: 1, aperture: osc(type: oscKind.square)')
+        const animatedFocus = dsl(bb, 'perspective').replace('focalDistance: 0.025', 'focalDistance: 0.025, aperture: osc(type: oscKind.square)')
         await check('bb-animated-focus-off', bb, animatedFocus, null, 2, 4, 0.25)
         await check('bb-animated-focus-on', bb, null, null, 2, 7, 0.75)
         const animatedShape = dsl(bb, 'perspective').replace('shapeMode: square', 'shapeMode: osc(type: oscKind.square), aperture: 20')

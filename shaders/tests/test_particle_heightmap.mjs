@@ -121,7 +121,7 @@ try {
                 // through float16 blending and canvas unpremultiplication. Core
                 // fixtures are exact; rotated/noisy scenes allow only isolated
                 // 8-bit edge rounding, never a shifted image or different noise.
-                const edgeRounding = ['default-landscape', 'rotateY', 'rotateZ'].includes(name)
+                const edgeRounding = ['default-landscape', 'rotation-y', 'rotation-z'].includes(name)
                 // For a rotated soft sprite, permit one-LSB rounding in less
                 // than 0.1% of the frame's channels across GPU drivers.
                 const maxChannels = rotatedSprite ? (name.endsWith('sharp') ? 4 : Math.floor(data.length / 1000)) : edgeRounding ? 16 : 0
@@ -199,7 +199,10 @@ render(o0)`
             const larger = await page.evaluate(() => window.readState('outXYZ'))
             assert.equal(larger.width * larger.height, 16384, 'particle count follows state size rather than canvas resolution')
             assert.ok(Math.abs(larger.values[1] + 12) < 0.00001, 'negative height scale must invert relief')
-            const dsl = params => `search synth, points, render\nsolid(color: #ff0000).write(o1)\nsolid(color: #ffffff).pointsEmit(stateSize: x64).heightGrid(heightScale: 20, diffuseTex: read(o1)).pointsBillboardRender(viewMode: perspective, rotateX: 0.6, posY: -10, intensity: 0, inputIntensity: 0, density: 100, pointSize: 3, ${params}).write(o0)\nrender(o0)`
+            // The 1.x camera at Z=80 is the program camera at [0, 0, 2]; the
+            // content transform and distances are in world units, 1.x's over 40.
+            const migratedCamera = (fov = 60) => `camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: ${fov}, height: 2)`
+            const dsl = (params, { rotation = '[34.377468, 0, 0]', translation = '[0, -0.25, 0]', fov = 60 } = {}) => `search synth, points, render\n${migratedCamera(fov)}\nsolid(color: #ff0000).write(o1)\nsolid(color: #ffffff).pointsEmit(stateSize: x64).heightGrid(heightScale: 20, diffuseTex: read(o1)).pointsBillboardRender(viewMode: perspective, rotation: ${rotation}, translation: ${translation}, intensity: 0, inputIntensity: 0, density: 100, pointSize: 3, ${params}).write(o0)\nrender(o0)`
             await frame('source-perlin', 'search synth\nperlin(scale: 22, octaves: 4, colorMode: mono).write(o0)\nrender(o0)')
             const beforeHeightGrid = await frame('source-emitter', 'search synth, render\nperlin(scale: 22, octaves: 4, colorMode: mono).pointsEmit(stateSize: x64).write(o0)\nrender(o0)')
             const afterHeightGrid = await frame('source-height-pass', 'search synth, points, render\nperlin(scale: 22, octaves: 4, colorMode: mono).pointsEmit(stateSize: x64).heightGrid().write(o0)\nrender(o0)')
@@ -207,13 +210,15 @@ render(o0)`
             const { default: effect } = await import('../effects/points/heightGrid/definition.js')
             await frame('default-landscape', effect.defaultProgram)
             const isolated = aperture => `search synth, points, render
-solid(color: #ffffff).pointsEmit(stateSize: x64).heightGrid(gridScale: 1, heightScale: 0)
-.pointsBillboardRender(viewMode: perspective, rotateX: 0, density: 0.001, pointSize: 3, intensity: 0, inputIntensity: 0, aperture: ${aperture}, focalDistance: 20).write(o0)
+${migratedCamera()}
+solid(color: #ffffff).pointsEmit(stateSize: x64).heightGrid(gridScale: 5, heightScale: 0)
+.pointsBillboardRender(viewMode: perspective, rotation: [0, 0, 0], density: 0.001, pointSize: 3, intensity: 0, inputIntensity: 0, aperture: ${aperture}, focalDistance: 0.5).write(o0)
 render(o0)`
             const sharpPoint = await frame('isolated-sharp', isolated(0))
             // Slot 0 samples the image's bottom row, which heightGrid places at
-            // Z = +0.4921875 for gridScale 1, so it is 79.5078125 from the camera at Z = 80.
-            const focusedPoint = await frame('isolated-focused', isolated(10).replace('focalDistance: 20', 'focalDistance: 79.5078125'))
+            // Z = +0.4921875 * 5 for gridScale 5: 63/1024 world units, exact in
+            // binary on both backends, so it is 1.9384765625 from the camera at Z = 2.
+            const focusedPoint = await frame('isolated-focused', isolated(10).replace('focalDistance: 0.5', 'focalDistance: 1.9384765625'))
             assert.deepEqual(focusedPoint, sharpPoint, 'particles on the focal plane must remain sharp at any aperture')
             const largeSharp = await frame('isolated-large-sharp', isolated(0).replace('pointSize: 3', 'pointSize: 64'))
             const partialFocus = await frame('isolated-partial-focus', isolated(17).replace('pointSize: 3', 'pointSize: 64'))
@@ -299,7 +304,7 @@ render(o0)`
                 await page.evaluate(() => {
                     const r = window.r
                     const pass = r.pipeline.graph.passes.find(p => p.effectFunc === 'pointsBillboardRender')
-                    r.applyStepParameterValues({ ['step_' + pass.stepIndex]: { posZ: 200 } })
+                    r.applyStepParameterValues({ ['step_' + pass.stepIndex]: { translation: [0, 0, 5] } })
                     r.render(0)
                 })
                 const fadedTrail = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
@@ -311,27 +316,27 @@ render(o0)`
             const near = await frame('landscape', dsl('aperture: 0'))
             assert.ok(near.some((v, i) => i % 4 === 0 && v > 10), 'landscape must render red diffuse particles')
             assert.ok(near.every((v, i) => i % 4 === 0 || i % 4 === 3 || v === 0), 'white height input must not replace red diffuse color')
-            const hidden = await frame('size-cutoff', dsl('sizeDistance: 1'))
+            const hidden = await frame('size-cutoff', dsl('sizeDistance: 0.025'))
             assert.ok(hidden.every(v => v === 0), 'particles past size cutoff must disappear')
-            const dark = await frame('brightness-cutoff', dsl('brightnessDistance: 1'))
+            const dark = await frame('brightness-cutoff', dsl('brightnessDistance: 0.025'))
             assert.ok(dark.every(v => v === 0), 'particles past brightness cutoff must disappear in RGB and alpha')
-            const blurred = await frame('defocus', dsl('aperture: 10, focalDistance: 20'))
+            const blurred = await frame('defocus', dsl('aperture: 10, focalDistance: 0.5'))
             assert.notDeepEqual(blurred, near, 'aperture and focal distance must change the image')
-            const faded = await frame('brightness-fade', dsl('brightnessDistance: 150'))
+            const faded = await frame('brightness-fade', dsl('brightnessDistance: 3.75'))
             const energy = data => data.reduce((sum, v, i) => sum + (i % 4 === 0 ? v : 0), 0)
             assert.ok(energy(faded) > 0 && energy(faded) < energy(near), 'brightness must fade gradually before cutoff')
-            const smaller = await frame('size-fade', dsl('sizeDistance: 150'))
+            const smaller = await frame('size-fade', dsl('sizeDistance: 3.75'))
             assert.ok(energy(smaller) > 0 && energy(smaller) < energy(near), 'size must fall gradually before cutoff')
-            const wide = await frame('wide-fov', dsl('fieldOfView: 110'))
-            assert.notDeepEqual(wide, near, 'field of view must change the projection')
-            for (const axis of ['rotateX', 'rotateY', 'rotateZ', 'posX', 'posY']) {
-                const changedDsl = axis === 'rotateX' ? dsl('aperture: 0').replace('rotateX: 0.6', 'rotateX: 1.0')
-                    : axis === 'posY' ? dsl('aperture: 0').replace('posY: -10', 'posY: -20') : dsl(`${axis}: 0.7`)
-                assert.notDeepEqual(await frame(axis, changedDsl), near, `${axis} must change the camera view`)
+            const wide = await frame('wide-fov', dsl('aperture: 0', { fov: 110 }))
+            assert.notDeepEqual(wide, near, 'the camera\'s field of view must change the projection')
+            for (const [name, change] of [['rotation-x', { rotation: '[57.29578, 0, 0]' }], ['rotation-y', { rotation: '[34.377468, 40.107046, 0]' }],
+                ['rotation-z', { rotation: '[34.377468, 0, 40.107046]' }], ['translation-x', { translation: '[0.0175, -0.25, 0]' }],
+                ['translation-y', { translation: '[0, -0.5, 0]' }]]) {
+                assert.notDeepEqual(await frame(name, dsl('aperture: 0', change)), near, `${name} must change the view`)
             }
-            const moved = await frame('z-flight', dsl('posZ: 25'))
+            const moved = await frame('z-flight', dsl('aperture: 0', { translation: '[0, -0.25, 0.625]' }))
             assert.notDeepEqual(moved, near, 'Z offset must change perspective')
-            const clipped = await frame('behind-camera', dsl('posZ: 200'))
+            const clipped = await frame('behind-camera', dsl('aperture: 0', { translation: '[0, -0.25, 5]' }))
             assert.ok(clipped.every(v => v === 0), 'particles behind the camera must be clipped')
         }
         assert.deepEqual(errors, [], `${backend}: no browser or shader errors`)

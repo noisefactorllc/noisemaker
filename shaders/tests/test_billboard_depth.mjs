@@ -34,19 +34,22 @@ try {
             await renderer.loadManifest()
             await renderer.loadEffects(['synth/solid', 'render/pointsEmit', 'render/pointsBillboardRender'])
         }, { baseUrl, backend, size })
+        // The 1.x camera at Z=80 is the migrated camera at [0, 0, 2]: agent
+        // units over 40 are world units, and a translation is 1.x's offset over 40.
+        const MIGRATED_CAMERA = 'camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)'
         async function capture(name, options, expected) {
-            const result = await page.evaluate(async options => {
-                const { view = 'perspective', reverse = false, opacity = 100, rotateY = 0, posZ = 0,
-                    shape = 'square', sample = [32, 32], mode = 'alpha', flat = false, live = false } = options
+            const result = await page.evaluate(async ({ options, MIGRATED_CAMERA }) => {
+                const { view = 'perspective', reverse = false, opacity = 100, rotation = [0, 0, 0], translation = [0, 0, 0],
+                    camera = MIGRATED_CAMERA, shape = 'square', sample = [32, 32], mode = 'alpha', flat = false, live = false } = options
                 const r = window.renderer
                 if (!live) {
                     try {
-                        await r.compile(`search synth, render\nsolid().pointsEmit(stateSize: x64).pointsBillboardRender(viewMode: ${view}, blendMode: ${mode}, rotateX: 0, rotateY: ${rotateY}, posZ: ${posZ}, pointSize: 32, shapeMode: ${shape}, depositOpacity: ${opacity}, density: 100, intensity: 0, inputIntensity: 0).write(o0)\nrender(o0)`)
+                        await r.compile(`search synth, render\n${camera}\nsolid().pointsEmit(stateSize: x64).pointsBillboardRender(viewMode: ${view}, blendMode: ${mode}, rotation: [${rotation.join(', ')}], translation: [${translation.join(', ')}], pointSize: 32, shapeMode: ${shape}, depositOpacity: ${opacity}, density: 100, intensity: 0, inputIntensity: 0).write(o0)\nrender(o0)`)
                     } catch (error) { throw new Error(error.message || JSON.stringify(error)) }
                     r.stop()
                 } else {
                     const step = r.pipeline.graph.passes.find(pass => pass.effectFunc === 'pointsBillboardRender').stepIndex
-                    r.applyStepParameterValues({ [`step_${step}`]: { rotateY } })
+                    r.applyStepParameterValues({ [`step_${step}`]: { rotation } })
                 }
                 const b = r.pipeline.backend
                 const xyz = new Float32Array(64 * 64 * 4), rgba = new Float32Array(xyz.length)
@@ -66,7 +69,7 @@ try {
                 const raw = await b.readPixels(r.pipeline.surfaces.get('o0').read)
                 const center = (sample[1] * raw.width + sample[0]) * 4
                 return { backend: b.getName().toLowerCase(), pixel: Array.from(raw.data.slice(center, center + 4)) }
-            }, options)
+            }, { options, MIGRATED_CAMERA })
             assert.equal(result.backend, backend, 'the requested backend must execute')
             if (result.pixel.some((value, i) => Math.abs(value - expected[i]) > 1)) {
                 failures.push(`${backend} ${name}: expected ${expected}, got ${result.pixel}`)
@@ -81,23 +84,39 @@ try {
             // Red at 50% over blue at 50%: premultiplied (0.5, 0, 0.25), alpha 0.75.
             await capture(`${view}-translucent`, { view, opacity: 50 }, [170, 0, 85, 191])
             await capture(`${view}-translucent-reversed`, { view, opacity: 50, reverse: true }, [170, 0, 85, 191])
-            await capture(`${view}-turned`, { view, rotateY: Math.PI }, [0, 0, 255, 255])
+            await capture(`${view}-turned`, { view, rotation: [0, 180, 0] }, [0, 0, 255, 255])
             await capture(`${view}-live-turn`, { view, live: true }, [255, 0, 0, 255])
+            // The program camera decides what is near: seen from behind the
+            // content, the blue particle is nearest and drawn last, and a roll
+            // with a turn about Z changes no depth.
+            const behind = 'camera(pos: [0, 0, -2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)'
+            await capture(`${view}-camera-behind`, { view, camera: behind }, [0, 0, 255, 255])
+            await capture(`${view}-camera-behind-rolled`, { view, rotation: [0, 0, 40],
+                camera: 'camera(pos: [0, 0, -2], target: [0, 0, 0], up: [0.5, 1, 0], fov: 60, height: 2)' }, [0, 0, 255, 255])
         }
         await capture('additive', { mode: 'additive' }, [255, 0, 255, 255])
         await capture('additive-reversed', { mode: 'additive', reverse: true }, [255, 0, 255, 255])
         await capture('flat-order', { view: 'flat', flat: true }, [0, 0, 255, 255])
         await capture('transparent-hole', { shape: 'ring', sample: [38, 32] }, [0, 0, 255, 255])
-        await capture('near-plane-clipping', { posZ: 70 }, [0, 0, 255, 255])
+        await capture('near-plane-clipping', { translation: [0, 0, 70 / 40] }, [0, 0, 255, 255])
         // Validate the entire GPU permutation, including dead slots and tied
         // depths. This catches missing/duplicated particles and incomplete runs.
         const sizes = process.argv.includes('--large') ? [64, 128, 256, 512, 1024, 2048] : [64, 128, 256]
+        // A moved, rolled camera with a full content transform: the sort key
+        // is the view depth of the deposit's own world position.
+        const MOVED = {
+            camera: 'camera(pos: [1.1, -0.7, 2.6], target: [0.2, 0.1, -0.3], up: [0.3, 1, 0.1], fov: 55, height: 2)',
+            rotation: [23, -41, 67], translation: [0.15, -0.2, 0.35]
+        }
         for (const fixture of [...sizes.map(stateSize => ({ stateSize })),
-            { stateSize: 128, initialSize: 64 }, { stateSize: 64, initialSize: 256 }, { stateSize: 128, invalidPositions: true }]) {
+            { stateSize: 128, initialSize: 64 }, { stateSize: 64, initialSize: 256 }, { stateSize: 128, invalidPositions: true },
+            { stateSize: 64, moved: MOVED }, { stateSize: 128, moved: MOVED }]) {
             const { stateSize } = fixture
-            const sorted = await page.evaluate(async ({ stateSize, initialSize = stateSize, invalidPositions = false }) => {
+            const sorted = await page.evaluate(async ({ stateSize, initialSize = stateSize, invalidPositions = false, moved = null, baseUrl, MIGRATED_CAMERA }) => {
+                const { viewMatrix } = await import(`${baseUrl}/shaders/src/scene/camera-contract.js`)
                 const r = window.renderer, count = stateSize * stateSize
-                await r.compile(`search synth, render\nsolid().pointsEmit(stateSize: x${initialSize}).pointsBillboardRender(viewMode: perspective, blendMode: alpha, rotateX: 0, density: 0, intensity: 0, inputIntensity: 0).write(o0)\nrender(o0)`)
+                const rotation = moved?.rotation ?? [0, 0, 0], translation = moved?.translation ?? [0, 0, 0]
+                await r.compile(`search synth, render\n${moved?.camera ?? MIGRATED_CAMERA}\nsolid().pointsEmit(stateSize: x${initialSize}).pointsBillboardRender(viewMode: perspective, blendMode: alpha, rotation: [${rotation.join(', ')}], translation: [${translation.join(', ')}], density: 0, intensity: 0, inputIntensity: 0).write(o0)\nrender(o0)`)
                 r.stop()
                 if (initialSize !== stateSize) {
                     const step = r.pipeline.graph.passes.find(pass => pass.effectFunc === 'pointsEmit').stepIndex
@@ -105,8 +124,26 @@ try {
                 }
                 const b = r.pipeline.backend, source = new Float32Array(count * 4)
                 for (let i = 0; i < count; i++) {
+                    if (moved) {
+                        // Spread in all three axes, so every rotation and the
+                        // camera's roll change the order.
+                        source[i * 4] = (((i * 22695477 + 1) >>> 0) % 161 - 80) / 2
+                        source[i * 4 + 1] = (((i * 69069 + 7) >>> 0) % 161 - 80) / 2
+                    }
                     source[i * 4 + 2] = (((i * 1664525 + 1013904223) >>> 0) % 257 - 128) / 2
                     source[i * 4 + 3] = i % 17 === 0 ? 0 : 1
+                }
+                // The key the deposit's transform gives: agent units over 40,
+                // rotated X then Y then Z in degrees, moved, then the camera's view z.
+                const view = viewMatrix(new Float32Array(16), r.camera)
+                const keyOf = (id) => {
+                    let [x, y, z] = [source[id * 4], source[id * 4 + 1], source[id * 4 + 2]].map(v => v / 40)
+                    const [ax, ay, az] = rotation.map(d => d * Math.PI / 180)
+                    ;[y, z] = [y * Math.cos(ax) - z * Math.sin(ax), y * Math.sin(ax) + z * Math.cos(ax)]
+                    ;[x, z] = [x * Math.cos(ay) + z * Math.sin(ay), -x * Math.sin(ay) + z * Math.cos(ay)]
+                    ;[x, y] = [x * Math.cos(az) - y * Math.sin(az), x * Math.sin(az) + y * Math.cos(az)]
+                    x += translation[0]; y += translation[1]; z += translation[2]
+                    return view[2] * x + view[6] * y + view[10] * z + view[14]
                 }
                 if (invalidPositions) {
                     source[6] = NaN; source[10] = Infinity; source[14] = -Infinity
@@ -139,21 +176,26 @@ try {
                 const seen = new Uint8Array(count)
                 let invalid = 0, previousKey = -Infinity, previousId = -1
                 let maximumKey = -Infinity
+                const valid = (id) => source[id * 4 + 3] && [0, 1, 2].every(c => Number.isFinite(source[id * 4 + c]))
                 for (let id = 0; id < count; id++) {
-                    if (source[id * 4 + 3] && Number.isFinite(source[id * 4 + 2])) maximumKey = Math.max(maximumKey, source[id * 4 + 2] - 80)
+                    if (valid(id)) maximumKey = Math.max(maximumKey, keyOf(id))
                 }
+                // The GPU works the key out in 32-bit floats, so it matches the
+                // CPU's within float rounding; the order itself is exact.
+                const close = (key, expected) => Math.abs(key - expected) <= 1e-5 * Math.max(1, Math.abs(expected))
+                let worst = 0
                 for (let i = 0; i < count; i++) {
                     const key = data[i * 4], id = data[i * 4 + 1]
                     if (!Number.isInteger(id) || id < 0 || id >= count || seen[id]) { invalid++; continue }
                     seen[id] = 1
-                    const expectedKey = source[id * 4 + 3] && Number.isFinite(source[id * 4 + 2])
-                        ? Math.fround(source[id * 4 + 2] - 80) : null
-                    if ((expectedKey === null ? !Number.isFinite(key) || key < maximumKey : key !== expectedKey) ||
+                    const expectedKey = valid(id) ? keyOf(id) : null
+                    if (expectedKey !== null) worst = Math.max(worst, Math.abs(key - expectedKey))
+                    if ((expectedKey === null ? !Number.isFinite(key) || key < maximumKey - 1e-5 : !close(key, expectedKey)) ||
                         key < previousKey || (key === previousKey && id <= previousId)) invalid++
                     previousKey = key; previousId = id
                 }
-                return { width: tex.width, height: tex.height, invalid, count }
-            }, fixture)
+                return { width: tex.width, height: tex.height, invalid, count, worst }
+            }, { ...fixture, baseUrl, MIGRATED_CAMERA })
             if (sorted.width !== stateSize || sorted.height !== stateSize || sorted.invalid !== 0 || sorted.count !== stateSize * stateSize) {
                 failures.push(`${backend} ${JSON.stringify(fixture)}: each slot must occur once in stable depth order, got ${JSON.stringify(sorted)}`)
             }
