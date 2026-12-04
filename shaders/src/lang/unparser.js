@@ -1229,6 +1229,15 @@ function formatLetExpr(expr, options = {}) {
             return `audio(${parts.join(', ')})`
         }
         case 'Call':
+            // A vector constructor with a bound component is a value, not an
+            // effect call: its osc(), midi() and audio() arguments are parser
+            // nodes, which unparseCall would format as compiled values
+            // (`min: [object Object]`). Numeric constructors keep the path
+            // they had.
+            if ((expr.name === 'vec2' || expr.name === 'vec3' || expr.name === 'vec4') && !expr.kwargs &&
+                (expr.args || []).some(arg => arg?.type === 'Oscillator' || arg?.type === 'Midi' || arg?.type === 'Audio')) {
+                return `${expr.name}(${(expr.args || []).map(arg => formatLetExpr(arg, options)).join(', ')})`
+            }
             return unparseCall(expr, callHasLetAstExpression(expr) ? { ...options, letArguments: true } : options)
         case 'Chain':
             return unparseChain(expr.chain, options)

@@ -12,6 +12,23 @@ function isTextureArg(arg) {
     return arg !== null && typeof arg === 'object' && TEXTURE_ARG_KINDS.has(arg.kind)
 }
 
+/**
+ * The per-component range of a vec3 parameter, for bound components: a scalar
+ * min or max applies to all three components, an array of three gives one per
+ * component. A parameter without a finite min and max for every component has
+ * no range, and a bound component then takes its 0..1 value as it is.
+ */
+function vec3UniformRange(def) {
+    const components = (bound) => {
+        if (Number.isFinite(bound)) return [bound, bound, bound]
+        if (Array.isArray(bound) && bound.length === 3 && bound.every(Number.isFinite)) return bound.slice()
+        return null
+    }
+    const min = components(def.min)
+    const max = components(def.max)
+    return min && max ? { type: 'vec3', min, max } : null
+}
+
 /** Register passthrough outputs for a node that doesn't generate passes */
 function registerPassthrough(nodeId, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba) {
     if (currentInput) textureMap.set(`${nodeId}_out`, currentInput)
@@ -927,6 +944,12 @@ export function expand(compilationResult, options = {}) {
                                 pass.uniformSpecs[uniformName].min = def.min
                                 pass.uniformSpecs[uniformName].max = def.max
                             }
+                        } else if (def.type === 'vec3') {
+                            // A bound vec3 component selects within its own
+                            // component's range: a scalar bound applies to all
+                            // three, an array gives one per component.
+                            const range = vec3UniformRange(def)
+                            if (range) pass.uniformSpecs[uniformName] = range
                         }
                     }
                 }
@@ -1002,6 +1025,13 @@ export function expand(compilationResult, options = {}) {
                         if (globalRef !== uniformName) {
                             if (!pass.uniformAliases) pass.uniformAliases = {}
                             pass.uniformAliases[uniformName] = globalRef
+                            // A renamed vec3 uniform keeps its parameter's
+                            // component ranges, so its bound components scale
+                            // as they do under the parameter's own name.
+                            const globalDef = effectDef.globals?.[globalRef]
+                            const range = globalDef?.type === 'vec3' &&
+                                pass.uniformSpecs?.[globalDef.uniform || globalRef]
+                            if (range) pass.uniformSpecs[uniformName] = range
                         }
                         // Look up the value from pipelineUniforms (includes defaults and DSL args)
                         if (pipelineUniforms[uniformName] !== undefined) {

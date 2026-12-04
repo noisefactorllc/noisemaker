@@ -829,7 +829,15 @@ function internMaterial(materialCall, materials) {
 function buildTransform(call) {
     const transform = {}
     const readVector = (name) => {
-        const value = kw(call, name)
+        // `vec3(a, b, c)` is accepted beside `[a, b, c]`, with the same
+        // components: numbers, or osc(), midi() and audio() under the scene's
+        // own binding rule. Only a node's pos, rot and scale take it; every
+        // other scene value still refuses a call.
+        const node = call.kwargs?.[name]
+        const source = node?.type === 'Call' && node.name === 'vec3' && !node.kwargs
+            ? { type: 'ArrayLiteral', elements: node.args ?? [], ...(node.loc && { loc: node.loc }) }
+            : node
+        const value = litValue(source, call)
         if (value === undefined) return undefined
         if (!Array.isArray(value) || value.length !== 3) {
             throw sceneError(`${name} must contain exactly 3 values`, located(call.kwargs?.[name], call))

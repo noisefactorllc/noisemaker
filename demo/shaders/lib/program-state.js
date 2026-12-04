@@ -15,6 +15,25 @@ import { compile, unparse, formatValue } from '../../../shaders/src/lang/index.j
 import { bindingOf, compiledRecompileKey, pinParameter, setProgramSeed, unpinParameter } from '../../../shaders/src/lang/seeding.js'
 import { getEffect, isStarterEffect } from '../../../shaders/src/renderer/canvas.js'
 
+/** An oscillator, MIDI or audio descriptor, or its parser node. */
+function isAutomationDescriptor(value) {
+    if (!value || typeof value !== 'object') return false
+    return value.type === 'Oscillator' || value._ast?.type === 'Oscillator' ||
+        value.type === 'Midi' || value._ast?.type === 'Midi' ||
+        value.type === 'Audio' || value._ast?.type === 'Audio'
+}
+
+/**
+ * A value the pipeline evaluates each frame: a descriptor, a let binding of
+ * one, or a vector with such a component, as vec3(0, osc(), 0) is. A stored
+ * value never overwrites it.
+ */
+function isAutomationBound(value) {
+    if (!value || typeof value !== 'object') return false
+    if (Array.isArray(value)) return value.some(isAutomationBound)
+    return Boolean(value._varRef) || isAutomationDescriptor(value)
+}
+
 /**
  * @typedef {object} StepState
  * @property {string} effectKey - Effect identifier (e.g., "synth.noise")
@@ -1238,13 +1257,9 @@ export class ProgramState extends Emitter {
                     if (value === undefined || value === null) continue
                     if (paramName.startsWith('_')) continue  // Skip internal flags
 
-                    // Skip automation-controlled params (oscillator, midi, audio manage the value)
-                    if (value && typeof value === 'object' && (
-                        value._varRef ||
-                        value.type === 'Oscillator' || value._ast?.type === 'Oscillator' ||
-                        value.type === 'Midi' || value._ast?.type === 'Midi' ||
-                        value.type === 'Audio' || value._ast?.type === 'Audio'
-                    )) {
+                    // Skip automation-controlled params (oscillator, midi, audio manage the value),
+                    // a vector with a bound component among them
+                    if (isAutomationBound(value)) {
                         continue
                     }
 
@@ -1460,12 +1475,9 @@ export class ProgramState extends Emitter {
     _validateValue(value, spec) {
         if (!spec) return value
 
-        // Preserve automation configs (oscillator, midi, audio) untouched
-        if (value && typeof value === 'object' && (
-            value.type === 'Oscillator' || value._ast?.type === 'Oscillator' ||
-            value.type === 'Midi' || value._ast?.type === 'Midi' ||
-            value.type === 'Audio' || value._ast?.type === 'Audio'
-        )) {
+        // Preserve automation configs (oscillator, midi, audio) untouched, and a
+        // vector with a bound component
+        if (isAutomationDescriptor(value) || (Array.isArray(value) && value.some(isAutomationBound))) {
             return value
         }
 

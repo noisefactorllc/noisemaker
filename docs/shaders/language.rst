@@ -276,6 +276,27 @@ Some effects accept multi-component vector parameters. Use the built-in vector c
 
   effect(param: vec2(0.5, 0.25)).write(o0)
 
+Each component of a ``vec3(x, y, z)`` value is a number or a binding:
+``osc()``, ``midi()``, ``audio()``, or a name that ``let`` binds to one of
+them. This applies to a ``vec3`` effect parameter, and to a scene node's
+``pos``, ``rot`` and ``scale``. A name that ``let`` binds to a ``vec3`` value
+is accepted wherever a ``vec3`` is.
+
+.. code-block:: none
+
+  search synth3d, render
+
+  let sweep = osc(type: oscKind.saw)
+  noise3d().renderLandscape3d(lightDirection: vec3(-0.4, sweep, 0.6)).write(o0)
+
+In an effect parameter, a bound component selects within the parameter's
+range for that component, as a bound number parameter does: the value is
+``min + v * (max - min)`` for that component's ``min`` and ``max``, where
+``v`` is the binding's ``0..1`` value. A parameter without a range takes
+``v`` as it is. In a scene, a component follows the scene's own binding
+rules. The unparser writes each component back in its source form. A
+``vec2`` value accepts numbers only.
+
 **Array literals:**
 
 Array literals contain comma-separated numbers in square brackets. They

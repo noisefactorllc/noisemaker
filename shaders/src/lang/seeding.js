@@ -374,7 +374,9 @@ function summarizeSteps(steps, getEffect) {
         const subchains = []
         for (const key of Object.keys(args).sort()) {
             const val = args[key]
-            if (isAutomationValue(val)) {
+            // A vector with a bound component is an automation binding too:
+            // a change to its binding needs a recompile, as a scalar's does.
+            if (isAutomationValue(val) || (Array.isArray(val) && val.some(isAutomationValue))) {
                 automations.push([key, normalizeAutomation(val)])
             } else if (val && typeof val === 'object' && val.type === 'subchain' && Array.isArray(val.steps)) {
                 subchains.push([key, summarizeSteps(val.steps, getEffect)])

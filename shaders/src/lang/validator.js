@@ -2542,10 +2542,18 @@ export function validate(ast) {
                         }
                         let value
                         if (node && node.type === 'Call' && node.name === 'vec3' && node.args && node.args.length === 3) {
+                            // A component is a number literal or a binding:
+                            // osc(), midi(), audio(), or a name a let binds to
+                            // one of them (substitute() has already put the
+                            // bound node, with its _varRef, in its place). A
+                            // binding selects within the parameter's range for
+                            // that component, at run time.
                             value = []
                             for (const arg of node.args) {
                                 if (arg.type === 'Number') {
                                     value.push(arg.value)
+                                } else if (AUTOMATION_FIELDS[arg.type]) {
+                                    value.push(compileAutomationDescriptor(arg))
                                 } else {
                                     pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)
                                     value.push(0)

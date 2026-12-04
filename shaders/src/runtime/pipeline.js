@@ -216,6 +216,25 @@ function isAutomationValue(value) {
          value._ast?.type === 'Oscillator' || value._ast?.type === 'Midi' || value._ast?.type === 'Audio')
 }
 
+// A vector whose components include a binding, such as vec3(0, osc(), 0).
+function isBoundVector(value) {
+    return Array.isArray(value) && value.some(isAutomationValue)
+}
+
+// A value that a binding drives: a bound scalar or a bound vector.
+function isBoundValue(value) {
+    return isAutomationValue(value) || isBoundVector(value)
+}
+
+// The range of one component of a bound vector, from the consumer's spec
+// ({ min: [x, y, z], max: [x, y, z] }, or scalar bounds for every component).
+function componentRange(range, index) {
+    if (!range) return undefined
+    const min = Array.isArray(range.min) ? range.min[index] : range.min
+    const max = Array.isArray(range.max) ? range.max[index] : range.max
+    return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : undefined
+}
+
 // A declared dependency's value, for comparison by value: a number, a
 // string, a boolean, a vector or an object compares equal to the same value,
 // whatever object holds it and in whatever key order. Infinity and -Infinity
@@ -1214,7 +1233,7 @@ export class Pipeline {
         if (use) {
             for (const paramName of use.dependencies) {
                 const value = stepValues[paramName]
-                if (value === undefined || value === null || isAutomationValue(value)) continue
+                if (value === undefined || value === null || isBoundValue(value)) continue
                 const key = dependencyValueKey(value)
                 if (cache[paramName] !== key) {
                     changed = true
@@ -1316,7 +1335,7 @@ export class Pipeline {
         // the param's default rather than from NaN.
         const drawParams = params ? { ...params } : { ...this.globalUniforms }
         for (const [paramName, spec] of Object.entries(effectDef.globals || {})) {
-            if (isAutomationValue(drawParams[paramName])) drawParams[paramName] = spec.default
+            if (isBoundValue(drawParams[paramName])) drawParams[paramName] = spec.default
         }
 
         // Remember the scalar values this overlay is drawn from: a later
@@ -1330,7 +1349,7 @@ export class Pipeline {
             for (const paramName of use.dependencies) {
                 const spec = effectDef.globals?.[paramName]
                 const value = drawParams[paramName] ?? (spec ? drawParams[spec.uniform] : undefined)
-                if (value !== undefined && value !== null && !isAutomationValue(value)) drawn[paramName] = dependencyValueKey(value)
+                if (value !== undefined && value !== null && !isBoundValue(value)) drawn[paramName] = dependencyValueKey(value)
             }
         } else {
             for (const [paramName, spec] of Object.entries(effectDef.globals || {})) {
@@ -2565,13 +2584,14 @@ export class Pipeline {
     }
 
     /**
-     * Check if a value is an automation config (oscillator, midi, audio)
-     * These should not be overwritten by setUniform calls
+     * Check if a value is an automation config (oscillator, midi, audio), or a
+     * vector with a bound component. These should not be overwritten by
+     * setUniform calls
      * @param {any} value - Value to check
-     * @returns {boolean} True if this is an automation config
+     * @returns {boolean} True if this is an automation config or a bound vector
      */
     isAutomationConfig(value) {
-        return isAutomationValue(value)
+        return isBoundValue(value)
     }
 
     /**
@@ -3611,6 +3631,14 @@ export class Pipeline {
      * @returns {any} The resolved value
      */
     resolveUniformValue(value, time, paramSpec) {
+        if (isBoundVector(value)) {
+            // Each bound component selects within its own component's range;
+            // number components pass through. A new array each frame: the
+            // compiled vector keeps its descriptors for later frames and seeks.
+            return value.map((component, index) => isAutomationValue(component)
+                ? evaluateAutomation(component, time, componentRange(paramSpec, index), this.externalState)
+                : component)
+        }
         if (!isAutomationValue(value)) return value
         // `time` is already normalized 0..1 by CanvasRenderer. Recursive
         // evaluation uses the same absolute time, so seeking and export remain

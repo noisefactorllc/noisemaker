@@ -74,6 +74,8 @@ export { MidiState, AudioState, MidiInputManager, AudioInputManager, ExternalInp
  */
 function isAutomationControlled(value) {
     if (!value || typeof value !== 'object') return false
+    // A vector with a bound component, such as vec3(0, osc(), 0).
+    if (Array.isArray(value)) return value.some(isAutomationControlled)
     if (value._varRef) return true
     const type = value.type || value._ast?.type
     return type === 'Oscillator' || type === 'Midi' || type === 'Audio'
