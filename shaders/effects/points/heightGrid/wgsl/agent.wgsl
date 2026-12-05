@@ -33,6 +33,12 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     // computed outside the shader, so both backends multiply by one value,
     // and on a square frame it is exactly 1.
     let gridDepth = u.gridScale * u.aspectInv;
+    // The rgba8 state texture's float-to-unorm8 rounding of the 127.5 halfway
+    // value differs per driver (measured 128 on SwiftShader, 127 on ANGLE
+    // D3D11). Quantize to the state grid here with the deterministic
+    // round-half-up idiom, so every driver stores the same byte and the
+    // sampled 8-bit value round-trips exactly.
+    let diffuse = floor(textureSampleLevel(diffuseTex, diffuseSampler, imageUV, 0.0) * 255.0 + 0.5) / 255.0;
     // The image's top row lies at -Z, so a view from above along -Y with
     // screen right on +X shows the image as authored, not mirrored.
     return Outputs(
@@ -40,6 +46,6 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
             elevation * u.heightScale + u.heightOffset,
             (0.5 - uv.y) * gridDepth, 1.0),
         vec4f(0.0, 0.0, 0.0, textureLoad(velTex, coord, 0).w),
-        textureSampleLevel(diffuseTex, diffuseSampler, imageUV, 0.0)
+        diffuse
     );
 }

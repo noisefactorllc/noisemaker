@@ -35,5 +35,10 @@ void main() {
         elevation * heightScale + heightOffset,
         (0.5 - uv.y) * gridDepth, 1.0);
     outVel = vec4(0.0, 0.0, 0.0, texelFetch(velTex, coord, 0).w);
-    outRGBA = texture(diffuseTex, uv);
+    // The state texture is rgba8, and a render target's float-to-unorm8
+    // rounding of the 127.5 halfway value differs per driver (measured 128 on
+    // SwiftShader, 127 on ANGLE D3D11). Quantize to the state grid here with
+    // the deterministic round-half-up idiom, so every driver stores the same
+    // byte and the sampled 8-bit value round-trips exactly.
+    outRGBA = floor(texture(diffuseTex, uv) * 255.0 + 0.5) / 255.0;
 }
