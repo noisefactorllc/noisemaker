@@ -505,6 +505,119 @@ test('failed fallback recreation retains the active old pipeline without closing
     assert.equal(disposals, 0)
 })
 
+for (const colorOutput of ['srgb', 'display-p3']) {
+    test(`failed fallback restores the accepted ${colorOutput} canvas configuration`, async () => {
+        const device = { name: 'accepted device' }
+        const configuration = {
+            device,
+            format: colorOutput === 'display-p3' ? 'rgba16float' : 'bgra8unorm',
+            usage: colorOutput === 'display-p3' ? 19 : 18,
+            alphaMode: 'premultiplied',
+            colorSpace: colorOutput,
+            toneMapping: { mode: 'standard' }
+        }
+        const configurations = []
+        const context = { configure(value) { configurations.push(value) } }
+        let disposals = 0
+        const previousPipeline = {
+            width: 16,
+            height: 16,
+            graph: { id: 'accepted graph' },
+            backend: { device, context, canvasConfiguration: configuration },
+            async compilePrograms() {},
+            createSurfaces() { throw new Error('force full recreation') },
+            dispose() { disposals++ }
+        }
+        const renderer = bareRenderer(previousPipeline)
+        renderer._requestedColorOutput = colorOutput
+        renderer._createRuntime = async (dsl, options) => {
+            assert.equal(options.colorOutput, colorOutput)
+            assert.equal(options.viewContext, renderer._view)
+            context.configure({ device: { name: 'failed replacement device' } })
+            throw new Error('replacement failed')
+        }
+        const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+        const usageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'GPUTextureUsage')
+        Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+            gpu: { getPreferredCanvasFormat: () => 'bgra8unorm' }
+        } })
+        Object.defineProperty(globalThis, 'GPUTextureUsage', { configurable: true, value: {
+            RENDER_ATTACHMENT: 16, COPY_DST: 2
+        } })
+        try {
+            await withSilencedConsole(async () => {
+                await assert.rejects(renderer.compile('search synth\nrender(o0)'), /replacement failed/)
+            })
+            assert.equal(configurations.length, 2, 'the failed replacement hands the shared context back')
+            assert.deepEqual(configurations.at(-1), configuration, 'format, color space and copy usage remain accepted')
+            assert.equal(configurations.at(-1).device, device)
+            assert.equal(renderer.pipeline, previousPipeline)
+            assert.equal(disposals, 0, 'the accepted pipeline remains live')
+        } finally {
+            if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
+            else delete globalThis.navigator
+            if (usageDescriptor) Object.defineProperty(globalThis, 'GPUTextureUsage', usageDescriptor)
+            else delete globalThis.GPUTextureUsage
+        }
+    })
+}
+
+for (const invalidation of ['lifecycle', 'pipeline']) {
+    test(`late fallback rejection cannot reclaim the context after ${invalidation} invalidation`, async () => {
+        const device = { name: 'previous device' }
+        const configuration = { device, format: 'bgra8unorm', usage: 18, alphaMode: 'premultiplied' }
+        const configurations = []
+        const context = { configure(value) { configurations.push(value) } }
+        const previousPipeline = {
+            width: 16,
+            height: 16,
+            graph: { id: 'previous graph' },
+            backend: { device, context, canvasConfiguration: configuration },
+            async compilePrograms() {},
+            createSurfaces() { throw new Error('force full recreation') },
+            dispose() {}
+        }
+        const creation = deferred()
+        const renderer = bareRenderer(previousPipeline)
+        let started = false
+        renderer._createRuntime = () => {
+            started = true
+            context.configure({ device: { name: 'pending replacement device' } })
+            return creation.promise
+        }
+        const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+        const usageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'GPUTextureUsage')
+        Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+            gpu: { getPreferredCanvasFormat: () => 'bgra8unorm' }
+        } })
+        Object.defineProperty(globalThis, 'GPUTextureUsage', { configurable: true, value: {
+            RENDER_ATTACHMENT: 16, COPY_DST: 2
+        } })
+        try {
+            await withSilencedConsole(async () => {
+                const pending = renderer.compile('search synth\nrender(o0)')
+                await flushMicrotasks(10)
+                assert.equal(started, true, 'replacement initialization is pending before invalidation')
+                const next = { device: { name: 'current context owner' }, format: 'rgba16float' }
+                if (invalidation === 'lifecycle') renderer._advanceLifecycle({ backendLost: true })
+                else renderer._pipeline = { backend: { device: next.device, context } }
+                context.configure(next)
+                const result = invalidation === 'lifecycle' ? pending : assert.rejects(pending, /replacement failed/)
+                creation.reject(new Error('replacement failed'))
+                const value = await result
+                if (invalidation === 'lifecycle') assert.equal(value, null, 'invalidated compilation is abandoned')
+                assert.equal(configurations.length, 2, 'the stale rejection must not configure the context')
+                assert.equal(configurations.at(-1), next, 'the current owner keeps its canvas configuration')
+            })
+        } finally {
+            if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
+            else delete globalThis.navigator
+            if (usageDescriptor) Object.defineProperty(globalThis, 'GPUTextureUsage', usageDescriptor)
+            else delete globalThis.GPUTextureUsage
+        }
+    })
+}
+
 test('context restoration disposes the dead pipeline in backendLost mode before rebuilding', async () => {
     const listeners = new Map()
     const canvas = restorableCanvas(listeners)
