@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "render/pointsBillboardRender",
-  "sourceHash": "88ebacf08cd63df95da57e258c5b6bdf7b2820c7e971bb1a58c8fc4f1d2f8e73",
+  "sourceHash": "7c58a5a41422b38abe439572e7ea5832eec05df42edabc5da13fce58b1d5cc0f",
   "caseHash": "65eada5dfe29c577a1735af70ffb3f88eab864d5203755507dbf59658615a72b",
   "resolution": [
     96,
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 96,
       "height": 80,
-      "nonzeroRgbPixels": 1712,
-      "nonzeroAlphaPixels": 1884,
-      "uniqueColors": 145
+      "nonzeroRgbPixels": 1714,
+      "nonzeroAlphaPixels": 1890,
+      "uniqueColors": 143
     },
     "webgpu": {
       "width": 96,
       "height": 80,
-      "nonzeroRgbPixels": 1712,
-      "nonzeroAlphaPixels": 1884,
-      "uniqueColors": 145
+      "nonzeroRgbPixels": 1714,
+      "nonzeroAlphaPixels": 1890,
+      "uniqueColors": 143
     }
   },
   "execution": {
