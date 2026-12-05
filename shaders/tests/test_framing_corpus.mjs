@@ -1,8 +1,8 @@
-// The framing corpus rendered check (W19 acceptance case 3):
+// The framing corpus rendered check:
 //
 // For every program listed in shaders/tests/fixtures/camera/framing-corpus.json,
 // on both WebGL2 and WebGPU, at 1024x1024 and 1920x1080:
-//   (a) C7's analytic projection check keeps fixed points within 0.5 px and
+//   (a) the analytic projection check keeps fixed points within 0.5 px and
 //       matches each program's recorded proof plan;
 //   (b) rendering the original 1.x program with the pinned 1.5.0 release from
 //       shaders.noisedeck.app (verified against its recorded SHA256SUMS and core
@@ -59,7 +59,7 @@ function maskIoU(b64a, b64b) {
     return { inter, uni, iou: uni ? inter / uni : 0 }
 }
 
-// Check (a): C7's analytic projection proof across every listed corpus program.
+// Check (a): analytic projection proof across every listed corpus program.
 assert.deepEqual(OUTPUTS.map(out => [out.width, out.height]), fixture.check.resolutions)
 assert.equal(TOLERANCE_PX, fixture.check.projectionTolerancePixels)
 const proofResults = new Map()
