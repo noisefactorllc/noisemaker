@@ -161,6 +161,55 @@ async function centre(page) {
     return [png.data[i], png.data[i + 1], png.data[i + 2]]
 }
 
+// Chromium 159.0.8154.6 (Playwright r1255), Linux headless-shell SHA-256
+// 24eb0a14de64ab0c9c2e283a5512ca817db64af8fd853cdb4d818f19a8e23b9b,
+// captures a white display-p3 RGBA16F canvas under CI's Vulkan flags even
+// in a bare-WebGL reproduction whose framebuffer contains the correct red.
+// Measure that framebuffer only for this reproduced software-GPU capture
+// defect. All other legs, including native GPUs, retain screenshot coverage.
+async function hostedP3FloatReadback(page, browser, browserOptions, preferWebGPU, colorOutput) {
+    if (process.platform !== 'linux' || !['1', 'true'].includes(process.env.CI) ||
+        process.env.NOISEMAKER_TEST_GPU || preferWebGPU || colorOutput !== 'display-p3' ||
+        browser.version() !== '159.0.8154.6' ||
+        !browserOptions.args.includes('--use-angle=vulkan') ||
+        !browserOptions.args.includes('--enable-features=Vulkan')) return false
+    return page.evaluate(() => {
+        const gl = document.getElementById('canvas').getContext('webgl2')
+        const info = gl.getExtension('WEBGL_debug_renderer_info')
+        return gl.drawingBufferColorSpace === 'display-p3' && gl.drawingBufferFormat === gl.RGBA16F &&
+            !!info && /SwiftShader/.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
+    })
+}
+
+async function p3FramebufferCentre(page) {
+    const result = await page.evaluate(() => {
+        const gl = document.getElementById('canvas').getContext('webgl2')
+        const previous = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)
+        const pixel = new Float32Array(4)
+        const priorError = gl.getError()
+        try {
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+            gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1,
+                1, 1, gl.RGBA, gl.FLOAT, pixel)
+            return {
+                pixel: Array.from(pixel), priorError, error: gl.getError(),
+                colorSpace: gl.drawingBufferColorSpace,
+                floatBuffer: gl.drawingBufferFormat === gl.RGBA16F
+            }
+        } finally {
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previous)
+        }
+    })
+    assert.equal(result.priorError, 0, 'no WebGL error before framebuffer measurement')
+    assert.equal(result.error, 0, 'P3 framebuffer readback succeeds')
+    assert.equal(result.colorSpace, 'display-p3', 'the retained framebuffer uses P3')
+    assert.equal(result.floatBuffer, true, 'the retained framebuffer uses RGBA16F')
+    assert.ok(result.pixel.every(Number.isFinite), 'framebuffer channels are finite')
+    // These are encoded P3 channels, matching the forced P3 screenshot profile
+    // used by the independent reference. Keep the same two-level tolerance.
+    return result.pixel.slice(0, 3).map(channel => Math.round(channel * 255))
+}
+
 // Screenshot bytes use the display profile. Compare against an independent
 // browser-rendered sRGB red under that same profile, including Display P3.
 async function referenceRed(browser) {
@@ -183,7 +232,7 @@ async function referenceRed(browser) {
 // differently. Two channel levels cover that quantization, not a color change.
 const matchesRed = (actual, reference) => actual.every((channel, i) => Math.abs(channel - reference[i]) <= 2)
 
-async function runBackend(browser, baseUrl, { preferWebGPU, expectedName, colorOutput }) {
+async function runBackend(browser, baseUrl, { preferWebGPU, expectedName, colorOutput, browserOptions }) {
     const red = await referenceRed(browser)
     const page = await browser.newPage({ viewport: { width: SIZE, height: SIZE } })
     page.setDefaultTimeout(30000)
@@ -213,7 +262,9 @@ async function runBackend(browser, baseUrl, { preferWebGPU, expectedName, colorO
             assert.equal(before.configuration.colorSpace, 'display-p3')
             assert.ok((before.configuration.usage & 1) !== 0, 'the accepted P3 canvas retains COPY_SRC')
         }
-        const acceptedPixel = await centre(page)
+        const useFramebuffer = await hostedP3FloatReadback(page, browser, browserOptions, preferWebGPU, colorOutput)
+        const measure = useFramebuffer ? p3FramebufferCentre : centre
+        const acceptedPixel = await measure(page)
         assert.ok(matchesRed(acceptedPixel, red), `${expectedName} ${colorOutput}: program A ${acceptedPixel} matches independent red ${red}`)
 
         const failed = await page.evaluate((dsl) => window.compileDsl(dsl), FAILING)
@@ -244,14 +295,15 @@ async function runBackend(browser, baseUrl, { preferWebGPU, expectedName, colorO
             `${expectedName}: no uncaptured WebGPU validation errors`)
         assert.deepEqual(webgpuConsoleErrors, [],
             `${expectedName}: no uncaptured WebGPU errors on the console`)
-        const retainedPixel = await centre(page)
+        const retainedPixel = await measure(page)
         assert.ok(matchesRed(retainedPixel, red),
             `${expectedName} ${colorOutput}: retained pixel ${retainedPixel} matches independent red ${red}`)
         assert.deepEqual(retainedPixel, acceptedPixel, 'failed compilation leaves the presented pixel unchanged')
 
         assert.deepEqual(pageErrors, [], `${expectedName}: page errors`)
         console.log(`${expectedName} ${colorOutput}: failed compile kept program A presenting, ` +
-            `frames ${afterFailure.frameCount} -> ${rendered.frameCount}, 0 device errors`)
+            `frames ${afterFailure.frameCount} -> ${rendered.frameCount}, 0 device errors, ` +
+            `measurement: ${useFramebuffer ? 'P3 float framebuffer (Chromium r1255 CI capture defect)' : 'screenshot'}`)
         return `${expectedName}/${colorOutput}`
     } finally {
         await page.close()
@@ -267,7 +319,7 @@ async function main() {
         for (const backend of requestedBackends) {
             const expectedName = backend === 'webgpu' ? 'WebGPU' : 'WebGL2'
             for (const colorOutput of ['srgb', 'display-p3']) {
-                ran.push(await runBackend(browser, baseUrl, { preferWebGPU: backend === 'webgpu', expectedName, colorOutput }))
+                ran.push(await runBackend(browser, baseUrl, { preferWebGPU: backend === 'webgpu', expectedName, colorOutput, browserOptions }))
             }
         }
         assert.equal(ran.length, requestedBackends.length * 2, 'every requested backend and color output must execute')
