@@ -249,6 +249,10 @@
         "shaders/scripts/generate-portable-schema.mjs": {
             "role": "engine-module"
         },
+        "shaders/scripts/framing-corpus.mjs": {
+            "role": "discovery",
+            "note": "reads default programs from pinned catalog definition.json files when building the camera framing corpus"
+        },
         "shaders/scripts/generate-shader-manifest.mjs": {
             "role": "catalog-reader"
         },
@@ -280,6 +284,12 @@
         },
         "shaders/tests/definition-schema.js": {
             "role": "catalog-reader"
+        },
+        "shaders/tests/fixtures/camera/framing-corpus-legacy/test_landscape_camera.mjs.txt": {
+            "role": "fixture"
+        },
+        "shaders/tests/fixtures/camera/framing-corpus.json": {
+            "role": "fixture"
         },
         "shaders/tests/fixtures/portable/catalog-baseline.json": {
             "role": "fixture"
