@@ -29,6 +29,10 @@ test('Portable registration preserves the Effect lifecycle and render definition
     const effect = await renderer.registerPortableEffect(raw)
     assert.ok(effect.instance instanceof Effect)
     assert.equal(effect.instance.asyncInit, Effect.prototype.asyncInit)
+    assert.equal(effect.instance.onInit(), undefined)
+    assert.deepEqual(effect.instance.onUpdate({ time: 0 }), {})
+    assert.equal(await effect.instance.asyncInit({}), undefined)
+    assert.equal(effect.instance.onDestroy(), undefined)
     assert.equal(getEffect('user.portableContract'), effect.instance)
     assert.equal(getEffect('user/portableContract'), effect.instance)
     assert.equal(getEffect('portableContract'), undefined)
@@ -110,6 +114,45 @@ test('Invalid Portable packages fail before registration and leave a valid name 
     }
     await renderer.registerPortableEffect(definition('portableInvalid'))
     assert.ok(getEffect('user.portableInvalid') instanceof Effect)
+})
+
+for (const [hookIndex, hook] of ['onInit', 'onUpdate', 'onDestroy', 'asyncInit'].entries()) {
+    test(`Portable registration rejects non-function ${hook} values without reserving the name`, async t => {
+        for (const [valueIndex, value] of ['not-a-function', null, false, true, 0, 1, '', [], {}].entries()) {
+            await t.test(JSON.stringify(value), async () => {
+                const renderer = new CanvasRenderer()
+                const func = `portableInvalidHook${hookIndex}Value${valueIndex}`
+                const raw = JSON.parse(JSON.stringify(definition(func, { [hook]: value })))
+                await assert.rejects(() => renderer.registerPortableEffect(raw),
+                    new RegExp(`Portable effect: ${hook} must be a function`))
+                for (const name of [func, `user.${func}`, `user/${func}`]) assert.equal(getEffect(name), undefined)
+                assert.equal(isStarterOp(`user.${func}`), false)
+                assert.equal(renderer.loadedEffects.size, 0)
+                const accepted = await renderer.registerPortableEffect(definition(func))
+                assert.equal(getEffect(`user.${func}`), accepted.instance)
+                assert.equal(await renderer.loadEffect(`user/${func}`), accepted)
+            })
+        }
+    })
+}
+
+test('Portable registration preserves function hook receivers, arguments and results', async () => {
+    const renderer = new CanvasRenderer(), calls = []
+    const updateContext = { time: 0.5 }, asyncContext = { width: 8, height: 8 }
+    const uniforms = { level: 0.75 }, asyncResult = { ready: true }
+    const effect = await renderer.registerPortableEffect(definition('portableFunctionHooks', {
+        onInit() { calls.push(['init', this]) },
+        onUpdate(context) { calls.push(['update', this, context]); return uniforms },
+        onDestroy() { calls.push(['destroy', this]) },
+        async asyncInit(context) { calls.push(['async', this, context]); return asyncResult }
+    }))
+    const instance = effect.instance
+    assert.equal(instance.onInit(), undefined)
+    assert.equal(instance.onUpdate(updateContext), uniforms)
+    assert.equal(await instance.asyncInit(asyncContext), asyncResult)
+    assert.equal(instance.onDestroy(), undefined)
+    assert.deepEqual(calls, [['init', instance], ['update', instance, updateContext],
+        ['async', instance, asyncContext], ['destroy', instance]])
 })
 
 test('Portable func names that a search user program cannot call fail before registration', async () => {

@@ -270,7 +270,9 @@ async function runBackend(browser, baseUrl, { preferWebGPU, expectedName, colorO
         const failed = await page.evaluate((dsl) => window.compileDsl(dsl), FAILING)
         assert.equal(failed.ok, false, `${expectedName}: the failing asyncInit program must fail to compile`)
         if (!/simulated init hook failure/.test(failed.code) && !/simulated init hook failure/.test(failed.message)) {
-            console.log(`${expectedName}: unexpected failure shape:`, JSON.stringify(failed))
+            // The refusal must come from the failing asyncInit hook. Any other
+            // failure shape means the hook refusal path was not exercised.
+            assert.fail(`${expectedName}: unexpected failure shape: ${JSON.stringify(failed)}`)
         }
 
         const afterFailure = await page.evaluate(() => window.state())
