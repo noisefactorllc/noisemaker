@@ -53,7 +53,7 @@ const CASES = [
     {
         name: 'points/life with pointsRender trails',
         effects: ['points/life', 'render/pointsEmit', 'render/pointsRender'],
-        chain: `${quadrants}.pointsEmit(stateSize: x128).life().pointsRender(density: 100, intensity: 20, inputIntensity: 0)`,
+        chain: `${quadrants}.write(o1)\nread(o1).pointsEmit(stateSize: x128).life(diffuseTex: read(o1)).pointsRender(density: 100, intensity: 20, inputIntensity: 0)`,
     },
 ]
 
