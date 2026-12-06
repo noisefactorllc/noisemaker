@@ -186,7 +186,7 @@ test('migrate() rewrites all 45 renamed input-texture parameters cleanly and ide
     assert.equal(migrate(combined.source).changed, false)
 })
 
-test('draw keys preserve the first name in the rename chain on both C7-migrated and S007-aliased paths', () => {
+test('draw keys preserve the first name in the rename chain on both forward-migrated and S007-aliased paths', () => {
     assert.equal(drawKeyEffectName('mixer.coalesce'), 'classicNoisedeck.coalesce')
     assert.equal(drawKeyParamName('mixer.coalesce', 'blendTex'), 'tex')
     assert.equal(drawKeyParamName('mixer.blendMode', 'blendTex'), 'tex')
