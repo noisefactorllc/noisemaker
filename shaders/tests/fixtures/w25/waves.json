@@ -3648,6 +3648,7 @@
     "points/physical",
     "render/meshRender",
     "render/pointsBillboardRender",
+    "render/pointsEmit",
     "render/renderLandscape3d",
     "render/renderLit3d",
     "synth/cellularAutomata",
