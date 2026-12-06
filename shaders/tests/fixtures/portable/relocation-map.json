@@ -652,9 +652,15 @@
         "shaders/tests/test_view_context.js": {
             "role": "portable-package"
         },
+        "scripts/check-w25-dropdowns.mjs": {
+            "role": "portable-package"
+        },
         "scripts/lib/w25-waves.mjs": {
             "role": "generated-module",
             "note": "loads generated effect definitions when running awaiting-set parity attestation replacement checks"
+        },
+        "shaders/tests/test_w25_dropdowns.mjs": {
+            "role": "fixture"
         },
         "shaders/tests/test_w25_ratchet.mjs": {
             "role": "fixture"

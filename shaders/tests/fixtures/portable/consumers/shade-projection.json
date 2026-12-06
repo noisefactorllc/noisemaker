@@ -4982,21 +4982,6 @@
           "sharpen": 7,
           "sobel": 8
         },
-        "displayOrder": [
-          "none",
-          "blur",
-          "derivatives",
-          "derivDivide",
-          "edge",
-          "emboss",
-          "litEdge",
-          "outline",
-          "pixels",
-          "posterize",
-          "shadow",
-          "sharpen",
-          "sobel"
-        ],
         "ui": {
           "label": "effect",
           "control": "dropdown",
@@ -6046,9 +6031,10 @@
     ],
     "globals": {
       "type": {
+        "name": "type",
         "type": "int",
-        "default": 1,
         "uniform": "ditherType",
+        "default": 1,
         "choices": {
           "bayer2x2": 0,
           "bayer4x4": 1,
@@ -6062,39 +6048,38 @@
         "ui": {
           "label": "type",
           "control": "dropdown"
-        },
-        "name": "type"
+        }
       },
       "matrixScale": {
+        "name": "matrixScale",
         "type": "int",
-        "default": 2,
         "uniform": "matrixScale",
+        "default": 2,
         "min": 1,
         "max": 8,
-        "randMax": 4,
         "ui": {
           "label": "pattern scale",
           "control": "slider"
-        },
-        "name": "matrixScale"
+        }
       },
       "threshold": {
+        "name": "threshold",
         "type": "float",
-        "default": 0,
         "uniform": "threshold",
+        "default": 0,
         "min": -0.5,
         "max": 0.5,
         "step": 0.01,
         "ui": {
           "label": "threshold",
           "control": "slider"
-        },
-        "name": "threshold"
+        }
       },
       "palette": {
+        "name": "palette",
         "type": "int",
-        "default": 0,
         "uniform": "palette",
+        "default": 0,
         "choices": {
           "input": 0,
           "monochrome": 1,
@@ -6107,28 +6092,16 @@
           "appleII": 8,
           "ega": 9
         },
-        "displayOrder": [
-          "input",
-          "amberMonitor",
-          "appleII",
-          "cgaPalette1",
-          "commodore64",
-          "dotMatrixGreen",
-          "ega",
-          "monochrome",
-          "pico8",
-          "zxSpectrum"
-        ],
         "ui": {
           "label": "palette",
           "control": "dropdown"
-        },
-        "name": "palette"
+        }
       },
       "levels": {
+        "name": "levels",
         "type": "int",
-        "default": 4,
         "uniform": "levels",
+        "default": 4,
         "min": 2,
         "max": 16,
         "ui": {
@@ -6138,37 +6111,35 @@
             "param": "palette",
             "eq": 0
           }
-        },
-        "name": "levels"
+        }
       },
       "mix": {
+        "name": "mix",
         "type": "float",
-        "default": 1,
         "uniform": "mixAmount",
+        "default": 1,
         "min": 0,
         "max": 1,
         "step": 0.01,
-        "randMin": 0.5,
         "ui": {
           "label": "mix",
           "control": "slider"
-        },
-        "name": "mix"
+        }
       }
     },
     "passes": [
       {
+        "name": "render",
         "program": "dither",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "render"
+        }
       }
     ],
-    "format": "json"
+    "format": "js"
   },
   "filter/edge": {
     "func": "edge",
@@ -6180,9 +6151,10 @@
     ],
     "globals": {
       "kernel": {
+        "name": "kernel",
         "type": "int",
-        "default": 1,
         "uniform": "kernel",
+        "default": 1,
         "choices": {
           "fine": 0,
           "bold": 1,
@@ -6191,13 +6163,13 @@
         "ui": {
           "label": "kernel",
           "control": "dropdown"
-        },
-        "name": "kernel"
+        }
       },
       "level": {
+        "name": "level",
         "type": "float",
-        "default": 50,
         "uniform": "level",
+        "default": 50,
         "min": 0,
         "max": 100,
         "ui": {
@@ -6207,13 +6179,13 @@
             "param": "kernel",
             "eq": 2
           }
-        },
-        "name": "level"
+        }
       },
       "contourSide": {
+        "name": "contourSide",
         "type": "int",
-        "default": 0,
         "uniform": "contourSide",
+        "default": 0,
         "choices": {
           "lower": 0,
           "upper": 1
@@ -6225,10 +6197,10 @@
             "param": "kernel",
             "eq": 2
           }
-        },
-        "name": "contourSide"
+        }
       },
       "size": {
+        "name": "size",
         "type": "int",
         "uniform": "size",
         "default": 1,
@@ -6245,13 +6217,13 @@
               2
             ]
           }
-        },
-        "name": "size"
+        }
       },
       "channel": {
+        "name": "channel",
         "type": "int",
-        "default": 0,
         "uniform": "channel",
+        "default": 0,
         "choices": {
           "color": 0,
           "luminance": 1
@@ -6259,26 +6231,25 @@
         "ui": {
           "label": "channel",
           "control": "dropdown"
-        },
-        "name": "channel"
+        }
       },
       "amount": {
+        "name": "amount",
         "type": "float",
-        "default": 100,
         "uniform": "amount",
+        "default": 100,
         "min": 0,
         "max": 500,
-        "randMin": 100,
         "ui": {
           "label": "amount",
           "control": "slider"
-        },
-        "name": "amount"
+        }
       },
       "invert": {
+        "name": "invert",
         "type": "int",
-        "default": 0,
         "uniform": "invert",
+        "default": 0,
         "choices": {
           "off": 0,
           "on": 1
@@ -6286,25 +6257,25 @@
         "ui": {
           "label": "invert",
           "control": "dropdown"
-        },
-        "name": "invert"
+        }
       },
       "threshold": {
+        "name": "threshold",
         "type": "float",
-        "default": 0,
         "uniform": "threshold",
+        "default": 0,
         "min": 0,
         "max": 100,
         "ui": {
           "label": "threshold",
           "control": "slider"
-        },
-        "name": "threshold"
+        }
       },
       "blend": {
+        "name": "blend",
         "type": "int",
-        "default": 6,
         "uniform": "blend",
+        "default": 6,
         "choices": {
           "add": 0,
           "darken": 1,
@@ -6316,49 +6287,37 @@
           "overlay": 7,
           "screen": 8
         },
-        "displayOrder": [
-          "add",
-          "darken",
-          "difference",
-          "dodge",
-          "lighten",
-          "multiply",
-          "normal",
-          "overlay",
-          "screen"
-        ],
         "ui": {
           "label": "blend",
           "control": "dropdown"
-        },
-        "name": "blend"
+        }
       },
       "mix": {
+        "name": "mix",
         "type": "float",
-        "default": 100,
         "uniform": "mixAmt",
+        "default": 100,
         "min": 0,
         "max": 100,
         "ui": {
           "label": "mix",
           "control": "slider"
-        },
-        "name": "mix"
+        }
       }
     },
     "passes": [
       {
+        "name": "render",
         "program": "edge",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "render"
+        }
       }
     ],
-    "format": "json"
+    "format": "js"
   },
   "filter/emboss": {
     "func": "emboss",
@@ -6554,9 +6513,10 @@
     ],
     "globals": {
       "blendMode": {
+        "name": "blendMode",
         "type": "int",
-        "default": 10,
         "uniform": "blendMode",
+        "default": 10,
         "choices": {
           "add": 0,
           "cloak": 100,
@@ -6578,104 +6538,82 @@
           "softLight": 17,
           "subtract": 18
         },
-        "displayOrder": [
-          "add",
-          "cloak",
-          "colorBurn",
-          "colorDodge",
-          "darken",
-          "difference",
-          "exclusion",
-          "glow",
-          "hardLight",
-          "lighten",
-          "mix",
-          "multiply",
-          "negation",
-          "overlay",
-          "phoenix",
-          "reflect",
-          "screen",
-          "softLight",
-          "subtract"
-        ],
         "ui": {
           "label": "mode",
           "control": "dropdown"
-        },
-        "name": "blendMode"
+        }
       },
       "mix": {
+        "name": "mix",
         "type": "float",
+        "uniform": "mixAmt",
         "default": 0,
         "min": 0,
         "max": 100,
-        "randMax": 25,
-        "uniform": "mixAmt",
         "ui": {
           "label": "feedback",
           "control": "slider"
-        },
-        "name": "mix"
+        }
       },
       "scaleAmt": {
+        "name": "scaleAmt",
         "type": "float",
+        "uniform": "scaleAmt",
         "default": 100,
         "min": 75,
         "max": 200,
-        "uniform": "scaleAmt",
         "ui": {
           "label": "scale %",
           "control": "slider",
           "category": "transform"
-        },
-        "name": "scaleAmt"
+        }
       },
       "rotation": {
+        "name": "rotation",
         "type": "float",
+        "uniform": "rotation",
         "default": 0,
         "min": -180,
         "max": 180,
-        "uniform": "rotation",
         "ui": {
           "label": "rotate",
           "control": "slider",
           "category": "transform"
-        },
-        "name": "rotation"
+        }
       },
       "refractAAmt": {
+        "name": "refractAAmt",
         "type": "float",
+        "uniform": "refractAAmt",
         "default": 0,
         "min": 0,
         "max": 100,
-        "uniform": "refractAAmt",
         "ui": {
           "label": "refract a→b",
           "control": "slider",
           "category": "refract"
-        },
-        "name": "refractAAmt"
+        }
       },
       "refractBAmt": {
+        "name": "refractBAmt",
         "type": "float",
+        "uniform": "refractBAmt",
         "default": 0,
         "min": 0,
         "max": 100,
-        "uniform": "refractBAmt",
         "ui": {
           "label": "refract b→a",
           "control": "slider",
           "category": "refract"
-        },
-        "name": "refractBAmt"
+        }
       },
       "refractADir": {
+        "name": "refractADir",
         "type": "float",
+        "uniform": "refractADir",
         "default": 0,
         "min": 0,
         "max": 360,
-        "uniform": "refractADir",
         "ui": {
           "label": "refract dir a",
           "control": "slider",
@@ -6692,15 +6630,15 @@
               }
             ]
           }
-        },
-        "name": "refractADir"
+        }
       },
       "refractBDir": {
+        "name": "refractBDir",
         "type": "float",
+        "uniform": "refractBDir",
         "default": 0,
         "min": 0,
         "max": 360,
-        "uniform": "refractBDir",
         "ui": {
           "label": "refract dir b",
           "control": "slider",
@@ -6717,75 +6655,75 @@
               }
             ]
           }
-        },
-        "name": "refractBDir"
+        }
       },
       "hueRotation": {
+        "name": "hueRotation",
         "type": "float",
+        "uniform": "hueRotation",
         "default": 0,
         "min": -180,
         "max": 180,
-        "uniform": "hueRotation",
         "ui": {
           "label": "hue shift",
           "control": "slider",
           "category": "color"
-        },
-        "name": "hueRotation"
+        }
       },
       "intensity": {
+        "name": "intensity",
         "type": "float",
+        "uniform": "intensity",
         "default": 0,
         "min": -100,
         "max": 100,
-        "uniform": "intensity",
         "ui": {
           "label": "intensity",
           "control": "slider",
           "category": "color"
-        },
-        "name": "intensity"
+        }
       },
       "aberration": {
+        "name": "aberration",
         "type": "float",
+        "uniform": "aberration",
         "default": 0,
         "min": 0,
         "max": 100,
-        "uniform": "aberration",
         "ui": {
           "label": "aberration",
           "control": "slider",
           "category": "lens"
-        },
-        "name": "aberration"
+        }
       },
       "distortion": {
+        "name": "distortion",
         "type": "float",
+        "uniform": "distortion",
         "default": 0,
         "min": -100,
         "max": 100,
-        "uniform": "distortion",
         "ui": {
           "label": "distortion",
           "control": "slider",
           "category": "lens"
-        },
-        "name": "distortion"
+        }
       },
       "resetState": {
+        "name": "resetState",
         "type": "boolean",
-        "default": false,
         "uniform": "resetState",
+        "default": false,
         "ui": {
           "control": "button",
           "buttonLabel": "reset",
           "label": "state"
-        },
-        "name": "resetState"
+        }
       }
     },
     "passes": [
       {
+        "name": "main",
         "program": "feedback",
         "inputs": {
           "inputTex": "inputTex",
@@ -6793,28 +6731,20 @@
         },
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "main"
+        }
       },
       {
+        "name": "feedback",
         "program": "copy",
         "inputs": {
           "inputTex": "outputTex"
         },
         "outputs": {
           "fragColor": "_selfTex"
-        },
-        "name": "feedback"
+        }
       }
     ],
-    "textures": {
-      "_selfTex": {
-        "width": "input",
-        "height": "input",
-        "format": "rgba8unorm"
-      }
-    },
-    "format": "json"
+    "format": "js"
   },
   "filter/fibers": {
     "func": "fibers",
@@ -6890,9 +6820,10 @@
     ],
     "globals": {
       "mode": {
+        "name": "mode",
         "type": "int",
-        "default": 15,
         "uniform": "flipMode",
+        "default": 15,
         "choices": {
           "none": 0,
           "all": 1,
@@ -6907,40 +6838,25 @@
           "mirrorRtoLUtoD": 17,
           "mirrorRtoLDtoU": 18
         },
-        "displayOrder": [
-          "none",
-          "all",
-          "horizontal",
-          "vertical",
-          "mirrorLtoR",
-          "mirrorRtoL",
-          "mirrorUtoD",
-          "mirrorDtoU",
-          "mirrorLtoRUtoD",
-          "mirrorLtoRDtoU",
-          "mirrorRtoLUtoD",
-          "mirrorRtoLDtoU"
-        ],
         "ui": {
           "label": "mode",
           "control": "dropdown"
-        },
-        "name": "mode"
+        }
       }
     },
     "passes": [
       {
+        "name": "render",
         "program": "flipMirror",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "render"
+        }
       }
     ],
-    "format": "json"
+    "format": "js"
   },
   "filter/fxaa": {
     "func": "fxaa",
@@ -7141,9 +7057,10 @@
     ],
     "globals": {
       "preset": {
+        "name": "preset",
         "type": "int",
-        "default": 0,
         "uniform": "preset",
+        "default": 0,
         "choices": {
           "none": 0,
           "bleachBypass": 4,
@@ -7168,41 +7085,17 @@
           "vintage": 8,
           "warmFilm": 2
         },
-        "displayOrder": [
-          "none",
-          "bleachBypass",
-          "cinematic",
-          "coolShadows",
-          "crossProcess",
-          "dayForNight",
-          "hardLight",
-          "infrared",
-          "matrix",
-          "monochrome",
-          "neon",
-          "noir",
-          "posterize",
-          "psychedelic",
-          "sepia",
-          "solarize",
-          "sunset",
-          "tealOrange",
-          "technicolor",
-          "underwater",
-          "vintage",
-          "warmFilm"
-        ],
         "ui": {
           "label": "preset",
           "control": "dropdown",
           "category": "look"
-        },
-        "name": "preset"
+        }
       },
       "alpha": {
+        "name": "alpha",
         "type": "float",
-        "default": 1,
         "uniform": "alpha",
+        "default": 1,
         "min": 0,
         "max": 1,
         "step": 0.01,
@@ -7211,13 +7104,13 @@
           "control": "slider",
           "category": "look",
           "enabledBy": "preset"
-        },
-        "name": "alpha"
+        }
       },
       "temperature": {
+        "name": "temperature",
         "type": "float",
-        "default": 0,
         "uniform": "temperature",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7225,13 +7118,13 @@
           "control": "slider",
           "label": "temperature",
           "category": "primary"
-        },
-        "name": "temperature"
+        }
       },
       "tint": {
+        "name": "tint",
         "type": "float",
-        "default": 0,
         "uniform": "tint",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7239,13 +7132,13 @@
           "control": "slider",
           "label": "tint",
           "category": "primary"
-        },
-        "name": "tint"
+        }
       },
       "exposure": {
+        "name": "exposure",
         "type": "float",
-        "default": 0,
         "uniform": "exposure",
+        "default": 0,
         "min": -4,
         "max": 4,
         "step": 0.05,
@@ -7253,13 +7146,13 @@
           "control": "slider",
           "label": "exposure",
           "category": "primary"
-        },
-        "name": "exposure"
+        }
       },
       "contrast": {
+        "name": "contrast",
         "type": "float",
-        "default": 0,
         "uniform": "contrast",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7267,13 +7160,13 @@
           "control": "slider",
           "label": "contrast",
           "category": "primary"
-        },
-        "name": "contrast"
+        }
       },
       "highlights": {
+        "name": "highlights",
         "type": "float",
-        "default": 0,
         "uniform": "highlights",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7281,13 +7174,13 @@
           "control": "slider",
           "label": "highlights",
           "category": "primary"
-        },
-        "name": "highlights"
+        }
       },
       "shadows": {
+        "name": "shadows",
         "type": "float",
-        "default": 0,
         "uniform": "shadows",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7295,13 +7188,13 @@
           "control": "slider",
           "label": "shadows",
           "category": "primary"
-        },
-        "name": "shadows"
+        }
       },
       "whites": {
+        "name": "whites",
         "type": "float",
-        "default": 0,
         "uniform": "whites",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7309,13 +7202,13 @@
           "control": "slider",
           "label": "whites",
           "category": "primary"
-        },
-        "name": "whites"
+        }
       },
       "blacks": {
+        "name": "blacks",
         "type": "float",
-        "default": 0,
         "uniform": "blacks",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7323,13 +7216,13 @@
           "control": "slider",
           "label": "blacks",
           "category": "primary"
-        },
-        "name": "blacks"
+        }
       },
       "saturation": {
+        "name": "saturation",
         "type": "float",
-        "default": 1,
         "uniform": "saturation",
+        "default": 1,
         "min": 0,
         "max": 2,
         "step": 0.01,
@@ -7337,13 +7230,13 @@
           "control": "slider",
           "label": "saturation",
           "category": "primary"
-        },
-        "name": "saturation"
+        }
       },
       "vibrance": {
+        "name": "vibrance",
         "type": "float",
-        "default": 0,
         "uniform": "vibrance",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7351,13 +7244,13 @@
           "control": "slider",
           "label": "vibrance",
           "category": "creative"
-        },
-        "name": "vibrance"
+        }
       },
       "fadedFilm": {
+        "name": "fadedFilm",
         "type": "float",
-        "default": 0,
         "uniform": "fadedFilm",
+        "default": 0,
         "min": 0,
         "max": 1,
         "step": 0.01,
@@ -7365,43 +7258,43 @@
           "control": "slider",
           "label": "faded film",
           "category": "creative"
-        },
-        "name": "fadedFilm"
+        }
       },
       "shadowTint": {
+        "name": "shadowTint",
         "type": "vec3",
+        "uniform": "shadowTint",
         "default": [
           0.5,
           0.5,
           0.5
         ],
-        "uniform": "shadowTint",
         "ui": {
           "control": "slider",
           "label": "shadow tint",
           "category": "creative"
-        },
-        "name": "shadowTint"
+        }
       },
       "highlightTint": {
+        "name": "highlightTint",
         "type": "vec3",
+        "uniform": "highlightTint",
         "default": [
           0.5,
           0.5,
           0.5
         ],
-        "uniform": "highlightTint",
         "ui": {
           "control": "slider",
           "label": "highlight tint",
           "category": "creative"
-        },
-        "name": "highlightTint"
+        }
       },
       "splitToneBalance": {
+        "name": "splitToneBalance",
         "type": "float",
-        "default": 0,
         "uniform": "splitToneBalance",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7409,13 +7302,13 @@
           "control": "slider",
           "label": "split tone",
           "category": "creative"
-        },
-        "name": "splitToneBalance"
+        }
       },
       "curveShadows": {
+        "name": "curveShadows",
         "type": "float",
-        "default": 0,
         "uniform": "curveShadows",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7423,13 +7316,13 @@
           "control": "slider",
           "label": "shadows",
           "category": "curves"
-        },
-        "name": "curveShadows"
+        }
       },
       "curveMidtones": {
+        "name": "curveMidtones",
         "type": "float",
-        "default": 0,
         "uniform": "curveMidtones",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7437,13 +7330,13 @@
           "control": "slider",
           "label": "midtones",
           "category": "curves"
-        },
-        "name": "curveMidtones"
+        }
       },
       "curveHighlights": {
+        "name": "curveHighlights",
         "type": "float",
-        "default": 0,
         "uniform": "curveHighlights",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7451,58 +7344,58 @@
           "control": "slider",
           "label": "highlights",
           "category": "curves"
-        },
-        "name": "curveHighlights"
+        }
       },
       "wheelShadows": {
+        "name": "wheelShadows",
         "type": "vec3",
+        "uniform": "wheelShadows",
         "default": [
           0.5,
           0.5,
           0.5
         ],
-        "uniform": "wheelShadows",
         "ui": {
           "control": "slider",
           "label": "shadows",
           "category": "wheels"
-        },
-        "name": "wheelShadows"
+        }
       },
       "wheelMidtones": {
+        "name": "wheelMidtones",
         "type": "vec3",
+        "uniform": "wheelMidtones",
         "default": [
           0.5,
           0.5,
           0.5
         ],
-        "uniform": "wheelMidtones",
         "ui": {
           "control": "slider",
           "label": "midtones",
           "category": "wheels"
-        },
-        "name": "wheelMidtones"
+        }
       },
       "wheelHighlights": {
+        "name": "wheelHighlights",
         "type": "vec3",
+        "uniform": "wheelHighlights",
         "default": [
           0.5,
           0.5,
           0.5
         ],
-        "uniform": "wheelHighlights",
         "ui": {
           "control": "slider",
           "label": "highlights",
           "category": "wheels"
-        },
-        "name": "wheelHighlights"
+        }
       },
       "wheelBalance": {
+        "name": "wheelBalance",
         "type": "float",
-        "default": 0,
         "uniform": "wheelBalance",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7511,13 +7404,13 @@
           "label": "balance",
           "category": "wheels",
           "hint": "Adjust a color wheel above first"
-        },
-        "name": "wheelBalance"
+        }
       },
       "hslEnable": {
+        "name": "hslEnable",
         "type": "int",
-        "default": 0,
         "uniform": "hslEnable",
+        "default": 0,
         "min": 0,
         "max": 1,
         "step": 1,
@@ -7525,13 +7418,13 @@
           "control": "slider",
           "label": "use hsl key",
           "category": "hslSecondary"
-        },
-        "name": "hslEnable"
+        }
       },
       "hslHueCenter": {
+        "name": "hslHueCenter",
         "type": "float",
-        "default": 0,
         "uniform": "hslHueCenter",
+        "default": 0,
         "min": 0,
         "max": 1,
         "step": 0.01,
@@ -7540,13 +7433,13 @@
           "label": "hue center",
           "category": "hslSecondary",
           "enabledBy": "hslEnable"
-        },
-        "name": "hslHueCenter"
+        }
       },
       "hslHueRange": {
+        "name": "hslHueRange",
         "type": "float",
-        "default": 0.1,
         "uniform": "hslHueRange",
+        "default": 0.1,
         "min": 0,
         "max": 0.5,
         "step": 0.01,
@@ -7555,13 +7448,13 @@
           "label": "hue range",
           "category": "hslSecondary",
           "enabledBy": "hslEnable"
-        },
-        "name": "hslHueRange"
+        }
       },
       "hslSatMin": {
+        "name": "hslSatMin",
         "type": "float",
-        "default": 0,
         "uniform": "hslSatMin",
+        "default": 0,
         "min": 0,
         "max": 1,
         "step": 0.01,
@@ -7570,13 +7463,13 @@
           "label": "sat min",
           "category": "hslSecondary",
           "enabledBy": "hslEnable"
-        },
-        "name": "hslSatMin"
+        }
       },
       "hslSatMax": {
+        "name": "hslSatMax",
         "type": "float",
-        "default": 1,
         "uniform": "hslSatMax",
+        "default": 1,
         "min": 0,
         "max": 1,
         "step": 0.01,
@@ -7585,13 +7478,13 @@
           "label": "sat max",
           "category": "hslSecondary",
           "enabledBy": "hslEnable"
-        },
-        "name": "hslSatMax"
+        }
       },
       "hslLumMin": {
+        "name": "hslLumMin",
         "type": "float",
-        "default": 0,
         "uniform": "hslLumMin",
+        "default": 0,
         "min": 0,
         "max": 1,
         "step": 0.01,
@@ -7600,13 +7493,13 @@
           "label": "lum min",
           "category": "hslSecondary",
           "enabledBy": "hslEnable"
-        },
-        "name": "hslLumMin"
+        }
       },
       "hslLumMax": {
+        "name": "hslLumMax",
         "type": "float",
-        "default": 1,
         "uniform": "hslLumMax",
+        "default": 1,
         "min": 0,
         "max": 1,
         "step": 0.01,
@@ -7615,13 +7508,13 @@
           "label": "lum max",
           "category": "hslSecondary",
           "enabledBy": "hslEnable"
-        },
-        "name": "hslLumMax"
+        }
       },
       "hslFeather": {
+        "name": "hslFeather",
         "type": "float",
-        "default": 0.1,
         "uniform": "hslFeather",
+        "default": 0.1,
         "min": 0,
         "max": 0.5,
         "step": 0.01,
@@ -7630,13 +7523,13 @@
           "label": "feather",
           "category": "hslSecondary",
           "enabledBy": "hslEnable"
-        },
-        "name": "hslFeather"
+        }
       },
       "hslHueShift": {
+        "name": "hslHueShift",
         "type": "float",
-        "default": 0,
         "uniform": "hslHueShift",
+        "default": 0,
         "min": -0.5,
         "max": 0.5,
         "step": 0.01,
@@ -7645,13 +7538,13 @@
           "label": "hue shift",
           "category": "hslSecondary",
           "enabledBy": "hslEnable"
-        },
-        "name": "hslHueShift"
+        }
       },
       "hslSatAdjust": {
+        "name": "hslSatAdjust",
         "type": "float",
-        "default": 0,
         "uniform": "hslSatAdjust",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7660,13 +7553,13 @@
           "label": "sat adjust",
           "category": "hslSecondary",
           "enabledBy": "hslEnable"
-        },
-        "name": "hslSatAdjust"
+        }
       },
       "hslLumAdjust": {
+        "name": "hslLumAdjust",
         "type": "float",
-        "default": 0,
         "uniform": "hslLumAdjust",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7675,13 +7568,13 @@
           "label": "lum adjust",
           "category": "hslSecondary",
           "enabledBy": "hslEnable"
-        },
-        "name": "hslLumAdjust"
+        }
       },
       "vignetteAmount": {
+        "name": "vignetteAmount",
         "type": "float",
-        "default": 0,
         "uniform": "vignetteAmount",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7689,13 +7582,13 @@
           "control": "slider",
           "label": "amount",
           "category": "vignette"
-        },
-        "name": "vignetteAmount"
+        }
       },
       "vignetteMidpoint": {
+        "name": "vignetteMidpoint",
         "type": "float",
-        "default": 0.5,
         "uniform": "vignetteMidpoint",
+        "default": 0.5,
         "min": 0,
         "max": 1,
         "step": 0.01,
@@ -7704,13 +7597,13 @@
           "label": "midpoint",
           "category": "vignette",
           "enabledBy": "vignetteAmount"
-        },
-        "name": "vignetteMidpoint"
+        }
       },
       "vignetteRoundness": {
+        "name": "vignetteRoundness",
         "type": "float",
-        "default": 0,
         "uniform": "vignetteRoundness",
+        "default": 0,
         "min": -1,
         "max": 1,
         "step": 0.01,
@@ -7719,13 +7612,13 @@
           "label": "roundness",
           "category": "vignette",
           "enabledBy": "vignetteAmount"
-        },
-        "name": "vignetteRoundness"
+        }
       },
       "vignetteFeather": {
+        "name": "vignetteFeather",
         "type": "float",
-        "default": 0.5,
         "uniform": "vignetteFeather",
+        "default": 0.5,
         "min": 0,
         "max": 1,
         "step": 0.01,
@@ -7734,13 +7627,13 @@
           "label": "feather",
           "category": "vignette",
           "enabledBy": "vignetteAmount"
-        },
-        "name": "vignetteFeather"
+        }
       },
       "vigHiProtect": {
+        "name": "vigHiProtect",
         "type": "float",
-        "default": 0,
         "uniform": "vigHiProtect",
+        "default": 0,
         "min": 0,
         "max": 1,
         "step": 0.01,
@@ -7749,100 +7642,72 @@
           "label": "highlights",
           "category": "vignette",
           "enabledBy": "vignetteAmount"
-        },
-        "name": "vigHiProtect"
+        }
       }
     },
     "passes": [
       {
+        "name": "primary",
         "program": "primary",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "_primaryTex"
-        },
-        "name": "primary"
+        }
       },
       {
+        "name": "creative",
         "program": "creative",
         "inputs": {
           "inputTex": "_primaryTex"
         },
         "outputs": {
           "fragColor": "_creativeTex"
-        },
-        "name": "creative"
+        }
       },
       {
+        "name": "wheels",
         "program": "wheels",
         "inputs": {
           "inputTex": "_creativeTex"
         },
         "outputs": {
           "fragColor": "_wheelsTex"
-        },
-        "name": "wheels"
+        }
       },
       {
+        "name": "hslSecondary",
         "program": "hslSecondary",
         "inputs": {
           "inputTex": "_wheelsTex"
         },
         "outputs": {
           "fragColor": "_hslTex"
-        },
-        "name": "hslSecondary"
+        }
       },
       {
+        "name": "lut",
         "program": "lut",
         "inputs": {
           "inputTex": "_hslTex"
         },
         "outputs": {
           "fragColor": "_lutTex"
-        },
-        "name": "lut"
+        }
       },
       {
+        "name": "vignette",
         "program": "vignette",
         "inputs": {
           "inputTex": "_lutTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "vignette"
+        }
       }
     ],
-    "textures": {
-      "_primaryTex": {
-        "width": "input",
-        "height": "input",
-        "format": "rgba16f"
-      },
-      "_creativeTex": {
-        "width": "input",
-        "height": "input",
-        "format": "rgba16f"
-      },
-      "_wheelsTex": {
-        "width": "input",
-        "height": "input",
-        "format": "rgba16f"
-      },
-      "_hslTex": {
-        "width": "input",
-        "height": "input",
-        "format": "rgba16f"
-      },
-      "_lutTex": {
-        "width": "input",
-        "height": "input",
-        "format": "rgba16f"
-      }
-    },
-    "format": "json"
+    "format": "js"
   },
   "filter/grain": {
     "func": "grain",
@@ -8371,9 +8236,10 @@
     ],
     "globals": {
       "index": {
+        "name": "index",
         "type": "int",
-        "default": 4,
         "uniform": "paletteIndex",
+        "default": 4,
         "choices": {
           "aboriginalDot": 0,
           "abstractExpressionism": 1,
@@ -8397,39 +8263,16 @@
           "surrealism": 19,
           "ukiyoe": 20
         },
-        "displayOrder": [
-          "aboriginalDot",
-          "abstractExpressionism",
-          "artDeco",
-          "artNouveau",
-          "bauhaus",
-          "caveArt",
-          "chineseInk",
-          "dutchGoldenAge",
-          "fauvism",
-          "impressionism",
-          "indianMiniature",
-          "islamicGeometric",
-          "kenteCloth",
-          "maoriCarving",
-          "mexicanMuralism",
-          "minimalism",
-          "persianMiniature",
-          "popArt",
-          "renaissance",
-          "surrealism",
-          "ukiyoe"
-        ],
         "ui": {
           "label": "palette",
           "control": "dropdown"
-        },
-        "name": "index"
+        }
       },
       "rotation": {
+        "name": "rotation",
         "type": "float",
-        "default": 0,
         "uniform": "rotation",
+        "default": 0,
         "choices": {
           "none": 0,
           "fwd": 1,
@@ -8438,76 +8281,72 @@
         "ui": {
           "label": "rotation",
           "control": "dropdown"
-        },
-        "name": "rotation"
+        }
       },
       "offset": {
+        "name": "offset",
         "type": "float",
-        "default": 0,
         "uniform": "offset",
+        "default": 0,
         "min": 0,
         "max": 100,
         "step": 1,
         "ui": {
           "label": "offset",
           "control": "slider"
-        },
-        "name": "offset"
+        }
       },
       "repeat": {
+        "name": "repeat",
         "type": "int",
-        "default": 1,
         "uniform": "repeat",
+        "default": 1,
         "min": 1,
         "max": 10,
-        "randMax": 5,
         "ui": {
           "label": "repeat",
           "control": "slider"
-        },
-        "name": "repeat"
+        }
       },
       "alpha": {
+        "name": "alpha",
         "type": "float",
-        "default": 1,
         "uniform": "alpha",
+        "default": 1,
         "min": 0,
         "max": 1,
-        "randMin": 0.5,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        },
-        "name": "alpha"
+        }
       },
       "smoothness": {
+        "name": "smoothness",
         "type": "float",
-        "default": 0,
         "uniform": "smoothness",
+        "default": 0,
         "min": 0,
         "max": 1,
         "ui": {
           "label": "smoothness",
           "control": "slider"
-        },
-        "name": "smoothness"
+        }
       }
     },
     "passes": [
       {
+        "name": "render",
         "program": "historicPalette",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "render"
+        }
       }
     ],
-    "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.historicPalette()\n.write(o0)",
-    "format": "json"
+    "format": "js"
   },
   "filter/invert": {
     "func": "invert",
@@ -8623,37 +8462,6 @@
           "rings": 400,
           "sine": 410
         },
-        "displayOrder": [
-          "Shapes:",
-          "circle",
-          "triangle",
-          "diamond",
-          "square",
-          "pentagon",
-          "hexagon",
-          "heptagon",
-          "octagon",
-          "nonagon",
-          "decagon",
-          "hendecagon",
-          "dodecagon",
-          "Directional:",
-          "horizontalScan",
-          "verticalScan",
-          "Noise:",
-          "noiseConstant",
-          "noiseLinear",
-          "noiseHermite",
-          "noiseCatmullRom3x3",
-          "noiseCatmullRom4x4",
-          "noiseBSpline3x3",
-          "noiseBSpline4x4",
-          "noiseSimplex",
-          "noiseSine",
-          "Misc:",
-          "rings",
-          "sine"
-        ],
         "ui": {
           "label": "loop offset",
           "control": "dropdown",
@@ -8776,20 +8584,6 @@
           "sharpen": 7,
           "sobel": 8
         },
-        "displayOrder": [
-          "none",
-          "blur",
-          "derivatives",
-          "derivDivide",
-          "edge",
-          "emboss",
-          "outline",
-          "pixels",
-          "posterize",
-          "shadow",
-          "sharpen",
-          "sobel"
-        ],
         "ui": {
           "label": "effect",
           "control": "dropdown",
@@ -10279,78 +10073,20 @@
     ],
     "globals": {
       "index": {
+        "name": "index",
         "type": "member",
-        "default": "palette.brushedMetal",
-        "enum": "palette",
-        "displayOrder": [
-          "none",
-          "afterimage",
-          "barstow",
-          "bloob",
-          "blueSkies",
-          "brushedMetal",
-          "burningSky",
-          "california",
-          "columbia",
-          "cottonCandy",
-          "darkSatin",
-          "dealerHat",
-          "dreamy",
-          "eventHorizon",
-          "fiveG",
-          "ghostly",
-          "grayscale",
-          "hazySunset",
-          "heatmap",
-          "hypercolor",
-          "jester",
-          "justBlue",
-          "justCyan",
-          "justGreen",
-          "justPurple",
-          "justRed",
-          "justYellow",
-          "mars",
-          "modesto",
-          "moss",
-          "neptune",
-          "netOfGems",
-          "organic",
-          "papaya",
-          "radioactive",
-          "royal",
-          "santaCruz",
-          "seventiesShirt",
-          "sherbet",
-          "sherbetDouble",
-          "silvermane",
-          "skykissed",
-          "solaris",
-          "spooky",
-          "springtime",
-          "sproingtime",
-          "sulphur",
-          "summoning",
-          "superhero",
-          "toxic",
-          "tropicalia",
-          "tungsten",
-          "vaporwave",
-          "vibrant",
-          "vintage",
-          "vintagePhoto"
-        ],
         "uniform": "paletteIndex",
+        "default": "palette.brushedMetal",
         "ui": {
           "label": "palette",
           "control": "dropdown"
-        },
-        "name": "index"
+        }
       },
       "rotation": {
+        "name": "rotation",
         "type": "float",
-        "default": 0,
         "uniform": "rotation",
+        "default": 0,
         "choices": {
           "none": 0,
           "fwd": 1,
@@ -10359,63 +10095,60 @@
         "ui": {
           "label": "rotation",
           "control": "dropdown"
-        },
-        "name": "rotation"
+        }
       },
       "offset": {
+        "name": "offset",
         "type": "float",
-        "default": 0,
         "uniform": "offset",
+        "default": 0,
         "min": 0,
         "max": 100,
         "step": 1,
         "ui": {
           "label": "offset",
           "control": "slider"
-        },
-        "name": "offset"
+        }
       },
       "repeat": {
+        "name": "repeat",
         "type": "int",
-        "default": 1,
         "uniform": "repeat",
+        "default": 1,
         "min": 1,
         "max": 10,
-        "randMax": 5,
         "ui": {
           "label": "repeat",
           "control": "slider"
-        },
-        "name": "repeat"
+        }
       },
       "alpha": {
+        "name": "alpha",
         "type": "float",
-        "default": 1,
         "uniform": "alpha",
+        "default": 1,
         "min": 0,
         "max": 1,
-        "randMin": 0.5,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        },
-        "name": "alpha"
+        }
       }
     },
     "passes": [
       {
+        "name": "render",
         "program": "palette",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "render"
+        }
       }
     ],
-    "format": "json"
+    "format": "js"
   },
   "filter/parallax": {
     "func": "parallax",
@@ -11373,26 +11106,6 @@
           "softLight": 17,
           "subtract": 18
         },
-        "displayOrder": [
-          "add",
-          "colorBurn",
-          "colorDodge",
-          "darken",
-          "difference",
-          "exclusion",
-          "glow",
-          "hardLight",
-          "lighten",
-          "mix",
-          "multiply",
-          "negation",
-          "overlay",
-          "phoenix",
-          "reflect",
-          "screen",
-          "softLight",
-          "subtract"
-        ],
         "ui": {
           "label": "blend mode",
           "control": "dropdown"
@@ -14750,9 +14463,10 @@
     ],
     "globals": {
       "mode": {
+        "name": "mode",
         "type": "int",
+        "uniform": "mode",
         "default": 3,
-        "define": "MODE",
         "choices": {
           "canvas": 0,
           "crosshatch": 1,
@@ -14770,61 +14484,43 @@
           "vertical": 13,
           "speckle": 14
         },
-        "displayOrder": [
-          "canvas",
-          "clumped",
-          "contrasty",
-          "crosshatch",
-          "enlarged",
-          "halftone",
-          "horizontal",
-          "paper",
-          "regular",
-          "soft",
-          "speckle",
-          "sprinkles",
-          "stippled",
-          "stucco",
-          "vertical"
-        ],
+        "define": "MODE",
         "ui": {
           "label": "mode",
           "control": "dropdown"
-        },
-        "name": "mode",
-        "uniform": "mode"
+        }
       },
       "alpha": {
+        "name": "alpha",
         "type": "float",
-        "default": 0.5,
         "uniform": "alpha",
+        "default": 0.5,
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        },
-        "name": "alpha"
+        }
       },
       "scale": {
+        "name": "scale",
         "type": "float",
-        "default": 1,
         "uniform": "scale",
+        "default": 1,
         "min": 0.1,
         "max": 10,
         "step": 0.1,
-        "randMax": 4,
         "ui": {
           "label": "scale",
           "control": "slider"
-        },
-        "name": "scale"
+        }
       },
       "intensity": {
+        "name": "intensity",
         "type": "float",
-        "default": 40,
         "uniform": "intensity",
+        "default": 40,
         "min": 0,
         "max": 100,
         "ui": {
@@ -14834,13 +14530,13 @@
             "param": "mode",
             "gt": 4
           }
-        },
-        "name": "intensity"
+        }
       },
       "contrast": {
+        "name": "contrast",
         "type": "float",
-        "default": 50,
         "uniform": "contrast",
+        "default": 50,
         "min": 0,
         "max": 100,
         "ui": {
@@ -14850,13 +14546,13 @@
             "param": "mode",
             "gt": 4
           }
-        },
-        "name": "contrast"
+        }
       },
       "mono": {
+        "name": "mono",
         "type": "boolean",
-        "default": true,
         "uniform": "mono",
+        "default": true,
         "ui": {
           "label": "mono",
           "control": "checkbox",
@@ -14864,31 +14560,22 @@
             "param": "mode",
             "gt": 4
           }
-        },
-        "name": "mono"
+        }
       }
     },
     "passes": [
       {
+        "name": "main",
         "program": "texture",
         "inputs": {
           "inputTex": "inputTex"
         },
-        "uniforms": {
-          "alpha": "alpha",
-          "scale": "scale",
-          "intensity": "intensity",
-          "contrast": "contrast",
-          "mono": "mono"
-        },
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "main"
+        }
       }
     ],
-    "defaultProgram": "search filter, synth\n\nsolid(color: #d1d1d1)\n  .texture(alpha: 0.75)\n  .write(o0)",
-    "format": "json"
+    "format": "js"
   },
   "filter/threshold": {
     "func": "threshold",
@@ -16243,9 +15930,10 @@
     ],
     "globals": {
       "volumeSize": {
+        "name": "volumeSize",
         "type": "int",
-        "default": 64,
         "uniform": "volumeSize",
+        "default": 64,
         "choices": {
           "x16": 16,
           "x32": 32,
@@ -16255,82 +15943,23 @@
         "ui": {
           "label": "volume size",
           "control": "dropdown"
-        },
-        "name": "volumeSize"
+        }
       },
       "index": {
+        "name": "index",
         "type": "member",
-        "default": "palette.brushedMetal",
-        "enum": "palette",
-        "displayOrder": [
-          "none",
-          "afterimage",
-          "barstow",
-          "bloob",
-          "blueSkies",
-          "brushedMetal",
-          "burningSky",
-          "california",
-          "columbia",
-          "cottonCandy",
-          "darkSatin",
-          "dealerHat",
-          "dreamy",
-          "eventHorizon",
-          "fiveG",
-          "ghostly",
-          "grayscale",
-          "hazySunset",
-          "heatmap",
-          "hypercolor",
-          "jester",
-          "justBlue",
-          "justCyan",
-          "justGreen",
-          "justPurple",
-          "justRed",
-          "justYellow",
-          "mars",
-          "modesto",
-          "moss",
-          "neptune",
-          "netOfGems",
-          "organic",
-          "papaya",
-          "radioactive",
-          "royal",
-          "santaCruz",
-          "seventiesShirt",
-          "sherbet",
-          "sherbetDouble",
-          "silvermane",
-          "skykissed",
-          "solaris",
-          "spooky",
-          "springtime",
-          "sproingtime",
-          "sulphur",
-          "summoning",
-          "superhero",
-          "toxic",
-          "tropicalia",
-          "tungsten",
-          "vaporwave",
-          "vibrant",
-          "vintage",
-          "vintagePhoto"
-        ],
         "uniform": "paletteIndex",
+        "default": "palette.brushedMetal",
         "ui": {
           "label": "palette",
           "control": "dropdown"
-        },
-        "name": "index"
+        }
       },
       "rotation": {
+        "name": "rotation",
         "type": "float",
-        "default": 0,
         "uniform": "rotation",
+        "default": 0,
         "choices": {
           "none": 0,
           "fwd": 1,
@@ -16339,90 +15968,60 @@
         "ui": {
           "label": "rotation",
           "control": "dropdown"
-        },
-        "name": "rotation"
+        }
       },
       "offset": {
+        "name": "offset",
         "type": "float",
-        "default": 0,
         "uniform": "offset",
+        "default": 0,
         "min": 0,
         "max": 100,
         "step": 1,
         "ui": {
           "label": "offset",
           "control": "slider"
-        },
-        "name": "offset"
+        }
       },
       "repeat": {
+        "name": "repeat",
         "type": "int",
-        "default": 1,
         "uniform": "repeat",
+        "default": 1,
         "min": 1,
         "max": 10,
-        "randMax": 5,
         "ui": {
           "label": "repeat",
           "control": "slider"
-        },
-        "name": "repeat"
+        }
       },
       "alpha": {
+        "name": "alpha",
         "type": "float",
-        "default": 1,
         "uniform": "alpha",
+        "default": 1,
         "min": 0,
         "max": 1,
-        "randMin": 0.5,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        },
-        "name": "alpha"
+        }
       }
     },
     "passes": [
       {
+        "name": "render",
         "program": "palette3d",
-        "viewport": {
-          "width": {
-            "param": "volumeSize",
-            "default": 64
-          },
-          "height": {
-            "param": "volumeSize",
-            "power": 2,
-            "default": 4096
-          }
-        },
         "inputs": {
           "inputTex3d": "inputTex3d"
         },
         "outputs": {
           "fragColor": "volumeCache"
-        },
-        "name": "render"
+        }
       }
     ],
-    "textures": {
-      "volumeCache": {
-        "width": {
-          "param": "volumeSize",
-          "default": 64
-        },
-        "height": {
-          "param": "volumeSize",
-          "power": 2,
-          "default": 4096
-        },
-        "format": "rgba16f"
-      }
-    },
-    "outputTex3d": "volumeCache",
-    "outputGeo": "inputGeo",
-    "format": "json"
+    "format": "js"
   },
   "mixer/alphaMask": {
     "func": "alphaMask",
@@ -16569,18 +16168,19 @@
     ],
     "globals": {
       "tex": {
+        "name": "tex",
         "type": "surface",
+        "uniform": "tex",
         "default": "none",
         "ui": {
           "label": "source b"
-        },
-        "name": "tex",
-        "uniform": "tex"
+        }
       },
       "mode": {
+        "name": "mode",
         "type": "int",
-        "default": 0,
         "uniform": "mode",
+        "default": 0,
         "choices": {
           "add": 0,
           "burn": 1,
@@ -16599,61 +16199,38 @@
           "softLight": 14,
           "subtract": 15
         },
-        "displayOrder": [
-          "add",
-          "burn",
-          "darken",
-          "diff",
-          "dodge",
-          "exclusion",
-          "hardLight",
-          "lighten",
-          "mix",
-          "multiply",
-          "negation",
-          "overlay",
-          "phoenix",
-          "screen",
-          "softLight",
-          "subtract"
-        ],
         "ui": {
           "label": "mode",
           "control": "dropdown"
-        },
-        "name": "mode"
+        }
       },
       "mix": {
+        "name": "mix",
         "type": "float",
-        "default": 0,
         "uniform": "mixAmt",
+        "default": 0,
         "min": -100,
         "max": 100,
         "ui": {
           "label": "mix",
           "control": "slider"
-        },
-        "name": "mix"
+        }
       }
     },
     "passes": [
       {
+        "name": "render",
         "program": "blendMode",
         "inputs": {
           "inputTex": "inputTex",
           "tex": "tex"
         },
-        "uniforms": {
-          "mixAmt": "mix"
-        },
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "render"
+        }
       }
     ],
-    "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin()\n.blendMode(tex: read(o0), mode: phoenix)\n.write(o1)",
-    "format": "json"
+    "format": "js"
   },
   "mixer/cellSplit": {
     "func": "cellSplit",
@@ -16776,18 +16353,19 @@
     ],
     "globals": {
       "tex": {
+        "name": "tex",
         "type": "surface",
+        "uniform": "tex",
         "default": "none",
         "ui": {
           "label": "source b"
-        },
-        "name": "tex",
-        "uniform": "tex"
+        }
       },
       "blendMode": {
+        "name": "blendMode",
         "type": "int",
-        "default": 8,
         "uniform": "blendMode",
+        "default": 8,
         "choices": {
           "add": 0,
           "burn": 1,
@@ -16806,34 +16384,16 @@
           "softLight": 14,
           "subtract": 15
         },
-        "displayOrder": [
-          "add",
-          "burn",
-          "darken",
-          "diff",
-          "dodge",
-          "exclusion",
-          "hardLight",
-          "lighten",
-          "mix",
-          "multiply",
-          "negation",
-          "overlay",
-          "phoenix",
-          "screen",
-          "softLight",
-          "subtract"
-        ],
         "ui": {
           "label": "blend mode",
           "control": "dropdown"
-        },
-        "name": "blendMode"
+        }
       },
       "shape": {
+        "name": "shape",
         "type": "int",
-        "default": 2,
         "uniform": "shape",
+        "default": 2,
         "choices": {
           "circle": 0,
           "diamond": 1,
@@ -16842,54 +16402,47 @@
         "ui": {
           "label": "shape",
           "control": "dropdown"
-        },
-        "name": "shape"
+        }
       },
       "hardness": {
+        "name": "hardness",
         "type": "float",
-        "default": 0,
         "uniform": "hardness",
+        "default": 0,
         "min": 0,
         "max": 100,
         "ui": {
           "label": "hard edge",
           "control": "slider"
-        },
-        "name": "hardness"
+        }
       },
       "mix": {
+        "name": "mix",
         "type": "float",
-        "default": 0,
         "uniform": "power",
+        "default": 0,
         "min": -100,
         "max": 100,
-        "randMax": -70,
         "ui": {
           "label": "mix",
           "control": "slider"
-        },
-        "name": "mix"
+        }
       }
     },
     "passes": [
       {
+        "name": "render",
         "program": "centerMask",
         "inputs": {
           "inputTex": "inputTex",
           "tex": "tex"
         },
-        "uniforms": {
-          "shape": "shape",
-          "power": "mix"
-        },
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "render"
+        }
       }
     ],
-    "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.centerMask(tex: read(o0), mix: -75)\n.write(o1)",
-    "format": "json"
+    "format": "js"
   },
   "mixer/channelCombine": {
     "func": "channelCombine",
@@ -17032,34 +16585,6 @@
           "softLight": 17,
           "subtract": 18
         },
-        "displayOrder": [
-          "add",
-          "alpha",
-          "brightnessAB",
-          "brightnessBA",
-          "cloak",
-          "colorBurn",
-          "colorDodge",
-          "darken",
-          "difference",
-          "exclusion",
-          "glow",
-          "hardLight",
-          "hueAB",
-          "hueBA",
-          "lighten",
-          "mix",
-          "multiply",
-          "negation",
-          "overlay",
-          "phoenix",
-          "reflect",
-          "saturationAB",
-          "saturationBA",
-          "screen",
-          "softLight",
-          "subtract"
-        ],
         "ui": {
           "label": "blend mode",
           "control": "dropdown"
@@ -17213,24 +16738,6 @@
           "psychedelic": 14,
           "psychedelic2": 15
         },
-        "displayOrder": [
-          "aBBlack",
-          "aBColorBlack",
-          "aBHue",
-          "aBSaturation",
-          "aBValue",
-          "bABlack",
-          "bAColorBlack",
-          "bAHue",
-          "bASaturation",
-          "bAValue",
-          "colorSplash",
-          "greenscreenAB",
-          "greenscreenBA",
-          "mix",
-          "psychedelic",
-          "psychedelic2"
-        ],
         "ui": {
           "label": "blend mode",
           "control": "dropdown"
@@ -17583,18 +17090,19 @@
     ],
     "globals": {
       "tex": {
+        "name": "tex",
         "type": "surface",
+        "uniform": "tex",
         "default": "none",
         "ui": {
           "label": "source b"
-        },
-        "name": "tex",
-        "uniform": "tex"
+        }
       },
       "invert": {
+        "name": "invert",
         "type": "int",
-        "default": 0,
         "uniform": "invert",
+        "default": 0,
         "choices": {
           "sourceA": 1,
           "sourceB": 0
@@ -17602,13 +17110,13 @@
         "ui": {
           "label": "fg source",
           "control": "dropdown"
-        },
-        "name": "invert"
+        }
       },
       "type": {
+        "name": "type",
         "type": "int",
-        "default": 7,
         "uniform": "patternType",
+        "default": 7,
         "choices": {
           "checkerboard": 0,
           "concentricRings": 1,
@@ -17620,75 +17128,63 @@
           "stripes": 7,
           "triangularGrid": 8
         },
-        "displayOrder": [
-          "checkerboard",
-          "concentricRings",
-          "dots",
-          "grid",
-          "hexagons",
-          "radialLines",
-          "spiral",
-          "stripes",
-          "triangularGrid"
-        ],
         "ui": {
           "label": "pattern type",
           "control": "dropdown"
-        },
-        "name": "type"
+        }
       },
       "scale": {
+        "name": "scale",
         "type": "float",
-        "default": 18,
         "uniform": "scale",
+        "default": 18,
         "min": 1,
         "max": 20,
         "ui": {
           "label": "scale",
           "control": "slider"
-        },
-        "name": "scale"
+        }
       },
       "thickness": {
+        "name": "thickness",
         "type": "float",
-        "default": 0.5,
         "uniform": "thickness",
+        "default": 0.5,
         "min": 0,
         "max": 1,
         "ui": {
           "label": "thickness",
           "control": "slider"
-        },
-        "name": "thickness"
+        }
       },
       "smoothness": {
+        "name": "smoothness",
         "type": "float",
-        "default": 0.01,
         "uniform": "smoothness",
+        "default": 0.01,
         "min": 0,
         "max": 0.25,
-        "zero": 0,
         "ui": {
           "label": "smoothness",
           "control": "slider"
-        },
-        "name": "smoothness"
+        }
       },
       "rotation": {
+        "name": "rotation",
         "type": "float",
-        "default": 0,
         "uniform": "rotation",
+        "default": 0,
         "min": -180,
         "max": 180,
         "ui": {
           "label": "rotation",
           "control": "slider"
-        },
-        "name": "rotation"
+        }
       }
     },
     "passes": [
       {
+        "name": "render",
         "program": "patternMix",
         "inputs": {
           "inputTex": "inputTex",
@@ -17696,12 +17192,10 @@
         },
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "render"
+        }
       }
     ],
-    "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.patternMix(tex: read(o0))\n.write(o1)",
-    "format": "json"
+    "format": "js"
   },
   "mixer/shadow": {
     "func": "shadow",
@@ -23874,17 +23368,19 @@
     ],
     "globals": {
       "tex": {
+        "name": "tex",
         "type": "surface",
+        "uniform": "tex",
         "default": "none",
         "ui": {
           "label": "texture",
           "category": "input"
-        },
-        "name": "tex",
-        "uniform": "tex"
+        }
       },
       "zoom": {
+        "name": "zoom",
         "type": "int",
+        "uniform": "zoom",
         "default": 32,
         "choices": {
           "x1": 1,
@@ -23895,22 +23391,15 @@
           "x32": 32,
           "x64": 64
         },
-        "randChoices": [
-          4,
-          8,
-          16,
-          32,
-          64
-        ],
         "ui": {
           "label": "zoom",
           "control": "dropdown"
-        },
-        "name": "zoom",
-        "uniform": "zoom"
+        }
       },
       "ruleIndex": {
+        "name": "ruleIndex",
         "type": "int",
+        "uniform": "ruleIndex",
         "default": 0,
         "choices": {
           "classicLife": 0,
@@ -23932,35 +23421,15 @@
           "waffles": 16,
           "pondLife": 17
         },
-        "displayOrder": [
-          "amoeba",
-          "anneal",
-          "classicLife",
-          "coral",
-          "dayNight",
-          "diamoeba",
-          "gliderWalk",
-          "highlife",
-          "lifeWithoutDeath",
-          "maze",
-          "morley",
-          "pondLife",
-          "replicator",
-          "seeds",
-          "simpleReplicator",
-          "size2x2",
-          "size34Life",
-          "waffles"
-        ],
         "ui": {
           "label": "rules",
           "control": "dropdown"
-        },
-        "uniform": "ruleIndex",
-        "name": "ruleIndex"
+        }
       },
       "smoothing": {
+        "name": "smoothing",
         "type": "int",
+        "uniform": "smoothing",
         "default": 0,
         "choices": {
           "constant": 0,
@@ -23974,51 +23443,50 @@
         "ui": {
           "label": "smoothing",
           "control": "dropdown"
-        },
-        "uniform": "smoothing",
-        "name": "smoothing"
+        }
       },
       "seed": {
+        "name": "seed",
         "type": "int",
+        "uniform": "seed",
         "default": 1,
         "min": 1,
         "max": 100,
         "ui": {
           "label": "seed",
           "control": false
-        },
-        "uniform": "seed",
-        "name": "seed"
+        }
       },
       "speed": {
+        "name": "speed",
         "type": "float",
+        "uniform": "speed",
         "default": 10,
         "min": 1,
         "max": 100,
         "ui": {
           "label": "speed",
           "control": "slider"
-        },
-        "uniform": "speed",
-        "name": "speed"
+        }
       },
       "resetState": {
+        "name": "resetState",
         "type": "boolean",
-        "default": false,
         "uniform": "resetState",
+        "default": false,
         "ui": {
           "control": "button",
           "buttonLabel": "reset",
           "label": "state"
-        },
-        "name": "resetState"
+        }
       },
       "weight": {
+        "name": "weight",
         "type": "float",
+        "uniform": "weight",
         "default": 0,
         "min": 0,
         "max": 100,
-        "randChance": 0,
         "ui": {
           "label": "input weight",
           "control": "slider",
@@ -24027,24 +23495,23 @@
             "param": "tex",
             "neq": "none"
           }
-        },
-        "uniform": "weight",
-        "name": "weight"
+        }
       },
       "source": {
+        "name": "source",
         "type": "int",
+        "uniform": "source",
         "default": 0,
         "min": 0,
         "max": 7,
         "ui": {
           "control": false
-        },
-        "uniform": "source",
-        "name": "source"
+        }
       }
     },
     "passes": [
       {
+        "name": "update",
         "program": "caFb",
         "inputs": {
           "bufTex": "global_ca_state",
@@ -24052,10 +23519,10 @@
         },
         "outputs": {
           "fragColor": "global_ca_state"
-        },
-        "name": "update"
+        }
       },
       {
+        "name": "render",
         "program": "ca",
         "inputs": {
           "fbTex": "global_ca_state",
@@ -24065,101 +23532,10 @@
         },
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "render"
+        }
       }
     ],
-    "textures": {
-      "global_ca_state": {
-        "width": {
-          "screenDivide": "zoom",
-          "default": 32
-        },
-        "height": {
-          "screenDivide": "zoom",
-          "default": 32
-        }
-      }
-    },
-    "uniformLayouts": {
-      "ca": {
-        "resolution": {
-          "slot": 0,
-          "components": "xy"
-        },
-        "time": {
-          "slot": 0,
-          "components": "z"
-        },
-        "smoothing": {
-          "slot": 1,
-          "components": "y"
-        },
-        "tileOffset": {
-          "slot": 2,
-          "components": "xy"
-        },
-        "fullResolution": {
-          "slot": 2,
-          "components": "zw"
-        }
-      },
-      "caFb": {
-        "deltaTime": {
-          "slot": 0,
-          "components": "y"
-        },
-        "seed": {
-          "slot": 0,
-          "components": "z"
-        },
-        "resetState": {
-          "slot": 0,
-          "components": "w"
-        },
-        "ruleIndex": {
-          "slot": 1,
-          "components": "x"
-        },
-        "speed": {
-          "slot": 1,
-          "components": "y"
-        },
-        "weight": {
-          "slot": 1,
-          "components": "z"
-        },
-        "bornMask0": {
-          "slot": 2,
-          "components": "xyzw"
-        },
-        "bornMask1": {
-          "slot": 3,
-          "components": "xyzw"
-        },
-        "bornMask2": {
-          "slot": 4,
-          "components": "x"
-        },
-        "surviveMask0": {
-          "slot": 4,
-          "components": "yzw"
-        },
-        "surviveMask1": {
-          "slot": 5,
-          "components": "xyzw"
-        },
-        "surviveMask2": {
-          "slot": 6,
-          "components": "xy"
-        },
-        "source": {
-          "slot": 6,
-          "components": "z"
-        }
-      }
-    },
-    "format": "json"
+    "format": "js"
   },
   "synth/curl": {
     "func": "curl",
@@ -24592,9 +23968,10 @@
     ],
     "globals": {
       "poi": {
+        "name": "poi",
         "type": "int",
-        "default": 10,
         "uniform": "poi",
+        "default": 10,
         "choices": {
           "manual": 0,
           "basilica": 4,
@@ -24608,30 +23985,17 @@
           "siegel": 2,
           "starfish": 9
         },
-        "displayOrder": [
-          "manual",
-          "basilica",
-          "dendrite",
-          "douadyRabbit",
-          "doubleSpiral",
-          "dragonCurve",
-          "galaxy",
-          "lightning",
-          "sanMarco",
-          "siegel",
-          "starfish"
-        ],
         "ui": {
           "label": "preset",
           "control": "dropdown",
           "category": "fractal"
-        },
-        "name": "poi"
+        }
       },
       "outputMode": {
+        "name": "outputMode",
         "type": "int",
-        "default": 3,
         "uniform": "outputMode",
+        "default": 3,
         "choices": {
           "distance": 1,
           "normalMap": 4,
@@ -24643,13 +24007,13 @@
           "label": "output mode",
           "control": "dropdown",
           "category": "fractal"
-        },
-        "name": "outputMode"
+        }
       },
       "iterations": {
+        "name": "iterations",
         "type": "int",
-        "default": 300,
         "uniform": "iterations",
+        "default": 300,
         "min": 50,
         "max": 1000,
         "ui": {
@@ -24660,13 +24024,13 @@
             "param": "outputMode",
             "neq": 1
           }
-        },
-        "name": "iterations"
+        }
       },
       "cReal": {
+        "name": "cReal",
         "type": "float",
-        "default": -0.123,
         "uniform": "cReal",
+        "default": -0.123,
         "min": -2,
         "max": 2,
         "ui": {
@@ -24685,13 +24049,13 @@
               }
             ]
           }
-        },
-        "name": "cReal"
+        }
       },
       "cImag": {
+        "name": "cImag",
         "type": "float",
-        "default": 0.745,
         "uniform": "cImag",
+        "default": 0.745,
         "min": -2,
         "max": 2,
         "ui": {
@@ -24710,56 +24074,54 @@
               }
             ]
           }
-        },
-        "name": "cImag"
+        }
       },
       "centerX": {
+        "name": "centerX",
         "type": "float",
-        "default": 0,
         "uniform": "centerX",
+        "default": 0,
         "min": -3,
         "max": 3,
         "step": 0.001,
-        "randChance": 0,
         "ui": {
           "label": "center x",
           "control": "slider",
           "category": "navigation"
-        },
-        "name": "centerX"
+        }
       },
       "centerY": {
+        "name": "centerY",
         "type": "float",
-        "default": 0,
         "uniform": "centerY",
+        "default": 0,
         "min": -3,
         "max": 3,
         "step": 0.001,
-        "randChance": 0,
         "ui": {
           "label": "center y",
           "control": "slider",
           "category": "navigation"
-        },
-        "name": "centerY"
+        }
       },
       "rotation": {
+        "name": "rotation",
         "type": "float",
-        "default": 0,
         "uniform": "rotation",
+        "default": 0,
         "min": -180,
         "max": 180,
         "ui": {
           "label": "rotation",
           "control": "slider",
           "category": "navigation"
-        },
-        "name": "rotation"
+        }
       },
       "cPath": {
+        "name": "cPath",
         "type": "int",
-        "default": 0,
         "uniform": "cPath",
+        "default": 0,
         "choices": {
           "none": 0,
           "bulb": 3,
@@ -24774,17 +24136,15 @@
             "param": "poi",
             "eq": 0
           }
-        },
-        "name": "cPath"
+        }
       },
       "cSpeed": {
+        "name": "cSpeed",
         "type": "float",
-        "default": 0.3,
         "uniform": "cSpeed",
+        "default": 0.3,
         "min": 0,
         "max": 2,
-        "zero": 0,
-        "randMax": 0.5,
         "ui": {
           "label": "c speed",
           "control": "slider",
@@ -24801,13 +24161,13 @@
               }
             ]
           }
-        },
-        "name": "cSpeed"
+        }
       },
       "cRadius": {
+        "name": "cRadius",
         "type": "float",
-        "default": 0.7885,
         "uniform": "cRadius",
+        "default": 0.7885,
         "min": 0.01,
         "max": 1.5,
         "ui": {
@@ -24826,18 +24186,16 @@
               }
             ]
           }
-        },
-        "name": "cRadius"
+        }
       },
       "zoomSpeed": {
+        "name": "zoomSpeed",
         "type": "float",
-        "default": 0,
         "uniform": "zoomSpeed",
+        "default": 0,
         "min": 0,
         "max": 5,
         "step": 0.01,
-        "zero": 0,
-        "randChance": 0,
         "ui": {
           "label": "zoom speed",
           "control": "slider",
@@ -24846,28 +24204,27 @@
             "param": "zoomDepth",
             "gt": 0
           }
-        },
-        "name": "zoomSpeed"
+        }
       },
       "zoomDepth": {
+        "name": "zoomDepth",
         "type": "float",
-        "default": 0,
         "uniform": "zoomDepth",
+        "default": 0,
         "min": 0,
         "max": 14,
         "step": 0.001,
-        "randChance": 0,
         "ui": {
           "label": "zoom depth",
           "control": "slider",
           "category": "animation"
-        },
-        "name": "zoomDepth"
+        }
       },
       "stripeFreq": {
+        "name": "stripeFreq",
         "type": "float",
-        "default": 5,
         "uniform": "stripeFreq",
+        "default": 5,
         "min": 0.5,
         "max": 20,
         "ui": {
@@ -24878,13 +24235,13 @@
             "param": "outputMode",
             "eq": 2
           }
-        },
-        "name": "stripeFreq"
+        }
       },
       "trapShape": {
+        "name": "trapShape",
         "type": "int",
-        "default": 0,
         "uniform": "trapShape",
+        "default": 0,
         "choices": {
           "circle": 2,
           "cross": 1,
@@ -24898,13 +24255,13 @@
             "param": "outputMode",
             "eq": 3
           }
-        },
-        "name": "trapShape"
+        }
       },
       "lightAngle": {
+        "name": "lightAngle",
         "type": "float",
-        "default": 45,
         "uniform": "lightAngle",
+        "default": 45,
         "min": 0,
         "max": 360,
         "ui": {
@@ -24915,122 +24272,31 @@
             "param": "outputMode",
             "eq": 4
           }
-        },
-        "name": "lightAngle"
+        }
       },
       "invert": {
+        "name": "invert",
         "type": "boolean",
-        "default": false,
         "uniform": "invert",
+        "default": false,
         "ui": {
           "label": "invert",
           "control": "checkbox",
           "category": "output"
-        },
-        "name": "invert"
+        }
       }
     },
     "passes": [
       {
+        "name": "render",
         "program": "julia",
         "inputs": {},
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "render"
+        }
       }
     ],
-    "openCategories": [
-      "fractal",
-      "animation"
-    ],
-    "uniformLayout": {
-      "resolution": {
-        "slot": 0,
-        "components": "xy"
-      },
-      "time": {
-        "slot": 0,
-        "components": "z"
-      },
-      "cReal": {
-        "slot": 1,
-        "components": "x"
-      },
-      "cImag": {
-        "slot": 1,
-        "components": "y"
-      },
-      "poi": {
-        "slot": 1,
-        "components": "z"
-      },
-      "outputMode": {
-        "slot": 1,
-        "components": "w"
-      },
-      "centerX": {
-        "slot": 2,
-        "components": "x"
-      },
-      "centerY": {
-        "slot": 2,
-        "components": "y"
-      },
-      "rotation": {
-        "slot": 2,
-        "components": "z"
-      },
-      "iterations": {
-        "slot": 3,
-        "components": "x"
-      },
-      "stripeFreq": {
-        "slot": 3,
-        "components": "y"
-      },
-      "trapShape": {
-        "slot": 3,
-        "components": "z"
-      },
-      "lightAngle": {
-        "slot": 3,
-        "components": "w"
-      },
-      "cPath": {
-        "slot": 4,
-        "components": "x"
-      },
-      "cSpeed": {
-        "slot": 4,
-        "components": "y"
-      },
-      "cRadius": {
-        "slot": 4,
-        "components": "z"
-      },
-      "invert": {
-        "slot": 4,
-        "components": "w"
-      },
-      "zoomSpeed": {
-        "slot": 5,
-        "components": "x"
-      },
-      "zoomDepth": {
-        "slot": 5,
-        "components": "y"
-      },
-      "tileOffset": {
-        "slot": 6,
-        "components": "xy"
-      },
-      "fullResolution": {
-        "slot": 6,
-        "components": "zw"
-      }
-    },
-    "format": "json"
+    "format": "js"
   },
   "synth/mandala": {
     "func": "mandala",
@@ -25290,9 +24556,10 @@
     ],
     "globals": {
       "poi": {
+        "name": "poi",
         "type": "int",
-        "default": 0,
         "uniform": "poi",
+        "default": 0,
         "choices": {
           "manual": 0,
           "birdOfParadise": 6,
@@ -25304,28 +24571,17 @@
           "seahorseValley": 1,
           "spiralGalaxy": 7
         },
-        "displayOrder": [
-          "manual",
-          "birdOfParadise",
-          "doubleSpiral",
-          "elephantValley",
-          "feigenbaum",
-          "miniBrot",
-          "scepterValley",
-          "seahorseValley",
-          "spiralGalaxy"
-        ],
         "ui": {
           "label": "preset",
           "control": "dropdown",
           "category": "fractal"
-        },
-        "name": "poi"
+        }
       },
       "outputMode": {
+        "name": "outputMode",
         "type": "int",
-        "default": 0,
         "uniform": "outputMode",
+        "default": 0,
         "choices": {
           "distance": 1,
           "normalMap": 4,
@@ -25337,30 +24593,29 @@
           "label": "output mode",
           "control": "dropdown",
           "category": "fractal"
-        },
-        "name": "outputMode"
+        }
       },
       "iterations": {
+        "name": "iterations",
         "type": "int",
-        "default": 500,
         "uniform": "iterations",
+        "default": 500,
         "min": 50,
         "max": 2000,
         "ui": {
           "label": "iterations",
           "control": "slider",
           "category": "fractal"
-        },
-        "name": "iterations"
+        }
       },
       "centerX": {
+        "name": "centerX",
         "type": "float",
-        "default": -0.5,
         "uniform": "centerHiX",
+        "default": -0.5,
         "min": -3,
         "max": 3,
         "step": 0.001,
-        "randChance": 0,
         "ui": {
           "label": "center x",
           "control": "slider",
@@ -25369,17 +24624,16 @@
             "param": "poi",
             "eq": 0
           }
-        },
-        "name": "centerX"
+        }
       },
       "centerY": {
+        "name": "centerY",
         "type": "float",
-        "default": 0,
         "uniform": "centerHiY",
+        "default": 0,
         "min": -3,
         "max": 3,
         "step": 0.001,
-        "randChance": 0,
         "ui": {
           "label": "center y",
           "control": "slider",
@@ -25388,13 +24642,13 @@
             "param": "poi",
             "eq": 0
           }
-        },
-        "name": "centerY"
+        }
       },
       "rotation": {
+        "name": "rotation",
         "type": "float",
-        "default": 0,
         "uniform": "rotation",
+        "default": 0,
         "min": -180,
         "max": 180,
         "ui": {
@@ -25405,18 +24659,16 @@
             "param": "poi",
             "eq": 0
           }
-        },
-        "name": "rotation"
+        }
       },
       "zoomSpeed": {
+        "name": "zoomSpeed",
         "type": "float",
-        "default": 0,
         "uniform": "zoomSpeed",
+        "default": 0,
         "min": 0,
         "max": 5,
         "step": 0.01,
-        "zero": 0,
-        "randChance": 0,
         "ui": {
           "label": "zoom speed",
           "control": "slider",
@@ -25425,28 +24677,27 @@
             "param": "zoomDepth",
             "gt": 0
           }
-        },
-        "name": "zoomSpeed"
+        }
       },
       "zoomDepth": {
+        "name": "zoomDepth",
         "type": "float",
-        "default": 0,
         "uniform": "zoomDepth",
+        "default": 0,
         "min": 0,
         "max": 14,
         "step": 0.001,
-        "randChance": 0,
         "ui": {
           "label": "zoom depth",
           "control": "slider",
           "category": "animation"
-        },
-        "name": "zoomDepth"
+        }
       },
       "stripeFreq": {
+        "name": "stripeFreq",
         "type": "float",
-        "default": 5,
         "uniform": "stripeFreq",
+        "default": 5,
         "min": 0.5,
         "max": 20,
         "ui": {
@@ -25457,13 +24708,13 @@
             "param": "outputMode",
             "eq": 2
           }
-        },
-        "name": "stripeFreq"
+        }
       },
       "trapShape": {
+        "name": "trapShape",
         "type": "int",
-        "default": 0,
         "uniform": "trapShape",
+        "default": 0,
         "choices": {
           "circle": 2,
           "cross": 1,
@@ -25477,13 +24728,13 @@
             "param": "outputMode",
             "eq": 3
           }
-        },
-        "name": "trapShape"
+        }
       },
       "lightAngle": {
+        "name": "lightAngle",
         "type": "float",
-        "default": 45,
         "uniform": "lightAngle",
+        "default": 45,
         "min": 0,
         "max": 360,
         "ui": {
@@ -25494,110 +24745,31 @@
             "param": "outputMode",
             "eq": 4
           }
-        },
-        "name": "lightAngle"
+        }
       },
       "invert": {
+        "name": "invert",
         "type": "boolean",
-        "default": false,
         "uniform": "invert",
+        "default": false,
         "ui": {
           "label": "invert",
           "control": "checkbox",
           "category": "output"
-        },
-        "name": "invert"
+        }
       }
     },
     "passes": [
       {
+        "name": "render",
         "program": "mandelbrot",
         "inputs": {},
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "render"
+        }
       }
     ],
-    "openCategories": [
-      "fractal",
-      "animation"
-    ],
-    "uniformLayout": {
-      "resolution": {
-        "slot": 0,
-        "components": "xy"
-      },
-      "time": {
-        "slot": 0,
-        "components": "z"
-      },
-      "poi": {
-        "slot": 1,
-        "components": "x"
-      },
-      "outputMode": {
-        "slot": 1,
-        "components": "y"
-      },
-      "iterations": {
-        "slot": 1,
-        "components": "z"
-      },
-      "centerHiX": {
-        "slot": 2,
-        "components": "x"
-      },
-      "centerHiY": {
-        "slot": 2,
-        "components": "y"
-      },
-      "centerLoX": {
-        "slot": 2,
-        "components": "z"
-      },
-      "centerLoY": {
-        "slot": 2,
-        "components": "w"
-      },
-      "zoomSpeed": {
-        "slot": 3,
-        "components": "x"
-      },
-      "zoomDepth": {
-        "slot": 3,
-        "components": "y"
-      },
-      "invert": {
-        "slot": 3,
-        "components": "z"
-      },
-      "stripeFreq": {
-        "slot": 3,
-        "components": "w"
-      },
-      "trapShape": {
-        "slot": 4,
-        "components": "x"
-      },
-      "lightAngle": {
-        "slot": 4,
-        "components": "y"
-      },
-      "rotation": {
-        "slot": 4,
-        "components": "z"
-      },
-      "tileOffset": {
-        "slot": 5,
-        "components": "xy"
-      },
-      "fullResolution": {
-        "slot": 5,
-        "components": "zw"
-      }
-    },
-    "format": "json"
+    "format": "js"
   },
   "synth/media": {
     "func": "media",
@@ -25610,9 +24782,10 @@
     ],
     "globals": {
       "position": {
+        "name": "position",
         "type": "int",
-        "default": 4,
         "uniform": "position",
+        "default": 4,
         "choices": {
           "topLeft": 0,
           "topCenter": 1,
@@ -25624,28 +24797,17 @@
           "bottomCenter": 7,
           "bottomRight": 8
         },
-        "displayOrder": [
-          "topLeft",
-          "topCenter",
-          "topRight",
-          "midLeft",
-          "midCenter",
-          "midRight",
-          "bottomLeft",
-          "bottomCenter",
-          "bottomRight"
-        ],
         "ui": {
           "label": "position",
           "control": "dropdown",
           "category": "orientation"
-        },
-        "name": "position"
+        }
       },
       "tiling": {
+        "name": "tiling",
         "type": "int",
-        "default": 0,
         "uniform": "tiling",
+        "default": 0,
         "choices": {
           "none": 0,
           "horizAndVert": 1,
@@ -25656,13 +24818,13 @@
           "label": "tiling",
           "control": "dropdown",
           "category": "orientation"
-        },
-        "name": "tiling"
+        }
       },
       "flip": {
+        "name": "flip",
         "type": "int",
-        "default": 0,
         "uniform": "flip",
+        "default": 0,
         "choices": {
           "none": 0,
           "all": 1,
@@ -25677,192 +24839,118 @@
           "mirrorRtoLUtoD": 17,
           "mirrorRtoLDtoU": 18
         },
-        "displayOrder": [
-          "none",
-          "all",
-          "horizontal",
-          "vertical",
-          "mirrorLtoR",
-          "mirrorRtoL",
-          "mirrorUtoD",
-          "mirrorDtoU",
-          "mirrorLtoRUtoD",
-          "mirrorLtoRDtoU",
-          "mirrorRtoLUtoD",
-          "mirrorRtoLDtoU"
-        ],
         "ui": {
           "label": "flip/mirror",
           "control": "dropdown",
           "category": "orientation"
-        },
-        "name": "flip"
+        }
       },
       "scaleAmt": {
+        "name": "scaleAmt",
         "type": "float",
+        "uniform": "scaleAmt",
         "default": 100,
         "min": 25,
         "max": 400,
-        "uniform": "scaleAmt",
         "ui": {
           "label": "scale %",
           "control": "slider",
           "category": "transform"
-        },
-        "name": "scaleAmt"
+        }
       },
       "rotation": {
+        "name": "rotation",
         "type": "float",
+        "uniform": "rotation",
         "default": 0,
         "min": -180,
         "max": 180,
-        "uniform": "rotation",
         "ui": {
           "label": "rotate",
           "control": "slider",
           "category": "transform"
-        },
-        "name": "rotation"
+        }
       },
       "offsetX": {
+        "name": "offsetX",
         "type": "float",
+        "uniform": "offsetX",
         "default": 0,
         "min": -100,
         "max": 100,
-        "uniform": "offsetX",
         "ui": {
           "label": "offset x",
           "control": "slider",
           "category": "transform"
-        },
-        "name": "offsetX"
+        }
       },
       "offsetY": {
+        "name": "offsetY",
         "type": "float",
+        "uniform": "offsetY",
         "default": 0,
         "min": -100,
         "max": 100,
-        "uniform": "offsetY",
         "ui": {
           "label": "offset y",
           "control": "slider",
           "category": "transform"
-        },
-        "name": "offsetY"
+        }
       },
       "bgColor": {
+        "name": "bgColor",
         "type": "color",
+        "uniform": "bgColor",
         "default": [
           0,
           0,
           0
         ],
-        "uniform": "bgColor",
         "ui": {
           "label": "bg color",
           "control": "color",
           "category": "background"
-        },
-        "name": "bgColor"
+        }
       },
       "bgAlpha": {
+        "name": "bgAlpha",
         "type": "float",
+        "uniform": "bgAlpha",
         "default": 0,
         "min": 0,
         "max": 1,
-        "uniform": "bgAlpha",
         "ui": {
           "label": "bg opacity",
           "control": "slider",
           "category": "background"
-        },
-        "name": "bgAlpha"
+        }
       },
       "imageSize": {
+        "name": "imageSize",
         "type": "vec2",
+        "uniform": "imageSize",
         "default": [
           1024,
           1024
         ],
-        "uniform": "imageSize",
         "ui": {
           "control": false
-        },
-        "name": "imageSize"
+        }
       }
     },
     "passes": [
       {
+        "name": "main",
         "program": "mediaInput",
         "inputs": {
           "imageTex": "imageTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "main"
+        }
       }
     ],
-    "uniformLayout": {
-      "resolution": {
-        "slot": 0,
-        "components": "xy"
-      },
-      "time": {
-        "slot": 0,
-        "components": "z"
-      },
-      "position": {
-        "slot": 1,
-        "components": "x"
-      },
-      "rotation": {
-        "slot": 1,
-        "components": "y"
-      },
-      "scaleAmt": {
-        "slot": 1,
-        "components": "z"
-      },
-      "offsetX": {
-        "slot": 1,
-        "components": "w"
-      },
-      "offsetY": {
-        "slot": 2,
-        "components": "x"
-      },
-      "tiling": {
-        "slot": 2,
-        "components": "y"
-      },
-      "flip": {
-        "slot": 2,
-        "components": "z"
-      },
-      "bgAlpha": {
-        "slot": 2,
-        "components": "w"
-      },
-      "bgColor": {
-        "slot": 3,
-        "components": "xyz"
-      },
-      "imageSize": {
-        "slot": 4,
-        "components": "xy"
-      },
-      "tileOffset": {
-        "slot": 5,
-        "components": "xy"
-      },
-      "fullResolution": {
-        "slot": 5,
-        "components": "zw"
-      }
-    },
-    "externalTexture": "imageTex",
-    "format": "json"
+    "format": "js"
   },
   "synth/mnca": {
     "func": "mnca",
@@ -26905,9 +25993,10 @@
     ],
     "globals": {
       "type": {
+        "name": "type",
         "type": "int",
+        "uniform": "type",
         "default": 10,
-        "define": "NOISE_TYPE",
         "choices": {
           "constant": 0,
           "linear": 1,
@@ -26919,78 +26008,67 @@
           "simplex": 10,
           "sine": 11
         },
-        "displayOrder": [
-          "constant",
-          "linear",
-          "hermite",
-          "catmullRom3x3",
-          "catmullRom4x4",
-          "bSpline3x3",
-          "bSpline4x4",
-          "simplex",
-          "sine"
-        ],
+        "define": "NOISE_TYPE",
         "ui": {
           "label": "noise type",
           "control": "dropdown"
-        },
-        "name": "type",
-        "uniform": "type"
+        }
       },
       "octaves": {
+        "name": "octaves",
         "type": "int",
-        "default": 2,
         "uniform": "octaves",
+        "default": 2,
         "min": 1,
         "max": 8,
         "ui": {
           "label": "octaves",
           "control": "slider"
-        },
-        "name": "octaves"
+        }
       },
       "scaleX": {
+        "name": "scaleX",
         "type": "float",
-        "default": 75,
         "uniform": "scaleX",
+        "default": 75,
         "min": 1,
         "max": 100,
         "ui": {
           "label": "horiz scale",
           "control": "slider",
           "category": "transform"
-        },
-        "name": "scaleX"
+        }
       },
       "scaleY": {
+        "name": "scaleY",
         "type": "float",
-        "default": 75,
         "uniform": "scaleY",
+        "default": 75,
         "min": 1,
         "max": 100,
         "ui": {
           "label": "vert scale",
           "control": "slider",
           "category": "transform"
-        },
-        "name": "scaleY"
+        }
       },
       "seed": {
+        "name": "seed",
         "type": "int",
-        "default": 1,
         "uniform": "seed",
+        "default": 1,
         "min": 1,
         "max": 100,
         "ui": {
           "label": "seed",
           "control": "slider"
-        },
-        "name": "seed"
+        }
       },
       "wrap": {
+        "name": "wrap",
         "type": "boolean",
-        "default": true,
         "uniform": "wrap",
+        "default": true,
         "ui": {
           "label": "wrap",
           "control": "checkbox",
@@ -27001,23 +26079,23 @@
               11
             ]
           }
-        },
-        "name": "wrap"
+        }
       },
       "ridges": {
+        "name": "ridges",
         "type": "boolean",
-        "default": false,
         "uniform": "ridges",
+        "default": false,
         "ui": {
           "label": "ridges",
           "control": "checkbox"
-        },
-        "name": "ridges"
+        }
       },
       "loopOffset": {
+        "name": "loopOffset",
         "type": "int",
+        "uniform": "loopOffset",
         "default": 300,
-        "define": "LOOP_OFFSET",
         "choices": {
           "Shapes:": null,
           "circle": 10,
@@ -27040,67 +26118,44 @@
           "rings": 400,
           "sine": 410
         },
-        "displayOrder": [
-          "Shapes:",
-          "circle",
-          "triangle",
-          "diamond",
-          "square",
-          "pentagon",
-          "hexagon",
-          "heptagon",
-          "octagon",
-          "nonagon",
-          "decagon",
-          "hendecagon",
-          "dodecagon",
-          "Directional:",
-          "horizontalScan",
-          "verticalScan",
-          "Misc:",
-          "noise",
-          "rings",
-          "sine"
-        ],
+        "define": "LOOP_OFFSET",
         "ui": {
           "label": "loop offset",
           "control": "dropdown",
           "category": "animation"
-        },
-        "name": "loopOffset",
-        "uniform": "loopOffset"
+        }
       },
       "loopScale": {
+        "name": "loopScale",
         "type": "float",
-        "default": 75,
         "uniform": "loopScale",
+        "default": 75,
         "min": 1,
         "max": 100,
         "ui": {
           "label": "loop scale",
           "control": "slider",
           "category": "animation"
-        },
-        "name": "loopScale"
+        }
       },
       "speed": {
+        "name": "speed",
         "type": "int",
-        "default": 25,
         "uniform": "speed",
+        "default": 25,
         "min": -100,
         "max": 100,
-        "zero": 0,
         "ui": {
           "label": "speed",
           "control": "slider",
           "category": "animation"
-        },
-        "name": "speed"
+        }
       },
       "colorMode": {
+        "name": "colorMode",
         "type": "int",
-        "default": 1,
         "uniform": "colorMode",
+        "default": 1,
         "choices": {
           "mono": 0,
           "rgb": 1
@@ -27108,79 +26163,20 @@
         "ui": {
           "label": "color mode",
           "control": "dropdown"
-        },
-        "name": "colorMode"
+        }
       }
     },
     "passes": [
       {
+        "name": "render",
         "program": "noise",
         "inputs": {},
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "render"
+        }
       }
     ],
-    "uniformLayout": {
-      "resolution": {
-        "slot": 0,
-        "components": "xy"
-      },
-      "time": {
-        "slot": 0,
-        "components": "z"
-      },
-      "aspectRatio": {
-        "slot": 0,
-        "components": "w"
-      },
-      "scaleX": {
-        "slot": 1,
-        "components": "x"
-      },
-      "scaleY": {
-        "slot": 1,
-        "components": "y"
-      },
-      "seed": {
-        "slot": 1,
-        "components": "z"
-      },
-      "loopScale": {
-        "slot": 1,
-        "components": "w"
-      },
-      "speed": {
-        "slot": 2,
-        "components": "x"
-      },
-      "octaves": {
-        "slot": 2,
-        "components": "w"
-      },
-      "ridges": {
-        "slot": 3,
-        "components": "x"
-      },
-      "wrap": {
-        "slot": 3,
-        "components": "y"
-      },
-      "colorMode": {
-        "slot": 3,
-        "components": "z"
-      },
-      "tileOffset": {
-        "slot": 4,
-        "components": "xy"
-      },
-      "fullResolution": {
-        "slot": 4,
-        "components": "zw"
-      }
-    },
-    "format": "json"
+    "format": "js"
   },
   "synth/osc2d": {
     "func": "osc2d",
@@ -27278,9 +26274,10 @@
     ],
     "globals": {
       "type": {
+        "name": "type",
         "type": "int",
-        "default": 7,
         "uniform": "patternType",
+        "default": 7,
         "choices": {
           "checkerboard": 0,
           "concentricRings": 1,
@@ -27295,90 +26292,76 @@
           "waves": 10,
           "zigzag": 11
         },
-        "displayOrder": [
-          "checkerboard",
-          "concentricRings",
-          "dots",
-          "grid",
-          "hearts",
-          "hexagons",
-          "radialLines",
-          "spiral",
-          "stripes",
-          "triangularGrid",
-          "waves",
-          "zigzag"
-        ],
         "ui": {
           "label": "pattern type",
           "control": "dropdown"
-        },
-        "name": "type"
+        }
       },
       "scale": {
+        "name": "scale",
         "type": "float",
+        "uniform": "scale",
         "default": 15,
         "min": 1,
         "max": 20,
-        "uniform": "scale",
         "ui": {
           "label": "scale",
           "control": "slider"
-        },
-        "name": "scale"
+        }
       },
       "thickness": {
+        "name": "thickness",
         "type": "float",
+        "uniform": "thickness",
         "default": 0.5,
         "min": 0,
         "max": 1,
-        "uniform": "thickness",
         "ui": {
           "label": "thickness",
           "control": "slider"
-        },
-        "name": "thickness"
+        }
       },
       "smoothness": {
+        "name": "smoothness",
         "type": "float",
+        "uniform": "smoothness",
         "default": 0.02,
         "min": 0,
         "max": 1,
-        "uniform": "smoothness",
         "ui": {
           "label": "smoothness",
           "control": "slider"
-        },
-        "name": "smoothness"
+        }
       },
       "rotation": {
+        "name": "rotation",
         "type": "float",
+        "uniform": "rotation",
         "default": 0,
         "min": -180,
         "max": 180,
-        "uniform": "rotation",
         "ui": {
           "label": "rotation",
           "control": "slider"
-        },
-        "name": "rotation"
+        }
       },
       "skew": {
+        "name": "skew",
         "type": "float",
+        "uniform": "skew",
         "default": 0,
         "min": -2,
         "max": 2,
-        "uniform": "skew",
         "ui": {
           "label": "skew",
           "control": "slider"
-        },
-        "name": "skew"
+        }
       },
       "animation": {
+        "name": "animation",
         "type": "int",
-        "default": 0,
         "uniform": "animation",
+        "default": 0,
         "choices": {
           "none": 0,
           "pan": 1,
@@ -27396,16 +26379,15 @@
               6
             ]
           }
-        },
-        "name": "animation"
+        }
       },
       "speed": {
+        "name": "speed",
         "type": "int",
-        "default": 1,
         "uniform": "speed",
+        "default": 1,
         "min": -5,
         "max": 5,
-        "zero": 0,
         "ui": {
           "label": "speed",
           "control": "slider",
@@ -27438,51 +26420,50 @@
               }
             ]
           }
-        },
-        "name": "speed"
+        }
       },
       "fgColor": {
+        "name": "fgColor",
         "type": "color",
+        "uniform": "fgColor",
         "default": [
           1,
           1,
           1
         ],
-        "uniform": "fgColor",
         "ui": {
           "label": "fg color",
           "control": "color",
           "category": "color"
-        },
-        "name": "fgColor"
+        }
       },
       "bgColor": {
+        "name": "bgColor",
         "type": "color",
+        "uniform": "bgColor",
         "default": [
           0,
           0,
           0
         ],
-        "uniform": "bgColor",
         "ui": {
           "label": "bg color",
           "control": "color",
           "category": "color"
-        },
-        "name": "bgColor"
+        }
       }
     },
     "passes": [
       {
+        "name": "main",
         "program": "pattern",
         "inputs": {},
         "outputs": {
           "color": "outputTex"
-        },
-        "name": "main"
+        }
       }
     ],
-    "format": "json"
+    "format": "js"
   },
   "synth/perlin": {
     "func": "perlin",
@@ -28485,9 +27466,10 @@
     ],
     "globals": {
       "loopAOffset": {
+        "name": "loopAOffset",
         "type": "int",
+        "uniform": "loopAOffset",
         "default": 40,
-        "define": "LOOP_A_OFFSET",
         "choices": {
           "Shapes:": null,
           "circle": 10,
@@ -28519,48 +27501,17 @@
           "rings": 400,
           "sine": 410
         },
-        "displayOrder": [
-          "Shapes:",
-          "circle",
-          "triangle",
-          "diamond",
-          "square",
-          "pentagon",
-          "hexagon",
-          "heptagon",
-          "octagon",
-          "nonagon",
-          "decagon",
-          "hendecagon",
-          "dodecagon",
-          "Directional:",
-          "horizontalScan",
-          "verticalScan",
-          "Noise:",
-          "noiseConstant",
-          "noiseLinear",
-          "noiseHermite",
-          "noiseCatmullRom3x3",
-          "noiseCatmullRom4x4",
-          "noiseBSpline3x3",
-          "noiseBSpline4x4",
-          "noiseSimplex",
-          "noiseSine",
-          "Misc:",
-          "rings",
-          "sine"
-        ],
+        "define": "LOOP_A_OFFSET",
         "ui": {
           "label": "loop a",
           "control": "dropdown"
-        },
-        "name": "loopAOffset",
-        "uniform": "loopAOffset"
+        }
       },
       "loopBOffset": {
+        "name": "loopBOffset",
         "type": "int",
+        "uniform": "loopBOffset",
         "default": 30,
-        "define": "LOOP_B_OFFSET",
         "choices": {
           "Shapes:": null,
           "circle": 10,
@@ -28592,98 +27543,65 @@
           "rings": 400,
           "sine": 410
         },
-        "displayOrder": [
-          "Shapes:",
-          "circle",
-          "triangle",
-          "diamond",
-          "square",
-          "pentagon",
-          "hexagon",
-          "heptagon",
-          "octagon",
-          "nonagon",
-          "decagon",
-          "hendecagon",
-          "dodecagon",
-          "Directional:",
-          "horizontalScan",
-          "verticalScan",
-          "Noise:",
-          "noiseConstant",
-          "noiseLinear",
-          "noiseHermite",
-          "noiseCatmullRom3x3",
-          "noiseCatmullRom4x4",
-          "noiseBSpline3x3",
-          "noiseBSpline4x4",
-          "noiseSimplex",
-          "noiseSine",
-          "Misc:",
-          "rings",
-          "sine"
-        ],
+        "define": "LOOP_B_OFFSET",
         "ui": {
           "label": "loop b",
           "control": "dropdown"
-        },
-        "name": "loopBOffset",
-        "uniform": "loopBOffset"
+        }
       },
       "loopAScale": {
+        "name": "loopAScale",
         "type": "float",
-        "default": 1,
         "uniform": "loopAScale",
+        "default": 1,
         "min": 1,
         "max": 100,
         "ui": {
           "label": "a scale",
           "control": "slider"
-        },
-        "name": "loopAScale"
+        }
       },
       "loopBScale": {
+        "name": "loopBScale",
         "type": "float",
-        "default": 1,
         "uniform": "loopBScale",
+        "default": 1,
         "min": 1,
         "max": 100,
         "ui": {
           "label": "b scale",
           "control": "slider"
-        },
-        "name": "loopBScale"
+        }
       },
       "speedA": {
+        "name": "speedA",
         "type": "int",
-        "default": 50,
         "uniform": "speedA",
+        "default": 50,
         "min": -100,
         "max": 100,
-        "zero": 0,
         "ui": {
           "label": "speed a",
           "control": "slider"
-        },
-        "name": "speedA"
+        }
       },
       "speedB": {
+        "name": "speedB",
         "type": "int",
-        "default": 50,
         "uniform": "speedB",
+        "default": 50,
         "min": -100,
         "max": 100,
-        "zero": 0,
         "ui": {
           "label": "speed b",
           "control": "slider"
-        },
-        "name": "speedB"
+        }
       },
       "seed": {
+        "name": "seed",
         "type": "int",
-        "default": 1,
         "uniform": "seed",
+        "default": 1,
         "min": 1,
         "max": 100,
         "ui": {
@@ -28704,13 +27622,13 @@
               }
             ]
           }
-        },
-        "name": "seed"
+        }
       },
       "wrap": {
+        "name": "wrap",
         "type": "boolean",
-        "default": true,
         "uniform": "wrap",
+        "default": true,
         "ui": {
           "label": "wrap",
           "control": "checkbox",
@@ -28729,63 +27647,20 @@
               }
             ]
           }
-        },
-        "name": "wrap"
+        }
       }
     },
     "passes": [
       {
+        "name": "render",
         "program": "shape",
         "inputs": {},
         "outputs": {
           "fragColor": "outputTex"
-        },
-        "name": "render"
+        }
       }
     ],
-    "uniformLayout": {
-      "resolution": {
-        "slot": 0,
-        "components": "xy"
-      },
-      "time": {
-        "slot": 0,
-        "components": "z"
-      },
-      "seed": {
-        "slot": 0,
-        "components": "w"
-      },
-      "wrap": {
-        "slot": 1,
-        "components": "x"
-      },
-      "loopAScale": {
-        "slot": 1,
-        "components": "w"
-      },
-      "loopBScale": {
-        "slot": 2,
-        "components": "x"
-      },
-      "speedA": {
-        "slot": 2,
-        "components": "y"
-      },
-      "speedB": {
-        "slot": 2,
-        "components": "z"
-      },
-      "tileOffset": {
-        "slot": 3,
-        "components": "xy"
-      },
-      "fullResolution": {
-        "slot": 3,
-        "components": "zw"
-      }
-    },
-    "format": "json"
+    "format": "js"
   },
   "synth/solid": {
     "func": "solid",
@@ -29240,41 +28115,37 @@
     ],
     "globals": {
       "volumeSize": {
+        "name": "volumeSize",
         "type": "int",
-        "default": 32,
         "uniform": "volumeSize",
+        "default": 32,
         "choices": {
           "x16": 16,
           "x32": 32,
           "x64": 64,
           "x128": 128
         },
-        "randChoices": [
-          16,
-          32,
-          64
-        ],
         "ui": {
           "label": "volume size",
           "control": "dropdown"
-        },
-        "name": "volumeSize"
+        }
       },
       "seed": {
+        "name": "seed",
         "type": "int",
+        "uniform": "seed",
         "default": 1,
         "min": 1,
         "max": 100,
-        "uniform": "seed",
         "ui": {
           "control": false
-        },
-        "name": "seed"
+        }
       },
       "ruleIndex": {
+        "name": "ruleIndex",
         "type": "int",
-        "default": 0,
         "uniform": "ruleIndex",
+        "default": 0,
         "choices": {
           "rule445M": 0,
           "rule678": 1,
@@ -29288,30 +28159,17 @@
           "slowDecay": 9,
           "spikeyGrowth": 10
         },
-        "displayOrder": [
-          "amoeba",
-          "builder1",
-          "builder2",
-          "clouds",
-          "crystalGrowth",
-          "diamoeba",
-          "pyroclastic",
-          "rule445M",
-          "rule678",
-          "slowDecay",
-          "spikeyGrowth"
-        ],
         "ui": {
           "label": "rules",
           "control": "dropdown",
           "category": "rules"
-        },
-        "name": "ruleIndex"
+        }
       },
       "neighborMode": {
+        "name": "neighborMode",
         "type": "int",
-        "default": 0,
         "uniform": "neighborMode",
+        "default": 0,
         "choices": {
           "moore": 0,
           "vonNeumann": 1
@@ -29320,40 +28178,38 @@
           "label": "neighborhood",
           "control": "dropdown",
           "category": "rules"
-        },
-        "name": "neighborMode"
+        }
       },
       "speed": {
+        "name": "speed",
         "type": "int",
+        "uniform": "speed",
         "default": 1,
         "min": 0,
         "max": 10,
-        "zero": 0,
-        "randMin": 1,
-        "uniform": "speed",
         "ui": {
           "label": "sim speed",
           "control": "slider"
-        },
-        "name": "speed"
+        }
       },
       "density": {
+        "name": "density",
         "type": "float",
+        "uniform": "density",
         "default": 50,
         "min": 1,
         "max": 100,
-        "uniform": "density",
         "ui": {
           "label": "density",
           "control": "slider",
           "resetOnChange": true
-        },
-        "name": "density"
+        }
       },
       "colorMode": {
+        "name": "colorMode",
         "type": "int",
-        "default": 0,
         "uniform": "colorMode",
+        "default": 0,
         "choices": {
           "mono": 0,
           "age": 1
@@ -29361,120 +28217,67 @@
         "ui": {
           "label": "color mode",
           "control": "dropdown"
-        },
-        "name": "colorMode"
+        }
       },
       "resetState": {
+        "name": "resetState",
         "type": "boolean",
-        "default": false,
         "uniform": "resetState",
+        "default": false,
         "ui": {
           "label": "reset",
           "control": "button",
           "buttonLabel": "reset"
-        },
-        "name": "resetState"
+        }
       },
       "source": {
+        "name": "source",
         "type": "volume",
+        "uniform": "source",
         "default": "vol0",
         "ui": {
           "label": "source vol",
           "category": "input"
-        },
-        "name": "source",
-        "uniform": "source"
+        }
       },
       "geoSource": {
+        "name": "geoSource",
         "type": "geometry",
+        "uniform": "geoSource",
         "default": "geo0",
         "ui": {
           "label": "source geo",
           "category": "input"
-        },
-        "name": "geoSource",
-        "uniform": "geoSource"
+        }
       },
       "weight": {
+        "name": "weight",
         "type": "float",
+        "uniform": "weight",
         "default": 0,
         "min": 0,
         "max": 100,
-        "uniform": "weight",
         "ui": {
           "label": "input weight",
           "control": "slider",
           "category": "input"
-        },
-        "name": "weight"
+        }
       }
     },
     "passes": [
       {
+        "name": "simulate",
         "program": "simulate",
-        "viewport": {
-          "width": {
-            "param": "volumeSize",
-            "default": 32
-          },
-          "height": {
-            "param": "volumeSize",
-            "power": 2,
-            "default": 1024
-          }
-        },
         "inputs": {
           "stateTex": "global_ca_state",
           "seedTex": "source"
         },
         "outputs": {
           "color": "global_ca_state"
-        },
-        "name": "simulate"
+        }
       }
     ],
-    "textures": {
-      "volumeCache": {
-        "width": {
-          "param": "volumeSize",
-          "default": 32
-        },
-        "height": {
-          "param": "volumeSize",
-          "power": 2,
-          "default": 1024
-        },
-        "format": "rgba16f"
-      },
-      "geoBuffer": {
-        "width": {
-          "param": "volumeSize",
-          "default": 32
-        },
-        "height": {
-          "param": "volumeSize",
-          "power": 2,
-          "default": 1024
-        },
-        "format": "rgba16f"
-      },
-      "global_ca_state": {
-        "width": {
-          "param": "volumeSize",
-          "default": 32
-        },
-        "height": {
-          "param": "volumeSize",
-          "power": 2,
-          "default": 1024
-        },
-        "format": "rgba16f"
-      }
-    },
-    "defaultProgram": "search synth3d, filter3d, render\n\ncellularAutomata3d(ruleIndex: diamoeba)\n.render3d()\n.write(o0)",
-    "outputTex3d": "global_ca_state",
-    "outputGeo": "geoBuffer",
-    "format": "json"
+    "format": "js"
   },
   "synth3d/flythrough3d": {
     "func": "flythrough3d",
@@ -30165,28 +28968,25 @@
     ],
     "globals": {
       "volumeSize": {
+        "name": "volumeSize",
         "type": "int",
-        "default": 64,
         "uniform": "volumeSize",
+        "default": 64,
         "choices": {
           "x16": 16,
           "x32": 32,
           "x64": 64,
           "x128": 128
         },
-        "randChoices": [
-          16,
-          32,
-          64
-        ],
         "ui": {
           "label": "volume size",
           "control": "dropdown"
-        },
-        "name": "volumeSize"
+        }
       },
       "colorMode": {
+        "name": "colorMode",
         "type": "int",
+        "uniform": "colorMode",
         "default": 0,
         "choices": {
           "mono": 0,
@@ -30195,14 +28995,13 @@
         "ui": {
           "label": "color mode",
           "control": false
-        },
-        "name": "colorMode",
-        "uniform": "colorMode"
+        }
       },
       "loopAOffset": {
+        "name": "loopAOffset",
         "type": "int",
-        "default": 40,
         "uniform": "loopAOffset",
+        "default": 40,
         "choices": {
           "Platonic Solids:": null,
           "tetrahedron": 10,
@@ -30217,30 +29016,16 @@
           "cone": 130,
           "capsule": 140
         },
-        "displayOrder": [
-          "Platonic Solids:",
-          "tetrahedron",
-          "cube",
-          "octahedron",
-          "dodecahedron",
-          "icosahedron",
-          "Other Primitives:",
-          "sphere",
-          "torus",
-          "cylinder",
-          "cone",
-          "capsule"
-        ],
         "ui": {
           "label": "loop a",
           "control": "dropdown"
-        },
-        "name": "loopAOffset"
+        }
       },
       "loopBOffset": {
+        "name": "loopBOffset",
         "type": "int",
-        "default": 30,
         "uniform": "loopBOffset",
+        "default": 30,
         "choices": {
           "Platonic Solids:": null,
           "tetrahedron": 10,
@@ -30255,129 +29040,71 @@
           "cone": 130,
           "capsule": 140
         },
-        "displayOrder": [
-          "Platonic Solids:",
-          "tetrahedron",
-          "cube",
-          "octahedron",
-          "dodecahedron",
-          "icosahedron",
-          "Other Primitives:",
-          "sphere",
-          "torus",
-          "cylinder",
-          "cone",
-          "capsule"
-        ],
         "ui": {
           "label": "loop b",
           "control": "dropdown"
-        },
-        "name": "loopBOffset"
+        }
       },
       "loopAScale": {
+        "name": "loopAScale",
         "type": "float",
-        "default": 1,
         "uniform": "loopAScale",
+        "default": 1,
         "min": 1,
         "max": 100,
         "ui": {
           "label": "a scale",
           "control": "slider"
-        },
-        "name": "loopAScale"
+        }
       },
       "loopBScale": {
+        "name": "loopBScale",
         "type": "float",
-        "default": 1,
         "uniform": "loopBScale",
+        "default": 1,
         "min": 1,
         "max": 100,
         "ui": {
           "label": "b scale",
           "control": "slider"
-        },
-        "name": "loopBScale"
+        }
       },
       "speedA": {
+        "name": "speedA",
         "type": "int",
-        "default": 1,
         "uniform": "speedA",
+        "default": 1,
         "min": -5,
         "max": 5,
-        "zero": 0,
         "ui": {
           "label": "speed a",
           "control": "slider"
-        },
-        "name": "speedA"
+        }
       },
       "speedB": {
+        "name": "speedB",
         "type": "int",
-        "default": 1,
         "uniform": "speedB",
+        "default": 1,
         "min": -5,
         "max": 5,
-        "zero": 0,
         "ui": {
           "label": "speed b",
           "control": "slider"
-        },
-        "name": "speedB"
+        }
       }
     },
     "passes": [
       {
+        "name": "precompute",
         "program": "precompute",
-        "drawBuffers": 2,
-        "viewport": {
-          "width": {
-            "param": "volumeSize",
-            "default": 64
-          },
-          "height": {
-            "param": "volumeSize",
-            "power": 2,
-            "default": 4096
-          }
-        },
         "inputs": {},
         "outputs": {
           "color": "volumeCache",
           "geoOut": "geoBuffer"
-        },
-        "name": "precompute"
+        }
       }
     ],
-    "textures": {
-      "volumeCache": {
-        "width": {
-          "param": "volumeSize",
-          "default": 64
-        },
-        "height": {
-          "param": "volumeSize",
-          "power": 2,
-          "default": 4096
-        },
-        "format": "rgba16f"
-      },
-      "geoBuffer": {
-        "width": {
-          "param": "volumeSize",
-          "default": 64
-        },
-        "height": {
-          "param": "volumeSize",
-          "power": 2,
-          "default": 4096
-        },
-        "format": "rgba16f"
-      }
-    },
-    "defaultProgram": "search synth3d, filter3d, render\n\nshape3d(speedA: -2, speedB: 2)\n.render3d(threshold: 0.75)\n.write(o0)",
-    "outputTex3d": "volumeCache",
-    "outputGeo": "geoBuffer",
-    "format": "json"
+    "format": "js"
   }
 }
