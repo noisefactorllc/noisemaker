@@ -29,6 +29,7 @@
 
 import { lex } from './lexer.js'
 import { parse } from './parser.js'
+import { ops } from './ops.js'
 import { evaluateOscillator } from '../runtime/pipeline.js'
 import { viewMatrix } from '../scene/camera-contract.js'
 import { MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName, revisionOf } from './migration-entries.js'
@@ -1715,7 +1716,16 @@ function migrateInputTextures(text, { entries = MIGRATION_ENTRIES, revision } = 
             const prevTok = previousSignificant(src.tokens, callIndex)
             const isChainHead = prevTok?.type !== 'DOT'
             if (isChainHead && lets.has(node.name)) return
+            const hasRegisteredOps = Object.keys(ops).length > 0
             for (const ns of searchOrder) {
+                if (hasRegisteredOps && ops[`${ns}.${node.name}`]) {
+                    if (nsMap.has(ns)) matchedNs = ns
+                    break
+                }
+                if (!BUILTIN_PRE_MOVE_NAMESPACES.has(ns)) {
+                    if (!hasRegisteredOps) break
+                    continue
+                }
                 if (nsMap.has(ns)) {
                     matchedNs = ns
                     break

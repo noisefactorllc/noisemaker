@@ -23,6 +23,7 @@ import {
 } from '../src/index.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import { ALIAS_EOL_DATE } from '../src/lang/paramAliases.js'
+import { ops, registerOp } from '../src/lang/ops.js'
 import { migrate, MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName } from '../src/lang/migration.js'
 import { packagePortable } from '../../scripts/package-portable.mjs'
 import {
@@ -280,6 +281,60 @@ test('mutation fixture with role-less tex fails the input-texture check', () => 
     }
     const result = checkDefinitionInputTextures('mixer/mutatedMixer', mutated)
     assert.ok(result.problems.some(p => p.includes("disallowed role-less parameter name 'tex'")), JSON.stringify(result.problems))
+})
+
+test('migrateInputTextures respects search-order shadowing for user effects', () => {
+    // 1. Registered user effect shadowing mixer.blendMode stops rename in `search user, mixer`
+    registerOp('user.blendMode', { name: 'blendMode', args: [{ name: 'tex', type: 'surface', default: 'none' }] })
+    try {
+        const shadowed = migrate(
+            'search user, synth, mixer\n' +
+            'migration 3\n' +
+            'noise().write(o1)\n' +
+            'noise().blendMode(tex: read(o1)).write(o0)\n' +
+            'render(o0)'
+        )
+        assert.match(shadowed.source, /blendMode\(tex: read\(o1\)\)/, 'shadowed user.blendMode keeps tex')
+        assert.doesNotMatch(shadowed.source, /blendTex:/, 'shadowed user.blendMode is not rewritten to blendTex')
+
+        // 2. Explicit from(mixer, ...) still renames even when user.blendMode is registered
+        const explicitCore = migrate(
+            'search user, synth, mixer\n' +
+            'migration 3\n' +
+            'noise().write(o1)\n' +
+            'noise().from(mixer, blendMode(tex: read(o1))).write(o0)\n' +
+            'render(o0)'
+        )
+        assert.match(explicitCore.source, /from\(mixer, blendMode\(blendTex: read\(o1\)\)\)/)
+
+        // 3. Core namespace before user still renames to blendTex
+        const coreFirst = migrate(
+            'search synth, mixer, user\n' +
+            'migration 3\n' +
+            'noise().write(o1)\n' +
+            'noise().blendMode(tex: read(o1)).write(o0)\n' +
+            'render(o0)'
+        )
+        assert.match(coreFirst.source, /blendMode\(blendTex: read\(o1\)\)/)
+    } finally {
+        delete ops['user.blendMode']
+    }
+
+    // 4. Offline migrate() with no registered ops does not blindly rename when custom namespace precedes core
+    const saved = { ...ops }
+    for (const k of Object.keys(ops)) delete ops[k]
+    try {
+        const offlineShadowed = migrate(
+            'search user, synth, mixer\n' +
+            'migration 3\n' +
+            'noise().write(o1)\n' +
+            'noise().blendMode(tex: read(o1)).write(o0)\n' +
+            'render(o0)'
+        )
+        assert.match(offlineShadowed.source, /blendMode\(tex: read\(o1\)\)/)
+    } finally {
+        Object.assign(ops, saved)
+    }
 })
 
 test('live catalog input-texture check passes against waves.json expectedFailures.inputTextures', async () => {
