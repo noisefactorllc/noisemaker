@@ -2,7 +2,7 @@
 // `shaders 1.0`, or `shaders 1.0.353` after `search` and before the first
 // statement, at most once, in any order with `migration`, `gamut`, and `seed`.
 // The unparser writes it after `search` and before `migration`/`gamut`/`seed`,
-// W19's `migrate()` leaves pragma programs unchanged, and `CanvasRenderer`
+// `migrate()` leaves pragma programs unchanged, and `CanvasRenderer`
 // loads/compiles 1.x shader editions in completely isolated registries.
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -194,7 +194,7 @@ test('unparser writes shaders after search and before migration/gamut/seed in bo
     assert.doesNotMatch(unparse(compile(EXAMPLE.replace('shaders 1\n', ''))), /shaders/)
 })
 
-test('W19 migrate() leaves any valid shaders 1.x pragma program byte-for-byte unchanged', () => {
+test('migrate() leaves any valid shaders 1.x pragma program byte-for-byte unchanged', () => {
     for (const version of ['1', '1.0', '1.0.353']) {
         const src = `search synth, render\nshaders ${version}\nnoise().pointsRender(viewMode: perspective).write(o0)\nrender(o0)\n`
         const result = migrate(src)

@@ -7,7 +7,7 @@
  *     `deployment-meta.json` so reference and candidate pin the exact same
  *     release,
  *   - performs exact epsilon-0 RGBA frame comparison with uniform-frame
- *     rejection and explicit operator-approved `acceptedDifferences`.
+ *     rejection and explicit documented `acceptedDifferences`.
  */
 import fs from 'node:fs'
 import path from 'node:path'

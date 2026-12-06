@@ -38,7 +38,7 @@ test('loadP3Cases covers all original 1.x regression-corpus records without gamu
     ])
 
     // Every corpus case uses its pre-migration 1.x text, has no gamut directive,
-    // injects `shaders 1` cleanly, and is left unchanged by W19 migrate().
+    // injects `shaders 1` cleanly, and is left unchanged by `migrate()`.
     for (const c of p3.corpusCases) {
         assert.doesNotMatch(c.originalDsl, /^\s*migration\s+\d/m, `${c.id} must use original 1.x DSL`)
         assert.doesNotMatch(c.originalDsl, /^\s*gamut\b/m, `${c.id} must not declare gamut in P3`)
@@ -127,11 +127,11 @@ test('compareExactRgbaFrames enforces epsilon-0, rejects uniform frames unless a
         width: 2,
         height: 2,
         caseId: 'curated/test',
-        acceptedDifferences: new Map([['curated/test', { id: 'curated/test', reason: 'operator-approved' }]]),
+        acceptedDifferences: new Map([['curated/test', { id: 'curated/test', reason: '1-LSB rounding difference across GPU drivers' }]]),
     })
     assert.equal(accepted.exact, false)
     assert.equal(accepted.passed, true)
-    assert.equal(accepted.accepted.reason, 'operator-approved')
+    assert.equal(accepted.accepted.reason, '1-LSB rounding difference across GPU drivers')
 
     // Vertically flipped frames fail epsilon-0 unconditionally (no row-flip option).
     const flipped = new Uint8Array([
