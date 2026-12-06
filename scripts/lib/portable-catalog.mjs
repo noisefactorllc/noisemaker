@@ -1155,7 +1155,7 @@ export function baselineExportShapes(baselinePath = BASELINE) {
     return { shapes, effectIds: [...baseline.effectIds] }
 }
 
-function effectDirectories(effectsRoot) {
+export function effectDirectories(effectsRoot) {
     const found = []
     for (const namespace of fs.readdirSync(effectsRoot, { withFileTypes: true }).sort((a, b) => compareNames(a.name, b.name))) {
         if (!namespace.isDirectory()) continue

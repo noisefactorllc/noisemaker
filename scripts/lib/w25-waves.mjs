@@ -133,7 +133,7 @@ function effectHoldsState(definition) {
 
 export function hasFloatHash(code) {
     const stripped = stripShaderComments(code)
-    if (/\bfract\s*\(\s*sin\s*\(/.test(stripped)) return true
+    if (/\bfract\s*\(\s*(?:[-+]\s*|abs\s*\(\s*)?sin\s*\(/.test(stripped)) return true
     if (/(?:\.1031\b|43758\.5453|12\.9898)/.test(stripped)) return true
     const patterns = [
         /\b(?:float|vec[234]|int|uint|uvec[234]|ivec[234])\s+(\w*(?:hash|rand|prng|pcg|jitter|whitenoise)\w*)\s*\(([^)]*)\)/gi,

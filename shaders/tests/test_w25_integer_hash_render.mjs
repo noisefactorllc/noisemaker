@@ -1,29 +1,34 @@
 #!/usr/bin/env node
 /**
  * Dual-backend GPU verification of W25 F1:
- *   1. Renders a Portable fixture effect including `shared/hash.glsl` and
- *      `shared/hash.wgsl` across every fixed input in `hash-bitexact.json`
- *      on BOTH WebGL2 and WebGPU, packing each 32-bit uint output across RGBA8
- *      bytes, and verifies 100% bit-for-bit equality between WebGL2, WebGPU,
- *      and the tracked reference fixture.
- *   2. Verifies an esbuild-bundled (expanded-source) version of the same
- *      include-bearing effect compiles and renders bit-identically on both
- *      WebGL2 and WebGPU with no runtime shared-file fetch.
+ *   Renders an include-bearing fixture effect (`shared/hash.glsl` + `shared/hash.wgsl`)
+ *   across every fixed vector in `hash-bitexact.json` on BOTH WebGL2 and WebGPU,
+ *   exercising ALL THREE delivery paths:
+ *     1. `source`   — catalog-shaped directory processed by the real
+ *                     `generate-shader-manifest.mjs` and loaded via
+ *                     `CanvasRenderer.loadEffect()` -> `loadEffectShaders()`
+ *                     fetching `/shaders/shared/hash.{glsl,wgsl}`.
+ *     2. `bundled`  — real esbuild output built by `scripts/bundle-effects.js`
+ *                     and loaded via `CanvasRenderer` (`useBundles: true`) with
+ *                     zero runtime `/shaders/shared/` requests.
+ *     3. `portable` — Portable v2 package loaded via `loadPortablePackage()` and
+ *                     `CanvasRenderer.registerPortableEffect(..., { files })`.
  *
  *   node shaders/tests/test_w25_integer_hash_render.mjs [--backend webgl2|webgpu|both]
  */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { PNG } from 'pngjs'
-
+import { buildEffectBundle } from '../../scripts/bundle-effects.js'
 import { withPageDeadline } from '../../scripts/lib/agreement-browser.mjs'
 import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
+import { buildManifest } from '../scripts/generate-shader-manifest.mjs'
 import { PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
-import { loadPortablePackage } from '../src/portable/package.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const HASH_GLSL = fs.readFileSync(path.join(REPO_ROOT, 'shaders/shared/hash.glsl'), 'utf8')
@@ -33,6 +38,9 @@ const FIXTURE = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/tests/f
 const backendArg = process.argv.indexOf('--backend')
 const backend = backendArg >= 0 ? process.argv[backendArg + 1] : 'both'
 const BACKENDS = backend === 'both' ? ['webgl2', 'webgpu'] : [backend]
+
+const i32Glsl = (n) => (n === -2147483648 ? '(-2147483647 - 1)' : `${n}`)
+const i32Wgsl = (n) => (n === -2147483648 ? 'i32(-2147483647 - 1)' : `i32(${n})`)
 
 // Build flat list of (label, expectedU32, glslExpr, wgslExpr) test cells.
 const CELLS = []
@@ -110,6 +118,47 @@ for (const entry of FIXTURE.lattice_floor2) {
         wgsl: `nm_cell_hash2(nm_lattice_ivec2(vec2<f32>(${fx.toFixed(2)}, ${fy.toFixed(2)})), ${entry.seed}u)`,
     })
 }
+for (const entry of FIXTURE.seed_u32) {
+    CELLS.push({
+        label: `seed_u32(${entry.input})`,
+        expected: entry.output >>> 0,
+        glsl: `nm_seed_u32(${i32Glsl(entry.input)})`,
+        wgsl: `nm_seed_u32(${i32Wgsl(entry.input)})`,
+    })
+}
+for (const entry of FIXTURE.rand_u32) {
+    CELLS.push({
+        label: `rand_u32(${entry.seed},${entry.index})`,
+        expected: entry.output >>> 0,
+        glsl: `nm_rand_u32(${entry.seed}u, ${entry.index}u)`,
+        wgsl: `nm_rand_u32(${entry.seed}u, ${entry.index}u)`,
+    })
+}
+for (const entry of FIXTURE.rand_f32) {
+    CELLS.push({
+        label: `rand_f32(${entry.seed},${entry.index})`,
+        expected: entry.f32_bits >>> 0,
+        glsl: `floatBitsToUint(nm_rand_f32(${entry.seed}u, ${entry.index}u))`,
+        wgsl: `bitcast<u32>(nm_rand_f32(${entry.seed}u, ${entry.index}u))`,
+    })
+}
+for (const entry of FIXTURE.lattice_i32) {
+    CELLS.push({
+        label: `lattice_i32(${entry.input})`,
+        expected: entry.u32_bits >>> 0,
+        glsl: `uint(nm_lattice_i32(${entry.input.toFixed(2)}))`,
+        wgsl: `bitcast<u32>(nm_lattice_i32(${entry.input.toFixed(2)}))`,
+    })
+}
+for (const entry of FIXTURE.lattice_ivec3) {
+    const [fx, fy, fz] = entry.coord
+    CELLS.push({
+        label: `lattice_ivec3(${fx},${fy},${fz},${entry.seed})`,
+        expected: entry.output >>> 0,
+        glsl: `nm_cell_hash3(nm_lattice_ivec3(vec3(${fx.toFixed(2)}, ${fy.toFixed(2)}, ${fz.toFixed(2)})), ${entry.seed}u)`,
+        wgsl: `nm_cell_hash3(nm_lattice_ivec3(vec3<f32>(${fx.toFixed(2)}, ${fy.toFixed(2)}, ${fz.toFixed(2)})), ${entry.seed}u)`,
+    })
+}
 
 const WIDTH = CELLS.length
 const HEIGHT = 1
@@ -150,12 +199,14 @@ ${wgslCases}
 }
 `
 
-const PACKAGE_DEF = {
+const CATALOG_DEF = {
     format: PORTABLE_FORMAT,
     version: PORTABLE_VERSION,
     name: 'BitExactHashProbe',
-    namespace: 'user',
+    namespace: 'synth',
     func: 'bitExactHashProbe',
+    description: 'Fixture effect for W25 F1 source, bundle, and portable include verification',
+    tags: ['noise'],
     includes: ['shared/hash.glsl', 'shared/hash.wgsl'],
     globals: {},
     passes: {
@@ -163,17 +214,90 @@ const PACKAGE_DEF = {
     },
 }
 
+const PORTABLE_DEF = {
+    ...CATALOG_DEF,
+    namespace: 'user',
+}
+
 const packageEntries = [
-    ['definition.json', JSON.stringify(PACKAGE_DEF, null, 2)],
+    ['definition.json', JSON.stringify(PORTABLE_DEF, null, 2)],
     ['glsl/main.glsl', PROBE_GLSL],
     ['wgsl/main.wgsl', PROBE_WGSL],
     ['shared/hash.glsl', HASH_GLSL],
     ['shared/hash.wgsl', HASH_WGSL],
 ]
 
-// Verify host-side package load expands cleanly for the bundled path too.
-const hostLoaded = loadPortablePackage(new Map(packageEntries))
-assert.deepEqual(hostLoaded.diagnostics, [])
+// Stage a temporary catalog-shaped directory (outside shaders/effects/) and run
+// the real manifest generator + real bundle-effects.js esbuild pipeline on it.
+const tmpFixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-f1-render-fixture-'))
+const fixtureShadersRoot = path.join(tmpFixtureRoot, 'shaders')
+const fixtureEffectsRoot = path.join(fixtureShadersRoot, 'effects')
+const fixtureEffectDir = path.join(fixtureEffectsRoot, 'synth', 'bitExactHashProbe')
+const fixtureDistRoot = path.join(tmpFixtureRoot, 'dist', 'effects')
+
+fs.mkdirSync(path.join(fixtureEffectDir, 'glsl'), { recursive: true })
+fs.mkdirSync(path.join(fixtureEffectDir, 'wgsl'), { recursive: true })
+fs.mkdirSync(path.join(fixtureShadersRoot, 'shared'), { recursive: true })
+fs.mkdirSync(path.join(fixtureShadersRoot, 'src', 'runtime'), { recursive: true })
+
+fs.copyFileSync(path.join(REPO_ROOT, 'shaders/shared/hash.glsl'), path.join(fixtureShadersRoot, 'shared/hash.glsl'))
+fs.copyFileSync(path.join(REPO_ROOT, 'shaders/shared/hash.wgsl'), path.join(fixtureShadersRoot, 'shared/hash.wgsl'))
+fs.copyFileSync(path.join(REPO_ROOT, 'shaders/src/runtime/effect.js'), path.join(fixtureShadersRoot, 'src/runtime/effect.js'))
+
+fs.writeFileSync(path.join(fixtureEffectDir, 'definition.json'), JSON.stringify(CATALOG_DEF, null, 2))
+fs.writeFileSync(
+    path.join(fixtureEffectDir, 'definition.js'),
+    `import { Effect } from '../../../src/runtime/effect.js'\nexport default new Effect(${JSON.stringify({
+        name: CATALOG_DEF.name,
+        namespace: CATALOG_DEF.namespace,
+        func: CATALOG_DEF.func,
+        description: CATALOG_DEF.description,
+        tags: CATALOG_DEF.tags,
+        globals: {},
+        passes: [{ name: 'main', program: 'main', inputs: {}, outputs: { fragColor: 'outputTex' } }],
+    }, null, 2)})\n`,
+)
+fs.writeFileSync(path.join(fixtureEffectDir, 'glsl/main.glsl'), PROBE_GLSL)
+fs.writeFileSync(path.join(fixtureEffectDir, 'wgsl/main.wgsl'), PROBE_WGSL)
+
+const generatedManifest = await buildManifest(fixtureEffectsRoot)
+assert.deepEqual(generatedManifest['synth/bitExactHashProbe']?.includes, ['shared/hash.glsl', 'shared/hash.wgsl'])
+fs.writeFileSync(path.join(fixtureEffectsRoot, 'manifest.json'), JSON.stringify(generatedManifest))
+
+await buildEffectBundle('synth', 'bitExactHashProbe', generatedManifest, false, {
+    effectsRoot: fixtureEffectsRoot,
+    sharedRoot: fixtureShadersRoot,
+    outRoot: fixtureDistRoot,
+})
+
+const MIME = {
+    '.js': 'application/javascript; charset=utf-8',
+    '.mjs': 'application/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.glsl': 'text/plain; charset=utf-8',
+    '.wgsl': 'text/plain; charset=utf-8',
+}
+
+let sharedRequests = []
+const fixtureServer = http.createServer((req, res) => {
+    const pathname = new URL(req.url, 'http://127.0.0.1').pathname
+    if (pathname.startsWith('/shaders/shared/')) sharedRequests.push(pathname)
+    const filePath = path.join(tmpFixtureRoot, pathname.replace(/^\/+/, ''))
+    if (!filePath.startsWith(tmpFixtureRoot) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+        res.writeHead(404, { 'Access-Control-Allow-Origin': '*' })
+        res.end('Not Found')
+        return
+    }
+    const ext = path.extname(filePath)
+    res.writeHead(200, {
+        'Content-Type': MIME[ext] || 'application/octet-stream',
+        'Access-Control-Allow-Origin': '*',
+    })
+    res.end(fs.readFileSync(filePath))
+})
+
+await new Promise((resolve) => fixtureServer.listen(0, '127.0.0.1', resolve))
+const fixtureUrl = `http://127.0.0.1:${fixtureServer.address().port}`
 
 process.env.SHADE_PROJECT_ROOT ??= REPO_ROOT
 process.env.SHADE_EFFECTS_DIR ??= path.join(REPO_ROOT, 'shaders/effects')
@@ -181,29 +305,30 @@ const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/ha
 const baseUrl = await acquireServer(0, REPO_ROOT, process.env.SHADE_EFFECTS_DIR)
 let browser
 
-async function runMode(page, { baseUrl: url, backend: name, mode, entries, expandedShaders }) {
+async function runMode(page, { baseUrl: url, fixtureUrl: fixUrl, backend: name, mode, entries }) {
     const { CanvasRenderer, loadPortablePackage: loadPkg } = await import(`${url}/shaders/src/index.js`)
     const errors = []
+    const isPortable = mode === 'portable'
     const r = new CanvasRenderer({
         canvas: document.querySelector('canvas'),
         width: entries.width,
         height: entries.height,
-        basePath: `${url}/shaders`,
+        basePath: isPortable ? `${url}/shaders` : `${fixUrl}/shaders`,
+        useBundles: mode === 'bundled',
+        bundlePath: `${fixUrl}/dist/effects`,
         preferWebGPU: name === 'webgpu',
         onError: (e) => errors.push(e.message || String(e)),
     })
     await r.loadManifest()
-    if (mode === 'portable') {
+    if (isPortable) {
         const loaded = loadPkg(new Map(entries.files))
         if (loaded.diagnostics.length) throw new Error(JSON.stringify(loaded.diagnostics))
         await r.registerPortableEffect({ ...loaded.definition, shaders: loaded.shaders }, { files: loaded.files })
+        await r.compile('search user\nbitExactHashProbe().write(o0)\nrender(o0)')
     } else {
-        // Bundled (pre-expanded, no includes / no runtime shared fetch).
-        const def = JSON.parse(entries.files[0][1])
-        delete def.includes
-        await r.registerPortableEffect({ ...def, shaders: expandedShaders })
+        await r.loadEffect('synth/bitExactHashProbe')
+        await r.compile('search synth\nbitExactHashProbe().write(o0)\nrender(o0)')
     }
-    await r.compile('search user\nbitExactHashProbe().write(o0)\nrender(o0)')
     r.stop()
     if (errors.length) throw new Error(errors.join('; '))
     const actual = r.pipeline.backend.getName().toLowerCase()
@@ -261,7 +386,8 @@ try {
     browser = await launchShaderTestBrowser()
     const observed = {}
     for (const name of BACKENDS) {
-        for (const mode of ['portable', 'bundled']) {
+        for (const mode of ['source', 'bundled', 'portable']) {
+            sharedRequests = []
             const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 })
             const errors = []
             page.on('pageerror', (err) => errors.push(err.message))
@@ -276,14 +402,20 @@ try {
                     page,
                     () => page.evaluate(runMode, {
                         baseUrl,
+                        fixtureUrl,
                         backend: name,
                         mode,
                         entries: { width: WIDTH, height: HEIGHT, files: packageEntries },
-                        expandedShaders: hostLoaded.shaders,
                     }),
                     60_000,
                 )
                 assert.deepEqual(errors, [], `${name}/${mode} page errors: ${errors.join('; ')}`)
+                if (mode === 'source') {
+                    assert.ok(sharedRequests.includes('/shaders/shared/hash.glsl'), `${name}/source must fetch shared/hash.glsl`)
+                    assert.ok(sharedRequests.includes('/shaders/shared/hash.wgsl'), `${name}/source must fetch shared/hash.wgsl`)
+                } else if (mode === 'bundled') {
+                    assert.deepEqual(sharedRequests, [], `${name}/bundled must make zero runtime shared/ fetches`)
+                }
                 for (let i = 0; i < CELLS.length; i++) {
                     const got = ((rgba[i * 4 + 0]) | (rgba[i * 4 + 1] << 8) | (rgba[i * 4 + 2] << 16) | (rgba[i * 4 + 3] << 24)) >>> 0
                     assert.equal(
@@ -300,16 +432,19 @@ try {
         }
     }
     if (BACKENDS.includes('webgl2') && BACKENDS.includes('webgpu')) {
-        assert.deepEqual(observed['webgl2:portable'], observed['webgpu:portable'])
+        assert.deepEqual(observed['webgl2:source'], observed['webgpu:source'])
         assert.deepEqual(observed['webgl2:bundled'], observed['webgpu:bundled'])
-        assert.deepEqual(observed['webgl2:portable'], observed['webgl2:bundled'])
-        console.log(`PASS WebGL2 == WebGPU == bundled == hash-bitexact.json (${CELLS.length} vectors)`)
+        assert.deepEqual(observed['webgl2:portable'], observed['webgpu:portable'])
+        assert.deepEqual(observed['webgl2:source'], observed['webgl2:bundled'])
+        assert.deepEqual(observed['webgl2:source'], observed['webgl2:portable'])
+        console.log(`PASS WebGL2 == WebGPU == source == bundled == portable == hash-bitexact.json (${CELLS.length} vectors)`)
     }
-    void PNG
 } finally {
     try {
         await browser?.close()
     } finally {
+        await new Promise((resolve) => fixtureServer.close(resolve))
+        fs.rmSync(tmpFixtureRoot, { recursive: true, force: true })
         await releaseServer()
     }
 }

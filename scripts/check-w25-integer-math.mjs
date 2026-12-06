@@ -12,10 +12,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { readPortableCatalog, readShaderFiles } from './lib/portable-catalog.mjs'
+import { effectDirectories, readShaderFiles } from './lib/portable-catalog.mjs'
 import {
     REPO_ROOT,
     W25_WAVES_RELATIVE,
+    effectSharedShaderFiles,
     evaluateCheckResults,
     hasFloatHash,
     readW25Waves,
@@ -36,12 +37,19 @@ function collectShaderEntries(shaders, prefix = '') {
 }
 
 export async function scanCatalogFloatHashes(repoRoot = REPO_ROOT) {
-    const catalog = await readPortableCatalog({ root: repoRoot })
+    const effectsRoot = path.join(repoRoot, 'shaders/effects')
+    const catalog = effectDirectories(effectsRoot)
     const failingIds = []
     const hitsByEffect = new Map()
     for (const entry of catalog) {
-        const dir = path.join(repoRoot, 'shaders/effects', entry.effectId)
+        const dir = entry.directory
         const files = collectShaderEntries(readShaderFiles(dir))
+        for (const sharedRel of effectSharedShaderFiles(repoRoot, entry.effectId)) {
+            const absShared = path.join(repoRoot, sharedRel)
+            if (fs.existsSync(absShared) && fs.statSync(absShared).isFile()) {
+                files.push({ file: sharedRel, source: fs.readFileSync(absShared, 'utf8') })
+            }
+        }
         const hitFiles = files.filter((f) => hasFloatHash(f.source)).map((f) => f.file)
         if (hitFiles.length > 0) {
             failingIds.push(entry.effectId)

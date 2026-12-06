@@ -239,8 +239,8 @@ function readShaderSource(filePath) {
 /**
  * Read help.md file for an effect
  */
-function readHelpFile(namespace, effectName) {
-    const helpPath = path.join(effectsDir, namespace, effectName, 'help.md')
+function readHelpFile(namespace, effectName, effectsRoot = effectsDir) {
+    const helpPath = path.join(effectsRoot, namespace, effectName, 'help.md')
     if (!fs.existsSync(helpPath)) return null
     return fs.readFileSync(helpPath, 'utf8')
 }
@@ -248,10 +248,16 @@ function readHelpFile(namespace, effectName) {
 /**
  * Load all shader sources for an effect based on manifest.
  */
-function loadEffectShaders(namespace, effectName, manifest, minifyShaders) {
+export function loadEffectShaders(
+    namespace,
+    effectName,
+    manifest,
+    minifyShaders,
+    { effectsRoot = effectsDir, sharedRoot = shadersDir } = {}
+) {
     const effectId = `${namespace}/${effectName}`
     const effectManifest = manifest[effectId]
-    const effectDir = path.join(effectsDir, namespace, effectName)
+    const effectDir = path.join(effectsRoot, namespace, effectName)
 
     if (!effectManifest) return {}
 
@@ -310,7 +316,7 @@ function loadEffectShaders(namespace, effectName, manifest, minifyShaders) {
     if (declaredIncludes.length > 0) {
         const sharedFileMap = new Map()
         for (const inc of declaredIncludes) {
-            const fullPath = path.join(shadersDir, inc)
+            const fullPath = path.join(sharedRoot, inc)
             if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
                 throw new Error(`${effectId}: missing shared shader shaders/${inc}`)
             }
@@ -351,8 +357,8 @@ function relPath(tempDir, target) {
 /**
  * Load effect definition at build time
  */
-async function loadEffectDefinition(namespace, effectName) {
-    const effectDir = path.join(effectsDir, namespace, effectName)
+async function loadEffectDefinition(namespace, effectName, effectsRoot = effectsDir) {
+    const effectDir = path.join(effectsRoot, namespace, effectName)
     const definitionPath = path.join(effectDir, 'definition.js')
 
     if (!fs.existsSync(definitionPath)) return null
@@ -394,17 +400,24 @@ ${dslSource}
 /**
  * Generate a self-contained effect module with inlined shaders
  */
-async function generateEffectModule(namespace, effectName, manifest, tempDir, minifyShaders) {
-    const effectDir = path.join(effectsDir, namespace, effectName)
+async function generateEffectModule(
+    namespace,
+    effectName,
+    manifest,
+    tempDir,
+    minifyShaders,
+    { effectsRoot = effectsDir, sharedRoot = shadersDir } = {}
+) {
+    const effectDir = path.join(effectsRoot, namespace, effectName)
     const definitionPath = relPath(tempDir, path.join(effectDir, 'definition.js'))
-    const shaders = loadEffectShaders(namespace, effectName, manifest, minifyShaders)
+    const shaders = loadEffectShaders(namespace, effectName, manifest, minifyShaders, { effectsRoot, sharedRoot })
 
     // Load effect definition to generate DSL
-    const effectDef = await loadEffectDefinition(namespace, effectName)
+    const effectDef = await loadEffectDefinition(namespace, effectName, effectsRoot)
     const dslSource = effectDef ? buildDslSource(effectDef) : ''
 
     // Read help content and append Usage section
-    let helpContent = readHelpFile(namespace, effectName)
+    let helpContent = readHelpFile(namespace, effectName, effectsRoot)
     if (helpContent && dslSource) {
         helpContent = appendUsageToHelp(helpContent, dslSource)
     }
@@ -449,42 +462,59 @@ export default effectDef;
 /**
  * Build mini-bundle for a single effect
  */
-async function buildEffectBundle(namespace, effectName, manifest, minifyShaders) {
-    assertNativeCatalogIfRetired(path.join(effectsDir, namespace, effectName), {
+export async function buildEffectBundle(
+    namespace,
+    effectName,
+    manifest,
+    minifyShaders,
+    { effectsRoot = effectsDir, sharedRoot = shadersDir, outRoot = distDir } = {}
+) {
+    assertNativeCatalogIfRetired(path.join(effectsRoot, namespace, effectName), {
         effectId: `${namespace}/${effectName}`,
     })
-    const tempDir = path.join(distDir, '.temp', namespace)
+    const tempDir = path.join(outRoot, '.temp', namespace)
     fs.mkdirSync(tempDir, { recursive: true })
 
-    const moduleCode = await generateEffectModule(namespace, effectName, manifest, tempDir, minifyShaders)
+    const moduleCode = await generateEffectModule(namespace, effectName, manifest, tempDir, minifyShaders, {
+        effectsRoot,
+        sharedRoot,
+    })
     const tempFile = path.join(tempDir, `${effectName}.entry.js`)
     fs.writeFileSync(tempFile, moduleCode)
 
-    const outDir = path.join(distDir, namespace)
+    const outDir = path.join(outRoot, namespace)
     fs.mkdirSync(outDir, { recursive: true })
 
     const banner = `/* ${namespace}/${effectName} */`
+    const outfile = path.join(outDir, `${effectName}.js`)
 
     // ESM build, minified (for dynamic import)
-    await build({
-        entryPoints: [tempFile],
-        bundle: true,
-        format: 'esm',
-        platform: 'browser',
-        target: ['es2020'],
-        outfile: path.join(outDir, `${effectName}.js`),
-        minify: true,
-        legalComments: 'none',
-        logLevel: 'warning',
-        banner: { js: banner },
-    })
+    try {
+        await build({
+            entryPoints: [tempFile],
+            bundle: true,
+            format: 'esm',
+            platform: 'browser',
+            target: ['es2020'],
+            outfile,
+            minify: true,
+            legalComments: 'none',
+            logLevel: 'warning',
+            banner: { js: banner },
+        })
+        return outfile
+    } finally {
+        if (outRoot !== distDir) {
+            cleanup(outRoot)
+        }
+    }
 }
 
 /**
  * Clean up temp files
  */
-function cleanup() {
-    const tempDir = path.join(distDir, '.temp')
+function cleanup(outRoot = distDir) {
+    const tempDir = path.join(outRoot, '.temp')
     if (fs.existsSync(tempDir)) {
         fs.rmSync(tempDir, { recursive: true })
     }
@@ -560,8 +590,11 @@ async function main() {
     }
 }
 
-main().catch((err) => {
-    console.error(err)
-    cleanup()
-    process.exit(1)
-})
+const isEntry = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+if (isEntry) {
+    main().catch((err) => {
+        console.error(err)
+        cleanup()
+        process.exit(1)
+    })
+}

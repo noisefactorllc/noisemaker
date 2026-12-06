@@ -6,6 +6,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
+import { pathToFileURL } from 'node:url'
+
+import { buildEffectBundle } from '../../scripts/bundle-effects.js'
 import { scanCatalogFloatHashes } from '../../scripts/check-w25-integer-math.mjs'
 import { readDefinitionJson } from '../../scripts/lib/portable-catalog.mjs'
 import {
@@ -16,6 +19,7 @@ import {
     validateW25Ratchet,
 } from '../../scripts/lib/w25-waves.mjs'
 import { buildPortableSchema } from '../scripts/generate-portable-schema.mjs'
+import { buildManifest } from '../scripts/generate-shader-manifest.mjs'
 import { normalizePortableDefinition } from '../src/portable/definition.js'
 import { PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
 import {
@@ -91,6 +95,35 @@ test('shared integer hash library passes integer-math scan, forbids #version/ena
     for (const entry of BITEXACT_FIXTURE.hash_u32) {
         assert.equal(nmHashU32(entry.input), entry.output)
         assert.equal(Math.fround((entry.output >>> 8) * (1 / 16777216)), entry.unorm)
+    }
+    const nmHashUvec2 = (x, y) => nmHashU32((x ^ nmHashU32(y)) >>> 0)
+    const f32Bits = (v) => {
+        const buf = new ArrayBuffer(4)
+        const dv = new DataView(buf)
+        dv.setFloat32(0, Math.fround(v), true)
+        return dv.getUint32(0, true)
+    }
+    for (const entry of BITEXACT_FIXTURE.seed_u32) {
+        assert.equal(u32(entry.input), entry.output)
+    }
+    for (const entry of BITEXACT_FIXTURE.rand_u32) {
+        assert.equal(nmHashUvec2(entry.seed, entry.index), entry.output)
+    }
+    for (const entry of BITEXACT_FIXTURE.rand_f32) {
+        const val = Math.fround((nmHashUvec2(entry.seed, entry.index) >>> 8) * (1 / 16777216))
+        assert.equal(val, entry.output)
+        assert.equal(f32Bits(val), entry.f32_bits)
+    }
+    for (const entry of BITEXACT_FIXTURE.lattice_i32) {
+        const i = Math.floor(entry.input) | 0
+        assert.equal(i, entry.output)
+        assert.equal(u32(i), entry.u32_bits)
+    }
+    for (const entry of BITEXACT_FIXTURE.lattice_ivec3) {
+        const cell = entry.coord.map((v) => Math.floor(v) | 0)
+        assert.deepEqual(cell, entry.cell)
+        const hash = nmHashU32((u32(cell[0]) ^ nmHashU32((u32(cell[1]) ^ nmHashU32((u32(cell[2]) ^ nmHashU32(entry.seed)) >>> 0)) >>> 0)) >>> 0)
+        assert.equal(hash, entry.output)
     }
     assert.ok(BITEXACT_FIXTURE.pcg3d.length >= 4)
     assert.ok(BITEXACT_FIXTURE.cell_hash2.length >= 4)
@@ -363,8 +396,135 @@ test('integer-math scan matches expectedFailures.integerMath and rejects fract(s
     // Clean shader using shared/hash.glsl passes; fract(sin()) mutation fails scan & ratchet.
     assert.equal(hasFloatHash(MUTATION_FIXTURE.cleanGlsl), false)
     assert.equal(hasFloatHash(MUTATION_FIXTURE.mutatedGlsl), true)
+    assert.equal(hasFloatHash('float h(float x) { return fract(-sin(x) * 43758.5); }'), true)
+    assert.equal(hasFloatHash('fn h(x: f32) -> f32 { return fract(abs(sin(x)) * 1234.5); }'), true)
     const mutatedProblems = evaluateCheckResults(waves, {
         integerMath: [...scan.failingIds, MUTATION_FIXTURE.effectId],
     })
     assert.ok(mutatedProblems.some((p) => p.includes(`${MUTATION_FIXTURE.effectId} failed and is not in expectedFailures.integerMath`)))
+
+    // Shared included file with a float hash is attributed to each effect that includes it.
+    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-f1-shared-scan-'))
+    try {
+        const effDir = path.join(tmpRepo, 'shaders/effects/synth/sharedHashProbe')
+        fs.mkdirSync(path.join(effDir, 'glsl'), { recursive: true })
+        fs.mkdirSync(path.join(tmpRepo, 'shaders/shared'), { recursive: true })
+        fs.writeFileSync(path.join(tmpRepo, 'shaders/shared/bad.glsl'), 'float bad(float x) { return fract(-sin(x) * 999.0); }\n')
+        fs.writeFileSync(path.join(effDir, 'definition.json'), JSON.stringify({
+            format: PORTABLE_FORMAT,
+            version: PORTABLE_VERSION,
+            name: 'Shared Hash Probe',
+            namespace: 'synth',
+            func: 'sharedHashProbe',
+            includes: ['shared/bad.glsl'],
+            globals: {},
+            passes: { main: { program: 'main', inputs: {}, outputs: { fragColor: 'outputTex' } } },
+        }, null, 2))
+        fs.writeFileSync(path.join(effDir, 'glsl/main.glsl'), '#version 300 es\nprecision highp float;\n#include "shared/bad.glsl"\nout vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n')
+        const sharedScan = await scanCatalogFloatHashes(tmpRepo)
+        assert.deepEqual(sharedScan.failingIds, ['synth/sharedHashProbe'])
+        assert.deepEqual(sharedScan.hitsByEffect.get('synth/sharedHashProbe'), ['shaders/shared/bad.glsl'])
+    } finally {
+        fs.rmSync(tmpRepo, { recursive: true, force: true })
+    }
+})
+
+test('catalog source path (buildManifest -> loadEffectShaders) and real bundle-effects.js build both expand includes', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-f1-build-'))
+    const origFetch = globalThis.fetch
+    try {
+        const shadersRoot = path.join(tmpRoot, 'shaders')
+        const effectsRoot = path.join(shadersRoot, 'effects')
+        const effDir = path.join(effectsRoot, 'synth', 'bitExactHashProbe')
+        const distRoot = path.join(tmpRoot, 'dist', 'effects')
+        fs.mkdirSync(path.join(effDir, 'glsl'), { recursive: true })
+        fs.mkdirSync(path.join(effDir, 'wgsl'), { recursive: true })
+        fs.mkdirSync(path.join(shadersRoot, 'shared'), { recursive: true })
+        fs.mkdirSync(path.join(shadersRoot, 'src', 'runtime'), { recursive: true })
+
+        fs.copyFileSync(path.join(REPO_ROOT, 'shaders/shared/hash.glsl'), path.join(shadersRoot, 'shared/hash.glsl'))
+        fs.copyFileSync(path.join(REPO_ROOT, 'shaders/shared/hash.wgsl'), path.join(shadersRoot, 'shared/hash.wgsl'))
+        fs.copyFileSync(path.join(REPO_ROOT, 'shaders/src/runtime/effect.js'), path.join(shadersRoot, 'src/runtime/effect.js'))
+
+        const defJson = {
+            format: PORTABLE_FORMAT,
+            version: PORTABLE_VERSION,
+            name: 'BitExactHashProbe',
+            namespace: 'synth',
+            func: 'bitExactHashProbe',
+            description: 'Include-bearing fixture for catalog source and bundle verification',
+            tags: ['noise'],
+            includes: ['shared/hash.glsl', 'shared/hash.wgsl'],
+            globals: {},
+            passes: { main: { program: 'main', inputs: {}, outputs: { fragColor: 'outputTex' } } },
+        }
+        const glslSrc = '#version 300 es\nprecision highp float;\n#include "shared/hash.glsl"\nout vec4 fragColor;\nvoid main() { fragColor = vec4(nm_hash_to_unorm(nm_hash_u32(42u))); }\n'
+        const wgslSrc = '#include "shared/hash.wgsl"\n@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(nm_hash_to_unorm(nm_hash_u32(42u))); }\n'
+
+        fs.writeFileSync(path.join(effDir, 'definition.json'), JSON.stringify(defJson, null, 2))
+        fs.writeFileSync(
+            path.join(effDir, 'definition.js'),
+            `import { Effect } from '../../../src/runtime/effect.js'\nexport default new Effect(${JSON.stringify({
+                name: defJson.name,
+                namespace: defJson.namespace,
+                func: defJson.func,
+                description: defJson.description,
+                tags: defJson.tags,
+                globals: {},
+                passes: [{ name: 'main', program: 'main', inputs: {}, outputs: { fragColor: 'outputTex' } }],
+            }, null, 2)})\n`,
+        )
+        fs.writeFileSync(path.join(effDir, 'glsl/main.glsl'), glslSrc)
+        fs.writeFileSync(path.join(effDir, 'wgsl/main.wgsl'), wgslSrc)
+
+        // 1. Real manifest generator emits `includes`.
+        const manifest = await buildManifest(effectsRoot)
+        assert.deepEqual(manifest['synth/bitExactHashProbe']?.includes, ['shared/hash.glsl', 'shared/hash.wgsl'])
+
+        // 2. Real bundle-effects.js esbuild pipeline expands includes and emits a runnable ESM bundle.
+        const bundleFile = await buildEffectBundle('synth', 'bitExactHashProbe', manifest, false, {
+            effectsRoot,
+            sharedRoot: shadersRoot,
+            outRoot: distRoot,
+        })
+        assert.equal(fs.existsSync(bundleFile), true)
+        const bundleMod = await import(`${pathToFileURL(bundleFile).href}?t=${Date.now()}`)
+        const bundledShaders = bundleMod.default?.shaders?.main
+        assert.ok(bundledShaders?.glsl.includes('uint nm_hash_u32'))
+        assert.equal(bundledShaders.glsl.includes('#include'), false)
+        assert.ok(bundledShaders?.wgsl.includes('fn nm_hash_u32'))
+        assert.equal(bundledShaders.wgsl.includes('#include'), false)
+
+        // 3. Real catalog source path (manifest.includes -> CanvasRenderer.loadEffectShaders) expands identically.
+        const fetchedUrls = []
+        globalThis.fetch = async (url) => {
+            const s = String(url)
+            fetchedUrls.push(s)
+            const rel = s.replace(/^https:\/\/fixture\.local\/shaders\//, '')
+            const target = path.join(shadersRoot, rel)
+            if (!fs.existsSync(target)) return { ok: false, status: 404 }
+            const buf = fs.readFileSync(target)
+            return {
+                ok: true,
+                status: 200,
+                text: async () => buf.toString('utf8'),
+                arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+            }
+        }
+        const renderer = new CanvasRenderer({ basePath: 'https://fixture.local/shaders' })
+        renderer._manifest = manifest
+        const effect = {
+            namespace: 'synth',
+            name: 'bitExactHashProbe',
+            instance: { passes: [{ name: 'main', program: 'main' }] },
+        }
+        await renderer.loadEffectShaders(effect)
+        assert.ok(fetchedUrls.includes('https://fixture.local/shaders/shared/hash.glsl'))
+        assert.ok(fetchedUrls.includes('https://fixture.local/shaders/shared/hash.wgsl'))
+        assert.equal(effect.instance.shaders.main.glsl, bundledShaders.glsl)
+        assert.equal(effect.instance.shaders.main.wgsl, bundledShaders.wgsl)
+    } finally {
+        globalThis.fetch = origFetch
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
 })
