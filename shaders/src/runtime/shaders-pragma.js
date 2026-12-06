@@ -244,6 +244,11 @@ export function withLegacyEdition(edition, fn, { userEffects = null } = {}) {
     }
 }
 
+function sanitizeLegacyEnumName(name) {
+    const result = name.replace(/\s+(.)/g, (_, c) => c.toUpperCase()).replace(/\s+/g, '').replace(/[^a-zA-Z0-9_]/g, '')
+    return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(result) ? result : null
+}
+
 /**
  * Register a loaded 1.x effect object `{ namespace, name, instance }` solely
  * inside `edition`'s isolated registries (zero writes to 2.x global state).
@@ -268,38 +273,43 @@ export function registerLegacyEffectInEdition(edition, effect) {
                 if (!choicesToRegister[namespace][func]) choicesToRegister[namespace][func] = {}
                 const enumObj = {}
                 for (const [choiceName, choiceVal] of Object.entries(spec.choices)) {
+                    if (choiceName.endsWith(':')) continue
                     enumObj[choiceName] = { type: 'Number', value: choiceVal }
+                    const sanitized = sanitizeLegacyEnumName(choiceName)
+                    if (sanitized && sanitized !== choiceName) {
+                        enumObj[sanitized] = { type: 'Number', value: choiceVal }
+                    }
                 }
                 choicesToRegister[namespace][func][key] = enumObj
             }
             const argSpec = {
                 name: key,
-                type: spec.type === 'int' || spec.type === 'float' ? 'number' : (spec.type || 'number'),
+                type: spec.type === 'vec4' ? 'color' : spec.type,
                 default: spec.default,
                 min: spec.min,
                 max: spec.max,
                 step: spec.step,
+                uniform: spec.uniform,
                 choices: spec.choices,
                 enum: enumPath,
+                enumPath,
             }
             if (spec.zero !== undefined) argSpec.zero = spec.zero
             if (spec.randMin !== undefined) argSpec.randMin = spec.randMin
             if (spec.randMax !== undefined) argSpec.randMax = spec.randMax
             if (spec.randChance !== undefined) argSpec.randChance = spec.randChance
             if (spec.randChoices !== undefined) argSpec.randChoices = spec.randChoices
-            if (spec.inheritsSeed !== undefined) argSpec.inheritsSeed = spec.inheritsSeed
+            if (spec.inheritsSeed) argSpec.inheritsSeed = true
             return argSpec
         })
 
-        const opSpec = { name: `${namespace}.${func}`, args }
+        const opSpec = { name: func, args }
         registerOp(`${namespace}.${func}`, opSpec)
-        registerOp(func, opSpec)
 
         if (instance.paramAliases && Object.keys(instance.paramAliases).length > 0) {
             registerParamAliases(`${namespace}.${func}`, instance.paramAliases)
-            registerParamAliases(func, instance.paramAliases)
         }
-        if (instance.deprecatedBy) {
+        if (instance.hidden && instance.deprecatedBy) {
             registerEffectAlias(`${namespace}.${func}`, instance.deprecatedBy)
         }
         if (instance.starter === true) {
