@@ -941,6 +941,1266 @@
       "change": "changed",
       "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
       "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "classicNoisedeck/bitEffects",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/caustic",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/cellNoise",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/colorLab",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/effects",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/fractal",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/glitch",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/lensDistortion",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/moodscape",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/noise",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/noise3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/shapeMixer",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/shapes",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/shapes3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "classicNoisedeck/splat",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/adjust",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/bloom",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/blur",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/bulge",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/celShading",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/cellRefract",
+      "change": "added",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/channel",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/chroma",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/chromaticAberration",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/chrome",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/clouds",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/colorReplace",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/convolutionFeedback",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/corrupt",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/craquelure",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/crt",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/degauss",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/deriv",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/directionalBlur",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/dither",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/edge",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/emboss",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/extrude",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/feedback",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/fibers",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/flipMirror",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/fxaa",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/glowingEdge",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/glyphMap",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/grade",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/grain",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/grime",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/halftone",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/hatch",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/highPass",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/historicPalette",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/invert",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/kaleido",
+      "change": "added",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/lens",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/lensFlare",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/lensWarp",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/lightLeak",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/lighting",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/lowPoly",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/median",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/morphology",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/mosaicTiles",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/motionBlur",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/normalMap",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/normalize",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/octaveWarp",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/oilPaint",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/osd",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/outline",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/palette",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/parallax",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/patchwork",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/photocopy",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/pinch",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/pixelSort",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/pixels",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/plasticWrap",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/polar",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/pondRipples",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/posterize",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/prismaticAberration",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/refract",
+      "change": "added",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/reindex",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/relief",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/repeat",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/reverb",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/ridge",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/rotate",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/scale",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/scanlineError",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/scatter",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/scratches",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/scroll",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/seamless",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/sharpen",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/simpleAberration",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/sine",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/skew",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/smooth",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/smoothstep",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/snow",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/sobel",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/spatter",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/spinBlur",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/spiral",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/spookyTicker",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/stamp",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/step",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/stipple",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/strayHair",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/strokes",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/temporalAberration",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/tetraColorArray",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/tetraCosine",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/text",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/texture",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/threshold",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/tile",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/tint",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/translate",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/tunnel",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/unsharpMask",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/vaseline",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/vignette",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/warp",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/watercolor",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/waves",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/wind",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/wobble",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/wormhole",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/zoomBlur",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter3d/flow3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter3d/palette3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/alphaMask",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/applyMode",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/blendMode",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/cellSplit",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/centerMask",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/channelCombine",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/coalesce",
+      "change": "added",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/composite",
+      "change": "added",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/distortion",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/focusBlur",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/mashup",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/patternMix",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/shadow",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/shapeMask",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/split",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/thresholdMix",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "mixer/uvRemap",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "points/attractor",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "points/buddhabrot",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "points/dla",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "points/flock",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "points/flow",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "points/heightGrid",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "points/hydraulic",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "points/lenia",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "points/life",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "points/physarum",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "points/physical",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "render/loopBegin",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "render/loopEnd",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "render/meshLoader",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "render/meshRender",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "render/pointsBillboardRender",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "render/pointsEmit",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "render/pointsRender",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "render/render3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "render/renderCubemap3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "render/renderCubemapSurface",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "render/renderLandscape3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "render/renderLit3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/bitwise",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/cell",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/cellularAutomata",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/curl",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/gabor",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/gradient",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/julia",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/mandala",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/mandelbrot",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/media",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/mnca",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/modPattern",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/navierStokes",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/newton",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/noise",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/osc2d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/pattern",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/perlin",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/polygon",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/reactionDiffusion",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/remap",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/roll",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/sacredGeometry",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/scope",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/shape",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/solid",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/spectrum",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/subdivide",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth/testPattern",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth3d/cell3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth3d/cellularAutomata3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth3d/flythrough3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth3d/fractal3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth3d/heightmap3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth3d/noise3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth3d/reactionDiffusion3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "synth3d/shape3d",
+      "change": "changed",
+      "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
+      "reason": "declare tiling mode and sampling radius metadata"
     }
   ],
   "exportKinds": [
@@ -2200,7 +3460,8 @@
         "openCategories": [
           "general",
           "bit mask"
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "classicNoisedeck/caustic": {
@@ -2430,7 +3691,8 @@
             "slot": 3,
             "components": "zw"
           }
-        }
+        },
+        "tiling": "exact"
       }
     },
     "classicNoisedeck/cellNoise": {
@@ -2943,7 +4205,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "classicNoisedeck/colorLab": {
@@ -3336,7 +4599,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "classicNoisedeck/effects": {
@@ -3567,7 +4831,9 @@
         "openCategories": [
           "general",
           "adjustments"
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "supports whole-frame rotation, scale, offset, flip, and radial zoom blur resamples"
       }
     },
     "classicNoisedeck/fractal": {
@@ -4175,7 +5441,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "classicNoisedeck/glitch": {
@@ -4378,7 +5645,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "classicNoisedeck/lensDistortion": {
@@ -4656,7 +5924,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "applies whole-frame radial lens distortion and chromatic aberration"
       }
     },
     "classicNoisedeck/moodscape": {
@@ -4935,7 +6205,8 @@
             "slot": 4,
             "components": "zw"
           }
-        }
+        },
+        "tiling": "exact"
       }
     },
     "classicNoisedeck/noise": {
@@ -5574,7 +6845,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "classicNoisedeck/noise3d": {
@@ -5798,7 +7070,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "classicNoisedeck/shapeMixer": {
@@ -6199,7 +7472,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "classicNoisedeck/shapes": {
@@ -6735,7 +8009,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "classicNoisedeck/shapes3d": {
@@ -7448,7 +8723,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "triplanar-maps the full input texture across 3D surface coordinates when texture weight is active"
       }
     },
     "classicNoisedeck/splat": {
@@ -7765,7 +9042,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "displaces input sampling by resolution-proportional UV offsets"
       }
     },
     "filter/adjust": {
@@ -7929,7 +9208,8 @@
           "hue / saturation",
           "brightness / contrast"
         ],
-        "defaultProgram": "search filter, synth\n\nperlin(scale: 75, octaves: 2)\n.adjust(mode: hsv, rotation: 120, hueRange: 40)\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\nperlin(scale: 75, octaves: 2)\n.adjust(mode: hsv, rotation: 120, hueRange: 40)\n.write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/bloom": {
@@ -8134,6 +9414,11 @@
             "height": "input",
             "format": "rgba16float"
           }
+        },
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "radius",
+          "renderScale": true
         }
       }
     },
@@ -8266,6 +9551,19 @@
             "height": "input",
             "format": "rgba8unorm"
           }
+        },
+        "tiling": "overlap",
+        "samplingRadius": {
+          "max": [
+            {
+              "param": "radiusX",
+              "renderScale": true
+            },
+            {
+              "param": "radiusY",
+              "renderScale": true
+            }
+          ]
         }
       }
     },
@@ -8402,7 +9700,9 @@
             }
           }
         ],
-        "defaultProgram": "search synth, filter\ntestPattern(gridSize: 8)\n.bulge()\n.write(o0)"
+        "defaultProgram": "search synth, filter\ntestPattern(gridSize: 8)\n.bulge()\n.write(o0)",
+        "tiling": "none",
+        "tilingReason": "remaps radial UV coordinates across the full frame"
       }
     },
     "filter/celShading": {
@@ -8659,7 +9959,13 @@
           "general",
           "edges"
         ],
-        "defaultProgram": "search filter, synth\n\nnoise(octaves: 4, scaleX: 100, scaleY: 100, ridges: true)\n  .celShading()\n  .write(o0)"
+        "defaultProgram": "search filter, synth\n\nnoise(octaves: 4, scaleX: 100, scaleY: 100, ridges: true)\n  .celShading()\n  .write(o0)",
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "edgeWidth",
+          "renderScale": true,
+          "min": 1
+        }
       }
     },
     "filter/cellRefract": {
@@ -8922,7 +10228,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "displaces input sampling by resolution-proportional UV refraction offsets"
       }
     },
     "filter/channel": {
@@ -9033,7 +10341,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/chroma": {
@@ -9151,7 +10460,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/chromaticAberration": {
@@ -9256,7 +10566,9 @@
             }
           }
         ],
-        "defaultProgram": "search synth, filter\nnoise(colorMode: mono, ridges: true)\n.chromaticAberration()\n.write(o0)"
+        "defaultProgram": "search synth, filter\nnoise(colorMode: mono, ridges: true)\n.chromaticAberration()\n.write(o0)",
+        "tiling": "none",
+        "tilingReason": "displaces red and blue channels by resolution-proportional radial UV offsets"
       }
     },
     "filter/chrome": {
@@ -9424,6 +10736,23 @@
             "height": "input",
             "format": "rgba8unorm"
           }
+        },
+        "tiling": "overlap",
+        "samplingRadius": {
+          "sum": [
+            {
+              "param": "smoothness",
+              "scale": 0.15,
+              "add": 1,
+              "min": 1,
+              "max": 16
+            },
+            {
+              "param": "distortion",
+              "scale": 0.02,
+              "add": 1
+            }
+          ]
         }
       }
     },
@@ -9547,7 +10876,8 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\nsolid(color: #2d78f0)\n.clouds(scale: 0.55)\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\nsolid(color: #2d78f0)\n.clouds(scale: 0.55)\n.write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/colorReplace": {
@@ -9716,7 +11046,8 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.colorReplace(targetColor: #000000, replaceColor: #ff0000, sensitivity: 0.4, smoothing: 0.2)\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.colorReplace(targetColor: #000000, replaceColor: #ff0000, sensitivity: 0.4, smoothing: 0.2)\n.write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/convolutionFeedback": {
@@ -9931,7 +11262,9 @@
           "general",
           "sharpen",
           "blur"
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "reads previous-frame feedback state (selfTex)"
       }
     },
     "filter/corrupt": {
@@ -10182,7 +11515,9 @@
             "slot": 3,
             "components": "zw"
           }
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "shifts and sorts horizontal byte-stream bands by resolution-proportional UV offsets"
       }
     },
     "filter/craquelure": {
@@ -10310,7 +11645,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/crt": {
@@ -10432,7 +11768,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "applies resolution-proportional horizontal aberration across the full frame"
       }
     },
     "filter/degauss": {
@@ -10600,7 +11938,11 @@
             "components": "zw"
           }
         },
-        "defaultProgram": "search filter, synth\n\ntestPattern()\n.degauss()\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\ntestPattern()\n.degauss()\n.write(o0)",
+        "tiling": "overlap",
+        "samplingRadius": {
+          "px": 256
+        }
       }
     },
     "filter/deriv": {
@@ -10692,7 +12034,13 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "amount",
+          "renderScale": true,
+          "max": 256
+        }
       }
     },
     "filter/directionalBlur": {
@@ -10796,7 +12144,12 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "distance",
+          "scale": 0.6
+        }
       }
     },
     "filter/dither": {
@@ -10982,7 +12335,12 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "matrixScale",
+          "renderScale": true
+        }
       }
     },
     "filter/edge": {
@@ -11218,7 +12576,15 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "size",
+          "add": 1,
+          "renderScale": true,
+          "min": 1,
+          "max": 3
+        }
       }
     },
     "filter/emboss": {
@@ -11363,7 +12729,20 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "prod": [
+            {
+              "param": "amount",
+              "scale": 1.5,
+              "renderScale": true
+            },
+            {
+              "param": "height"
+            }
+          ]
+        }
       }
     },
     "filter/extrude": {
@@ -11505,7 +12884,12 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "size",
+          "scale": 7
+        }
       }
     },
     "filter/feedback": {
@@ -11828,7 +13212,9 @@
             "height": "input",
             "format": "rgba8unorm"
           }
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "reads previous-frame feedback state (_selfTex)"
       }
     },
     "filter/fibers": {
@@ -11964,7 +13350,9 @@
             "format": "rgba8"
           }
         },
-        "defaultProgram": "search filter, synth\n\nsolid(color: #000000)\n.fibers(density: 1)\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\nsolid(color: #000000)\n.fibers(density: 1)\n.write(o0)",
+        "tiling": "none",
+        "tilingReason": "traces full-frame CPU worm overlays onto a screen-sized canvas without tile coordinates"
       }
     },
     "filter/flipMirror": {
@@ -12081,7 +13469,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "mirrors and flips input coordinates across the full frame"
       }
     },
     "filter/fxaa": {
@@ -12196,7 +13586,9 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\npattern(type: stripes, scale: 10, rotation: 30, smoothness: 0.001, bgColor: #666666)\n  .fxaa()\n  .write(o0)"
+        "defaultProgram": "search filter, synth\n\npattern(type: stripes, scale: 10, rotation: 30, smoothness: 0.001, bgColor: #666666)\n  .fxaa()\n  .write(o0)",
+        "tiling": "overlap",
+        "samplingRadius": 1
       }
     },
     "filter/glowingEdge": {
@@ -12322,7 +13714,11 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "width"
+        }
       }
     },
     "filter/glyphMap": {
@@ -12439,7 +13835,12 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "cellSize",
+          "renderScale": true
+        }
       }
     },
     "filter/grade": {
@@ -13214,7 +14615,8 @@
             "height": "input",
             "format": "rgba16f"
           }
-        }
+        },
+        "tiling": "exact"
       }
     },
     "filter/grain": {
@@ -13319,7 +14721,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/grime": {
@@ -13429,7 +14832,8 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\nsolid(color: #ffffff)\n .grime(strength: 1)\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\nsolid(color: #ffffff)\n .grime(strength: 1)\n.write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/halftone": {
@@ -13686,7 +15090,13 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "frequency",
+          "scale": 0.75,
+          "add": 2
+        }
       }
     },
     "filter/hatch": {
@@ -13882,7 +15292,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": 1
       }
     },
     "filter/highPass": {
@@ -14036,6 +15448,10 @@
             "height": "input",
             "format": "rgba8unorm"
           }
+        },
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "radius"
         }
       }
     },
@@ -14236,7 +15652,8 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.historicPalette()\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.historicPalette()\n.write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/invert": {
@@ -14329,7 +15746,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/kaleido": {
@@ -14659,7 +16077,9 @@
         "openCategories": [
           "general",
           "animation"
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "folds input coordinates radially across the full frame"
       }
     },
     "filter/lens": {
@@ -14772,7 +16192,9 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\ntestPattern(gridSize: 8)\n.lens(displacement: 0.5)\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\ntestPattern(gridSize: 8)\n.lens(displacement: 0.5)\n.write(o0)",
+        "tiling": "none",
+        "tilingReason": "applies whole-frame radial lens distortion and zoom"
       }
     },
     "filter/lensFlare": {
@@ -14915,7 +16337,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/lensWarp": {
@@ -15020,7 +16443,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "displaces input coordinates by resolution-proportional Perlin UV offsets"
       }
     },
     "filter/lightLeak": {
@@ -15155,7 +16580,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": 2
       }
     },
     "filter/lighting": {
@@ -15398,7 +16825,9 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.lighting(normalStrength: 2)\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.lighting(normalStrength: 2)\n.write(o0)",
+        "tiling": "none",
+        "tilingReason": "applies resolution-proportional refraction and reflection UV offsets"
       }
     },
     "filter/lowPoly": {
@@ -15607,7 +17036,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "samples Voronoi cell centers whose spacing scales with full image resolution"
       }
     },
     "filter/median": {
@@ -15712,7 +17143,11 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "radius"
+        }
       }
     },
     "filter/morphology": {
@@ -15857,6 +17292,11 @@
             "height": "input",
             "format": "rgba8unorm"
           }
+        },
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "radius",
+          "max": 32
         }
       }
     },
@@ -16064,7 +17504,12 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "tileSize",
+          "scale": 2
+        }
       }
     },
     "filter/motionBlur": {
@@ -16193,7 +17638,9 @@
             "height": "input",
             "format": "rgba8unorm"
           }
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "reads previous-frame feedback state (_selfTex)"
       }
     },
     "filter/normalMap": {
@@ -16272,7 +17719,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": 1
       }
     },
     "filter/normalize": {
@@ -16427,7 +17876,8 @@
             "format": "rgba16f"
           }
         },
-        "defaultProgram": "search filter, synth\n\npattern(type: dots, smoothness: 0.2, fgColor: #c08060, bgColor: #304050)\n  .normalize()\n  .write(o0)"
+        "defaultProgram": "search filter, synth\n\npattern(type: dots, smoothness: 0.2, fgColor: #c08060, bgColor: #304050)\n  .normalize()\n  .write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/octaveWarp": {
@@ -16599,7 +18049,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "warps input coordinates by resolution-proportional multi-octave UV offsets"
       }
     },
     "filter/oilPaint": {
@@ -16789,6 +18241,13 @@
             "height": "input",
             "format": "rgba8unorm"
           }
+        },
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "size",
+          "add": 1,
+          "min": 2,
+          "max": 13
         }
       }
     },
@@ -16927,7 +18386,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/outline": {
@@ -17094,6 +18554,12 @@
             "height": "100%",
             "format": "rgba16f"
           }
+        },
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "thickness",
+          "renderScale": true,
+          "min": 1
         }
       }
     },
@@ -17295,7 +18761,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/parallax": {
@@ -17412,7 +18879,9 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.parallax()\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.parallax()\n.write(o0)",
+        "tiling": "none",
+        "tilingReason": "displaces parallax occlusion samples by resolution-proportional UV shifts"
       }
     },
     "filter/patchwork": {
@@ -17529,7 +18998,12 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "squareSize",
+          "scale": 1.5
+        }
       }
     },
     "filter/photocopy": {
@@ -17712,6 +19186,14 @@
             "height": "input",
             "format": "rgba8unorm"
           }
+        },
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "detail",
+          "scale": 0.2323232323,
+          "add": 0.7676767677,
+          "min": 1,
+          "max": 24
         }
       }
     },
@@ -17847,7 +19329,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "remaps radial UV coordinates across the full frame"
       }
     },
     "filter/pixelSort": {
@@ -18114,7 +19598,9 @@
             "height": "100%",
             "format": "rgba16f"
           }
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "sorts pixels across full rows and columns of the image"
       }
     },
     "filter/pixels": {
@@ -18207,7 +19693,11 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "size"
+        }
       }
     },
     "filter/plasticWrap": {
@@ -18389,6 +19879,14 @@
             "height": "input",
             "format": "rgba8unorm"
           }
+        },
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "detail",
+          "scale": -0.1,
+          "add": 13,
+          "min": 3,
+          "max": 13
         }
       }
     },
@@ -18534,7 +20032,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "transforms between Cartesian and polar coordinates across the full frame"
       }
     },
     "filter/pondRipples": {
@@ -18688,7 +20188,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "displaces input coordinates by resolution-proportional radial ripple UV offsets"
       }
     },
     "filter/posterize": {
@@ -18801,7 +20303,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/prismaticAberration": {
@@ -18948,7 +20451,9 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.prismaticAberration(modulate: true)\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.prismaticAberration(modulate: true)\n.write(o0)",
+        "tiling": "none",
+        "tilingReason": "applies whole-frame radial lens and chromatic aberration offsets"
       }
     },
     "filter/refract": {
@@ -19140,7 +20645,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "displaces input sampling by resolution-proportional UV offsets"
       }
     },
     "filter/reindex": {
@@ -19284,7 +20791,9 @@
             "height": 1,
             "format": "rgba16f"
           }
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "computes whole-frame luminance statistics in shared global state (global_stats)"
       }
     },
     "filter/relief": {
@@ -19522,6 +21031,14 @@
             "height": "input",
             "format": "rgba8unorm"
           }
+        },
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "smoothness",
+          "scale": 0.145,
+          "add": 1.5,
+          "min": 1.5,
+          "max": 16
         }
       }
     },
@@ -19664,7 +21181,8 @@
               "color": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/reverb": {
@@ -19801,7 +21319,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "composites scaled copies of the full input image across the frame"
       }
     },
     "filter/ridge": {
@@ -19896,7 +21416,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/rotate": {
@@ -20017,7 +21538,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "rotates input coordinates across the full frame"
       }
     },
     "filter/scale": {
@@ -20157,7 +21680,9 @@
               "color": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "scales input coordinates around a center across the full frame"
       }
     },
     "filter/scanlineError": {
@@ -20308,7 +21833,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "shifts scanlines horizontally by resolution-proportional UV offsets"
       }
     },
     "filter/scatter": {
@@ -20465,6 +21992,11 @@
             "height": "input",
             "format": "rgba8unorm"
           }
+        },
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "radius",
+          "add": 1
         }
       }
     },
@@ -20601,7 +22133,9 @@
             "format": "rgba8"
           }
         },
-        "defaultProgram": "search filter, synth\n\nsolid(color: #2b2b2b)\n.scratches()\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\nsolid(color: #2b2b2b)\n.scratches()\n.write(o0)",
+        "tiling": "none",
+        "tilingReason": "traces full-frame CPU worm overlays onto a screen-sized canvas without tile coordinates"
       }
     },
     "filter/scroll": {
@@ -20742,7 +22276,8 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\ntestPattern()\n.scroll(speedX: 1, speedY: 1)\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\ntestPattern()\n.scroll(speedX: 1, speedY: 1)\n.write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/seamless": {
@@ -20865,7 +22400,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "blends half-image-offset wrapped samples across the full frame"
       }
     },
     "filter/sharpen": {
@@ -20958,7 +22495,12 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\npattern(type: dots, smoothness: 0.04, rotation: 15)\n  .sharpen(amount: 5)\n  .write(o0)"
+        "defaultProgram": "search filter, synth\n\npattern(type: dots, smoothness: 0.04, rotation: 15)\n  .sharpen(amount: 5)\n  .write(o0)",
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "amount",
+          "renderScale": true
+        }
       }
     },
     "filter/simpleAberration": {
@@ -21054,7 +22596,9 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.simpleAberration()\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.simpleAberration()\n.write(o0)",
+        "tiling": "none",
+        "tilingReason": "displaces color channels by resolution-proportional UV offsets"
       }
     },
     "filter/sine": {
@@ -21164,7 +22708,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/skew": {
@@ -21282,7 +22827,9 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\ntestPattern()\n.skew(wrap: repeat)\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\ntestPattern()\n.skew(wrap: repeat)\n.write(o0)",
+        "tiling": "none",
+        "tilingReason": "shears and rotates input coordinates across the full frame"
       }
     },
     "filter/smooth": {
@@ -21473,7 +23020,23 @@
             "format": "rgba8unorm"
           }
         },
-        "defaultProgram": "search filter, synth\n\npattern(type: stripes, scale: 5, rotation: 88, smoothness: 0.001, bgColor: #808080)\n.smooth(type: blur, radius: 4)\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\npattern(type: stripes, scale: 5, rotation: 88, smoothness: 0.001, bgColor: #808080)\n.smooth(type: blur, radius: 4)\n.write(o0)",
+        "tiling": "overlap",
+        "samplingRadius": {
+          "sum": [
+            {
+              "max": [
+                {
+                  "param": "radius"
+                },
+                {
+                  "param": "searchSteps"
+                }
+              ]
+            },
+            1
+          ]
+        }
       }
     },
     "filter/smoothstep": {
@@ -21582,7 +23145,8 @@
             }
           }
         ],
-        "defaultProgram": "search synth, filter\n\ncell()\n  .smoothstep(edge1: 0.51)\n  .write(o0)"
+        "defaultProgram": "search synth, filter\n\ncell()\n  .smoothstep(edge1: 0.51)\n  .write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/snow": {
@@ -21700,7 +23264,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/sobel": {
@@ -21805,7 +23370,12 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "amount",
+          "renderScale": true
+        }
       }
     },
     "filter/spatter": {
@@ -21941,7 +23511,8 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\nsolid(color: #d4d4d4)\n  .spatter(density: 1)\n  .write(o0)"
+        "defaultProgram": "search filter, synth\n\nsolid(color: #d4d4d4)\n  .spatter(density: 1)\n  .write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/spinBlur": {
@@ -22056,7 +23627,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "blurs along circular arcs whose pixel length scales with distance from image center"
       }
     },
     "filter/spiral": {
@@ -22204,7 +23777,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "twists input coordinates radially across the full frame"
       }
     },
     "filter/spookyTicker": {
@@ -22339,7 +23914,8 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\nsolid(color: #101820)\n  .spookyTicker()\n  .write(o0)"
+        "defaultProgram": "search filter, synth\n\nsolid(color: #101820)\n  .spookyTicker()\n  .write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/stamp": {
@@ -22533,6 +24109,14 @@
             "height": "input",
             "format": "rgba8unorm"
           }
+        },
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "smoothness",
+          "scale": 0.195,
+          "add": 0.5,
+          "min": 0.5,
+          "max": 20
         }
       }
     },
@@ -22638,7 +24222,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/stipple": {
@@ -22811,7 +24396,12 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "cellSize",
+          "scale": 2
+        }
       }
     },
     "filter/strayHair": {
@@ -22947,7 +24537,8 @@
             "format": "rgba8"
           }
         },
-        "defaultProgram": "search filter, synth\n\nperlin(scale: 100)\n  .strayHair(density: 1, alpha: 1)\n  .write(o0)"
+        "defaultProgram": "search filter, synth\n\nperlin(scale: 100)\n  .strayHair(density: 1, alpha: 1)\n  .write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/strokes": {
@@ -23141,6 +24732,13 @@
             "height": "input",
             "format": "rgba8unorm"
           }
+        },
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "length",
+          "scale": 0.28,
+          "add": 3,
+          "max": 28
         }
       }
     },
@@ -23450,7 +25048,9 @@
             }
           }
         },
-        "defaultProgram": "search filter, synth\n\nnoise(\n  speed: 40,\n  colorMode: mono,\n  ridges: true\n)\n  .temporalAberration()\n  .write(o0)"
+        "defaultProgram": "search filter, synth\n\nnoise(\n  speed: 40,\n  colorMode: mono,\n  ridges: true\n)\n  .temporalAberration()\n  .write(o0)",
+        "tiling": "none",
+        "tilingReason": "reads multi-frame temporal history buffers (_h1.._h8)"
       }
     },
     "filter/tetraColorArray": {
@@ -24079,7 +25679,8 @@
           "general",
           "mapping"
         ],
-        "defaultProgram": "search filter, synth\n\nnoise()\n  .tetraColorArray(smoothness: 0)\n  .write(o0)"
+        "defaultProgram": "search filter, synth\n\nnoise()\n  .tetraColorArray(smoothness: 0)\n  .write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/tetraCosine": {
@@ -24468,7 +26069,8 @@
           "general",
           "mapping"
         ],
-        "defaultProgram": "search filter, synth\n\nnoise()\n  .tetraCosine()\n  .write(o0)"
+        "defaultProgram": "search filter, synth\n\nnoise()\n  .tetraCosine()\n  .write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/text": {
@@ -24695,7 +26297,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/texture": {
@@ -24894,7 +26497,9 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\nsolid(color: #d1d1d1)\n  .texture(alpha: 0.75)\n  .write(o0)"
+        "defaultProgram": "search filter, synth\n\nsolid(color: #d1d1d1)\n  .texture(alpha: 0.75)\n  .write(o0)",
+        "tiling": "overlap",
+        "samplingRadius": 1
       }
     },
     "filter/threshold": {
@@ -24998,7 +26603,8 @@
               "color": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/tile": {
@@ -25170,7 +26776,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "applies whole-frame symmetry, rotation, and scale tiling over the input image"
       }
     },
     "filter/tint": {
@@ -25290,7 +26898,8 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.tint(color: #ff0000, alpha: 0.5, mode: overlay)\n.write(o0)"
+        "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.tint(color: #ff0000, alpha: 0.5, mode: overlay)\n.write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/translate": {
@@ -25413,7 +27022,8 @@
             }
           }
         ],
-        "defaultProgram": "search filter, synth\n\ntestPattern()\n  .translate(x: 0.05, y: -0.05)\n  .write(o0)"
+        "defaultProgram": "search filter, synth\n\ntestPattern()\n  .translate(x: 0.05, y: -0.05)\n  .write(o0)",
+        "tiling": "exact"
       }
     },
     "filter/tunnel": {
@@ -25575,7 +27185,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "maps input coordinates through a whole-frame polar tunnel projection"
       }
     },
     "filter/unsharpMask": {
@@ -25744,7 +27356,12 @@
             "format": "rgba8unorm"
           }
         },
-        "defaultProgram": "search filter, synth\n\nnoise(scaleX: 20, scaleY: 20, octaves: 4)\n  .unsharpMask()\n  .write(o0)"
+        "defaultProgram": "search filter, synth\n\nnoise(scaleX: 20, scaleY: 20, octaves: 4)\n  .unsharpMask()\n  .write(o0)",
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "radius",
+          "max": 32
+        }
       }
     },
     "filter/vaseline": {
@@ -25839,7 +27456,12 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "px": 48,
+          "renderScale": true
+        }
       }
     },
     "filter/vignette": {
@@ -25943,7 +27565,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "filter/warp": {
@@ -26091,7 +27714,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "warps input coordinates by resolution-proportional noise UV offsets"
       }
     },
     "filter/watercolor": {
@@ -26255,7 +27880,9 @@
             "height": "input",
             "format": "rgba16f"
           }
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "uses shared global pigment state (global_wc_state)"
       }
     },
     "filter/waves": {
@@ -26403,7 +28030,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "displaces input coordinates by resolution-proportional sinusoidal UV offsets"
       }
     },
     "filter/wind": {
@@ -26534,7 +28163,13 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "strength",
+          "scale": 1.52,
+          "max": 140
+        }
       }
     },
     "filter/wobble": {
@@ -26663,7 +28298,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "displaces input coordinates by resolution-proportional UV offsets"
       }
     },
     "filter/wormhole": {
@@ -26869,7 +28506,9 @@
             "height": "100%",
             "format": "rgba16f"
           }
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "scatters points across the full frame (drawMode: points)"
       }
     },
     "filter/zoomBlur": {
@@ -26961,7 +28600,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "samples along radial lines toward the image center across the full frame"
       }
     },
     "filter3d/flow3d": {
@@ -27381,7 +29022,9 @@
           }
         },
         "outputTex3d": "global_flow3d_blended",
-        "outputGeo": "geoBuffer"
+        "outputGeo": "geoBuffer",
+        "tiling": "none",
+        "tilingReason": "reads and writes persistent 3D agent state (global_flow3d_*) and scatters points"
       }
     },
     "filter3d/palette3d": {
@@ -27626,7 +29269,8 @@
           }
         },
         "outputTex3d": "volumeCache",
-        "outputGeo": "inputGeo"
+        "outputGeo": "inputGeo",
+        "tiling": "exact"
       }
     },
     "mixer/alphaMask": {
@@ -27756,7 +29400,8 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\npolygon(smooth: 0, bgAlpha: 0)\n  .write(o0)\n\n noise(scaleX: 100, scaleY: 100)\n  .alphaMask(tex: read(o0))\n  .write(o1)\n"
+        "defaultProgram": "search mixer, synth\n\npolygon(smooth: 0, bgAlpha: 0)\n  .write(o0)\n\n noise(scaleX: 100, scaleY: 100)\n  .alphaMask(tex: read(o0))\n  .write(o1)\n",
+        "tiling": "exact"
       }
     },
     "mixer/applyMode": {
@@ -27874,7 +29519,8 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(seed: 1, ridges: true)\n.write(o0)\n\nperlin()\n.applyMode(tex: read(o0))\n.write(o1)"
+        "defaultProgram": "search mixer, synth\n\nnoise(seed: 1, ridges: true)\n.write(o0)\n\nperlin()\n.applyMode(tex: read(o0))\n.write(o1)",
+        "tiling": "exact"
       }
     },
     "mixer/blendMode": {
@@ -28023,7 +29669,8 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin()\n.blendMode(tex: read(o0), mode: phoenix)\n.write(o1)"
+        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin()\n.blendMode(tex: read(o0), mode: phoenix)\n.write(o1)",
+        "tiling": "exact"
       }
     },
     "mixer/cellSplit": {
@@ -28186,7 +29833,8 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nsolid(color: #000000)\n.write(o0)\n\nnoise()\n.cellSplit(invert: sourceB)\n.write(o1)\n"
+        "defaultProgram": "search mixer, synth\n\nsolid(color: #000000)\n.write(o0)\n\nnoise()\n.cellSplit(invert: sourceB)\n.write(o1)\n",
+        "tiling": "exact"
       }
     },
     "mixer/centerMask": {
@@ -28362,7 +30010,8 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.centerMask(tex: read(o0), mix: -75)\n.write(o1)"
+        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.centerMask(tex: read(o0), mix: -75)\n.write(o1)",
+        "tiling": "exact"
       }
     },
     "mixer/channelCombine": {
@@ -28499,7 +30148,8 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth, filter\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin(colorMode: mono)\n.write(o1)\n\ngradient(type: linear)\n.write(o2)\n\nchannelCombine(rTex: read(o0), gTex: read(o1), bTex: read(o2))\n.write(o3)"
+        "defaultProgram": "search mixer, synth, filter\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin(colorMode: mono)\n.write(o1)\n\ngradient(type: linear)\n.write(o2)\n\nchannelCombine(rTex: read(o0), gTex: read(o1), bTex: read(o2))\n.write(o3)",
+        "tiling": "exact"
       }
     },
     "mixer/coalesce": {
@@ -28741,7 +30391,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "mixer/composite": {
@@ -28914,7 +30565,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "mixer/distortion": {
@@ -29101,7 +30753,11 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\ncell()\n.write(o0)\n\nnoise(ridges: true)\n.distortion(tex: read(o0))\n.write(o1)"
+        "defaultProgram": "search mixer, synth\n\ncell()\n.write(o0)\n\nnoise(ridges: true)\n.distortion(tex: read(o0))\n.write(o1)",
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "smoothing"
+        }
       }
     },
     "mixer/focusBlur": {
@@ -29241,7 +30897,11 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "sampleBias"
+        }
       }
     },
     "mixer/mashup": {
@@ -29511,7 +31171,8 @@
             "components": "w"
           }
         },
-        "defaultProgram": "search mixer, synth\n\nnoise(\n  type: constant,\n  octaves: 4,\n  ridges: true,\n  loopScale: 100,\n  speed: 100\n)\n  .write(o0)\n\nsolid(color: #006d4c)\n  .write(o1)\n\nperlin(ridges: true)\n  .write(o2)\n\ngradient(\n  type: noiseGradient,\n  color1: #ffffffff,\n  color2: #a9a9a9ff,\n  color3: #515151ff,\n  color4: #000000ff,\n  colorCount: 3\n)\n  .write(o3)\n\nmashup(\n  source: read(o3),\n  layers: 3,\n  smoothness: 0.22,\n  layer0_tex: read(o0),\n  layer1_tex: read(o1),\n  layer2_tex: read(o2)\n)\n  .write(o4)"
+        "defaultProgram": "search mixer, synth\n\nnoise(\n  type: constant,\n  octaves: 4,\n  ridges: true,\n  loopScale: 100,\n  speed: 100\n)\n  .write(o0)\n\nsolid(color: #006d4c)\n  .write(o1)\n\nperlin(ridges: true)\n  .write(o2)\n\ngradient(\n  type: noiseGradient,\n  color1: #ffffffff,\n  color2: #a9a9a9ff,\n  color3: #515151ff,\n  color4: #000000ff,\n  colorCount: 3\n)\n  .write(o3)\n\nmashup(\n  source: read(o3),\n  layers: 3,\n  smoothness: 0.22,\n  layer0_tex: read(o0),\n  layer1_tex: read(o1),\n  layer2_tex: read(o2)\n)\n  .write(o4)",
+        "tiling": "exact"
       }
     },
     "mixer/patternMix": {
@@ -29692,7 +31353,8 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.patternMix(tex: read(o0))\n.write(o1)"
+        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.patternMix(tex: read(o0))\n.write(o1)",
+        "tiling": "exact"
       }
     },
     "mixer/shadow": {
@@ -29913,7 +31575,9 @@
           "general",
           "shadow"
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(scaleX: 100, scaleY: 100)\n.write(o0)\n\nnoise(ridges: true, colorMode: mono)\n.shadow(tex: read(o0))\n.write(o1)"
+        "defaultProgram": "search mixer, synth\n\nnoise(scaleX: 100, scaleY: 100)\n.write(o0)\n\nnoise(ridges: true, colorMode: mono)\n.shadow(tex: read(o0))\n.write(o1)",
+        "tiling": "none",
+        "tilingReason": "offsets shadow mask sampling by resolution-proportional UV offsets"
       }
     },
     "mixer/shapeMask": {
@@ -30119,7 +31783,8 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.shapeMask(tex: read(o0))\n.write(o1)"
+        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.shapeMask(tex: read(o0))\n.write(o1)",
+        "tiling": "exact"
       }
     },
     "mixer/split": {
@@ -30273,7 +31938,8 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(seed: 2, ridges: true)\n.split(tex: read(o0), softness: 1)\n.write(o1)"
+        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(seed: 2, ridges: true)\n.split(tex: read(o0), softness: 1)\n.write(o1)",
+        "tiling": "exact"
       }
     },
     "mixer/thresholdMix": {
@@ -30526,7 +32192,8 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise()\n.write(o0)\n\nsolid(color: #000000)\n.thresholdMix(tex: read(o0))\n.write(o1)\n"
+        "defaultProgram": "search mixer, synth\n\nnoise()\n.write(o0)\n\nsolid(color: #000000)\n.thresholdMix(tex: read(o0))\n.write(o1)\n",
+        "tiling": "exact"
       }
     },
     "mixer/uvRemap": {
@@ -30683,7 +32350,9 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\npattern()\n.write(o0)\n\nnoise(ridges: true)\n.uvRemap(tex: read(o0), scale: 25)\n.write(o1)"
+        "defaultProgram": "search mixer, synth\n\npattern()\n.write(o0)\n\nnoise(ridges: true)\n.uvRemap(tex: read(o0), scale: 25)\n.write(o1)",
+        "tiling": "none",
+        "tilingReason": "remaps arbitrary full-frame UV coordinates from the control texture"
       }
     },
     "points/attractor": {
@@ -30868,7 +32537,9 @@
         },
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
-        "outputRgba": "global_rgba"
+        "outputRgba": "global_rgba",
+        "tiling": "none",
+        "tilingReason": "reads and writes shared particle state buffers"
       }
     },
     "points/buddhabrot": {
@@ -31139,7 +32810,9 @@
         "openCategories": [
           "fractal"
         ],
-        "defaultProgram": "search points, synth, render\n\nperlin()\n  .pointsEmit(stateSize: 512)\n  .buddhabrot()\n  .pointsRender(intensity: 99)\n  .write(o0)\n\nrender(o0)"
+        "defaultProgram": "search points, synth, render\n\nperlin()\n  .pointsEmit(stateSize: 512)\n  .buddhabrot()\n  .pointsRender(intensity: 99)\n  .write(o0)\n\nrender(o0)",
+        "tiling": "none",
+        "tilingReason": "reads and writes shared particle state buffers"
       }
     },
     "points/dla": {
@@ -31479,7 +33152,9 @@
         "outputRgba": "global_rgba",
         "paramAliases": {
           "fieldTex": "heightTex"
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "reads and writes shared particle state buffers and scatters points"
       }
     },
     "points/flock": {
@@ -31758,7 +33433,9 @@
         },
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
-        "outputRgba": "global_rgba"
+        "outputRgba": "global_rgba",
+        "tiling": "none",
+        "tilingReason": "reads and writes shared particle state buffers"
       }
     },
     "points/flow": {
@@ -32005,7 +33682,9 @@
         "outputRgba": "global_rgba",
         "paramAliases": {
           "fieldTex": "heightTex"
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "reads and writes shared particle state buffers"
       }
     },
     "points/heightGrid": {
@@ -32177,7 +33856,9 @@
           "source",
           "terrain"
         ],
-        "defaultProgram": "search synth, points, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)"
+        "defaultProgram": "search synth, points, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)",
+        "tiling": "none",
+        "tilingReason": "reads and writes shared particle state buffers"
       }
     },
     "points/hydraulic": {
@@ -32376,7 +34057,9 @@
         },
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
-        "outputRgba": "global_rgba"
+        "outputRgba": "global_rgba",
+        "tiling": "none",
+        "tilingReason": "reads and writes shared particle state buffers"
       }
     },
     "points/lenia": {
@@ -32703,7 +34386,9 @@
         },
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
-        "outputRgba": "global_rgba"
+        "outputRgba": "global_rgba",
+        "tiling": "none",
+        "tilingReason": "reads and writes shared particle state buffers and scatters points"
       }
     },
     "points/life": {
@@ -33025,7 +34710,9 @@
         },
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
-        "outputRgba": "global_rgba"
+        "outputRgba": "global_rgba",
+        "tiling": "none",
+        "tilingReason": "reads and writes shared particle state buffers"
       }
     },
     "points/physarum": {
@@ -33357,7 +35044,9 @@
         "outputRgba": "global_rgba",
         "paramAliases": {
           "fieldTex": "heightTex"
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "reads and writes shared particle state buffers and scatters points"
       }
     },
     "points/physical": {
@@ -33587,7 +35276,9 @@
         },
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
-        "outputRgba": "global_rgba"
+        "outputRgba": "global_rgba",
+        "tiling": "none",
+        "tilingReason": "reads and writes shared particle state buffers"
       }
     },
     "render/loopBegin": {
@@ -33692,7 +35383,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "reads shared cross-frame loop accumulator state (global_accum)"
       }
     },
     "render/loopEnd": {
@@ -33788,7 +35481,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "writes shared cross-frame loop accumulator state (global_accum)"
       }
     },
     "render/meshLoader": {
@@ -33891,7 +35586,9 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "reads host-filled mesh geometry buffers (global_mesh0_*)"
       }
     },
     "render/meshRender": {
@@ -34334,7 +36031,9 @@
           }
         ],
         "textures": {},
-        "defaultProgram": "search render\n\nmeshLoader()\n  .meshRender(rotateX: 20, rotateY: -30, offsetX: 0.35, offsetY: 0.2, specularIntensity: 0.5, shininess: 16)\n  .write(o0)"
+        "defaultProgram": "search render\n\nmeshLoader()\n  .meshRender(rotateX: 20, rotateY: -30, offsetX: 0.35, offsetY: 0.2, specularIntensity: 0.5, shininess: 16)\n  .write(o0)",
+        "tiling": "none",
+        "tilingReason": "reads shared mesh buffers and rasterizes triangles across the full frame"
       }
     },
     "render/pointsBillboardRender": {
@@ -36232,7 +37931,9 @@
         "openCategories": [
           "source",
           "visual"
-        ]
+        ],
+        "tiling": "none",
+        "tilingReason": "reads shared particle state buffers and scatters billboard geometry across the full frame"
       }
     },
     "render/pointsEmit": {
@@ -36456,7 +38157,9 @@
         },
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
-        "outputRgba": "global_rgba"
+        "outputRgba": "global_rgba",
+        "tiling": "none",
+        "tilingReason": "writes shared particle state buffers (global_xyz, global_vel, global_rgba)"
       }
     },
     "render/pointsRender": {
@@ -36830,7 +38533,9 @@
             "height": "100%",
             "format": "rgba16f"
           }
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "reads shared particle state buffers and scatters point primitives across the full frame"
       }
     },
     "render/render3d": {
@@ -37003,7 +38708,8 @@
           }
         },
         "outputTex3d": "inputTex3d",
-        "outputGeo": "screenGeoBuffer"
+        "outputGeo": "screenGeoBuffer",
+        "tiling": "exact"
       }
     },
     "render/renderCubemap3d": {
@@ -37182,7 +38888,8 @@
           }
         },
         "outputTex3d": "inputTex3d",
-        "outputGeo": "screenGeoBuffer"
+        "outputGeo": "screenGeoBuffer",
+        "tiling": "exact"
       }
     },
     "render/renderCubemapSurface": {
@@ -37358,7 +39065,8 @@
           }
         },
         "outputTex3d": "inputTex3d",
-        "outputGeo": "screenGeoBuffer"
+        "outputGeo": "screenGeoBuffer",
+        "tiling": "exact"
       }
     },
     "render/renderLandscape3d": {
@@ -37657,7 +39365,8 @@
         },
         "outputTex3d": "inputTex3d",
         "outputGeo": "screenGeoBuffer",
-        "defaultProgram": "search synth, synth3d, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)"
+        "defaultProgram": "search synth, synth3d, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
+        "tiling": "exact"
       }
     },
     "render/renderLit3d": {
@@ -37981,7 +39690,8 @@
         },
         "outputTex3d": "inputTex3d",
         "outputGeo": "screenGeoBuffer",
-        "defaultProgram": "search synth3d, filter3d, render\n\nnoise3d()\n.renderLit3d(specularIntensity: 2, shininess: 64)\n.write(o0)"
+        "defaultProgram": "search synth3d, filter3d, render\n\nnoise3d()\n.renderLit3d(specularIntensity: 2, shininess: 64)\n.write(o0)",
+        "tiling": "exact"
       }
     },
     "synth/bitwise": {
@@ -38278,7 +39988,8 @@
         "openCategories": [
           "general",
           "color"
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/cell": {
@@ -38491,7 +40202,8 @@
             "slot": 3,
             "components": "zw"
           }
-        }
+        },
+        "tiling": "exact"
       }
     },
     "synth/cellularAutomata": {
@@ -38842,7 +40554,9 @@
               "components": "z"
             }
           }
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "reads previous-frame cellular automata state (global_ca_state)"
       }
     },
     "synth/curl": {
@@ -39039,7 +40753,8 @@
             "slot": 3,
             "components": "zw"
           }
-        }
+        },
+        "tiling": "exact"
       }
     },
     "synth/gabor": {
@@ -39256,7 +40971,8 @@
             "slot": 3,
             "components": "zw"
           }
-        }
+        },
+        "tiling": "exact"
       }
     },
     "synth/gradient": {
@@ -39559,7 +41275,8 @@
         "openCategories": [
           "general",
           "color"
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/julia": {
@@ -40048,7 +41765,8 @@
         "openCategories": [
           "fractal",
           "animation"
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/mandala": {
@@ -40342,7 +42060,8 @@
         "openCategories": [
           "general",
           "layers"
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/mandelbrot": {
@@ -40705,7 +42424,8 @@
         "openCategories": [
           "fractal",
           "animation"
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/media": {
@@ -41028,7 +42748,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/mnca": {
@@ -41493,7 +43214,9 @@
             "slot": 6,
             "components": "zw"
           }
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "reads previous-frame cellular automata state (global_mnca_state)"
       }
     },
     "synth/modPattern": {
@@ -41826,7 +43549,8 @@
         "openCategories": [
           "general",
           "layer 1"
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/navierStokes": {
@@ -42313,7 +44037,9 @@
             }
           }
         },
-        "defaultProgram": "search synth\n\nnoise(\n  type: hermite,\n  ridges: true,\n  speed: 30,\n  colorMode: mono\n)\n  .write(o0)\n\nnavierStokes(\n  tex: read(o0),\n  dyeDecay: 98,\n  inputForce: 0.5,\n  inputIntensity: 10\n)\n  .write(o1)\n\nrender(o1)"
+        "defaultProgram": "search synth\n\nnoise(\n  type: hermite,\n  ridges: true,\n  speed: 30,\n  colorMode: mono\n)\n  .write(o0)\n\nnavierStokes(\n  tex: read(o0),\n  dyeDecay: 98,\n  inputForce: 0.5,\n  inputIntensity: 10\n)\n  .write(o1)\n\nrender(o1)",
+        "tiling": "none",
+        "tilingReason": "reads previous-frame fluid simulation state (global_ns_*)"
       }
     },
     "synth/newton": {
@@ -42723,7 +44449,8 @@
         "openCategories": [
           "fractal",
           "animation"
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/noise": {
@@ -43053,7 +44780,8 @@
             "slot": 4,
             "components": "zw"
           }
-        }
+        },
+        "tiling": "exact"
       }
     },
     "synth/osc2d": {
@@ -43192,7 +44920,8 @@
               "color": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/pattern": {
@@ -43456,7 +45185,8 @@
               "color": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/perlin": {
@@ -43650,7 +45380,8 @@
               "color": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/polygon": {
@@ -43828,7 +45559,8 @@
               "color": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/reactionDiffusion": {
@@ -44296,7 +46028,9 @@
               "components": "w"
             }
           }
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "reads previous-frame reaction-diffusion state (global_rd_state)"
       }
     },
     "synth/remap": {
@@ -50471,7 +52205,8 @@
         "openCategories": [
           "general"
         ],
-        "defaultProgram": "search synth\n\nnoise(ridges: true).write(o1)\nperlin(scale: 50).write(o2)\n\nremap(bgColor: #336699, bgAlpha: 1, zoneCount: 8, smoothEdge: 0.1,\n  zone0_tex: read(o1), zone0_count: 4, zone0_v0: [0.2, 0.44, 0.04, 0.46], zone0_v1: [0.06, 0.06, 0.22, 0.04],\n  zone1_tex: read(o2), zone1_count: 4, zone1_v0: [0.46, 0.44, 0.28, 0.44], zone1_v1: [0.28, 0.06, 0.46, 0.06],\n  zone2_tex: read(o1), zone2_count: 4, zone2_v0: [0.72, 0.44, 0.52, 0.42], zone2_v1: [0.5, 0.06, 0.7, 0.08],\n  zone3_tex: read(o2), zone3_count: 4, zone3_v0: [0.92, 0.44, 0.76, 0.46], zone3_v1: [0.78, 0.06, 0.94, 0.04],\n  zone4_tex: read(o1), zone4_count: 4, zone4_v0: [0.22, 0.94, 0.04, 0.94], zone4_v1: [0.04, 0.56, 0.22, 0.56],\n  zone5_tex: read(o2), zone5_count: 4, zone5_v0: [0.48, 0.94, 0.28, 0.92], zone5_v1: [0.26, 0.56, 0.46, 0.58],\n  zone6_tex: read(o1), zone6_count: 4, zone6_v0: [0.68, 0.94, 0.52, 0.96], zone6_v1: [0.54, 0.56, 0.7, 0.54],\n  zone7_tex: read(o2), zone7_count: 4, zone7_v0: [0.94, 0.94, 0.76, 0.94], zone7_v1: [0.76, 0.56, 0.94, 0.56]\n).write(o0)\nrender(o0)"
+        "defaultProgram": "search synth\n\nnoise(ridges: true).write(o1)\nperlin(scale: 50).write(o2)\n\nremap(bgColor: #336699, bgAlpha: 1, zoneCount: 8, smoothEdge: 0.1,\n  zone0_tex: read(o1), zone0_count: 4, zone0_v0: [0.2, 0.44, 0.04, 0.46], zone0_v1: [0.06, 0.06, 0.22, 0.04],\n  zone1_tex: read(o2), zone1_count: 4, zone1_v0: [0.46, 0.44, 0.28, 0.44], zone1_v1: [0.28, 0.06, 0.46, 0.06],\n  zone2_tex: read(o1), zone2_count: 4, zone2_v0: [0.72, 0.44, 0.52, 0.42], zone2_v1: [0.5, 0.06, 0.7, 0.08],\n  zone3_tex: read(o2), zone3_count: 4, zone3_v0: [0.92, 0.44, 0.76, 0.46], zone3_v1: [0.78, 0.06, 0.94, 0.04],\n  zone4_tex: read(o1), zone4_count: 4, zone4_v0: [0.22, 0.94, 0.04, 0.94], zone4_v1: [0.04, 0.56, 0.22, 0.56],\n  zone5_tex: read(o2), zone5_count: 4, zone5_v0: [0.48, 0.94, 0.28, 0.92], zone5_v1: [0.26, 0.56, 0.46, 0.58],\n  zone6_tex: read(o1), zone6_count: 4, zone6_v0: [0.68, 0.94, 0.52, 0.96], zone6_v1: [0.54, 0.56, 0.7, 0.54],\n  zone7_tex: read(o2), zone7_count: 4, zone7_v0: [0.94, 0.94, 0.76, 0.94], zone7_v1: [0.76, 0.56, 0.94, 0.56]\n).write(o0)\nrender(o0)",
+        "tiling": "exact"
       }
     },
     "synth/roll": {
@@ -50615,7 +52350,9 @@
             "height": "100%",
             "format": "rgba16f"
           }
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "reads previous-frame scrolling feedback buffer (_rollFb)"
       }
     },
     "synth/sacredGeometry": {
@@ -50869,7 +52606,8 @@
               "color": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/scope": {
@@ -50984,7 +52722,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/shape": {
@@ -51342,7 +53081,8 @@
             "slot": 3,
             "components": "zw"
           }
-        }
+        },
+        "tiling": "exact"
       }
     },
     "synth/solid": {
@@ -51445,7 +53185,8 @@
               "color": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/spectrum": {
@@ -51560,7 +53301,8 @@
               "fragColor": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth/subdivide": {
@@ -51840,7 +53582,9 @@
             "slot": 4,
             "components": "x"
           }
-        }
+        },
+        "tiling": "none",
+        "tilingReason": "maps the full input image into each subdivided cell"
       }
     },
     "synth/testPattern": {
@@ -51956,7 +53700,8 @@
               "color": "outputTex"
             }
           }
-        ]
+        ],
+        "tiling": "exact"
       }
     },
     "synth3d/cell3d": {
@@ -52154,7 +53899,8 @@
           }
         },
         "outputTex3d": "volumeCache",
-        "outputGeo": "geoBuffer"
+        "outputGeo": "geoBuffer",
+        "tiling": "exact"
       }
     },
     "synth3d/cellularAutomata3d": {
@@ -52445,7 +54191,9 @@
         },
         "outputTex3d": "global_ca_state",
         "outputGeo": "geoBuffer",
-        "defaultProgram": "search synth3d, filter3d, render\n\ncellularAutomata3d(ruleIndex: diamoeba)\n.render3d()\n.write(o0)"
+        "defaultProgram": "search synth3d, filter3d, render\n\ncellularAutomata3d(ruleIndex: diamoeba)\n.render3d()\n.write(o0)",
+        "tiling": "none",
+        "tilingReason": "reads previous-frame 3D cellular automata state (global_ca_state)"
       }
     },
     "synth3d/flythrough3d": {
@@ -52670,7 +54418,8 @@
           }
         },
         "outputTex3d": "volumeCache",
-        "outputGeo": "geoBuffer"
+        "outputGeo": "geoBuffer",
+        "tiling": "exact"
       }
     },
     "synth3d/fractal3d": {
@@ -52929,7 +54678,8 @@
           }
         },
         "outputTex3d": "volumeCache",
-        "outputGeo": "geoBuffer"
+        "outputGeo": "geoBuffer",
+        "tiling": "exact"
       }
     },
     "synth3d/heightmap3d": {
@@ -53110,7 +54860,9 @@
         },
         "outputTex3d": "volumeCache",
         "outputGeo": "geoBuffer",
-        "defaultProgram": "search synth, synth3d, render\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(panY: -0.18).write(o0)\nrender(o0)"
+        "defaultProgram": "search synth, synth3d, render\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(panY: -0.18).write(o0)\nrender(o0)",
+        "tiling": "none",
+        "tilingReason": "samples the full 2D height and color input textures across all 3D volume columns"
       }
     },
     "synth3d/noise3d": {
@@ -53313,7 +55065,8 @@
           }
         },
         "outputTex3d": "volumeCache",
-        "outputGeo": "geoBuffer"
+        "outputGeo": "geoBuffer",
+        "tiling": "exact"
       }
     },
     "synth3d/reactionDiffusion3d": {
@@ -53599,7 +55352,9 @@
           }
         },
         "outputTex3d": "global_rd_state",
-        "outputGeo": "geoBuffer"
+        "outputGeo": "geoBuffer",
+        "tiling": "none",
+        "tilingReason": "reads previous-frame 3D reaction-diffusion state (global_rd_state)"
       }
     },
     "synth3d/shape3d": {
@@ -53873,7 +55628,8 @@
         },
         "outputTex3d": "volumeCache",
         "outputGeo": "geoBuffer",
-        "defaultProgram": "search synth3d, filter3d, render\n\nshape3d(speedA: -2, speedB: 2)\n.render3d(threshold: 0.75)\n.write(o0)"
+        "defaultProgram": "search synth3d, filter3d, render\n\nshape3d(speedA: -2, speedB: 2)\n.render3d(threshold: 0.75)\n.write(o0)",
+        "tiling": "exact"
       }
     }
   }
