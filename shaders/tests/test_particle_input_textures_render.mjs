@@ -153,7 +153,7 @@ try {
         assert.deepEqual(errors, [], `${backend}: clean browser console`)
         console.log(`PASS ${backend}: particle source fallbacks, overrides, and visible color`)
 
-        // --- F10: surfaces set on render/pointsEmit alone reach every behavior and both renderers ---
+        // --- Surfaces set on render/pointsEmit alone reach every behavior and both renderers ---
         const emitDsl = ({ emitParams = '', effect = '', params = '', rendererName = '',
             source = 'solid(color: #ff0000)' } = {}) => {
             const ep = emitParams ? `, ${emitParams}` : ''

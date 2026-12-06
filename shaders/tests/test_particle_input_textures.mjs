@@ -148,7 +148,7 @@ test('every particle behavior lists its height map before its diffuse map, as he
     }
 })
 
-// --- F10: particle surfaces on render/pointsEmit ---
+// --- Particle surfaces on render/pointsEmit ---
 
 function emitterPass(effect = '', { emitterParams = '', behaviorParams = '', renderer = 'pointsRender', subchain = false } = {}) {
     const setup = 'solid(color: #ff0000).write(o1)\nsolid(color: #0000ff).write(o2)\n'
@@ -163,7 +163,7 @@ function emitterPass(effect = '', { emitterParams = '', behaviorParams = '', ren
     return { graph, init, agent }
 }
 
-test('pointsEmit declares heightTex before diffuseTex with F7 surface metadata and unset chain', async () => {
+test('pointsEmit declares heightTex before diffuseTex with surface metadata and unset chain', async () => {
     const def = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/render/pointsEmit/definition.json'), 'utf8'))
     assert.deepEqual(checkPointsEmitDefinition(def), [])
     const keys = Object.keys(def.globals)

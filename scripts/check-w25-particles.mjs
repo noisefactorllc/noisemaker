@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * W25 particle surface propagation check.
+ * Particle surface propagation check.
  *
- * Verifies the F10 contract across the catalog:
+ * Verifies the emitter-surface contract across the catalog:
  *   1. render/pointsEmit declares heightTex and diffuseTex (heightTex before
- *      diffuseTex) under the F7 surface-input scheme with unset: "chain" and
+ *      diffuseTex) under the input-texture surface scheme with unset: "chain" and
  *      wires diffuseTex into its init pass.
  *   2. Surfaces set on render/pointsEmit alone reach every downstream particle
  *      behavior (heightTex -> 5 height behaviors, diffuseTex -> all 11
