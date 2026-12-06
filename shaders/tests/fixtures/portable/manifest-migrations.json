@@ -1,0 +1,19 @@
+{
+    "referenceVersion": "1.5.0",
+    "migrations": [
+        {
+            "effectId": "points/life",
+            "commit": "0ecb96a7953ebe605c5a09e90f08ac38f8234f65",
+            "reason": "Add baseColor pass to preserve particle birth color when diffuseTex is unset while staying within WebGL2's 4 draw-buffer limit.",
+            "removed": {},
+            "added": {
+                "glsl": {
+                    "baseColor": "combined"
+                },
+                "wgsl": {
+                    "baseColor": 1
+                }
+            }
+        }
+    ]
+}

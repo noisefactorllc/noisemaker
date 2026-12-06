@@ -43,3 +43,79 @@ export function assertCatalogKeys(candidate, reference, { compared, migrations, 
     }
     assert.deepEqual(actual, [...expected].sort(), label)
 }
+
+const MANIFEST_SHADER_BACKENDS = new Set(['glsl', 'wgsl'])
+
+function sortObjectKeys(object) {
+    return Object.fromEntries(Object.entries(object).sort(([a], [b]) => a.localeCompare(b)))
+}
+
+function validateBackendMap(map, context, kind) {
+    assert.ok(map && typeof map === 'object' && !Array.isArray(map), `${context}: ${kind} must be an object`)
+    for (const [backend, entries] of Object.entries(map)) {
+        assert.ok(MANIFEST_SHADER_BACKENDS.has(backend), `${context}: unsupported manifest ${kind} backend ${backend}`)
+        assert.ok(entries && typeof entries === 'object' && !Array.isArray(entries),
+            `${context}: ${kind}.${backend} must be an object`)
+    }
+}
+
+/**
+ * Compare delivered manifest entries after explicitly recorded commit-linked
+ * shader-pass manifest migrations. Any unrecorded difference in any field or
+ * effect fails the check.
+ */
+export function assertManifestCompatibility(candidate, reference, { compared, migrations, explainedDifferences, label = 'effects/manifest.json' }) {
+    const pickCompared = manifest => Object.fromEntries(Object.entries(manifest).filter(([id]) => compared.has(id)))
+    const expected = structuredClone(pickCompared(reference))
+    const actual = pickCompared(candidate)
+    const effects = new Set()
+    assert.ok(Array.isArray(migrations), 'manifest migrations must be an explicit list')
+    for (const migration of migrations) {
+        const { effectId, commit, reason, removed, added } = migration
+        const context = `${label}: ${effectId}`
+        assert.ok(compared.has(effectId), `${context}: migration must name a compared effect`)
+        assert.ok(!effects.has(effectId), `${context}: duplicate effect migration`)
+        effects.add(effectId)
+        assert.match(commit, /^[a-f0-9]{40}$/, `${context}: migration must name a full commit`)
+        assert.ok(typeof reason === 'string' && reason.trim(), `${context}: migration needs a reason`)
+        assert.ok(explainedDifferences.some(entry => entry.effectId === effectId && entry.change === 'changed' && entry.commit === commit),
+            `${context}: migration commit must explain this effect's change in the catalog baseline`)
+        validateBackendMap(removed, context, 'removed')
+        validateBackendMap(added, context, 'added')
+        let changeCount = 0
+        for (const backend of MANIFEST_SHADER_BACKENDS) {
+            const removedEntries = removed[backend] ?? {}
+            const addedEntries = added[backend] ?? {}
+            const removedKeys = Object.keys(removedEntries)
+            const addedKeys = Object.keys(addedEntries)
+            changeCount += removedKeys.length + addedKeys.length
+            const overlap = removedKeys.filter(key => Object.prototype.hasOwnProperty.call(addedEntries, key))
+            assert.deepEqual(overlap, [], `${context}: overlapping ${backend} migration keys`)
+            const expectedBackend = expected[effectId]?.[backend]
+            const actualBackend = actual[effectId]?.[backend]
+            assert.ok(expectedBackend && typeof expectedBackend === 'object', `${context}: reference lacks ${backend} entries`)
+            assert.ok(actualBackend && typeof actualBackend === 'object', `${context}: candidate lacks ${backend} entries`)
+            for (const [program, value] of Object.entries(removedEntries)) {
+                assert.ok(Object.prototype.hasOwnProperty.call(expectedBackend, program),
+                    `${context}: stale removal ${backend}.${program} is absent from the reference`)
+                assert.deepEqual(expectedBackend[program], value,
+                    `${context}: stale removal ${backend}.${program} value differs from the reference`)
+                assert.ok(!Object.prototype.hasOwnProperty.call(actualBackend, program),
+                    `${context}: removed entry ${backend}.${program} is still delivered`)
+                delete expectedBackend[program]
+            }
+            for (const [program, value] of Object.entries(addedEntries)) {
+                assert.ok(!Object.prototype.hasOwnProperty.call(expectedBackend, program),
+                    `${context}: stale addition ${backend}.${program} already exists in the reference`)
+                assert.ok(Object.prototype.hasOwnProperty.call(actualBackend, program),
+                    `${context}: migrated entry ${backend}.${program} is missing`)
+                assert.deepEqual(actualBackend[program], value,
+                    `${context}: migrated entry ${backend}.${program} value differs from migration record`)
+                expectedBackend[program] = value
+            }
+            expected[effectId][backend] = sortObjectKeys(expectedBackend)
+        }
+        assert.ok(changeCount > 0, `${context}: migration needs at least one removed or added shader entry`)
+    }
+    assert.deepEqual(actual, expected, label)
+}
