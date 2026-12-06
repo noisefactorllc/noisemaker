@@ -4,6 +4,8 @@
  *
  * Scans the 2.x shader set for float hashes (`fract(sin(`, `.1031` family,
  * and any hash/random function taking a float/f32/vecN/vecNf/vecN<f32> arg).
+ * Also requires each approved discrete parameter to stay `int`, with the list
+ * and the rules of check-w25-discrete-ints.mjs, so one list serves both checks.
  *
  *   node scripts/check-w25-integer-math.mjs
  *   node scripts/check-w25-integer-math.mjs --write-expected
@@ -12,6 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { APPROVED_DISCRETE_INT_PARAMS, checkW25DiscreteInts } from './check-w25-discrete-ints.mjs'
 import { effectDirectories, readShaderFiles } from './lib/portable-catalog.mjs'
 import {
     REPO_ROOT,
@@ -60,6 +63,15 @@ export async function scanCatalogFloatHashes(repoRoot = REPO_ROOT) {
     return { scanned: catalog.length, failingIds, hitsByEffect }
 }
 
+/**
+ * The approved discrete parameters that are not `int` in the catalog, or
+ * that break the discrete-int rules, as problem lines.
+ */
+export async function discreteIntProblems(repoRoot = REPO_ROOT, { approvedParams = APPROVED_DISCRETE_INT_PARAMS } = {}) {
+    const result = await checkW25DiscreteInts(repoRoot, { approvedParams })
+    return result.violations.map((v) => `discrete int ${v.effectId}.${v.param}: ${v.reason}`)
+}
+
 async function main() {
     const writeExpected = process.argv.includes('--write-expected')
     const scan = await scanCatalogFloatHashes(REPO_ROOT)
@@ -81,8 +93,10 @@ async function main() {
     const ratchetProblems = await validateW25Ratchet(REPO_ROOT, {
         checkFailures: { integerMath: scan.failingIds },
     })
-    const problems = [...new Set([...checkProblems, ...ratchetProblems])]
+    const intProblems = await discreteIntProblems(REPO_ROOT)
+    const problems = [...new Set([...checkProblems, ...ratchetProblems, ...intProblems])]
     console.log(`Scanned ${scan.scanned} catalog effects for float hashes: ${scan.failingIds.length} failing IDs`)
+    console.log(`Checked ${APPROVED_DISCRETE_INT_PARAMS.length} approved discrete int parameters: ${intProblems.length} problems`)
     if (problems.length > 0) {
         for (const p of problems) console.error(`FAILED: ${p}`)
         process.exit(1)

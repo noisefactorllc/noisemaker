@@ -127,7 +127,7 @@ export function auditEffectDiscreteInts(effectId, definition, { requiredIntParam
  * @param {{ approvedParams?: ReadonlyArray<{ effectId: string, param: string }> }} [options]
  */
 export async function checkW25DiscreteInts(repoRoot = REPO_ROOT, { approvedParams = APPROVED_DISCRETE_INT_PARAMS } = {}) {
-    const catalog = await readPortableCatalog({ root: repoRoot })
+    const catalog = await readPortableCatalog({ effectsRoot: path.join(repoRoot, 'shaders/effects') })
     const requiredByEffect = new Map()
     for (const entry of approvedParams) {
         if (!requiredByEffect.has(entry.effectId)) requiredByEffect.set(entry.effectId, [])

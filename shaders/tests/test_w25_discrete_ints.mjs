@@ -503,3 +503,33 @@ test('catalog discrete-int check passes on live catalog and fails on mutation fi
         fs.rmSync(tmpDir, { recursive: true, force: true })
     }
 })
+
+test('checkW25DiscreteInts reads the catalog under its repoRoot argument', async () => {
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-discrete-int-root-'))
+    try {
+        // A scratch root that holds one catalog effect, read from definition.json.
+        const source = path.join(REPO_ROOT, 'shaders/effects/filter/bloom')
+        const target = path.join(scratch, 'shaders/effects/filter/bloom')
+        fs.cpSync(source, target, { recursive: true, filter: (file) => path.basename(file) !== 'definition.js' })
+        const approvedParams = [{ effectId: 'filter/bloom', param: 'radius' }]
+
+        const unchanged = await checkW25DiscreteInts(scratch, { approvedParams })
+        assert.equal(unchanged.effectCount, 1)
+        assert.deepEqual(unchanged.violations, [])
+
+        // The same parameter changed back to float in the scratch root only.
+        const definitionPath = path.join(target, 'definition.json')
+        const definition = JSON.parse(fs.readFileSync(definitionPath, 'utf8'))
+        definition.globals.radius.type = 'float'
+        fs.writeFileSync(definitionPath, JSON.stringify(definition, null, 4))
+
+        const changed = await checkW25DiscreteInts(scratch, { approvedParams })
+        assert.equal(changed.effectCount, 1)
+        assert.deepEqual(
+            changed.violations.map((v) => `${v.effectId}.${v.param}: ${v.reason}`),
+            ["filter/bloom.radius: approved discrete parameter 'radius' has type 'float' instead of 'int'"],
+        )
+    } finally {
+        fs.rmSync(scratch, { recursive: true, force: true })
+    }
+})

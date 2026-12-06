@@ -9,7 +9,8 @@ import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
 import { buildEffectBundle } from '../../scripts/bundle-effects.js'
-import { scanCatalogFloatHashes } from '../../scripts/check-w25-integer-math.mjs'
+import { APPROVED_DISCRETE_INT_PARAMS } from '../../scripts/check-w25-discrete-ints.mjs'
+import { discreteIntProblems, scanCatalogFloatHashes } from '../../scripts/check-w25-integer-math.mjs'
 import { readDefinitionJson } from '../../scripts/lib/portable-catalog.mjs'
 import {
     REPO_ROOT,
@@ -427,6 +428,21 @@ test('integer-math scan matches expectedFailures.integerMath and rejects fract(s
     } finally {
         fs.rmSync(tmpRepo, { recursive: true, force: true })
     }
+})
+
+test('integer-math check requires every approved discrete parameter to stay int', async () => {
+    assert.deepEqual(await discreteIntProblems(REPO_ROOT), [])
+
+    // An approved parameter that the catalog declares as float fails the check,
+    // as one of the approved parameters changed back to float would.
+    const { effectId } = APPROVED_DISCRETE_INT_PARAMS[0]
+    const definition = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects', effectId, 'definition.json'), 'utf8'))
+    const floatParam = Object.keys(definition.globals).find((name) => definition.globals[name]?.type === 'float')
+    assert.ok(floatParam, `${effectId} has a float parameter`)
+    const problems = await discreteIntProblems(REPO_ROOT, {
+        approvedParams: [...APPROVED_DISCRETE_INT_PARAMS, { effectId, param: floatParam }],
+    })
+    assert.deepEqual(problems, [`discrete int ${effectId}.${floatParam}: approved discrete parameter '${floatParam}' has type 'float' instead of 'int'`])
 })
 
 test('catalog source path (buildManifest -> loadEffectShaders) and real bundle-effects.js build both expand includes', async () => {
