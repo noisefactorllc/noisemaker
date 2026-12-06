@@ -250,6 +250,61 @@ try {
         assert.deepEqual(secondEmitterFlock.values.slice(0, 4), [0, 255, 0, 255],
             `${backend}: second emitter keeps chained green instead of leaking first emitter's red diffuseTex`)
 
+        // 7. points/life color timing: unset diffuseTex (useTypeColor: false) holds birth color across frames
+        //    as particles move, while explicit diffuseTex re-samples every frame.
+        const lifeTiming = await page.evaluate(async ({ baseUrl, backend }) => {
+            const runLife = async (dsl) => {
+                const canvas = document.createElement('canvas')
+                canvas.width = 128
+                canvas.height = 128
+                const fresh = new (await import(`${baseUrl}/shaders/src/renderer/canvas.js`)).CanvasRenderer({
+                    canvas,
+                    width: 128,
+                    height: 128,
+                    basePath: `${baseUrl}/shaders`,
+                    preferWebGPU: backend === 'webgpu',
+                })
+                await fresh.loadManifest()
+                await fresh.loadEffects(['synth/solid', 'synth/noise', 'render/pointsEmit', 'points/life'])
+                await fresh.compile(dsl)
+                fresh.stop()
+                fresh.render(0)
+                await fresh.pipeline.backend.waitForIdle?.()
+                const pass = fresh.pipeline.graph.passes.find(p => p.effectFunc === 'life' && p.outputs?.outRGBA)
+                const xyzSurf = fresh.pipeline.surfaces.get(pass.outputs.outXYZ.slice(7))
+                const rgbaSurf = fresh.pipeline.surfaces.get(pass.outputs.outRGBA.slice(7))
+                const xyz0 = Array.from((await fresh.pipeline.backend.readPixels(xyzSurf.read)).data)
+                const rgba0 = Array.from((await fresh.pipeline.backend.readPixels(rgbaSurf.read)).data)
+                for (let f = 1; f <= 20; f++) fresh.render(f / 600)
+                await fresh.pipeline.backend.waitForIdle?.()
+                const xyz20 = Array.from((await fresh.pipeline.backend.readPixels(xyzSurf.read)).data)
+                const rgba20 = Array.from((await fresh.pipeline.backend.readPixels(rgbaSurf.read)).data)
+                await fresh.dispose()
+                return { xyz0, rgba0, xyz20, rgba20 }
+            }
+            const unsetDsl = [
+                'search synth, render, points',
+                'noise(seed: 3, colorMode: rgb).pointsEmit(stateSize: x64, layout: grid, attrition: 0).life(useTypeColor: false, maxSpeed: 0.01).write(o0)',
+                'render(o0)',
+            ].join('\n')
+            const setDsl = [
+                'search synth, render, points',
+                'noise(seed: 3, colorMode: rgb).write(o1)',
+                'solid(color: #00ff00).pointsEmit(stateSize: x64, layout: grid, attrition: 0).life(diffuseTex: read(o1), useTypeColor: false, maxSpeed: 0.01).write(o0)',
+                'render(o0)',
+            ].join('\n')
+            return { unset: await runLife(unsetDsl), explicit: await runLife(setDsl) }
+        }, { baseUrl, backend })
+
+        assert.notDeepEqual(lifeTiming.unset.xyz20, lifeTiming.unset.xyz0,
+            `${backend}: life particles move across 20 frames with diffuseTex unset`)
+        assert.deepEqual(lifeTiming.unset.rgba20, lifeTiming.unset.rgba0,
+            `${backend}: life holds birth color across frames when diffuseTex is unset and useTypeColor is false`)
+        assert.notDeepEqual(lifeTiming.explicit.xyz20, lifeTiming.explicit.xyz0,
+            `${backend}: life particles move across 20 frames with explicit diffuseTex`)
+        assert.notDeepEqual(lifeTiming.explicit.rgba20, lifeTiming.explicit.rgba0,
+            `${backend}: life re-samples explicit diffuseTex every frame as particles move`)
+
         assert.deepEqual(errors, [], `${backend}: clean browser console after emitter-surface checks`)
         console.log(`PASS ${backend}: emitter-only particle surfaces, inline subchains, toggle, and multi-emitter isolation`)
         await page.close()

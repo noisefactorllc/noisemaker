@@ -33,7 +33,7 @@ struct Outputs {
 @group(0) @binding(5) var rgbaTex: texture_2d<f32>;
 @group(0) @binding(6) var dataTex: texture_2d<f32>;
 @group(0) @binding(7) var forceMatrix: texture_2d<f32>;
-@group(0) @binding(8) var inputTex: texture_2d<f32>;
+@group(0) @binding(8) var baseColorTex: texture_2d<f32>;
 @group(0) @binding(9) var inputSampler: sampler;
 @group(0) @binding(10) var diffuseTex: texture_2d<f32>;
 
@@ -181,9 +181,6 @@ fn main(@builtin(position) position: vec4f) -> Outputs {
     // Ensure mass is valid
     mass = max(mass, 0.1);
     
-    // Set color based on type
-    rgba = vec4f(typeColor(i32(typeId), u.typeCount), 1.0);
-    
     // Attrition is now handled by pointsEmit
     
     // === FORCE EVALUATION ===
@@ -296,14 +293,11 @@ fn main(@builtin(position) position: vec4f) -> Outputs {
     // Update age
     age += 0.016;
     
-    var outColor = rgba;
+    var outColor = textureLoad(baseColorTex, coord, 0);
     if (u.diffuseActive > 0.5) {
         outColor = textureSampleLevel(diffuseTex, inputSampler, pos, 0.0);
     } else if (u.useTypeColor != 0) {
         outColor = vec4f(typeColor(i32(typeId), u.typeCount), 1.0);
-    } else {
-        // Sample from input texture based on position
-        outColor = textureSampleLevel(inputTex, inputSampler, pos, 0.0);
     }
 
     // Output updated state

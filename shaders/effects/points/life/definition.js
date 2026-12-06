@@ -14,7 +14,7 @@ export default new Effect({
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
-            "unset": "chain",
+            "unset": "own",
             "ui": {
                 "label": "diffuse map",
                 "category": "input",
@@ -184,6 +184,20 @@ export default new Effect({
             }
         },
         {
+            "name": "baseColor",
+            "program": "baseColor",
+            "inputs": {
+                "xyzTex": "global_xyz",
+                "rgbaTex": "global_rgba",
+                "baseColorTex": "global_life_base_color",
+                "inputTex": "inputTex"
+            },
+            "uniforms": {},
+            "outputs": {
+                "fragColor": "global_life_base_color"
+            }
+        },
+        {
             "name": "agent",
             "program": "agent",
             "drawBuffers": 4,
@@ -193,7 +207,7 @@ export default new Effect({
                 "rgbaTex": "global_rgba",
                 "dataTex": "global_life_data",
                 "forceMatrix": "forceMatrix",
-                "inputTex": "inputTex",
+                "baseColorTex": "global_life_base_color",
                 "diffuseTex": "diffuseTex"
             },
             "uniforms": {
@@ -244,6 +258,19 @@ export default new Effect({
             "width": 8,
             "height": 8,
             "format": "rgba16f"
+        },
+        "global_life_base_color": {
+            "width": {
+                "param": "stateSize",
+                "inherit": true,
+                "default": 256
+            },
+            "height": {
+                "param": "stateSize",
+                "inherit": true,
+                "default": 256
+            },
+            "format": "rgba8"
         }
     },
     "outputXyz": "global_xyz",

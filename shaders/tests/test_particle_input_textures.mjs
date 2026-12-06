@@ -94,19 +94,27 @@ for (const [effect, surface] of [
     })
 }
 
-for (const effect of ['life']) {
-    test(`${effect} defaults particle color to the chained input`, () => {
-        const { agent } = agentPass(effect)
-        assert.equal(agent.inputs.inputTex, 'node_1_out')
-        assert.equal(agent.uniforms.diffuseActive, 0)
-    })
-    test(`${effect} takes an independent diffuse surface`, () => {
-        const { agent } = agentPass(effect, 'diffuseTex: read(o1)')
-        assert.equal(agent.inputs.inputTex, 'node_3_out')
-        assert.equal(agent.inputs.diffuseTex, 'global_o1')
-        assert.equal(agent.uniforms.diffuseActive, 1)
-    })
-}
+test('life keeps each agent birth color in a pipeline-sized memory and takes an independent diffuse surface', () => {
+    const def = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/points/life/definition.json'), 'utf8'))
+    assert.equal(def.globals.diffuseTex.unset, 'own')
+
+    const { graph, agent } = agentPass('life')
+    const basePass = graph.passes.find(pass => pass.effectFunc === 'life' && pass.program.endsWith('_baseColor'))
+    assert.ok(basePass, 'life: baseColor pass exists')
+    assert.equal(basePass.inputs.inputTex, 'node_1_out')
+    assert.equal(basePass.inputs.baseColorTex, basePass.outputs.fragColor)
+    assert.match(basePass.outputs.fragColor, /^global_life_base_color_node_\d+$/)
+    assert.equal(agent.inputs.baseColorTex, basePass.outputs.fragColor)
+    assert.equal(agent.inputs.inputTex, undefined)
+    assert.equal(agent.uniforms.diffuseActive, 0)
+
+    const withDiffuse = agentPass('life', 'diffuseTex: read(o1)')
+    assert.equal(withDiffuse.agent.inputs.diffuseTex, 'global_o1')
+    assert.equal(withDiffuse.agent.uniforms.diffuseActive, 1)
+
+    const waves = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/tests/fixtures/w25/waves.json'), 'utf8'))
+    assert.ok(waves.awaiting.includes('points/life'), 'points/life is in awaiting for boundary pin recording')
+})
 
 for (const effect of ['flow', 'hydraulic', 'dla', 'physarum', 'life',
     'flock', 'physical', 'attractor', 'buddhabrot', 'lenia']) {

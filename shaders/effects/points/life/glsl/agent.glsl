@@ -31,7 +31,7 @@ uniform sampler2D velTex;      // [vx, vy, age, seed]
 uniform sampler2D rgbaTex;     // [r, g, b, a]
 uniform sampler2D dataTex;     // [typeId, mass, 0, 0] - internal
 uniform sampler2D forceMatrix; // [strength, prefDist, curveShape, 1]
-uniform sampler2D inputTex;    // Source texture for color sampling
+uniform sampler2D baseColorTex; // Birth color preserved across frames
 uniform sampler2D diffuseTex;
 
 // Output state (MRT with 4 outputs)
@@ -303,7 +303,7 @@ void main() {
     } else if (useTypeColor) {
         outRGBA = vec4(typeColor(int(typeId), typeCount), 1.0);
     } else {
-        outRGBA = texture(inputTex, pos);
+        outRGBA = texelFetch(baseColorTex, coord, 0);
     }
     
     outData = vec4(typeId, mass, 0.0, 1.0);
