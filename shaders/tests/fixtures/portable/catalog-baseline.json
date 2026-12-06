@@ -2237,6 +2237,252 @@
       "change": "changed",
       "commit": "c157bcf115d837dbdee6f137a5d6d36cb636ab1e",
       "reason": "declare strokes overlap 24 and full-frame effects repeat, normalize, normalMap, outline, and distortion tiling none"
+    },
+    {
+      "effectId": "filter/lighting",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "filter/parallax",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/alphaMask",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/applyMode",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/blendMode",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/cellSplit",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/centerMask",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/channelCombine",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/coalesce",
+      "change": "added",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/composite",
+      "change": "added",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/distortion",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/focusBlur",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/mashup",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/patternMix",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/shadow",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/shapeMask",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/split",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/thresholdMix",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "mixer/uvRemap",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "points/attractor",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "points/buddhabrot",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "points/dla",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "points/flock",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "points/flow",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "points/heightGrid",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "points/hydraulic",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "points/lenia",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "points/life",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "points/physarum",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "points/physical",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "render/pointsBillboardRender",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "render/renderLandscape3d",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "synth/cellularAutomata",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "synth/mnca",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "synth/navierStokes",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "synth/reactionDiffusion",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "synth/remap",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "synth/subdivide",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "synth3d/cellularAutomata3d",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "synth3d/heightmap3d",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "synth3d/reactionDiffusion3d",
+      "change": "changed",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "standardize input-texture names, category, surface control, and unset behaviors"
     }
   ],
   "exportKinds": [
@@ -16633,7 +16879,7 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
+        "hasTexSurfaceParam": true,
         "hasExplicitTexParam": false,
         "needsInputTex3d": false,
         "is3dGenerator": false,
@@ -16839,12 +17085,14 @@
               }
             }
           },
-          "heightMap": {
+          "heightTex": {
             "type": "surface",
             "default": "inputTex",
+            "unset": "chain",
             "ui": {
               "label": "height map",
-              "category": "general"
+              "category": "input",
+              "control": "surface"
             }
           }
         },
@@ -16854,13 +17102,16 @@
             "program": "lighting",
             "inputs": {
               "inputTex": "inputTex",
-              "heightMap": "heightMap"
+              "heightMap": "heightTex"
             },
             "outputs": {
               "fragColor": "outputTex"
             }
           }
         ],
+        "paramAliases": {
+          "heightMap": "heightTex"
+        },
         "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.lighting(normalStrength: 2)\n.write(o0)",
         "tiling": "none",
         "tilingReason": "applies resolution-proportional refraction and reflection UV offsets"
@@ -18810,7 +19061,7 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
+        "hasTexSurfaceParam": true,
         "hasExplicitTexParam": false,
         "needsInputTex3d": false,
         "is3dGenerator": false,
@@ -18863,12 +19114,14 @@
           "distort"
         ],
         "globals": {
-          "heightMap": {
+          "heightTex": {
             "type": "surface",
             "default": "inputTex",
+            "unset": "chain",
             "ui": {
               "label": "height map",
-              "category": "general"
+              "category": "input",
+              "control": "surface"
             }
           },
           "direction": {
@@ -18905,13 +19158,16 @@
             "program": "parallax",
             "inputs": {
               "inputTex": "inputTex",
-              "heightMap": "heightMap"
+              "heightMap": "heightTex"
             },
             "outputs": {
               "fragColor": "outputTex"
             }
           }
         ],
+        "paramAliases": {
+          "heightMap": "heightTex"
+        },
         "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.parallax()\n.write(o0)",
         "tiling": "none",
         "tilingReason": "displaces parallax occlusion samples by resolution-proportional UV shifts"
@@ -29368,22 +29624,28 @@
           "blend"
         ],
         "globals": {
-          "tex": {
+          "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "baseTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
               "label": "mask background",
               "enabledBy": {
                 "param": "maskMode",
                 "eq": true
-              }
+              },
+              "control": "surface",
+              "category": "input"
             }
           },
           "mix": {
@@ -29417,7 +29679,7 @@
             "program": "alphaMask",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex",
+              "tex": "blendTex",
               "baseTex": "baseTex"
             },
             "uniforms": {
@@ -29429,7 +29691,10 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\npolygon(smooth: 0, bgAlpha: 0)\n  .write(o0)\n\n noise(scaleX: 100, scaleY: 100)\n  .alphaMask(tex: read(o0))\n  .write(o1)\n",
+        "paramAliases": {
+          "tex": "blendTex"
+        },
+        "defaultProgram": "search mixer, synth\n\npolygon(smooth: 0, bgAlpha: 0)\n  .write(o0)\n\n noise(scaleX: 100, scaleY: 100)\n  .alphaMask(blendTex: read(o0))\n  .write(o1)\n",
         "tiling": "exact"
       }
     },
@@ -29499,11 +29764,14 @@
           "color"
         ],
         "globals": {
-          "tex": {
+          "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "mode": {
@@ -29538,7 +29806,7 @@
             "program": "applyMode",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "blendTex"
             },
             "uniforms": {
               "mixAmt": "mix"
@@ -29548,7 +29816,10 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(seed: 1, ridges: true)\n.write(o0)\n\nperlin()\n.applyMode(tex: read(o0))\n.write(o1)",
+        "paramAliases": {
+          "tex": "blendTex"
+        },
+        "defaultProgram": "search mixer, synth\n\nnoise(seed: 1, ridges: true)\n.write(o0)\n\nperlin()\n.applyMode(blendTex: read(o0))\n.write(o1)",
         "tiling": "exact"
       }
     },
@@ -29618,11 +29889,14 @@
           "color"
         ],
         "globals": {
-          "tex": {
+          "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "mode": {
@@ -29688,7 +29962,7 @@
             "program": "blendMode",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "blendTex"
             },
             "uniforms": {
               "mixAmt": "mix"
@@ -29698,7 +29972,10 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin()\n.blendMode(tex: read(o0), mode: phoenix)\n.write(o1)",
+        "paramAliases": {
+          "tex": "blendTex"
+        },
+        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin()\n.blendMode(blendTex: read(o0), mode: phoenix)\n.write(o1)",
         "tiling": "exact"
       }
     },
@@ -29770,11 +30047,14 @@
           "noise"
         ],
         "globals": {
-          "tex": {
+          "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "invert": {
@@ -29855,13 +30135,16 @@
             "program": "cellSplit",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "blendTex"
             },
             "outputs": {
               "fragColor": "outputTex"
             }
           }
         ],
+        "paramAliases": {
+          "tex": "blendTex"
+        },
         "defaultProgram": "search mixer, synth\n\nsolid(color: #000000)\n.write(o0)\n\nnoise()\n.cellSplit(invert: sourceB)\n.write(o1)\n",
         "tiling": "exact"
       }
@@ -29932,11 +30215,14 @@
           "blend"
         ],
         "globals": {
-          "tex": {
+          "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "blendMode": {
@@ -30028,7 +30314,7 @@
             "program": "centerMask",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "blendTex"
             },
             "uniforms": {
               "shape": "shape",
@@ -30039,7 +30325,10 @@
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.centerMask(tex: read(o0), mix: -75)\n.write(o1)",
+        "paramAliases": {
+          "tex": "blendTex"
+        },
+        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.centerMask(blendTex: read(o0), mix: -75)\n.write(o1)",
         "tiling": "exact"
       }
     },
@@ -30055,8 +30344,8 @@
         "loader": true
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -30111,22 +30400,31 @@
           "rTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "red source"
+              "label": "red source",
+              "control": "surface",
+              "category": "input"
             }
           },
           "gTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "green source"
+              "label": "green source",
+              "control": "surface",
+              "category": "input"
             }
           },
           "bTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "blue source"
+              "label": "blue source",
+              "control": "surface",
+              "category": "input"
             }
           },
           "rLevel": {
@@ -30249,11 +30547,14 @@
           "distort"
         ],
         "globals": {
-          "tex": {
+          "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "blendMode": {
@@ -30411,7 +30712,7 @@
             "program": "coalesce",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "blendTex"
             },
             "uniforms": {
               "mixAmt": "mix"
@@ -30421,6 +30722,9 @@
             }
           }
         ],
+        "paramAliases": {
+          "tex": "blendTex"
+        },
         "tiling": "exact"
       }
     },
@@ -30490,12 +30794,15 @@
           "color"
         ],
         "globals": {
-          "tex": {
+          "blendTex": {
             "type": "surface",
             "default": "none",
             "uniform": "tex",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "blendMode": {
@@ -30585,7 +30892,7 @@
             "program": "composite",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "blendTex"
             },
             "uniforms": {
               "mixAmt": "mix"
@@ -30595,6 +30902,9 @@
             }
           }
         ],
+        "paramAliases": {
+          "tex": "blendTex"
+        },
         "tiling": "exact"
       }
     },
@@ -30666,11 +30976,14 @@
           "distort"
         ],
         "globals": {
-          "tex": {
+          "displacementTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "mapSource": {
@@ -30775,14 +31088,17 @@
             "program": "distortion",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "displacementTex"
             },
             "outputs": {
               "fragColor": "outputTex"
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\ncell()\n.write(o0)\n\nnoise(ridges: true)\n.distortion(tex: read(o0))\n.write(o1)",
+        "paramAliases": {
+          "tex": "displacementTex"
+        },
+        "defaultProgram": "search mixer, synth\n\ncell()\n.write(o0)\n\nnoise(ridges: true)\n.distortion(displacementTex: read(o0))\n.write(o1)",
         "tiling": "none",
         "tilingReason": "default refract mode displaces UV coordinates by normal.xy * intensity * 0.0125 (up to 0.625 of the full frame) and wraps across full-frame edges (distortion.glsl:127-128)"
       }
@@ -30855,11 +31171,14 @@
           "blur"
         ],
         "globals": {
-          "tex": {
+          "depthTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "depthSource": {
@@ -30918,13 +31237,16 @@
             "program": "focusBlur",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "depthTex"
             },
             "outputs": {
               "fragColor": "outputTex"
             }
           }
         ],
+        "paramAliases": {
+          "tex": "depthTex"
+        },
         "tiling": "overlap",
         "samplingRadius": {
           "param": "sampleBias"
@@ -30943,8 +31265,8 @@
         "loader": true
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -30996,11 +31318,14 @@
           "blend"
         ],
         "globals": {
-          "source": {
+          "baseTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "input"
+              "label": "input",
+              "control": "surface",
+              "category": "input"
             }
           },
           "layers": {
@@ -31027,108 +31352,124 @@
               "control": "slider"
             }
           },
-          "layer0_tex": {
+          "layer0Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "layer0_active",
+            "unset": "own",
             "ui": {
               "label": "layer 1 source",
-              "category": "layer 1",
+              "category": "input",
               "enabledBy": {
                 "param": "layers",
                 "gt": 0
-              }
+              },
+              "control": "surface"
             }
           },
-          "layer1_tex": {
+          "layer1Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "layer1_active",
+            "unset": "own",
             "ui": {
               "label": "layer 2 source",
-              "category": "layer 2",
+              "category": "input",
               "enabledBy": {
                 "param": "layers",
                 "gt": 1
-              }
+              },
+              "control": "surface"
             }
           },
-          "layer2_tex": {
+          "layer2Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "layer2_active",
+            "unset": "own",
             "ui": {
               "label": "layer 3 source",
-              "category": "layer 3",
+              "category": "input",
               "enabledBy": {
                 "param": "layers",
                 "gt": 2
-              }
+              },
+              "control": "surface"
             }
           },
-          "layer3_tex": {
+          "layer3Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "layer3_active",
+            "unset": "own",
             "ui": {
               "label": "layer 4 source",
-              "category": "layer 4",
+              "category": "input",
               "enabledBy": {
                 "param": "layers",
                 "gt": 3
-              }
+              },
+              "control": "surface"
             }
           },
-          "layer4_tex": {
+          "layer4Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "layer4_active",
+            "unset": "own",
             "ui": {
               "label": "layer 5 source",
-              "category": "layer 5",
+              "category": "input",
               "enabledBy": {
                 "param": "layers",
                 "gt": 4
-              }
+              },
+              "control": "surface"
             }
           },
-          "layer5_tex": {
+          "layer5Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "layer5_active",
+            "unset": "own",
             "ui": {
               "label": "layer 6 source",
-              "category": "layer 6",
+              "category": "input",
               "enabledBy": {
                 "param": "layers",
                 "gt": 5
-              }
+              },
+              "control": "surface"
             }
           },
-          "layer6_tex": {
+          "layer6Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "layer6_active",
+            "unset": "own",
             "ui": {
               "label": "layer 7 source",
-              "category": "layer 7",
+              "category": "input",
               "enabledBy": {
                 "param": "layers",
                 "gt": 6
-              }
+              },
+              "control": "surface"
             }
           },
-          "layer7_tex": {
+          "layer7Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "layer7_active",
+            "unset": "own",
             "ui": {
               "label": "layer 8 source",
-              "category": "layer 8",
+              "category": "input",
               "enabledBy": {
                 "param": "layers",
                 "gt": 7
-              }
+              },
+              "control": "surface"
             }
           }
         },
@@ -31137,15 +31478,15 @@
             "name": "render",
             "program": "mashup",
             "inputs": {
-              "source": "source",
-              "layer0_tex": "layer0_tex",
-              "layer1_tex": "layer1_tex",
-              "layer2_tex": "layer2_tex",
-              "layer3_tex": "layer3_tex",
-              "layer4_tex": "layer4_tex",
-              "layer5_tex": "layer5_tex",
-              "layer6_tex": "layer6_tex",
-              "layer7_tex": "layer7_tex"
+              "source": "baseTex",
+              "layer0_tex": "layer0Tex",
+              "layer1_tex": "layer1Tex",
+              "layer2_tex": "layer2Tex",
+              "layer3_tex": "layer3Tex",
+              "layer4_tex": "layer4Tex",
+              "layer5_tex": "layer5Tex",
+              "layer6_tex": "layer6Tex",
+              "layer7_tex": "layer7Tex"
             },
             "outputs": {
               "fragColor": "outputTex"
@@ -31198,7 +31539,18 @@
             "components": "w"
           }
         },
-        "defaultProgram": "search mixer, synth\n\nnoise(\n  type: constant,\n  octaves: 4,\n  ridges: true,\n  loopScale: 100,\n  speed: 100\n)\n  .write(o0)\n\nsolid(color: #006d4c)\n  .write(o1)\n\nperlin(ridges: true)\n  .write(o2)\n\ngradient(\n  type: noiseGradient,\n  color1: #ffffffff,\n  color2: #a9a9a9ff,\n  color3: #515151ff,\n  color4: #000000ff,\n  colorCount: 3\n)\n  .write(o3)\n\nmashup(\n  source: read(o3),\n  layers: 3,\n  smoothness: 0.22,\n  layer0_tex: read(o0),\n  layer1_tex: read(o1),\n  layer2_tex: read(o2)\n)\n  .write(o4)",
+        "paramAliases": {
+          "source": "baseTex",
+          "layer0_tex": "layer0Tex",
+          "layer1_tex": "layer1Tex",
+          "layer2_tex": "layer2Tex",
+          "layer3_tex": "layer3Tex",
+          "layer4_tex": "layer4Tex",
+          "layer5_tex": "layer5Tex",
+          "layer6_tex": "layer6Tex",
+          "layer7_tex": "layer7Tex"
+        },
+        "defaultProgram": "search mixer, synth\n\nnoise(\n  type: constant,\n  octaves: 4,\n  ridges: true,\n  loopScale: 100,\n  speed: 100\n)\n  .write(o0)\n\nsolid(color: #006d4c)\n  .write(o1)\n\nperlin(ridges: true)\n  .write(o2)\n\ngradient(\n  type: noiseGradient,\n  color1: #ffffffff,\n  color2: #a9a9a9ff,\n  color3: #515151ff,\n  color4: #000000ff,\n  colorCount: 3\n)\n  .write(o3)\n\nmashup(\n  baseTex: read(o3),\n  layers: 3,\n  smoothness: 0.22,\n  layer0Tex: read(o0),\n  layer1Tex: read(o1),\n  layer2Tex: read(o2)\n)\n  .write(o4)",
         "tiling": "exact"
       }
     },
@@ -31270,11 +31622,14 @@
           "pattern"
         ],
         "globals": {
-          "tex": {
+          "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "invert": {
@@ -31373,14 +31728,17 @@
             "program": "patternMix",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "blendTex"
             },
             "outputs": {
               "fragColor": "outputTex"
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.patternMix(tex: read(o0))\n.write(o1)",
+        "paramAliases": {
+          "tex": "blendTex"
+        },
+        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.patternMix(blendTex: read(o0))\n.write(o1)",
         "tiling": "exact"
       }
     },
@@ -31450,11 +31808,14 @@
           "color"
         ],
         "globals": {
-          "tex": {
+          "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "maskSource": {
@@ -31591,18 +31952,21 @@
             "program": "shadow",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "blendTex"
             },
             "outputs": {
               "fragColor": "outputTex"
             }
           }
         ],
+        "paramAliases": {
+          "tex": "blendTex"
+        },
         "openCategories": [
           "general",
           "shadow"
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(scaleX: 100, scaleY: 100)\n.write(o0)\n\nnoise(ridges: true, colorMode: mono)\n.shadow(tex: read(o0))\n.write(o1)",
+        "defaultProgram": "search mixer, synth\n\nnoise(scaleX: 100, scaleY: 100)\n.write(o0)\n\nnoise(ridges: true, colorMode: mono)\n.shadow(blendTex: read(o0))\n.write(o1)",
         "tiling": "none",
         "tilingReason": "offsets shadow mask sampling by resolution-proportional UV offsets"
       }
@@ -31675,11 +32039,14 @@
           "geometric"
         ],
         "globals": {
-          "tex": {
+          "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "invert": {
@@ -31803,14 +32170,17 @@
             "program": "shapeMask",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "blendTex"
             },
             "outputs": {
               "fragColor": "outputTex"
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.shapeMask(tex: read(o0))\n.write(o1)",
+        "paramAliases": {
+          "tex": "blendTex"
+        },
+        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.shapeMask(blendTex: read(o0))\n.write(o1)",
         "tiling": "exact"
       }
     },
@@ -31880,11 +32250,14 @@
           "blend"
         ],
         "globals": {
-          "tex": {
+          "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "invert": {
@@ -31958,14 +32331,17 @@
             "program": "split",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "blendTex"
             },
             "outputs": {
               "fragColor": "outputTex"
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(seed: 2, ridges: true)\n.split(tex: read(o0), softness: 1)\n.write(o1)",
+        "paramAliases": {
+          "tex": "blendTex"
+        },
+        "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(seed: 2, ridges: true)\n.split(blendTex: read(o0), softness: 1)\n.write(o1)",
         "tiling": "exact"
       }
     },
@@ -32035,11 +32411,14 @@
           "blend"
         ],
         "globals": {
-          "tex": {
+          "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "mode": {
@@ -32212,14 +32591,17 @@
             "program": "thresholdMix",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "blendTex"
             },
             "outputs": {
               "fragColor": "outputTex"
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\nnoise()\n.write(o0)\n\nsolid(color: #000000)\n.thresholdMix(tex: read(o0))\n.write(o1)\n",
+        "paramAliases": {
+          "tex": "blendTex"
+        },
+        "defaultProgram": "search mixer, synth\n\nnoise()\n.write(o0)\n\nsolid(color: #000000)\n.thresholdMix(blendTex: read(o0))\n.write(o1)\n",
         "tiling": "exact"
       }
     },
@@ -32291,11 +32673,14 @@
           "distort"
         ],
         "globals": {
-          "tex": {
+          "uvTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "source b"
+              "label": "source b",
+              "control": "surface",
+              "category": "input"
             }
           },
           "mapSource": {
@@ -32370,14 +32755,17 @@
             "program": "uvRemap",
             "inputs": {
               "inputTex": "inputTex",
-              "tex": "tex"
+              "tex": "uvTex"
             },
             "outputs": {
               "fragColor": "outputTex"
             }
           }
         ],
-        "defaultProgram": "search mixer, synth\n\npattern()\n.write(o0)\n\nnoise(ridges: true)\n.uvRemap(tex: read(o0), scale: 25)\n.write(o1)",
+        "paramAliases": {
+          "tex": "uvTex"
+        },
+        "defaultProgram": "search mixer, synth\n\npattern()\n.write(o0)\n\nnoise(ridges: true)\n.uvRemap(uvTex: read(o0), scale: 25)\n.write(o1)",
         "tiling": "none",
         "tilingReason": "remaps arbitrary full-frame UV coordinates from the control texture"
       }
@@ -32394,8 +32782,8 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -32460,9 +32848,11 @@
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "own",
             "ui": {
               "label": "diffuse map",
-              "category": "general"
+              "category": "input",
+              "control": "surface"
             }
           },
           "stateSize": {
@@ -32581,8 +32971,8 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -32658,9 +33048,11 @@
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "own",
             "ui": {
               "label": "diffuse map",
-              "category": "fractal"
+              "category": "input",
+              "control": "surface"
             }
           },
           "stateSize": {
@@ -32854,8 +33246,8 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -32951,18 +33343,22 @@
             "type": "surface",
             "default": "none",
             "colorModeUniform": "fieldActive",
+            "unset": "chain",
             "ui": {
               "label": "height map",
-              "category": "chemistry"
+              "category": "input",
+              "control": "surface"
             }
           },
           "diffuseTex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "own",
             "ui": {
               "label": "diffuse map",
-              "category": "chemistry"
+              "category": "input",
+              "control": "surface"
             }
           },
           "stateSize": {
@@ -33196,8 +33592,8 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -33262,9 +33658,11 @@
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "own",
             "ui": {
               "label": "diffuse map",
-              "category": "boids"
+              "category": "input",
+              "control": "surface"
             }
           },
           "separation": {
@@ -33477,8 +33875,8 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -33543,18 +33941,22 @@
             "type": "surface",
             "default": "none",
             "colorModeUniform": "fieldActive",
+            "unset": "chain",
             "ui": {
               "label": "height map",
-              "category": "agents"
+              "category": "input",
+              "control": "surface"
             }
           },
           "diffuseTex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "own",
             "ui": {
               "label": "diffuse map",
-              "category": "agents"
+              "category": "input",
+              "control": "surface"
             }
           },
           "stateSize": {
@@ -33726,7 +34128,7 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
+        "hasTexSurfaceParam": true,
         "hasExplicitTexParam": false,
         "needsInputTex3d": false,
         "is3dGenerator": false,
@@ -33791,17 +34193,21 @@
           "heightTex": {
             "type": "surface",
             "default": "inputTex",
+            "unset": "chain",
             "ui": {
               "label": "height map",
-              "category": "source"
+              "category": "input",
+              "control": "surface"
             }
           },
           "diffuseTex": {
             "type": "surface",
             "default": "inputTex",
+            "unset": "chain",
             "ui": {
               "label": "diffuse map",
-              "category": "source"
+              "category": "input",
+              "control": "surface"
             }
           },
           "gridScale": {
@@ -33883,7 +34289,7 @@
           "source",
           "terrain"
         ],
-        "defaultProgram": "search synth, points, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)",
+        "defaultProgram": "search synth, points, render\nmigration 4\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)",
         "tiling": "none",
         "tilingReason": "reads and writes shared particle state buffers"
       }
@@ -33900,8 +34306,8 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -33966,18 +34372,22 @@
             "type": "surface",
             "default": "none",
             "colorModeUniform": "fieldActive",
+            "unset": "chain",
             "ui": {
               "label": "height map",
-              "category": "agents"
+              "category": "input",
+              "control": "surface"
             }
           },
           "diffuseTex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "own",
             "ui": {
               "label": "diffuse map",
-              "category": "agents"
+              "category": "input",
+              "control": "surface"
             }
           },
           "stride": {
@@ -34101,8 +34511,8 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -34198,9 +34608,11 @@
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "own",
             "ui": {
               "label": "diffuse map",
-              "category": "kernel"
+              "category": "input",
+              "control": "surface"
             }
           },
           "muK": {
@@ -34430,8 +34842,8 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -34505,9 +34917,11 @@
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "chain",
             "ui": {
               "label": "diffuse map",
-              "category": "types"
+              "category": "input",
+              "control": "surface"
             }
           },
           "stateSize": {
@@ -34754,8 +35168,8 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -34847,18 +35261,22 @@
             "type": "surface",
             "default": "none",
             "colorModeUniform": "fieldActive",
+            "unset": "chain",
             "ui": {
               "label": "height map",
-              "category": "general"
+              "category": "input",
+              "control": "surface"
             }
           },
           "diffuseTex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "own",
             "ui": {
               "label": "diffuse map",
-              "category": "general"
+              "category": "input",
+              "control": "surface"
             }
           },
           "moveSpeed": {
@@ -35088,8 +35506,8 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -35154,9 +35572,11 @@
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "own",
             "ui": {
               "label": "diffuse map",
-              "category": "physics"
+              "category": "input",
+              "control": "surface"
             }
           },
           "stateSize": {
@@ -36381,16 +36801,18 @@
               "category": "source"
             }
           },
-          "tex": {
+          "spriteTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
               "label": "sprite",
-              "category": "source",
+              "category": "input",
               "enabledBy": {
                 "param": "shapeMode",
                 "eq": 0
-              }
+              },
+              "control": "surface"
             }
           },
           "blendMode": {
@@ -37348,7 +37770,7 @@
               ]
             },
             "inputs": {
-              "spriteTex": "tex"
+              "spriteTex": "spriteTex"
             },
             "uniforms": {
               "shapeMode": "shapeMode",
@@ -37447,7 +37869,7 @@
               "xyzTex": "global_xyz",
               "rgbaTex": "global_rgba",
               "orderTex": "depthOrderA",
-              "spriteTex": "tex",
+              "spriteTex": "spriteTex",
               "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -37510,7 +37932,7 @@
               "xyzTex": "global_xyz",
               "rgbaTex": "global_rgba",
               "orderTex": "depthOrderA",
-              "spriteTex": "tex",
+              "spriteTex": "spriteTex",
               "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -37590,7 +38012,7 @@
               "xyzTex": "global_xyz",
               "rgbaTex": "global_rgba",
               "orderTex": "depthOrderA",
-              "spriteTex": "tex",
+              "spriteTex": "spriteTex",
               "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -37643,7 +38065,7 @@
               "xyzTex": "global_xyz",
               "rgbaTex": "global_rgba",
               "orderTex": "depthOrderA",
-              "spriteTex": "tex",
+              "spriteTex": "spriteTex",
               "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -37696,7 +38118,7 @@
               "xyzTex": "global_xyz",
               "rgbaTex": "global_rgba",
               "orderTex": "depthOrderA",
-              "spriteTex": "tex",
+              "spriteTex": "spriteTex",
               "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -37752,7 +38174,7 @@
               "xyzTex": "global_xyz",
               "rgbaTex": "global_rgba",
               "orderTex": "depthOrderA",
-              "spriteTex": "tex",
+              "spriteTex": "spriteTex",
               "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -37808,7 +38230,7 @@
               "xyzTex": "global_xyz",
               "rgbaTex": "global_rgba",
               "orderTex": "depthOrderA",
-              "spriteTex": "tex",
+              "spriteTex": "spriteTex",
               "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -37864,7 +38286,7 @@
               "xyzTex": "global_xyz",
               "rgbaTex": "global_rgba",
               "orderTex": "depthOrderA",
-              "spriteTex": "tex",
+              "spriteTex": "spriteTex",
               "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -37960,7 +38382,10 @@
           "visual"
         ],
         "tiling": "none",
-        "tilingReason": "reads shared particle state buffers and scatters billboard geometry across the full frame"
+        "tilingReason": "reads shared particle state buffers and scatters billboard geometry across the full frame",
+        "paramAliases": {
+          "tex": "spriteTex"
+        }
       }
     },
     "render/pointsEmit": {
@@ -39392,7 +39817,7 @@
         },
         "outputTex3d": "inputTex3d",
         "outputGeo": "screenGeoBuffer",
-        "defaultProgram": "search synth, synth3d, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
+        "defaultProgram": "search synth, synth3d, render\nmigration 4\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), colorTex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
         "tiling": "exact"
       }
     },
@@ -40307,12 +40732,14 @@
           "sim"
         ],
         "globals": {
-          "tex": {
+          "seedTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
               "label": "texture",
-              "category": "input"
+              "category": "input",
+              "control": "surface"
             }
           },
           "zoom": {
@@ -40449,7 +40876,7 @@
               "control": "slider",
               "category": "input",
               "enabledBy": {
-                "param": "tex",
+                "param": "seedTex",
                 "neq": "none"
               }
             },
@@ -40472,7 +40899,7 @@
             "program": "caFb",
             "inputs": {
               "bufTex": "global_ca_state",
-              "tex": "tex"
+              "tex": "seedTex"
             },
             "outputs": {
               "fragColor": "global_ca_state"
@@ -40485,7 +40912,7 @@
               "fbTex": "global_ca_state",
               "prevFrameTex": "global_ca_state",
               "bufTex": "global_ca_state",
-              "tex": "tex"
+              "tex": "seedTex"
             },
             "outputs": {
               "fragColor": "outputTex"
@@ -40581,6 +41008,9 @@
               "components": "z"
             }
           }
+        },
+        "paramAliases": {
+          "tex": "seedTex"
         },
         "tiling": "none",
         "tilingReason": "reads previous-frame cellular automata state (global_ca_state)"
@@ -42853,12 +43283,14 @@
           "sim"
         ],
         "globals": {
-          "tex": {
+          "seedTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
               "label": "texture",
-              "category": "input"
+              "category": "input",
+              "control": "surface"
             }
           },
           "zoom": {
@@ -42946,7 +43378,7 @@
               "control": "slider",
               "category": "input",
               "enabledBy": {
-                "param": "tex",
+                "param": "seedTex",
                 "neq": "none"
               }
             },
@@ -43120,7 +43552,7 @@
             "program": "mncaFb",
             "inputs": {
               "bufTex": "global_mnca_state",
-              "seedTex": "tex"
+              "seedTex": "seedTex"
             },
             "outputs": {
               "fragColor": "global_mnca_state"
@@ -43133,7 +43565,7 @@
               "fbTex": "global_mnca_state",
               "prevFrameTex": "global_mnca_state",
               "bufTex": "global_mnca_state",
-              "seedTex": "tex"
+              "seedTex": "seedTex"
             },
             "outputs": {
               "fragColor": "outputTex"
@@ -43241,6 +43673,9 @@
             "slot": 6,
             "components": "zw"
           }
+        },
+        "paramAliases": {
+          "tex": "seedTex"
         },
         "tiling": "none",
         "tilingReason": "reads previous-frame cellular automata state (global_mnca_state)"
@@ -43699,12 +44134,14 @@
           "sim"
         ],
         "globals": {
-          "tex": {
+          "forceTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
               "label": "texture",
-              "category": "input"
+              "category": "input",
+              "control": "surface"
             }
           },
           "zoom": {
@@ -43806,7 +44243,7 @@
               "control": "slider",
               "category": "input",
               "enabledBy": {
-                "param": "tex",
+                "param": "forceTex",
                 "neq": "none"
               }
             }
@@ -43824,7 +44261,7 @@
               "control": "slider",
               "category": "input",
               "enabledBy": {
-                "param": "tex",
+                "param": "forceTex",
                 "neq": "none"
               }
             }
@@ -43841,7 +44278,7 @@
               "control": "slider",
               "category": "input",
               "enabledBy": {
-                "param": "tex",
+                "param": "forceTex",
                 "neq": "none"
               }
             }
@@ -43874,7 +44311,7 @@
             "program": "nsSplat",
             "inputs": {
               "bufTex": "global_ns_velocity",
-              "inputTex": "tex"
+              "inputTex": "forceTex"
             },
             "outputs": {
               "fragColor": "global_ns_velocity"
@@ -43937,7 +44374,7 @@
             "program": "ns",
             "inputs": {
               "fbTex": "global_ns_smoothed",
-              "inputTex": "tex"
+              "inputTex": "forceTex"
             },
             "outputs": {
               "fragColor": "outputTex"
@@ -44064,7 +44501,10 @@
             }
           }
         },
-        "defaultProgram": "search synth\n\nnoise(\n  type: hermite,\n  ridges: true,\n  speed: 30,\n  colorMode: mono\n)\n  .write(o0)\n\nnavierStokes(\n  tex: read(o0),\n  dyeDecay: 98,\n  inputForce: 0.5,\n  inputIntensity: 10\n)\n  .write(o1)\n\nrender(o1)",
+        "paramAliases": {
+          "tex": "forceTex"
+        },
+        "defaultProgram": "search synth\n\nnoise(\n  type: hermite,\n  ridges: true,\n  speed: 30,\n  colorMode: mono\n)\n  .write(o0)\n\nnavierStokes(\n  forceTex: read(o0),\n  dyeDecay: 98,\n  inputForce: 0.5,\n  inputIntensity: 10\n)\n  .write(o1)\n\nrender(o1)",
         "tiling": "none",
         "tilingReason": "reads previous-frame fluid simulation state (global_ns_*)"
       }
@@ -45664,12 +46104,14 @@
           "sim"
         ],
         "globals": {
-          "tex": {
+          "seedTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
               "label": "texture",
-              "category": "input"
+              "category": "input",
+              "control": "surface"
             }
           },
           "zoom": {
@@ -45906,7 +46348,7 @@
               "control": "slider",
               "category": "input",
               "enabledBy": {
-                "param": "tex",
+                "param": "seedTex",
                 "neq": "none"
               }
             }
@@ -45923,7 +46365,7 @@
               "control": "slider",
               "category": "input",
               "enabledBy": {
-                "param": "tex",
+                "param": "seedTex",
                 "neq": "none"
               }
             }
@@ -45936,7 +46378,7 @@
             "repeat": "iterations",
             "inputs": {
               "bufTex": "global_rd_state",
-              "inputTex": "tex"
+              "inputTex": "seedTex"
             },
             "outputs": {
               "fragColor": "global_rd_state"
@@ -45947,7 +46389,7 @@
             "program": "rd",
             "inputs": {
               "fbTex": "global_rd_state",
-              "inputTex": "tex"
+              "inputTex": "seedTex"
             },
             "outputs": {
               "fragColor": "outputTex"
@@ -46056,6 +46498,9 @@
             }
           }
         },
+        "paramAliases": {
+          "tex": "seedTex"
+        },
         "tiling": "none",
         "tilingReason": "reads previous-frame reaction-diffusion state (global_rd_state)"
       }
@@ -46072,8 +46517,8 @@
         "loader": true
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -46175,17 +46620,19 @@
               "control": "slider"
             }
           },
-          "zone0_tex": {
+          "zone0Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "zone0_active",
+            "unset": "own",
             "ui": {
               "label": "zone 1 source",
-              "category": "zone 1",
+              "category": "input",
               "enabledBy": {
                 "param": "zoneCount",
                 "gt": 0
-              }
+              },
+              "control": "surface"
             }
           },
           "zone0_count": {
@@ -46782,17 +47229,19 @@
               "category": "zone 1"
             }
           },
-          "zone1_tex": {
+          "zone1Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "zone1_active",
+            "unset": "own",
             "ui": {
               "label": "zone 2 source",
-              "category": "zone 2",
+              "category": "input",
               "enabledBy": {
                 "param": "zoneCount",
                 "gt": 1
-              }
+              },
+              "control": "surface"
             }
           },
           "zone1_count": {
@@ -47389,17 +47838,19 @@
               "category": "zone 2"
             }
           },
-          "zone2_tex": {
+          "zone2Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "zone2_active",
+            "unset": "own",
             "ui": {
               "label": "zone 3 source",
-              "category": "zone 3",
+              "category": "input",
               "enabledBy": {
                 "param": "zoneCount",
                 "gt": 2
-              }
+              },
+              "control": "surface"
             }
           },
           "zone2_count": {
@@ -47996,17 +48447,19 @@
               "category": "zone 3"
             }
           },
-          "zone3_tex": {
+          "zone3Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "zone3_active",
+            "unset": "own",
             "ui": {
               "label": "zone 4 source",
-              "category": "zone 4",
+              "category": "input",
               "enabledBy": {
                 "param": "zoneCount",
                 "gt": 3
-              }
+              },
+              "control": "surface"
             }
           },
           "zone3_count": {
@@ -48603,17 +49056,19 @@
               "category": "zone 4"
             }
           },
-          "zone4_tex": {
+          "zone4Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "zone4_active",
+            "unset": "own",
             "ui": {
               "label": "zone 5 source",
-              "category": "zone 5",
+              "category": "input",
               "enabledBy": {
                 "param": "zoneCount",
                 "gt": 4
-              }
+              },
+              "control": "surface"
             }
           },
           "zone4_count": {
@@ -49210,17 +49665,19 @@
               "category": "zone 5"
             }
           },
-          "zone5_tex": {
+          "zone5Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "zone5_active",
+            "unset": "own",
             "ui": {
               "label": "zone 6 source",
-              "category": "zone 6",
+              "category": "input",
               "enabledBy": {
                 "param": "zoneCount",
                 "gt": 5
-              }
+              },
+              "control": "surface"
             }
           },
           "zone5_count": {
@@ -49817,17 +50274,19 @@
               "category": "zone 6"
             }
           },
-          "zone6_tex": {
+          "zone6Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "zone6_active",
+            "unset": "own",
             "ui": {
               "label": "zone 7 source",
-              "category": "zone 7",
+              "category": "input",
               "enabledBy": {
                 "param": "zoneCount",
                 "gt": 6
-              }
+              },
+              "control": "surface"
             }
           },
           "zone6_count": {
@@ -50424,17 +50883,19 @@
               "category": "zone 7"
             }
           },
-          "zone7_tex": {
+          "zone7Tex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "zone7_active",
+            "unset": "own",
             "ui": {
               "label": "zone 8 source",
-              "category": "zone 8",
+              "category": "input",
               "enabledBy": {
                 "param": "zoneCount",
                 "gt": 7
-              }
+              },
+              "control": "surface"
             }
           },
           "zone7_count": {
@@ -51037,14 +51498,14 @@
             "name": "render",
             "program": "remap",
             "inputs": {
-              "zone0_tex": "zone0_tex",
-              "zone1_tex": "zone1_tex",
-              "zone2_tex": "zone2_tex",
-              "zone3_tex": "zone3_tex",
-              "zone4_tex": "zone4_tex",
-              "zone5_tex": "zone5_tex",
-              "zone6_tex": "zone6_tex",
-              "zone7_tex": "zone7_tex"
+              "zone0_tex": "zone0Tex",
+              "zone1_tex": "zone1Tex",
+              "zone2_tex": "zone2Tex",
+              "zone3_tex": "zone3Tex",
+              "zone4_tex": "zone4Tex",
+              "zone5_tex": "zone5Tex",
+              "zone6_tex": "zone6Tex",
+              "zone7_tex": "zone7Tex"
             },
             "outputs": {
               "fragColor": "outputTex"
@@ -52229,10 +52690,20 @@
             "components": "xyzw"
           }
         },
+        "paramAliases": {
+          "zone0_tex": "zone0Tex",
+          "zone1_tex": "zone1Tex",
+          "zone2_tex": "zone2Tex",
+          "zone3_tex": "zone3Tex",
+          "zone4_tex": "zone4Tex",
+          "zone5_tex": "zone5Tex",
+          "zone6_tex": "zone6Tex",
+          "zone7_tex": "zone7Tex"
+        },
         "openCategories": [
           "general"
         ],
-        "defaultProgram": "search synth\n\nnoise(ridges: true).write(o1)\nperlin(scale: 50).write(o2)\n\nremap(bgColor: #336699, bgAlpha: 1, zoneCount: 8, smoothEdge: 0.1,\n  zone0_tex: read(o1), zone0_count: 4, zone0_v0: [0.2, 0.44, 0.04, 0.46], zone0_v1: [0.06, 0.06, 0.22, 0.04],\n  zone1_tex: read(o2), zone1_count: 4, zone1_v0: [0.46, 0.44, 0.28, 0.44], zone1_v1: [0.28, 0.06, 0.46, 0.06],\n  zone2_tex: read(o1), zone2_count: 4, zone2_v0: [0.72, 0.44, 0.52, 0.42], zone2_v1: [0.5, 0.06, 0.7, 0.08],\n  zone3_tex: read(o2), zone3_count: 4, zone3_v0: [0.92, 0.44, 0.76, 0.46], zone3_v1: [0.78, 0.06, 0.94, 0.04],\n  zone4_tex: read(o1), zone4_count: 4, zone4_v0: [0.22, 0.94, 0.04, 0.94], zone4_v1: [0.04, 0.56, 0.22, 0.56],\n  zone5_tex: read(o2), zone5_count: 4, zone5_v0: [0.48, 0.94, 0.28, 0.92], zone5_v1: [0.26, 0.56, 0.46, 0.58],\n  zone6_tex: read(o1), zone6_count: 4, zone6_v0: [0.68, 0.94, 0.52, 0.96], zone6_v1: [0.54, 0.56, 0.7, 0.54],\n  zone7_tex: read(o2), zone7_count: 4, zone7_v0: [0.94, 0.94, 0.76, 0.94], zone7_v1: [0.76, 0.56, 0.94, 0.56]\n).write(o0)\nrender(o0)",
+        "defaultProgram": "search synth\n\nnoise(ridges: true).write(o1)\nperlin(scale: 50).write(o2)\n\nremap(bgColor: #336699, bgAlpha: 1, zoneCount: 8, smoothEdge: 0.1,\n  zone0Tex: read(o1), zone0_count: 4, zone0_v0: [0.2, 0.44, 0.04, 0.46], zone0_v1: [0.06, 0.06, 0.22, 0.04],\n  zone1Tex: read(o2), zone1_count: 4, zone1_v0: [0.46, 0.44, 0.28, 0.44], zone1_v1: [0.28, 0.06, 0.46, 0.06],\n  zone2Tex: read(o1), zone2_count: 4, zone2_v0: [0.72, 0.44, 0.52, 0.42], zone2_v1: [0.5, 0.06, 0.7, 0.08],\n  zone3Tex: read(o2), zone3_count: 4, zone3_v0: [0.92, 0.44, 0.76, 0.46], zone3_v1: [0.78, 0.06, 0.94, 0.04],\n  zone4Tex: read(o1), zone4_count: 4, zone4_v0: [0.22, 0.94, 0.04, 0.94], zone4_v1: [0.04, 0.56, 0.22, 0.56],\n  zone5Tex: read(o2), zone5_count: 4, zone5_v0: [0.48, 0.94, 0.28, 0.92], zone5_v1: [0.26, 0.56, 0.46, 0.58],\n  zone6Tex: read(o1), zone6_count: 4, zone6_v0: [0.68, 0.94, 0.52, 0.96], zone6_v1: [0.54, 0.56, 0.7, 0.54],\n  zone7Tex: read(o2), zone7_count: 4, zone7_v0: [0.94, 0.94, 0.76, 0.94], zone7_v1: [0.76, 0.56, 0.94, 0.56]\n).write(o0)\nrender(o0)",
         "tiling": "exact"
       }
     },
@@ -53400,12 +53871,14 @@
           "pattern"
         ],
         "globals": {
-          "tex": {
+          "colorTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
               "label": "texture",
-              "category": "input"
+              "category": "input",
+              "control": "surface"
             }
           },
           "mode": {
@@ -53501,7 +53974,7 @@
               "control": "slider",
               "category": "input",
               "enabledBy": {
-                "param": "tex",
+                "param": "colorTex",
                 "neq": "none"
               }
             }
@@ -53534,7 +54007,7 @@
               "control": "dropdown",
               "category": "input",
               "enabledBy": {
-                "param": "tex",
+                "param": "colorTex",
                 "neq": "none"
               }
             }
@@ -53545,7 +54018,7 @@
             "name": "render",
             "program": "subdivide",
             "inputs": {
-              "inputTex": "tex"
+              "inputTex": "colorTex"
             },
             "outputs": {
               "fragColor": "outputTex"
@@ -53609,6 +54082,9 @@
             "slot": 4,
             "components": "x"
           }
+        },
+        "paramAliases": {
+          "tex": "colorTex"
         },
         "tiling": "none",
         "tilingReason": "maps the full input image into each subdivided cell"
@@ -53948,8 +54424,8 @@
         "is3dGenerator": true,
         "is3dProcessor": false,
         "volGeoParams": {
-          "volParam": "source",
-          "geoParam": "geoSource"
+          "volParam": "seedVol",
+          "geoParam": "seedGeo"
         }
       },
       "classes": [
@@ -54125,20 +54601,24 @@
               "buttonLabel": "reset"
             }
           },
-          "source": {
+          "seedVol": {
             "type": "volume",
             "default": "vol0",
+            "unset": "named",
             "ui": {
               "label": "source vol",
-              "category": "input"
+              "category": "input",
+              "control": "surface"
             }
           },
-          "geoSource": {
+          "seedGeo": {
             "type": "geometry",
             "default": "geo0",
+            "unset": "named",
             "ui": {
               "label": "source geo",
-              "category": "input"
+              "category": "input",
+              "control": "surface"
             }
           },
           "weight": {
@@ -54171,7 +54651,7 @@
             },
             "inputs": {
               "stateTex": "global_ca_state",
-              "seedTex": "source"
+              "seedTex": "seedVol"
             },
             "outputs": {
               "color": "global_ca_state"
@@ -54218,6 +54698,10 @@
         },
         "outputTex3d": "global_ca_state",
         "outputGeo": "geoBuffer",
+        "paramAliases": {
+          "source": "seedVol",
+          "geoSource": "seedGeo"
+        },
         "defaultProgram": "search synth3d, filter3d, render\n\ncellularAutomata3d(ruleIndex: diamoeba)\n.render3d()\n.write(o0)",
         "tiling": "none",
         "tilingReason": "reads previous-frame 3D cellular automata state (global_ca_state)"
@@ -54778,15 +55262,21 @@
           "heightTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "height image"
+              "label": "height image",
+              "control": "surface",
+              "category": "input"
             }
           },
-          "tex": {
+          "colorTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-              "label": "color image"
+              "label": "color image",
+              "control": "surface",
+              "category": "input"
             }
           },
           "volumeSize": {
@@ -54851,7 +55341,7 @@
             },
             "inputs": {
               "heightTex": "heightTex",
-              "tex": "tex"
+              "tex": "colorTex"
             },
             "outputs": {
               "color": "volumeCache",
@@ -54887,7 +55377,10 @@
         },
         "outputTex3d": "volumeCache",
         "outputGeo": "geoBuffer",
-        "defaultProgram": "search synth, synth3d, render\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(panY: -0.18).write(o0)\nrender(o0)",
+        "paramAliases": {
+          "tex": "colorTex"
+        },
+        "defaultProgram": "search synth, synth3d, render\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), colorTex: read(o2)).renderLandscape3d(panY: -0.18).write(o0)\nrender(o0)",
         "tiling": "none",
         "tilingReason": "samples the full 2D height and color input textures across all 3D volume columns"
       }
@@ -55114,8 +55607,8 @@
         "is3dGenerator": true,
         "is3dProcessor": false,
         "volGeoParams": {
-          "volParam": "source",
-          "geoParam": "geoSource"
+          "volParam": "seedVol",
+          "geoParam": "seedGeo"
         }
       },
       "classes": [
@@ -55286,20 +55779,24 @@
               "buttonLabel": "reset"
             }
           },
-          "source": {
+          "seedVol": {
             "type": "volume",
             "default": "vol0",
+            "unset": "named",
             "ui": {
               "label": "source vol",
-              "category": "input"
+              "category": "input",
+              "control": "surface"
             }
           },
-          "geoSource": {
+          "seedGeo": {
             "type": "geometry",
             "default": "geo0",
+            "unset": "named",
             "ui": {
               "label": "source geo",
-              "category": "input"
+              "category": "input",
+              "control": "surface"
             }
           },
           "weight": {
@@ -55333,7 +55830,7 @@
             },
             "inputs": {
               "stateTex": "global_rd_state",
-              "seedTex": "source"
+              "seedTex": "seedVol"
             },
             "outputs": {
               "color": "global_rd_state"
@@ -55380,6 +55877,10 @@
         },
         "outputTex3d": "global_rd_state",
         "outputGeo": "geoBuffer",
+        "paramAliases": {
+          "source": "seedVol",
+          "geoSource": "seedGeo"
+        },
         "tiling": "none",
         "tilingReason": "reads previous-frame 3D reaction-diffusion state (global_rd_state)"
       }
