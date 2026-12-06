@@ -473,37 +473,91 @@ function isCommitAncestor(repoRoot, ancestor, descendant) {
 }
 
 /**
- * Validate that recorded noise-range tolerances do not widen relative to the
- * last boundary commit. Tightening or equal values pass; brand-new entries
- * (when the table or an effect ID did not exist at the boundary) are exempt.
+ * Validate that recorded noise-range tolerances do not widen or disappear
+ * relative to a prior minimum tolerance envelope. Tightening or equal values
+ * pass; brand-new entries (not yet recorded previously) are validated for
+ * finite non-negative numbers.
  */
-export function validateNoiseRangeTolerances(currentTolerances, boundaryTolerances, boundaryLabel = 'boundary') {
+export function validateNoiseRangeTolerances(
+    currentTolerances,
+    previousTolerances,
+    boundaryLabel = 'boundary',
+    { activeScopeIds = null, refByKey = null } = {},
+) {
     const problems = []
-    if (!currentTolerances || typeof currentTolerances !== 'object' || Array.isArray(currentTolerances)) {
-        return problems
-    }
-    if (!boundaryTolerances || typeof boundaryTolerances !== 'object' || Array.isArray(boundaryTolerances)) {
-        return problems
-    }
     const EPS = 1e-12
-    for (const [effectId, backends] of Object.entries(currentTolerances)) {
-        const prevBackends = boundaryTolerances[effectId]
-        if (!prevBackends || typeof prevBackends !== 'object') continue
-        for (const [backend, channels] of Object.entries(backends || {})) {
-            const prevChannels = prevBackends[backend]
-            if (!prevChannels || typeof prevChannels !== 'object') continue
-            for (const [ch, metrics] of Object.entries(channels || {})) {
-                const prev = prevChannels[ch]
-                if (!prev || typeof prev !== 'object') continue
-                for (const metric of ['p05Spread', 'p995Spread']) {
-                    const curVal = metrics?.[metric]
-                    const prevVal = prev?.[metric]
-                    if (typeof curVal !== 'number' || !Number.isFinite(curVal) || curVal < 0) {
-                        problems.push(`noiseRangeTolerances.${effectId}.${backend}.${ch}.${metric} must be a finite non-negative number`)
-                    } else if (typeof prevVal === 'number' && curVal > prevVal + EPS) {
-                        problems.push(
-                            `noiseRangeTolerances.${effectId}.${backend}.${ch}.${metric} grew from ${prevVal} to ${curVal} since ${boundaryLabel}`,
-                        )
+    const hasCurrent = Boolean(currentTolerances && typeof currentTolerances === 'object' && !Array.isArray(currentTolerances))
+    const hasPrevious = Boolean(previousTolerances && typeof previousTolerances === 'object' && !Array.isArray(previousTolerances))
+
+    if (currentTolerances !== undefined && currentTolerances !== null && !hasCurrent) {
+        problems.push('noiseRangeTolerances must be an object mapping effect IDs to tolerance tables')
+        return problems
+    }
+
+    // 1. Validate every present entry has finite non-negative numbers.
+    if (hasCurrent) {
+        for (const [effectId, backends] of Object.entries(currentTolerances)) {
+            if (!backends || typeof backends !== 'object' || Array.isArray(backends)) {
+                problems.push(`noiseRangeTolerances.${effectId} must be an object`)
+                continue
+            }
+            for (const [backend, channels] of Object.entries(backends)) {
+                if (!channels || typeof channels !== 'object' || Array.isArray(channels)) {
+                    problems.push(`noiseRangeTolerances.${effectId}.${backend} must be an object`)
+                    continue
+                }
+                for (const [ch, metrics] of Object.entries(channels)) {
+                    for (const metric of ['p005Spread', 'p995Spread']) {
+                        const curVal = metrics?.[metric]
+                        if (typeof curVal !== 'number' || !Number.isFinite(curVal) || curVal < 0) {
+                            problems.push(`noiseRangeTolerances.${effectId}.${backend}.${ch}.${metric} must be a finite non-negative number`)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Every previously recorded tolerance must remain present (for active effects)
+    //    and must never grow above its tightest historical value.
+    if (hasPrevious) {
+        for (const [effectId, prevBackends] of Object.entries(previousTolerances)) {
+            if (activeScopeIds && !activeScopeIds.has(effectId)) continue
+            if (!prevBackends || typeof prevBackends !== 'object') continue
+            const curBackends = hasCurrent ? currentTolerances[effectId] : undefined
+            if (!curBackends || typeof curBackends !== 'object') {
+                const ref = refByKey?.get(effectId) ?? boundaryLabel
+                problems.push(`noiseRangeTolerances.${effectId} was removed since ${ref}`)
+                continue
+            }
+            for (const [backend, prevChannels] of Object.entries(prevBackends)) {
+                if (!prevChannels || typeof prevChannels !== 'object') continue
+                const curChannels = curBackends[backend]
+                if (!curChannels || typeof curChannels !== 'object') {
+                    const ref = refByKey?.get(`${effectId}.${backend}`) ?? boundaryLabel
+                    problems.push(`noiseRangeTolerances.${effectId}.${backend} was removed since ${ref}`)
+                    continue
+                }
+                for (const [ch, prev] of Object.entries(prevChannels)) {
+                    if (!prev || typeof prev !== 'object') continue
+                    const cur = curChannels[ch]
+                    if (!cur || typeof cur !== 'object') {
+                        const ref = refByKey?.get(`${effectId}.${backend}.${ch}`) ?? boundaryLabel
+                        problems.push(`noiseRangeTolerances.${effectId}.${backend}.${ch} was removed since ${ref}`)
+                        continue
+                    }
+                    for (const metric of ['p005Spread', 'p995Spread']) {
+                        const prevVal = prev?.[metric]
+                        if (typeof prevVal !== 'number' || !Number.isFinite(prevVal)) continue
+                        const curVal = cur?.[metric]
+                        const ref = refByKey?.get(`${effectId}.${backend}.${ch}.${metric}`) ?? boundaryLabel
+                        if (typeof curVal !== 'number' || !Number.isFinite(curVal)) {
+                            problems.push(`noiseRangeTolerances.${effectId}.${backend}.${ch}.${metric} was removed since ${ref}`)
+                        } else if (curVal > prevVal + EPS) {
+                            problems.push(
+                                `noiseRangeTolerances.${effectId}.${backend}.${ch}.${metric} grew from ${prevVal} to ${curVal} since ${ref}`,
+                            )
+                        }
                     }
                 }
             }
@@ -716,13 +770,73 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, {
                 }
             }
 
-            // 2b. Noise-range tolerances may not widen since last boundary.
-            if (boundaryDoc?.noiseRangeTolerances && waveFile.noiseRangeTolerances) {
+            // 2b. Noise-range tolerances are monotonic across full first-parent history:
+            //     once recorded, a tolerance may never grow or be deleted (for any active effect).
+            const allWaveRevOut = runGit(
+                repoRoot,
+                ['rev-list', '--reverse', '--first-parent', 'HEAD', '--', waveRelativePath],
+                { allowFailure: true },
+            )
+            const allWaveCommits = allWaveRevOut.status === 0
+                ? allWaveRevOut.stdout.trim().split('\n').filter(Boolean)
+                : []
+            const headWaveDoc = allWaveCommits.length > 0
+                ? readJsonAtCommit(repoRoot, allWaveCommits[allWaveCommits.length - 1], waveRelativePath)
+                : null
+            const workingMatchesHead = headWaveDoc !== null && isDeepStrictEqual(waveFile, headWaveDoc)
+            const priorWaveCommits = workingMatchesHead
+                ? allWaveCommits.slice(0, -1)
+                : allWaveCommits
+
+            const tightestTolerances = {}
+            const refByKey = new Map()
+            for (const sha of priorWaveCommits) {
+                const doc = readJsonAtCommit(repoRoot, sha, waveRelativePath)
+                const tol = doc?.noiseRangeTolerances
+                if (!tol || typeof tol !== 'object' || Array.isArray(tol)) continue
+                const label = `commit ${sha.slice(0, 8)}`
+                for (const [effectId, backends] of Object.entries(tol)) {
+                    if (!backends || typeof backends !== 'object') continue
+                    if (!tightestTolerances[effectId]) {
+                        tightestTolerances[effectId] = {}
+                        refByKey.set(effectId, label)
+                    }
+                    for (const [backend, channels] of Object.entries(backends)) {
+                        if (!channels || typeof channels !== 'object') continue
+                        if (!tightestTolerances[effectId][backend]) {
+                            tightestTolerances[effectId][backend] = {}
+                            refByKey.set(`${effectId}.${backend}`, label)
+                        }
+                        for (const [ch, metrics] of Object.entries(channels)) {
+                            if (!metrics || typeof metrics !== 'object') continue
+                            if (!tightestTolerances[effectId][backend][ch]) {
+                                tightestTolerances[effectId][backend][ch] = {}
+                                refByKey.set(`${effectId}.${backend}.${ch}`, label)
+                            }
+                            for (const metric of ['p005Spread', 'p995Spread']) {
+                                const val = metrics?.[metric]
+                                if (typeof val !== 'number' || !Number.isFinite(val)) continue
+                                const prev = tightestTolerances[effectId][backend][ch][metric]
+                                if (prev === undefined || val < prev) {
+                                    tightestTolerances[effectId][backend][ch][metric] = val
+                                    refByKey.set(`${effectId}.${backend}.${ch}.${metric}`, label)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (Object.keys(tightestTolerances).length > 0 || waveFile.noiseRangeTolerances !== undefined) {
+                const activeScopeIds = Array.isArray(waveFile.scopeSets?.noiseRange)
+                    ? new Set(waveFile.scopeSets.noiseRange)
+                    : null
                 problems.push(
                     ...validateNoiseRangeTolerances(
                         waveFile.noiseRangeTolerances,
-                        boundaryDoc.noiseRangeTolerances,
-                        `boundary ${referenceBoundary.slice(0, 8)}`,
+                        tightestTolerances,
+                        referenceBoundary ? `boundary ${referenceBoundary.slice(0, 8)}` : 'history',
+                        { activeScopeIds, refByKey },
                     ),
                 )
             }

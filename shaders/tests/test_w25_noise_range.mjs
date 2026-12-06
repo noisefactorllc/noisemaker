@@ -88,11 +88,11 @@ test('channel percentile measurement keeps negative and >1 values separate per c
         rgba[i * 4 + 3] = 1.0
     }
     const m = measureChannelPercentiles(rgba, { channels: ['r', 'g', 'b'], low: 0.005, high: 0.995 })
-    assert.ok(Math.abs(m.r.p05 - (-0.99)) < 1e-9, `r.p05=${m.r.p05}`)
+    assert.ok(Math.abs(m.r.p005 - (-0.99)) < 1e-9, `r.p005=${m.r.p005}`)
     assert.ok(Math.abs(m.r.p995 - 0.99) < 1e-9, `r.p995=${m.r.p995}`)
-    assert.ok(Math.abs(m.g.p05 - 0.01) < 1e-9, `g.p05=${m.g.p05}`)
+    assert.ok(Math.abs(m.g.p005 - 0.01) < 1e-9, `g.p005=${m.g.p005}`)
     assert.ok(Math.abs(m.g.p995 - 1.99) < 1e-9, `g.p995=${m.g.p995}`)
-    assert.equal(m.b.p05, 0.5)
+    assert.equal(m.b.p005, 0.5)
     assert.equal(m.b.p995, 0.5)
 })
 
@@ -106,8 +106,15 @@ test('noise-range cases cover exact scopeSets.noiseRange and synth3d/noise3d tar
     assert.deepEqual(casesDoc.channels, ['r', 'g', 'b'])
     assert.deepEqual(casesDoc.percentiles, { low: 0.005, high: 0.995 })
 
-    // Template rendering substitutes seed, octaves, and ridges cleanly.
+    // Template rendering substitutes seed, octaves, and ridges cleanly,
+    // and every case's first grid entry is the reference setting (1 octave, no ridges).
     for (const [id, spec] of Object.entries(casesDoc.cases)) {
+        if (spec.dslTemplate.includes('{octaves}')) {
+            assert.equal(spec.octaves[0], 1, `${id}: first octave entry must be reference 1`)
+        }
+        if (spec.dslTemplate.includes('{ridges}')) {
+            assert.equal(spec.ridges[0], false, `${id}: first ridges entry must be reference false`)
+        }
         const dsl = renderNoiseCaseDsl(spec, {
             seed: casesDoc.seeds[0],
             octaves: spec.octaves[0],
@@ -119,7 +126,7 @@ test('noise-range cases cover exact scopeSets.noiseRange and synth3d/noise3d tar
 
 test('mutation fixture: octave-scaled distribution fails check while normalized distribution passes', () => {
     const { reference, tolerances } = computeReferenceTolerance(MUTATION.referenceSeeds, ['r', 'g', 'b'])
-    assert.ok(tolerances.r.p05Spread > 0 && tolerances.r.p995Spread > 0)
+    assert.ok(tolerances.r.p005Spread > 0 && tolerances.r.p995Spread > 0)
 
     const cleanVerdict = evaluateNoiseRangeGrid({
         reference,
@@ -188,6 +195,46 @@ test('noiseRangeTolerances ratchet fails when any recorded tolerance widens and 
             wideProblems.some((p) => errRe.test(p)),
             `expected git-backed tolerance growth failure, got: ${wideProblems.join('; ')}`,
         )
+
+        // Deleting a recorded tolerance fails.
+        const deletedWave = { ...baseWave }
+        delete deletedWave.noiseRangeTolerances
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), deletedWave)
+        const delProblems = await validateW25Ratchet(dir, { skipScopeCheck: true })
+        assert.ok(
+            delProblems.some((p) => p.includes('noiseRangeTolerances.synth/noise was removed')),
+            `expected tolerance deletion failure, got: ${delProblems.join('; ')}`,
+        )
+
+        // Recording tolerances AFTER a boundary without them, then widening in a later commit, fails.
+        const dirAfter = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-noise-tol-after-'))
+        try {
+            git(dirAfter, ['init', '-b', '2.x'])
+            git(dirAfter, ['config', 'user.name', 'Test Author'])
+            git(dirAfter, ['config', 'user.email', 'test@example.com'])
+            const noTolWave = { ...baseWave }
+            delete noTolWave.noiseRangeTolerances
+            writeJson(path.join(dirAfter, W25_WAVES_RELATIVE), noTolWave)
+            writeJson(path.join(dirAfter, BASELINE_RELATIVE), { explainedDifferences: [] })
+            git(dirAfter, ['add', '.'])
+            git(dirAfter, ['commit', '-m', 'Boundary without noiseRangeTolerances'])
+
+            // First recording commit passes.
+            writeJson(path.join(dirAfter, W25_WAVES_RELATIVE), { ...noTolWave, noiseRangeTolerances: baseTol })
+            git(dirAfter, ['commit', '-am', 'Record noiseRangeTolerances'])
+            assert.deepEqual(await validateW25Ratchet(dirAfter, { skipScopeCheck: true }), [])
+
+            // Widening in a subsequent commit fails.
+            writeJson(path.join(dirAfter, W25_WAVES_RELATIVE), { ...noTolWave, noiseRangeTolerances: widenedTol })
+            git(dirAfter, ['commit', '-am', 'Widen recorded tolerance'])
+            const afterWide = await validateW25Ratchet(dirAfter, { skipScopeCheck: true })
+            assert.ok(
+                afterWide.some((p) => errRe.test(p)),
+                `expected post-boundary tolerance growth failure, got: ${afterWide.join('; ')}`,
+            )
+        } finally {
+            fs.rmSync(dirAfter, { recursive: true, force: true })
+        }
     } finally {
         fs.rmSync(dir, { recursive: true, force: true })
     }

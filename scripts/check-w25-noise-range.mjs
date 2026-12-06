@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * W25 F2 noise-range measurement and check runner.
+ * W25 noise-range measurement and check runner.
  *
  *   node scripts/check-w25-noise-range.mjs --effect <id> [--backend webgl2|webgpu|both]
- *   node scripts/check-w25-noise-range.mjs --all [--record-tolerances] [--backend webgl2|webgpu|both]
+ *   node scripts/check-w25-noise-range.mjs --all [--record-tolerances] [--skip-git-check] [--backend webgl2|webgpu|both]
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -30,6 +30,7 @@ async function main() {
     const backend = flagValue('--backend') ?? 'both'
     const single = flagValue('--effect')
     const recordTolerances = process.argv.includes('--record-tolerances')
+    const skipGitCheck = process.argv.includes('--skip-git-check')
     const casesDoc = readNoiseRangeCases(REPO_ROOT)
     const waveFile = readW25Waves(REPO_ROOT)
 
@@ -75,10 +76,9 @@ async function main() {
         return
     }
 
-    const problems = [
-        ...evaluateCheckResults(waveFile, { noiseRange: run.failingIds }),
-        ...(await validateW25Ratchet(REPO_ROOT, { checkFailures: { noiseRange: run.failingIds } })),
-    ]
+    const problems = skipGitCheck
+        ? evaluateCheckResults(waveFile, { noiseRange: run.failingIds })
+        : await validateW25Ratchet(REPO_ROOT, { checkFailures: { noiseRange: run.failingIds } })
     console.log(`Checked ${run.targets.length} noise-range effects (${backend}): ${run.failingIds.length} failing IDs`)
     if (problems.length > 0) {
         for (const p of problems) console.error(`FAILED: ${p}`)

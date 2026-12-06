@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Dual-backend GPU verification of the W25 F2 noise-range check:
+ * Dual-backend GPU verification of the W25 noise-range check:
  *   1. A Portable probe whose octave 2 scales amplitude by 2.5x FAILS on both
  *      WebGL2 and WebGPU (catching values > 1 and < 0 via raw float readback).
  *   2. A clean normalized Portable probe whose range stays constant across

@@ -133,9 +133,9 @@ export function measureChannelPercentiles(rgbaValues, {
             const hi = Math.ceil(idx)
             return lo === hi ? sorted[lo] : sorted[lo] * (1 - (idx - lo)) + sorted[hi] * (idx - lo)
         }
-        const p05 = at(low)
+        const p005 = at(low)
         const p995 = at(high)
-        result[channel] = { p05, p995, span: p995 - p05 }
+        result[channel] = { p005, p995, span: p995 - p005 }
     }
     return result
 }
@@ -151,26 +151,26 @@ export function computeReferenceTolerance(seedMeasurements, channels = ['r', 'g'
     const reference = {}
     const tolerances = {}
     for (const channel of channels) {
-        let min05 = Infinity
-        let max05 = -Infinity
-        let sum05 = 0
+        let min005 = Infinity
+        let max005 = -Infinity
+        let sum005 = 0
         let min995 = Infinity
         let max995 = -Infinity
         let sum995 = 0
         for (const m of seedMeasurements) {
             const c = m[channel]
             if (!c) throw new Error(`Missing channel ${channel} in reference measurement`)
-            if (c.p05 < min05) min05 = c.p05
-            if (c.p05 > max05) max05 = c.p05
-            sum05 += c.p05
+            if (c.p005 < min005) min005 = c.p005
+            if (c.p005 > max005) max005 = c.p005
+            sum005 += c.p005
             if (c.p995 < min995) min995 = c.p995
             if (c.p995 > max995) max995 = c.p995
             sum995 += c.p995
         }
         const n = seedMeasurements.length
-        reference[channel] = { p05: sum05 / n, p995: sum995 / n }
+        reference[channel] = { p005: sum005 / n, p995: sum995 / n }
         tolerances[channel] = {
-            p05Spread: max05 - min05,
+            p005Spread: max005 - min005,
             p995Spread: max995 - min995,
         }
     }
@@ -193,17 +193,17 @@ export function evaluateNoiseRangeGrid({
             const ref = reference[channel]
             const tol = tolerances[channel]
             const obs = entry.percentiles[channel]
-            const diff05 = Math.abs(obs.p05 - ref.p05)
+            const diff005 = Math.abs(obs.p005 - ref.p005)
             const diff995 = Math.abs(obs.p995 - ref.p995)
-            if (diff05 > tol.p05Spread + 1e-12) {
+            if (diff005 > tol.p005Spread + 1e-12) {
                 violations.push({
                     setting: entry.setting,
                     channel,
-                    metric: 'p05',
-                    observed: obs.p05,
-                    reference: ref.p05,
-                    diff: diff05,
-                    tolerance: tol.p05Spread,
+                    metric: 'p005',
+                    observed: obs.p005,
+                    reference: ref.p005,
+                    diff: diff005,
+                    tolerance: tol.p005Spread,
                 })
             }
             if (diff995 > tol.p995Spread + 1e-12) {
@@ -378,9 +378,9 @@ export async function measureEffectNoiseRange(effectId, {
                         const avg = {}
                         for (const channel of channels) {
                             const n = seedCaps.length
-                            const p05 = seedCaps.reduce((s, c) => s + c[channel].p05, 0) / n
+                            const p005 = seedCaps.reduce((s, c) => s + c[channel].p005, 0) / n
                             const p995 = seedCaps.reduce((s, c) => s + c[channel].p995, 0) / n
-                            avg[channel] = { p05, p995, span: p995 - p05 }
+                            avg[channel] = { p005, p995, span: p995 - p005 }
                         }
                         gridMeasurements.push({
                             setting: { ridges, octaves },
@@ -532,9 +532,7 @@ async function renderAndReadRawTexture({ dsl, time, effectId, measureTarget }) {
         const pass = p.graph.passes.find((candidate) => candidate.effectKey === targetKey)
         if (!pass) throw new Error(`pass not found for ${targetKey}`)
         const outputName = Object.values(pass.outputs || {}).find((name) => name === measureTarget || name.endsWith(`_${measureTarget}`))
-            ?? pass.outputs?.fragColor
-            ?? Object.values(pass.outputs || {})[0]
-        if (!outputName) throw new Error(`no output found on pass for ${targetKey}`)
+        if (!outputName) throw new Error(`measureTarget '${measureTarget}' output not found on pass for ${targetKey}`)
         textureId = p.surfaces.get(outputName)?.read ?? outputName
     }
     const tex = b.textures.get(textureId)
