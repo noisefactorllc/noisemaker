@@ -120,5 +120,5 @@ test('the demo writes the directive into each starter program it builds', async 
     for (const [definition, isStarter] of [[{ func: 'glow' }, true], [{ func: 'cloud', outputTex3d: 'vol0' }, true], [{ func: 'glow', defaultProgram: authored }, false]]) {
         assert.equal(revisionOf(packageProgram(definition, isStarter)), MIGRATION_REVISION, definition.func)
     }
-    assert.equal(packageProgram({ func: 'glow', defaultProgram: authored }, false), 'search user\nmigration 1\nsolid().glow().write(o0)\nrender(o0)')
+    assert.equal(packageProgram({ func: 'glow', defaultProgram: authored }, false), `search user\nmigration ${MIGRATION_REVISION}\nsolid().glow().write(o0)\nrender(o0)`)
 })

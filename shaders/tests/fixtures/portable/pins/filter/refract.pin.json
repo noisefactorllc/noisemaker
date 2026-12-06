@@ -1,5 +1,5 @@
 {
-  "case": "shaders/tests/fixtures/portable/render-cases.json#classicNoisedeck/refract",
+  "case": "shaders/tests/fixtures/portable/render-cases.json#filter/refract",
   "resolution": [
     64,
     64

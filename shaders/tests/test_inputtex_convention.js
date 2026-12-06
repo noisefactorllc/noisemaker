@@ -7,7 +7,7 @@
 import ColorLab from '../effects/classicNoisedeck/colorLab/definition.js'
 import Fibers from '../effects/filter/fibers/definition.js'
 import Glitch from '../effects/classicNoisedeck/glitch/definition.js'
-import Refract from '../effects/classicNoisedeck/refract/definition.js'
+import Refract from '../effects/filter/refract/definition.js'
 
 import { existsSync, readdirSync, statSync } from 'node:fs'
 

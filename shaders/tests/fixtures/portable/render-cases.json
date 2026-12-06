@@ -178,139 +178,6 @@
         }
       }
     },
-    "classicNoisedeck/cellRefract": {
-      "source": "parity-case",
-      "effects": [
-        "synth/noise",
-        "classicNoisedeck/cellRefract"
-      ],
-      "dsl": "search synth, classicNoisedeck\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).cellRefract().write(o0)\nrender(o0)",
-      "surface": "o0",
-      "resolution": [
-        64,
-        64
-      ],
-      "times": [
-        0
-      ],
-      "backends": [
-        "webgl2",
-        "webgpu"
-      ],
-      "comparison": "exact",
-      "warmup": {
-        "afterCompile": 1,
-        "beforeEachReading": 2
-      },
-      "orientation": "readback",
-      "withoutTarget": "search synth, classicNoisedeck\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\nrender(o0)",
-      "seeds": [
-        [
-          "synth.noise",
-          1
-        ],
-        [
-          "classicNoisedeck.cellRefract",
-          1
-        ]
-      ],
-      "parameters": [
-        {}
-      ],
-      "expectedAlpha": {
-        "webgl2": [
-          255,
-          255
-        ],
-        "webgpu": [
-          255,
-          255
-        ]
-      },
-      "performance": {
-        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
-        "webgl2": {
-          "budgetMs": 2.1
-        },
-        "webgpu": {
-          "budgetMs": 2.1
-        }
-      }
-    },
-    "classicNoisedeck/coalesce": {
-      "source": "parity-case",
-      "effects": [
-        "synth/noise",
-        "classicNoisedeck/coalesce"
-      ],
-      "dsl": "search synth, classicNoisedeck\n\nnoise(seed: 1, speed: 0).write(o1)\nnoise(seed: 7, speed: 0).write(o2)\nread(o1).coalesce(tex: read(o2), blendMode: cloak, mix: 60, refractAAmt: 40, refractBAmt: 40).coalesce(tex: read(o2), mix: 0, refractAAmt: 40, refractADir: 30, refractBAmt: 20, refractBDir: -45).write(o0)\nrender(o0)",
-      "surface": "o0",
-      "resolution": [
-        64,
-        64
-      ],
-      "settleMs": 2000,
-      "times": [
-        0
-      ],
-      "backends": [
-        "webgl2",
-        "webgpu"
-      ],
-      "comparison": "exact",
-      "warmup": {
-        "afterCompile": 1,
-        "beforeEachReading": 2
-      },
-      "orientation": "readback",
-      "withoutTarget": "search synth, classicNoisedeck\n\nnoise(seed: 1, speed: 0).write(o1)\nnoise(seed: 7, speed: 0).write(o2)\nread(o1).write(o0)\nrender(o0)",
-      "seeds": [
-        [
-          "synth.noise",
-          1
-        ],
-        [
-          "synth.noise",
-          7
-        ]
-      ],
-      "parameters": [
-        {
-          "tex": "read(o2)",
-          "blendMode": 100,
-          "mix": 60,
-          "refractAAmt": 40,
-          "refractBAmt": 40
-        },
-        {
-          "tex": "read(o2)",
-          "mix": 0,
-          "refractAAmt": 40,
-          "refractADir": 30,
-          "refractBAmt": 20,
-          "refractBDir": -45
-        }
-      ],
-      "expectedAlpha": {
-        "webgl2": [
-          255,
-          255
-        ],
-        "webgpu": [
-          255,
-          255
-        ]
-      },
-      "performance": {
-        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
-        "webgl2": {
-          "budgetMs": 3.3
-        },
-        "webgpu": {
-          "budgetMs": 2.85
-        }
-      }
-    },
     "classicNoisedeck/colorLab": {
       "source": "parity-case",
       "effects": [
@@ -367,68 +234,6 @@
         },
         "webgpu": {
           "budgetMs": 2
-        }
-      }
-    },
-    "classicNoisedeck/composite": {
-      "source": "parity-case",
-      "effects": [
-        "synth/noise",
-        "synth/gradient",
-        "classicNoisedeck/composite"
-      ],
-      "dsl": "search synth, classicNoisedeck\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\ngradient(seed: 1).composite(tex: o0).write(o1)\nrender(o1)",
-      "surface": "o1",
-      "resolution": [
-        64,
-        64
-      ],
-      "times": [
-        0
-      ],
-      "backends": [
-        "webgl2",
-        "webgpu"
-      ],
-      "comparison": "exact",
-      "warmup": {
-        "afterCompile": 1,
-        "beforeEachReading": 2
-      },
-      "orientation": "readback",
-      "withoutTarget": "search synth, classicNoisedeck\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\ngradient(seed: 1).write(o1)\nrender(o1)",
-      "seeds": [
-        [
-          "synth.noise",
-          1
-        ],
-        [
-          "synth.gradient",
-          1
-        ]
-      ],
-      "parameters": [
-        {
-          "tex": "read(o0)"
-        }
-      ],
-      "expectedAlpha": {
-        "webgl2": [
-          255,
-          255
-        ],
-        "webgpu": [
-          255,
-          255
-        ]
-      },
-      "performance": {
-        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
-        "webgl2": {
-          "budgetMs": 2.55
-        },
-        "webgpu": {
-          "budgetMs": 3
         }
       }
     },
@@ -589,68 +394,6 @@
           "scanlinesAmt": 50,
           "snowAmt": 30,
           "vignetteAmt": 75
-        }
-      ],
-      "expectedAlpha": {
-        "webgl2": [
-          255,
-          255
-        ],
-        "webgpu": [
-          255,
-          255
-        ]
-      },
-      "performance": {
-        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
-        "webgl2": {
-          "budgetMs": 2.1
-        },
-        "webgpu": {
-          "budgetMs": 2.1
-        }
-      }
-    },
-    "classicNoisedeck/kaleido": {
-      "source": "parity-case",
-      "effects": [
-        "synth/noise",
-        "classicNoisedeck/kaleido"
-      ],
-      "dsl": "search synth, classicNoisedeck\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).kaleido(loopOffset: noiseConstant, seed: 2).write(o0)\nrender(o0)",
-      "surface": "o0",
-      "resolution": [
-        64,
-        64
-      ],
-      "times": [
-        0
-      ],
-      "backends": [
-        "webgl2",
-        "webgpu"
-      ],
-      "comparison": "exact",
-      "warmup": {
-        "afterCompile": 1,
-        "beforeEachReading": 2
-      },
-      "orientation": "readback",
-      "withoutTarget": "search synth, classicNoisedeck\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\nrender(o0)",
-      "seeds": [
-        [
-          "synth.noise",
-          1
-        ],
-        [
-          "classicNoisedeck.kaleido",
-          2
-        ]
-      ],
-      "parameters": [
-        {
-          "loopOffset": 300,
-          "seed": 2
         }
       ],
       "expectedAlpha": {
@@ -896,61 +639,6 @@
         },
         "webgpu": {
           "budgetMs": 2.7
-        }
-      }
-    },
-    "classicNoisedeck/refract": {
-      "source": "parity-case",
-      "effects": [
-        "synth/noise",
-        "classicNoisedeck/refract"
-      ],
-      "dsl": "search synth, classicNoisedeck\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).refract().write(o0)\nrender(o0)",
-      "surface": "o0",
-      "resolution": [
-        64,
-        64
-      ],
-      "times": [
-        0
-      ],
-      "backends": [
-        "webgl2",
-        "webgpu"
-      ],
-      "comparison": "exact",
-      "warmup": {
-        "afterCompile": 1,
-        "beforeEachReading": 2
-      },
-      "orientation": "readback",
-      "withoutTarget": "search synth, classicNoisedeck\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\nrender(o0)",
-      "seeds": [
-        [
-          "synth.noise",
-          1
-        ]
-      ],
-      "parameters": [
-        {}
-      ],
-      "expectedAlpha": {
-        "webgl2": [
-          255,
-          255
-        ],
-        "webgpu": [
-          255,
-          255
-        ]
-      },
-      "performance": {
-        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
-        "webgl2": {
-          "budgetMs": 2.1
-        },
-        "webgpu": {
-          "budgetMs": 2
         }
       }
     },
@@ -1409,6 +1097,65 @@
         },
         "webgpu": {
           "budgetMs": 2
+        }
+      }
+    },
+    "filter/cellRefract": {
+      "source": "parity-case",
+      "effects": [
+        "synth/noise",
+        "filter/cellRefract"
+      ],
+      "dsl": "search synth, filter\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).cellRefract().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": "search synth, filter\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\nrender(o0)",
+      "seeds": [
+        [
+          "synth.noise",
+          1
+        ],
+        [
+          "filter.cellRefract",
+          1
+        ]
+      ],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
         }
       }
     },
@@ -3217,6 +2964,68 @@
         }
       }
     },
+    "filter/kaleido": {
+      "source": "parity-case",
+      "effects": [
+        "synth/noise",
+        "filter/kaleido"
+      ],
+      "dsl": "search synth, filter\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).kaleido(loopOffset: noiseConstant, seed: 2).write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": "search synth, filter\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\nrender(o0)",
+      "seeds": [
+        [
+          "synth.noise",
+          1
+        ],
+        [
+          "filter.kaleido",
+          2
+        ]
+      ],
+      "parameters": [
+        {
+          "loopOffset": 300,
+          "seed": 2
+        }
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
+    },
     "filter/lens": {
       "source": "authored",
       "effects": [
@@ -3383,6 +3192,63 @@
         }
       }
     },
+    "filter/lighting": {
+      "source": "parity-case",
+      "effects": [
+        "filter/lighting",
+        "synth/noise"
+      ],
+      "dsl": "search filter, synth\n\nnoise(ridges: true)\n.lighting(normalStrength: 2)\n.write(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": "search filter, synth\n\nnoise(ridges: true)\n\n.write(o0)",
+      "seeds": [
+        [
+          "synth.noise",
+          1
+        ]
+      ],
+      "parameters": [
+        {
+          "normalStrength": 2
+        }
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2
+        }
+      }
+    },
     "filter/lightLeak": {
       "source": "authored",
       "effects": [
@@ -3442,63 +3308,6 @@
         },
         "webgpu": {
           "budgetMs": 2.1
-        }
-      }
-    },
-    "filter/lighting": {
-      "source": "parity-case",
-      "effects": [
-        "filter/lighting",
-        "synth/noise"
-      ],
-      "dsl": "search filter, synth\n\nnoise(ridges: true)\n.lighting(normalStrength: 2)\n.write(o0)",
-      "surface": "o0",
-      "resolution": [
-        64,
-        64
-      ],
-      "times": [
-        0
-      ],
-      "backends": [
-        "webgl2",
-        "webgpu"
-      ],
-      "comparison": "exact",
-      "warmup": {
-        "afterCompile": 1,
-        "beforeEachReading": 2
-      },
-      "orientation": "readback",
-      "withoutTarget": "search filter, synth\n\nnoise(ridges: true)\n\n.write(o0)",
-      "seeds": [
-        [
-          "synth.noise",
-          1
-        ]
-      ],
-      "parameters": [
-        {
-          "normalStrength": 2
-        }
-      ],
-      "expectedAlpha": {
-        "webgl2": [
-          255,
-          255
-        ],
-        "webgpu": [
-          255,
-          255
-        ]
-      },
-      "performance": {
-        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
-        "webgl2": {
-          "budgetMs": 2
-        },
-        "webgpu": {
-          "budgetMs": 2
         }
       }
     },
@@ -3798,6 +3607,57 @@
         }
       }
     },
+    "filter/normalize": {
+      "source": "parity-case",
+      "effects": [
+        "synth/pattern",
+        "filter/normalize"
+      ],
+      "dsl": "search filter, synth\n\npattern(type: dots, smoothness: 0.2, fgColor: #c08060, bgColor: #304050).normalize().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "settleMs": 2000,
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": "search filter, synth\n\npattern(type: dots, smoothness: 0.2, fgColor: #c08060, bgColor: #304050).write(o0)\nrender(o0)",
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
+    },
     "filter/normalMap": {
       "source": "parity-case",
       "effects": [
@@ -3851,57 +3711,6 @@
         },
         "webgpu": {
           "budgetMs": 2
-        }
-      }
-    },
-    "filter/normalize": {
-      "source": "parity-case",
-      "effects": [
-        "synth/pattern",
-        "filter/normalize"
-      ],
-      "dsl": "search filter, synth\n\npattern(type: dots, smoothness: 0.2, fgColor: #c08060, bgColor: #304050).normalize().write(o0)\nrender(o0)",
-      "surface": "o0",
-      "resolution": [
-        64,
-        64
-      ],
-      "settleMs": 2000,
-      "times": [
-        0
-      ],
-      "backends": [
-        "webgl2",
-        "webgpu"
-      ],
-      "comparison": "exact",
-      "warmup": {
-        "afterCompile": 1,
-        "beforeEachReading": 2
-      },
-      "orientation": "readback",
-      "withoutTarget": "search filter, synth\n\npattern(type: dots, smoothness: 0.2, fgColor: #c08060, bgColor: #304050).write(o0)\nrender(o0)",
-      "seeds": [],
-      "parameters": [
-        {}
-      ],
-      "expectedAlpha": {
-        "webgl2": [
-          255,
-          255
-        ],
-        "webgpu": [
-          255,
-          255
-        ]
-      },
-      "performance": {
-        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
-        "webgl2": {
-          "budgetMs": 3
-        },
-        "webgpu": {
-          "budgetMs": 2.4
         }
       }
     },
@@ -4430,6 +4239,63 @@
         }
       }
     },
+    "filter/pixels": {
+      "source": "authored",
+      "effects": [
+        "synth/noise",
+        "filter/pixels"
+      ],
+      "dsl": "search synth, filter\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).pixels(size: 8).write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": "search synth, filter\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\nrender(o0)",
+      "seeds": [
+        [
+          "synth.noise",
+          1
+        ]
+      ],
+      "parameters": [
+        {
+          "size": 8
+        }
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2
+        }
+      }
+    },
     "filter/pixelSort": {
       "source": "parity-case",
       "effects": [
@@ -4485,63 +4351,6 @@
         },
         "webgpu": {
           "budgetMs": 2.4
-        }
-      }
-    },
-    "filter/pixels": {
-      "source": "authored",
-      "effects": [
-        "synth/noise",
-        "filter/pixels"
-      ],
-      "dsl": "search synth, filter\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).pixels(size: 8).write(o0)\nrender(o0)",
-      "surface": "o0",
-      "resolution": [
-        64,
-        64
-      ],
-      "times": [
-        0
-      ],
-      "backends": [
-        "webgl2",
-        "webgpu"
-      ],
-      "comparison": "exact",
-      "warmup": {
-        "afterCompile": 1,
-        "beforeEachReading": 2
-      },
-      "orientation": "readback",
-      "withoutTarget": "search synth, filter\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\nrender(o0)",
-      "seeds": [
-        [
-          "synth.noise",
-          1
-        ]
-      ],
-      "parameters": [
-        {
-          "size": 8
-        }
-      ],
-      "expectedAlpha": {
-        "webgl2": [
-          255,
-          255
-        ],
-        "webgpu": [
-          255,
-          255
-        ]
-      },
-      "performance": {
-        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
-        "webgl2": {
-          "budgetMs": 2
-        },
-        "webgpu": {
-          "budgetMs": 2
         }
       }
     },
@@ -4827,6 +4636,61 @@
         "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
         "webgl2": {
           "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2
+        }
+      }
+    },
+    "filter/refract": {
+      "source": "parity-case",
+      "effects": [
+        "synth/noise",
+        "filter/refract"
+      ],
+      "dsl": "search synth, filter\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).refract().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": "search synth, filter\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\nrender(o0)",
+      "seeds": [
+        [
+          "synth.noise",
+          1
+        ]
+      ],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
         },
         "webgpu": {
           "budgetMs": 2
@@ -8260,6 +8124,142 @@
         }
       }
     },
+    "mixer/coalesce": {
+      "source": "parity-case",
+      "effects": [
+        "synth/noise",
+        "mixer/coalesce"
+      ],
+      "dsl": "search synth, mixer\n\nnoise(seed: 1, speed: 0).write(o1)\nnoise(seed: 7, speed: 0).write(o2)\nread(o1).coalesce(tex: read(o2), blendMode: cloak, mix: 60, refractAAmt: 40, refractBAmt: 40).coalesce(tex: read(o2), mix: 0, refractAAmt: 40, refractADir: 30, refractBAmt: 20, refractBDir: -45).write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "settleMs": 2000,
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": "search synth, mixer\n\nnoise(seed: 1, speed: 0).write(o1)\nnoise(seed: 7, speed: 0).write(o2)\nread(o1).write(o0)\nrender(o0)",
+      "seeds": [
+        [
+          "synth.noise",
+          1
+        ],
+        [
+          "synth.noise",
+          7
+        ]
+      ],
+      "parameters": [
+        {
+          "tex": "read(o2)",
+          "blendMode": 100,
+          "mix": 60,
+          "refractAAmt": 40,
+          "refractBAmt": 40
+        },
+        {
+          "tex": "read(o2)",
+          "mix": 0,
+          "refractAAmt": 40,
+          "refractADir": 30,
+          "refractBAmt": 20,
+          "refractBDir": -45
+        }
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 2.85
+        }
+      }
+    },
+    "mixer/composite": {
+      "source": "parity-case",
+      "effects": [
+        "synth/noise",
+        "synth/gradient",
+        "mixer/composite"
+      ],
+      "dsl": "search synth, mixer\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\ngradient(seed: 1).composite(tex: o0).write(o1)\nrender(o1)",
+      "surface": "o1",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": "search synth, mixer\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\ngradient(seed: 1).write(o1)\nrender(o1)",
+      "seeds": [
+        [
+          "synth.noise",
+          1
+        ],
+        [
+          "synth.gradient",
+          1
+        ]
+      ],
+      "parameters": [
+        {
+          "tex": "read(o0)"
+        }
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.55
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
+      }
+    },
     "mixer/distortion": {
       "source": "authored",
       "effects": [
@@ -9124,7 +9124,7 @@
         "points/heightGrid",
         "render/pointsBillboardRender"
       ],
-      "dsl": "search synth, points, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
+      "dsl": "search synth, points, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         96,
@@ -9143,7 +9143,7 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": "search synth, points, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
+      "withoutTarget": "search synth, points, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
       "seeds": [
         [
           "render.pointsEmit",
@@ -9773,7 +9773,7 @@
         "points/heightGrid",
         "render/pointsBillboardRender"
       ],
-      "dsl": "search synth, points, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).pointsBillboardRender(blendMode: alpha, depositOpacity: 100, viewMode: ortho, shapeMode: star, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
+      "dsl": "search synth, points, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).pointsBillboardRender(blendMode: alpha, depositOpacity: 100, viewMode: ortho, shapeMode: star, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         96,
@@ -9792,7 +9792,7 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": "search synth, points, render\nmigration 1\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).write(o0)\nrender(o0)",
+      "withoutTarget": "search synth, points, render\nmigration 2\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).write(o0)\nrender(o0)",
       "seeds": [
         [
           "render.pointsEmit",
@@ -9921,7 +9921,7 @@
         "points/heightGrid",
         "render/pointsRender"
       ],
-      "dsl": "search synth, points, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 75, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 64, heightScale: 18).pointsRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.25, 0.3), zoom: 0.8, density: 100, intensity: 0, inputIntensity: 0, matteOpacity: 0).write(o0)\nrender(o0)",
+      "dsl": "search synth, points, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 75, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 64, heightScale: 18).pointsRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.25, 0.3), zoom: 0.8, density: 100, intensity: 0, inputIntensity: 0, matteOpacity: 0).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         160,
@@ -9940,7 +9940,7 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": "search synth, points, render\nmigration 1\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 64, heightScale: 18).write(o0)\nrender(o0)",
+      "withoutTarget": "search synth, points, render\nmigration 2\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 64, heightScale: 18).write(o0)\nrender(o0)",
       "seeds": [
         [
           "render.pointsEmit",
@@ -10164,7 +10164,7 @@
         "synth3d/heightmap3d",
         "render/renderLandscape3d"
       ],
-      "dsl": "search synth, synth3d, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\nheightmap3d(heightTex: testPattern(pattern: gradient), tex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).renderLandscape3d(filtering: isosurface, viewMode: perspective, rotation: vec3(35.523383, 28.64789, 0), translation: vec3(0, 0.3, 0), zoom: 0.8, lightDirection: vec3(-0.4, 0.85, 0.6)).write(o0)\nrender(o0)",
+      "dsl": "search synth, synth3d, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\nheightmap3d(heightTex: testPattern(pattern: gradient), tex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).renderLandscape3d(filtering: isosurface, viewMode: perspective, rotation: vec3(35.523383, 28.64789, 0), translation: vec3(0, 0.3, 0), zoom: 0.8, lightDirection: vec3(-0.4, 0.85, 0.6)).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         96,
@@ -12483,7 +12483,7 @@
         "synth3d/heightmap3d",
         "render/renderLandscape3d"
       ],
-      "dsl": "search synth, synth3d, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\nheightmap3d(heightTex: testPattern(pattern: gradient), tex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).renderLandscape3d(panY: -0.1, rotation: vec3(45, 324.73561, 330), translation: vec3(0, 0, 0), zoom: 0.623713, lightDirection: vec3(-0.634361, 0.549373, 0.543852)).write(o0)\nrender(o0)",
+      "dsl": "search synth, synth3d, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\nheightmap3d(heightTex: testPattern(pattern: gradient), tex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).renderLandscape3d(panY: -0.1, rotation: vec3(45, 324.73561, 330), translation: vec3(0, 0, 0), zoom: 0.623713, lightDirection: vec3(-0.634361, 0.549373, 0.543852)).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         96,

@@ -304,10 +304,26 @@ test('compile, unparse and recompile are lossless for every _id:', () => {
 })
 
 const corpus = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/tests/fixtures/wide-gamut/corpus.json'), 'utf8'))
+const { MIGRATION_ENTRIES, migrate } = await import('../src/lang/migration.js')
+const EFFECT_RENAMES = new Map(
+    MIGRATION_ENTRIES
+        .filter(entry => entry.kind === 'renameEffect')
+        .map(entry => [entry.from.replace('.', '/'), entry.to.replace('.', '/')])
+)
+const currentEffectId = id => {
+    let current = id
+    const seen = new Set()
+    while (EFFECT_RENAMES.has(current) && !seen.has(current)) {
+        seen.add(current)
+        current = EFFECT_RENAMES.get(current)
+    }
+    return current
+}
+const executionDsl = entry => (entry.effects || []).some(id => EFFECT_RENAMES.has(id)) ? migrate(entry.dsl).source : entry.dsl
 const corpusCases = corpus.cases.filter(entry => entry.case.endsWith('.json'))
     .map(entry => ({ id: entry.id, ...JSON.parse(fs.readFileSync(path.join(repoRoot, entry.case), 'utf8')) }))
     .filter(entry => typeof entry.dsl === 'string')
-for (const entry of corpusCases) for (const id of entry.effects || []) await register(id)
+for (const entry of corpusCases) for (const id of entry.effects || []) await register(currentEffectId(id))
 
 const ID_OPS = new Set(['_read', '_read3d', '_write', '_write3d'])
 const takesId = step => !step.scene && (ID_OPS.has(step.op) || !step.builtin)
@@ -320,7 +336,7 @@ test('the corpus round-trips with an _id: on every chain element', () => {
     assert.ok(corpusCases.length > 0)
     let checked = 0
     for (const entry of corpusCases) {
-        const result = compile(entry.dsl)
+        const result = compile(executionDsl(entry))
         if (errors(result).length) {
             assert.ok(entry.id.startsWith('curated/') && callsUnknownCustomEffect(result), `${entry.id} compiles: ${JSON.stringify(errors(result))}`)
             continue
@@ -338,7 +354,7 @@ test('the corpus round-trips with an _id: on every chain element', () => {
 
 test('in the corpus, a program without _id: gives no _id in its compiled graph', () => {
     for (const entry of corpusCases) {
-        const result = compile(entry.dsl)
+        const result = compile(executionDsl(entry))
         assert.ok(!steps(result).some(step => step.args && '_id' in step.args), entry.id)
         assert.ok(!codes(result).some(code => code === 'S010' || code === 'S011'), entry.id)
     }

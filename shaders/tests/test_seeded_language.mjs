@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import test from 'node:test'
-import { CanvasRenderer, compile, ProgramState, registerStarterOps, replaceEffect, unparse } from '../src/index.js'
+import { CanvasRenderer, compile, drawKeyEffectName, ProgramState, registerStarterOps, replaceEffect, unparse } from '../src/index.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
 import { PIN_KEY, chanceFrom, drawU32, pickIndex, randColorFrom, randFrom, randIntFrom } from '../src/lang/draws.js'
 import noise from '../effects/synth/noise/definition.js'
@@ -737,7 +737,7 @@ test('choices() excludes UI group header labels ending in :', async () => {
                 headerParamCount++
                 const items = Object.entries(spec.choices).filter(([k]) => !k.endsWith(':'))
                 const qualified = `${ns.name}.${instance.func}`
-                const target = `${qualified}@${instance.func}_1/${param}`
+                const target = `${drawKeyEffectName(qualified)}@${instance.func}_1/${param}`
                 for (const seed of [1, 4, 6, 13, 26]) {
                     const chain = is3d
                         ? `${instance.func}(${param}: pick(choices(${qualified}, ${param}))).write3d(vol0, geo0)`

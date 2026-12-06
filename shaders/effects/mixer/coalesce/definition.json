@@ -2,7 +2,7 @@
     "format": "noisemaker-portable-effect",
     "version": 2,
     "name": "Coalesce",
-    "namespace": "classicNoisedeck",
+    "namespace": "mixer",
     "func": "coalesce",
     "description": "Coalescing blend effect",
     "tags": [

@@ -135,7 +135,7 @@ test('only the rules after a program\'s revision run, and the directive takes th
 })
 
 test('MIGRATION_REVISION is the highest entry revision, the entries are frozen, and both entry points export the module', () => {
-    assert.equal(MIGRATION_REVISION, 1)
+    assert.equal(MIGRATION_REVISION, 2)
     assert.equal(Math.max(...MIGRATION_ENTRIES.map(e => e.revision)), MIGRATION_REVISION)
     assert.ok(Object.isFrozen(MIGRATION_ENTRIES) && MIGRATION_ENTRIES.every(Object.isFrozen))
     for (const index of [langIndex, engineIndex]) {
@@ -189,7 +189,7 @@ test('each fixture reports exactly the cases it names', () => {
 
 test('per-axis rotation, offset and view scale become rotation, translation and zoom, with one camera', () => {
     const out = migrate(FIXTURES.pointsPerspective.dsl).source
-    assert.equal(out, `${H}migration 1\n${CAMERA.replace('fov: 60', 'fov: 75')}\nnoise()\n  .pointsRender(viewMode: perspective, rotation: vec3(40.107046, 108.861981, 234.912696), translation: vec3(0.3, -0.175, 0.75), zoom: 1.3)\n  .write(o0)`)
+    assert.equal(out, `${H}migration ${MIGRATION_REVISION}\n${CAMERA.replace('fov: 60', 'fov: 75')}\nnoise()\n  .pointsRender(viewMode: perspective, rotation: vec3(40.107046, 108.861981, 234.912696), translation: vec3(0.3, -0.175, 0.75), zoom: 1.3)\n  .write(o0)`)
 })
 
 test('an input the program does not write gets its converted 1.x default', () => {
@@ -269,8 +269,8 @@ test('a bound landscape view mode takes the isometric row', () => {
 })
 
 test('a renderer that already takes rotation, or a value the rules cannot read, is left as written', () => {
-    const current = `${H}migration 1\n${CAMERA}\nnoise().pointsRender(rotation: vec3(1, 2, 3), translation: vec3(0, 0, 0), zoom: 1).write(o0)`
-    assert.equal(migrate(current.replace('migration 1\n', '')).source, current)
+    const current = `${H}migration ${MIGRATION_REVISION}\n${CAMERA}\nnoise().pointsRender(rotation: vec3(1, 2, 3), translation: vec3(0, 0, 0), zoom: 1).write(o0)`
+    assert.equal(migrate(current.replace(`migration ${MIGRATION_REVISION}\n`, '')).source, current)
     const drawn = migrate(`${H}noise().pointsRender(viewMode: perspective, rotateX: rand(0, 1)).write(o0)`)
     assert.match(drawn.source, /pointsRender\(viewMode: perspective, rotateX: rand\(0, 1\)\)/)
     assert.deepEqual(drawn.report.map(e => [e.kind, e.input]), [['unsupported', 'rotateX']])
@@ -349,7 +349,7 @@ test('a bound field of view goes to the camera, and a bound view scale to zoom',
 
 test('a scene camera whose target is its position becomes the identity view, and the renderers compose with it', () => {
     const result = migrate(FIXTURES.sceneTargetIsPosition.dsl)
-    assert.equal(result.source, `${H}migration 1\nscene(camera(pos: [0, 0, 0], target: [0, 0, -1], up: [0, 1, 0], fov: 45), mesh("box")).write(o0)\nnoise().pointsRender(viewMode: perspective, rotation: vec3(17.188734, 0, 0), translation: vec3(0.1, 0, -2), zoom: 0.8).write(o1)`)
+    assert.equal(result.source, `${H}migration ${MIGRATION_REVISION}\nscene(camera(pos: [0, 0, 0], target: [0, 0, -1], up: [0, 1, 0], fov: 45), mesh("box")).write(o0)\nnoise().pointsRender(viewMode: perspective, rotation: vec3(17.188734, 0, 0), translation: vec3(0.1, 0, -2), zoom: 0.8).write(o1)`)
     assert.ok(result.report.some(e => e.kind === 'camera' && e.input === 'target'))
 })
 
@@ -564,7 +564,125 @@ test('rename and merge entries keep the old name, and draws are keyed by the fir
         { revision: 2, kind: 'renameEffect', from: 'filter.x', to: 'filter.y' },
         { revision: 3, kind: 'renameEffect', from: 'filter.y', to: 'filter.x' }
     ]), 'filter.y')
-    // The current entries rename nothing.
+    // Unrenamed effects keep their name; the five moved classicNoisedeck effects key under their first name.
     assert.equal(drawKeyEffectName('synth.noise'), 'synth.noise')
     assert.equal(drawKeyParamName('synth.noise', 'scaleX'), 'scaleX')
+    assert.equal(drawKeyEffectName('filter.cellRefract'), 'classicNoisedeck.cellRefract')
+    assert.equal(drawKeyEffectName('filter.kaleido'), 'classicNoisedeck.kaleido')
+    assert.equal(drawKeyEffectName('filter.refract'), 'classicNoisedeck.refract')
+    assert.equal(drawKeyEffectName('mixer.coalesce'), 'classicNoisedeck.coalesce')
+    assert.equal(drawKeyEffectName('mixer.composite'), 'classicNoisedeck.composite')
+})
+
+// ------------------------------------------------ Revision 2: moved effects
+
+const MOVED_CLASSIC_EFFECTS = [
+    { leaf: 'cellRefract', toNs: 'filter', call: 'cellRefract(amount: 25)' },
+    { leaf: 'coalesce', toNs: 'mixer', call: 'coalesce(tex: read(o1), mix: 60)' },
+    { leaf: 'composite', toNs: 'mixer', call: 'composite(tex: o1)' },
+    { leaf: 'kaleido', toNs: 'filter', call: 'kaleido(loopOffset: noiseConstant, seed: 2)' },
+    { leaf: 'refract', toNs: 'filter', call: 'refract(amount: 20)' }
+]
+
+test('revision 2 moves each of the five classicNoisedeck effects without changing search order', () => {
+    for (const { leaf, toNs, call } of MOVED_CLASSIC_EFFECTS) {
+        const bare = `search synth, classicNoisedeck\nnoise(seed: 1).${call}.write(o0)\nrender(o0)`
+        const bareResult = migrate(bare)
+        assert.equal(bareResult.changed, true, `${leaf}: bare search call migrates`)
+        assert.deepEqual(bareResult.revision, { from: 0, to: 2 }, leaf)
+        assert.equal(
+            bareResult.source,
+            `search synth, classicNoisedeck\nmigration 2\nnoise(seed: 1).from(${toNs}, ${call}).write(o0)\nrender(o0)`,
+            `${leaf}: bare call wraps in from(${toNs}, ...) and keeps search untouched`
+        )
+        assert.deepEqual(
+            bareResult.report.filter(e => e.kind === 'renameEffect').map(e => [e.from, e.to]),
+            [[`classicNoisedeck.${leaf}`, `${toNs}.${leaf}`]],
+            `${leaf}: reports renameEffect`
+        )
+        assert.equal(migrate(bareResult.source).source, bareResult.source, `${leaf}: idempotent`)
+        assert.equal(migrate(bareResult.source).changed, false, `${leaf}: second run changes nothing`)
+
+        const explicit = `search synth\nnoise(seed: 1).from(classicNoisedeck, ${call}).write(o0)\nrender(o0)`
+        const explicitResult = migrate(explicit)
+        assert.equal(
+            explicitResult.source,
+            `search synth\nmigration 2\nnoise(seed: 1).from(${toNs}, ${call}).write(o0)\nrender(o0)`,
+            `${leaf}: explicit from(classicNoisedeck, ...) rewrites namespace in place`
+        )
+
+        const fromRev1 = `search synth, classicNoisedeck\nmigration 1\nnoise(seed: 1).${call}.write(o0)\nrender(o0)`
+        const rev1Result = migrate(fromRev1)
+        assert.deepEqual(rev1Result.revision, { from: 1, to: 2 }, `${leaf}: runs on migration 1 program`)
+        assert.equal(rev1Result.source, bareResult.source, `${leaf}: migration 1 upgrades to identical revision 2 text`)
+
+        const legacyPragma = `search synth, classicNoisedeck\nshaders 1\nnoise(seed: 1).${call}.write(o0)\nrender(o0)`
+        const legacyResult = migrate(legacyPragma)
+        assert.equal(legacyResult.changed, false, `${leaf}: shaders 1 pragma is skipped`)
+        assert.equal(legacyResult.source, legacyPragma, `${leaf}: shaders 1 text unchanged`)
+    }
+})
+
+test('revision 2 preserves namespace priority, custom namespaces, and local shadowing', () => {
+    // Remaining classicNoisedeck effects keep their namespace when classicNoisedeck precedes synth.
+    const priority = migrate('search classicNoisedeck, synth\nnoise(seed: 1).kaleido(seed: 2).write(o0)\nrender(o0)')
+    assert.equal(
+        priority.source,
+        'search classicNoisedeck, synth\nmigration 2\nnoise(seed: 1).from(filter, kaleido(seed: 2)).write(o0)\nrender(o0)'
+    )
+
+    // When the target namespace is already in search with no custom namespace before it, no wrapper is needed.
+    const alreadyInSearch = migrate('search synth, classicNoisedeck, filter\nnoise().kaleido().write(o0)\nrender(o0)')
+    assert.equal(
+        alreadyInSearch.source,
+        'search synth, classicNoisedeck, filter\nmigration 2\nnoise().kaleido().write(o0)\nrender(o0)'
+    )
+    assert.deepEqual(alreadyInSearch.report, [])
+
+    // A custom namespace between classicNoisedeck and filter still requires from(filter, ...).
+    const customBetween = migrate('search classicNoisedeck, user, filter\nnoise().kaleido().write(o0)\nrender(o0)')
+    assert.equal(
+        customBetween.source,
+        'search classicNoisedeck, user, filter\nmigration 2\nnoise().from(filter, kaleido()).write(o0)\nrender(o0)'
+    )
+
+    // A custom namespace before classicNoisedeck may define the same leaf: append the core namespace after classicNoisedeck.
+    const customBefore = migrate('search user, classicNoisedeck\nnoise().kaleido().write(o0)\nrender(o0)')
+    assert.equal(
+        customBefore.source,
+        'search user, classicNoisedeck, filter\nmigration 2\nnoise().kaleido().write(o0)\nrender(o0)'
+    )
+
+    // Negative controls: calls not targeting classicNoisedeck must not be rewritten.
+    for (const [label, src] of [
+        ['custom search only', 'search user\nnoise().kaleido().write(o0)\nrender(o0)'],
+        ['explicit custom from', 'search synth, classicNoisedeck\nnoise().from(user, kaleido()).write(o0)\nrender(o0)'],
+        ['core search only', 'search synth, filter\nnoise().kaleido().write(o0)\nrender(o0)'],
+        ['local let shadows chain head', 'search synth, classicNoisedeck\nlet kaleido = noise(seed: 1)\nkaleido().write(o0)\nrender(o0)']
+    ]) {
+        const res = migrate(src)
+        assert.deepEqual(res.report.filter(e => e.kind === 'renameEffect'), [], `${label}: must not report renameEffect`)
+        assert.doesNotMatch(res.source, /from\(filter,/, `${label}: must not wrap in from(filter, ...)`)
+    }
+})
+
+test('revision 2 rewrites nested calls, let bindings, subchains, and parts without overlapping edits', () => {
+    const nested = migrate(
+        'search synth, classicNoisedeck\n' +
+        'let k = kaleido(seed: 2)\n' +
+        'part p {\n  .cellRefract()\n}\n' +
+        'noise(seed: 1).coalesce(tex: noise(seed: 2).refract(amount: 20)).use(p).k().write(o0)\n' +
+        'render(o0)'
+    )
+    assert.equal(
+        nested.source,
+        'search synth, classicNoisedeck\n' +
+        'migration 2\n' +
+        'let k = from(filter, kaleido(seed: 2))\n' +
+        'part p {\n  .from(filter, cellRefract())\n}\n' +
+        'noise(seed: 1).from(mixer, coalesce(tex: noise(seed: 2).from(filter, refract(amount: 20)))).use(p).k().write(o0)\n' +
+        'render(o0)'
+    )
+    assert.doesNotThrow(() => parse(lex(nested.source)))
+    assert.equal(migrate(nested.source).source, nested.source)
 })

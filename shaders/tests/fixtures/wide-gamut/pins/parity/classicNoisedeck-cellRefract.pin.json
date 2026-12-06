@@ -1,5 +1,5 @@
 {
-  "case": "shaders/effects/classicNoisedeck/cellRefract/parity-case.json",
+  "case": "shaders/tests/fixtures/wide-gamut/cases/parity/classicNoisedeck-cellRefract.json",
   "resolution": [
     64,
     64

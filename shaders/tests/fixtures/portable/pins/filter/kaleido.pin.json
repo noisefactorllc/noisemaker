@@ -1,5 +1,5 @@
 {
-  "case": "shaders/tests/fixtures/portable/render-cases.json#classicNoisedeck/cellRefract",
+  "case": "shaders/tests/fixtures/portable/render-cases.json#filter/kaleido",
   "resolution": [
     64,
     64
@@ -11,24 +11,24 @@
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 2681,
+        "uniqueColors": 387,
         "alpha": [
           255,
           255
         ],
-        "sha256": "d12e8046e88bb63fd972f9605841a4d63f83125521491cb593528d1c684d05e7"
+        "sha256": "93c87afeeff0d4b6068ebf128ab6fc6a14a7491a85be9ef71997ec8cfb6a4044"
       },
       "webgpu": {
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 2681,
+        "uniqueColors": 387,
         "alpha": [
           255,
           255
         ],
-        "sha256": "03f97d753fe36b41d8d64d7c2618f8cc5f85be50bfa9eb80295257f474155157"
+        "sha256": "fabb868d047eaa2733748d4eb3c41c6eeaeddabcf22e3595c813b5905360a869"
       }
     }
   }

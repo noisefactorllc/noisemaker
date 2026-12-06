@@ -55,9 +55,9 @@ const cases = [
       dsl: `search synth, filter\n\n${noise}.rotate(wrap: repeat).write(o0)\nrender(o0)` },
     // The kaleido path that reads rgb2hsv.
     { id: 'kaleido kernel shadow', size: [64, 64],
-      dsl: `search synth, classicNoisedeck\n\n${noise}.kaleido(kernel: shadow, loopOffset: noiseConstant, seed: 2).write(o0)\nrender(o0)` },
+      dsl: `search synth, filter\n\n${noise}.kaleido(kernel: shadow, loopOffset: noiseConstant, seed: 2).write(o0)\nrender(o0)` },
     { id: 'kaleido kernel shadow, sides 3', size: [64, 64],
-      dsl: `search synth, classicNoisedeck\n\n${noise}.kaleido(kernel: shadow, loopOffset: noiseConstant, seed: 2, sides: 3).write(o0)\nrender(o0)` },
+      dsl: `search synth, filter\n\n${noise}.kaleido(kernel: shadow, loopOffset: noiseConstant, seed: 2, sides: 3).write(o0)\nrender(o0)` },
 ]
 
 // rgb2hsv's red-dominant hue must be the GLSL's floored mod. glsl/kaleido.glsl
@@ -72,8 +72,8 @@ const cases = [
 // Dawn on SwiftShader the truncating % only surfaced as a one-level colorLab
 // pixel, and on Metal not beyond its relaxed-math residual.
 const contractEffects = [
-    'classicNoisedeck/kaleido', 'classicNoisedeck/effects', 'classicNoisedeck/cellRefract',
-    'classicNoisedeck/coalesce', 'classicNoisedeck/colorLab', 'classicNoisedeck/lensDistortion',
+    'filter/kaleido', 'classicNoisedeck/effects', 'filter/cellRefract',
+    'mixer/coalesce', 'classicNoisedeck/colorLab', 'classicNoisedeck/lensDistortion',
     'classicNoisedeck/shapeMixer', 'filter/tetraColorArray',
 ]
 for (const effect of contractEffects) {
@@ -99,13 +99,9 @@ const hueWrapSources = {
     'classicNoisedeck/bitEffects': ['glsl', 'wgsl'],
     'classicNoisedeck/caustic': ['glsl', 'wgsl'],
     'classicNoisedeck/cellNoise': ['glsl', 'wgsl'],
-    'classicNoisedeck/cellRefract': ['glsl'],
-    'classicNoisedeck/coalesce': ['glsl'],
     'classicNoisedeck/colorLab': ['glsl'],
-    'classicNoisedeck/composite': ['glsl'],
     'classicNoisedeck/effects': ['glsl', 'wgsl'],
     'classicNoisedeck/fractal': ['glsl', 'wgsl'],
-    'classicNoisedeck/kaleido': ['glsl'],
     'classicNoisedeck/lensDistortion': ['glsl'],
     'classicNoisedeck/moodscape': ['glsl', 'wgsl'],
     'classicNoisedeck/noise': ['glsl'],
@@ -113,8 +109,12 @@ const hueWrapSources = {
     'classicNoisedeck/shapeMixer': ['glsl'],
     'classicNoisedeck/shapes': ['glsl', 'wgsl'],
     'classicNoisedeck/shapes3d': ['glsl', 'wgsl'],
+    'filter/cellRefract': ['glsl'],
     'filter/feedback': ['glsl', 'wgsl'],
+    'filter/kaleido': ['glsl'],
     'filter/prismaticAberration': ['glsl'],
+    'mixer/coalesce': ['glsl'],
+    'mixer/composite': ['glsl'],
 }
 function hsv2rgbSource(source, file) {
     const start = source.search(/^(?:vec3 |fn )hsv2rgb\(/m)
@@ -191,7 +191,7 @@ async function openBackend(backend) {
                 const renderer = new CanvasRenderer({ canvas, width, height,
                     basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
                 await renderer.loadManifest()
-                await renderer.loadEffects(['synth/noise', 'classicNoisedeck/kaleido', 'filter/rotate'])
+                await renderer.loadEffects(['synth/noise', 'filter/kaleido', 'filter/rotate'])
                 renderers.set(key, { canvas, renderer })
             }
             const { canvas, renderer } = renderers.get(key)
@@ -258,12 +258,12 @@ try {
     releaseServer()
 }
 
-assert.deepEqual(failures, [], `filter/rotate and classicNoisedeck/kaleido WebGPU must match WebGL2:\n${failures.join('\n')}`)
+assert.deepEqual(failures, [], `filter/rotate and filter/kaleido WebGPU must match WebGL2:\n${failures.join('\n')}`)
 const tolerated = cases.filter((c) => c.id in measuredTolerance).length
 // Tolerance-widened cases are near results, not passing parity: PASS only
 // describes a fully byte-exact run.
 if (tolerated === 0) {
-    console.log(`PASS filter/rotate wrap and classicNoisedeck/kaleido shadow: ${cases.length} cases byte-exact, on WebGL2 and WebGPU`)
+    console.log(`PASS filter/rotate wrap and filter/kaleido shadow: ${cases.length} cases byte-exact, on WebGL2 and WebGPU`)
 } else {
-    console.log(`NEAR filter/rotate wrap and classicNoisedeck/kaleido shadow: ${cases.length - tolerated} cases byte-exact, ${tolerated} near (within measured tolerance, not parity), on WebGL2 and WebGPU`)
+    console.log(`NEAR filter/rotate wrap and filter/kaleido shadow: ${cases.length - tolerated} cases byte-exact, ${tolerated} near (within measured tolerance, not parity), on WebGL2 and WebGPU`)
 }

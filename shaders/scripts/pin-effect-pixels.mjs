@@ -70,6 +70,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { feedMidiInputs, matchesTargetEffectPass, midiNoteOnMessages, timelineTimes, TIMELINE_DEFAULT_LOOP_SECONDS } from '../../scripts/lib/shader-parity-attestation.mjs'
 import { readW25AwaitingSet, verifyAwaitingReplacement } from '../../scripts/lib/w25-waves.mjs'
+import { MIGRATION_ENTRIES, migrate } from '../src/lang/migration.js'
 import { baselineForGpu, compareFrame, pinCaseErrors, readbackOrder, withGpuBaseline } from './pin-baselines.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -160,10 +161,34 @@ function packageEntries(directory, prefix = '', entries = []) {
     }
     return entries
 }
+const EFFECT_RENAMES = new Map(
+    MIGRATION_ENTRIES
+        .filter((item) => item.kind === 'renameEffect')
+        .map((item) => [item.from.replace('.', '/'), item.to.replace('.', '/')])
+)
+function currentEffectId(id) {
+    let current = id
+    const seen = new Set()
+    while (EFFECT_RENAMES.has(current) && !seen.has(current)) {
+        seen.add(current)
+        current = EFFECT_RENAMES.get(current)
+    }
+    return current
+}
+function migrateHistoricalCase(rawCase) {
+    const effects = Array.isArray(rawCase?.effects) ? rawCase.effects : []
+    if (!effects.some((id) => EFFECT_RENAMES.has(id))) return rawCase
+    return {
+        ...rawCase,
+        effects: [...new Set(effects.map(currentEffectId))],
+        dsl: typeof rawCase.dsl === 'string' ? migrate(rawCase.dsl).source : rawCase.dsl,
+    }
+}
 /** A case of the file, checked, with what the page renders it from. */
 function prepareCase(file, name) {
-    const pinCase = name === null ? file : file?.cases?.[name]
-    if (!pinCase) throw new Error(`${casePath} has no case ${name}`)
+    const rawCase = name === null ? file : file?.cases?.[name]
+    if (!rawCase) throw new Error(`${casePath} has no case ${name}`)
+    const pinCase = migrateHistoricalCase(rawCase)
     // The file the case comes from defines its other fields.
     const caseErrors = pinCaseErrors(pinCase, name ?? pinCase.effects?.at(-1))
     if (caseErrors.length) throw new Error(`pin case is not valid: ${caseErrors.join('; ')}`)

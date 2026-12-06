@@ -21,7 +21,13 @@
 
 /** The entries, in revision order. */
 export const MIGRATION_ENTRIES = Object.freeze([
-    Object.freeze({ revision: 1, kind: 'rule', name: 'camera' })
+    Object.freeze({ revision: 1, kind: 'rule', name: 'camera' }),
+    Object.freeze({ revision: 2, kind: 'rule', name: 'moveEffects' }),
+    Object.freeze({ revision: 2, kind: 'renameEffect', from: 'classicNoisedeck.cellRefract', to: 'filter.cellRefract' }),
+    Object.freeze({ revision: 2, kind: 'renameEffect', from: 'classicNoisedeck.coalesce', to: 'mixer.coalesce' }),
+    Object.freeze({ revision: 2, kind: 'renameEffect', from: 'classicNoisedeck.composite', to: 'mixer.composite' }),
+    Object.freeze({ revision: 2, kind: 'renameEffect', from: 'classicNoisedeck.kaleido', to: 'filter.kaleido' }),
+    Object.freeze({ revision: 2, kind: 'renameEffect', from: 'classicNoisedeck.refract', to: 'filter.refract' })
 ])
 
 /** The current migration revision: the highest revision among the entries. */

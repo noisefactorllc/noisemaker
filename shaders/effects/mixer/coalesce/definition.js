@@ -3,7 +3,7 @@ import { Effect } from '../../../src/runtime/effect.js'
 
 export default new Effect({
     "name": "Coalesce",
-    "namespace": "classicNoisedeck",
+    "namespace": "mixer",
     "func": "coalesce",
     "description": "Coalescing blend effect",
     "tags": [

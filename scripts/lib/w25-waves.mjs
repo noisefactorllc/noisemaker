@@ -47,11 +47,11 @@ export const WAVE_E_IDS = [
 
 export const CLASSIC_NOISEDECK_COURSES = Object.freeze({
     portToCore: [
-        'classicNoisedeck/cellRefract',
-        'classicNoisedeck/coalesce',
-        'classicNoisedeck/composite',
-        'classicNoisedeck/kaleido',
-        'classicNoisedeck/refract',
+        'filter/cellRefract',
+        'filter/kaleido',
+        'filter/refract',
+        'mixer/coalesce',
+        'mixer/composite',
     ],
     merge: {
         'classicNoisedeck/cellNoise': 'synth/cell',

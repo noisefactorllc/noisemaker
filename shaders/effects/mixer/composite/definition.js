@@ -1,8 +1,9 @@
-{
-    "format": "noisemaker-portable-effect",
-    "version": 2,
+// Generated from definition.json by scripts/migrate-portable-effects.mjs. Do not edit.
+import { Effect } from '../../../src/runtime/effect.js'
+
+export default new Effect({
     "name": "Composite",
-    "namespace": "classicNoisedeck",
+    "namespace": "mixer",
     "func": "composite",
     "description": "Multi-layer compositing",
     "tags": [
@@ -80,8 +81,9 @@
             }
         }
     },
-    "passes": {
-        "render": {
+    "passes": [
+        {
+            "name": "render",
             "program": "composite",
             "inputs": {
                 "inputTex": "inputTex",
@@ -94,5 +96,5 @@
                 "fragColor": "outputTex"
             }
         }
-    }
-}
+    ]
+})

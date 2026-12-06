@@ -1,9 +1,8 @@
-// Generated from definition.json by scripts/migrate-portable-effects.mjs. Do not edit.
-import { Effect } from '../../../src/runtime/effect.js'
-
-export default new Effect({
+{
+    "format": "noisemaker-portable-effect",
+    "version": 2,
     "name": "Kaleido",
-    "namespace": "classicNoisedeck",
+    "namespace": "filter",
     "func": "kaleido",
     "description": "Kaleidoscope effect",
     "tags": [
@@ -211,9 +210,8 @@ export default new Effect({
             }
         }
     },
-    "passes": [
-        {
-            "name": "render",
+    "passes": {
+        "render": {
             "program": "kaleido",
             "inputs": {
                 "inputTex": "inputTex"
@@ -222,9 +220,9 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ],
+    },
     "openCategories": [
         "general",
         "animation"
     ]
-})
+}

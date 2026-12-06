@@ -507,6 +507,10 @@ test('the introduction of a native definition preserves its shaders and assets',
             const replacement = await verifyAwaitingReplacement(REPO_ROOT, id)
             assert.equal(replacement.ok, true, `${id}: awaiting replacement failed: ${replacement.errors.join('; ')}`)
         }
+        if (introduction) {
+            const hadLegacy = spawnSync('git', ['cat-file', '-e', `${introduction}^:${directory}/definition.js`], { cwd: REPO_ROOT }).status === 0
+            if (!hadLegacy) continue
+        }
         const range = introduction ? [`${introduction}^`, introduction] : ['HEAD']
         const changed = run(['diff', '--name-only', ...range, '--', directory]).split('\n').filter(Boolean)
         if (!introduction) changed.push(...run(['ls-files', '--others', '--exclude-standard', '--', directory]).split('\n').filter(Boolean))

@@ -98,7 +98,7 @@ const SUITES = [
         ],
     },
     {
-        effect: 'classicNoisedeck.cellRefract',
+        effect: 'filter.cellRefract',
         variants: [
             { param: 'shape', values: [0, 1, 2, 3, 4, 6] },
             { param: 'kernel', values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 100, 110, 120] },
@@ -138,7 +138,7 @@ const SUITES = [
         ],
     },
     {
-        effect: 'classicNoisedeck.kaleido',
+        effect: 'filter.kaleido',
         variants: [
             { param: 'metric', values: [0, 1, 2, 3, 4, 5] },
             { param: 'direction', values: [0, 1, 2] },

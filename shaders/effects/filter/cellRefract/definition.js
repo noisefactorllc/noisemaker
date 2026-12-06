@@ -1,8 +1,9 @@
-{
-    "format": "noisemaker-portable-effect",
-    "version": 2,
+// Generated from definition.json by scripts/migrate-portable-effects.mjs. Do not edit.
+import { Effect } from '../../../src/runtime/effect.js'
+
+export default new Effect({
     "name": "CellRefract",
-    "namespace": "classicNoisedeck",
+    "namespace": "filter",
     "func": "cellRefract",
     "description": "Cell-based refraction",
     "tags": [
@@ -177,8 +178,9 @@
             }
         }
     },
-    "passes": {
-        "render": {
+    "passes": [
+        {
+            "name": "render",
             "program": "cellRefract",
             "inputs": {
                 "inputTex": "inputTex"
@@ -187,5 +189,5 @@
                 "fragColor": "outputTex"
             }
         }
-    }
-}
+    ]
+})

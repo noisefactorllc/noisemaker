@@ -1,5 +1,5 @@
 {
-  "case": "shaders/tests/fixtures/portable/render-cases.json#classicNoisedeck/kaleido",
+  "case": "shaders/tests/fixtures/portable/render-cases.json#mixer/coalesce",
   "resolution": [
     64,
     64
@@ -11,24 +11,24 @@
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 387,
+        "uniqueColors": 4049,
         "alpha": [
           255,
           255
         ],
-        "sha256": "93c87afeeff0d4b6068ebf128ab6fc6a14a7491a85be9ef71997ec8cfb6a4044"
+        "sha256": "6a83c4f31e784e86df73d3dcc21860a919f61bf02d45d45b7cba2893d8ba689e"
       },
       "webgpu": {
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 387,
+        "uniqueColors": 4049,
         "alpha": [
           255,
           255
         ],
-        "sha256": "fabb868d047eaa2733748d4eb3c41c6eeaeddabcf22e3595c813b5905360a869"
+        "sha256": "b5f9192526761c4c00ecef56b49c64d668066022ce614f55c70070c7245cd610"
       }
     }
   }

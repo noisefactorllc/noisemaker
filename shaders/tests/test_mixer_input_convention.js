@@ -3,18 +3,15 @@
  * their second surface as tex.
  *
  * The nd mixers this test first covered were renamed into classicNoisedeck or
- * removed (73ec67c5, a4eeaa88, 9a0fe987). It now covers every current mixer
- * that declares a `tex` surface parameter, in mixer/ and classicNoisedeck/.
+ * removed (73ec67c5, a4eeaa88, 9a0fe987), and coalesce and composite later
+ * moved into mixer/. It covers every current mixer that declares a `tex`
+ * surface parameter in mixer/.
  */
 
 import { existsSync, readdirSync } from 'node:fs'
 
 const effectsRoot = new URL('../effects/', import.meta.url)
-const candidates = [
-    ...readdirSync(new URL('mixer/', effectsRoot)).map((name) => `mixer/${name}`),
-    'classicNoisedeck/coalesce',
-    'classicNoisedeck/composite',
-]
+const candidates = readdirSync(new URL('mixer/', effectsRoot)).map((name) => `mixer/${name}`)
 
 const mixerEffects = []
 for (const id of candidates) {

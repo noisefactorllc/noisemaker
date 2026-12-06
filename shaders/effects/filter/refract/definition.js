@@ -3,7 +3,7 @@ import { Effect } from '../../../src/runtime/effect.js'
 
 export default new Effect({
     "name": "Refract",
-    "namespace": "classicNoisedeck",
+    "namespace": "filter",
     "func": "refract",
     "description": "Refraction distortion",
     "tags": [

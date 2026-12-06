@@ -122,7 +122,8 @@ export const MIGRATED_CAMERA = Object.freeze({ pos: Object.freeze([0, 0, 2]), ta
  * the program the 1.x shader pragma, and no later rule runs.
  */
 const RULES = Object.freeze({
-    camera: (text) => migrateCamera(text)
+    camera: (text) => migrateCamera(text),
+    moveEffects: (text, context) => migrateMoveEffects(text, context)
 })
 
 // ------------------------------------------------------------------ migrate
@@ -163,7 +164,7 @@ export function migrate(source, options = {}) {
     for (const rule of rules) {
         const apply = rule.apply ?? RULES[rule.name]
         if (!apply) throw new Error(`no migration rule named '${rule.name}'`)
-        const result = apply(text)
+        const result = apply(text, { entries, revision: rule.revision })
         report.push(...result.report)
         text = result.source
         if (result.pragma) {
@@ -1102,6 +1103,211 @@ export function migrateCamera(text) {
         }
     } else if (cameraStatements.length && !scene) {
         report.push({ kind: 'skipped', note: 'The program already declares its camera, so no camera statement is written.' })
+    }
+
+    return { source: applyEdits(parseable, edits, text, header), report }
+}
+
+// Built-in namespaces at revision 1, before port-to-core namespace moves. None
+// of the other seven built-in namespaces holds any of the five moved leaf names.
+const BUILTIN_PRE_MOVE_NAMESPACES = new Set([
+    'synth', 'filter', 'mixer', 'render', 'points', 'synth3d', 'filter3d', 'classicNoisedeck'
+])
+
+// Walk an AST while tracking the enclosing `let` names visible at each node,
+// so a chain head calling a `let`-bound value is not mistaken for an effect.
+function walkWithLets(node, visit, outerLets = new Set()) {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) {
+        for (const item of node) walkWithLets(item, visit, outerLets)
+        return
+    }
+    if (node.type === 'Program') {
+        const lets = new Set(outerLets)
+        for (const v of node.vars ?? []) {
+            if (v?.type === 'VarAssign' && typeof v.name === 'string') lets.add(v.name)
+        }
+        for (const [key, value] of Object.entries(node)) {
+            if (key === 'loc') continue
+            walkWithLets(value, visit, lets)
+        }
+        return
+    }
+    if (node.type === 'PartDecl') {
+        const lets = new Set(outerLets)
+        for (const item of node.body ?? []) {
+            if (item?.type === 'VarAssign' && typeof item.name === 'string') lets.add(item.name)
+        }
+        for (const [key, value] of Object.entries(node)) {
+            if (key === 'loc') continue
+            walkWithLets(value, visit, lets)
+        }
+        return
+    }
+    if (typeof node.type === 'string') visit(node, outerLets)
+    for (const [key, value] of Object.entries(node)) {
+        if (key === 'loc') continue
+        walkWithLets(value, visit, outerLets)
+    }
+}
+
+// Locate the namespace token span `[nsStart, nsEnd]` inside `from(ns, call())`
+// working backwards from the call-name token `callIndex`.
+function fromNamespaceSpan(tokens, callIndex) {
+    const comma = previousSignificant(tokens, callIndex, true)
+    if (comma < 0 || tokens[comma]?.type !== 'COMMA') return null
+    const nsEnd = previousSignificant(tokens, comma, true)
+    if (nsEnd < 0) return null
+    let nsStart = nsEnd
+    for (;;) {
+        const prev = previousSignificant(tokens, nsStart, true)
+        if (prev >= 0 && tokens[prev]?.type === 'DOT') {
+            const seg = previousSignificant(tokens, prev, true)
+            if (seg < 0) return null
+            nsStart = seg
+        } else {
+            break
+        }
+    }
+    const open = previousSignificant(tokens, nsStart, true)
+    const fromTok = open >= 0 ? previousSignificant(tokens, open, true) : -1
+    if (open < 0 || tokens[open]?.type !== 'LPAREN' || fromTok < 0 || tokens[fromTok]?.lexeme !== 'from') return null
+    return { nsStart, nsEnd }
+}
+
+/**
+ * Migrate calls whose pre-move resolution targets an effect renamed by
+ * `renameEffect` entries at `revision`.
+ *
+ * - Explicit `from(oldNs, call(...))` rewrites the namespace (and leaf name if
+ *   renamed) in place.
+ * - A bare call that resolved to `oldNs.leaf` via `search` keeps the same
+ *   effect without disturbing other calls: when no non-built-in namespace
+ *   precedes `oldNs`, the call wraps in `from(newNs, ...)` unless `newNs` is
+ *   already unambiguously reached through `search`; when a non-built-in
+ *   namespace precedes `oldNs` (so that namespace might shadow `leaf`), `newNs`
+ *   is appended to `search` if absent so both custom and built-in calls keep
+ *   their prior resolution.
+ */
+function migrateMoveEffects(text, { entries = MIGRATION_ENTRIES, revision } = {}) {
+    const rawMoves = entries.filter(e => e.kind === 'renameEffect' && e.revision === revision)
+    if (!rawMoves.length) return { source: text, report: [] }
+
+    const movesByLeaf = new Map()
+    for (const entry of rawMoves) {
+        const fromDot = entry.from.lastIndexOf('.')
+        const toDot = entry.to.lastIndexOf('.')
+        if (fromDot <= 0 || toDot <= 0) continue
+        const move = {
+            from: entry.from,
+            to: entry.to,
+            fromNs: entry.from.slice(0, fromDot),
+            fromLeaf: entry.from.slice(fromDot + 1),
+            toNs: entry.to.slice(0, toDot),
+            toLeaf: entry.to.slice(toDot + 1)
+        }
+        if (!movesByLeaf.has(move.fromLeaf)) movesByLeaf.set(move.fromLeaf, [])
+        movesByLeaf.get(move.fromLeaf).push(move)
+    }
+    if (!movesByLeaf.size) return { source: text, report: [] }
+
+    const header = readHeader(text)
+    const parseable = parseableText(text, header)
+    let ast
+    try {
+        ast = parse(lex(parseable))
+    } catch {
+        return { source: text, report: [] }
+    }
+
+    const src = new Source(parseable)
+    const searchOrder = ast.namespace?.searchOrder ?? []
+    const edits = []
+    const report = []
+    const appendNamespaces = []
+
+    walkWithLets(ast, (node, lets) => {
+        if (node.type !== 'Call') return
+        const candidates = movesByLeaf.get(node.name)
+        if (!candidates?.length) return
+
+        const callIndex = src.indexAt(node.loc)
+        if (callIndex === undefined) return
+        const span = src.args(callIndex)
+        if (!span) return
+
+        if (node.namespace?.fromOverride) {
+            const move = candidates.find(m => m.fromNs === node.namespace.name)
+            if (!move) return
+            const nsSpan = fromNamespaceSpan(src.tokens, callIndex)
+            if (!nsSpan) return
+            edits.push({ start: src.start(nsSpan.nsStart), end: src.end(nsSpan.nsEnd), text: move.toNs })
+            if (move.fromLeaf !== move.toLeaf) {
+                edits.push({ start: src.start(callIndex), end: src.end(callIndex), text: move.toLeaf })
+            }
+            report.push({
+                kind: 'renameEffect',
+                line: node.loc.line,
+                from: move.from,
+                to: move.to,
+                note: `Migrated ${move.from} to ${move.to}.`
+            })
+            return
+        }
+
+        const prevTok = previousSignificant(src.tokens, callIndex)
+        const isChainHead = prevTok?.type !== 'DOT'
+        if (isChainHead && lets.has(node.name)) return
+
+        let matched = null
+        let fromIdx = Infinity
+        for (const move of candidates) {
+            const idx = searchOrder.indexOf(move.fromNs)
+            if (idx !== -1 && idx < fromIdx) {
+                fromIdx = idx
+                matched = move
+            }
+        }
+        if (!matched) return
+
+        const hasCustomBeforeFrom = searchOrder.slice(0, fromIdx).some(ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
+        const toIdx = searchOrder.indexOf(matched.toNs)
+        const hasCustomBeforeTo = toIdx !== -1 && searchOrder.slice(0, toIdx).some(ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
+
+        if (!hasCustomBeforeFrom) {
+            if (toIdx !== -1 && !hasCustomBeforeTo && matched.fromLeaf === matched.toLeaf) {
+                return
+            }
+            if (matched.fromLeaf === matched.toLeaf) {
+                edits.push({ start: src.start(callIndex), end: src.start(callIndex), text: `from(${matched.toNs}, ` })
+            } else {
+                edits.push({ start: src.start(callIndex), end: src.end(callIndex), text: `from(${matched.toNs}, ${matched.toLeaf}` })
+            }
+            edits.push({ start: src.end(span.close), end: src.end(span.close), text: ')' })
+            report.push({
+                kind: 'renameEffect',
+                line: node.loc.line,
+                from: matched.from,
+                to: matched.to,
+                note: `Migrated ${matched.from} to ${matched.to}.`
+            })
+        } else if (toIdx === -1 && matched.fromLeaf === matched.toLeaf) {
+            if (!appendNamespaces.includes(matched.toNs)) {
+                appendNamespaces.push(matched.toNs)
+            }
+            report.push({
+                kind: 'renameEffect',
+                line: node.loc.line,
+                from: matched.from,
+                to: matched.to,
+                note: `Added ${matched.toNs} to search so ${matched.from} resolves to ${matched.to} when not shadowed.`
+            })
+        }
+    })
+
+    if (appendNamespaces.length && header.search?.last !== undefined && header.search.last >= 0) {
+        const at = src.end(header.search.last)
+        edits.push({ start: at, end: at, text: `, ${appendNamespaces.join(', ')}` })
     }
 
     return { source: applyEdits(parseable, edits, text, header), report }

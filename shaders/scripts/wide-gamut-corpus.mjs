@@ -59,6 +59,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { extractEffectNamesFromDsl } from '../../demo/shaders/lib/demo-ui.js'
+import { MIGRATION_ENTRIES, migrate } from '../src/lang/migration.js'
 import { DISPLAY_P3_TO_SRGB, SRGB_TO_DISPLAY_P3, decodeSrgb, displayP3ToSrgb, encodeSrgb, presentDisplayP3 } from '../src/runtime/display-p3-conversion.js'
 import { matchesTargetEffectPass, timelineTimes, TIMELINE_DEFAULT_LOOP_SECONDS } from '../../scripts/lib/shader-parity-attestation.mjs'
 
@@ -201,9 +202,34 @@ export function canvasCases() {
 /** The backends a case runs on. */
 export const caseBackends = pinCase => pinCase.backends ?? ['webgl2', 'webgpu']
 
+const EFFECT_RENAMES = new Map(
+    MIGRATION_ENTRIES
+        .filter((item) => item.kind === 'renameEffect')
+        .map((item) => [item.from.replace('.', '/'), item.to.replace('.', '/')])
+)
+function currentEffectId(id) {
+    let current = id
+    const seen = new Set()
+    while (EFFECT_RENAMES.has(current) && !seen.has(current)) {
+        seen.add(current)
+        current = EFFECT_RENAMES.get(current)
+    }
+    return current
+}
+function migrateHistoricalCase(rawCase) {
+    const effects = Array.isArray(rawCase?.effects) ? rawCase.effects : []
+    if (!effects.some((id) => EFFECT_RENAMES.has(id))) return rawCase
+    return {
+        ...rawCase,
+        effects: [...new Set(effects.map(currentEffectId))],
+        dsl: typeof rawCase.dsl === 'string' ? migrate(rawCase.dsl).source : rawCase.dsl,
+    }
+}
+
 // The page script that renders a case as the pin tool does: the renderer, its
 // effects, the program, and the case's texture and mesh inputs.
-function caseSetup(baseUrl, pinCase, preferWebGPU, colorOutput) {
+function caseSetup(baseUrl, rawCase, preferWebGPU, colorOutput) {
+    const pinCase = migrateHistoricalCase(rawCase)
     const [width, height] = pinCase.resolution
     const times = pinCase.timeline ? timelineTimes(pinCase.timeline) : [0]
     const loopSeconds = pinCase.timeline?.loopSeconds ?? TIMELINE_DEFAULT_LOOP_SECONDS

@@ -1116,7 +1116,11 @@ function unparseCall(call, options = {}) {
  * @returns {string} DSL source for the chain
  */
 function unparseChain(chain, options = {}) {
-    const parts = chain.map((call, idx) => unparseCall(call, { ...options, indent: idx === 0 ? 0 : 2 }))
+    const parts = chain.map((call, idx) => {
+        const rendered = unparseCall(call, { ...options, indent: idx === 0 ? 0 : 2 })
+        const ns = call?.namespace?.fromOverride ? (call.namespace.resolved || call.namespace.name) : null
+        return ns ? `from(${ns}, ${rendered})` : rendered
+    })
     // Join with line break after closing paren, 2-space indent on next line
     return parts.join('\n  .')
 }
@@ -1306,7 +1310,7 @@ function formatLetExpr(expr, options = {}) {
             }
             return `audio(${parts.join(', ')})`
         }
-        case 'Call':
+        case 'Call': {
             // A vector constructor with a bound component is a value, not an
             // effect call: its osc(), midi() and audio() arguments are parser
             // nodes, which unparseCall would format as compiled values
@@ -1316,7 +1320,10 @@ function formatLetExpr(expr, options = {}) {
                 (expr.args || []).some(arg => arg?.type === 'Oscillator' || arg?.type === 'Midi' || arg?.type === 'Audio')) {
                 return `${expr.name}(${(expr.args || []).map(arg => formatLetExpr(arg, options)).join(', ')})`
             }
-            return unparseCall(expr, callHasLetAstExpression(expr) ? { ...options, letArguments: true } : options)
+            const rendered = unparseCall(expr, callHasLetAstExpression(expr) ? { ...options, letArguments: true } : options)
+            const ns = expr?.namespace?.fromOverride ? (expr.namespace.resolved || expr.namespace.name) : null
+            return ns ? `from(${ns}, ${rendered})` : rendered
+        }
         case 'Chain':
             return unparseChain(expr.chain, options)
         case 'Func':

@@ -1,5 +1,5 @@
 {
-  "case": "shaders/effects/classicNoisedeck/kaleido/parity-case.json",
+  "case": "shaders/tests/fixtures/wide-gamut/cases/parity/classicNoisedeck-kaleido.json",
   "resolution": [
     64,
     64

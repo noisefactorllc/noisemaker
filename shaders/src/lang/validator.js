@@ -985,6 +985,7 @@ export function validate(ast, options = {}) {
                     for (const [k, v] of Object.entries(call.kwargs)) mergedKw[k] = v
                 }
                 const merged = {type:'Call', name: val.name, args: mergedArgs}
+                if (val.namespace) merged.namespace = val.namespace
                 // Keywords and positionals that meet only through this merge
                 // are not a call in the mixed form: neither part is written
                 // that way, so the positionals bind by index (see the binding
@@ -1245,6 +1246,7 @@ export function validate(ast, options = {}) {
                 // handed to the scene compiler as raw AST, and it reports errors
                 // from `loc`; without this every scene error says line 0 col 0.
                 if (c.loc) mappedCall.loc = c.loc
+                if (c.namespace) mappedCall.namespace = c.namespace
                 if (c.positionalsByIndex) mappedCall.positionalsByIndex = c.positionalsByIndex
                 if (c.letApplied) mappedCall.letApplied = true
                 copyLetMarks(c, mappedCall)
@@ -1274,6 +1276,7 @@ export function validate(ast, options = {}) {
             const mappedArgs = node.args.map(a => substitute(a, resolving))
             let mappedCall = {type:'Call', name:node.name, args:mappedArgs}
             if (node.loc) mappedCall.loc = node.loc
+            if (node.namespace) mappedCall.namespace = node.namespace
             if (node.positionalsByIndex) mappedCall.positionalsByIndex = node.positionalsByIndex
             if (node.letApplied) mappedCall.letApplied = true
             copyLetMarks(node, mappedCall)

@@ -9,13 +9,17 @@ import test from 'node:test'
 
 register(new URL('./seeded-draw-log-hooks.mjs', import.meta.url))
 
-const { CanvasRenderer, compile, registerStarterOps } = await import('../src/index.js')
+const { CanvasRenderer, compile, unparse, migrate, getEffect, registerStarterOps, MIGRATION_ENTRIES } = await import('../src/index.js')
 const { mergeIntoEnums } = await import('../src/lang/enums.js')
 const { ops, registerOp } = await import('../src/lang/ops.js')
 const { registerParamAliases } = await import('../src/lang/paramAliases.js')
 
 const renderer = new CanvasRenderer()
-for (const id of ['filter/tint', 'synth/noise']) {
+for (const id of [
+    'filter/tint', 'synth/noise', 'synth/gradient',
+    'filter/cellRefract', 'filter/kaleido', 'filter/refract',
+    'mixer/coalesce', 'mixer/composite',
+]) {
     const { default: exported } = await import(`../effects/${id}/definition.js`)
     const instance = typeof exported === 'function' ? new exported() : exported
     const namespace = id.slice(0, id.indexOf('/'))
@@ -86,4 +90,86 @@ test('an input that is renamed draws under its first name, migrated or resolved 
 test('with no rename entries, keys are the names as written', () => {
     const plain = drawsOf('search synth\nseed 7\nnoise(scaleX: rand(1, 9)).write(o0)\nrender(o0)')
     assert.deepEqual(plain.keys, ['synth.noise@noise_1/scaleX', 'synth.noise@noise_1/seed/inherit'])
+})
+
+test('all five moved classicNoisedeck effects preserve draw keys, inherited seeds, and unparse round-trip', () => {
+    const moved = [
+        {
+            oldOp: 'classicNoisedeck.cellRefract',
+            newOp: 'filter.cellRefract',
+            src: 'search synth, classicNoisedeck\nseed 5\nnoise(seed: 1).cellRefract(amount: rand(10, 50)).write(o0)\nnoise(seed: 1).cellRefract(amount: rand(10, 50), _id: "cr").write(o1)\nnoise(seed: 1).cellRefract(amount: rand(10, 50), _seed: 9).write(o2)\nrender(o0)',
+            expectKeys: ['classicNoisedeck.cellRefract@cellRefract_1/amount', 'classicNoisedeck.cellRefract@cellRefract_1/seed/inherit', 'classicNoisedeck.cellRefract@cr/amount', 'classicNoisedeck.cellRefract@cr/seed/inherit', 'classicNoisedeck.cellRefract/amount', 'classicNoisedeck.cellRefract/seed/inherit']
+        },
+        {
+            oldOp: 'classicNoisedeck.kaleido',
+            newOp: 'filter.kaleido',
+            src: 'search synth, classicNoisedeck\nseed 5\nlet k = kaleido(sides: 6)\nnoise(seed: 1).k(metric: randInt(0, 5)).write(o0)\nnoise(seed: 1).kaleido(sides: randInt(2, 8), _id: "kal").write(o1)\nnoise(seed: 1).kaleido(sides: randInt(2, 8), _seed: 11).write(o2)\nrender(o0)',
+            expectKeys: ['let:k/classicNoisedeck.kaleido@kaleido_1/metric', 'let:k/classicNoisedeck.kaleido@kaleido_1/seed/inherit', 'classicNoisedeck.kaleido@kal/sides', 'classicNoisedeck.kaleido@kal/seed/inherit', 'classicNoisedeck.kaleido/sides', 'classicNoisedeck.kaleido/seed/inherit']
+        },
+        {
+            oldOp: 'classicNoisedeck.refract',
+            newOp: 'filter.refract',
+            src: 'search synth, classicNoisedeck\nseed 5\npart p {\n  .refract(amount: rand(10, 40))\n}\nnoise(seed: 1).use(p).write(o0)\nnoise(seed: 1).refract(amount: rand(10, 40), _id: "ref").write(o1)\nnoise(seed: 1).refract(amount: rand(10, 40), _seed: 3).write(o2)\nrender(o0)',
+            expectKeys: ['classicNoisedeck.refract@ref/amount', 'classicNoisedeck.refract/amount']
+        },
+        {
+            oldOp: 'classicNoisedeck.coalesce',
+            newOp: 'mixer.coalesce',
+            src: 'search synth, classicNoisedeck\nseed 5\nnoise(seed: 1).coalesce(tex: noise(seed: 2).refract(amount: rand(10, 40)), mix: rand(20, 80)).write(o0)\nrender(o0)',
+            expectKeys: ['classicNoisedeck.coalesce@coalesce_1/mix', 'classicNoisedeck.coalesce@coalesce_1/tex/e:classicNoisedeck.refract/amount']
+        },
+        {
+            oldOp: 'classicNoisedeck.composite',
+            newOp: 'mixer.composite',
+            src: 'search synth, classicNoisedeck\nseed 5\nnoise(seed: 1).write(o0)\ngradient(seed: 1).composite(tex: o0, mix: rand(10, 90), _id: "comp").write(o1)\ngradient(seed: 1).composite(tex: o0, mix: rand(10, 90), _seed: 13).write(o2)\nrender(o1)',
+            expectKeys: ['classicNoisedeck.composite@comp/mix', 'classicNoisedeck.composite/mix']
+        }
+    ]
+
+    // Temporarily register the pre-move ops to measure exact pre-move draws.
+    for (const { oldOp, newOp } of moved) {
+        registerOp(oldOp, ops[newOp])
+    }
+    const beforeByOp = new Map()
+    try {
+        for (const item of moved) {
+            beforeByOp.set(item.oldOp, drawsOf(item.src, { migrationEntries: [] }))
+        }
+    } finally {
+        for (const { oldOp } of moved) {
+            delete ops[oldOp]
+        }
+    }
+
+    for (const item of moved) {
+        const before = beforeByOp.get(item.oldOp)
+        const migrated = migrate(item.src)
+        assert.equal(migrated.changed, true, item.oldOp)
+        const after = drawsOf(migrated.source)
+        assert.deepEqual(after.keys, before.keys, `${item.oldOp}: migrated draw keys match pre-move`)
+        assert.deepEqual(after.values, before.values, `${item.oldOp}: migrated draw values match pre-move`)
+        for (const expectedKey of item.expectKeys) {
+            assert.ok(after.keys.includes(expectedKey), `${item.oldOp}: missing expected draw key ${expectedKey} in ${JSON.stringify(after.keys)}`)
+        }
+        const saved = unparse(after.compiled, {}, { getEffectDef: getEffect })
+        const reparsed = drawsOf(saved)
+        assert.deepEqual(reparsed.keys, before.keys, `${item.oldOp}: saved/unparsed draw keys match pre-move`)
+        assert.deepEqual(reparsed.values, before.values, `${item.oldOp}: saved/unparsed draw values match pre-move`)
+    }
+
+    // Multi-hop rename chain still keys under the first name (classicNoisedeck.kaleido).
+    registerOp('filter.kaleidoNext', ops['filter.kaleido'])
+    try {
+        const chainEntries = [
+            ...MIGRATION_ENTRIES,
+            { revision: 3, kind: 'renameEffect', from: 'filter.kaleido', to: 'filter.kaleidoNext' }
+        ]
+        const before = beforeByOp.get('classicNoisedeck.kaleido')
+        const twoHop = 'search synth, filter\nmigration 3\nseed 5\nlet k = kaleidoNext(sides: 6)\nnoise(seed: 1).k(metric: randInt(0, 5)).write(o0)\nnoise(seed: 1).kaleidoNext(sides: randInt(2, 8), _id: "kal").write(o1)\nnoise(seed: 1).kaleidoNext(sides: randInt(2, 8), _seed: 11).write(o2)\nrender(o0)'
+        const after = drawsOf(twoHop, { migrationEntries: chainEntries })
+        assert.deepEqual(after.keys, before.keys, 'two-hop rename chain keeps original classicNoisedeck.kaleido draw keys')
+        assert.deepEqual(after.values, before.values, 'two-hop rename chain keeps original draw values')
+    } finally {
+        delete ops['filter.kaleidoNext']
+    }
 })

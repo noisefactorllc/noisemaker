@@ -2,7 +2,7 @@
     "format": "noisemaker-portable-effect",
     "version": 2,
     "name": "Refract",
-    "namespace": "classicNoisedeck",
+    "namespace": "filter",
     "func": "refract",
     "description": "Refraction distortion",
     "tags": [

@@ -137,13 +137,13 @@ test('scope-set filters exclude integer-only hashes and declaration-only time un
     )
 
     const declaredOnlyTimeIds = [
-        'classicNoisedeck/coalesce',
-        'classicNoisedeck/composite',
-        'classicNoisedeck/refract',
         'filter/chromaticAberration',
         'filter/pixelSort',
+        'filter/refract',
         'filter/simpleAberration',
         'filter/spatter',
+        'mixer/coalesce',
+        'mixer/composite',
     ]
     for (const id of declaredOnlyTimeIds) {
         assert.equal(
