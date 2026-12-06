@@ -393,3 +393,119 @@ test('catalog starters check passes with zero expected failures', async () => {
     })
     assert.equal(cli.status, 0, `${cli.stdout}\n${cli.stderr}`)
 })
+
+test('inline starter particle-surface seam forwards emitter inline inputs and isolates per-step flags', async () => {
+    const renderer = new CanvasRenderer()
+    const noopGlsl = '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n'
+    const noopWgsl = '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }\n'
+
+    await renderer.registerPortableEffect({
+        format: 'noisemaker-portable-effect',
+        version: 2,
+        name: 'InlineParticleEmitter',
+        namespace: 'user',
+        func: 'inlineParticleEmitter',
+        starter: true,
+        textures: {
+            global_xyz: { width: 16, height: 16, format: 'rgba16f' },
+            global_vel: { width: 16, height: 16, format: 'rgba16f' },
+            global_rgba: { width: 16, height: 16, format: 'rgba16f' },
+        },
+        outputXyz: 'global_xyz',
+        outputVel: 'global_vel',
+        outputRgba: 'global_rgba',
+        cooperatingGroups: [
+            {
+                group: 'particles',
+                role: 'owner',
+                resources: {
+                    global_xyz: 'write',
+                    global_vel: 'write',
+                    global_rgba: 'write',
+                },
+            },
+        ],
+        globals: {
+            heightTex: { type: 'surface', default: 'none', colorModeUniform: 'fieldActive' },
+            diffuseTex: { type: 'surface', default: 'none', colorModeUniform: 'diffuseActive' },
+        },
+        passes: {
+            emit: {
+                program: 'main',
+                inputs: { inputTex: 'inputTex', heightTex: 'heightTex', diffuseTex: 'diffuseTex' },
+                outputs: { fragColor: 'outputTex' },
+            },
+        },
+        shaders: { main: { glsl: noopGlsl, wgsl: noopWgsl } },
+    })
+
+    await renderer.registerPortableEffect({
+        format: 'noisemaker-portable-effect',
+        version: 2,
+        name: 'InlineParticleBehavior',
+        namespace: 'user',
+        func: 'inlineParticleBehavior',
+        starter: true,
+        outputXyz: 'global_xyz',
+        outputVel: 'global_vel',
+        outputRgba: 'global_rgba',
+        cooperatingGroups: [
+            {
+                group: 'particles',
+                role: 'reader-writer',
+                resources: {
+                    global_xyz: 'read-write',
+                    global_vel: 'read-write',
+                    global_rgba: 'read-write',
+                },
+            },
+        ],
+        globals: {
+            heightTex: { type: 'surface', default: 'none', colorModeUniform: 'fieldActive' },
+            diffuseTex: { type: 'surface', default: 'none', colorModeUniform: 'diffuseActive' },
+        },
+        passes: {
+            step: {
+                program: 'main',
+                inputs: { inputTex: 'inputTex', heightTex: 'heightTex', diffuseTex: 'diffuseTex' },
+                outputs: { fragColor: 'outputTex' },
+            },
+        },
+        shaders: { main: { glsl: noopGlsl, wgsl: noopWgsl } },
+    })
+
+    // 1. Inline-bound surface on a particle emitter forwards to downstream behaviors.
+    const { graph: fwdGraph } = expandNoErrors(
+        'search user, synth, points, render\nsolid().inlineParticleEmitter().flow().pointsRender().write(o0)\nrender(o0)'
+    )
+    const solidOut = Object.values(fwdGraph.passes.find(p => p.effectFunc === 'solid').outputs)[0]
+    const emitterPass = fwdGraph.passes.find(p => p.effectFunc === 'inlineParticleEmitter')
+    const flowAfterEmitter = fwdGraph.passes.find(p => p.effectFunc === 'flow' && p.inputs && 'heightTex' in p.inputs)
+    assert.equal(emitterPass.inputs.heightTex, solidOut)
+    assert.equal(emitterPass.uniforms.fieldActive, 1)
+    assert.equal(flowAfterEmitter.inputs.heightTex, solidOut, 'downstream flow inherits emitter inline-bound heightTex')
+    assert.equal(flowAfterEmitter.uniforms.fieldActive, 1)
+    assert.equal(flowAfterEmitter.uniforms.diffuseActive, 0)
+
+    // 2. Inline-bound surface on a downstream particle member acts as an explicit override
+    //    (does not inherit emitter's surface) and keeps fieldActive per-step without leaking.
+    const { graph: ovrGraph } = expandNoErrors(
+        'search user, synth, points, render\nsolid().write(o1)\nnoise().pointsEmit(heightTex: read(o1)).inlineParticleBehavior().flow().pointsRender().write(o0)\nrender(o0)'
+    )
+    const ovrBehavior = ovrGraph.passes.find(p => p.effectFunc === 'inlineParticleBehavior')
+    const ovrFlow = ovrGraph.passes.find(p => p.effectFunc === 'flow' && p.inputs && 'heightTex' in p.inputs)
+    assert.notEqual(ovrBehavior.inputs.heightTex, 'global_o1', 'inline-bound heightTex overrides emitter forwarding')
+    assert.equal(ovrBehavior.inlineInputs?.heightTex, ovrBehavior.inputs.heightTex)
+    assert.equal(ovrBehavior.uniforms.fieldActive, 1)
+    assert.equal(ovrFlow.inputs.heightTex, 'global_o1', 'subsequent flow still inherits emitter heightTex')
+
+    // 3. When emitter leaves heightTex unset (fieldActive = 0), an inline-bound member sets
+    //    fieldActive = 1 on its own step only and never leaks fieldActive = 1 to later behaviors.
+    const { graph: isoGraph } = expandNoErrors(
+        'search user, synth, points, render\nnoise().pointsEmit().inlineParticleBehavior().flow().pointsRender().write(o0)\nrender(o0)'
+    )
+    const isoBehavior = isoGraph.passes.find(p => p.effectFunc === 'inlineParticleBehavior')
+    const isoFlow = isoGraph.passes.find(p => p.effectFunc === 'flow' && p.inputs && 'heightTex' in p.inputs)
+    assert.equal(isoBehavior.uniforms.fieldActive, 1)
+    assert.equal(isoFlow.uniforms.fieldActive, 0, 'inline member fieldActive must not leak into pipelineUniforms')
+})
