@@ -1214,7 +1214,7 @@ The DSL provides symmetric operations for reading and writing textures:
 
 * **read3d(vol):** Single-arg form for passing volume or geometry references to effect parameters.
   
-  - Example: ``cellularAutomata3d(source: read3d(vol0), geoSource: read3d(geo0))``
+  - Example: ``cellularAutomata3d(seedVol: read3d(vol0), seedGeo: read3d(geo0))``
   - This mirrors the 2D ``read(o0)`` pattern for surface parameters.
 
 Surfaces and Outputs
@@ -1227,7 +1227,7 @@ The DSL allows writing to named outputs (Surfaces) and reading from them.
 * **Global Surfaces:** ``o0``-``o7`` are persistent 2D textures.
 * **Output:** ``.write(o0)`` marks the chain as writing to ``o0``.
 * **Input:** ``read(o0)`` creates a read dependency on ``o0``.
-* **None:** ``none`` disables a surface parameter (e.g., ``effect(tex: none)``).
+* **None:** ``none`` disables a surface parameter (e.g., ``blendMode(blendTex: none)``).
 
 **3D Volume Surfaces:**
 
@@ -1236,7 +1236,7 @@ The DSL allows writing to named outputs (Surfaces) and reading from them.
 * **Output:** ``.write3d(vol0, geo0)`` writes 3D volume data and geometry to the specified surfaces.
 * **Input (starter):** ``read3d(vol0, geo0)`` reads from a volume and its geometry buffer to start a chain.
 * **Input (param):** ``read3d(vol0)`` or ``read3d(geo0)`` passes a reference to an effect parameter.
-* **None:** ``none`` disables a volume/geometry parameter (e.g., ``cellularAutomata3d(source: none)``).
+* **None:** ``none`` disables a volume/geometry parameter (e.g., ``cellularAutomata3d(seedVol: none)``).
 
 The geometry buffers store precomputed raymarching results (xyz=surface normal, w=depth), enabling downstream post-processing effects without re-raymarching.
 
@@ -1276,7 +1276,7 @@ The ``pointsEmit`` and ``pointsRender`` wrappers manage these surfaces. Behavior
     await canvas.loadEffects(['render/meshLoader', 'render/meshRender'])
     await canvas.compile(`
         search render
-        meshLoader().meshRender(rotateX: 40, rotateY: 30).write(o0)
+        meshLoader().meshRender(rotation: vec3(-40, -30, 0)).write(o0)
         render(o0)
     `)
     const loaded = await canvas.loadGLTFFromURL('model.glb', 'mesh0')

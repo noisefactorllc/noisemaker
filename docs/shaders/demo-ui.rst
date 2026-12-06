@@ -148,7 +148,7 @@ Compose effects using a chainable DSL:
    search synth, mixer
    noise().write(o0)
    noise(seed: 42).write(o1)
-   read(o0).blendMode(tex: read(o1), mode: mix).write(o2)
+   read(o0).blendMode(blendTex: read(o1), mode: mix).write(o2)
    render(o2)
 
 See :doc:`language` for full DSL specification.

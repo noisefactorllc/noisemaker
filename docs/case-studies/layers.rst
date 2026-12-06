@@ -25,13 +25,13 @@ The top layer is noise in overlay mode at 60% opacity: [L2]_
 
    solid(color: #000000, alpha: 0).write(o1)
    media().write(o2)
-   read(o1).blendMode(tex: read(o2), mode: mix, mix: 100).write(o3)
+   read(o1).blendMode(blendTex: read(o2), mode: mix, mix: 100).write(o3)
 
    read(o3).blur(radiusX: 8, radiusY: 8).write(o1)
-   read(o3).blendMode(tex: read(o1), mode: mix, mix: 100).write(o2)
+   read(o3).blendMode(blendTex: read(o1), mode: mix, mix: 100).write(o2)
 
    noise(scaleX: 4, scaleY: 4).write(o3)
-   read(o2).blendMode(tex: read(o3), mode: overlay, mix: -40).write(o1)
+   read(o2).blendMode(blendTex: read(o3), mode: overlay, mix: -40).write(o1)
 
    render(o1)
 

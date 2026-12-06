@@ -377,9 +377,9 @@ texture or a procedural shape, size and rotation variation, and (in
    * - ``shapeMode``
      - enum
      - texture
-     - Billboard fill: ``texture`` (sample ``tex``), or a procedural SDF shape
+     - Billboard fill: ``texture`` (sample ``spriteTex``), or a procedural SDF shape
        (circle, ring, square, diamond, triangle, star, soft)
-   * - ``tex``
+   * - ``spriteTex``
      - surface
      - none
      - Sprite texture, used when ``shapeMode`` is ``texture``

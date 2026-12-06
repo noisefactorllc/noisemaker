@@ -1,15 +1,18 @@
 .. _shader-migration:
 
-Migrating Programs to 2.x
-=========================
+Migrating Programs and Effects to 2.x
+=====================================
 
-In 2.x the scene, the landscape renderer (``render/renderLandscape3d``) and the
+In 2.x the scene, the landscape renderer (``render/renderLandscape3d``), the
 particle renderers (``render/pointsRender`` and
-``render/pointsBillboardRender``) view their content through one program
-camera (:ref:`shader-camera`). The renderers' own camera inputs are replaced
-by inputs that place the content in the world. A program written for 1.x
-migrates forward to these inputs. This page is for people with 1.x programs,
-for people with scene programs, and for host developers.
+``render/pointsBillboardRender``), the mesh renderer (``render/meshRender``),
+and the lit volume renderer (``render/renderLit3d``) share one program camera
+(:ref:`shader-camera`). Along with the unified camera, 2.x introduces core
+effect ID moves, canonical input-texture parameter names and unset contracts,
+explicit dropdown display ordering, exact integer coercion for discrete
+parameters, loop-level and tiling declarations, and emitter-level particle
+surfaces. This page documents how to migrate 1.x programs, scene programs,
+custom Portable effects, and host integrations across every landed break.
 
 1.x Programs
 ------------
@@ -29,14 +32,18 @@ release:
 - **The original stays as it was.** ``migrate()`` returns a new text and a
   report, and changes nothing else. It rewrites only the parts of the text that
   a rule changes, so the rest stays as written, comments included.
-- **The migration directive.** The new text carries ``migration 1`` after its
-  ``search`` directive. A program that carries the current revision comes back
-  unchanged, so migrating a migrated program changes nothing. A program at a
-  later revision than the engine's also comes back unchanged, and the report
-  says so.
+- **The migration directive.** A program without a ``migration`` directive is
+  treated as 1.x and migrated on import. ``migrate()`` writes ``migration <N>``
+  after the ``search`` directive (revision 5 covers the unified camera, moved
+  effect IDs, discrete integer rounding, input-texture renames, and
+  ``meshRender`` / ``renderLit3d`` camera migration). A program that carries
+  the current revision comes back unchanged, so migrating a migrated program
+  changes nothing. Every 2.x DSL example below includes ``migration 5`` so a
+  host that migrates on import leaves it unchanged. A program at a later
+  revision than the engine's also comes back unchanged, and the report says so.
 - **The report** is plain data for the host to show or keep. Each entry names
-  the renderer, its line and the input. An entry with ``kind: 'case'`` is one
-  of the cases below, by its number, with the value the migration wrote.
+  the effect, its line and the input. An entry with ``kind: 'case'`` is one of
+  the cases below, by its number, with the value the migration wrote.
 - **The 1.x shaders.** A later release adds a pragma that keeps a program on
   the 1.x shaders, with its 1.x render. The migration already leaves a program
   that declares it unchanged.
@@ -44,8 +51,10 @@ release:
 What the Migration Writes
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-For each of the three renderers, with R the 1.x rotation, F the field of view
-below, and f(x) = 1 / tan(x / 2):
+For each of ``render/renderLandscape3d``, ``render/pointsRender``, and
+``render/pointsBillboardRender``, with R the 1.x rotation, F the field of view
+below, and f(x) = 1 / tan(x / 2) (see :ref:`shader-migration-mesh-lit-camera`
+for ``render/meshRender`` and ``render/renderLit3d``):
 
 .. list-table::
    :header-rows: 1
@@ -114,10 +123,13 @@ migration wrote.
 6. **A value outside its 2.x range,** such as a folded ``zoom`` outside 0.01 to
    100, or a composed ``translation`` beyond ±100 world units under a distant
    scene camera. The value is clamped to its range.
-7. **The landscape's geometry output.** Framing is unchanged, but a later
-   effect that reads the geometry output sees different values. In the
-   isometric mode its depth scale and origin and the frame of its normals
-   change. In a scene program its normals are in the world frame.
+7. **The landscape's geometry output, or composed ``meshRender`` framing.**
+   Framing is unchanged, but a later effect that reads the landscape's geometry
+   output sees different values (in isometric mode its depth scale, origin, and
+   normal frame change; in a scene program its normals are in the world frame),
+   and ``render/meshRender`` composed against an existing program camera is
+   placed 10 units in front of that camera to preserve 1.x orthographic framing
+   and depth range.
 8. **Particles in a tiled export.** 1.x gave them no sub-frustum, so their
    tiles did not join. 2.x does, and in ``flat`` mode it offsets the image by
    the tile, as 2D effects do. This case is a correction.
@@ -175,3 +187,635 @@ For Host Developers
 - **Tiled exports.** The particle renderers use each tile's sub-frustum, so
   their tiles join as the scene's and the landscape's do
   (:doc:`tile-rendering`).
+
+2.x Program and Effect Breaks
+-----------------------------
+
+The sections below cover each landed interface break in 2.x with before and
+after examples for both DSL programs and Portable v2 effect definitions
+(:ref:`portable-format`).
+
+.. _shader-migration-moved-effects:
+
+Moved Effect IDs
+^^^^^^^^^^^^^^^^
+
+The following effects moved out of ``classicNoisedeck`` into core namespaces in 2.x,
+with no change to their rendered output:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 50 50
+
+   * - 1.x ID
+     - 2.x ID
+   * - ``classicNoisedeck/coalesce``
+     - ``mixer/coalesce``
+   * - ``classicNoisedeck/composite``
+     - ``mixer/composite``
+   * - ``classicNoisedeck/kaleido``
+     - ``filter/kaleido``
+   * - ``classicNoisedeck/cellRefract``
+     - ``filter/cellRefract``
+   * - ``classicNoisedeck/refract``
+     - ``filter/refract``
+
+``migrate()`` (revision 2) rewrites calls that resolved to these
+``classicNoisedeck`` IDs — whether through ``search`` order, qualified names,
+or ``from(classicNoisedeck, …)`` — to ``from(filter, …)`` or
+``from(mixer, …)`` while keeping the existing ``search`` directive. Seeded draw
+keys remain bound to the original ``classicNoisedeck.*`` name so deterministic
+draws stay unchanged. Hand-written 2.x programs may instead add ``filter`` or
+``mixer`` to ``search`` and call the effect unqualified.
+
+**Before (1.x):**
+
+.. migration-example moved-effects-before migrate-then-compile-2x
+
+.. code-block:: text
+
+   search synth, classicNoisedeck
+   noise().kaleido(sides: 6).write(o0)
+   render(o0)
+
+**After (``migrate()`` output in 2.x):**
+
+.. migration-example moved-effects-after compile-2x
+
+.. code-block:: text
+
+   search synth, classicNoisedeck
+   migration 5
+   noise().from(filter, kaleido(sides: 6)).write(o0)
+   render(o0)
+
+.. _shader-migration-input-textures:
+
+Input-Texture Names, Aliases, Category, and Unset Behavior
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2.x replaces legacy generic surface, volume, and geometry parameter names
+(``tex``, ``heightMap``, ``source``, ``geoSource``, ``layer0_tex``–``layer7_tex``,
+``zone0_tex``–``zone7_tex``, and the older ``fieldTex`` alias) with
+role-specific camelCase names: ``blendTex``, ``displacementTex``, ``depthTex``,
+``heightTex``, ``colorTex``, ``uvTex``, ``spriteTex``, ``seedTex``,
+``forceTex``, ``baseTex``, ``layer0Tex``–``layer7Tex``,
+``zone0Tex``–``zone7Tex``, ``seedVol``, and ``seedGeo``. Existing role-specific
+names (such as ``diffuseTex``, ``rTex``, ``gTex``, and ``bTex``) are kept
+unchanged.
+
+- **Migration and aliases.** ``migrate()`` (revision 4) rewrites old parameter
+  names to their canonical names while preserving seeded draw keys under the
+  original name and respecting ``search``-order shadowing when a user or custom
+  namespace precedes core. Deprecated parameter aliases remain accepted during
+  the transition window until ``2028-06-01``.
+- **Category and control.** In a Portable v2 ``definition.json``, every surface
+  input declares ``"type": "surface"`` with ``"ui": { "category": "input",
+  "control": "surface", … }``.
+- **Unset behavior.** Each surface input declares an explicit ``"unset"``
+  contract:
+
+  - ``"chain"`` — falls back to the upstream chained ``inputTex``.
+  - ``"black"`` — samples transparent black when unset.
+  - ``"own"`` — preserves the effect's own state or color when unset.
+  - ``"named"`` — defaults to a named global resource (``vol0`` or ``geo0``).
+
+**Before (1.x program using the deprecated ``tex`` alias):**
+
+.. migration-example input-textures-dsl-before migrate-then-compile-2x
+
+.. code-block:: text
+
+   search synth, mixer
+   noise().write(o1)
+   solid(color: #336699).blendMode(tex: read(o1)).write(o0)
+   render(o0)
+
+**After (``migrate()`` output using the canonical ``blendTex`` name):**
+
+.. migration-example input-textures-dsl-after compile-2x
+
+.. code-block:: text
+
+   search synth, mixer
+   migration 5
+   noise().write(o1)
+   solid(color: #336699).blendMode(blendTex: read(o1)).write(o0)
+   render(o0)
+
+**Before (1.x ``mixer/blendMode`` parameter declaration):**
+
+.. migration-example input-textures-def-before portable-v2-global
+
+.. code-block:: json
+
+   {
+     "tex": {
+       "type": "surface",
+       "default": "none",
+       "ui": {
+         "label": "source b"
+       }
+     }
+   }
+
+**After (2.x ``mixer/blendMode`` parameter declaration):**
+
+.. migration-example input-textures-def-after portable-v2-global
+
+.. code-block:: json
+
+   {
+     "blendTex": {
+       "type": "surface",
+       "default": "none",
+       "unset": "black",
+       "ui": {
+         "label": "source b",
+         "control": "surface",
+         "category": "input"
+       }
+     }
+   }
+
+.. _shader-migration-dropdowns:
+
+Dropdown Display Order
+^^^^^^^^^^^^^^^^^^^^^^
+
+Choice parameters in ``definition.json`` map DSL identifiers to shader values
+under ``choices``. When a dropdown has a deliberate non-alphabetical UI order
+(for example, placing ``input`` or ``none`` first, or grouping entries under
+section headers), 2.x declares an explicit ``"displayOrder"`` array on the
+global instead of relying on JSON object key order. Hosts rendering dropdown UI
+sort choices without ``displayOrder`` alphabetically by localized label; the
+engine schema and effect validator accept and preserve ``displayOrder`` when
+declared. DSL choice identifiers do not change.
+
+**Before (1.x ``filter/dither`` ``palette`` relying on implicit key order):**
+
+.. migration-example dropdown-def-before portable-v2-global
+
+.. code-block:: json
+
+   {
+     "palette": {
+       "type": "int",
+       "default": 0,
+       "uniform": "palette",
+       "choices": {
+         "input": 0,
+         "monochrome": 1,
+         "dotMatrixGreen": 2,
+         "amberMonitor": 3,
+         "pico8": 4,
+         "commodore64": 5,
+         "cgaPalette1": 6,
+         "zxSpectrum": 7,
+         "appleII": 8,
+         "ega": 9
+       },
+       "ui": {
+         "label": "palette",
+         "control": "dropdown"
+       }
+     }
+   }
+
+**After (2.x ``filter/dither`` ``palette`` with explicit ``displayOrder``):**
+
+.. migration-example dropdown-def-after portable-v2-global
+
+.. code-block:: json
+
+   {
+     "palette": {
+       "type": "int",
+       "default": 0,
+       "uniform": "palette",
+       "choices": {
+         "input": 0,
+         "monochrome": 1,
+         "dotMatrixGreen": 2,
+         "amberMonitor": 3,
+         "pico8": 4,
+         "commodore64": 5,
+         "cgaPalette1": 6,
+         "zxSpectrum": 7,
+         "appleII": 8,
+         "ega": 9
+       },
+       "displayOrder": [
+         "input",
+         "amberMonitor",
+         "appleII",
+         "cgaPalette1",
+         "commodore64",
+         "dotMatrixGreen",
+         "ega",
+         "monochrome",
+         "pico8",
+         "zxSpectrum"
+       ],
+       "ui": {
+         "label": "palette",
+         "control": "dropdown"
+       }
+     }
+   }
+
+DSL programs keep using the same choice names before and after:
+
+.. migration-example dropdown-dsl-before migrate-then-compile-2x
+
+.. code-block:: text
+
+   search synth, filter
+   noise().dither(palette: pico8).write(o0)
+   render(o0)
+
+.. migration-example dropdown-dsl-after compile-2x
+
+.. code-block:: text
+
+   search synth, filter
+   migration 5
+   noise().dither(palette: pico8).write(o0)
+   render(o0)
+
+.. _shader-migration-int-params:
+
+Integer Parameters and Rounding
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Discrete counts, repetitions, octaves, seeds, and mode indices now declare
+``"type": "int"`` (with ``"step": 1``) instead of ``"type": "float"`` (with or
+without ``"step": 1``).
+
+Because GPU uniforms transport values through 32-bit floats, 2.x enforces an
+exact admission and rounding rule on every ``type: "int"`` parameter:
+
+1. Non-finite inputs (``NaN``, ``Infinity``) and inputs whose raw or rounded
+   magnitude reaches ``2^24`` (``16777216``) are rejected with diagnostic
+   ``S016`` rather than silently clamped.
+2. Valid numbers round via IEEE-754 binary64 ``Math.round(x)`` (ties toward
+   ``+Infinity``, so ``3.5`` rounds to ``4`` and ``-0.5`` rounds to ``0``).
+3. The rounded integer clamps to the parameter's declared ``[min, max]``
+   (emitting ``S002`` when clamped), and ``-0`` canonicalizes to ``+0``.
+
+``migrate()`` (revision 3) rewrites fractional numeric literals on promoted
+parameters (in positional, keyword, and mixed calls) using the same rounding
+and clamping rule. Dynamic expressions (``osc()``, ``rand()``, ``pick()``,
+``midi()``, ``audio()``, variables) are left as written and rounded at runtime.
+
+**Before (1.x program with fractional literals on discrete parameters):**
+
+.. migration-example int-params-dsl-before migrate-then-compile-2x
+
+.. code-block:: text
+
+   search synth
+   modPattern(repeat1: 3.5, repeat2: 2.4).write(o1)
+   osc2d(rotation: -0.4).write(o0)
+   render(o0)
+
+**After (``migrate()`` output with exact integer literals):**
+
+.. migration-example int-params-dsl-after compile-2x
+
+.. code-block:: text
+
+   search synth
+   migration 5
+   modPattern(repeat1: 4, repeat2: 2).write(o1)
+   osc2d(rotation: 0).write(o0)
+   render(o0)
+
+**Before (1.x ``synth/modPattern`` ``repeat1`` using ``float``):**
+
+.. migration-example int-params-def-before portable-v2-global
+
+.. code-block:: json
+
+   {
+     "repeat1": {
+       "type": "float",
+       "default": 5,
+       "min": 0,
+       "max": 20,
+       "randMin": 3,
+       "uniform": "repeat1",
+       "ui": {
+         "label": "repeat1",
+         "category": "layer 1"
+       }
+     }
+   }
+
+**After (2.x ``synth/modPattern`` ``repeat1`` using ``int``):**
+
+.. migration-example int-params-def-after portable-v2-global
+
+.. code-block:: json
+
+   {
+     "repeat1": {
+       "type": "int",
+       "default": 5,
+       "min": 0,
+       "max": 20,
+       "randMin": 3,
+       "uniform": "repeat1",
+       "ui": {
+         "label": "repeat1",
+         "category": "layer 1"
+       },
+       "step": 1
+     }
+   }
+
+.. _shader-migration-loop-tiling:
+
+Loop Level and Tiling Declarations
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2.x makes both animation-loop guarantees and tiled-export requirements explicit
+in Portable v2 effect definitions (see also :doc:`tile-rendering`).
+
+Loop Level
+~~~~~~~~~~
+
+An effect declares ``"loopLevel"`` in ``definition.json``:
+
+- ``"noise"`` (default when omitted) — time-dependent noise and hash terms are
+  1-periodic in ``time``, so evaluating ``time = 0`` and ``time = 1`` from
+  identical state matches across both backends.
+- ``"exact"`` — the full rendered loop is seamless: frame 0 and frame N at
+  ``time = 1`` match on both WebGL2 and WebGPU within the cross-backend
+  rounding bound.
+
+Wrap ``time`` in 1-periodic functions (such as ``sin(time * TAU)``,
+``cos(time * TAU)``, or ``fract(time)``) rather than feeding linear ``time``
+into noise or hash functions.
+
+**Before (non-periodic linear ``time`` in GLSL, no ``loopLevel``):**
+
+.. migration-example loop-glsl-before glsl-snippet
+
+.. code-block:: glsl
+
+   float phase = time * speed;
+   float n = sin(uv.x * 6.2831853 + phase);
+
+**After (1-periodic ``time`` in GLSL with explicit ``loopLevel``):**
+
+.. migration-example loop-glsl-after glsl-snippet
+
+.. code-block:: glsl
+
+   const float TAU = 6.283185307179586;
+   float phase = floor(speed + 0.5) * time * TAU;
+   float n = sin(uv.x * TAU + phase);
+
+.. migration-example loop-def-after portable-v2-loop
+
+.. code-block:: json
+
+   {
+     "loopLevel": "exact"
+   }
+
+Tiling and ``samplingRadius``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+An effect declares ``"tiling"`` in ``definition.json`` so tiled exports know
+whether the effect tiles cleanly and how much border overlap its chain needs:
+
+- ``"exact"`` — each output pixel depends only on that pixel's coordinates
+  (honoring ``tileOffset``, ``fullResolution``, and ``renderScale``); zero
+  border overlap is required.
+- ``"overlap"`` — the effect reads a bounded neighborhood of ``inputTex`` and
+  declares ``"samplingRadius"`` using a fixed pixel count
+  (``{ "px": 16, "renderScale": true }``), a parameter expression
+  (``{ "param": "radius", "scale": 2, "add": 1, "min": 0, "max": 64 }``), or a
+  composed ``{ "max": […] }`` / ``{ "sum": […] }`` expression.
+- ``"none"`` — the effect cannot tile across sub-rectangles (such as global
+  feedback, full-frame reduction, or stateful simulation), paired with a
+  ``"tilingReason"`` string.
+
+**Before (illustrative 1.x blur effect with no tiling metadata):**
+
+.. migration-example tiling-def-before portable-v2-tiling
+
+.. code-block:: json
+
+   {
+     "name": "Example Blur",
+     "namespace": "user",
+     "func": "exampleBlur",
+     "globals": {
+       "radius": {
+         "type": "float",
+         "default": 4,
+         "min": 0,
+         "max": 32,
+         "uniform": "radius"
+       }
+     }
+   }
+
+**After (illustrative 2.x blur effect with ``tiling`` and ``samplingRadius``):**
+
+.. migration-example tiling-def-after portable-v2-tiling
+
+.. code-block:: json
+
+   {
+     "name": "Example Blur",
+     "namespace": "user",
+     "func": "exampleBlur",
+     "tiling": "overlap",
+     "samplingRadius": {
+       "param": "radius",
+       "scale": 2,
+       "renderScale": true
+     },
+     "globals": {
+       "radius": {
+         "type": "float",
+         "default": 4,
+         "min": 0,
+         "max": 32,
+         "uniform": "radius"
+       }
+     }
+   }
+
+A program built from ``exact`` and ``overlap`` effects tiles automatically:
+
+.. migration-example tiling-dsl-before migrate-then-compile-2x
+
+.. code-block:: text
+
+   search synth, filter
+   noise().blur(radiusX: 4, radiusY: 4).write(o0)
+   render(o0)
+
+.. migration-example tiling-dsl-after compile-2x
+
+.. code-block:: text
+
+   search synth, filter
+   migration 5
+   noise().blur(radiusX: 4, radiusY: 4).write(o0)
+   render(o0)
+
+.. _shader-migration-particles:
+
+Particle Surfaces on ``render/pointsEmit``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``render/pointsEmit`` now declares ``heightTex`` and ``diffuseTex``
+(``type: "surface"``, ``ui.category: "input"``, ``ui.control: "surface"``,
+``unset: "chain"``) and forwards both surfaces down the particle chain to every
+downstream particle behavior and both particle renderers
+(:ref:`shader-smrticles`).
+
+- **Per-behavior surfaces keep working unchanged.** ``migrate()`` does **not**
+  hoist ``heightTex`` or ``diffuseTex`` from downstream behaviors onto
+  ``render/pointsEmit``. Existing 1.x programs that pass ``heightTex:`` or
+  ``diffuseTex:`` on a downstream behavior (such as ``flow()``) remain valid as
+  per-behavior overrides; ``migrate()`` applies only the standard 2.x camera
+  migration to ``pointsRender()`` / ``pointsBillboardRender()``.
+- **Optional emitter-level wiring (look can differ).** Authoring ``heightTex:``
+  or ``diffuseTex:`` on ``pointsEmit()`` is an optional 2.x pattern, not an
+  equivalent rewrite of per-behavior inputs: ``pointsEmit(diffuseTex: …)``
+  colors particles at spawn for ``pointsRender()`` and
+  ``pointsBillboardRender()`` (even with no behavior in between), whereas
+  passing ``diffuseTex:`` only on a downstream behavior does not.
+- **Local overrides, inline subchains, and isolation.** Passing ``heightTex:``
+  or ``diffuseTex:`` on a specific downstream behavior overrides only that
+  step; later behaviors in the same chain continue receiving the emitter's
+  surfaces. Inline surface subchains (such as ``heightTex: noise()`` or
+  ``diffuseTex: solid(color: #ff0000)``) stay live through the last consumer
+  without becoming emitter state, and a second ``pointsEmit()`` in the same
+  program resets forwarded surfaces cleanly.
+
+**Before (1.x program setting surfaces on a downstream behavior):**
+
+.. migration-example particles-dsl-before migrate-then-compile-2x
+
+.. code-block:: text
+
+   search synth, points, render
+   perlin().write(o1)
+   noise(colorMode: rgb).write(o2)
+   solid().pointsEmit(stateSize: x64).flow(heightTex: read(o1), diffuseTex: read(o2)).pointsRender().write(o0)
+   render(o0)
+
+**After (``migrate()`` output — per-behavior surfaces kept unchanged, camera migrated):**
+
+.. migration-example particles-dsl-after compile-2x
+
+.. code-block:: text
+
+   search synth, points, render
+   migration 5
+   camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
+   perlin().write(o1)
+   noise(colorMode: rgb).write(o2)
+   solid().pointsEmit(stateSize: x64).flow(heightTex: read(o1), diffuseTex: read(o2)).pointsRender(rotation: vec3(17.188734, 0, 0), translation: vec3(0, 0, 0), zoom: 0.8).write(o0)
+   render(o0)
+
+**Optional 2.x emitter-level authoring form (not produced by ``migrate()``; look can differ):**
+
+.. migration-example particles-dsl-emitter compile-2x
+
+.. code-block:: text
+
+   search synth, points, render
+   migration 5
+   perlin().write(o1)
+   noise(colorMode: rgb).write(o2)
+   solid().pointsEmit(stateSize: x64, heightTex: read(o1), diffuseTex: read(o2)).flow().pointsRender().write(o0)
+   render(o0)
+
+Unset Sampling Behavior
+~~~~~~~~~~~~~~~~~~~~~~~
+
+When ``heightTex`` or ``diffuseTex`` is omitted (or set to ``none``) on
+``render/pointsEmit``, the emitter falls back to its upstream chained input
+(``unset: "chain"``) and downstream behaviors keep their own unset contract.
+``points/life`` declares ``unset: "own"`` on ``diffuseTex``, keeping each
+particle's birth color (or type color when ``useTypeColor`` is enabled) when
+``diffuseTex`` is unset.
+
+.. _shader-migration-mesh-lit-camera:
+
+Camera Inputs of ``meshRender`` and ``renderLit3d``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``render/meshRender`` and ``render/renderLit3d`` share the unified program
+camera (:ref:`shader-camera`) alongside ``render/renderLandscape3d``,
+``render/pointsRender``, and ``render/pointsBillboardRender``. ``migrate()``
+(revision 5) converts 1.x camera inputs on both renderers:
+
+- **``render/meshRender``.** Per-axis ``offsetX``, ``offsetY``, and ``offsetZ``
+  consolidate into ``offset`` (``vec3``); ``rotateX``, ``rotateY``, and
+  ``rotateZ`` negate from 1.x's transposed matrices into right-handed degrees
+  in ``rotation`` (``vec3``); ``posX`` and ``posY`` map into ``translation``
+  (``vec3``); and ``viewScale`` maps into the orthographic program camera's
+  ``height`` (``2 / viewScale`` for mesh-only programs with a literal
+  ``viewScale``, pairing with ``camera(pos: [0, 0, 10], …)`` and ``zoom: 1``)
+  or into folded ``zoom``. When a program already declares a camera,
+  ``meshRender`` is composed 10 units in front of that camera to preserve 1.x
+  orthographic framing and depth range (recorded in the migration report).
+  Mixing a legacy ``meshRender`` with a perspective renderer fails safely,
+  preserving the original program and naming the conflicting renderer.
+- **``render/renderLit3d``.** Literal ``cameraPosition`` migrates into a rigid
+  model transform (``rotation`` and ``translation``) and image ``zoom`` against
+  the program camera, rotating literal ``lightDirection`` by the same model
+  rotation while leaving ``orbitSpeed`` unchanged. A bound, positional, or
+  origin-interior (``|cameraPosition * 3.5| < 0.001``) ``cameraPosition``
+  cannot convert into a rigid exterior view; ``migrate()`` preserves the
+  original program and records the reason in the report.
+
+**Before (1.x ``meshRender`` and ``renderLit3d`` camera inputs):**
+
+.. migration-example mesh-camera-before migrate-then-compile-2x
+
+.. code-block:: text
+
+   search render
+   meshLoader().meshRender(rotateX: 20, rotateY: -30, offsetX: 0.35, offsetY: 0.2, viewScale: 1.5).write(o0)
+   render(o0)
+
+.. migration-example lit3d-camera-before migrate-then-compile-2x
+
+.. code-block:: text
+
+   search synth3d, render
+   noise3d().renderLit3d(cameraPosition: [0, 0.25, 1], orbitSpeed: 0).write(o0)
+   render(o0)
+
+**After (``migrate()`` output on the unified program camera):**
+
+.. migration-example mesh-camera-after compile-2x
+
+.. code-block:: text
+
+   search render
+   migration 5
+   camera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 1.333333)
+   meshLoader().meshRender(offset: vec3(0.35, 0.2, 0), rotation: vec3(-20, 30, 0), translation: vec3(0, 0, 0), zoom: 1).write(o0)
+   render(o0)
+
+.. migration-example lit3d-camera-after compile-2x
+
+.. code-block:: text
+
+   search synth3d, render
+   migration 5
+   camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
+   noise3d().renderLit3d(rotation: vec3(14.036243, 0, 0), translation: vec3(0, 0, -1.607717), zoom: 1.154701, lightDirection: vec3(0.408248, 0.19803, 0.891133), orbitSpeed: 0).write(o0)
+   render(o0)

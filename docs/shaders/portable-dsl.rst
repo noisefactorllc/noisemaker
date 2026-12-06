@@ -93,15 +93,15 @@ A filter effect follows another effect, which is its input:
 Mixer Effects
 ^^^^^^^^^^^^^
 
-Mixer effects combine the current chain with a second source through the
-``tex:`` parameter:
+Mixer effects combine the current chain with a second source through a
+role-named surface parameter such as ``blendTex:``:
 
 .. code-block:: text
 
    search synth, mixer, filter
 
    noise().write(o0)
-   gradient().blendMode(tex: read(o0)).write(o1)
+   gradient().blendMode(blendTex: read(o0)).write(o1)
 
    render(o1)
 
@@ -277,7 +277,7 @@ A composition can use several chains:
    // Blend cells and noise with patternMix
    noise(scaleX: 50, scaleY: 50)
      .palette(index: brushedMetal)
-     .patternMix(tex: read(o0))
+     .patternMix(blendTex: read(o0))
      .write(o1)
 
    render(o1)
@@ -334,7 +334,7 @@ Layer Composition
    effect2().write(o0)
 
    effect1()
-     .alphaMask(tex: read(o0))
+     .alphaMask(blendTex: read(o0))
      .write(o1)
 
    render(o1)

@@ -638,6 +638,10 @@
         "shaders/tests/test_migration_directive.mjs": {
             "role": "generated-module"
         },
+        "shaders/tests/test_migration_docs.mjs": {
+            "role": "generated-module",
+            "note": "loads generated definitions and Portable JSON examples from docs/shaders/migration.rst"
+        },
         "shaders/tests/test_migration_draw_keys.mjs": {
             "role": "generated-module"
         },

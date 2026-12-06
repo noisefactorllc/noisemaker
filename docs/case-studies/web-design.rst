@@ -47,7 +47,7 @@ This is the header program: [W4]_
 
    solid(color: #aad604ff)
      .blendMode(
-       tex: read(o0),
+       blendTex: read(o0),
        mode: overlay,
        mix: -10.59
      )

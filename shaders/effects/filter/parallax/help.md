@@ -21,4 +21,4 @@ Re-projects the input as if the height map extruded it into relief viewed from a
 
 - **direction** is the viewer angle: straight down (0,0,1) means no shift, glancing angles maximize it
 - **pivot** picks the height plane that stays anchored: 0 locks the ground and features rise out of it, 1 locks the peaks and valleys sink inward
-- With the default **heightMap** the input acts as its own height map (bright = tall)
+- With the default **heightTex** the input acts as its own height map (bright = tall)
