@@ -1,0 +1,32 @@
+{
+  "description": "Mutation fixture: awaiting lists an ID whose own files and included shared shaders did not change since the last boundary",
+  "effectId": "filter/blur",
+  "sharedShaderPath": "shaders/effects/filter/_shared/blur_common.glsl",
+  "boundaryWaveFile": {
+    "schemaVersion": 1,
+    "through": null,
+    "waves": {
+      "A": ["synth/noise"],
+      "B": ["filter/blur"],
+      "C": [],
+      "D": [],
+      "E": []
+    },
+    "awaiting": [],
+    "expectedFailures": {}
+  },
+  "mutatedWaveFile": {
+    "schemaVersion": 1,
+    "through": null,
+    "waves": {
+      "A": ["synth/noise"],
+      "B": ["filter/blur"],
+      "C": [],
+      "D": [],
+      "E": []
+    },
+    "awaiting": ["filter/blur"],
+    "expectedFailures": {}
+  },
+  "expectedErrorMatch": "awaiting contains filter/blur, but none of its files or shared shader includes changed since boundary"
+}

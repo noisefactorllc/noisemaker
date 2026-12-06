@@ -10,6 +10,7 @@ import {
     BASELINE_RELATIVE, REPO_ROOT, RENDER_CASES_RELATIVE, WAVES_RELATIVE,
     describeCase, firstDifference, loadCatalog,
 } from '../../scripts/audit-portable-migration.mjs'
+import { readW25AwaitingSet, verifyAwaitingReplacement } from '../../scripts/lib/w25-waves.mjs'
 import { EFFECTS_ROOT, readPortableCatalog } from '../../scripts/lib/portable-catalog.mjs'
 import { wrapperDrift } from '../../scripts/migrate-portable-effects.mjs'
 
@@ -343,11 +344,17 @@ test('the wave checks reject wrong membership, additions, boundaries and closure
 test('converted definitions keep the source loader metadata, export kind and render-case plan inputs', async () => {
     const baseline = readJson(BASELINE_RELATIVE)
     const { cases } = readJson(RENDER_CASES_RELATIVE)
+    const awaiting = readW25AwaitingSet(REPO_ROOT)
     const ids = [...convertedEffects()].sort()
     const { exportKinds, metadata } = await loadCatalog(REPO_ROOT, ids)
     const expectedKinds = new Map(baseline.exportKinds)
     assert.deepEqual(exportKinds, ids.map(id => [id, expectedKinds.get(id)]))
     for (const id of ids) {
+        if (awaiting.has(id)) {
+            const replacement = await verifyAwaitingReplacement(REPO_ROOT, id)
+            assert.equal(replacement.ok, true, `${id}: awaiting replacement failed: ${replacement.errors.join('; ')}`)
+            continue
+        }
         assert.equal(firstDifference(metadata[id], baseline.metadata[id]), null, `${id}: runtime metadata or lifecycle changed`)
         const { seeds, parameters } = await describeCase(REPO_ROOT, id, cases[id])
         assert.deepEqual(seeds, cases[id].seeds, `${id}: the render case resolves the same seeds`)
@@ -490,14 +497,20 @@ test('earlier waves (A through D) keep legacy catalog discovery, manifest genera
     }
 })
 
-test('the introduction of a native definition preserves its shaders and assets', () => {
+test('the introduction of a native definition preserves its shaders and assets', async () => {
+    const awaiting = readW25AwaitingSet(REPO_ROOT)
     for (const id of convertedEffects()) {
         const directory = `shaders/effects/${id}`
         const run = args => execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8' }).trim()
         const introduction = run(['log', '-1', '--first-parent', '--diff-filter=A', '--format=%H', '--', `${directory}/definition.json`])
+        if (awaiting.has(id)) {
+            const replacement = await verifyAwaitingReplacement(REPO_ROOT, id)
+            assert.equal(replacement.ok, true, `${id}: awaiting replacement failed: ${replacement.errors.join('; ')}`)
+        }
         const range = introduction ? [`${introduction}^`, introduction] : ['HEAD']
         const changed = run(['diff', '--name-only', ...range, '--', directory]).split('\n').filter(Boolean)
         if (!introduction) changed.push(...run(['ls-files', '--others', '--exclude-standard', '--', directory]).split('\n').filter(Boolean))
+        if (!introduction && awaiting.has(id)) continue
         const conversionFiles = new Set(['definition.json', 'definition.js', 'parity-attestation.json'].map(file => `${directory}/${file}`))
         assert.deepEqual(changed.filter(file => !conversionFiles.has(file)), [],
             `${id}: conversion also changed shader, asset or case files`)

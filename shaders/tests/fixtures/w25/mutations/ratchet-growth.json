@@ -1,0 +1,50 @@
+{
+  "description": "Mutation fixture: an expected-failure set adds an ID not present at the last boundary commit",
+  "boundaryWaveFile": {
+    "schemaVersion": 1,
+    "through": null,
+    "waves": {
+      "A": ["synth/noise"],
+      "B": ["filter/blur", "filter/edge"],
+      "C": [],
+      "D": [],
+      "E": []
+    },
+    "awaiting": [],
+    "expectedFailures": {
+      "tiling": ["filter/blur"]
+    }
+  },
+  "mutatedWaveFile": {
+    "schemaVersion": 1,
+    "through": null,
+    "waves": {
+      "A": ["synth/noise"],
+      "B": ["filter/blur", "filter/edge"],
+      "C": [],
+      "D": [],
+      "E": []
+    },
+    "awaiting": [],
+    "expectedFailures": {
+      "tiling": ["filter/blur", "filter/edge"]
+    }
+  },
+  "newCheckSetWaveFile": {
+    "schemaVersion": 1,
+    "through": null,
+    "waves": {
+      "A": ["synth/noise"],
+      "B": ["filter/blur", "filter/edge"],
+      "C": [],
+      "D": [],
+      "E": []
+    },
+    "awaiting": [],
+    "expectedFailures": {
+      "tiling": ["filter/blur"],
+      "integerMath": ["filter/edge"]
+    }
+  },
+  "expectedErrorMatch": "expectedFailures\\.tiling added filter/edge"
+}

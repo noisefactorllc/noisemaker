@@ -69,6 +69,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { feedMidiInputs, matchesTargetEffectPass, midiNoteOnMessages, timelineTimes, TIMELINE_DEFAULT_LOOP_SECONDS } from '../../scripts/lib/shader-parity-attestation.mjs'
+import { readW25AwaitingSet, verifyAwaitingReplacement } from '../../scripts/lib/w25-waves.mjs'
 import { baselineForGpu, compareFrame, pinCaseErrors, readbackOrder, withGpuBaseline } from './pin-baselines.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -378,6 +379,33 @@ function pinFrame(capture) {
     }
 }
 
+const awaitingSet = readW25AwaitingSet(repoRoot)
+const singleAwaiting = !batch && !outPath && entry !== null && awaitingSet.has(entry)
+if (singleAwaiting) {
+    const replacement = await verifyAwaitingReplacement(repoRoot, entry)
+    if (!replacement.ok) {
+        throw new Error(`AWAITING REPLACEMENT FAILED (${entry}):\n  ${replacement.errors.join('\n  ')}`)
+    }
+    console.log(`Awaiting replacement check passed for ${entry}.`)
+    process.exit(0)
+}
+const batchOnlyAwaiting = batch && entries.length > 0 && entries.every((name) => awaitingSet.has(name))
+if (batchOnlyAwaiting) {
+    const failed = []
+    for (const name of entries) {
+        const replacement = await verifyAwaitingReplacement(repoRoot, name)
+        if (replacement.ok) {
+            console.log(`ok ${name}`)
+        } else {
+            failed.push(name)
+            console.log(`FAILED ${name}: awaiting replacement failed: ${replacement.errors.join('; ')}`)
+        }
+    }
+    console.log(`${entries.length - failed.length} of ${entries.length} checks hold (awaiting replacement)`)
+    if (failed.length) process.exitCode = 1
+    process.exit(process.exitCode ?? 0)
+}
+
 const effectsDir = path.join(repoRoot, 'shaders/effects')
 process.env.SHADE_EFFECTS_DIR = effectsDir
 process.env.SHADE_PROJECT_ROOT = repoRoot
@@ -440,6 +468,14 @@ try {
         const failed = []
         for (const name of entries) {
             try {
+                if (awaitingSet.has(name)) {
+                    const replacement = await verifyAwaitingReplacement(repoRoot, name)
+                    if (!replacement.ok) {
+                        throw new Error(`awaiting replacement failed: ${replacement.errors.join('; ')}`)
+                    }
+                    console.log(`ok ${name}`)
+                    continue
+                }
                 const file = path.join(pinsDir, `${name}.pin.json`)
                 if (!fs.existsSync(file)) throw new Error(`it has no pin (${path.relative(repoRoot, file)})`)
                 const failures = pinChanges(await renderPin(prepareCase(caseFile, name)), file)

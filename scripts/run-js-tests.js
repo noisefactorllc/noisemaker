@@ -165,7 +165,9 @@ const testEntries = [
   { file: 'test/mcp-config.test.js', parity: false },
   { file: 'test/docs-static-paths.test.js', parity: false, docs: true },
   // Shader parity attestation contracts
-  { file: 'shaders/tests/test_shader_parity_attestation.mjs', parity: false }
+  { file: 'shaders/tests/test_shader_parity_attestation.mjs', parity: false },
+  // W25 scope sets, wave file, ratchet and awaiting-set contracts
+  { file: 'shaders/tests/test_w25_ratchet.mjs', parity: false }
 ]
 
 const skipParity = process.argv.includes('--skip-parity')

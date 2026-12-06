@@ -1,0 +1,3428 @@
+{
+  "schemaVersion": 1,
+  "through": null,
+  "scopeSets": {
+    "noiseRange": [
+      "classicNoisedeck/moodscape",
+      "classicNoisedeck/noise",
+      "classicNoisedeck/noise3d",
+      "filter/octaveWarp",
+      "filter/reverb",
+      "synth/curl",
+      "synth/gabor",
+      "synth/noise",
+      "synth/perlin",
+      "synth3d/noise3d"
+    ],
+    "looping": [
+      "classicNoisedeck/bitEffects",
+      "classicNoisedeck/caustic",
+      "classicNoisedeck/cellNoise",
+      "classicNoisedeck/cellRefract",
+      "classicNoisedeck/coalesce",
+      "classicNoisedeck/colorLab",
+      "classicNoisedeck/composite",
+      "classicNoisedeck/effects",
+      "classicNoisedeck/fractal",
+      "classicNoisedeck/glitch",
+      "classicNoisedeck/kaleido",
+      "classicNoisedeck/lensDistortion",
+      "classicNoisedeck/moodscape",
+      "classicNoisedeck/noise",
+      "classicNoisedeck/noise3d",
+      "classicNoisedeck/refract",
+      "classicNoisedeck/shapeMixer",
+      "classicNoisedeck/shapes",
+      "classicNoisedeck/shapes3d",
+      "classicNoisedeck/splat",
+      "filter/chromaticAberration",
+      "filter/clouds",
+      "filter/convolutionFeedback",
+      "filter/corrupt",
+      "filter/crt",
+      "filter/degauss",
+      "filter/dither",
+      "filter/feedback",
+      "filter/fibers",
+      "filter/grain",
+      "filter/historicPalette",
+      "filter/lensWarp",
+      "filter/lightLeak",
+      "filter/lowPoly",
+      "filter/motionBlur",
+      "filter/octaveWarp",
+      "filter/osd",
+      "filter/palette",
+      "filter/pixelSort",
+      "filter/polar",
+      "filter/pondRipples",
+      "filter/prismaticAberration",
+      "filter/reindex",
+      "filter/rotate",
+      "filter/scanlineError",
+      "filter/scratches",
+      "filter/scroll",
+      "filter/simpleAberration",
+      "filter/snow",
+      "filter/spatter",
+      "filter/spiral",
+      "filter/spookyTicker",
+      "filter/strayHair",
+      "filter/temporalAberration",
+      "filter/tetraColorArray",
+      "filter/tetraCosine",
+      "filter/texture",
+      "filter/tunnel",
+      "filter/warp",
+      "filter/watercolor",
+      "filter/waves",
+      "filter/wobble",
+      "filter3d/flow3d",
+      "filter3d/palette3d",
+      "mixer/cellSplit",
+      "mixer/shapeMask",
+      "mixer/split",
+      "points/attractor",
+      "points/buddhabrot",
+      "points/dla",
+      "points/flock",
+      "points/flow",
+      "points/heightGrid",
+      "points/hydraulic",
+      "points/lenia",
+      "points/life",
+      "points/physarum",
+      "points/physical",
+      "render/loopBegin",
+      "render/loopEnd",
+      "render/meshLoader",
+      "render/meshRender",
+      "render/pointsBillboardRender",
+      "render/pointsEmit",
+      "render/pointsRender",
+      "render/render3d",
+      "render/renderLit3d",
+      "synth/bitwise",
+      "synth/cell",
+      "synth/cellularAutomata",
+      "synth/curl",
+      "synth/gabor",
+      "synth/gradient",
+      "synth/julia",
+      "synth/mandala",
+      "synth/mandelbrot",
+      "synth/media",
+      "synth/mnca",
+      "synth/modPattern",
+      "synth/navierStokes",
+      "synth/newton",
+      "synth/noise",
+      "synth/osc2d",
+      "synth/pattern",
+      "synth/perlin",
+      "synth/reactionDiffusion",
+      "synth/roll",
+      "synth/sacredGeometry",
+      "synth/shape",
+      "synth/subdivide",
+      "synth3d/cellularAutomata3d",
+      "synth3d/flythrough3d",
+      "synth3d/noise3d",
+      "synth3d/reactionDiffusion3d",
+      "synth3d/shape3d"
+    ],
+    "integerMath": {
+      "effects": [
+        "classicNoisedeck/bitEffects",
+        "classicNoisedeck/caustic",
+        "classicNoisedeck/cellNoise",
+        "classicNoisedeck/cellRefract",
+        "classicNoisedeck/coalesce",
+        "classicNoisedeck/colorLab",
+        "classicNoisedeck/composite",
+        "classicNoisedeck/effects",
+        "classicNoisedeck/fractal",
+        "classicNoisedeck/glitch",
+        "classicNoisedeck/kaleido",
+        "classicNoisedeck/lensDistortion",
+        "classicNoisedeck/moodscape",
+        "classicNoisedeck/noise",
+        "classicNoisedeck/noise3d",
+        "classicNoisedeck/refract",
+        "classicNoisedeck/shapeMixer",
+        "classicNoisedeck/shapes",
+        "classicNoisedeck/shapes3d",
+        "classicNoisedeck/splat",
+        "filter/adjust",
+        "filter/bloom",
+        "filter/bulge",
+        "filter/celShading",
+        "filter/clouds",
+        "filter/convolutionFeedback",
+        "filter/corrupt",
+        "filter/craquelure",
+        "filter/crt",
+        "filter/degauss",
+        "filter/directionalBlur",
+        "filter/dither",
+        "filter/edge",
+        "filter/emboss",
+        "filter/extrude",
+        "filter/feedback",
+        "filter/fibers",
+        "filter/flipMirror",
+        "filter/glowingEdge",
+        "filter/glyphMap",
+        "filter/grade",
+        "filter/grain",
+        "filter/grime",
+        "filter/halftone",
+        "filter/hatch",
+        "filter/historicPalette",
+        "filter/invert",
+        "filter/lensFlare",
+        "filter/lensWarp",
+        "filter/lightLeak",
+        "filter/lowPoly",
+        "filter/median",
+        "filter/morphology",
+        "filter/mosaicTiles",
+        "filter/octaveWarp",
+        "filter/oilPaint",
+        "filter/osd",
+        "filter/outline",
+        "filter/palette",
+        "filter/pinch",
+        "filter/pixelSort",
+        "filter/pixels",
+        "filter/polar",
+        "filter/pondRipples",
+        "filter/posterize",
+        "filter/relief",
+        "filter/repeat",
+        "filter/reverb",
+        "filter/rotate",
+        "filter/scale",
+        "filter/scanlineError",
+        "filter/scatter",
+        "filter/scratches",
+        "filter/scroll",
+        "filter/seamless",
+        "filter/sine",
+        "filter/skew",
+        "filter/smooth",
+        "filter/snow",
+        "filter/spatter",
+        "filter/spinBlur",
+        "filter/spiral",
+        "filter/spookyTicker",
+        "filter/stamp",
+        "filter/stipple",
+        "filter/strayHair",
+        "filter/strokes",
+        "filter/tetraColorArray",
+        "filter/tetraCosine",
+        "filter/texture",
+        "filter/tile",
+        "filter/tint",
+        "filter/translate",
+        "filter/tunnel",
+        "filter/warp",
+        "filter/watercolor",
+        "filter/waves",
+        "filter/wind",
+        "filter/wobble",
+        "filter/wormhole",
+        "filter/zoomBlur",
+        "filter3d/flow3d",
+        "filter3d/palette3d",
+        "mixer/applyMode",
+        "mixer/blendMode",
+        "mixer/cellSplit",
+        "mixer/centerMask",
+        "mixer/distortion",
+        "mixer/focusBlur",
+        "mixer/mashup",
+        "mixer/patternMix",
+        "mixer/shadow",
+        "mixer/shapeMask",
+        "mixer/split",
+        "mixer/thresholdMix",
+        "mixer/uvRemap",
+        "points/attractor",
+        "points/buddhabrot",
+        "points/dla",
+        "points/flock",
+        "points/flow",
+        "points/life",
+        "points/physarum",
+        "points/physical",
+        "render/meshRender",
+        "render/pointsBillboardRender",
+        "render/pointsEmit",
+        "render/pointsRender",
+        "render/render3d",
+        "render/renderCubemap3d",
+        "render/renderCubemapSurface",
+        "render/renderLandscape3d",
+        "render/renderLit3d",
+        "synth/bitwise",
+        "synth/cell",
+        "synth/cellularAutomata",
+        "synth/curl",
+        "synth/gabor",
+        "synth/gradient",
+        "synth/julia",
+        "synth/mandala",
+        "synth/mandelbrot",
+        "synth/media",
+        "synth/mnca",
+        "synth/modPattern",
+        "synth/navierStokes",
+        "synth/newton",
+        "synth/noise",
+        "synth/osc2d",
+        "synth/pattern",
+        "synth/perlin",
+        "synth/polygon",
+        "synth/reactionDiffusion",
+        "synth/remap",
+        "synth/sacredGeometry",
+        "synth/shape",
+        "synth/subdivide",
+        "synth/testPattern",
+        "synth3d/cell3d",
+        "synth3d/cellularAutomata3d",
+        "synth3d/flythrough3d",
+        "synth3d/fractal3d",
+        "synth3d/heightmap3d",
+        "synth3d/noise3d",
+        "synth3d/reactionDiffusion3d",
+        "synth3d/shape3d"
+      ],
+      "floatHashEffects": [
+        "classicNoisedeck/bitEffects",
+        "classicNoisedeck/caustic",
+        "classicNoisedeck/cellNoise",
+        "classicNoisedeck/cellRefract",
+        "classicNoisedeck/colorLab",
+        "classicNoisedeck/effects",
+        "classicNoisedeck/glitch",
+        "classicNoisedeck/kaleido",
+        "classicNoisedeck/moodscape",
+        "classicNoisedeck/noise",
+        "classicNoisedeck/noise3d",
+        "classicNoisedeck/shapeMixer",
+        "classicNoisedeck/shapes",
+        "classicNoisedeck/shapes3d",
+        "classicNoisedeck/splat",
+        "filter/corrupt",
+        "filter/craquelure",
+        "filter/crt",
+        "filter/directionalBlur",
+        "filter/dither",
+        "filter/extrude",
+        "filter/glyphMap",
+        "filter/grain",
+        "filter/grime",
+        "filter/hatch",
+        "filter/lensWarp",
+        "filter/lightLeak",
+        "filter/lowPoly",
+        "filter/mosaicTiles",
+        "filter/octaveWarp",
+        "filter/oilPaint",
+        "filter/relief",
+        "filter/scanlineError",
+        "filter/scatter",
+        "filter/snow",
+        "filter/spatter",
+        "filter/spinBlur",
+        "filter/stamp",
+        "filter/stipple",
+        "filter/strokes",
+        "filter/texture",
+        "filter/warp",
+        "filter/watercolor",
+        "filter/wobble",
+        "filter/zoomBlur",
+        "mixer/cellSplit",
+        "points/dla",
+        "points/flock",
+        "points/physarum",
+        "render/pointsBillboardRender",
+        "synth/cell",
+        "synth/cellularAutomata",
+        "synth/gabor",
+        "synth/gradient",
+        "synth/mnca",
+        "synth/navierStokes",
+        "synth/noise",
+        "synth/osc2d",
+        "synth/perlin",
+        "synth/reactionDiffusion",
+        "synth/shape",
+        "synth/subdivide",
+        "synth3d/cell3d",
+        "synth3d/cellularAutomata3d",
+        "synth3d/flythrough3d",
+        "synth3d/noise3d",
+        "synth3d/reactionDiffusion3d"
+      ],
+      "intParams": [
+        {
+          "effectId": "classicNoisedeck/bitEffects",
+          "param": "colorScheme"
+        },
+        {
+          "effectId": "classicNoisedeck/bitEffects",
+          "param": "formula"
+        },
+        {
+          "effectId": "classicNoisedeck/bitEffects",
+          "param": "interp"
+        },
+        {
+          "effectId": "classicNoisedeck/bitEffects",
+          "param": "maskColorScheme"
+        },
+        {
+          "effectId": "classicNoisedeck/bitEffects",
+          "param": "maskFormula"
+        },
+        {
+          "effectId": "classicNoisedeck/bitEffects",
+          "param": "mode"
+        },
+        {
+          "effectId": "classicNoisedeck/bitEffects",
+          "param": "n"
+        },
+        {
+          "effectId": "classicNoisedeck/bitEffects",
+          "param": "seed"
+        },
+        {
+          "effectId": "classicNoisedeck/bitEffects",
+          "param": "tiles"
+        },
+        {
+          "effectId": "classicNoisedeck/caustic",
+          "param": "interp"
+        },
+        {
+          "effectId": "classicNoisedeck/caustic",
+          "param": "seed"
+        },
+        {
+          "effectId": "classicNoisedeck/cellNoise",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "classicNoisedeck/cellNoise",
+          "param": "cyclePalette"
+        },
+        {
+          "effectId": "classicNoisedeck/cellNoise",
+          "param": "paletteMode"
+        },
+        {
+          "effectId": "classicNoisedeck/cellNoise",
+          "param": "repeatPalette"
+        },
+        {
+          "effectId": "classicNoisedeck/cellNoise",
+          "param": "seed"
+        },
+        {
+          "effectId": "classicNoisedeck/cellNoise",
+          "param": "shape"
+        },
+        {
+          "effectId": "classicNoisedeck/cellNoise",
+          "param": "speed"
+        },
+        {
+          "effectId": "classicNoisedeck/cellNoise",
+          "param": "texInfluence"
+        },
+        {
+          "effectId": "classicNoisedeck/cellRefract",
+          "param": "effectWidth"
+        },
+        {
+          "effectId": "classicNoisedeck/cellRefract",
+          "param": "kernel"
+        },
+        {
+          "effectId": "classicNoisedeck/cellRefract",
+          "param": "seed"
+        },
+        {
+          "effectId": "classicNoisedeck/cellRefract",
+          "param": "shape"
+        },
+        {
+          "effectId": "classicNoisedeck/cellRefract",
+          "param": "speed"
+        },
+        {
+          "effectId": "classicNoisedeck/cellRefract",
+          "param": "wrap"
+        },
+        {
+          "effectId": "classicNoisedeck/coalesce",
+          "param": "blendMode"
+        },
+        {
+          "effectId": "classicNoisedeck/colorLab",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "classicNoisedeck/colorLab",
+          "param": "cyclePalette"
+        },
+        {
+          "effectId": "classicNoisedeck/colorLab",
+          "param": "dither"
+        },
+        {
+          "effectId": "classicNoisedeck/colorLab",
+          "param": "levels"
+        },
+        {
+          "effectId": "classicNoisedeck/colorLab",
+          "param": "paletteMode"
+        },
+        {
+          "effectId": "classicNoisedeck/colorLab",
+          "param": "repeatPalette"
+        },
+        {
+          "effectId": "classicNoisedeck/composite",
+          "param": "blendMode"
+        },
+        {
+          "effectId": "classicNoisedeck/effects",
+          "param": "effect"
+        },
+        {
+          "effectId": "classicNoisedeck/effects",
+          "param": "effectAmt"
+        },
+        {
+          "effectId": "classicNoisedeck/effects",
+          "param": "flip"
+        },
+        {
+          "effectId": "classicNoisedeck/fractal",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "classicNoisedeck/fractal",
+          "param": "cyclePalette"
+        },
+        {
+          "effectId": "classicNoisedeck/fractal",
+          "param": "iterations"
+        },
+        {
+          "effectId": "classicNoisedeck/fractal",
+          "param": "levels"
+        },
+        {
+          "effectId": "classicNoisedeck/fractal",
+          "param": "mode"
+        },
+        {
+          "effectId": "classicNoisedeck/fractal",
+          "param": "paletteMode"
+        },
+        {
+          "effectId": "classicNoisedeck/fractal",
+          "param": "repeatPalette"
+        },
+        {
+          "effectId": "classicNoisedeck/fractal",
+          "param": "symmetry"
+        },
+        {
+          "effectId": "classicNoisedeck/fractal",
+          "param": "type"
+        },
+        {
+          "effectId": "classicNoisedeck/glitch",
+          "param": "scanlinesAmt"
+        },
+        {
+          "effectId": "classicNoisedeck/glitch",
+          "param": "seed"
+        },
+        {
+          "effectId": "classicNoisedeck/glitch",
+          "param": "xChonk"
+        },
+        {
+          "effectId": "classicNoisedeck/glitch",
+          "param": "yChonk"
+        },
+        {
+          "effectId": "classicNoisedeck/kaleido",
+          "param": "direction"
+        },
+        {
+          "effectId": "classicNoisedeck/kaleido",
+          "param": "kernel"
+        },
+        {
+          "effectId": "classicNoisedeck/kaleido",
+          "param": "loopOffset"
+        },
+        {
+          "effectId": "classicNoisedeck/kaleido",
+          "param": "metric"
+        },
+        {
+          "effectId": "classicNoisedeck/kaleido",
+          "param": "seed"
+        },
+        {
+          "effectId": "classicNoisedeck/kaleido",
+          "param": "sides"
+        },
+        {
+          "effectId": "classicNoisedeck/lensDistortion",
+          "param": "blendMode"
+        },
+        {
+          "effectId": "classicNoisedeck/lensDistortion",
+          "param": "mode"
+        },
+        {
+          "effectId": "classicNoisedeck/lensDistortion",
+          "param": "shape"
+        },
+        {
+          "effectId": "classicNoisedeck/moodscape",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "classicNoisedeck/moodscape",
+          "param": "interp"
+        },
+        {
+          "effectId": "classicNoisedeck/moodscape",
+          "param": "seed"
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "cyclePalette"
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "kaleido"
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "loopOffset"
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "metric"
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "octaves"
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "paletteMode"
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "refractMode"
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "repeatPalette"
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "seed"
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "type"
+        },
+        {
+          "effectId": "classicNoisedeck/noise3d",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "classicNoisedeck/noise3d",
+          "param": "seed"
+        },
+        {
+          "effectId": "classicNoisedeck/noise3d",
+          "param": "speed"
+        },
+        {
+          "effectId": "classicNoisedeck/noise3d",
+          "param": "type"
+        },
+        {
+          "effectId": "classicNoisedeck/refract",
+          "param": "blendMode"
+        },
+        {
+          "effectId": "classicNoisedeck/refract",
+          "param": "mode"
+        },
+        {
+          "effectId": "classicNoisedeck/refract",
+          "param": "wrap"
+        },
+        {
+          "effectId": "classicNoisedeck/shapeMixer",
+          "param": "animate"
+        },
+        {
+          "effectId": "classicNoisedeck/shapeMixer",
+          "param": "blendMode"
+        },
+        {
+          "effectId": "classicNoisedeck/shapeMixer",
+          "param": "cyclePalette"
+        },
+        {
+          "effectId": "classicNoisedeck/shapeMixer",
+          "param": "levels"
+        },
+        {
+          "effectId": "classicNoisedeck/shapeMixer",
+          "param": "loopOffset"
+        },
+        {
+          "effectId": "classicNoisedeck/shapeMixer",
+          "param": "paletteMode"
+        },
+        {
+          "effectId": "classicNoisedeck/shapeMixer",
+          "param": "repeatPalette"
+        },
+        {
+          "effectId": "classicNoisedeck/shapeMixer",
+          "param": "seed"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes",
+          "param": "cyclePalette"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes",
+          "param": "loopAOffset"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes",
+          "param": "loopBOffset"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes",
+          "param": "paletteMode"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes",
+          "param": "repeatPalette"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes",
+          "param": "seed"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "animation"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "blendMode"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "cyclePalette"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "flip"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "paletteMode"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "repeatPalette"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "shapeA"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "shapeB"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "spacing"
+        },
+        {
+          "effectId": "classicNoisedeck/splat",
+          "param": "mode"
+        },
+        {
+          "effectId": "classicNoisedeck/splat",
+          "param": "seed"
+        },
+        {
+          "effectId": "classicNoisedeck/splat",
+          "param": "speckMode"
+        },
+        {
+          "effectId": "classicNoisedeck/splat",
+          "param": "speckSeed"
+        },
+        {
+          "effectId": "classicNoisedeck/splat",
+          "param": "speckSpeed"
+        },
+        {
+          "effectId": "classicNoisedeck/splat",
+          "param": "speed"
+        },
+        {
+          "effectId": "filter/adjust",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/bloom",
+          "param": "taps"
+        },
+        {
+          "effectId": "filter/bulge",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/celShading",
+          "param": "edgeWidth"
+        },
+        {
+          "effectId": "filter/celShading",
+          "param": "levels"
+        },
+        {
+          "effectId": "filter/clouds",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/clouds",
+          "param": "speed"
+        },
+        {
+          "effectId": "filter/convolutionFeedback",
+          "param": "blurRadius"
+        },
+        {
+          "effectId": "filter/convolutionFeedback",
+          "param": "sharpenRadius"
+        },
+        {
+          "effectId": "filter/corrupt",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/corrupt",
+          "param": "speed"
+        },
+        {
+          "effectId": "filter/craquelure",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/crt",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/degauss",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/dither",
+          "param": "levels"
+        },
+        {
+          "effectId": "filter/dither",
+          "param": "matrixScale"
+        },
+        {
+          "effectId": "filter/dither",
+          "param": "palette"
+        },
+        {
+          "effectId": "filter/dither",
+          "param": "type"
+        },
+        {
+          "effectId": "filter/edge",
+          "param": "blend"
+        },
+        {
+          "effectId": "filter/edge",
+          "param": "channel"
+        },
+        {
+          "effectId": "filter/edge",
+          "param": "contourSide"
+        },
+        {
+          "effectId": "filter/edge",
+          "param": "invert"
+        },
+        {
+          "effectId": "filter/edge",
+          "param": "kernel"
+        },
+        {
+          "effectId": "filter/edge",
+          "param": "size"
+        },
+        {
+          "effectId": "filter/emboss",
+          "param": "style"
+        },
+        {
+          "effectId": "filter/extrude",
+          "param": "depthSource"
+        },
+        {
+          "effectId": "filter/extrude",
+          "param": "type"
+        },
+        {
+          "effectId": "filter/feedback",
+          "param": "blendMode"
+        },
+        {
+          "effectId": "filter/fibers",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/flipMirror",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/glowingEdge",
+          "param": "shape"
+        },
+        {
+          "effectId": "filter/glowingEdge",
+          "param": "width"
+        },
+        {
+          "effectId": "filter/glyphMap",
+          "param": "cellSize"
+        },
+        {
+          "effectId": "filter/glyphMap",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "filter/glyphMap",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/grade",
+          "param": "hslEnable"
+        },
+        {
+          "effectId": "filter/grade",
+          "param": "preset"
+        },
+        {
+          "effectId": "filter/grime",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/halftone",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/halftone",
+          "param": "pattern"
+        },
+        {
+          "effectId": "filter/hatch",
+          "param": "direction"
+        },
+        {
+          "effectId": "filter/hatch",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/historicPalette",
+          "param": "index"
+        },
+        {
+          "effectId": "filter/historicPalette",
+          "param": "repeat"
+        },
+        {
+          "effectId": "filter/invert",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/lensFlare",
+          "param": "lensType"
+        },
+        {
+          "effectId": "filter/lightLeak",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/lowPoly",
+          "param": "borderWidth"
+        },
+        {
+          "effectId": "filter/lowPoly",
+          "param": "lightIntensity"
+        },
+        {
+          "effectId": "filter/lowPoly",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/lowPoly",
+          "param": "scale"
+        },
+        {
+          "effectId": "filter/lowPoly",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/lowPoly",
+          "param": "speed"
+        },
+        {
+          "effectId": "filter/median",
+          "param": "radius"
+        },
+        {
+          "effectId": "filter/morphology",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/morphology",
+          "param": "shape"
+        },
+        {
+          "effectId": "filter/mosaicTiles",
+          "param": "gapFill"
+        },
+        {
+          "effectId": "filter/mosaicTiles",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/mosaicTiles",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/octaveWarp",
+          "param": "octaves"
+        },
+        {
+          "effectId": "filter/octaveWarp",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/octaveWarp",
+          "param": "speed"
+        },
+        {
+          "effectId": "filter/octaveWarp",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/oilPaint",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/oilPaint",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/osd",
+          "param": "corner"
+        },
+        {
+          "effectId": "filter/osd",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/outline",
+          "param": "shape"
+        },
+        {
+          "effectId": "filter/palette",
+          "param": "repeat"
+        },
+        {
+          "effectId": "filter/pinch",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/pixelSort",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/pixels",
+          "param": "size"
+        },
+        {
+          "effectId": "filter/polar",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/polar",
+          "param": "rotation"
+        },
+        {
+          "effectId": "filter/polar",
+          "param": "speed"
+        },
+        {
+          "effectId": "filter/pondRipples",
+          "param": "ridges"
+        },
+        {
+          "effectId": "filter/pondRipples",
+          "param": "speed"
+        },
+        {
+          "effectId": "filter/pondRipples",
+          "param": "style"
+        },
+        {
+          "effectId": "filter/pondRipples",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/posterize",
+          "param": "levels"
+        },
+        {
+          "effectId": "filter/relief",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/repeat",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/reverb",
+          "param": "iterations"
+        },
+        {
+          "effectId": "filter/reverb",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/rotate",
+          "param": "speed"
+        },
+        {
+          "effectId": "filter/rotate",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/scale",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/scanlineError",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/scatter",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/scatter",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/scratches",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/scroll",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/seamless",
+          "param": "curve"
+        },
+        {
+          "effectId": "filter/sine",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "filter/skew",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/smooth",
+          "param": "samples"
+        },
+        {
+          "effectId": "filter/smooth",
+          "param": "searchSteps"
+        },
+        {
+          "effectId": "filter/smooth",
+          "param": "type"
+        },
+        {
+          "effectId": "filter/spatter",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/spiral",
+          "param": "speed"
+        },
+        {
+          "effectId": "filter/spiral",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/spookyTicker",
+          "param": "rows"
+        },
+        {
+          "effectId": "filter/spookyTicker",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/stipple",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/stipple",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/strayHair",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/strokes",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/tetraColorArray",
+          "param": "colorCount"
+        },
+        {
+          "effectId": "filter/tetraColorArray",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "filter/tetraColorArray",
+          "param": "positionMode"
+        },
+        {
+          "effectId": "filter/tetraCosine",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "filter/tetraCosine",
+          "param": "freqB"
+        },
+        {
+          "effectId": "filter/tetraCosine",
+          "param": "freqG"
+        },
+        {
+          "effectId": "filter/tetraCosine",
+          "param": "freqR"
+        },
+        {
+          "effectId": "filter/texture",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/tile",
+          "param": "symmetry"
+        },
+        {
+          "effectId": "filter/tint",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/translate",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/tunnel",
+          "param": "rotation"
+        },
+        {
+          "effectId": "filter/tunnel",
+          "param": "shape"
+        },
+        {
+          "effectId": "filter/tunnel",
+          "param": "speed"
+        },
+        {
+          "effectId": "filter/warp",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/warp",
+          "param": "speed"
+        },
+        {
+          "effectId": "filter/warp",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/waves",
+          "param": "speed"
+        },
+        {
+          "effectId": "filter/waves",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/wind",
+          "param": "direction"
+        },
+        {
+          "effectId": "filter/wind",
+          "param": "method"
+        },
+        {
+          "effectId": "filter/wobble",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter/wormhole",
+          "param": "wrap"
+        },
+        {
+          "effectId": "filter3d/flow3d",
+          "param": "behavior"
+        },
+        {
+          "effectId": "filter3d/flow3d",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "filter3d/palette3d",
+          "param": "repeat"
+        },
+        {
+          "effectId": "filter3d/palette3d",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "mixer/applyMode",
+          "param": "mode"
+        },
+        {
+          "effectId": "mixer/blendMode",
+          "param": "mode"
+        },
+        {
+          "effectId": "mixer/cellSplit",
+          "param": "invert"
+        },
+        {
+          "effectId": "mixer/cellSplit",
+          "param": "mode"
+        },
+        {
+          "effectId": "mixer/cellSplit",
+          "param": "seed"
+        },
+        {
+          "effectId": "mixer/cellSplit",
+          "param": "speed"
+        },
+        {
+          "effectId": "mixer/centerMask",
+          "param": "blendMode"
+        },
+        {
+          "effectId": "mixer/centerMask",
+          "param": "shape"
+        },
+        {
+          "effectId": "mixer/distortion",
+          "param": "mapSource"
+        },
+        {
+          "effectId": "mixer/distortion",
+          "param": "mode"
+        },
+        {
+          "effectId": "mixer/distortion",
+          "param": "wrap"
+        },
+        {
+          "effectId": "mixer/focusBlur",
+          "param": "depthSource"
+        },
+        {
+          "effectId": "mixer/mashup",
+          "param": "layers"
+        },
+        {
+          "effectId": "mixer/patternMix",
+          "param": "invert"
+        },
+        {
+          "effectId": "mixer/patternMix",
+          "param": "type"
+        },
+        {
+          "effectId": "mixer/shadow",
+          "param": "maskSource"
+        },
+        {
+          "effectId": "mixer/shadow",
+          "param": "sourceChannel"
+        },
+        {
+          "effectId": "mixer/shadow",
+          "param": "wrap"
+        },
+        {
+          "effectId": "mixer/shapeMask",
+          "param": "invert"
+        },
+        {
+          "effectId": "mixer/shapeMask",
+          "param": "shape"
+        },
+        {
+          "effectId": "mixer/shapeMask",
+          "param": "speed"
+        },
+        {
+          "effectId": "mixer/split",
+          "param": "invert"
+        },
+        {
+          "effectId": "mixer/split",
+          "param": "speed"
+        },
+        {
+          "effectId": "mixer/thresholdMix",
+          "param": "mapSource"
+        },
+        {
+          "effectId": "mixer/thresholdMix",
+          "param": "mode"
+        },
+        {
+          "effectId": "mixer/thresholdMix",
+          "param": "quantize"
+        },
+        {
+          "effectId": "mixer/uvRemap",
+          "param": "channel"
+        },
+        {
+          "effectId": "mixer/uvRemap",
+          "param": "mapSource"
+        },
+        {
+          "effectId": "mixer/uvRemap",
+          "param": "wrap"
+        },
+        {
+          "effectId": "points/attractor",
+          "param": "attractor"
+        },
+        {
+          "effectId": "points/attractor",
+          "param": "stateSize"
+        },
+        {
+          "effectId": "points/attractor",
+          "param": "viewMode"
+        },
+        {
+          "effectId": "points/buddhabrot",
+          "param": "maxIter"
+        },
+        {
+          "effectId": "points/buddhabrot",
+          "param": "minIter"
+        },
+        {
+          "effectId": "points/buddhabrot",
+          "param": "mode"
+        },
+        {
+          "effectId": "points/buddhabrot",
+          "param": "stateSize"
+        },
+        {
+          "effectId": "points/dla",
+          "param": "stateSize"
+        },
+        {
+          "effectId": "points/flock",
+          "param": "boundaryMode"
+        },
+        {
+          "effectId": "points/flow",
+          "param": "behavior"
+        },
+        {
+          "effectId": "points/flow",
+          "param": "stateSize"
+        },
+        {
+          "effectId": "points/life",
+          "param": "boundaryMode"
+        },
+        {
+          "effectId": "points/life",
+          "param": "stateSize"
+        },
+        {
+          "effectId": "points/life",
+          "param": "typeCount"
+        },
+        {
+          "effectId": "points/physical",
+          "param": "stateSize"
+        },
+        {
+          "effectId": "render/meshRender",
+          "param": "wireframe"
+        },
+        {
+          "effectId": "render/pointsBillboardRender",
+          "param": "blendMode"
+        },
+        {
+          "effectId": "render/pointsBillboardRender",
+          "param": "seed"
+        },
+        {
+          "effectId": "render/pointsBillboardRender",
+          "param": "shapeMode"
+        },
+        {
+          "effectId": "render/pointsBillboardRender",
+          "param": "viewMode"
+        },
+        {
+          "effectId": "render/pointsEmit",
+          "param": "layout"
+        },
+        {
+          "effectId": "render/pointsEmit",
+          "param": "seed"
+        },
+        {
+          "effectId": "render/pointsEmit",
+          "param": "stateSize"
+        },
+        {
+          "effectId": "render/pointsRender",
+          "param": "viewMode"
+        },
+        {
+          "effectId": "render/render3d",
+          "param": "filtering"
+        },
+        {
+          "effectId": "render/render3d",
+          "param": "orbitSpeed"
+        },
+        {
+          "effectId": "render/render3d",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "render/renderCubemap3d",
+          "param": "filtering"
+        },
+        {
+          "effectId": "render/renderCubemap3d",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "render/renderCubemapSurface",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "render/renderLandscape3d",
+          "param": "densitySource"
+        },
+        {
+          "effectId": "render/renderLandscape3d",
+          "param": "filtering"
+        },
+        {
+          "effectId": "render/renderLandscape3d",
+          "param": "viewMode"
+        },
+        {
+          "effectId": "render/renderLandscape3d",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "render/renderLit3d",
+          "param": "orbitSpeed"
+        },
+        {
+          "effectId": "render/renderLit3d",
+          "param": "shape"
+        },
+        {
+          "effectId": "render/renderLit3d",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "synth/bitwise",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "synth/bitwise",
+          "param": "colorOffset"
+        },
+        {
+          "effectId": "synth/bitwise",
+          "param": "mask"
+        },
+        {
+          "effectId": "synth/bitwise",
+          "param": "offsetX"
+        },
+        {
+          "effectId": "synth/bitwise",
+          "param": "offsetY"
+        },
+        {
+          "effectId": "synth/bitwise",
+          "param": "operation"
+        },
+        {
+          "effectId": "synth/bitwise",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/bitwise",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth/cell",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/cell",
+          "param": "shape"
+        },
+        {
+          "effectId": "synth/cell",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth/cellularAutomata",
+          "param": "ruleIndex"
+        },
+        {
+          "effectId": "synth/cellularAutomata",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/cellularAutomata",
+          "param": "smoothing"
+        },
+        {
+          "effectId": "synth/cellularAutomata",
+          "param": "source"
+        },
+        {
+          "effectId": "synth/cellularAutomata",
+          "param": "zoom"
+        },
+        {
+          "effectId": "synth/curl",
+          "param": "octaves"
+        },
+        {
+          "effectId": "synth/curl",
+          "param": "outputMode"
+        },
+        {
+          "effectId": "synth/curl",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/curl",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth/gabor",
+          "param": "density"
+        },
+        {
+          "effectId": "synth/gabor",
+          "param": "octaves"
+        },
+        {
+          "effectId": "synth/gabor",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/gabor",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth/gradient",
+          "param": "colorCount"
+        },
+        {
+          "effectId": "synth/gradient",
+          "param": "repeat"
+        },
+        {
+          "effectId": "synth/gradient",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/gradient",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth/gradient",
+          "param": "type"
+        },
+        {
+          "effectId": "synth/julia",
+          "param": "cPath"
+        },
+        {
+          "effectId": "synth/julia",
+          "param": "iterations"
+        },
+        {
+          "effectId": "synth/julia",
+          "param": "outputMode"
+        },
+        {
+          "effectId": "synth/julia",
+          "param": "poi"
+        },
+        {
+          "effectId": "synth/julia",
+          "param": "trapShape"
+        },
+        {
+          "effectId": "synth/mandala",
+          "param": "animation"
+        },
+        {
+          "effectId": "synth/mandala",
+          "param": "layers"
+        },
+        {
+          "effectId": "synth/mandala",
+          "param": "shape"
+        },
+        {
+          "effectId": "synth/mandala",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth/mandala",
+          "param": "symmetry"
+        },
+        {
+          "effectId": "synth/mandelbrot",
+          "param": "iterations"
+        },
+        {
+          "effectId": "synth/mandelbrot",
+          "param": "outputMode"
+        },
+        {
+          "effectId": "synth/mandelbrot",
+          "param": "poi"
+        },
+        {
+          "effectId": "synth/mandelbrot",
+          "param": "trapShape"
+        },
+        {
+          "effectId": "synth/media",
+          "param": "flip"
+        },
+        {
+          "effectId": "synth/media",
+          "param": "position"
+        },
+        {
+          "effectId": "synth/media",
+          "param": "tiling"
+        },
+        {
+          "effectId": "synth/mnca",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/mnca",
+          "param": "smoothing"
+        },
+        {
+          "effectId": "synth/mnca",
+          "param": "source"
+        },
+        {
+          "effectId": "synth/mnca",
+          "param": "zoom"
+        },
+        {
+          "effectId": "synth/modPattern",
+          "param": "animMode"
+        },
+        {
+          "effectId": "synth/modPattern",
+          "param": "blend"
+        },
+        {
+          "effectId": "synth/modPattern",
+          "param": "shape1"
+        },
+        {
+          "effectId": "synth/modPattern",
+          "param": "shape2"
+        },
+        {
+          "effectId": "synth/modPattern",
+          "param": "shape3"
+        },
+        {
+          "effectId": "synth/modPattern",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth/navierStokes",
+          "param": "iterations"
+        },
+        {
+          "effectId": "synth/navierStokes",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/navierStokes",
+          "param": "smoothing"
+        },
+        {
+          "effectId": "synth/navierStokes",
+          "param": "zoom"
+        },
+        {
+          "effectId": "synth/newton",
+          "param": "degree"
+        },
+        {
+          "effectId": "synth/newton",
+          "param": "iterations"
+        },
+        {
+          "effectId": "synth/newton",
+          "param": "outputMode"
+        },
+        {
+          "effectId": "synth/newton",
+          "param": "poi"
+        },
+        {
+          "effectId": "synth/noise",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "synth/noise",
+          "param": "loopOffset"
+        },
+        {
+          "effectId": "synth/noise",
+          "param": "octaves"
+        },
+        {
+          "effectId": "synth/noise",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/noise",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth/noise",
+          "param": "type"
+        },
+        {
+          "effectId": "synth/osc2d",
+          "param": "freq"
+        },
+        {
+          "effectId": "synth/osc2d",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/osc2d",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth/pattern",
+          "param": "animation"
+        },
+        {
+          "effectId": "synth/pattern",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth/pattern",
+          "param": "type"
+        },
+        {
+          "effectId": "synth/perlin",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "synth/perlin",
+          "param": "dimensions"
+        },
+        {
+          "effectId": "synth/perlin",
+          "param": "octaves"
+        },
+        {
+          "effectId": "synth/perlin",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/perlin",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth/perlin",
+          "param": "warpIterations"
+        },
+        {
+          "effectId": "synth/polygon",
+          "param": "sides"
+        },
+        {
+          "effectId": "synth/reactionDiffusion",
+          "param": "iterations"
+        },
+        {
+          "effectId": "synth/reactionDiffusion",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/reactionDiffusion",
+          "param": "smoothing"
+        },
+        {
+          "effectId": "synth/reactionDiffusion",
+          "param": "sourceF"
+        },
+        {
+          "effectId": "synth/reactionDiffusion",
+          "param": "sourceK"
+        },
+        {
+          "effectId": "synth/reactionDiffusion",
+          "param": "sourceR1"
+        },
+        {
+          "effectId": "synth/reactionDiffusion",
+          "param": "sourceR2"
+        },
+        {
+          "effectId": "synth/reactionDiffusion",
+          "param": "zoom"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone0_count"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone1_count"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone2_count"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone3_count"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone4_count"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone5_count"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone6_count"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone7_count"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zoneCount"
+        },
+        {
+          "effectId": "synth/sacredGeometry",
+          "param": "animation"
+        },
+        {
+          "effectId": "synth/sacredGeometry",
+          "param": "geometry"
+        },
+        {
+          "effectId": "synth/sacredGeometry",
+          "param": "rings"
+        },
+        {
+          "effectId": "synth/sacredGeometry",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth/sacredGeometry",
+          "param": "starPoints"
+        },
+        {
+          "effectId": "synth/shape",
+          "param": "loopAOffset"
+        },
+        {
+          "effectId": "synth/shape",
+          "param": "loopBOffset"
+        },
+        {
+          "effectId": "synth/shape",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/shape",
+          "param": "speedA"
+        },
+        {
+          "effectId": "synth/shape",
+          "param": "speedB"
+        },
+        {
+          "effectId": "synth/subdivide",
+          "param": "depth"
+        },
+        {
+          "effectId": "synth/subdivide",
+          "param": "fill"
+        },
+        {
+          "effectId": "synth/subdivide",
+          "param": "mode"
+        },
+        {
+          "effectId": "synth/subdivide",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth/subdivide",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth/subdivide",
+          "param": "wrap"
+        },
+        {
+          "effectId": "synth/testPattern",
+          "param": "gridSize"
+        },
+        {
+          "effectId": "synth/testPattern",
+          "param": "pattern"
+        },
+        {
+          "effectId": "synth3d/cell3d",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "synth3d/cell3d",
+          "param": "metric"
+        },
+        {
+          "effectId": "synth3d/cell3d",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth3d/cell3d",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "synth3d/cellularAutomata3d",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "synth3d/cellularAutomata3d",
+          "param": "neighborMode"
+        },
+        {
+          "effectId": "synth3d/cellularAutomata3d",
+          "param": "ruleIndex"
+        },
+        {
+          "effectId": "synth3d/cellularAutomata3d",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth3d/cellularAutomata3d",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth3d/cellularAutomata3d",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "synth3d/flythrough3d",
+          "param": "iterations"
+        },
+        {
+          "effectId": "synth3d/flythrough3d",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth3d/flythrough3d",
+          "param": "type"
+        },
+        {
+          "effectId": "synth3d/flythrough3d",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "synth3d/fractal3d",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "synth3d/fractal3d",
+          "param": "iterations"
+        },
+        {
+          "effectId": "synth3d/fractal3d",
+          "param": "type"
+        },
+        {
+          "effectId": "synth3d/fractal3d",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "synth3d/heightmap3d",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "synth3d/noise3d",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "synth3d/noise3d",
+          "param": "octaves"
+        },
+        {
+          "effectId": "synth3d/noise3d",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth3d/noise3d",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth3d/noise3d",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "synth3d/reactionDiffusion3d",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "synth3d/reactionDiffusion3d",
+          "param": "iterations"
+        },
+        {
+          "effectId": "synth3d/reactionDiffusion3d",
+          "param": "seed"
+        },
+        {
+          "effectId": "synth3d/reactionDiffusion3d",
+          "param": "speed"
+        },
+        {
+          "effectId": "synth3d/reactionDiffusion3d",
+          "param": "volumeSize"
+        },
+        {
+          "effectId": "synth3d/shape3d",
+          "param": "colorMode"
+        },
+        {
+          "effectId": "synth3d/shape3d",
+          "param": "loopAOffset"
+        },
+        {
+          "effectId": "synth3d/shape3d",
+          "param": "loopBOffset"
+        },
+        {
+          "effectId": "synth3d/shape3d",
+          "param": "speedA"
+        },
+        {
+          "effectId": "synth3d/shape3d",
+          "param": "speedB"
+        },
+        {
+          "effectId": "synth3d/shape3d",
+          "param": "volumeSize"
+        }
+      ]
+    },
+    "coordinatesAndTiling": [
+      "classicNoisedeck/bitEffects",
+      "classicNoisedeck/caustic",
+      "classicNoisedeck/cellNoise",
+      "classicNoisedeck/cellRefract",
+      "classicNoisedeck/coalesce",
+      "classicNoisedeck/colorLab",
+      "classicNoisedeck/composite",
+      "classicNoisedeck/effects",
+      "classicNoisedeck/fractal",
+      "classicNoisedeck/glitch",
+      "classicNoisedeck/kaleido",
+      "classicNoisedeck/lensDistortion",
+      "classicNoisedeck/moodscape",
+      "classicNoisedeck/noise",
+      "classicNoisedeck/noise3d",
+      "classicNoisedeck/refract",
+      "classicNoisedeck/shapeMixer",
+      "classicNoisedeck/shapes",
+      "classicNoisedeck/shapes3d",
+      "classicNoisedeck/splat",
+      "filter/adjust",
+      "filter/bloom",
+      "filter/blur",
+      "filter/bulge",
+      "filter/celShading",
+      "filter/channel",
+      "filter/chroma",
+      "filter/chromaticAberration",
+      "filter/chrome",
+      "filter/clouds",
+      "filter/colorReplace",
+      "filter/convolutionFeedback",
+      "filter/corrupt",
+      "filter/craquelure",
+      "filter/crt",
+      "filter/degauss",
+      "filter/deriv",
+      "filter/directionalBlur",
+      "filter/dither",
+      "filter/edge",
+      "filter/emboss",
+      "filter/extrude",
+      "filter/feedback",
+      "filter/fibers",
+      "filter/flipMirror",
+      "filter/fxaa",
+      "filter/glowingEdge",
+      "filter/glyphMap",
+      "filter/grade",
+      "filter/grain",
+      "filter/grime",
+      "filter/halftone",
+      "filter/hatch",
+      "filter/highPass",
+      "filter/historicPalette",
+      "filter/invert",
+      "filter/lens",
+      "filter/lensFlare",
+      "filter/lensWarp",
+      "filter/lightLeak",
+      "filter/lighting",
+      "filter/lowPoly",
+      "filter/median",
+      "filter/morphology",
+      "filter/mosaicTiles",
+      "filter/motionBlur",
+      "filter/normalMap",
+      "filter/normalize",
+      "filter/octaveWarp",
+      "filter/oilPaint",
+      "filter/osd",
+      "filter/outline",
+      "filter/palette",
+      "filter/parallax",
+      "filter/patchwork",
+      "filter/photocopy",
+      "filter/pinch",
+      "filter/pixelSort",
+      "filter/pixels",
+      "filter/plasticWrap",
+      "filter/polar",
+      "filter/pondRipples",
+      "filter/posterize",
+      "filter/prismaticAberration",
+      "filter/reindex",
+      "filter/relief",
+      "filter/repeat",
+      "filter/reverb",
+      "filter/ridge",
+      "filter/rotate",
+      "filter/scale",
+      "filter/scanlineError",
+      "filter/scatter",
+      "filter/scratches",
+      "filter/scroll",
+      "filter/seamless",
+      "filter/sharpen",
+      "filter/simpleAberration",
+      "filter/sine",
+      "filter/skew",
+      "filter/smooth",
+      "filter/smoothstep",
+      "filter/snow",
+      "filter/sobel",
+      "filter/spatter",
+      "filter/spinBlur",
+      "filter/spiral",
+      "filter/spookyTicker",
+      "filter/stamp",
+      "filter/step",
+      "filter/stipple",
+      "filter/strayHair",
+      "filter/strokes",
+      "filter/temporalAberration",
+      "filter/tetraColorArray",
+      "filter/tetraCosine",
+      "filter/text",
+      "filter/texture",
+      "filter/threshold",
+      "filter/tile",
+      "filter/tint",
+      "filter/translate",
+      "filter/tunnel",
+      "filter/unsharpMask",
+      "filter/vaseline",
+      "filter/vignette",
+      "filter/warp",
+      "filter/watercolor",
+      "filter/waves",
+      "filter/wind",
+      "filter/wobble",
+      "filter/wormhole",
+      "filter/zoomBlur",
+      "filter3d/flow3d",
+      "filter3d/palette3d",
+      "mixer/alphaMask",
+      "mixer/applyMode",
+      "mixer/blendMode",
+      "mixer/cellSplit",
+      "mixer/centerMask",
+      "mixer/channelCombine",
+      "mixer/distortion",
+      "mixer/focusBlur",
+      "mixer/mashup",
+      "mixer/patternMix",
+      "mixer/shadow",
+      "mixer/shapeMask",
+      "mixer/split",
+      "mixer/thresholdMix",
+      "mixer/uvRemap",
+      "points/attractor",
+      "points/buddhabrot",
+      "points/dla",
+      "points/flock",
+      "points/flow",
+      "points/heightGrid",
+      "points/hydraulic",
+      "points/lenia",
+      "points/life",
+      "points/physarum",
+      "points/physical",
+      "render/loopBegin",
+      "render/loopEnd",
+      "render/meshLoader",
+      "render/meshRender",
+      "render/pointsBillboardRender",
+      "render/pointsEmit",
+      "render/pointsRender",
+      "render/render3d",
+      "render/renderCubemap3d",
+      "render/renderCubemapSurface",
+      "render/renderLandscape3d",
+      "render/renderLit3d",
+      "synth/bitwise",
+      "synth/cell",
+      "synth/cellularAutomata",
+      "synth/curl",
+      "synth/gabor",
+      "synth/gradient",
+      "synth/julia",
+      "synth/mandala",
+      "synth/mandelbrot",
+      "synth/media",
+      "synth/mnca",
+      "synth/modPattern",
+      "synth/navierStokes",
+      "synth/newton",
+      "synth/noise",
+      "synth/osc2d",
+      "synth/pattern",
+      "synth/perlin",
+      "synth/polygon",
+      "synth/reactionDiffusion",
+      "synth/remap",
+      "synth/roll",
+      "synth/sacredGeometry",
+      "synth/scope",
+      "synth/shape",
+      "synth/solid",
+      "synth/spectrum",
+      "synth/subdivide",
+      "synth/testPattern",
+      "synth3d/cell3d",
+      "synth3d/cellularAutomata3d",
+      "synth3d/flythrough3d",
+      "synth3d/fractal3d",
+      "synth3d/heightmap3d",
+      "synth3d/noise3d",
+      "synth3d/reactionDiffusion3d",
+      "synth3d/shape3d"
+    ],
+    "camera": [
+      "render/meshRender",
+      "render/pointsBillboardRender",
+      "render/pointsRender",
+      "render/renderLandscape3d",
+      "render/renderLit3d"
+    ],
+    "starters": [
+      "classicNoisedeck/bitEffects",
+      "classicNoisedeck/caustic",
+      "classicNoisedeck/cellNoise",
+      "classicNoisedeck/fractal",
+      "classicNoisedeck/moodscape",
+      "classicNoisedeck/noise",
+      "classicNoisedeck/noise3d",
+      "classicNoisedeck/shapes",
+      "classicNoisedeck/shapes3d",
+      "mixer/mashup",
+      "render/meshLoader",
+      "synth/bitwise",
+      "synth/cell",
+      "synth/cellularAutomata",
+      "synth/curl",
+      "synth/gabor",
+      "synth/gradient",
+      "synth/julia",
+      "synth/mandala",
+      "synth/mandelbrot",
+      "synth/media",
+      "synth/mnca",
+      "synth/modPattern",
+      "synth/navierStokes",
+      "synth/newton",
+      "synth/noise",
+      "synth/osc2d",
+      "synth/pattern",
+      "synth/perlin",
+      "synth/polygon",
+      "synth/reactionDiffusion",
+      "synth/remap",
+      "synth/roll",
+      "synth/sacredGeometry",
+      "synth/scope",
+      "synth/shape",
+      "synth/solid",
+      "synth/spectrum",
+      "synth/subdivide",
+      "synth/testPattern",
+      "synth3d/cell3d",
+      "synth3d/cellularAutomata3d",
+      "synth3d/flythrough3d",
+      "synth3d/fractal3d",
+      "synth3d/heightmap3d",
+      "synth3d/noise3d",
+      "synth3d/reactionDiffusion3d",
+      "synth3d/shape3d"
+    ],
+    "inputTextures": {
+      "effects": [
+        "classicNoisedeck/cellNoise",
+        "classicNoisedeck/coalesce",
+        "classicNoisedeck/composite",
+        "classicNoisedeck/shapeMixer",
+        "classicNoisedeck/shapes3d",
+        "filter/lighting",
+        "filter/parallax",
+        "mixer/alphaMask",
+        "mixer/applyMode",
+        "mixer/blendMode",
+        "mixer/cellSplit",
+        "mixer/centerMask",
+        "mixer/channelCombine",
+        "mixer/distortion",
+        "mixer/focusBlur",
+        "mixer/mashup",
+        "mixer/patternMix",
+        "mixer/shadow",
+        "mixer/shapeMask",
+        "mixer/split",
+        "mixer/thresholdMix",
+        "mixer/uvRemap",
+        "points/attractor",
+        "points/buddhabrot",
+        "points/dla",
+        "points/flock",
+        "points/flow",
+        "points/heightGrid",
+        "points/hydraulic",
+        "points/lenia",
+        "points/life",
+        "points/physarum",
+        "points/physical",
+        "render/pointsBillboardRender",
+        "synth/cellularAutomata",
+        "synth/mnca",
+        "synth/navierStokes",
+        "synth/reactionDiffusion",
+        "synth/remap",
+        "synth/subdivide",
+        "synth3d/cellularAutomata3d",
+        "synth3d/heightmap3d",
+        "synth3d/reactionDiffusion3d"
+      ],
+      "params": [
+        {
+          "effectId": "classicNoisedeck/cellNoise",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "classicNoisedeck/coalesce",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "classicNoisedeck/composite",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "classicNoisedeck/shapeMixer",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "filter/lighting",
+          "param": "heightMap",
+          "type": "surface"
+        },
+        {
+          "effectId": "filter/parallax",
+          "param": "heightMap",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/alphaMask",
+          "param": "baseTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/alphaMask",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/applyMode",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/blendMode",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/cellSplit",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/centerMask",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/channelCombine",
+          "param": "bTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/channelCombine",
+          "param": "gTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/channelCombine",
+          "param": "rTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/distortion",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/focusBlur",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/mashup",
+          "param": "layer0_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/mashup",
+          "param": "layer1_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/mashup",
+          "param": "layer2_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/mashup",
+          "param": "layer3_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/mashup",
+          "param": "layer4_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/mashup",
+          "param": "layer5_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/mashup",
+          "param": "layer6_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/mashup",
+          "param": "layer7_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/mashup",
+          "param": "source",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/patternMix",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/shadow",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/shapeMask",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/split",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/thresholdMix",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/uvRemap",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/attractor",
+          "param": "diffuseTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/buddhabrot",
+          "param": "diffuseTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/dla",
+          "param": "diffuseTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/dla",
+          "param": "heightTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/flock",
+          "param": "diffuseTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/flow",
+          "param": "diffuseTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/flow",
+          "param": "heightTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/heightGrid",
+          "param": "diffuseTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/heightGrid",
+          "param": "heightTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/hydraulic",
+          "param": "diffuseTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/hydraulic",
+          "param": "heightTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/lenia",
+          "param": "diffuseTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/life",
+          "param": "diffuseTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/physarum",
+          "param": "diffuseTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/physarum",
+          "param": "heightTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "points/physical",
+          "param": "diffuseTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "render/pointsBillboardRender",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth/cellularAutomata",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth/mnca",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth/navierStokes",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth/reactionDiffusion",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone0_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone1_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone2_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone3_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone4_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone5_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone6_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth/remap",
+          "param": "zone7_tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth/subdivide",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth3d/cellularAutomata3d",
+          "param": "geoSource",
+          "type": "geometry"
+        },
+        {
+          "effectId": "synth3d/cellularAutomata3d",
+          "param": "source",
+          "type": "volume"
+        },
+        {
+          "effectId": "synth3d/heightmap3d",
+          "param": "heightTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth3d/heightmap3d",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "synth3d/reactionDiffusion3d",
+          "param": "geoSource",
+          "type": "geometry"
+        },
+        {
+          "effectId": "synth3d/reactionDiffusion3d",
+          "param": "source",
+          "type": "volume"
+        }
+      ]
+    },
+    "particles": [
+      "points/attractor",
+      "points/buddhabrot",
+      "points/dla",
+      "points/flock",
+      "points/flow",
+      "points/heightGrid",
+      "points/hydraulic",
+      "points/lenia",
+      "points/life",
+      "points/physarum",
+      "points/physical",
+      "render/pointsBillboardRender",
+      "render/pointsEmit",
+      "render/pointsRender"
+    ],
+    "dropdowns": {
+      "effects": [
+        "classicNoisedeck/bitEffects",
+        "classicNoisedeck/caustic",
+        "classicNoisedeck/cellNoise",
+        "classicNoisedeck/cellRefract",
+        "classicNoisedeck/coalesce",
+        "classicNoisedeck/colorLab",
+        "classicNoisedeck/composite",
+        "classicNoisedeck/effects",
+        "classicNoisedeck/fractal",
+        "classicNoisedeck/kaleido",
+        "classicNoisedeck/moodscape",
+        "classicNoisedeck/noise",
+        "classicNoisedeck/refract",
+        "classicNoisedeck/shapeMixer",
+        "classicNoisedeck/shapes",
+        "classicNoisedeck/shapes3d",
+        "filter/dither",
+        "filter/edge",
+        "filter/feedback",
+        "filter/flipMirror",
+        "filter/grade",
+        "filter/historicPalette",
+        "filter/texture",
+        "mixer/blendMode",
+        "mixer/centerMask",
+        "mixer/patternMix",
+        "synth/cellularAutomata",
+        "synth/julia",
+        "synth/mandelbrot",
+        "synth/media",
+        "synth/noise",
+        "synth/pattern",
+        "synth/shape",
+        "synth3d/cellularAutomata3d",
+        "synth3d/shape3d"
+      ],
+      "params": [
+        {
+          "effectId": "classicNoisedeck/bitEffects",
+          "param": "colorScheme",
+          "choiceCount": 14
+        },
+        {
+          "effectId": "classicNoisedeck/caustic",
+          "param": "interp",
+          "choiceCount": 9
+        },
+        {
+          "effectId": "classicNoisedeck/cellNoise",
+          "param": "palette",
+          "choiceCount": 56
+        },
+        {
+          "effectId": "classicNoisedeck/cellRefract",
+          "param": "kernel",
+          "choiceCount": 13
+        },
+        {
+          "effectId": "classicNoisedeck/coalesce",
+          "param": "blendMode",
+          "choiceCount": 26
+        },
+        {
+          "effectId": "classicNoisedeck/colorLab",
+          "param": "palette",
+          "choiceCount": 56
+        },
+        {
+          "effectId": "classicNoisedeck/composite",
+          "param": "blendMode",
+          "choiceCount": 16
+        },
+        {
+          "effectId": "classicNoisedeck/effects",
+          "param": "effect",
+          "choiceCount": 19
+        },
+        {
+          "effectId": "classicNoisedeck/effects",
+          "param": "flip",
+          "choiceCount": 12
+        },
+        {
+          "effectId": "classicNoisedeck/fractal",
+          "param": "palette",
+          "choiceCount": 56
+        },
+        {
+          "effectId": "classicNoisedeck/kaleido",
+          "param": "kernel",
+          "choiceCount": 12
+        },
+        {
+          "effectId": "classicNoisedeck/kaleido",
+          "param": "loopOffset",
+          "choiceCount": 25
+        },
+        {
+          "effectId": "classicNoisedeck/moodscape",
+          "param": "interp",
+          "choiceCount": 9
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "loopOffset",
+          "choiceCount": 17
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "palette",
+          "choiceCount": 56
+        },
+        {
+          "effectId": "classicNoisedeck/noise",
+          "param": "type",
+          "choiceCount": 9
+        },
+        {
+          "effectId": "classicNoisedeck/refract",
+          "param": "blendMode",
+          "choiceCount": 18
+        },
+        {
+          "effectId": "classicNoisedeck/shapeMixer",
+          "param": "blendMode",
+          "choiceCount": 10
+        },
+        {
+          "effectId": "classicNoisedeck/shapeMixer",
+          "param": "loopOffset",
+          "choiceCount": 19
+        },
+        {
+          "effectId": "classicNoisedeck/shapeMixer",
+          "param": "palette",
+          "choiceCount": 56
+        },
+        {
+          "effectId": "classicNoisedeck/shapes",
+          "param": "loopAOffset",
+          "choiceCount": 25
+        },
+        {
+          "effectId": "classicNoisedeck/shapes",
+          "param": "loopBOffset",
+          "choiceCount": 25
+        },
+        {
+          "effectId": "classicNoisedeck/shapes",
+          "param": "palette",
+          "choiceCount": 56
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "palette",
+          "choiceCount": 56
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "shapeA",
+          "choiceCount": 9
+        },
+        {
+          "effectId": "classicNoisedeck/shapes3d",
+          "param": "shapeB",
+          "choiceCount": 9
+        },
+        {
+          "effectId": "filter/dither",
+          "param": "palette",
+          "choiceCount": 10
+        },
+        {
+          "effectId": "filter/edge",
+          "param": "blend",
+          "choiceCount": 9
+        },
+        {
+          "effectId": "filter/feedback",
+          "param": "blendMode",
+          "choiceCount": 19
+        },
+        {
+          "effectId": "filter/flipMirror",
+          "param": "mode",
+          "choiceCount": 12
+        },
+        {
+          "effectId": "filter/grade",
+          "param": "preset",
+          "choiceCount": 22
+        },
+        {
+          "effectId": "filter/historicPalette",
+          "param": "index",
+          "choiceCount": 21
+        },
+        {
+          "effectId": "filter/texture",
+          "param": "mode",
+          "choiceCount": 15
+        },
+        {
+          "effectId": "mixer/blendMode",
+          "param": "mode",
+          "choiceCount": 16
+        },
+        {
+          "effectId": "mixer/centerMask",
+          "param": "blendMode",
+          "choiceCount": 16
+        },
+        {
+          "effectId": "mixer/patternMix",
+          "param": "type",
+          "choiceCount": 9
+        },
+        {
+          "effectId": "synth/cellularAutomata",
+          "param": "ruleIndex",
+          "choiceCount": 18
+        },
+        {
+          "effectId": "synth/julia",
+          "param": "poi",
+          "choiceCount": 11
+        },
+        {
+          "effectId": "synth/mandelbrot",
+          "param": "poi",
+          "choiceCount": 9
+        },
+        {
+          "effectId": "synth/media",
+          "param": "flip",
+          "choiceCount": 12
+        },
+        {
+          "effectId": "synth/media",
+          "param": "position",
+          "choiceCount": 9
+        },
+        {
+          "effectId": "synth/noise",
+          "param": "loopOffset",
+          "choiceCount": 17
+        },
+        {
+          "effectId": "synth/noise",
+          "param": "type",
+          "choiceCount": 9
+        },
+        {
+          "effectId": "synth/pattern",
+          "param": "type",
+          "choiceCount": 12
+        },
+        {
+          "effectId": "synth/shape",
+          "param": "loopAOffset",
+          "choiceCount": 25
+        },
+        {
+          "effectId": "synth/shape",
+          "param": "loopBOffset",
+          "choiceCount": 25
+        },
+        {
+          "effectId": "synth3d/cellularAutomata3d",
+          "param": "ruleIndex",
+          "choiceCount": 11
+        },
+        {
+          "effectId": "synth3d/shape3d",
+          "param": "loopAOffset",
+          "choiceCount": 10
+        },
+        {
+          "effectId": "synth3d/shape3d",
+          "param": "loopBOffset",
+          "choiceCount": 10
+        }
+      ]
+    }
+  },
+  "d23": {
+    "portToCore": [
+      "classicNoisedeck/cellRefract",
+      "classicNoisedeck/coalesce",
+      "classicNoisedeck/composite",
+      "classicNoisedeck/kaleido",
+      "classicNoisedeck/refract"
+    ],
+    "merge": {
+      "classicNoisedeck/cellNoise": "synth/cell",
+      "classicNoisedeck/noise": "synth/noise",
+      "classicNoisedeck/shapes": "synth/shape"
+    },
+    "offload": [
+      "classicNoisedeck/bitEffects",
+      "classicNoisedeck/colorLab",
+      "classicNoisedeck/effects",
+      "classicNoisedeck/fractal",
+      "classicNoisedeck/glitch",
+      "classicNoisedeck/lensDistortion",
+      "classicNoisedeck/shapeMixer",
+      "classicNoisedeck/shapes3d"
+    ],
+    "retire": [
+      "classicNoisedeck/caustic",
+      "classicNoisedeck/moodscape",
+      "classicNoisedeck/noise3d",
+      "classicNoisedeck/splat"
+    ]
+  },
+  "waves": {
+    "A": [
+      "filter/feedback",
+      "filter/repeat",
+      "points/physical",
+      "synth/navierStokes",
+      "synth/noise",
+      "synth3d/heightmap3d"
+    ],
+    "B": [
+      "filter/adjust",
+      "filter/bloom",
+      "filter/blur",
+      "filter/bulge",
+      "filter/celShading",
+      "filter/channel",
+      "filter/chroma",
+      "filter/chromaticAberration",
+      "filter/chrome",
+      "filter/clouds",
+      "filter/colorReplace",
+      "filter/convolutionFeedback",
+      "filter/corrupt",
+      "filter/craquelure",
+      "filter/crt",
+      "filter/degauss",
+      "filter/deriv",
+      "filter/directionalBlur",
+      "filter/dither",
+      "filter/edge",
+      "filter/emboss",
+      "filter/extrude",
+      "filter/flipMirror",
+      "filter/fxaa",
+      "filter/glowingEdge",
+      "filter/glyphMap",
+      "filter/grade",
+      "filter/grain",
+      "filter/grime",
+      "filter/halftone",
+      "filter/hatch",
+      "filter/highPass",
+      "filter/historicPalette",
+      "filter/invert",
+      "filter/lens",
+      "filter/lensFlare",
+      "filter/lensWarp",
+      "filter/lightLeak",
+      "filter/lighting",
+      "filter/lowPoly",
+      "filter/median",
+      "filter/morphology",
+      "filter/mosaicTiles",
+      "filter/motionBlur",
+      "filter/normalMap",
+      "filter/normalize",
+      "filter/octaveWarp",
+      "filter/oilPaint",
+      "filter/osd",
+      "filter/outline",
+      "filter/palette",
+      "filter/parallax",
+      "filter/patchwork",
+      "filter/photocopy",
+      "filter/pinch",
+      "filter/pixelSort",
+      "filter/pixels",
+      "filter/plasticWrap",
+      "filter/polar",
+      "filter/pondRipples",
+      "filter/posterize",
+      "filter/prismaticAberration",
+      "filter/reindex",
+      "filter/relief",
+      "filter/reverb",
+      "filter/ridge",
+      "filter/rotate",
+      "filter/scale",
+      "filter/scanlineError",
+      "filter/scatter",
+      "filter/scroll",
+      "filter/seamless",
+      "filter/sharpen",
+      "filter/simpleAberration",
+      "filter/sine",
+      "filter/skew",
+      "filter/smooth",
+      "filter/smoothstep",
+      "filter/snow",
+      "filter/sobel",
+      "filter/spatter",
+      "filter/spinBlur",
+      "filter/spiral",
+      "filter/spookyTicker",
+      "filter/stamp",
+      "filter/step",
+      "filter/stipple",
+      "filter/strokes",
+      "filter/temporalAberration",
+      "filter/tetraColorArray",
+      "filter/tetraCosine",
+      "filter/text",
+      "filter/texture",
+      "filter/threshold",
+      "filter/tile",
+      "filter/tint",
+      "filter/translate",
+      "filter/tunnel",
+      "filter/unsharpMask",
+      "filter/vaseline",
+      "filter/vignette",
+      "filter/warp",
+      "filter/watercolor",
+      "filter/waves",
+      "filter/wind",
+      "filter/wobble",
+      "filter/wormhole",
+      "filter/zoomBlur",
+      "mixer/alphaMask",
+      "mixer/applyMode",
+      "mixer/blendMode",
+      "mixer/cellSplit",
+      "mixer/centerMask",
+      "mixer/channelCombine",
+      "mixer/distortion",
+      "mixer/focusBlur",
+      "mixer/mashup",
+      "mixer/patternMix",
+      "mixer/shadow",
+      "mixer/shapeMask",
+      "mixer/split",
+      "mixer/thresholdMix",
+      "mixer/uvRemap",
+      "synth/bitwise",
+      "synth/cell",
+      "synth/cellularAutomata",
+      "synth/curl",
+      "synth/gabor",
+      "synth/gradient",
+      "synth/julia",
+      "synth/mandala",
+      "synth/mandelbrot",
+      "synth/media",
+      "synth/mnca",
+      "synth/modPattern",
+      "synth/newton",
+      "synth/osc2d",
+      "synth/pattern",
+      "synth/perlin",
+      "synth/polygon",
+      "synth/reactionDiffusion",
+      "synth/remap",
+      "synth/roll",
+      "synth/sacredGeometry",
+      "synth/scope",
+      "synth/shape",
+      "synth/solid",
+      "synth/spectrum",
+      "synth/subdivide",
+      "synth/testPattern"
+    ],
+    "C": [
+      "filter3d/flow3d",
+      "filter3d/palette3d",
+      "points/attractor",
+      "points/buddhabrot",
+      "points/dla",
+      "points/flock",
+      "points/flow",
+      "points/heightGrid",
+      "points/hydraulic",
+      "points/lenia",
+      "points/life",
+      "points/physarum",
+      "render/loopBegin",
+      "render/loopEnd",
+      "render/meshLoader",
+      "render/meshRender",
+      "render/pointsBillboardRender",
+      "render/pointsEmit",
+      "render/pointsRender",
+      "render/render3d",
+      "render/renderCubemap3d",
+      "render/renderCubemapSurface",
+      "render/renderLandscape3d",
+      "render/renderLit3d",
+      "synth3d/cell3d",
+      "synth3d/cellularAutomata3d",
+      "synth3d/flythrough3d",
+      "synth3d/fractal3d",
+      "synth3d/noise3d",
+      "synth3d/reactionDiffusion3d",
+      "synth3d/shape3d"
+    ],
+    "D": [
+      "classicNoisedeck/cellRefract",
+      "classicNoisedeck/coalesce",
+      "classicNoisedeck/composite",
+      "classicNoisedeck/kaleido",
+      "classicNoisedeck/refract"
+    ],
+    "E": [
+      "filter/fibers",
+      "filter/scratches",
+      "filter/strayHair"
+    ]
+  },
+  "awaiting": [],
+  "expectedFailures": {}
+}

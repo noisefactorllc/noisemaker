@@ -30,6 +30,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { matchesTargetEffectPass, timelineTimes, TIMELINE_DEFAULT_LOOP_SECONDS } from './lib/shader-parity-attestation.mjs'
+import { readW25AwaitingSet, verifyAwaitingReplacement } from './lib/w25-waves.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -438,8 +439,18 @@ export function compareCatalog(baseline, observed, context) {
     const kindProblems = listKinds(observed.exportKinds, baseline.exportKinds)
     problems.push(...kindProblems)
 
+    const awaiting = new Set(context.awaiting || [])
+    const awaitingChecks = context.awaitingChecks || {}
     for (const id of baseline.effectIds) {
         if (!(id in (observed.metadata || {}))) continue
+        if (awaiting.has(id)) {
+            const replacement = awaitingChecks[id]
+            if (!replacement?.ok) {
+                const detail = replacement?.errors?.length ? replacement.errors.join('; ') : 'replacement check did not run'
+                problems.push(`${id}: awaiting replacement failed: ${detail}`)
+            }
+            continue
+        }
         const found = firstDifference(observed.metadata[id], baseline.metadata?.[id])
         if (found) problems.push(`The metadata of ${id} differs from the baseline at ${found}`)
     }
@@ -484,10 +495,17 @@ export async function check(repo = REPO_ROOT) {
     const treeIds = treeEffectIds(repo)
     const { exportKinds, metadata } = await loadCatalog(repo, treeIds)
     const mergeBase = git(repo, ['merge-base', 'HEAD', MAIN_REF]).trim()
+    const awaiting = readW25AwaitingSet(repo)
+    const awaitingChecks = {}
+    for (const id of awaiting) {
+        awaitingChecks[id] = await verifyAwaitingReplacement(repo, id)
+    }
     return compareCatalog(baseline, { treeIds, manifestIds: manifestEffectIds(repo), exportKinds, metadata }, {
         mergeBaseIds: treeEffectIds(repo, mergeBase),
         closed: migrationClosed(repo),
         commitOn: commitOnFor(repo),
+        awaiting,
+        awaitingChecks,
     })
 }
 
@@ -1149,11 +1167,23 @@ export async function pins(repo, { mode, listed, log = () => {} }) {
     const { targets, problems } = pinTargets({ baselineIds: baseline.effectIds, cases, listed })
     const rendered = []
     if (mode === 'check') {
+        const awaiting = readW25AwaitingSet(repo)
         const checkable = []
         const seen = new Set()
         for (const id of targets) {
             if (seen.has(id)) continue
             seen.add(id)
+            if (awaiting.has(id)) {
+                const replacement = await verifyAwaitingReplacement(repo, id)
+                if (replacement.ok) {
+                    rendered.push(id)
+                    log(`ok ${id}`)
+                } else {
+                    problems.push(`${id}: awaiting replacement failed: ${replacement.errors.join('; ')}`)
+                    log(`FAILED ${id}`)
+                }
+                continue
+            }
             const file = pinPath(repo, id)
             if (!fs.existsSync(file)) {
                 problems.push(`${id}: it has no pin baseline (${path.relative(repo, file)})`)

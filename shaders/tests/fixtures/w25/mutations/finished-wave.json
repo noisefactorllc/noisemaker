@@ -1,0 +1,33 @@
+{
+  "description": "Mutation fixture: a finished wave ID remains in expectedFailures or awaiting",
+  "finishedExpectedFailure": {
+    "schemaVersion": 1,
+    "through": "A",
+    "waves": {
+      "A": ["synth/noise"],
+      "B": ["filter/blur"],
+      "C": [],
+      "D": [],
+      "E": []
+    },
+    "awaiting": [],
+    "expectedFailures": {
+      "noiseRange": ["synth/noise"]
+    }
+  },
+  "finishedAwaiting": {
+    "schemaVersion": 1,
+    "through": "A",
+    "waves": {
+      "A": ["synth/noise"],
+      "B": ["filter/blur"],
+      "C": [],
+      "D": [],
+      "E": []
+    },
+    "awaiting": ["synth/noise"],
+    "expectedFailures": {}
+  },
+  "expectedFailureErrorMatch": "expectedFailures\\.noiseRange contains synth/noise, which belongs to a finished wave",
+  "expectedAwaitingErrorMatch": "awaiting contains synth/noise, which belongs to a finished wave"
+}

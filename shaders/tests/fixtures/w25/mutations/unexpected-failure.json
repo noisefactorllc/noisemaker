@@ -1,0 +1,22 @@
+{
+  "description": "Mutation fixture: a check fails on an effect ID not listed in its expectedFailures set",
+  "waveFile": {
+    "schemaVersion": 1,
+    "through": null,
+    "waves": {
+      "A": ["synth/noise"],
+      "B": ["filter/blur"],
+      "C": [],
+      "D": [],
+      "E": []
+    },
+    "awaiting": [],
+    "expectedFailures": {
+      "noiseRange": ["synth/noise"]
+    }
+  },
+  "checkFailures": {
+    "noiseRange": ["synth/noise", "filter/blur"]
+  },
+  "expectedErrorMatch": "filter/blur failed and is not in expectedFailures\\.noiseRange"
+}
