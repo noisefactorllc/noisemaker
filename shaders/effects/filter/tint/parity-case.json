@@ -13,5 +13,5 @@
     "mixer/alphaMask",
     "filter/tint"
   ],
-  "dsl": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(tex: solid(color: #808080), maskMode: true).tint(color: #804020, alpha: 0.5, mode: overlay).write(o0)\nrender(o0)"
+  "dsl": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(blendTex: solid(color: #808080), maskMode: true).tint(color: #804020, alpha: 0.5, mode: overlay).write(o0)\nrender(o0)"
 }

@@ -890,7 +890,7 @@
         "mixer/alphaMask",
         "filter/adjust"
       ],
-      "dsl": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(tex: solid(color: #808080), maskMode: true).adjust(brightness: 1.2, contrast: 0.35, saturation: 0.8).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(blendTex: solid(color: #808080), maskMode: true).adjust(brightness: 1.2, contrast: 0.35, saturation: 0.8).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -909,7 +909,7 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(tex: solid(color: #808080), maskMode: true).write(o0)\nrender(o0)",
+      "withoutTarget": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(blendTex: solid(color: #808080), maskMode: true).write(o0)\nrender(o0)",
       "seeds": [],
       "parameters": [
         {
@@ -2519,7 +2519,7 @@
         "mixer/alphaMask",
         "filter/grade"
       ],
-      "dsl": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(tex: solid(color: #808080), maskMode: true).grade(exposure: 0.2, contrast: 0.15, fadedFilm: 0.15, preset: warmFilm, alpha: 0.6, vignetteAmount: 0.4).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(blendTex: solid(color: #808080), maskMode: true).grade(exposure: 0.2, contrast: 0.15, fadedFilm: 0.15, preset: warmFilm, alpha: 0.6, vignetteAmount: 0.4).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -2538,7 +2538,7 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(tex: solid(color: #808080), maskMode: true).write(o0)\nrender(o0)",
+      "withoutTarget": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(blendTex: solid(color: #808080), maskMode: true).write(o0)\nrender(o0)",
       "seeds": [],
       "parameters": [
         {
@@ -2918,7 +2918,7 @@
         "mixer/alphaMask",
         "filter/invert"
       ],
-      "dsl": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(tex: solid(color: #808080), maskMode: true).invert(mode: full).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(blendTex: solid(color: #808080), maskMode: true).invert(mode: full).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -2937,7 +2937,7 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(tex: solid(color: #808080), maskMode: true).write(o0)\nrender(o0)",
+      "withoutTarget": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(blendTex: solid(color: #808080), maskMode: true).write(o0)\nrender(o0)",
       "seeds": [],
       "parameters": [
         {
@@ -4013,7 +4013,7 @@
         "synth/testPattern",
         "filter/parallax"
       ],
-      "dsl": "search synth, filter\n\nnoise(seed: 2, ridges: true, colorMode: mono).write(o1)\ntestPattern(pattern: colorBars).parallax(heightMap: read(o1), direction: vec3(0.6, 0.3, 0.75), pivot: 0).write(o0)\nrender(o0)",
+      "dsl": "search synth, filter\n\nnoise(seed: 2, ridges: true, colorMode: mono).write(o1)\ntestPattern(pattern: colorBars).parallax(heightTex: read(o1), direction: vec3(0.6, 0.3, 0.75), pivot: 0).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -4041,7 +4041,7 @@
       ],
       "parameters": [
         {
-          "heightMap": "read(o1)",
+          "heightTex": "read(o1)",
           "direction": [
             0.6,
             0.3,
@@ -6888,7 +6888,7 @@
         "mixer/alphaMask",
         "filter/tint"
       ],
-      "dsl": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(tex: solid(color: #808080), maskMode: true).tint(color: #804020, alpha: 0.5, mode: overlay).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(blendTex: solid(color: #808080), maskMode: true).tint(color: #804020, alpha: 0.5, mode: overlay).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -6907,7 +6907,7 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(tex: solid(color: #808080), maskMode: true).write(o0)\nrender(o0)",
+      "withoutTarget": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(blendTex: solid(color: #808080), maskMode: true).write(o0)\nrender(o0)",
       "seeds": [],
       "parameters": [
         {
@@ -7753,7 +7753,7 @@
         "synth/solid",
         "mixer/alphaMask"
       ],
-      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorBars).alphaMask(tex: solid(color: #808080), maskMode: true).write(o1)\nread(o1).alphaMask(tex: solid(color: #808080), baseTex: solid(color: #0000ff, alpha: 0.25), maskMode: true).write(o2)\nsolid(color: #804020, alpha: 0.5).alphaMask(tex: read(o2), mix: 0).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorBars).alphaMask(blendTex: solid(color: #808080), maskMode: true).write(o1)\nread(o1).alphaMask(blendTex: solid(color: #808080), baseTex: solid(color: #0000ff, alpha: 0.25), maskMode: true).write(o2)\nsolid(color: #804020, alpha: 0.5).alphaMask(blendTex: read(o2), mix: 0).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -7776,14 +7776,14 @@
       "seeds": [],
       "parameters": [
         {
-          "tex": {
+          "blendTex": {
             "kind": "temp",
             "index": 1
           },
           "maskMode": true
         },
         {
-          "tex": {
+          "blendTex": {
             "kind": "temp",
             "index": 5
           },
@@ -7794,7 +7794,7 @@
           "maskMode": true
         },
         {
-          "tex": "read(o2)",
+          "blendTex": "read(o2)",
           "mix": 0
         }
       ],
@@ -7825,7 +7825,7 @@
         "synth/solid",
         "mixer/applyMode"
       ],
-      "dsl": "search synth, mixer\ntestPattern(pattern: colorBars).applyMode(tex: solid(color: #804020)).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer\ntestPattern(pattern: colorBars).applyMode(blendTex: solid(color: #804020)).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -7848,7 +7848,7 @@
       "seeds": [],
       "parameters": [
         {
-          "tex": {
+          "blendTex": {
             "kind": "temp",
             "index": 1
           }
@@ -7881,7 +7881,7 @@
         "synth/solid",
         "mixer/blendMode"
       ],
-      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorBars).write(o1)\nsolid(color: #804020, alpha: 0.5).write(o2)\nread(o1).blendMode(tex: read(o2), mode: multiply, mix: 0).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorBars).write(o1)\nsolid(color: #804020, alpha: 0.5).write(o2)\nread(o1).blendMode(blendTex: read(o2), mode: multiply, mix: 0).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -7904,7 +7904,7 @@
       "seeds": [],
       "parameters": [
         {
-          "tex": "read(o2)",
+          "blendTex": "read(o2)",
           "mode": 9,
           "mix": 0
         }
@@ -7936,7 +7936,7 @@
         "synth/noise",
         "mixer/cellSplit"
       ],
-      "dsl": "search synth, mixer\ngradient(seed: 2).write(o1)\nnoise(seed: 1).cellSplit(tex: read(o1), seed: 4).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer\ngradient(seed: 2).write(o1)\nnoise(seed: 1).cellSplit(blendTex: read(o1), seed: 4).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -7972,7 +7972,7 @@
       ],
       "parameters": [
         {
-          "tex": "read(o1)",
+          "blendTex": "read(o1)",
           "seed": 4
         }
       ],
@@ -8002,7 +8002,7 @@
         "mixer/centerMask",
         "synth/noise"
       ],
-      "dsl": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.centerMask(tex: read(o0), mix: -75)\n.write(o1)",
+      "dsl": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.centerMask(blendTex: read(o0), mix: -75)\n.write(o1)",
       "surface": "o1",
       "resolution": [
         64,
@@ -8034,7 +8034,7 @@
       ],
       "parameters": [
         {
-          "tex": "read(o0)",
+          "blendTex": "read(o0)",
           "mix": -75
         }
       ],
@@ -8130,7 +8130,7 @@
         "synth/noise",
         "mixer/coalesce"
       ],
-      "dsl": "search synth, mixer\n\nnoise(seed: 1, speed: 0).write(o1)\nnoise(seed: 7, speed: 0).write(o2)\nread(o1).coalesce(tex: read(o2), blendMode: cloak, mix: 60, refractAAmt: 40, refractBAmt: 40).coalesce(tex: read(o2), mix: 0, refractAAmt: 40, refractADir: 30, refractBAmt: 20, refractBDir: -45).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer\n\nnoise(seed: 1, speed: 0).write(o1)\nnoise(seed: 7, speed: 0).write(o2)\nread(o1).coalesce(blendTex: read(o2), blendMode: cloak, mix: 60, refractAAmt: 40, refractBAmt: 40).coalesce(blendTex: read(o2), mix: 0, refractAAmt: 40, refractADir: 30, refractBAmt: 20, refractBDir: -45).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -8163,14 +8163,14 @@
       ],
       "parameters": [
         {
-          "tex": "read(o2)",
+          "blendTex": "read(o2)",
           "blendMode": 100,
           "mix": 60,
           "refractAAmt": 40,
           "refractBAmt": 40
         },
         {
-          "tex": "read(o2)",
+          "blendTex": "read(o2)",
           "mix": 0,
           "refractAAmt": 40,
           "refractADir": 30,
@@ -8205,7 +8205,7 @@
         "synth/gradient",
         "mixer/composite"
       ],
-      "dsl": "search synth, mixer\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\ngradient(seed: 1).composite(tex: o0).write(o1)\nrender(o1)",
+      "dsl": "search synth, mixer\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\ngradient(seed: 1).composite(blendTex: o0).write(o1)\nrender(o1)",
       "surface": "o1",
       "resolution": [
         64,
@@ -8237,7 +8237,7 @@
       ],
       "parameters": [
         {
-          "tex": "read(o0)"
+          "blendTex": "read(o0)"
         }
       ],
       "expectedAlpha": {
@@ -8267,7 +8267,7 @@
         "synth/noise",
         "mixer/distortion"
       ],
-      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorGrid, gridSize: 7).write(o1)\nnoise(seed: 1, ridges: true).write(o2)\nread(o1).distortion(tex: read(o2), mapSource: sourceB, mode: refract, intensity: 60).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorGrid, gridSize: 7).write(o1)\nnoise(seed: 1, ridges: true).write(o2)\nread(o1).distortion(displacementTex: read(o2), mapSource: sourceB, mode: refract, intensity: 60).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -8295,7 +8295,7 @@
       ],
       "parameters": [
         {
-          "tex": "read(o2)",
+          "displacementTex": "read(o2)",
           "mapSource": 1,
           "mode": 1,
           "intensity": 60
@@ -8328,7 +8328,7 @@
         "synth/gradient",
         "synth/noise"
       ],
-      "dsl": "search synth, mixer\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\ngradient(seed: 1).focusBlur(tex: o0).write(o1)\nrender(o1)",
+      "dsl": "search synth, mixer\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\ngradient(seed: 1).focusBlur(depthTex: o0).write(o1)\nrender(o1)",
       "surface": "o1",
       "resolution": [
         64,
@@ -8360,7 +8360,7 @@
       ],
       "parameters": [
         {
-          "tex": "read(o0)"
+          "depthTex": "read(o0)"
         }
       ],
       "expectedAlpha": {
@@ -8391,7 +8391,7 @@
         "synth/testPattern",
         "mixer/mashup"
       ],
-      "dsl": "search synth, mixer\n\nnoise(seed: 1, ridges: true).write(o1)\nsolid(color: #ee3322).write(o2)\ntestPattern(pattern: colorBars).write(o3)\ntestPattern(pattern: gradient).write(o4)\nmashup(source: read(o4), layers: 3, smoothness: 0.05, layer0_tex: read(o1), layer1_tex: read(o2), layer2_tex: read(o3)).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer\n\nnoise(seed: 1, ridges: true).write(o1)\nsolid(color: #ee3322).write(o2)\ntestPattern(pattern: colorBars).write(o3)\ntestPattern(pattern: gradient).write(o4)\nmashup(baseTex: read(o4), layers: 3, smoothness: 0.05, layer0Tex: read(o1), layer1Tex: read(o2), layer2Tex: read(o3)).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -8419,12 +8419,12 @@
       ],
       "parameters": [
         {
-          "source": "read(o4)",
+          "baseTex": "read(o4)",
           "layers": 3,
           "smoothness": 0.05,
-          "layer0_tex": "read(o1)",
-          "layer1_tex": "read(o2)",
-          "layer2_tex": "read(o3)"
+          "layer0Tex": "read(o1)",
+          "layer1Tex": "read(o2)",
+          "layer2Tex": "read(o3)"
         }
       ],
       "expectedAlpha": {
@@ -8453,7 +8453,7 @@
         "synth/noise",
         "mixer/patternMix"
       ],
-      "dsl": "search synth, mixer\n\nnoise(seed: 1, ridges: true, colorMode: mono).write(o0)\nnoise(seed: 2, ridges: true).patternMix(tex: o0).write(o1)\nrender(o1)",
+      "dsl": "search synth, mixer\n\nnoise(seed: 1, ridges: true, colorMode: mono).write(o0)\nnoise(seed: 2, ridges: true).patternMix(blendTex: o0).write(o1)\nrender(o1)",
       "surface": "o1",
       "resolution": [
         64,
@@ -8485,7 +8485,7 @@
       ],
       "parameters": [
         {
-          "tex": "read(o0)"
+          "blendTex": "read(o0)"
         }
       ],
       "expectedAlpha": {
@@ -8514,7 +8514,7 @@
         "synth/noise",
         "mixer/shadow"
       ],
-      "dsl": "search synth, mixer\n\nnoise(seed: 1, scaleX: 100, scaleY: 100).write(o0)\nnoise(seed: 2, ridges: true, colorMode: mono).shadow(tex: o0).write(o1)\nrender(o1)",
+      "dsl": "search synth, mixer\n\nnoise(seed: 1, scaleX: 100, scaleY: 100).write(o0)\nnoise(seed: 2, ridges: true, colorMode: mono).shadow(blendTex: o0).write(o1)\nrender(o1)",
       "surface": "o1",
       "resolution": [
         64,
@@ -8546,7 +8546,7 @@
       ],
       "parameters": [
         {
-          "tex": "read(o0)"
+          "blendTex": "read(o0)"
         }
       ],
       "expectedAlpha": {
@@ -8575,7 +8575,7 @@
         "synth/testPattern",
         "mixer/shapeMask"
       ],
-      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorBars).write(o1)\ntestPattern(pattern: gradient).write(o2)\nread(o1).shapeMask(tex: read(o2), shape: triangle, rotation: 30).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorBars).write(o1)\ntestPattern(pattern: gradient).write(o2)\nread(o1).shapeMask(blendTex: read(o2), shape: triangle, rotation: 30).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -8599,7 +8599,7 @@
       "seeds": [],
       "parameters": [
         {
-          "tex": "read(o2)",
+          "blendTex": "read(o2)",
           "shape": 1,
           "rotation": 30
         }
@@ -8631,7 +8631,7 @@
         "synth/noise",
         "mixer/split"
       ],
-      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorBars).write(o1)\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o2)\nread(o1).split(tex: read(o2), position: 0.1, rotation: 30, softness: 0.2, speed: 0).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorBars).write(o1)\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o2)\nread(o1).split(blendTex: read(o2), position: 0.1, rotation: 30, softness: 0.2, speed: 0).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -8659,7 +8659,7 @@
       ],
       "parameters": [
         {
-          "tex": "read(o2)",
+          "blendTex": "read(o2)",
           "position": 0.1,
           "rotation": 30,
           "softness": 0.2,
@@ -8693,7 +8693,7 @@
         "synth/noise",
         "mixer/thresholdMix"
       ],
-      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorBars).write(o1)\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o2)\nread(o1).thresholdMix(tex: read(o2), mode: luminance, mapSource: sourceB, threshold: 0.5, range: 0.1).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorBars).write(o1)\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o2)\nread(o1).thresholdMix(blendTex: read(o2), mode: luminance, mapSource: sourceB, threshold: 0.5, range: 0.1).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -8721,7 +8721,7 @@
       ],
       "parameters": [
         {
-          "tex": "read(o2)",
+          "blendTex": "read(o2)",
           "mode": 0,
           "mapSource": 1,
           "threshold": 0.5,
@@ -8755,7 +8755,7 @@
         "synth/gradient",
         "mixer/uvRemap"
       ],
-      "dsl": "search synth, mixer\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\ngradient(seed: 1).uvRemap(tex: o0).write(o1)\nrender(o1)",
+      "dsl": "search synth, mixer\n\nnoise(seed: 1, scaleX: 50, scaleY: 50).write(o0)\ngradient(seed: 1).uvRemap(uvTex: o0).write(o1)\nrender(o1)",
       "surface": "o1",
       "resolution": [
         64,
@@ -8787,7 +8787,7 @@
       ],
       "parameters": [
         {
-          "tex": "read(o0)"
+          "uvTex": "read(o0)"
         }
       ],
       "expectedAlpha": {
@@ -10183,7 +10183,7 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": "search synth, synth3d, render\nheightmap3d(heightTex: testPattern(pattern: gradient), tex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).write(o0)\nrender(o0)",
+      "withoutTarget": "search synth, synth3d, render\nheightmap3d(heightTex: testPattern(pattern: gradient), colorTex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).write(o0)\nrender(o0)",
       "seeds": [],
       "parameters": [
         {
@@ -11035,7 +11035,7 @@
         "synth/navierStokes",
         "synth/noise"
       ],
-      "dsl": "search synth\n\nnoise(\n  type: hermite,\n  ridges: true,\n  speed: 30,\n  colorMode: mono\n)\n  .write(o0)\n\nnavierStokes(\n  tex: read(o0),\n  dyeDecay: 98,\n  inputForce: 0.5,\n  inputIntensity: 10\n)\n  .write(o1)\n\nrender(o1)",
+      "dsl": "search synth\n\nnoise(\n  type: hermite,\n  ridges: true,\n  speed: 30,\n  colorMode: mono\n)\n  .write(o0)\n\nnavierStokes(\n  forceTex: read(o0),\n  dyeDecay: 98,\n  inputForce: 0.5,\n  inputIntensity: 10\n)\n  .write(o1)\n\nrender(o1)",
       "surface": "o1",
       "resolution": [
         64,
@@ -11067,7 +11067,7 @@
       ],
       "parameters": [
         {
-          "tex": "read(o0)",
+          "forceTex": "read(o0)",
           "dyeDecay": 98,
           "inputForce": 0.5,
           "inputIntensity": 10
@@ -11418,7 +11418,7 @@
         "synth/noise",
         "synth/reactionDiffusion"
       ],
-      "dsl": "search synth\nnoise(seed: 3, scaleX: 30, scaleY: 30).write(o1)\nreactionDiffusion(tex: read(o1)).write(o0)\nrender(o0)",
+      "dsl": "search synth\nnoise(seed: 3, scaleX: 30, scaleY: 30).write(o1)\nreactionDiffusion(seedTex: read(o1)).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -11450,7 +11450,7 @@
       ],
       "parameters": [
         {
-          "tex": "read(o1)"
+          "seedTex": "read(o1)"
         }
       ],
       "expectedAlpha": {
@@ -11479,7 +11479,7 @@
         "synth/solid",
         "synth/remap"
       ],
-      "dsl": "search synth\n\nsolid(color: #ff8040, alpha: 0.6).write(o1)\nsolid(color: #4080ff).write(o2)\n\nremap(\n  bgColor: #101820, bgAlpha: 0.25, zoneCount: 8, smoothEdge: 0.3,\n  zone0_tex: read(o1), zone0_alpha: 0.5, zone0_count: 6,\n  zone0_v0: [0.100000000001, 0.125000000003, 0.55, 0.125],\n  zone0_v1: [0.55, 0.375, 0.4, 0.375],\n  zone0_v2: [0.4, 0.85, 0.1, 0.85],\n  zone1_tex: read(o2), zone1_alpha: 0.75, zone1_count: 4,\n  zone1_v0: [0.3, 0.45, 0.7, 0.5],\n  zone1_v1: [0.65, 0.95, 0.25, 0.9],\n  zone2_tex: read(o2), zone2_count: 4, zone2_bounds: [0.45, 0.15, 0.95, 0.6],\n  zone2_v0: [0.45, 0.15, 0.95, 0.15], zone2_v1: [0.95, 0.6, 0.45, 0.6],\n  zone7_tex: read(o1), zone7_alpha: 0.5, zone7_count: 64,\n  zone7_bounds: [0.62, 0.13000000000000003, 0.9400000000000001, 0.43000000000000005],\n  zone7_v0: [0.9400000000000001, 0.28, 0.9392295562675516, 0.2947025710494341],\n  zone7_v1: [0.9369256448645169, 0.30926354830241926, 0.9331104537171535, 0.3235427015881694],\n  zone7_v2: [0.9278207252018059, 0.33740251485476347, 0.9211074022957368, 0.35070951052389965],\n  zone7_v3: [0.9130351379684073, 0.36333553495294035, 0.903681672538038, 0.3751589926245468],\n  zone7_v4: [0.8931370849898477, 0.38606601717798217, 0.8815029254661833, 0.39595156800441056],\n  zone7_v5: [0.8688912372831364, 0.4047204418453818, 0.8554234778921597, 0.4122881896522532],\n  zone7_v6: [0.8412293491784144, 0.41858192987669307, 0.826445548360714, 0.42354105035983136],\n  zone7_v7: [0.8112144515225805, 0.4271177920604846, 0.7956827424527297, 0.4292777090008295],\n  zone7_v8: [0.78, 0.43000000000000005, 0.7643172575472703, 0.42927770900082957],\n  zone7_v9: [0.7487855484774195, 0.4271177920604846, 0.7335544516392861, 0.42354105035983136],\n  zone7_v10: [0.7187706508215856, 0.41858192987669307, 0.7045765221078404, 0.4122881896522533],\n  zone7_v11: [0.6911087627168637, 0.4047204418453818, 0.6784970745338168, 0.39595156800441056],\n  zone7_v12: [0.6668629150101524, 0.38606601717798217, 0.6563183274619621, 0.3751589926245468],\n  zone7_v13: [0.6469648620315928, 0.36333553495294035, 0.6388925977042632, 0.3507095105238997],\n  zone7_v14: [0.6321792747981941, 0.3374025148547635, 0.6268895462828465, 0.3235427015881694],\n  zone7_v15: [0.6230743551354831, 0.3092635483024193, 0.6207704437324485, 0.29470257104943415],\n  zone7_v16: [0.62, 0.28, 0.6207704437324485, 0.26529742895056596],\n  zone7_v17: [0.6230743551354831, 0.2507364516975808, 0.6268895462828465, 0.23645729841183072],\n  zone7_v18: [0.6321792747981941, 0.22259748514523658, 0.6388925977042632, 0.20929048947610038],\n  zone7_v19: [0.6469648620315928, 0.19666446504705976, 0.6563183274619621, 0.18484100737545323],\n  zone7_v20: [0.6668629150101524, 0.1739339828220179, 0.6784970745338167, 0.16404843199558955],\n  zone7_v21: [0.6911087627168637, 0.15527955815461825, 0.7045765221078404, 0.1477118103477468],\n  zone7_v22: [0.7187706508215855, 0.14141807012330707, 0.733554451639286, 0.13645894964016872],\n  zone7_v23: [0.7487855484774194, 0.1328822079395155, 0.7643172575472703, 0.1307222909991705],\n  zone7_v24: [0.78, 0.13000000000000003, 0.7956827424527296, 0.1307222909991705],\n  zone7_v25: [0.8112144515225805, 0.13288220793951547, 0.8264455483607139, 0.1364589496401687],\n  zone7_v26: [0.8412293491784144, 0.14141807012330704, 0.8554234778921597, 0.14771181034774677],\n  zone7_v27: [0.8688912372831363, 0.15527955815461822, 0.8815029254661834, 0.1640484319955895],\n  zone7_v28: [0.8931370849898476, 0.17393398282201789, 0.9036816725380379, 0.18484100737545314],\n  zone7_v29: [0.9130351379684073, 0.1966644650470597, 0.9211074022957368, 0.20929048947610035],\n  zone7_v30: [0.9278207252018058, 0.22259748514523647, 0.9331104537171535, 0.23645729841183066],\n  zone7_v31: [0.9369256448645169, 0.25073645169758074, 0.9392295562675516, 0.26529742895056596]\n).write(o0)\n\nrender(o0)",
+      "dsl": "search synth\n\nsolid(color: #ff8040, alpha: 0.6).write(o1)\nsolid(color: #4080ff).write(o2)\n\nremap(\n  bgColor: #101820, bgAlpha: 0.25, zoneCount: 8, smoothEdge: 0.3,\n  zone0Tex: read(o1), zone0_alpha: 0.5, zone0_count: 6,\n  zone0_v0: [0.100000000001, 0.125000000003, 0.55, 0.125],\n  zone0_v1: [0.55, 0.375, 0.4, 0.375],\n  zone0_v2: [0.4, 0.85, 0.1, 0.85],\n  zone1Tex: read(o2), zone1_alpha: 0.75, zone1_count: 4,\n  zone1_v0: [0.3, 0.45, 0.7, 0.5],\n  zone1_v1: [0.65, 0.95, 0.25, 0.9],\n  zone2Tex: read(o2), zone2_count: 4, zone2_bounds: [0.45, 0.15, 0.95, 0.6],\n  zone2_v0: [0.45, 0.15, 0.95, 0.15], zone2_v1: [0.95, 0.6, 0.45, 0.6],\n  zone7Tex: read(o1), zone7_alpha: 0.5, zone7_count: 64,\n  zone7_bounds: [0.62, 0.13000000000000003, 0.9400000000000001, 0.43000000000000005],\n  zone7_v0: [0.9400000000000001, 0.28, 0.9392295562675516, 0.2947025710494341],\n  zone7_v1: [0.9369256448645169, 0.30926354830241926, 0.9331104537171535, 0.3235427015881694],\n  zone7_v2: [0.9278207252018059, 0.33740251485476347, 0.9211074022957368, 0.35070951052389965],\n  zone7_v3: [0.9130351379684073, 0.36333553495294035, 0.903681672538038, 0.3751589926245468],\n  zone7_v4: [0.8931370849898477, 0.38606601717798217, 0.8815029254661833, 0.39595156800441056],\n  zone7_v5: [0.8688912372831364, 0.4047204418453818, 0.8554234778921597, 0.4122881896522532],\n  zone7_v6: [0.8412293491784144, 0.41858192987669307, 0.826445548360714, 0.42354105035983136],\n  zone7_v7: [0.8112144515225805, 0.4271177920604846, 0.7956827424527297, 0.4292777090008295],\n  zone7_v8: [0.78, 0.43000000000000005, 0.7643172575472703, 0.42927770900082957],\n  zone7_v9: [0.7487855484774195, 0.4271177920604846, 0.7335544516392861, 0.42354105035983136],\n  zone7_v10: [0.7187706508215856, 0.41858192987669307, 0.7045765221078404, 0.4122881896522533],\n  zone7_v11: [0.6911087627168637, 0.4047204418453818, 0.6784970745338168, 0.39595156800441056],\n  zone7_v12: [0.6668629150101524, 0.38606601717798217, 0.6563183274619621, 0.3751589926245468],\n  zone7_v13: [0.6469648620315928, 0.36333553495294035, 0.6388925977042632, 0.3507095105238997],\n  zone7_v14: [0.6321792747981941, 0.3374025148547635, 0.6268895462828465, 0.3235427015881694],\n  zone7_v15: [0.6230743551354831, 0.3092635483024193, 0.6207704437324485, 0.29470257104943415],\n  zone7_v16: [0.62, 0.28, 0.6207704437324485, 0.26529742895056596],\n  zone7_v17: [0.6230743551354831, 0.2507364516975808, 0.6268895462828465, 0.23645729841183072],\n  zone7_v18: [0.6321792747981941, 0.22259748514523658, 0.6388925977042632, 0.20929048947610038],\n  zone7_v19: [0.6469648620315928, 0.19666446504705976, 0.6563183274619621, 0.18484100737545323],\n  zone7_v20: [0.6668629150101524, 0.1739339828220179, 0.6784970745338167, 0.16404843199558955],\n  zone7_v21: [0.6911087627168637, 0.15527955815461825, 0.7045765221078404, 0.1477118103477468],\n  zone7_v22: [0.7187706508215855, 0.14141807012330707, 0.733554451639286, 0.13645894964016872],\n  zone7_v23: [0.7487855484774194, 0.1328822079395155, 0.7643172575472703, 0.1307222909991705],\n  zone7_v24: [0.78, 0.13000000000000003, 0.7956827424527296, 0.1307222909991705],\n  zone7_v25: [0.8112144515225805, 0.13288220793951547, 0.8264455483607139, 0.1364589496401687],\n  zone7_v26: [0.8412293491784144, 0.14141807012330704, 0.8554234778921597, 0.14771181034774677],\n  zone7_v27: [0.8688912372831363, 0.15527955815461822, 0.8815029254661834, 0.1640484319955895],\n  zone7_v28: [0.8931370849898476, 0.17393398282201789, 0.9036816725380379, 0.18484100737545314],\n  zone7_v29: [0.9130351379684073, 0.1966644650470597, 0.9211074022957368, 0.20929048947610035],\n  zone7_v30: [0.9278207252018058, 0.22259748514523647, 0.9331104537171535, 0.23645729841183066],\n  zone7_v31: [0.9369256448645169, 0.25073645169758074, 0.9392295562675516, 0.26529742895056596]\n).write(o0)\n\nrender(o0)",
       "surface": "o0",
       "resolution": [
         192,
@@ -11511,7 +11511,7 @@
           "bgAlpha": 0.25,
           "zoneCount": 8,
           "smoothEdge": 0.3,
-          "zone0_tex": "read(o1)",
+          "zone0Tex": "read(o1)",
           "zone0_alpha": 0.5,
           "zone0_count": 6,
           "zone0_v0": [
@@ -11532,7 +11532,7 @@
             0.1,
             0.85
           ],
-          "zone1_tex": "read(o2)",
+          "zone1Tex": "read(o2)",
           "zone1_alpha": 0.75,
           "zone1_count": 4,
           "zone1_v0": [
@@ -11547,7 +11547,7 @@
             0.25,
             0.9
           ],
-          "zone2_tex": "read(o2)",
+          "zone2Tex": "read(o2)",
           "zone2_count": 4,
           "zone2_bounds": [
             0.45,
@@ -11567,7 +11567,7 @@
             0.45,
             0.6
           ],
-          "zone7_tex": "read(o1)",
+          "zone7Tex": "read(o1)",
           "zone7_alpha": 0.5,
           "zone7_count": 64,
           "zone7_bounds": [
@@ -12041,7 +12041,7 @@
         "synth/solid",
         "mixer/blendMode"
       ],
-      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorBars).write(o1)\nsolid(color: #c08040).blendMode(tex: read(o1), mode: multiply, mix: 0).write(o0)\nrender(o0)",
+      "dsl": "search synth, mixer\n\ntestPattern(pattern: colorBars).write(o1)\nsolid(color: #c08040).blendMode(blendTex: read(o1), mode: multiply, mix: 0).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,
@@ -12510,7 +12510,7 @@
             "kind": "temp",
             "index": 0
           },
-          "tex": {
+          "colorTex": {
             "kind": "temp",
             "index": 1
           },

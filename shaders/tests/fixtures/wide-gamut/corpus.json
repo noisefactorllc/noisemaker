@@ -888,7 +888,7 @@
     {
       "id": "parity/filter/adjust",
       "case": "shaders/effects/filter/adjust/parity-case.json",
-      "caseSha256": "5e75d9f155fbf3f4e752799baf548e08bd013b6e7eebb745875cc6d470d82ae0",
+      "caseSha256": "57813e1e411f6b9e44b48a656ad6379d7df32185c9503ae445bee7951b1eb5c9",
       "comparison": [
         "surface-pin"
       ],
@@ -1786,7 +1786,7 @@
     {
       "id": "parity/filter/grade",
       "case": "shaders/effects/filter/grade/parity-case.json",
-      "caseSha256": "1d491e24a145453b0821bf4cb0bdc80152e4ce0a7e4c307406c8f8689988aab6",
+      "caseSha256": "79d9f49d4880f91d5a72323735f2c34b707bf5274e5472bd5acadc7162bae9fa",
       "comparison": [
         "surface-pin"
       ],
@@ -1918,7 +1918,7 @@
     {
       "id": "parity/filter/invert",
       "case": "shaders/effects/filter/invert/parity-case.json",
-      "caseSha256": "dc961faf33be99db2ff20cbe4f855ba29438bded7be7ede1d41578273d098c71",
+      "caseSha256": "a804945af28efc201573a7a6945ea0d245b59de0c1e05c3df1a5c32b484d3ff6",
       "comparison": [
         "surface-pin"
       ],
@@ -3608,7 +3608,7 @@
     {
       "id": "parity/filter/tint",
       "case": "shaders/effects/filter/tint/parity-case.json",
-      "caseSha256": "735bc4b5a7a17e0bfc949b4712a032a8ce065469682bea9e9ee57c32a36f6480",
+      "caseSha256": "f27baf2af6cafb5c3b44b07656ba1412fae5b9899c808c68c8b3a59339d549e3",
       "comparison": [
         "surface-pin"
       ],
