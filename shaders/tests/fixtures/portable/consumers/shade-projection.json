@@ -19517,6 +19517,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "diffuseActive",
+        "unset": "own",
         "ui": {
           "label": "diffuse map",
           "category": "input",
@@ -19700,6 +19701,20 @@
         "name": "matrix"
       },
       {
+        "program": "baseColor",
+        "inputs": {
+          "xyzTex": "global_xyz",
+          "rgbaTex": "global_rgba",
+          "baseColorTex": "global_life_base_color",
+          "inputTex": "inputTex"
+        },
+        "uniforms": {},
+        "outputs": {
+          "fragColor": "global_life_base_color"
+        },
+        "name": "baseColor"
+      },
+      {
         "program": "agent",
         "drawBuffers": 4,
         "inputs": {
@@ -19708,7 +19723,7 @@
           "rgbaTex": "global_rgba",
           "dataTex": "global_life_data",
           "forceMatrix": "forceMatrix",
-          "inputTex": "inputTex",
+          "baseColorTex": "global_life_base_color",
           "diffuseTex": "diffuseTex"
         },
         "uniforms": {
@@ -19744,6 +19759,40 @@
         "name": "passthrough"
       }
     ],
+    "textures": {
+      "global_life_data": {
+        "width": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "format": "rgba16f"
+      },
+      "forceMatrix": {
+        "width": 8,
+        "height": 8,
+        "format": "rgba16f"
+      },
+      "global_life_base_color": {
+        "width": {
+          "param": "stateSize",
+          "inherit": true,
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "inherit": true,
+          "default": 256
+        },
+        "format": "rgba8"
+      }
+    },
+    "outputXyz": "global_xyz",
+    "outputVel": "global_vel",
+    "outputRgba": "global_rgba",
     "format": "json"
   },
   "points/physarum": {

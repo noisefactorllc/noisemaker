@@ -34898,6 +34898,7 @@
         "description": "Type-based attraction/repulsion particle simulation",
         "glsl": {
           "agent": "combined",
+          "baseColor": "combined",
           "matrix": "combined",
           "passthrough": "combined"
         },
@@ -34907,6 +34908,7 @@
         ],
         "wgsl": {
           "agent": 1,
+          "baseColor": 1,
           "matrix": 1,
           "passthrough": 1
         }
