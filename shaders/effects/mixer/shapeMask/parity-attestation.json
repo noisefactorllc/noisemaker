@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "mixer/shapeMask",
-  "sourceHash": "6f97712046853e05b7709ccd7fdc51522e0535fac1c4f448fa692a9090259503",
-  "caseHash": "a0d68cfde60e4a9725484321102ce677e7f77742a04b7e8cf340bf76f3b0c721",
+  "sourceHash": "bae1043e39a87754bc43e7fc03b1e991ebe3e38f2ceb090196ba6553de4d9684",
+  "caseHash": "9194f5937da9d03126bea5d3ce35198d3fef32113f6074a71ff8848ff0ca029a",
   "resolution": [
     64,
     64
