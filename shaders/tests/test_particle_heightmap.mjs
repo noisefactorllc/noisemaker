@@ -7,12 +7,19 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
+import {
+    evaluateParticleHeightmapComparison,
+    measureParticleHeightmapFrameDiff,
+    readParticleHeightmapNearPolicy,
+    selectParticleHeightmapNearPolicy,
+} from '../../scripts/lib/particle-heightmap-near.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const effectsDir = path.join(root, 'shaders/effects')
 process.env.SHADE_EFFECTS_DIR = effectsDir
 process.env.SHADE_PROJECT_ROOT = root
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
+const nearPolicy = readParticleHeightmapNearPolicy()
 const artifactDir = process.env.PARTICLE_ARTIFACTS
 if (artifactDir) fs.mkdirSync(artifactDir, { recursive: true })
 const legacyOnly = process.argv.includes('--legacy')
@@ -20,6 +27,7 @@ const size = 256
 const baseUrl = await acquireServer(0, root, effectsDir)
 const browser = await launchShaderTestBrowser()
 const captures = new Map()
+const hostIdentity = { platform: process.platform, webgl2Renderer: '', webgpu: null }
 try {
     for (const backend of ['webgl2', 'webgpu']) {
         const page = await browser.newPage({ viewport: { width: size, height: size } })
@@ -95,28 +103,13 @@ try {
             if (backend === 'webgl2') captures.set(name, data)
             else if (!name.startsWith('legacy-') && name !== 'source-emitter' && name !== 'source-height-pass') {
                 const other = captures.get(name)
-                let changed = 0, maximum = 0, faintEdgeChannels = 0
                 const rotatedSprite = name.startsWith('texture-rotated-')
                 const faintDefocus = ['texture-stripe-defocus', 'texture-opaque-defocus', 'texture-rotated-defocus'].includes(name)
-                for (let i = 0; i < data.length; i++) {
-                    const alphaIndex = i - i % 4 + 3
-                    // Rotated quads can differ at partially covered boundary
-                    // pixels. Compare their visible premultiplied contribution.
-                    const a = rotatedSprite && i % 4 !== 3 ? Math.round(data[i] * data[alphaIndex] / 255) : data[i]
-                    const b = rotatedSprite && i % 4 !== 3 ? Math.round(other[i] * other[alphaIndex] / 255) : other[i]
-                    const d = Math.abs(a - b); if (!d) continue
-                    if (!rotatedSprite && faintDefocus && data[alphaIndex] <= 1 && other[alphaIndex] <= 1) {
-                        // Unpremultiplication can turn a 1/255-alpha fringe
-                        // difference into RGB 0 vs 255. Its visible delta is 1.
-                        faintEdgeChannels++
-                        continue
-                    }
-                    changed++; maximum = Math.max(maximum, d)
-                }
+                const metrics = measureParticleHeightmapFrameDiff(data, other, { rotatedSprite, faintDefocus })
                 // Bilinear reconstruction spreads a source edge across more
                 // pixels; the visible difference remains at most 1/255.
-                assert.ok(faintEdgeChannels <= 64, `${name}: excessive faint fringe differences (${faintEdgeChannels} channels)`)
-                if (faintEdgeChannels) console.log(`${name}: ${faintEdgeChannels} channels differ only at alpha <= 1/255`)
+                assert.ok(metrics.faintEdgeChannels <= 64, `${name}: excessive faint fringe differences (${metrics.faintEdgeChannels} channels)`)
+                if (metrics.faintEdgeChannels) console.log(`${name}: ${metrics.faintEdgeChannels} channels differ only at alpha <= 1/255`)
                 // Coverage at a handful of triangle edges can round differently
                 // through float16 blending and canvas unpremultiplication. Core
                 // fixtures are exact; rotated/noisy scenes allow only isolated
@@ -126,15 +119,50 @@ try {
                 // than 0.1% of the frame's channels across GPU drivers.
                 const maxChannels = rotatedSprite ? (name.endsWith('sharp') ? 4 : Math.floor(data.length / 1000)) : edgeRounding ? 16 : 0
                 const maxDelta = rotatedSprite ? (name.endsWith('sharp') ? 8 : 1) : edgeRounding ? 5 : 0
-                assert.ok(changed <= maxChannels && maximum <= maxDelta,
-                    `${name}: backend pixel mismatch (${changed} channels; max ${maximum})`)
-                if (rotatedSprite && changed) console.log(`${name}: ${changed} premultiplied channels differ; max ${maximum}/255`)
-
+                const nearEntry = selectParticleHeightmapNearPolicy(nearPolicy, name, hostIdentity)
+                const verdict = evaluateParticleHeightmapComparison({
+                    name,
+                    metrics,
+                    strictMaxChannels: maxChannels,
+                    strictMaxDelta: maxDelta,
+                    nearEntry,
+                })
+                assert.ok(verdict.ok, verdict.message)
+                if (verdict.mode === 'near') console.log(verdict.message)
+                if (rotatedSprite && metrics.changedChannels) {
+                    console.log(`${name}: ${metrics.changedChannels} premultiplied channels differ; max ${metrics.maxChannelDelta}/255`)
+                }
             }
             return data
         }
         const legacy = mode => `search synth, render\nsolid(color: #6688cc).pointsEmit(stateSize: x64, layout: grid).pointsBillboardRender(viewMode: ${mode}, intensity: 0, inputIntensity: 0, density: 100).write(o0)\nrender(o0)`
         await frame('legacy-flat', legacy('flat'))
+        if (backend === 'webgl2') {
+            hostIdentity.webgl2Renderer = await page.evaluate(() => {
+                const gl = window.r.pipeline?.backend?.gl
+                if (!gl) return ''
+                const debug = gl.getExtension('WEBGL_debug_renderer_info')
+                return String((debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || '')
+            })
+        } else {
+            hostIdentity.webgpu = await page.evaluate(async () => {
+                const device = window.r.pipeline?.backend?.device
+                let info = device?.adapterInfo || null
+                let adapterFallback = false
+                if ((!info || typeof info.isFallbackAdapter !== 'boolean') && navigator.gpu?.requestAdapter) {
+                    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
+                    if (!info) info = adapter?.info || null
+                    adapterFallback = adapter?.isFallbackAdapter === true
+                }
+                return info ? {
+                    vendor: String(info.vendor || ''),
+                    architecture: String(info.architecture || ''),
+                    device: String(info.device || ''),
+                    description: String(info.description || ''),
+                    fallback: info.isFallbackAdapter === true || adapterFallback,
+                } : null
+            })
+        }
         await frame('legacy-ortho', legacy('ortho'))
         if (!legacyOnly) {
             assert.ok(fs.existsSync(path.join(effectsDir, 'points/heightGrid/definition.js')), 'native heightGrid behavior must be available')

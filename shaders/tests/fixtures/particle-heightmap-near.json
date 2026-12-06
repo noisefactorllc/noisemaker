@@ -1,0 +1,35 @@
+{
+    "schemaVersion": 1,
+    "test": "shaders/tests/test_particle_heightmap.mjs",
+    "entries": [
+        {
+            "case": "default-landscape",
+            "mechanism": "fma-contraction",
+            "cause": "On Windows ANGLE Direct3D11 WebGL2 vs Dawn NVIDIA WebGPU, WebGL2 contracts float32 multiply-add in synth/perlin quintic() and render/pointsBillboardRender rotateXYZ() z-term while WebGPU rounds in two steps. From bit-identical uniforms, 8 float16 height samples and 4530 of 65536 particle cameraDepth values differ by up to 8 float32 ulp, shifting isolated partly transparent sprite edges without altering the landscape.",
+            "review": "Side-by-side 256x256 WebGL2/WebGPU review confirmed identical landscape silhouette, color bands, and sprite trails, with 88 differing channels across 59 isolated pixels (0.09% of 65536; 64 channels by 1, 16 by 2, 5 by 3, 1 by 5, 1 by 6, and 1 alpha edge delta of 19 at (47, 149)).",
+            "host": {
+                "platform": "win32",
+                "webgl2RendererPatterns": [
+                    "nvidia",
+                    "direct3d11|d3d11"
+                ],
+                "webgpuVendor": "nvidia",
+                "requireHardwareWebgpu": true
+            },
+            "measured": {
+                "resolution": [
+                    256,
+                    256
+                ],
+                "changedChannels": 88,
+                "changedPixels": 59,
+                "maxChannelDelta": 19
+            },
+            "bounds": {
+                "maxChangedChannels": 104,
+                "maxChangedPixels": 72,
+                "maxChannelDelta": 24
+            }
+        }
+    ]
+}
