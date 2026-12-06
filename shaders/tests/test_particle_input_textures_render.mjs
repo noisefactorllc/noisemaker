@@ -197,11 +197,19 @@ try {
             { effect: 'hydraulic', params: 'inputWeight: 100', source: 'noise(seed: 1)' },
             { effect: 'dla', params: 'inputWeight: 100', source: 'solid(color: #ff0000)' },
             { effect: 'physarum', params: 'inputWeight: 100', source: 'solid(color: #ff0000)' },
-            { effect: 'heightGrid', params: 'heightScale: 20', source: 'solid(color: #ffffff)' },
+            { effect: 'heightGrid', params: 'heightScale: 1', source: 'solid(color: #404040)' },
         ]) {
             const unsetPos = await read(emitDsl({ effect, params, source }), effect, 'outXYZ')
             const setPos = await read(emitDsl({ emitParams: 'heightTex: read(o1)', effect, params, source }), effect, 'outXYZ')
             assert.notDeepEqual(setPos.values, unsetPos.values, `${backend}: pointsEmit(heightTex:) reaches ${effect}`)
+            if (effect === 'heightGrid') {
+                // Keep elevation inside (0, 1) so readPixels does not clamp outXYZ.y:
+                // chained #00ff00 luma is ~0.7152 (byte ~182); heightTex #404040 is ~0.251 (byte ~64).
+                assert.ok(Math.abs(unsetPos.values[1] - 182) <= 2,
+                    `${backend}: heightGrid unset outXYZ.y reflects chained #00ff00 luma (got ${unsetPos.values[1]})`)
+                assert.ok(Math.abs(setPos.values[1] - 64) <= 2,
+                    `${backend}: heightGrid set outXYZ.y reflects pointsEmit heightTex #404040 luma (got ${setPos.values[1]})`)
+            }
         }
 
         // 4. Inline surface subchains on pointsEmit render cleanly through downstream flow + pointsRender
