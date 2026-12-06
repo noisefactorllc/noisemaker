@@ -9737,11 +9737,22 @@
       "seeds": [],
       "parameters": [
         {
-          "offsetX": 0.4,
-          "offsetY": -0.3,
-          "offsetZ": 0.5,
-          "rotateX": 40,
-          "rotateY": 30
+          "offset": [
+            0.4,
+            -0.3,
+            0.5
+          ],
+          "rotation": [
+            -40,
+            -30,
+            0
+          ],
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "zoom": 1
         }
       ],
       "expectedAlpha": {
