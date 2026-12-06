@@ -11,6 +11,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CAMERA_PARAMETERS, CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, applyReferenceInputs, checkCases, checkFixture, coveragePlan, exemptionsOf, inventoryDigest, legacyCopy, legacyPrograms, proofPlan, proofProblems,
     referenceInputProblems, renderProblems, renderersOf, sha256, stripDerivedCaseFields } from '../scripts/framing-corpus.mjs'
+import { lex } from '../src/lang/lexer.js'
 import { migrate } from '../src/lang/migration.js'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
 import { CASES_PER_PAGE, disposeCaseRenderer, renderCaseAtFrame, runIsolatedCase } from './framing-corpus-lifecycle.mjs'
@@ -612,26 +613,83 @@ test('referenceInputs recomputes every declared 1.x rounding from entry.file and
     const untouchedRaw = readCase(untouched.file)
     assert.equal(applyReferenceInputs(untouchedRaw, untouched.referenceInputs, fixture.check), untouchedRaw)
 
-    // Oscillator-bound case: only the declared discrete-int call args change; let bindings,
-    // camera parameters, and migrate(raw) remain untouched.
-    const oscCase = fixture.cases.find(entry => entry.ids[0].id === 'noisedeck/curated/blaster:ifEfxg')
-    const oscRaw = readCase(oscCase.file)
-    const oscAligned = applyReferenceInputs(oscRaw, oscCase.referenceInputs, fixture.check)
-    assert.notEqual(oscAligned, oscRaw)
-    assert.match(oscAligned, /let osc2 = osc\(type: oscKind\.tri, min: 0\.53\)/)
-    assert.match(oscAligned, /let osc3 = osc\(type: oscKind\.noise, max: 0\.1, seed: 7632\)/)
-    assert.match(oscAligned, /angle: 20,/)
-    assert.match(oscAligned, /gridScale: 212,/)
-    assert.match(oscAligned, /rotateX: osc4,/)
-    assert.match(oscAligned, /rotateZ: osc1,/)
-    assert.equal(migrate(oscRaw).source, migrate(readCase(oscCase.file)).source)
+    // Direct span/token diff across all 10 declared cases: applyReferenceInputs
+    // changes ONLY the declared argument value tokens on the 1.x side, leaving
+    // every other token, let binding, camera parameter, and migrated 2.x source
+    // untouched.
+    for (const entry of fixture.cases) {
+        if (!entry.referenceInputs) continue
+        const id = entry.ids[0].id
+        const raw = readCase(entry.file)
+        const aligned = applyReferenceInputs(raw, entry.referenceInputs, fixture.check)
+        assert.notEqual(aligned, raw, `${id}: aligned 1.x must differ from raw`)
 
-    // Literal-rounded case: only the declared literal changes.
-    const litCase = fixture.cases.find(entry => entry.ids[0].id === 'noisedeck/curated/blaster:--PYCg')
-    const litRaw = readCase(litCase.file)
-    const litAligned = applyReferenceInputs(litRaw, litCase.referenceInputs, fixture.check)
-    assert.match(litAligned, /matrixSeed: 78\b/)
-    assert.match(litAligned, /rotateX: 4\.221,/)
+        // Compare non-whitespace lexed tokens: every declared literal/osc arg
+        // maps to either 1 token (number/ident) or 2 tokens ('-' + number).
+        // Group consecutive differing regions by synchronizing on matching tokens.
+        const rawToks = lex(raw).filter(t => t.type !== 'EOF')
+        const alignedToks = lex(aligned).filter(t => t.type !== 'EOF')
+        let ri = 0
+        let ai = 0
+        const changedRegions = []
+        while (ri < rawToks.length || ai < alignedToks.length) {
+            const rt = rawToks[ri]
+            const at = alignedToks[ai]
+            if (rt && at && rt.type === at.type && rt.lexeme === at.lexeme) {
+                ri++
+                ai++
+                continue
+            }
+            const rStart = ri
+            const aStart = ai
+            const includeSign = rStart > 0 && aStart > 0 &&
+                rawToks[rStart - 1].type === 'MINUS' && alignedToks[aStart - 1].type === 'MINUS'
+            const rBeg = includeSign ? rStart - 1 : rStart
+            const aBeg = includeSign ? aStart - 1 : aStart
+            // Advance until both streams resync on the next shared delimiter/token.
+            let synced = false
+            for (let dr = 1; dr <= 3 && !synced; dr++) {
+                for (let da = 1; da <= 3 && !synced; da++) {
+                    const rNext = rawToks[rStart + dr]
+                    const aNext = alignedToks[aStart + da]
+                    if (rNext && aNext && rNext.type === aNext.type && rNext.lexeme === aNext.lexeme) {
+                        changedRegions.push({
+                            prevKey: rawToks[rBeg - 2]?.lexeme,
+                            prevColon: rawToks[rBeg - 1]?.type,
+                            rawText: rawToks.slice(rBeg, rStart + dr).map(t => t.lexeme).join(''),
+                            alignedText: alignedToks.slice(aBeg, aStart + da).map(t => t.lexeme).join(''),
+                        })
+                        ri = rStart + dr
+                        ai = aStart + da
+                        synced = true
+                    }
+                }
+            }
+            assert.ok(synced, `${id}: unexpected structural divergence between raw and aligned 1.x`)
+        }
+        assert.equal(changedRegions.length, entry.referenceInputs.length, `${id}: exact changed region count`)
+        for (let i = 0; i < changedRegions.length; i++) {
+            const reg = changedRegions[i]
+            const declared = entry.referenceInputs[i]
+            assert.equal(reg.prevColon, 'COLON', `${id}: region ${i} must sit at a keyword argument value`)
+            assert.equal(reg.prevKey, declared.param, `${id}: region ${i} param must match ${declared.param}`)
+            assert.equal(reg.alignedText, String(declared.value), `${id}: region ${i} value must match ${declared.value}`)
+            assert.ok(!CAMERA_PARAMETERS.has(reg.prevKey), `${id}: changed param ${reg.prevKey} must not be a camera param`)
+        }
+
+        // The 2.x side migrates unmodified raw source and never receives 1.x
+        // oscillator-to-literal substitutions.
+        const dsl2x = migrate(raw).source
+        for (const item of entry.referenceInputs) {
+            if (item.source.startsWith('osc(')) {
+                assert.doesNotMatch(
+                    dsl2x,
+                    new RegExp(`\\b${item.param}:\\s*${item.value}\\b`),
+                    `${id}: dsl2x must keep oscillator binding on ${item.param}`,
+                )
+            }
+        }
+    }
 
     // Negative check 1: wrong substituted value (literal and oscillator) fails.
     const wrongLit = structuredClone(fixture.cases)
@@ -685,7 +743,10 @@ test('referenceInputs recomputes every declared 1.x rounding from entry.file and
     assert.ok(referenceInputProblems(dupEntry, readCase, fixture.check).some(p => p.includes('duplicate referenceInputs target')))
 
     assert.ok(
-        referenceInputProblems(fixture.cases, readCase, { ...fixture.check, frame: 1 }).some(p => p.includes('single-frame frame 0')),
+        referenceInputProblems(fixture.cases, readCase, { ...fixture.check, frame: 1 }).some(p => p.includes('single-frame frame 0 at time 0')),
+    )
+    assert.ok(
+        referenceInputProblems(fixture.cases, readCase, { ...fixture.check, time: 0.5 }).some(p => p.includes('single-frame frame 0 at time 0')),
     )
 })
 
@@ -696,6 +757,7 @@ test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle, refe
     assert.match(harness, /lifecycle\.runIsolatedCase\(/)
     assert.match(harness, /CASES_PER_PAGE/)
     assert.match(harness, /fixture\.check\.frame/)
+    assert.match(harness, /fixture\.check\.time/)
     assert.match(harness, /referenceInputProblems\(/)
     assert.match(harness, /applyReferenceInputs\(dsl1xRaw,\s*entry\.referenceInputs,\s*fixture\.check\)/)
     assert.match(harness, /migrate\(dsl1xRaw\)\.source/)

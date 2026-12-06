@@ -71,6 +71,7 @@ for (const entry of fixture.cases) {
 }
 assert.deepEqual(proofProblems(fixture.cases, proofResults), [], 'check (a) analytic projection proof failed')
 assert.equal(fixture.check.frame, 0, 'framing corpus rendered check must render single frame 0')
+assert.equal(fixture.check.time, 0, 'framing corpus rendered check must render at time 0')
 assert.deepEqual(
     referenceInputProblems(fixture.cases, file => fs.readFileSync(path.join(root, file), 'utf8'), fixture.check),
     [],

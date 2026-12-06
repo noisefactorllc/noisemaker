@@ -218,8 +218,8 @@ function resolveReferenceInput(entry, program, ast, src, vars, check) {
     if (!target || !paramSpec) {
         return { error: `${entry.effect}.${entry.param} is not a revision-3 discrete integer parameter` }
     }
-    if (check?.frame !== 0 || typeof check?.time !== 'number' || !Number.isFinite(check.time)) {
-        return { error: `reference-input substitution requires single-frame frame 0 with finite time (got frame=${check?.frame}, time=${check?.time})` }
+    if (check?.frame !== 0 || check?.time !== 0) {
+        return { error: `reference-input substitution requires single-frame frame 0 at time 0 (got frame=${check?.frame}, time=${check?.time})` }
     }
 
     const calls = walkCalls(ast.plans).filter(call =>
