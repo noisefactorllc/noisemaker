@@ -70,6 +70,18 @@ export default new Effect({
                 "appleII": 8,
                 "ega": 9
             },
+            "displayOrder": [
+                "input",
+                "amberMonitor",
+                "appleII",
+                "cgaPalette1",
+                "commodore64",
+                "dotMatrixGreen",
+                "ega",
+                "monochrome",
+                "pico8",
+                "zxSpectrum"
+            ],
             "ui": {
                 "label": "palette",
                 "control": "dropdown"

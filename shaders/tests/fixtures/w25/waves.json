@@ -2906,8 +2906,10 @@
         "filter/grade",
         "filter/historicPalette",
         "filter/kaleido",
+        "filter/palette",
         "filter/refract",
         "filter/texture",
+        "filter3d/palette3d",
         "mixer/blendMode",
         "mixer/centerMask",
         "mixer/coalesce",
@@ -3070,6 +3072,11 @@
           "choiceCount": 25
         },
         {
+          "effectId": "filter/palette",
+          "param": "index",
+          "choiceCount": 56
+        },
+        {
           "effectId": "filter/refract",
           "param": "blendMode",
           "choiceCount": 18
@@ -3078,6 +3085,11 @@
           "effectId": "filter/texture",
           "param": "mode",
           "choiceCount": 15
+        },
+        {
+          "effectId": "filter3d/palette3d",
+          "param": "index",
+          "choiceCount": 56
         },
         {
           "effectId": "mixer/blendMode",
@@ -3411,10 +3423,45 @@
   },
   "awaiting": [
     "filter/cellRefract",
+    "filter/dither",
+    "filter/edge",
+    "filter/feedback",
+    "filter/flipMirror",
+    "filter/grade",
+    "filter/historicPalette",
     "filter/kaleido",
+    "filter/palette",
     "filter/refract",
+    "filter/texture",
+    "filter3d/palette3d",
+    "mixer/blendMode",
+    "mixer/centerMask",
     "mixer/coalesce",
-    "mixer/composite"
+    "mixer/composite",
+    "mixer/patternMix",
+    "synth/cellularAutomata",
+    "synth/julia",
+    "synth/mandelbrot",
+    "synth/media",
+    "synth/noise",
+    "synth/pattern",
+    "synth/shape",
+    "synth3d/cellularAutomata3d",
+    "synth3d/shape3d"
   ],
-  "expectedFailures": {}
+  "expectedFailures": {
+    "dropdowns": [
+      "classicNoisedeck/bitEffects",
+      "classicNoisedeck/caustic",
+      "classicNoisedeck/cellNoise",
+      "classicNoisedeck/colorLab",
+      "classicNoisedeck/effects",
+      "classicNoisedeck/fractal",
+      "classicNoisedeck/moodscape",
+      "classicNoisedeck/noise",
+      "classicNoisedeck/shapeMixer",
+      "classicNoisedeck/shapes",
+      "classicNoisedeck/shapes3d"
+    ]
+  }
 }

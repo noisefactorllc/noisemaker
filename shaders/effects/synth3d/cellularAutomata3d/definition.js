@@ -58,6 +58,19 @@ export default new Effect({
                 "slowDecay": 9,
                 "spikeyGrowth": 10
             },
+            "displayOrder": [
+                "amoeba",
+                "builder1",
+                "builder2",
+                "clouds",
+                "crystalGrowth",
+                "diamoeba",
+                "pyroclastic",
+                "rule445M",
+                "rule678",
+                "slowDecay",
+                "spikeyGrowth"
+            ],
             "ui": {
                 "label": "rules",
                 "control": "dropdown",

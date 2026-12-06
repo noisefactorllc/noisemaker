@@ -193,6 +193,49 @@ test('a palette parameter keeps its choices, in order and value', () => {
     assert.deepEqual(Object.keys(normalized.globals.palette.choices), Object.keys(original.globals.palette.choices))
 })
 
+test('displayOrder validates bijection over choices or enum and non-empty unique headers', () => {
+    const withChoices = (displayOrder) => {
+        const pkg = minimal()
+        pkg.globals.mode = {
+            type: 'int',
+            default: 0,
+            uniform: 'mode',
+            choices: { 'Group A:': null, zeta: 0, alpha: 1, beta: 2 },
+            displayOrder,
+            ui: { control: 'dropdown' },
+        }
+        return pkg
+    }
+    assert.deepEqual(normalizePortableDefinition(withChoices(['alpha', 'beta', 'zeta'])).diagnostics, [])
+    assert.deepEqual(normalizePortableDefinition(withChoices(['Primary:', 'alpha', 'beta', 'Extra:', 'zeta'])).diagnostics, [])
+
+    const missing = normalizePortableDefinition(withChoices(['alpha', 'beta']))
+    assert.ok(missing.diagnostics.some(d => d.path === 'globals.mode' && /missing choice 'zeta'/.test(d.message)))
+
+    const unknown = normalizePortableDefinition(withChoices(['alpha', 'beta', 'zeta', 'gamma']))
+    assert.ok(unknown.diagnostics.some(d => d.path === 'globals.mode' && /unknown choice 'gamma'/.test(d.message)))
+
+    const duplicate = normalizePortableDefinition(withChoices(['alpha', 'alpha', 'beta', 'zeta']))
+    assert.ok(duplicate.diagnostics.some(d => d.path === 'globals.mode' && /duplicate choice 'alpha'/.test(d.message)))
+
+    const dupHeader = normalizePortableDefinition(withChoices(['Group:', 'alpha', 'Group:', 'beta', 'zeta']))
+    assert.ok(dupHeader.diagnostics.some(d => d.path === 'globals.mode' && /duplicate header 'Group:'/.test(d.message)))
+
+    const emptyHeader = normalizePortableDefinition(withChoices([':', 'alpha', 'beta', 'zeta']))
+    assert.ok(emptyHeader.diagnostics.some(d => d.path === 'globals.mode' && /non-empty label/.test(d.message)))
+
+    const emptySection = normalizePortableDefinition(withChoices(['Group A:', 'Group B:', 'alpha', 'beta', 'zeta']))
+    assert.ok(emptySection.diagnostics.some(d => d.path === 'globals.mode' && /section 'Group A:' has no choices/.test(d.message)))
+
+    const trailingHeader = normalizePortableDefinition(withChoices(['alpha', 'beta', 'zeta', 'Trailing:']))
+    assert.ok(trailingHeader.diagnostics.some(d => d.path === 'globals.mode' && /section 'Trailing:' has no choices/.test(d.message)))
+
+    const withoutChoices = minimal()
+    withoutChoices.globals.speed.displayOrder = ['fast']
+    const noChoicesRes = normalizePortableDefinition(withoutChoices)
+    assert.ok(noChoicesRes.diagnostics.some(d => d.path === 'globals.speed' && /requires "choices" or "enum"/.test(d.message)))
+})
+
 test('a legacy package takes the legacy path, unchanged and with no diagnostics', () => {
     for (const dir of fs.readdirSync(CONSUMERS)) {
         const file = path.join(CONSUMERS, dir, 'definition.json')
@@ -367,6 +410,36 @@ const AGREEMENT = {
         capabilities: [{ id: 'example/pulse', version: 1, bindings: { textures: { target: '_overlay' } } }],
     },
     'a texture role bound to a number': { ...minimal(), capabilities: [{ id: 'example/pulse', version: 1, bindings: { textures: { target: 3 } } }] },
+    'a dropdown with displayOrder': (() => {
+        const pkg = minimal()
+        pkg.globals.mode = {
+            type: 'int', default: 0, uniform: 'mode',
+            choices: { zeta: 0, alpha: 1, beta: 2 },
+            displayOrder: ['alpha', 'beta', 'zeta'],
+            ui: { control: 'dropdown' },
+        }
+        return pkg
+    })(),
+    'an empty displayOrder list': (() => {
+        const pkg = minimal()
+        pkg.globals.mode = {
+            type: 'int', default: 0, uniform: 'mode',
+            choices: { zeta: 0, alpha: 1 },
+            displayOrder: [],
+            ui: { control: 'dropdown' },
+        }
+        return pkg
+    })(),
+    'a displayOrder with non-string entries': (() => {
+        const pkg = minimal()
+        pkg.globals.mode = {
+            type: 'int', default: 0, uniform: 'mode',
+            choices: { zeta: 0, alpha: 1 },
+            displayOrder: ['alpha', 0],
+            ui: { control: 'dropdown' },
+        }
+        return pkg
+    })(),
 }
 
 test('the schema and the normalizer agree', () => {

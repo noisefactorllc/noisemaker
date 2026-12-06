@@ -25,6 +25,17 @@ export default new Effect({
                 "simplex": 10,
                 "sine": 11
             },
+            "displayOrder": [
+                "constant",
+                "linear",
+                "hermite",
+                "catmullRom3x3",
+                "catmullRom4x4",
+                "bSpline3x3",
+                "bSpline4x4",
+                "simplex",
+                "sine"
+            ],
             "ui": {
                 "label": "noise type",
                 "control": "dropdown"
@@ -127,6 +138,28 @@ export default new Effect({
                 "rings": 400,
                 "sine": 410
             },
+            "displayOrder": [
+                "Shapes:",
+                "circle",
+                "triangle",
+                "diamond",
+                "square",
+                "pentagon",
+                "hexagon",
+                "heptagon",
+                "octagon",
+                "nonagon",
+                "decagon",
+                "hendecagon",
+                "dodecagon",
+                "Directional:",
+                "horizontalScan",
+                "verticalScan",
+                "Misc:",
+                "noise",
+                "rings",
+                "sine"
+            ],
             "ui": {
                 "label": "loop offset",
                 "control": "dropdown",

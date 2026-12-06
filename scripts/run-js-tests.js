@@ -167,7 +167,8 @@ const testEntries = [
   // Shader parity attestation contracts
   { file: 'shaders/tests/test_shader_parity_attestation.mjs', parity: false },
   // W25 scope sets, wave file, ratchet and awaiting-set contracts
-  { file: 'shaders/tests/test_w25_ratchet.mjs', parity: false }
+  { file: 'shaders/tests/test_w25_ratchet.mjs', parity: false },
+  { file: 'shaders/tests/test_w25_dropdowns.mjs', parity: false }
 ]
 
 const skipParity = process.argv.includes('--skip-parity')

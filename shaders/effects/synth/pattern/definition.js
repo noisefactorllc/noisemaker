@@ -29,6 +29,20 @@ export default new Effect({
                 "waves": 10,
                 "zigzag": 11
             },
+            "displayOrder": [
+                "checkerboard",
+                "concentricRings",
+                "dots",
+                "grid",
+                "hearts",
+                "hexagons",
+                "radialLines",
+                "spiral",
+                "stripes",
+                "triangularGrid",
+                "waves",
+                "zigzag"
+            ],
             "ui": {
                 "label": "pattern type",
                 "control": "dropdown"

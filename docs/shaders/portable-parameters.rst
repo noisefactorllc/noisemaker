@@ -99,6 +99,9 @@ Parameter Properties
    * - ``choices``
      - object
      - Choices for a dropdown (see Choice Parameters below)
+   * - ``displayOrder``
+     - array
+     - Optional UI presentation order for a ``choices`` or ``enum`` dropdown, naming each selectable choice once and optional ``:``-suffixed section headers without changing stored values or choice key order
 
 Float Parameters
 ----------------
@@ -246,6 +249,11 @@ Choice Parameters
 ``choices`` defines a dropdown selection. The rules for choice names are in
 :ref:`portable-format-parameters`: a name must not begin with a digit, and
 must not contain a hyphen, spaces or other special characters.
+
+``displayOrder`` optionally sets the dropdown's UI presentation order without
+changing choice names, stored numeric values, or the declaration order of
+``choices`` or standard ``enum`` tables. Every selectable choice must appear
+once; non-empty section headers ending with ``:`` may group items.
 
 .. code-block:: json
 

@@ -90,6 +90,17 @@ const capabilities = composeCatalogCapabilities({
                 "bottomCenter": 7,
                 "bottomRight": 8
             },
+            "displayOrder": [
+                "topLeft",
+                "topCenter",
+                "topRight",
+                "midLeft",
+                "midCenter",
+                "midRight",
+                "bottomLeft",
+                "bottomCenter",
+                "bottomRight"
+            ],
             "ui": {
                 "label": "position",
                 "control": "dropdown",
@@ -130,6 +141,20 @@ const capabilities = composeCatalogCapabilities({
                 "mirrorRtoLUtoD": 17,
                 "mirrorRtoLDtoU": 18
             },
+            "displayOrder": [
+                "none",
+                "all",
+                "horizontal",
+                "vertical",
+                "mirrorLtoR",
+                "mirrorRtoL",
+                "mirrorUtoD",
+                "mirrorDtoU",
+                "mirrorLtoRUtoD",
+                "mirrorLtoRDtoU",
+                "mirrorRtoLUtoD",
+                "mirrorRtoLDtoU"
+            ],
             "ui": {
                 "label": "flip/mirror",
                 "control": "dropdown",

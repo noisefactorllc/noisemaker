@@ -64,6 +64,26 @@ export default new Effect({
                 "waffles": 16,
                 "pondLife": 17
             },
+            "displayOrder": [
+                "amoeba",
+                "anneal",
+                "classicLife",
+                "coral",
+                "dayNight",
+                "diamoeba",
+                "gliderWalk",
+                "highlife",
+                "lifeWithoutDeath",
+                "maze",
+                "morley",
+                "pondLife",
+                "replicator",
+                "seeds",
+                "simpleReplicator",
+                "size2x2",
+                "size34Life",
+                "waffles"
+            ],
             "ui": {
                 "label": "rules",
                 "control": "dropdown"

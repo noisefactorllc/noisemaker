@@ -1,0 +1,52 @@
+{
+  "format": "noisemaker-portable-effect",
+  "version": 2,
+  "name": "Unsorted Dropdown Fixture",
+  "func": "unsortedDropdownFixture",
+  "namespace": "user",
+  "description": "Mutation fixture with an unsorted long dropdown",
+  "globals": {
+    "mode": {
+      "type": "int",
+      "default": 0,
+      "uniform": "mode",
+      "choices": {
+        "zebra": 0,
+        "alpha": 1,
+        "delta": 2,
+        "beta": 3,
+        "gamma": 4,
+        "epsilon": 5,
+        "iota": 6,
+        "theta": 7,
+        "eta": 8,
+        "kappa": 9
+      },
+      "displayOrder": [
+        "zebra",
+        "alpha",
+        "delta",
+        "beta",
+        "gamma",
+        "epsilon",
+        "iota",
+        "theta",
+        "eta",
+        "kappa"
+      ],
+      "ui": {
+        "label": "Mode",
+        "control": "dropdown"
+      }
+    }
+  },
+  "passes": {
+    "main": {
+      "program": "main",
+      "inputs": {},
+      "outputs": {
+        "fragColor": "outputTex"
+      }
+    }
+  }
+}

@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
 import { readPortableCatalog, readShaderFiles } from './portable-catalog.mjs'
+import { stdEnums } from '../../shaders/src/lang/std_enums.js'
 import {
     computeFileHash,
     computeParitySourceHash,
@@ -163,6 +164,22 @@ export function readsTimeUniform(code) {
     return /\b(?:time|deltaTime)\b/.test(stripped)
 }
 
+function resolveStdEnumKeys(enumPath) {
+    if (typeof enumPath !== 'string' || !enumPath) return null
+    let node = stdEnums
+    for (const part of enumPath.split('.')) {
+        if (node && typeof node === 'object' && Object.prototype.hasOwnProperty.call(node, part)) {
+            node = node[part]
+        } else {
+            return null
+        }
+    }
+    if (node && typeof node === 'object' && node.value === undefined) {
+        return Object.keys(node)
+    }
+    return null
+}
+
 /**
  * Recompute W25's scope sets, classicNoisedeck courses, and wave membership directly from
  * the 2.x JSON-sourced catalog and manifest.json.
@@ -218,6 +235,11 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
                 const realChoices = Object.entries(spec.choices).filter(([, value]) => value !== null)
                 if (realChoices.length > 8) {
                     dropdownParams.push({ effectId: id, param, choiceCount: realChoices.length })
+                }
+            } else if (typeof spec.enum === 'string' && spec.enum) {
+                const enumKeys = resolveStdEnumKeys(spec.enum)
+                if (enumKeys && enumKeys.length > 8) {
+                    dropdownParams.push({ effectId: id, param, choiceCount: enumKeys.length })
                 }
             }
         }

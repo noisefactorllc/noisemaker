@@ -25,6 +25,17 @@ export default new Effect({
                 "seahorseValley": 1,
                 "spiralGalaxy": 7
             },
+            "displayOrder": [
+                "manual",
+                "birdOfParadise",
+                "doubleSpiral",
+                "elephantValley",
+                "feigenbaum",
+                "miniBrot",
+                "scepterValley",
+                "seahorseValley",
+                "spiralGalaxy"
+            ],
             "ui": {
                 "label": "preset",
                 "control": "dropdown",

@@ -61,6 +61,20 @@ export default new Effect({
                 "cone": 130,
                 "capsule": 140
             },
+            "displayOrder": [
+                "Platonic Solids:",
+                "tetrahedron",
+                "cube",
+                "octahedron",
+                "dodecahedron",
+                "icosahedron",
+                "Other Primitives:",
+                "sphere",
+                "torus",
+                "cylinder",
+                "cone",
+                "capsule"
+            ],
             "ui": {
                 "label": "loop a",
                 "control": "dropdown"
@@ -84,6 +98,20 @@ export default new Effect({
                 "cone": 130,
                 "capsule": 140
             },
+            "displayOrder": [
+                "Platonic Solids:",
+                "tetrahedron",
+                "cube",
+                "octahedron",
+                "dodecahedron",
+                "icosahedron",
+                "Other Primitives:",
+                "sphere",
+                "torus",
+                "cylinder",
+                "cone",
+                "capsule"
+            ],
             "ui": {
                 "label": "loop b",
                 "control": "dropdown"

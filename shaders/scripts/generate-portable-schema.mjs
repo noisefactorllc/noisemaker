@@ -73,6 +73,7 @@ export function buildPortableSchema() {
             step: NUMBER_OR_VECTOR,
             choices: { type: 'object' },
             enum: STRING,
+            displayOrder: { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 } },
             inheritsSeed: BOOLEAN,
             ui: { $ref: '#/$defs/ui' },
         }),

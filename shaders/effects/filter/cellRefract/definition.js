@@ -155,6 +155,21 @@ export default new Effect({
                 "sharpen": 7,
                 "sobel": 8
             },
+            "displayOrder": [
+                "none",
+                "blur",
+                "derivatives",
+                "derivDivide",
+                "edge",
+                "emboss",
+                "litEdge",
+                "outline",
+                "pixels",
+                "posterize",
+                "shadow",
+                "sharpen",
+                "sobel"
+            ],
             "ui": {
                 "label": "effect",
                 "control": "dropdown",

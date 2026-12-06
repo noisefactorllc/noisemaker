@@ -2197,6 +2197,50 @@
           "wgsl"
         ]
       }
+    },
+    {
+      "id": "grammar-dropdown-display-order",
+      "kind": "positive",
+      "definition": {
+        "globals": {
+          "mode": {
+            "type": "int",
+            "default": 0,
+            "uniform": "mode",
+            "choices": {
+              "zeta": 0,
+              "alpha": 1,
+              "beta": 2
+            },
+            "displayOrder": [
+              "Basic:",
+              "alpha",
+              "beta",
+              "Extra:",
+              "zeta"
+            ],
+            "ui": {
+              "label": "Mode",
+              "control": "dropdown"
+            }
+          }
+        },
+        "passes": {
+          "main": {
+            "program": "main",
+            "inputs": {},
+            "outputs": {
+              "fragColor": "outputTex"
+            }
+          }
+        }
+      },
+      "shaders": {
+        "main": [
+          "glsl",
+          "wgsl"
+        ]
+      }
     }
   ],
   "descriptorFixtures": [

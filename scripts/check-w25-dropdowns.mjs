@@ -1,0 +1,385 @@
+#!/usr/bin/env node
+/**
+ * Dropdown display-order check for the Portable effect catalog.
+ *
+ * Verifies that every dropdown parameter with more than 8 selectable choices
+ * (inline `choices` or standard `enum`) carries a valid `displayOrder` array
+ * whose presentation order is alphabetically sorted (after any leading `none`,
+ * `manual`, or `input` sentinel), grouped with non-empty `:`-suffixed section
+ * headers, or an approved semantic-order exception — while keeping choice
+ * names, stored numeric values, and choice key insertion order unchanged.
+ *
+ *   node scripts/check-w25-dropdowns.mjs                 checks catalog against expectedFailures.dropdowns
+ *   node scripts/check-w25-dropdowns.mjs --write-expected writes failing IDs into expectedFailures.dropdowns
+ *   node scripts/check-w25-dropdowns.mjs --fixture <path> checks a single definition.json fixture
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
+
+import { readPortableCatalog } from './lib/portable-catalog.mjs'
+import {
+    BASELINE_RELATIVE,
+    REPO_ROOT,
+    W25_WAVES_RELATIVE,
+    readW25Waves,
+    validateW25Ratchet,
+} from './lib/w25-waves.mjs'
+import { stdEnums } from '../shaders/src/lang/std_enums.js'
+
+export const LONG_DROPDOWN_THRESHOLD = 8
+export const LEADING_SENTINELS = Object.freeze(new Set(['none', 'manual', 'input']))
+
+// Approved dropdowns whose natural semantic order is preserved rather than
+// sorted alphabetically.
+export const APPROVED_DROPDOWN_EXCEPTIONS = Object.freeze(new Set([
+    'synth/noise.type',
+    'synth/media.position',
+    'synth/media.flip',
+    'filter/flipMirror.mode',
+    'classicNoisedeck/bitEffects.colorScheme',
+]))
+
+const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+
+export function compareChoiceName(a, b) {
+    const la = a.toLowerCase()
+    const lb = b.toLowerCase()
+    if (la < lb) return -1
+    if (la > lb) return 1
+    return a < b ? -1 : a > b ? 1 : 0
+}
+
+export function sortChoiceNames(selectableKeys) {
+    if (!Array.isArray(selectableKeys) || selectableKeys.length === 0) return []
+    const hasLeading = LEADING_SENTINELS.has(selectableKeys[0])
+    const head = hasLeading ? [selectableKeys[0]] : []
+    const tail = hasLeading ? selectableKeys.slice(1) : [...selectableKeys]
+    tail.sort(compareChoiceName)
+    return [...head, ...tail]
+}
+
+export function isAlphabeticalOrder(selectableKeys) {
+    if (!Array.isArray(selectableKeys) || selectableKeys.length <= 1) return true
+    const start = LEADING_SENTINELS.has(selectableKeys[0]) ? 1 : 0
+    for (let i = start + 1; i < selectableKeys.length; i += 1) {
+        if (compareChoiceName(selectableKeys[i - 1], selectableKeys[i]) > 0) {
+            return false
+        }
+    }
+    return true
+}
+
+export function firstOutOfOrderPair(selectableKeys) {
+    if (!Array.isArray(selectableKeys) || selectableKeys.length <= 1) return null
+    const start = LEADING_SENTINELS.has(selectableKeys[0]) ? 1 : 0
+    for (let i = start + 1; i < selectableKeys.length; i += 1) {
+        if (compareChoiceName(selectableKeys[i - 1], selectableKeys[i]) > 0) {
+            return [selectableKeys[i - 1], selectableKeys[i]]
+        }
+    }
+    return null
+}
+
+function resolveStdEnumTable(enumPath) {
+    if (typeof enumPath !== 'string' || !enumPath) return null
+    let node = stdEnums
+    for (const part of enumPath.split('.')) {
+        if (node && typeof node === 'object' && Object.prototype.hasOwnProperty.call(node, part)) {
+            node = node[part]
+        } else {
+            return null
+        }
+    }
+    if (node && typeof node === 'object' && node.value === undefined) {
+        return node
+    }
+    return null
+}
+
+export function resolveDropdownChoices(spec) {
+    if (!spec || typeof spec !== 'object') return null
+    if (spec.choices && typeof spec.choices === 'object' && !Array.isArray(spec.choices)) {
+        const selectableKeys = []
+        const headers = []
+        const valueMap = {}
+        for (const [key, value] of Object.entries(spec.choices)) {
+            if (value === null) {
+                headers.push(key)
+            } else {
+                selectableKeys.push(key)
+                valueMap[key] = value
+            }
+        }
+        return {
+            source: 'choices',
+            selectableKeys,
+            headers,
+            rawKeys: Object.keys(spec.choices),
+            valueMap,
+        }
+    }
+    if (typeof spec.enum === 'string' && spec.enum) {
+        const table = resolveStdEnumTable(spec.enum)
+        if (!table) return null
+        const selectableKeys = Object.keys(table)
+        const valueMap = {}
+        for (const key of selectableKeys) {
+            valueMap[key] = table[key]?.value
+        }
+        return {
+            source: 'enum',
+            enumName: spec.enum,
+            selectableKeys,
+            headers: [],
+            rawKeys: selectableKeys,
+            valueMap,
+        }
+    }
+    return null
+}
+
+/**
+ * Evaluate a single global parameter specification against the long-dropdown
+ * display-order contract.
+ */
+export function checkDropdownSpec(effectId, paramName, spec, { baselineSpec = null } = {}) {
+    const resolved = resolveDropdownChoices(spec)
+    if (!resolved || resolved.selectableKeys.length <= LONG_DROPDOWN_THRESHOLD) {
+        return { checked: false, problems: [] }
+    }
+
+    const label = `${effectId}.${paramName}`
+    const problems = []
+
+    if (baselineSpec) {
+        const baselineResolved = resolveDropdownChoices(baselineSpec)
+        if (baselineResolved) {
+            if (!isDeepStrictEqual(resolved.valueMap, baselineResolved.valueMap)) {
+                problems.push(`${label}: choice name-to-value map changed relative to baseline`)
+            }
+            if (!isDeepStrictEqual(resolved.rawKeys, baselineResolved.rawKeys)) {
+                problems.push(`${label}: choice key insertion order changed relative to baseline`)
+            }
+        }
+    }
+
+    const order = spec.displayOrder
+    if (!Array.isArray(order) || order.length === 0) {
+        problems.push(`${label}: missing displayOrder for ${resolved.selectableKeys.length}-choice dropdown`)
+        return { checked: true, problems, resolved }
+    }
+
+    const selectableSet = new Set(resolved.selectableKeys)
+    const seenChoices = new Set()
+    const seenHeaders = new Set()
+    const orderedChoices = []
+    let openHeader = null
+    let itemsUnderHeader = 0
+
+    for (const entry of order) {
+        if (typeof entry !== 'string' || entry.length === 0) {
+            problems.push(`${label}: displayOrder entries must be non-empty strings`)
+            continue
+        }
+        if (entry.endsWith(':')) {
+            if (entry.slice(0, -1).trim().length === 0) {
+                problems.push(`${label}: displayOrder header '${entry}' must have a non-empty label`)
+                continue
+            }
+            if (seenHeaders.has(entry)) {
+                problems.push(`${label}: displayOrder contains duplicate header '${entry}'`)
+                continue
+            }
+            if (openHeader !== null && itemsUnderHeader === 0) {
+                problems.push(`${label}: displayOrder section '${openHeader}' has no choices`)
+            }
+            seenHeaders.add(entry)
+            openHeader = entry
+            itemsUnderHeader = 0
+            continue
+        }
+        if (!selectableSet.has(entry)) {
+            problems.push(`${label}: displayOrder references unknown choice '${entry}'`)
+            continue
+        }
+        if (seenChoices.has(entry)) {
+            problems.push(`${label}: displayOrder contains duplicate choice '${entry}'`)
+            continue
+        }
+        seenChoices.add(entry)
+        orderedChoices.push(entry)
+        if (openHeader !== null) itemsUnderHeader += 1
+    }
+
+    if (openHeader !== null && itemsUnderHeader === 0) {
+        problems.push(`${label}: displayOrder section '${openHeader}' has no choices`)
+    }
+
+    for (const choiceName of resolved.selectableKeys) {
+        if (!seenChoices.has(choiceName)) {
+            problems.push(`${label}: displayOrder is missing choice '${choiceName}'`)
+        }
+    }
+
+    if (problems.length > 0) {
+        return { checked: true, problems, resolved }
+    }
+
+    if (APPROVED_DROPDOWN_EXCEPTIONS.has(label)) {
+        return { checked: true, problems, resolved }
+    }
+
+    if (seenHeaders.size > 0) {
+        // Grouped dropdown: preserve every section header declared in choices.
+        for (const existingHeader of resolved.headers) {
+            if (!seenHeaders.has(existingHeader)) {
+                problems.push(`${label}: grouped displayOrder dropped section header '${existingHeader}'`)
+            }
+        }
+        return { checked: true, problems, resolved }
+    }
+
+    const pair = firstOutOfOrderPair(orderedChoices)
+    if (pair) {
+        problems.push(`${label}: displayOrder is not sorted alphabetically ('${pair[0]}' precedes '${pair[1]}')`)
+    }
+
+    return { checked: true, problems, resolved }
+}
+
+/**
+ * Evaluate a single definition object (e.g. a mutation fixture).
+ */
+export function checkDefinitionDropdowns(effectId, definition, { baselineDefinition = null } = {}) {
+    const globals = definition?.globals || {}
+    const baselineGlobals = baselineDefinition?.globals || {}
+    let checkedParams = 0
+    const problems = []
+
+    for (const paramName of Object.keys(globals).sort(compareIds)) {
+        const result = checkDropdownSpec(effectId, paramName, globals[paramName], {
+            baselineSpec: baselineGlobals[paramName] ?? null,
+        })
+        if (result.checked) checkedParams += 1
+        problems.push(...result.problems)
+    }
+
+    return { effectId, checkedParams, problems }
+}
+
+/**
+ * Check every long dropdown across the catalog against the display-order
+ * policy and the recorded baseline's choice-value maps and key order.
+ */
+export async function checkCatalogDropdowns(repoRoot = REPO_ROOT, { baseline = null } = {}) {
+    const catalog = await readPortableCatalog({ root: repoRoot })
+    let baselineDoc = baseline
+    if (baselineDoc === null) {
+        const baselinePath = path.join(repoRoot, BASELINE_RELATIVE)
+        if (fs.existsSync(baselinePath)) {
+            baselineDoc = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
+        }
+    }
+
+    let checkedParams = 0
+    const checkedEffects = []
+    const failingEffects = []
+    const failuresByEffect = {}
+
+    for (const entry of catalog) {
+        const id = entry.effectId
+        const baselineDef = baselineDoc?.metadata?.[id]?.definition ?? null
+        const result = checkDefinitionDropdowns(id, entry.definition, { baselineDefinition: baselineDef })
+        if (result.checkedParams > 0) {
+            checkedParams += result.checkedParams
+            checkedEffects.push(id)
+        }
+        if (result.problems.length > 0) {
+            failingEffects.push(id)
+            failuresByEffect[id] = result.problems
+        }
+    }
+
+    checkedEffects.sort(compareIds)
+    failingEffects.sort(compareIds)
+
+    return {
+        checkedParams,
+        checkedEffects,
+        failingEffects,
+        failuresByEffect,
+    }
+}
+
+async function main() {
+    const args = process.argv.slice(2)
+    const writeExpected = args.includes('--write-expected')
+    const skipGitCheck = args.includes('--skip-git-check')
+    const fixtureIndex = args.indexOf('--fixture')
+
+    if (fixtureIndex !== -1) {
+        const fixturePath = args[fixtureIndex + 1]
+        if (!fixturePath) {
+            console.error('--fixture requires a path to a definition JSON file')
+            process.exit(1)
+        }
+        const resolvedPath = path.resolve(REPO_ROOT, fixturePath)
+        const def = JSON.parse(fs.readFileSync(resolvedPath, 'utf8'))
+        const id = def.namespace && (def.func || def.name) ? `${def.namespace}/${def.func || def.name}` : path.basename(resolvedPath)
+        const result = checkDefinitionDropdowns(id, def)
+        if (result.problems.length > 0) {
+            for (const problem of result.problems) console.error(`FAIL: ${problem}`)
+            process.exit(1)
+        }
+        console.log(`PASS: ${id} (${result.checkedParams} long dropdown(s) checked)`)
+        return
+    }
+
+    const report = await checkCatalogDropdowns(REPO_ROOT)
+
+    if (writeExpected) {
+        const wavePath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
+        const waveFile = readW25Waves(REPO_ROOT)
+        if (!waveFile) {
+            console.error(`Missing wave file: ${W25_WAVES_RELATIVE}`)
+            process.exit(1)
+        }
+        waveFile.expectedFailures = {
+            ...(waveFile.expectedFailures || {}),
+            dropdowns: report.failingEffects,
+        }
+        fs.writeFileSync(wavePath, `${JSON.stringify(waveFile, null, 2)}\n`)
+        console.log(`Wrote expectedFailures.dropdowns (${report.failingEffects.length} effect(s)) to ${W25_WAVES_RELATIVE}`)
+        return
+    }
+
+    const ratchetProblems = await validateW25Ratchet(REPO_ROOT, {
+        checkFailures: { dropdowns: report.failingEffects },
+        skipGitCheck,
+    })
+
+    if (ratchetProblems.length > 0) {
+        for (const problem of ratchetProblems) {
+            console.error(`FAIL: ${problem}`)
+            const idMatch = /^dropdowns: (\S+) failed/.exec(problem)
+            if (idMatch && report.failuresByEffect[idMatch[1]]) {
+                for (const detail of report.failuresByEffect[idMatch[1]]) {
+                    console.error(`  - ${detail}`)
+                }
+            }
+        }
+        process.exit(1)
+    }
+
+    console.log(`PASS: checked ${report.checkedParams} long dropdowns across ${report.checkedEffects.length} effects (${report.failingEffects.length} in expectedFailures.dropdowns)`)
+}
+
+const isEntry = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+if (isEntry) {
+    main().catch((error) => {
+        console.error(error?.stack || error?.message || String(error))
+        process.exit(1)
+    })
+}

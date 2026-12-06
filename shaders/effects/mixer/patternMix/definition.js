@@ -46,6 +46,17 @@ export default new Effect({
                 "stripes": 7,
                 "triangularGrid": 8
             },
+            "displayOrder": [
+                "checkerboard",
+                "concentricRings",
+                "dots",
+                "grid",
+                "hexagons",
+                "radialLines",
+                "spiral",
+                "stripes",
+                "triangularGrid"
+            ],
             "ui": {
                 "label": "pattern type",
                 "control": "dropdown"

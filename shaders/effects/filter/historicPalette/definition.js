@@ -38,6 +38,29 @@ export default new Effect({
                 "surrealism": 19,
                 "ukiyoe": 20
             },
+            "displayOrder": [
+                "aboriginalDot",
+                "abstractExpressionism",
+                "artDeco",
+                "artNouveau",
+                "bauhaus",
+                "caveArt",
+                "chineseInk",
+                "dutchGoldenAge",
+                "fauvism",
+                "impressionism",
+                "indianMiniature",
+                "islamicGeometric",
+                "kenteCloth",
+                "maoriCarving",
+                "mexicanMuralism",
+                "minimalism",
+                "persianMiniature",
+                "popArt",
+                "renaissance",
+                "surrealism",
+                "ukiyoe"
+            ],
             "ui": {
                 "label": "palette",
                 "control": "dropdown"

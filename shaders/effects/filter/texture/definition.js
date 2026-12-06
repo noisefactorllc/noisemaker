@@ -31,6 +31,23 @@ export default new Effect({
                 "vertical": 13,
                 "speckle": 14
             },
+            "displayOrder": [
+                "canvas",
+                "clumped",
+                "contrasty",
+                "crosshatch",
+                "enlarged",
+                "halftone",
+                "horizontal",
+                "paper",
+                "regular",
+                "soft",
+                "speckle",
+                "sprinkles",
+                "stippled",
+                "stucco",
+                "vertical"
+            ],
             "ui": {
                 "label": "mode",
                 "control": "dropdown"

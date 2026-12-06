@@ -25,7 +25,7 @@ export const UI_KEYS = /* @__PURE__ */ Object.freeze(['label', 'control', 'categ
 export const ENABLED_BY_OPS = /* @__PURE__ */ Object.freeze(['eq', 'neq', 'lt', 'gt', 'gte', 'lte', 'in', 'notIn'])
 
 export const GLOBAL_SPEC_KEYS = /* @__PURE__ */ Object.freeze([
-    'type', 'default', 'uniform', 'define', 'choices', 'enum',
+    'type', 'default', 'uniform', 'define', 'choices', 'enum', 'displayOrder',
     'min', 'max', 'step', 'zero', 'randMin', 'randMax', 'randChance', 'randChoices',
     'colorModeUniform', 'inheritsSeed', 'ui'
 ])

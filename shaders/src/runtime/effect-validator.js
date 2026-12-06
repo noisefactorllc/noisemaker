@@ -557,6 +557,88 @@ function validateRangeBounds(spec, errors, label) {
     }
 }
 
+function validateDisplayOrder(spec, errors, label) {
+    const order = spec.displayOrder
+    if (!Array.isArray(order) || order.length === 0) {
+        errors.push(`${label}: "displayOrder" must be a non-empty array of strings`)
+        return
+    }
+    let hasInvalidItem = false
+    for (const entry of order) {
+        if (typeof entry !== 'string' || entry.length === 0) {
+            hasInvalidItem = true
+            break
+        }
+    }
+    if (hasInvalidItem) {
+        errors.push(`${label}: "displayOrder" entries must be non-empty strings`)
+        return
+    }
+
+    let selectableKeys = null
+    if (isObj(spec.choices)) {
+        selectableKeys = Object.entries(spec.choices)
+            .filter(([, value]) => value !== null)
+            .map(([choiceName]) => choiceName)
+    } else if (typeof spec.enum === 'string' && spec.enum) {
+        const resolved = resolveStdEnum(spec.enum)
+        if (resolved && resolved.kind === 'table') {
+            selectableKeys = Object.keys(resolved.node)
+        }
+    } else {
+        errors.push(`${label}: "displayOrder" requires "choices" or "enum"`)
+        return
+    }
+
+    if (!selectableKeys) return
+
+    const selectableSet = new Set(selectableKeys)
+    const seenChoices = new Set()
+    const seenHeaders = new Set()
+    let openHeader = null
+    let itemsUnderHeader = 0
+
+    for (const entry of order) {
+        if (entry.endsWith(':')) {
+            if (entry.slice(0, -1).trim().length === 0) {
+                errors.push(`${label}: "displayOrder" header '${entry}' must have a non-empty label`)
+                continue
+            }
+            if (seenHeaders.has(entry)) {
+                errors.push(`${label}: "displayOrder" contains duplicate header '${entry}'`)
+                continue
+            }
+            if (openHeader !== null && itemsUnderHeader === 0) {
+                errors.push(`${label}: "displayOrder" section '${openHeader}' has no choices`)
+            }
+            seenHeaders.add(entry)
+            openHeader = entry
+            itemsUnderHeader = 0
+            continue
+        }
+        if (!selectableSet.has(entry)) {
+            errors.push(`${label}: "displayOrder" references unknown choice '${entry}'`)
+            continue
+        }
+        if (seenChoices.has(entry)) {
+            errors.push(`${label}: "displayOrder" contains duplicate choice '${entry}'`)
+            continue
+        }
+        seenChoices.add(entry)
+        if (openHeader !== null) itemsUnderHeader += 1
+    }
+
+    if (openHeader !== null && itemsUnderHeader === 0) {
+        errors.push(`${label}: "displayOrder" section '${openHeader}' has no choices`)
+    }
+
+    for (const choiceName of selectableKeys) {
+        if (!seenChoices.has(choiceName)) {
+            errors.push(`${label}: "displayOrder" is missing choice '${choiceName}'`)
+        }
+    }
+}
+
 function validateGlobals(globals, errors, context) {
     if (globals === undefined || globals === null) {
         return
@@ -664,6 +746,10 @@ function validateGlobals(globals, errors, context) {
                     errors.push(`${label}: enum '${spec.enum}' does not resolve to a std enum table`)
                 }
             }
+        }
+
+        if (spec.displayOrder !== undefined) {
+            validateDisplayOrder(spec, errors, label)
         }
 
         if (spec.ui !== undefined) {

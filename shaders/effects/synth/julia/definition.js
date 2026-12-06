@@ -27,6 +27,19 @@ export default new Effect({
                 "siegel": 2,
                 "starfish": 9
             },
+            "displayOrder": [
+                "manual",
+                "basilica",
+                "dendrite",
+                "douadyRabbit",
+                "doubleSpiral",
+                "dragonCurve",
+                "galaxy",
+                "lightning",
+                "sanMarco",
+                "siegel",
+                "starfish"
+            ],
             "ui": {
                 "label": "preset",
                 "control": "dropdown",

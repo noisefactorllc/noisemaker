@@ -139,6 +139,17 @@ export default new Effect({
                 "overlay": 7,
                 "screen": 8
             },
+            "displayOrder": [
+                "add",
+                "darken",
+                "difference",
+                "dodge",
+                "lighten",
+                "multiply",
+                "normal",
+                "overlay",
+                "screen"
+            ],
             "ui": {
                 "label": "blend",
                 "control": "dropdown"

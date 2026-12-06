@@ -28,6 +28,20 @@ export default new Effect({
                 "mirrorRtoLUtoD": 17,
                 "mirrorRtoLDtoU": 18
             },
+            "displayOrder": [
+                "none",
+                "all",
+                "horizontal",
+                "vertical",
+                "mirrorLtoR",
+                "mirrorRtoL",
+                "mirrorUtoD",
+                "mirrorDtoU",
+                "mirrorLtoRUtoD",
+                "mirrorLtoRDtoU",
+                "mirrorRtoLUtoD",
+                "mirrorRtoLDtoU"
+            ],
             "ui": {
                 "label": "mode",
                 "control": "dropdown"

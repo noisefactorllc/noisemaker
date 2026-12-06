@@ -40,6 +40,24 @@ export default new Effect({
                 "psychedelic": 14,
                 "psychedelic2": 15
             },
+            "displayOrder": [
+                "aBBlack",
+                "aBColorBlack",
+                "aBHue",
+                "aBSaturation",
+                "aBValue",
+                "bABlack",
+                "bAColorBlack",
+                "bAHue",
+                "bASaturation",
+                "bAValue",
+                "colorSplash",
+                "greenscreenAB",
+                "greenscreenBA",
+                "mix",
+                "psychedelic",
+                "psychedelic2"
+            ],
             "ui": {
                 "label": "blend mode",
                 "control": "dropdown"

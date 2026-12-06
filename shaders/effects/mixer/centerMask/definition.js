@@ -39,6 +39,24 @@ export default new Effect({
                 "softLight": 14,
                 "subtract": 15
             },
+            "displayOrder": [
+                "add",
+                "burn",
+                "darken",
+                "diff",
+                "dodge",
+                "exclusion",
+                "hardLight",
+                "lighten",
+                "mix",
+                "multiply",
+                "negation",
+                "overlay",
+                "phoenix",
+                "screen",
+                "softLight",
+                "subtract"
+            ],
             "ui": {
                 "label": "blend mode",
                 "control": "dropdown"
