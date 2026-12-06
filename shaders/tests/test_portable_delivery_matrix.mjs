@@ -23,7 +23,7 @@ const fileHash = file => crypto.createHash('sha256').update(fs.readFileSync(file
 
 test('every catalog effect renders in all four supported delivery pairings on both backends', { timeout: 45 * 60 * 1000 }, async t => {
     const { ids, cases } = preparePresentedCatalog(root)
-    const { optionsFor, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
+    const { optionsFor, targetFor, movedIds, referenceIds, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
     const depositIds = particleDepositCaseIds(cases)
     assert.ok(process.env.NOISEMAKER_BUNDLES, 'NOISEMAKER_BUNDLES must name the candidate CI artifact')
     assert.ok(process.env.NOISEMAKER_PORTABLE_REPORT_DIR, 'NOISEMAKER_PORTABLE_REPORT_DIR must name the evidence directory')
@@ -31,7 +31,7 @@ test('every catalog effect renders in all four supported delivery pairings on bo
     const output = path.resolve(process.env.NOISEMAKER_PORTABLE_REPORT_DIR)
     const source = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
     if (process.env.GITHUB_SHA) assert.equal(source, process.env.GITHUB_SHA, 'The artifact and checkout must belong to the same CI source')
-    const report = { source, casePolicy: { ...policy, particleDepositCaseIds: depositIds }, expectedEffectIds: ids, deliveries: {}, observations: [], skipped: [], failed: [], started: new Date().toISOString() }
+    const report = { source, casePolicy: { ...policy, particleDepositCaseIds: depositIds, movedEffectIds: movedIds }, expectedEffectIds: ids, deliveries: {}, observations: [], skipped: [], failed: [], started: new Date().toISOString() }
     fs.mkdirSync(output, { recursive: true })
     const save = () => fs.writeFileSync(path.join(output, 'delivery-matrix.json'), `${JSON.stringify(report, null, 2)}\n`)
     const referenceDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-delivery-reference-'))
@@ -41,17 +41,18 @@ test('every catalog effect renders in all four supported delivery pairings on bo
     try {
         const pinned = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-reference.json'), 'utf8'))
         verifyMergedDeliveryReference(root, pinned, source)
-        const reference = await fetchDeliveryReference(referenceDirectory, { expectedIds: ids, ...pinned })
+        const reference = await fetchDeliveryReference(referenceDirectory, { expectedIds: referenceIds, ...pinned })
         execFileSync('git', ['merge-base', '--is-ancestor', reference.source, 'origin/main'], { cwd: root, stdio: 'pipe' })
         const directories = { '1.x': referenceDirectory, '2.x': candidate }
+        const lineIds = { '1.x': referenceIds, '2.x': ids }
         for (const line of DELIVERY_LINES) {
             const directory = directories[line]
             const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'shaders/effects/manifest.json'), 'utf8'))
-            assert.deepEqual(Object.keys(manifest).sort(), [...ids].sort(), `${line}: delivered manifest ID set differs from the catalog`)
+            assert.deepEqual(Object.keys(manifest).sort(), [...lineIds[line]].sort(), `${line}: delivered manifest ID set differs from the catalog`)
             report.deliveries[line] = {
                 ...(line === '1.x' ? reference : { source }),
                 coreSha256: fileHash(path.join(directory, 'shaders/noisemaker-shaders-core.esm.js')),
-                effectSha256: Object.fromEntries(ids.map(id => [id, fileHash(path.join(directory, 'effects', `${id}.js`))])),
+                effectSha256: Object.fromEntries(lineIds[line].map(id => [id, fileHash(path.join(directory, 'effects', `${id}.js`))])),
             }
         }
         save()
@@ -66,9 +67,10 @@ test('every catalog effect renders in all four supported delivery pairings on bo
                 await t.test(`${coreLine}/${effectLine}/${backend}/${effectId}`, { timeout: 90000 }, async () => {
                     try {
                         const selected = optionsFor(coreLine, effectLine, effectId)
+                        const target = targetFor(effectLine, effectId)
                         const needsDepositControl = !selected.expectedRefusal && depositIds.includes(effectId)
                         const { rawCaptures, ...rendered } = await renderCatalogCase({ browser, baseUrl, repoRoot: root,
-                            mode: 'bundles', backend, effectId, ...selected,
+                            mode: 'bundles', backend, effectId: target, ...selected,
                             coreBundles: directories[coreLine], bundles: directories[effectLine],
                             artifactDir: path.join(output, 'delivery-frames', `core-${coreLine}-effects-${effectLine}`),
                             returnPixels: needsDepositControl })
@@ -76,22 +78,23 @@ test('every catalog effect renders in all four supported delivery pairings on bo
                         if (needsDepositControl) {
                             const controlDsl = zeroDensityParticleDsl(selected.renderCase.dsl)
                             const { rawCaptures: controlPixels, ...control } = await renderCatalogCase({ browser, baseUrl, repoRoot: root,
-                                mode: 'bundles', backend, effectId,
+                                mode: 'bundles', backend, effectId: target,
                                 renderCase: { ...selected.renderCase, dsl: controlDsl },
                                 coreBundles: directories[coreLine], bundles: directories[effectLine],
                                 allowEmpty: true, returnPixels: true })
                             assert.equal(control.coreSha256, report.deliveries[coreLine].coreSha256, 'The loaded control core differs from the selected delivery')
-                            for (const id of cases[effectId].effects) {
+                            for (const id of selected.renderCase.effects) {
                                 assert.equal(control.effectSha256[id], report.deliveries[effectLine].effectSha256[id], `${id}: wrong control effect delivery`)
                             }
                             particleDepositControl = buildParticleDepositControl({ dsl: controlDsl, control, rawCaptures, controlPixels })
                         }
-                        const observation = { ...rendered, coreLine, effectLine,
-                            caseSource: effectLine === '1.x' && policy.historicalCaseIds.includes(effectId) ? policy.historicalSource.commit : source,
+                        const frozen = effectLine === '1.x' && (policy.historicalCaseIds.includes(effectId) || Object.hasOwn(movedIds, effectId))
+                        const observation = { ...rendered, effectId, coreLine, effectLine,
+                            caseSource: frozen ? policy.historicalSource.commit : source,
                             inputDsl: selected.renderCase.dsl, refusalProbe: Boolean(selected.expectedRefusal),
                             ...(particleDepositControl ? { particleDepositControl } : {}) }
                         assert.equal(observation.coreSha256, report.deliveries[coreLine].coreSha256, 'The loaded core differs from the selected delivery')
-                        for (const id of cases[effectId].effects) {
+                        for (const id of selected.renderCase.effects) {
                             assert.equal(observation.effectSha256[id], report.deliveries[effectLine].effectSha256[id], `${id}: wrong effect delivery`)
                         }
                         if (needsDepositControl) validatePresentedObservation(observation, { requireParticleDepositControl: true })
@@ -103,7 +106,7 @@ test('every catalog effect renders in all four supported delivery pairings on bo
                 })
             }
         }
-        validateDeliveryCoverage(report, ids, requiredRefusals, { particleDepositIds: depositIds })
+        validateDeliveryCoverage(report, ids, requiredRefusals, { particleDepositIds: depositIds, movedEffectIds: movedIds })
         for (const coreLine of DELIVERY_LINES) for (const effectLine of DELIVERY_LINES) for (const backend of CATALOG_BACKENDS) {
             console.log(JSON.stringify({ coreLine, effectLine, backend,
                 effectIds: report.observations.filter(item => item.coreLine === coreLine && item.effectLine === effectLine && item.backend === backend).map(item => item.effectId) }))

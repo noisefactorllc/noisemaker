@@ -4,6 +4,26 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 
+/**
+ * Pair each catalog ID that the 1.x delivery lacks with the 1.x ID of the same
+ * effect function. Every ID that only one line has must be part of a pair.
+ */
+export function pairMovedIds(catalogIds, referenceIds) {
+    const catalog = new Set(catalogIds)
+    const reference = new Set(referenceIds)
+    const added = catalogIds.filter(id => !reference.has(id)).sort()
+    const removed = referenceIds.filter(id => !catalog.has(id)).sort()
+    const name = id => id.split('/')[1]
+    const moved = {}
+    for (const id of added) {
+        const matches = removed.filter(referenceId => name(referenceId) === name(id))
+        assert.equal(matches.length, 1, `${id}: no single 1.x ID of the same effect`)
+        moved[id] = matches[0]
+    }
+    assert.deepEqual(Object.values(moved).sort(), removed, '1.x IDs without a catalog counterpart')
+    return moved
+}
+
 /** Historical programs are read from their immutable source, never reverse-migrated. */
 export function prepareDeliveryCases(root, cases) {
     const policy = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-migrations.json'), 'utf8'))
@@ -25,6 +45,22 @@ export function prepareDeliveryCases(root, cases) {
         assert.deepEqual(historical[id].resolution, cases[id].resolution, `${id}: migrated dimensions changed`)
         assert.deepEqual(historical[id].timeline, cases[id].timeline, `${id}: migrated timeline changed`)
     }
+    // An effect that 2.x moved to another namespace has its 1.x ID in the 1.x
+    // delivery, so its 1.x effects line renders the frozen 1.x case of that ID.
+    const baseline = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/catalog-baseline.json'), 'utf8'))
+    const referenceIds = [...baseline.referenceEffectIds]
+    const movedIds = pairMovedIds(Object.keys(cases), referenceIds)
+    const catalogIdOf = Object.fromEntries(Object.entries(movedIds).map(([id, referenceId]) => [referenceId, id]))
+    for (const [id, referenceId] of Object.entries(movedIds)) {
+        const frozen = historical[referenceId]
+        assert.ok(frozen, `${referenceId}: missing frozen 1.x case`)
+        assert.ok(frozen.effects.includes(referenceId), `${referenceId}: the frozen 1.x case omits its target`)
+        assert.ok(frozen.effects.every(dependency => referenceIds.includes(dependency)), `${referenceId}: unknown 1.x dependency`)
+        assert.deepEqual(frozen.effects.map(dependency => catalogIdOf[dependency] ?? dependency).sort(), [...cases[id].effects].sort(),
+            `${id}: moved dependency set changed`)
+        assert.deepEqual(frozen.resolution, cases[id].resolution, `${id}: moved dimensions changed`)
+        assert.deepEqual(frozen.timeline, cases[id].timeline, `${id}: moved timeline changed`)
+    }
     assert.deepEqual(policy.requiredCapability, { capability: 'noisemaker/program-camera', version: 1 })
     assert.deepEqual(policy.renderers, ['render/pointsBillboardRender', 'render/pointsRender', 'render/renderLandscape3d'])
     for (const id of policy.renderers) {
@@ -38,10 +74,16 @@ export function prepareDeliveryCases(root, cases) {
     const caseFor = (effectLine, effectId) => {
         assert.ok(['1.x', '2.x'].includes(effectLine), 'unknown effect delivery')
         assert.ok(cases[effectId], 'unknown delivery case')
+        if (effectLine === '1.x' && Object.hasOwn(movedIds, effectId)) return historical[movedIds[effectId]]
         return effectLine === '1.x' && policy.historicalCaseIds.includes(effectId) ? historical[effectId] : cases[effectId]
     }
+    // The ID of the case's target in the given effect delivery.
+    const targetFor = (effectLine, effectId) => {
+        assert.ok(['1.x', '2.x'].includes(effectLine), 'unknown effect delivery')
+        return effectLine === '1.x' && Object.hasOwn(movedIds, effectId) ? movedIds[effectId] : effectId
+    }
     return {
-        policy, caseFor, requiredRefusals,
+        policy, caseFor, targetFor, movedIds, referenceIds, requiredRefusals,
         optionsFor(coreLine, effectLine, effectId) {
             assert.ok(['1.x', '2.x'].includes(coreLine), 'unknown core delivery')
             const selected = caseFor(effectLine, effectId)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { prepareDeliveryCases } from './portable-delivery-cases.mjs'
+import { pairMovedIds, prepareDeliveryCases } from './portable-delivery-cases.mjs'
 import * as coverage from './portable-presented-frames.mjs'
 
 const ids = ['filter/example', 'synth/example']
@@ -10,16 +10,28 @@ const ids = ['filter/example', 'synth/example']
 test('delivery selection preserves frozen 1.x camera programs and current 2.x programs independently of the core', () => {
     const root = fileURLToPath(new URL('../../', import.meta.url))
     const cases = JSON.parse(fs.readFileSync(new URL('./fixtures/portable/render-cases.json', import.meta.url), 'utf8')).cases
-    const { caseFor, optionsFor, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
+    const { caseFor, targetFor, movedIds, referenceIds, optionsFor, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
     assert.deepEqual(policy.historicalCaseIds, ['points/heightGrid', 'render/pointsBillboardRender',
         'render/pointsRender', 'render/renderLandscape3d', 'synth3d/heightmap3d'])
+    assert.deepEqual(movedIds, {
+        'filter/cellRefract': 'classicNoisedeck/cellRefract', 'filter/kaleido': 'classicNoisedeck/kaleido',
+        'filter/refract': 'classicNoisedeck/refract', 'mixer/coalesce': 'classicNoisedeck/coalesce',
+        'mixer/composite': 'classicNoisedeck/composite',
+    })
+    assert.deepEqual(Object.keys(cases).map(id => targetFor('1.x', id)).sort(), [...referenceIds].sort())
     assert.deepEqual(Object.keys(requiredRefusals), ['points/attractor', 'points/buddhabrot', 'points/dla',
         'points/flock', 'points/flow', 'points/heightGrid', 'points/hydraulic', 'points/lenia', 'points/life',
         'points/physarum', 'points/physical', 'render/pointsBillboardRender', 'render/pointsEmit',
         'render/pointsRender', 'render/renderLandscape3d', 'synth3d/heightmap3d'])
     for (const id of Object.keys(cases)) {
         assert.equal(caseFor('2.x', id), cases[id])
-        if (policy.historicalCaseIds.includes(id)) {
+        assert.equal(targetFor('2.x', id), id)
+        if (Object.hasOwn(movedIds, id)) {
+            assert.equal(targetFor('1.x', id), movedIds[id])
+            assert.ok(caseFor('1.x', id).effects.includes(movedIds[id]))
+            assert.ok(!caseFor('1.x', id).effects.includes(id))
+            assert.notEqual(caseFor('1.x', id).dsl, cases[id].dsl)
+        } else if (policy.historicalCaseIds.includes(id)) {
             assert.notEqual(caseFor('1.x', id).dsl, cases[id].dsl)
             assert.doesNotMatch(caseFor('1.x', id).dsl, /^migration |^camera\(/m)
         } else assert.equal(caseFor('1.x', id), cases[id])
@@ -34,6 +46,15 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
     }
     assert.throws(() => caseFor('future', ids[0]), /unknown/)
     assert.throws(() => caseFor('1.x', 'unknown/effect'), /unknown/)
+    assert.throws(() => targetFor('future', ids[0]), /unknown/)
+})
+
+test('moved effects pair one to one with the 1.x ID of the same effect', () => {
+    assert.deepEqual(pairMovedIds(['filter/a', 'synth/b'], ['classic/a', 'synth/b']), { 'filter/a': 'classic/a' })
+    assert.deepEqual(pairMovedIds(['synth/b'], ['synth/b']), {})
+    assert.throws(() => pairMovedIds(['filter/new', 'synth/b'], ['synth/b']), /no single 1\.x ID/)
+    assert.throws(() => pairMovedIds(['filter/a'], ['classic/a', 'other/a']), /no single 1\.x ID/)
+    assert.throws(() => pairMovedIds(['synth/b'], ['classic/gone', 'synth/b']), /without a catalog counterpart/)
 })
 function report() {
     const deliveries = Object.fromEntries(['1.x', '2.x'].map((line, index) => [line, {
@@ -120,6 +141,44 @@ for (const [name, mutate, pattern] of [
         assert.equal(typeof coverage.validateDeliveryCoverage, 'function', 'delivery coverage validator must exist')
         const r = report(); mutate(r)
         assert.throws(() => coverage.validateDeliveryCoverage(r, ids), pattern)
+    })
+}
+
+// ids[0] moved to its catalog namespace in 2.x. The 1.x delivery and the
+// 1.x effects line keep its 1.x ID.
+const moved = { [ids[0]]: 'classic/example' }
+function movedReport() {
+    const r = report()
+    const toLine = (line, digests) => Object.fromEntries(Object.entries(digests).map(([id, digest]) =>
+        [line === '1.x' && Object.hasOwn(moved, id) ? moved[id] : id, digest]))
+    r.casePolicy = { movedEffectIds: moved }
+    r.deliveries['1.x'].effectSha256 = toLine('1.x', r.deliveries['1.x'].effectSha256)
+    for (const observation of r.observations) observation.effectSha256 = toLine(observation.effectLine, observation.effectSha256)
+    return r
+}
+
+test('delivery coverage takes a moved effect from its 1.x ID in the 1.x effect delivery', () => {
+    assert.doesNotThrow(() => coverage.validateDeliveryCoverage(movedReport(), ids))
+    const r = movedReport(); delete r.casePolicy
+    assert.doesNotThrow(() => coverage.validateDeliveryCoverage(r, ids, {}, { movedEffectIds: moved }))
+})
+
+for (const [name, mutate, pattern, options] of [
+    ['a moved effect without its move policy', r => { delete r.casePolicy }, /ID set/],
+    ['a 1.x delivery under the catalog ID', r => {
+        const digests = r.deliveries['1.x'].effectSha256
+        digests[ids[0]] = digests[moved[ids[0]]]; delete digests[moved[ids[0]]]
+    }, /ID set/],
+    ['a 1.x observation without the 1.x target', r => {
+        const o = r.observations.find(item => item.effectLine === '1.x' && item.effectId === ids[0])
+        o.effectSha256 = { [ids[0]]: o.effectSha256[moved[ids[0]]] }
+    }, /target bundle/],
+    ['a move of an unknown ID', () => {}, /unknown ID/, { movedEffectIds: { ...moved, 'filter/unknown': 'classic/unknown' } }],
+    ['a 1.x ID that is also a catalog ID', () => {}, /also a catalog ID/, { movedEffectIds: { [ids[0]]: ids[1] } }],
+]) {
+    test(`delivery coverage refuses ${name}`, () => {
+        const r = movedReport(); mutate(r)
+        assert.throws(() => coverage.validateDeliveryCoverage(r, ids, {}, options), pattern)
     })
 }
 

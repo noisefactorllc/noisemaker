@@ -283,6 +283,15 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
     assert.equal(new Set(particleDepositIds).size, particleDepositIds.length, 'particle deposit IDs contain duplicates')
     const particleDepositSet = new Set(particleDepositIds)
     assert.equal(new Set(ids).size, ids.length, 'expected IDs contain duplicates')
+    // A moved effect has its 1.x ID in the 1.x effect delivery.
+    const movedIds = options.movedEffectIds ?? report.casePolicy?.movedEffectIds ?? {}
+    for (const [id, referenceId] of Object.entries(movedIds)) {
+        assert.ok(ids.includes(id), `${id}: moved-effect policy names an unknown ID`)
+        assert.ok(!ids.includes(referenceId), `${referenceId}: a moved effect's 1.x ID is also a catalog ID`)
+    }
+    const targetFor = (effectLine, effectId) => effectLine === '1.x' && Object.hasOwn(movedIds, effectId) ? movedIds[effectId] : effectId
+    const lineIds = Object.fromEntries(DELIVERY_LINES.map(line => [line, ids.map(id => targetFor(line, id)).sort()]))
+    assert.equal(new Set(lineIds['1.x']).size, ids.length, 'moved effects share a 1.x ID')
     assert.deepEqual(report.expectedEffectIds, expectedIds, 'the report names a different expected ID set')
     assert.deepEqual(report.skipped, [], 'the report contains skipped cases')
     assert.deepEqual(report.failed, [], 'the report contains failed cases')
@@ -290,7 +299,7 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
         const delivery = report.deliveries?.[line]
         assert.match(delivery?.source ?? '', /^[0-9a-f]{40}$/, `${line}: source identity is missing`)
         assert.match(delivery.coreSha256 ?? '', /^[0-9a-f]{64}$/, `${line}: core digest is missing`)
-        assert.deepEqual(Object.keys(delivery.effectSha256 ?? {}).sort(), ids, `${line}: effect ID set differs from baseline`)
+        assert.deepEqual(Object.keys(delivery.effectSha256 ?? {}).sort(), lineIds[line], `${line}: effect ID set differs from baseline`)
         for (const digest of Object.values(delivery.effectSha256)) assert.match(digest, /^[0-9a-f]{64}$/, `${line}: effect digest is invalid`)
     }
     assert.match(report.deliveries['1.x'].version ?? '', /^1\.\d+\.\d+$/, 'the reference must be a stable 1.x delivery')
@@ -305,7 +314,7 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
         const requiredRefusal = coreLine === '1.x' && effectLine === '2.x' ? requiredRefusals[effectId] : null
         assert.equal(observation.status, requiredRefusal ? 'refused' : 'passed', `${effectId}: delivery case did not match its required outcome`)
         assert.equal(observation.coreSha256, report.deliveries[coreLine].coreSha256, `${effectId}: observed core digest differs from the delivery`)
-        assert.ok(observation.effectSha256?.[effectId], `${effectId}: target bundle was not observed`)
+        assert.ok(observation.effectSha256?.[targetFor(effectLine, effectId)], `${effectId}: target bundle was not observed`)
         for (const [id, digest] of Object.entries(observation.effectSha256)) {
             assert.equal(digest, report.deliveries[effectLine].effectSha256[id], `${id}: observed effect digest differs from the delivery`)
         }
