@@ -8,9 +8,8 @@
 
 // Color render/pointsEmit gives an agent spawned at pos.
 fn spawnColor(pos: vec2f) -> vec4f {
-    let dims = vec2i(textureDimensions(inputTex, 0));
-    let coord = clamp(vec2i(pos * vec2f(dims)), vec2i(0), dims - vec2i(1));
-    let sampled = textureLoad(inputTex, coord, 0);
+    let dims = textureDimensions(inputTex);
+    let sampled = textureLoad(inputTex, vec2<i32>(pos * vec2<f32>(dims)), 0);
     return select(vec4f(1.0), sampled, sampled.a > 0.0);
 }
 

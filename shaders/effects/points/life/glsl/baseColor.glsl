@@ -14,7 +14,7 @@ out vec4 fragColor;
 // Color render/pointsEmit gives an agent spawned at pos.
 vec4 spawnColor(vec2 pos) {
     ivec2 dims = textureSize(inputTex, 0);
-    vec4 sampled = texelFetch(inputTex, clamp(ivec2(pos * vec2(dims)), ivec2(0), dims - 1), 0);
+    vec4 sampled = texelFetch(inputTex, ivec2(pos * vec2(dims)), 0);
     return sampled.a > 0.0 ? sampled : vec4(1.0);
 }
 
