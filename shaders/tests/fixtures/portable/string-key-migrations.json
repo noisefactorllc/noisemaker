@@ -1,374 +1,384 @@
 {
-    "referenceVersion": "1.5.0",
-    "migrations": [
-        {
-            "effectId": "render/renderLandscape3d",
-            "commit": "abf051a9971fb9e24e91b4041214e2a4d6139348",
-            "reason": "Program camera migration: replace per-axis placement with rotation and translation; move field of view into the shared camera; retain the existing zoom key.",
-            "removed": [
-                "render/renderLandscape3d.fieldOfView",
-                "render/renderLandscape3d.posX",
-                "render/renderLandscape3d.posY",
-                "render/renderLandscape3d.posZ",
-                "render/renderLandscape3d.rotateX",
-                "render/renderLandscape3d.rotateY",
-                "render/renderLandscape3d.rotateZ"
-            ],
-            "added": [
-                "render/renderLandscape3d.rotation",
-                "render/renderLandscape3d.translation"
-            ]
-        },
-        {
-            "effectId": "render/pointsBillboardRender",
-            "commit": "71aeb041cebaf5cb7be70a59a663f1609425a991",
-            "reason": "Program camera migration: replace per-axis placement with rotation and translation; move field of view into the shared camera; replace viewScale with zoom. Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "render/pointsBillboardRender.fieldOfView",
-                "render/pointsBillboardRender.posX",
-                "render/pointsBillboardRender.posY",
-                "render/pointsBillboardRender.posZ",
-                "render/pointsBillboardRender.rotateX",
-                "render/pointsBillboardRender.rotateY",
-                "render/pointsBillboardRender.rotateZ",
-                "render/pointsBillboardRender.tex",
-                "render/pointsBillboardRender.viewScale"
-            ],
-            "added": [
-                "render/pointsBillboardRender.rotation",
-                "render/pointsBillboardRender.spriteTex",
-                "render/pointsBillboardRender.translation",
-                "render/pointsBillboardRender.zoom"
-            ]
-        },
-        {
-            "effectId": "render/pointsRender",
-            "commit": "71aeb041cebaf5cb7be70a59a663f1609425a991",
-            "reason": "Program camera migration: replace per-axis placement with rotation and translation; move field of view into the shared camera; replace viewScale with zoom.",
-            "removed": [
-                "render/pointsRender.fieldOfView",
-                "render/pointsRender.posX",
-                "render/pointsRender.posY",
-                "render/pointsRender.posZ",
-                "render/pointsRender.rotateX",
-                "render/pointsRender.rotateY",
-                "render/pointsRender.rotateZ",
-                "render/pointsRender.viewScale"
-            ],
-            "added": [
-                "render/pointsRender.rotation",
-                "render/pointsRender.translation",
-                "render/pointsRender.zoom"
-            ]
-        },
-        {
-            "effectId": "filter/lighting",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "filter/lighting.heightMap"
-            ],
-            "added": [
-                "filter/lighting.heightTex"
-            ]
-        },
-        {
-            "effectId": "filter/parallax",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "filter/parallax.heightMap"
-            ],
-            "added": [
-                "filter/parallax.heightTex"
-            ]
-        },
-        {
-            "effectId": "mixer/alphaMask",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/alphaMask.tex"
-            ],
-            "added": [
-                "mixer/alphaMask.blendTex"
-            ]
-        },
-        {
-            "effectId": "mixer/applyMode",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/applyMode.tex"
-            ],
-            "added": [
-                "mixer/applyMode.blendTex"
-            ]
-        },
-        {
-            "effectId": "mixer/blendMode",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/blendMode.tex"
-            ],
-            "added": [
-                "mixer/blendMode.blendTex"
-            ]
-        },
-        {
-            "effectId": "mixer/cellSplit",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/cellSplit.tex"
-            ],
-            "added": [
-                "mixer/cellSplit.blendTex"
-            ]
-        },
-        {
-            "effectId": "mixer/centerMask",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/centerMask.tex"
-            ],
-            "added": [
-                "mixer/centerMask.blendTex"
-            ]
-        },
-        {
-            "effectId": "mixer/distortion",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/distortion.tex"
-            ],
-            "added": [
-                "mixer/distortion.displacementTex"
-            ]
-        },
-        {
-            "effectId": "mixer/focusBlur",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/focusBlur.tex"
-            ],
-            "added": [
-                "mixer/focusBlur.depthTex"
-            ]
-        },
-        {
-            "effectId": "mixer/mashup",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/mashup.layer0_tex",
-                "mixer/mashup.layer1_tex",
-                "mixer/mashup.layer2_tex",
-                "mixer/mashup.layer3_tex",
-                "mixer/mashup.layer4_tex",
-                "mixer/mashup.layer5_tex",
-                "mixer/mashup.layer6_tex",
-                "mixer/mashup.layer7_tex",
-                "mixer/mashup.source"
-            ],
-            "added": [
-                "mixer/mashup.baseTex",
-                "mixer/mashup.layer0Tex",
-                "mixer/mashup.layer1Tex",
-                "mixer/mashup.layer2Tex",
-                "mixer/mashup.layer3Tex",
-                "mixer/mashup.layer4Tex",
-                "mixer/mashup.layer5Tex",
-                "mixer/mashup.layer6Tex",
-                "mixer/mashup.layer7Tex"
-            ]
-        },
-        {
-            "effectId": "mixer/patternMix",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/patternMix.tex"
-            ],
-            "added": [
-                "mixer/patternMix.blendTex"
-            ]
-        },
-        {
-            "effectId": "mixer/shadow",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/shadow.tex"
-            ],
-            "added": [
-                "mixer/shadow.blendTex"
-            ]
-        },
-        {
-            "effectId": "mixer/shapeMask",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/shapeMask.tex"
-            ],
-            "added": [
-                "mixer/shapeMask.blendTex"
-            ]
-        },
-        {
-            "effectId": "mixer/split",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/split.tex"
-            ],
-            "added": [
-                "mixer/split.blendTex"
-            ]
-        },
-        {
-            "effectId": "mixer/thresholdMix",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/thresholdMix.tex"
-            ],
-            "added": [
-                "mixer/thresholdMix.blendTex"
-            ]
-        },
-        {
-            "effectId": "mixer/uvRemap",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "mixer/uvRemap.tex"
-            ],
-            "added": [
-                "mixer/uvRemap.uvTex"
-            ]
-        },
-        {
-            "effectId": "synth/cellularAutomata",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "synth/cellularAutomata.tex"
-            ],
-            "added": [
-                "synth/cellularAutomata.seedTex"
-            ]
-        },
-        {
-            "effectId": "synth/mnca",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "synth/mnca.tex"
-            ],
-            "added": [
-                "synth/mnca.seedTex"
-            ]
-        },
-        {
-            "effectId": "synth/navierStokes",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "synth/navierStokes.tex"
-            ],
-            "added": [
-                "synth/navierStokes.forceTex"
-            ]
-        },
-        {
-            "effectId": "synth/reactionDiffusion",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "synth/reactionDiffusion.tex"
-            ],
-            "added": [
-                "synth/reactionDiffusion.seedTex"
-            ]
-        },
-        {
-            "effectId": "synth/remap",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "synth/remap.zone0_tex",
-                "synth/remap.zone1_tex",
-                "synth/remap.zone2_tex",
-                "synth/remap.zone3_tex",
-                "synth/remap.zone4_tex",
-                "synth/remap.zone5_tex",
-                "synth/remap.zone6_tex",
-                "synth/remap.zone7_tex"
-            ],
-            "added": [
-                "synth/remap.zone0Tex",
-                "synth/remap.zone1Tex",
-                "synth/remap.zone2Tex",
-                "synth/remap.zone3Tex",
-                "synth/remap.zone4Tex",
-                "synth/remap.zone5Tex",
-                "synth/remap.zone6Tex",
-                "synth/remap.zone7Tex"
-            ]
-        },
-        {
-            "effectId": "synth/subdivide",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "synth/subdivide.tex"
-            ],
-            "added": [
-                "synth/subdivide.colorTex"
-            ]
-        },
-        {
-            "effectId": "synth3d/cellularAutomata3d",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "synth3d/cellularAutomata3d.geoSource",
-                "synth3d/cellularAutomata3d.source"
-            ],
-            "added": [
-                "synth3d/cellularAutomata3d.seedGeo",
-                "synth3d/cellularAutomata3d.seedVol"
-            ]
-        },
-        {
-            "effectId": "synth3d/heightmap3d",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "synth3d/heightmap3d.tex"
-            ],
-            "added": [
-                "synth3d/heightmap3d.colorTex"
-            ]
-        },
-        {
-            "effectId": "synth3d/reactionDiffusion3d",
-            "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
-            "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
-            "removed": [
-                "synth3d/reactionDiffusion3d.geoSource",
-                "synth3d/reactionDiffusion3d.source"
-            ],
-            "added": [
-                "synth3d/reactionDiffusion3d.seedGeo",
-                "synth3d/reactionDiffusion3d.seedVol"
-            ]
-        }
-    ]
+  "referenceVersion": "1.5.0",
+  "migrations": [
+    {
+      "effectId": "render/renderLandscape3d",
+      "commit": "abf051a9971fb9e24e91b4041214e2a4d6139348",
+      "reason": "Program camera migration: replace per-axis placement with rotation and translation; move field of view into the shared camera; retain the existing zoom key.",
+      "removed": [
+        "render/renderLandscape3d.fieldOfView",
+        "render/renderLandscape3d.posX",
+        "render/renderLandscape3d.posY",
+        "render/renderLandscape3d.posZ",
+        "render/renderLandscape3d.rotateX",
+        "render/renderLandscape3d.rotateY",
+        "render/renderLandscape3d.rotateZ"
+      ],
+      "added": [
+        "render/renderLandscape3d.rotation",
+        "render/renderLandscape3d.translation"
+      ]
+    },
+    {
+      "effectId": "render/pointsBillboardRender",
+      "commit": "71aeb041cebaf5cb7be70a59a663f1609425a991",
+      "reason": "Program camera migration: replace per-axis placement with rotation and translation; move field of view into the shared camera; replace viewScale with zoom. Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "render/pointsBillboardRender.fieldOfView",
+        "render/pointsBillboardRender.posX",
+        "render/pointsBillboardRender.posY",
+        "render/pointsBillboardRender.posZ",
+        "render/pointsBillboardRender.rotateX",
+        "render/pointsBillboardRender.rotateY",
+        "render/pointsBillboardRender.rotateZ",
+        "render/pointsBillboardRender.tex",
+        "render/pointsBillboardRender.viewScale"
+      ],
+      "added": [
+        "render/pointsBillboardRender.rotation",
+        "render/pointsBillboardRender.spriteTex",
+        "render/pointsBillboardRender.translation",
+        "render/pointsBillboardRender.zoom"
+      ]
+    },
+    {
+      "effectId": "render/pointsRender",
+      "commit": "71aeb041cebaf5cb7be70a59a663f1609425a991",
+      "reason": "Program camera migration: replace per-axis placement with rotation and translation; move field of view into the shared camera; replace viewScale with zoom.",
+      "removed": [
+        "render/pointsRender.fieldOfView",
+        "render/pointsRender.posX",
+        "render/pointsRender.posY",
+        "render/pointsRender.posZ",
+        "render/pointsRender.rotateX",
+        "render/pointsRender.rotateY",
+        "render/pointsRender.rotateZ",
+        "render/pointsRender.viewScale"
+      ],
+      "added": [
+        "render/pointsRender.rotation",
+        "render/pointsRender.translation",
+        "render/pointsRender.zoom"
+      ]
+    },
+    {
+      "effectId": "filter/lighting",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "filter/lighting.heightMap"
+      ],
+      "added": [
+        "filter/lighting.heightTex"
+      ]
+    },
+    {
+      "effectId": "filter/parallax",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "filter/parallax.heightMap"
+      ],
+      "added": [
+        "filter/parallax.heightTex"
+      ]
+    },
+    {
+      "effectId": "mixer/alphaMask",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/alphaMask.tex"
+      ],
+      "added": [
+        "mixer/alphaMask.blendTex"
+      ]
+    },
+    {
+      "effectId": "mixer/applyMode",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/applyMode.tex"
+      ],
+      "added": [
+        "mixer/applyMode.blendTex"
+      ]
+    },
+    {
+      "effectId": "mixer/blendMode",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/blendMode.tex"
+      ],
+      "added": [
+        "mixer/blendMode.blendTex"
+      ]
+    },
+    {
+      "effectId": "mixer/cellSplit",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/cellSplit.tex"
+      ],
+      "added": [
+        "mixer/cellSplit.blendTex"
+      ]
+    },
+    {
+      "effectId": "mixer/centerMask",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/centerMask.tex"
+      ],
+      "added": [
+        "mixer/centerMask.blendTex"
+      ]
+    },
+    {
+      "effectId": "mixer/distortion",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/distortion.tex"
+      ],
+      "added": [
+        "mixer/distortion.displacementTex"
+      ]
+    },
+    {
+      "effectId": "mixer/focusBlur",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/focusBlur.tex"
+      ],
+      "added": [
+        "mixer/focusBlur.depthTex"
+      ]
+    },
+    {
+      "effectId": "mixer/mashup",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/mashup.layer0_tex",
+        "mixer/mashup.layer1_tex",
+        "mixer/mashup.layer2_tex",
+        "mixer/mashup.layer3_tex",
+        "mixer/mashup.layer4_tex",
+        "mixer/mashup.layer5_tex",
+        "mixer/mashup.layer6_tex",
+        "mixer/mashup.layer7_tex",
+        "mixer/mashup.source"
+      ],
+      "added": [
+        "mixer/mashup.baseTex",
+        "mixer/mashup.layer0Tex",
+        "mixer/mashup.layer1Tex",
+        "mixer/mashup.layer2Tex",
+        "mixer/mashup.layer3Tex",
+        "mixer/mashup.layer4Tex",
+        "mixer/mashup.layer5Tex",
+        "mixer/mashup.layer6Tex",
+        "mixer/mashup.layer7Tex"
+      ]
+    },
+    {
+      "effectId": "mixer/patternMix",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/patternMix.tex"
+      ],
+      "added": [
+        "mixer/patternMix.blendTex"
+      ]
+    },
+    {
+      "effectId": "mixer/shadow",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/shadow.tex"
+      ],
+      "added": [
+        "mixer/shadow.blendTex"
+      ]
+    },
+    {
+      "effectId": "mixer/shapeMask",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/shapeMask.tex"
+      ],
+      "added": [
+        "mixer/shapeMask.blendTex"
+      ]
+    },
+    {
+      "effectId": "mixer/split",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/split.tex"
+      ],
+      "added": [
+        "mixer/split.blendTex"
+      ]
+    },
+    {
+      "effectId": "mixer/thresholdMix",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/thresholdMix.tex"
+      ],
+      "added": [
+        "mixer/thresholdMix.blendTex"
+      ]
+    },
+    {
+      "effectId": "mixer/uvRemap",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "mixer/uvRemap.tex"
+      ],
+      "added": [
+        "mixer/uvRemap.uvTex"
+      ]
+    },
+    {
+      "effectId": "synth/cellularAutomata",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "synth/cellularAutomata.tex"
+      ],
+      "added": [
+        "synth/cellularAutomata.seedTex"
+      ]
+    },
+    {
+      "effectId": "synth/mnca",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "synth/mnca.tex"
+      ],
+      "added": [
+        "synth/mnca.seedTex"
+      ]
+    },
+    {
+      "effectId": "synth/navierStokes",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "synth/navierStokes.tex"
+      ],
+      "added": [
+        "synth/navierStokes.forceTex"
+      ]
+    },
+    {
+      "effectId": "synth/reactionDiffusion",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "synth/reactionDiffusion.tex"
+      ],
+      "added": [
+        "synth/reactionDiffusion.seedTex"
+      ]
+    },
+    {
+      "effectId": "synth/remap",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "synth/remap.zone0_tex",
+        "synth/remap.zone1_tex",
+        "synth/remap.zone2_tex",
+        "synth/remap.zone3_tex",
+        "synth/remap.zone4_tex",
+        "synth/remap.zone5_tex",
+        "synth/remap.zone6_tex",
+        "synth/remap.zone7_tex"
+      ],
+      "added": [
+        "synth/remap.zone0Tex",
+        "synth/remap.zone1Tex",
+        "synth/remap.zone2Tex",
+        "synth/remap.zone3Tex",
+        "synth/remap.zone4Tex",
+        "synth/remap.zone5Tex",
+        "synth/remap.zone6Tex",
+        "synth/remap.zone7Tex"
+      ]
+    },
+    {
+      "effectId": "synth/subdivide",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "synth/subdivide.tex"
+      ],
+      "added": [
+        "synth/subdivide.colorTex"
+      ]
+    },
+    {
+      "effectId": "synth3d/cellularAutomata3d",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "synth3d/cellularAutomata3d.geoSource",
+        "synth3d/cellularAutomata3d.source"
+      ],
+      "added": [
+        "synth3d/cellularAutomata3d.seedGeo",
+        "synth3d/cellularAutomata3d.seedVol"
+      ]
+    },
+    {
+      "effectId": "synth3d/heightmap3d",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "synth3d/heightmap3d.tex"
+      ],
+      "added": [
+        "synth3d/heightmap3d.colorTex"
+      ]
+    },
+    {
+      "effectId": "synth3d/reactionDiffusion3d",
+      "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
+      "reason": "Standardize input-texture parameter names to role-specific camelCase names.",
+      "removed": [
+        "synth3d/reactionDiffusion3d.geoSource",
+        "synth3d/reactionDiffusion3d.source"
+      ],
+      "added": [
+        "synth3d/reactionDiffusion3d.seedGeo",
+        "synth3d/reactionDiffusion3d.seedVol"
+      ]
+    },
+    {
+      "effectId": "render/pointsEmit",
+      "commit": "0ab401278d538f173213f04f6156dff8956e4879",
+      "reason": "Add emitter-level heightTex and diffuseTex surface inputs to render/pointsEmit.",
+      "removed": [],
+      "added": [
+        "render/pointsEmit.diffuseTex",
+        "render/pointsEmit.heightTex"
+      ]
+    }
+  ]
 }

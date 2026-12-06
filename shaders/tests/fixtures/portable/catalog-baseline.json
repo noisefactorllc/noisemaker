@@ -2483,6 +2483,12 @@
       "change": "changed",
       "commit": "6d6946421839b17228719b4ef0a5a32cbcaf3366",
       "reason": "standardize input-texture names, category, surface control, and unset behaviors"
+    },
+    {
+      "effectId": "render/pointsEmit",
+      "change": "changed",
+      "commit": "0ab401278d538f173213f04f6156dff8956e4879",
+      "reason": "add heightTex and diffuseTex surface inputs to render/pointsEmit"
     }
   ],
   "exportKinds": [
@@ -38400,8 +38406,8 @@
         "loader": false
       },
       "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
         "needsInputTex3d": false,
         "is3dGenerator": false,
         "is3dProcessor": false,
@@ -38537,6 +38543,28 @@
               "buttonLabel": "reset",
               "label": "reset"
             }
+          },
+          "heightTex": {
+            "type": "surface",
+            "default": "none",
+            "colorModeUniform": "fieldActive",
+            "unset": "chain",
+            "ui": {
+              "label": "height map",
+              "category": "input",
+              "control": "surface"
+            }
+          },
+          "diffuseTex": {
+            "type": "surface",
+            "default": "none",
+            "colorModeUniform": "diffuseActive",
+            "unset": "chain",
+            "ui": {
+              "label": "diffuse map",
+              "category": "input",
+              "control": "surface"
+            }
           }
         },
         "passes": [
@@ -38548,7 +38576,8 @@
               "xyzTex": "global_xyz",
               "velTex": "global_vel",
               "rgbaTex": "global_rgba",
-              "inputTex": "inputTex"
+              "inputTex": "inputTex",
+              "diffuseTex": "diffuseTex"
             },
             "uniforms": {
               "layoutMode": "layout",
