@@ -71,7 +71,7 @@ export function buildTilingCheckDsl(effectId, instance) {
         return `search synth, filter\ntestPattern(pattern: uvMap).text(matteOpacity: 0).write(o0)\nrender(o0)`
     }
     if (effectId === 'mixer/channelCombine') {
-        return `search synth, mixer\ntestPattern(pattern: uvMap).write(o1)\ntestPattern(pattern: checkerboard).channelCombine(rTex: read(o1), gTex: read(o1), bTex: read(o1)).write(o0)\nrender(o0)`
+        return `search synth, mixer\ntestPattern(pattern: uvMap).write(o1)\ntestPattern(pattern: checkerboard).write(o2)\nchannelCombine(rTex: read(o1), gTex: read(o2), bTex: read(o1)).write(o0)\nrender(o0)`
     }
     if (effectId === 'mixer/mashup') {
         return `search synth, mixer\ntestPattern(pattern: uvMap).write(o1)\ntestPattern(pattern: checkerboard).write(o2)\nmashup(source: read(o1), layer0_tex: read(o2)).write(o0)\nrender(o0)`
@@ -88,7 +88,7 @@ export function buildTilingCheckDsl(effectId, instance) {
         }
         return `search synth3d, ${ns}, render\nnoise3d(volumeSize: x32).${func}().renderLit3d().write(o0)\nrender(o0)`
     }
-    if (instance.starter !== false && isStarterEffect({ instance })) {
+    if (isStarterEffect({ instance })) {
         return `search ${ns}\n${func}().write(o0)\nrender(o0)`
     }
     if (ns === 'mixer' || Object.values(instance.globals || {}).some(g => g?.type === 'surface')) {
@@ -114,9 +114,9 @@ async function registerCatalogForTilingCheck(repoRoot) {
         const [namespace] = entry.effectId.split('/')
         const choices = renderer.registerEffectWithRuntime({ namespace, name: instance.name, instance })
         if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
-        if (instance.starter !== false && isStarterEffect({ instance })) {
+        if (isStarterEffect({ instance })) {
             starterOps.push(`${namespace}.${instance.func}`)
-            if (namespace === 'synth' || namespace === 'synth3d') starterOps.push(instance.func)
+            if (namespace === 'synth' || namespace === 'synth3d' || namespace === 'mixer') starterOps.push(instance.func)
         }
         byId.set(entry.effectId, { ...entry, instance, namespace, func: instance.func })
     }
@@ -379,7 +379,7 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
                         }
                     } catch (err) {
                         if (!failuresByEffect[id]) failuresByEffect[id] = []
-                        failuresByEffect[id].push(`${backend}: ${err.message}`)
+                        failuresByEffect[id].push(`${backend}: ${err?.message ?? JSON.stringify(err)}`)
                     }
                 }
 
@@ -496,15 +496,21 @@ if (isMain) {
         process.exit(0)
     }
 
-    const ratchet = validateW25Ratchet({
-        repoRoot: REPO_ROOT,
-        checkName: 'tiling',
-        failingIds: report.failingEffects,
+    const ratchetProblems = await validateW25Ratchet(REPO_ROOT, {
+        checkFailures: { tiling: report.failingEffects },
         skipGitCheck,
     })
-    if (!ratchet.ok) {
+    if (ratchetProblems.length > 0) {
         console.error('FAIL: tiling check failed ratchet validation:')
-        for (const err of ratchet.errors) console.error(`  - ${err}`)
+        for (const err of ratchetProblems) {
+            console.error(`  - ${err}`)
+            const idMatch = /^tiling: (\S+) failed/.exec(err)
+            if (idMatch && report.failuresByEffect[idMatch[1]]) {
+                for (const detail of report.failuresByEffect[idMatch[1]]) {
+                    console.error(`      ${detail}`)
+                }
+            }
+        }
         process.exit(1)
     }
 
