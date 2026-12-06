@@ -147,6 +147,7 @@ try {
             }, dsl, { polling: 100, timeout: 60000 })
             await editor.getByRole('button', { name: 'Edit DSL program', exact: true }).click()
             if (await editor.getByText('view…', { exact: true }).isVisible()) await editor.getByText('view…', { exact: true }).click()
+            if (await heightPanel.getByText('input…', { exact: true }).isVisible()) await heightPanel.getByText('input…', { exact: true }).click()
             return readFrame(editor)
         }
         const expected = async dsl => {
@@ -336,6 +337,7 @@ try {
                         // The zoom the control holds after each choice, which the next choice keeps.
                         let held = {}
                         for (const choice of ['o1', 'o2', 'none']) {
+                            if (await heightPanel.getByText('input…', { exact: true }).isVisible()) await heightPanel.getByText('input…', { exact: true }).click()
                             await dropdown(heightPanel, key, choice)
                             await editor.waitForFunction(() => !window.__noisemakerCanvasRenderer.pipeline.isCompiling)
                             const value = choice === 'none' ? 'none' : `read(${choice})`
