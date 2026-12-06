@@ -1750,13 +1750,15 @@ export function unparse(compiled, overrides = {}, options = {}) {
     // Add search directive if present (with two line breaks after)
     if (searchNamespaces.length > 0 && !options.omitSearchDirective) {
         directive('search', `search ${searchNamespaces.join(', ')}`)
-        // The migration directive comes first after search, then gamut.
+        // The shaders pragma comes right after search, before gamut (and migration/seed).
+        if (compiled.shaders !== undefined) directive('shaders', `shaders ${compiled.shaders}`)
         if (compiled.migration !== undefined) directive('migration', `migration ${compiled.migration}`)
         if (compiled.gamut !== undefined) directive('gamut', `gamut ${compiled.gamut}`)
         // The seed directive comes after every other directive.
         if (compiled.seed !== undefined) directive('seed', `seed ${compiled.seed}`)
         lines.push('') // First blank line after search
-    } else if (compiled.seed !== undefined || compiled.gamut !== undefined || compiled.migration !== undefined) {
+    } else if (compiled.seed !== undefined || compiled.gamut !== undefined || compiled.migration !== undefined || compiled.shaders !== undefined) {
+        if (compiled.shaders !== undefined) directive('shaders', `shaders ${compiled.shaders}`)
         if (compiled.migration !== undefined) directive('migration', `migration ${compiled.migration}`)
         if (compiled.gamut !== undefined) directive('gamut', `gamut ${compiled.gamut}`)
         if (compiled.seed !== undefined) directive('seed', `seed ${compiled.seed}`)

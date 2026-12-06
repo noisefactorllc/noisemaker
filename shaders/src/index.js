@@ -86,6 +86,18 @@ export { CAMERA_FIELDS, defaultProgramCamera, validateProgramCamera } from './sc
 // Stability registry
 export { featureStability, listFeatures } from './stability.js'
 
+// 1.x `shaders` pragma resolution and isolated edition loader
+export {
+    SHADERS_PRAGMA_PATTERN,
+    DEFAULT_SHADERS_CDN_ORIGIN,
+    parseShadersPragma,
+    resolveShadersPragmaSource,
+    extractShadersPragma,
+    createLegacyEdition,
+    registerLegacyEffectInEdition,
+    withLegacyEdition,
+} from './runtime/shaders-pragma.js'
+
 // Portable effect packages and capability providers. The engine registers
 // its own providers (noisemaker/worm-overlay, noisemaker/media-dimensions)
 // in the engine's registry when this module loads.

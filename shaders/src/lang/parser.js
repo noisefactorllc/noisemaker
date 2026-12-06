@@ -583,6 +583,7 @@ export function parse(tokens, options = {}) {
         let programSeed = null
         let programGamut = null
         let programMigration = null
+        let programShaders = null
         const parts = []
         const cameraStatements = []
         const trailingComments = []
@@ -738,6 +739,61 @@ export function parse(tokens, options = {}) {
             while (peek().type === 'SEMICOLON') advance()
         }
 
+        // `shaders` begins the shaders pragma only where a statement could not
+        // begin, as `seed`, `gamut`, and `migration` do.
+        function isShadersDirectiveStart() {
+            const t = peek()
+            if (t.type !== 'IDENT' || t.lexeme !== 'shaders') return false
+            const next = tokens[current + 1]?.type
+            return next !== 'LPAREN' && next !== 'DOT'
+        }
+
+        // Parse the shaders pragma: `shaders 1`, `shaders 1.0`, or `shaders 1.0.353`.
+        // Preserves the exact authored precision string and enforces zero-gap
+        // same-line adjacency because `.353` lexes as a separate NUMBER token.
+        const SHADERS_VERSION_RE = /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/
+        function parseShadersDirective() {
+            const t = advance() // consume 'shaders'
+            if (programShaders !== null) {
+                throw parserError('P014', `Only one shaders directive is allowed per program at line ${t.line} col ${t.col}`, t)
+            }
+            if (plans.length || vars.length || parts.length || cameraStatements.length || render) {
+                throw parserError('P014', `'shaders' directive must appear before other statements at line ${t.line} col ${t.col}`, t)
+            }
+            if (programSearchOrder === null) {
+                throw parserError('P014', `'shaders' directive must follow the search directive at line ${t.line} col ${t.col}`, t)
+            }
+            const first = peek()
+            if (first.type !== 'NUMBER' || first.line !== t.line) {
+                throw parserError('P014', `The shaders version must be a 1.x version (1, 1.0, or 1.0.353) at line ${first.line} col ${first.col}`, first)
+            }
+            let prev = advance()
+            let version = prev.lexeme
+            while (
+                peek().type === 'NUMBER' &&
+                peek().lexeme.startsWith('.') &&
+                peek().line === prev.line &&
+                peek().col === prev.col + prev.lexeme.length
+            ) {
+                prev = advance()
+                version += prev.lexeme
+            }
+            const trailing = peek()
+            if (
+                trailing.line === t.line &&
+                trailing.type !== 'EOF' &&
+                trailing.type !== 'SEMICOLON' &&
+                trailing.type !== 'COMMENT'
+            ) {
+                throw parserError('P014', `Unexpected token '${trailing.lexeme}' in shaders directive at line ${trailing.line} col ${trailing.col}`, trailing)
+            }
+            if (!SHADERS_VERSION_RE.test(version)) {
+                throw parserError('P014', `The shaders version '${version}' must be a 1.x version (1, 1.0, or 1.0.353) at line ${first.line} col ${first.col}`, first)
+            }
+            programShaders = { value: version, loc: locOf(t) }
+            while (peek().type === 'SEMICOLON') advance()
+        }
+
         // Parse the search directive: search ns1, ns2, ns3
         function parseSearchDirective() {
             if (programSearchOrder !== null) {
@@ -821,6 +877,11 @@ export function parse(tokens, options = {}) {
                 keepDirectiveComments('migration', leadingComments)
                 continue
             }
+            if (isShadersDirectiveStart()) {
+                parseShadersDirective()
+                keepDirectiveComments('shaders', leadingComments)
+                continue
+            }
             if (isPartDeclStart()) {
                 const decl = parsePartDecl()
                 if (leadingComments.length > 0) decl.leadingComments = leadingComments
@@ -851,6 +912,9 @@ export function parse(tokens, options = {}) {
             appendStatement(stmt)
             while (peek().type === 'SEMICOLON') advance()
         }
+        if (isShadersDirectiveStart()) {
+            parseShadersDirective()
+        }
         const eof = expect('EOF', 'Expected end of input')
         if (!programSearchOrder || programSearchOrder.length === 0) {
             throw parserError('P004', "Missing required 'search' directive. Every program must start with 'search <namespace>, ...' to specify namespace search order.", eof)
@@ -860,6 +924,7 @@ export function parse(tokens, options = {}) {
         if (programSeed !== null) { program.seed = programSeed }
         if (programGamut !== null) { program.gamut = programGamut }
         if (programMigration !== null) { program.migration = programMigration }
+        if (programShaders !== null) { program.shaders = programShaders }
         if (parts.length) { program.parts = parts }
         if (vars.length) { program.vars = vars }
         if (cameraStatements.length) { program.cameraStatements = cameraStatements }

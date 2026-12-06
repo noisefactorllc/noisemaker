@@ -1,0 +1,314 @@
+/**
+ * 1.x `shaders` pragma resolution and isolated edition registry support.
+ *
+ * A 2.x program may declare `shaders 1`, `shaders 1.0`, or `shaders 1.0.353`
+ * as a header directive after `search`. It resolves to the corresponding 1.x
+ * CDN line or exact release (`/1/`, `/1.0/`, `/1.0.353/`) — or to host-supplied
+ * 1.x shader bundles (e.g., desktop/mobile bundled 1.x shaders or local tests) —
+ * and loads/compiles/renders in an isolated edition store without mutating any
+ * 2.x shared registry (`effects`, `ops`, `stdEnums`, aliases, or starter ops).
+ */
+
+import { lex } from '../lang/lexer.js'
+import { parse } from '../lang/parser.js'
+import { withOpsMap, registerOp } from '../lang/ops.js'
+import { withParamAliasRegistry, registerParamAliases } from '../lang/paramAliases.js'
+import { withEffectAliasRegistry, registerEffectAlias } from '../lang/effectAliases.js'
+import { withStarterOps, registerStarterOps } from '../lang/validator.js'
+import stdEnums, { createIsolatedEnumStore, mergeIntoIsolatedEnumStore, withEnumsStore } from '../lang/enums.js'
+import { withEffectsMap, registerEffect } from './registry.js'
+import { Effect } from './effect.js'
+
+export const SHADERS_PRAGMA_PATTERN = /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/
+export const DEFAULT_SHADERS_CDN_ORIGIN = 'https://shaders.noisedeck.app'
+
+/**
+ * Parse and classify a 1.x `shaders` pragma version string.
+ * Accepts major (`1`), minor (`1.0`), or exact patch (`1.0.353`) with no leading zeros.
+ */
+export function parseShadersPragma(version) {
+    if (typeof version !== 'string' || !SHADERS_PRAGMA_PATTERN.test(version)) {
+        throw new Error(`Invalid shaders pragma version '${version}': expected 1, 1.0, or 1.0.353`)
+    }
+    const parts = version.split('.')
+    const precision = parts.length === 1 ? 'major' : parts.length === 2 ? 'minor' : 'patch'
+    return {
+        version,
+        precision,
+        pathSegment: `/${version}/`,
+    }
+}
+
+/**
+ * Resolve the source for a 1.x `shaders` pragma version.
+ *
+ * Host-supplied `legacyShadersProvider` may be:
+ *   - a function `(version, parsed) => string | { baseUrl, manifest?, loadEffect? }`
+ *   - a Map or plain object keyed by exact version string (or `'*'` fallback)
+ * Otherwise resolves to `${origin}/${version}` on the CDN (`https://shaders.noisedeck.app`).
+ */
+export function resolveShadersPragmaSource(version, { legacyShadersOrigin, legacyShadersProvider } = {}) {
+    const parsed = parseShadersPragma(version)
+    let supplied = null
+    if (typeof legacyShadersProvider === 'function') {
+        supplied = legacyShadersProvider(version, parsed)
+    } else if (legacyShadersProvider instanceof Map) {
+        supplied = legacyShadersProvider.get(version) ?? legacyShadersProvider.get('*') ?? null
+    } else if (legacyShadersProvider && typeof legacyShadersProvider === 'object') {
+        supplied = Object.hasOwn(legacyShadersProvider, version)
+            ? legacyShadersProvider[version]
+            : (Object.hasOwn(legacyShadersProvider, '*') ? legacyShadersProvider['*'] : null)
+    }
+
+    if (typeof supplied === 'string') {
+        const baseUrl = supplied.replace(/\/+$/, '')
+        return {
+            ...parsed,
+            kind: 'host-url',
+            baseUrl,
+            manifestUrl: `${baseUrl}/effects/manifest.json`,
+            effectBundleUrl: (namespace, name) => `${baseUrl}/effects/${namespace}/${name}.js`,
+        }
+    }
+    if (supplied && typeof supplied === 'object') {
+        const baseUrl = typeof supplied.baseUrl === 'string' ? supplied.baseUrl.replace(/\/+$/, '') : null
+        return {
+            ...parsed,
+            kind: 'host-provider',
+            baseUrl,
+            manifest: supplied.manifest ?? null,
+            manifestUrl: supplied.manifestUrl ?? (baseUrl ? `${baseUrl}/effects/manifest.json` : null),
+            loadEffect: typeof supplied.loadEffect === 'function' ? supplied.loadEffect : null,
+            effectBundleUrl: typeof supplied.effectBundleUrl === 'function'
+                ? supplied.effectBundleUrl
+                : (baseUrl ? ((namespace, name) => `${baseUrl}/effects/${namespace}/${name}.js`) : null),
+        }
+    }
+
+    const origin = (legacyShadersOrigin || DEFAULT_SHADERS_CDN_ORIGIN).replace(/\/+$/, '')
+    const baseUrl = `${origin}/${version}`
+    return {
+        ...parsed,
+        kind: 'cdn',
+        baseUrl,
+        manifestUrl: `${baseUrl}/effects/manifest.json`,
+        effectBundleUrl: (namespace, name) => `${baseUrl}/effects/${namespace}/${name}.js`,
+    }
+}
+
+/**
+ * Extract the `shaders` pragma version string from DSL source if present, or null.
+ * Throws the parser's `P014` error if the pragma is syntactically invalid.
+ */
+export function extractShadersPragma(dsl) {
+    if (typeof dsl !== 'string' || !/\bshaders\b/.test(dsl)) return null
+    const ast = parse(lex(dsl))
+    return ast.shaders ? ast.shaders.value : null
+}
+
+/**
+ * Create an isolated 1.x edition store. Every registry (`effects`, `ops`,
+ * `paramAliases`, `effectAliases`, `starterOps`, `enums`, `loadedEffects`,
+ * `loadingPromises`) is completely separate from 2.x's global registries.
+ */
+export function createLegacyEdition(version, source, baseEnums = stdEnums) {
+    return {
+        version,
+        source,
+        manifest: null,
+        manifestPromise: null,
+        manifestStartersRegistered: false,
+        loadedEffects: new Map(),
+        loadingPromises: new Map(),
+        effects: new Map(),
+        ops: Object.create(null),
+        paramAliases: Object.create(null),
+        effectAliases: Object.create(null),
+        starterOps: new Set(),
+        enumStore: createIsolatedEnumStore(baseEnums),
+    }
+}
+
+/**
+ * Register all manifest-declared starter ops inside `edition`'s isolated
+ * starter set (zero mutation of 2.x globals).
+ */
+export function registerLegacyManifestStarterOps(edition) {
+    if (!edition?.manifest || edition.manifestStartersRegistered) return
+    const starterNames = []
+    for (const [effectId, entry] of Object.entries(edition.manifest)) {
+        if (!entry?.starter) continue
+        const parts = effectId.split('/')
+        if (parts.length === 2) {
+            starterNames.push(parts[1])
+            starterNames.push(`${parts[0]}.${parts[1]}`)
+        }
+        if (typeof entry.func === 'string' && entry.func) {
+            starterNames.push(entry.func)
+            if (parts.length === 2) starterNames.push(`${parts[0]}.${entry.func}`)
+        }
+    }
+    if (starterNames.length > 0) {
+        withStarterOps(edition.starterOps, () => registerStarterOps(starterNames))
+    }
+    edition.manifestStartersRegistered = true
+}
+
+const BUNDLED_BASE_HOOK_PATTERN = /_config(OnInit|OnUpdate|OnDestroy|AsyncInit)\b/
+
+/**
+ * Normalize bundled 1.x Effect base-class forwarding stubs so pipeline.js's
+ * `=== Effect.prototype[hook]` checks recognize no-op hooks on 1.x bundles
+ * (which inline their own Effect base class rather than sharing 2.x's Effect).
+ */
+function normalizeBundledBaseHooks(instance) {
+    if (!instance || typeof instance !== 'object') return
+    for (const hook of ['onInit', 'onUpdate', 'onDestroy', 'asyncInit']) {
+        const configKey = '_config' + hook.charAt(0).toUpperCase() + hook.slice(1)
+        if (typeof instance[configKey] === 'function') continue
+        if (typeof instance[hook] !== 'function') continue
+        if (instance[hook] === Effect.prototype[hook]) continue
+        if (Object.hasOwn(instance, hook)) continue
+
+        // Walk the prototype chain to find which prototype owns `hook`.
+        let owner = Object.getPrototypeOf(instance)
+        while (owner && !Object.hasOwn(owner, hook)) {
+            owner = Object.getPrototypeOf(owner)
+        }
+        if (!owner || Object.getPrototypeOf(owner) !== Object.prototype) continue
+        if (!BUNDLED_BASE_HOOK_PATTERN.test(Function.prototype.toString.call(owner[hook]))) continue
+
+        Object.defineProperty(instance, hook, {
+            value: Effect.prototype[hook],
+            configurable: true,
+            writable: true,
+        })
+    }
+}
+
+/**
+ * Execute `fn()` synchronously with `edition`'s isolated registries active,
+ * optionally exposing user-registered Portable effects (`user.*`) without
+ * mutating 2.x's global registries.
+ */
+export function withLegacyEdition(edition, fn, { userEffects = null } = {}) {
+    const addedUserKeys = []
+    const addedUserOps = []
+    if (userEffects instanceof Map) {
+        for (const [id, effect] of userEffects) {
+            if (!id.startsWith('user/')) continue
+            const inst = effect?.instance
+            if (!inst) continue
+            const func = inst.func || effect.name
+            for (const key of [`user.${func}`, `user/${func}`, `user.${effect.name}`, `user/${effect.name}`]) {
+                if (!edition.effects.has(key)) {
+                    edition.effects.set(key, inst)
+                    addedUserKeys.push(key)
+                }
+            }
+            const opKey = `user.${func}`
+            if (!(opKey in edition.ops)) {
+                edition.ops[opKey] = {
+                    name: opKey,
+                    args: Object.entries(inst.globals || {}).map(([name, spec]) => ({
+                        name,
+                        type: spec.type,
+                        default: spec.default,
+                        min: spec.min,
+                        max: spec.max,
+                        step: spec.step,
+                        choices: spec.choices,
+                        enum: spec.enum,
+                    })),
+                }
+                addedUserOps.push(opKey)
+            }
+        }
+    }
+
+    try {
+        return withEffectsMap(edition.effects, () =>
+            withOpsMap(edition.ops, () =>
+                withParamAliasRegistry(edition.paramAliases, () =>
+                    withEffectAliasRegistry(edition.effectAliases, () =>
+                        withStarterOps(edition.starterOps, () =>
+                            withEnumsStore(edition.enumStore, fn)
+                        )
+                    )
+                )
+            )
+        )
+    } finally {
+        for (const key of addedUserKeys) edition.effects.delete(key)
+        for (const key of addedUserOps) delete edition.ops[key]
+    }
+}
+
+/**
+ * Register a loaded 1.x effect object `{ namespace, name, instance }` solely
+ * inside `edition`'s isolated registries (zero writes to 2.x global state).
+ */
+export function registerLegacyEffectInEdition(edition, effect) {
+    const { namespace, name: effectName, instance } = effect
+    normalizeBundledBaseHooks(instance)
+    const choicesToRegister = {}
+
+    withLegacyEdition(edition, () => {
+        const func = instance.func || effectName
+        registerEffect(func, instance)
+        registerEffect(`${namespace}.${func}`, instance)
+        registerEffect(`${namespace}/${effectName}`, instance)
+        registerEffect(`${namespace}.${effectName}`, instance)
+
+        const args = Object.entries(instance.globals || {}).map(([key, spec]) => {
+            let enumPath = spec.enum || spec.enumPath
+            if (spec.choices && !enumPath) {
+                enumPath = `${namespace}.${func}.${key}`
+                if (!choicesToRegister[namespace]) choicesToRegister[namespace] = {}
+                if (!choicesToRegister[namespace][func]) choicesToRegister[namespace][func] = {}
+                const enumObj = {}
+                for (const [choiceName, choiceVal] of Object.entries(spec.choices)) {
+                    enumObj[choiceName] = { type: 'Number', value: choiceVal }
+                }
+                choicesToRegister[namespace][func][key] = enumObj
+            }
+            const argSpec = {
+                name: key,
+                type: spec.type === 'int' || spec.type === 'float' ? 'number' : (spec.type || 'number'),
+                default: spec.default,
+                min: spec.min,
+                max: spec.max,
+                step: spec.step,
+                choices: spec.choices,
+                enum: enumPath,
+            }
+            if (spec.zero !== undefined) argSpec.zero = spec.zero
+            if (spec.randMin !== undefined) argSpec.randMin = spec.randMin
+            if (spec.randMax !== undefined) argSpec.randMax = spec.randMax
+            if (spec.randChance !== undefined) argSpec.randChance = spec.randChance
+            if (spec.randChoices !== undefined) argSpec.randChoices = spec.randChoices
+            if (spec.inheritsSeed !== undefined) argSpec.inheritsSeed = spec.inheritsSeed
+            return argSpec
+        })
+
+        const opSpec = { name: `${namespace}.${func}`, args }
+        registerOp(`${namespace}.${func}`, opSpec)
+        registerOp(func, opSpec)
+
+        if (instance.paramAliases && Object.keys(instance.paramAliases).length > 0) {
+            registerParamAliases(`${namespace}.${func}`, instance.paramAliases)
+            registerParamAliases(func, instance.paramAliases)
+        }
+        if (instance.deprecatedBy) {
+            registerEffectAlias(`${namespace}.${func}`, instance.deprecatedBy)
+        }
+        if (instance.starter === true) {
+            registerStarterOps([`${namespace}.${func}`, func])
+        }
+    })
+
+    if (Object.keys(choicesToRegister).length > 0) {
+        mergeIntoIsolatedEnumStore(edition.enumStore, choicesToRegister)
+    }
+    return effect
+}

@@ -20,6 +20,7 @@ const diagnostics = {
   P011: { stage: 'parser', severity: 'error', message: 'Invalid seed directive' },
   P012: { stage: 'parser', severity: 'error', message: 'Invalid gamut directive' },
   P013: { stage: 'parser', severity: 'error', message: 'Invalid migration directive' },
+  P014: { stage: 'parser', severity: 'error', message: 'Invalid shaders directive' },
   S001: { stage: 'semantic', severity: 'error', message: 'Unknown identifier' },
   S002: { stage: 'semantic', severity: 'warning', message: 'Argument out of range' },
   S003: { stage: 'semantic', severity: 'error', message: 'Variable used before assignment' },

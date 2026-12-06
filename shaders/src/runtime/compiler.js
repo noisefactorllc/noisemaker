@@ -86,6 +86,8 @@ export function compileGraph(source, options = {}) {
         mediaSteps, // Per-step external texture bindings (e.g. imageTex_step_0)
         // 'p3' when the program's gamut directive lets its colors leave sRGB.
         gamut: compilationResult.gamut ?? null,
+        // '1', '1.0', or '1.0.353' when the program declares a 1.x shaders pragma.
+        shaders: compilationResult.shaders ?? null,
         compiledAt: Date.now()
     }
     // The state keys of the elements with an `_id:` (CanvasRenderer.keyOf());

@@ -1186,13 +1186,20 @@ export class Pipeline {
      * as they were. An effect whose onInit ran is not initialized again.
      * @param {object} graph - The candidate graph
      */
+    _getEffect(key, graph = this.graph) {
+        if (graph?.effectRegistry instanceof Map) {
+            return graph.effectRegistry.get(key)
+        }
+        return getEffect(key)
+    }
+
     runPendingLifecycleInits(graph) {
         const seen = new Set()
         for (const pass of graph?.passes ?? []) {
             if (!pass.effectKey || seen.has(pass.effectKey)) continue
             seen.add(pass.effectKey)
             if (this._initLifecycleDone.has(pass.effectKey)) continue
-            const effectDef = getEffect(pass.effectKey)
+            const effectDef = this._getEffect(pass.effectKey, graph)
             if (!hasLifecycleHook(effectDef, 'onInit')) continue
             effectDef.onInit()
             this._initLifecycleDone.add(pass.effectKey)
@@ -1208,7 +1215,7 @@ export class Pipeline {
             if (!pass.effectKey || seen.has(pass.effectKey)) continue
             seen.add(pass.effectKey)
 
-            const effectDef = getEffect(pass.effectKey)
+            const effectDef = this._getEffect(pass.effectKey)
             if (!effectDef) continue
             if (!hasLifecycleHook(effectDef, 'onInit')
                 && !hasLifecycleHook(effectDef, 'onUpdate')
@@ -1316,7 +1323,7 @@ export class Pipeline {
             if (!pass.effectKey || !pass.nodeId || seen.has(pass.nodeId)) continue
             seen.add(pass.nodeId)
 
-            const effectDef = getEffect(pass.effectKey)
+            const effectDef = this._getEffect(pass.effectKey)
             if (!effectDef) continue
 
             // Check if effect has a real asyncInit (not the base class no-op)
@@ -1354,7 +1361,7 @@ export class Pipeline {
      * Only regens the specific node — never touches other effects.
      */
     checkAsyncRegen(nodeId, effectKey, stepValues) {
-        const effectDef = getEffect(effectKey)
+        const effectDef = this._getEffect(effectKey)
         if (!effectDef) return
         if (!effectDef._configAsyncInit && effectDef.asyncInit === Effect.prototype.asyncInit) return
 
@@ -1414,7 +1421,7 @@ export class Pipeline {
         const seen = new Set()
         for (const pass of this.graph.passes) {
             if (!pass.nodeId || !pass.effectKey || seen.has(pass.nodeId)) continue
-            const effectDef = getEffect(pass.effectKey)
+            const effectDef = this._getEffect(pass.effectKey)
             if (!effectDef?.globals) continue
             if (!effectDef._configAsyncInit && effectDef.asyncInit === Effect.prototype.asyncInit) continue
             const dependencies = capabilityUseOf(effectDef)?.dependencies
@@ -1657,7 +1664,7 @@ export class Pipeline {
         }
 
         for (const pass of this.graph?.passes || []) {
-            const effectDef = pass.effectKey ? getEffect(pass.effectKey) : null
+            const effectDef = pass.effectKey ? this._getEffect(pass.effectKey) : null
             if (effectDef?.tags?.includes('audio')) needsLegacy = true
             visit(pass.uniforms)
         }
@@ -2385,7 +2392,7 @@ export class Pipeline {
         for (const pass of this.graph?.passes ?? []) {
             if (!pass.nodeId || !pass.effectKey || seen.has(pass.nodeId)) continue
             seen.add(pass.nodeId)
-            const effectDef = getEffect(pass.effectKey)
+            const effectDef = this._getEffect(pass.effectKey)
             const resources = capabilityUseOf(effectDef)?.resources
             if (!resources?.length) continue
             const params = {}

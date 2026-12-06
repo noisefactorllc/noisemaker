@@ -16,9 +16,10 @@ Grammar
 .. code-block:: none
 
    Program        ::= Ignored SearchDirective ( Ignored HeaderDirective )* ( Ignored Statement )* ( Ignored RenderDirective )? Ignored
-   HeaderDirective::= GamutDirective | SeedDirective | MigrationDirective   // Each at most once, in any order
+   HeaderDirective::= ShadersDirective | GamutDirective | SeedDirective | MigrationDirective   // Each at most once, in any order
    SearchDirective::= 'search' Namespace ( ',' Namespace )*
    Namespace      ::= Ident | Keyword
+   ShadersDirective ::= 'shaders' '1' ( '.' NonNegativeInt ( '.' NonNegativeInt )? )?
    SeedDirective  ::= 'seed' Digit+
    GamutDirective ::= 'gamut' 'p3'
    MigrationDirective ::= 'migration' Digit+
@@ -353,6 +354,37 @@ change values outside the block.
 * ``y(2)``: Creates a new Effect Instance by appending ``octaves: 2`` to the
   stored positional arguments. The original ``y`` remains unchanged
   (immutable).
+
+Legacy shaders
+^^^^^^^^^^^^^^
+
+The ``shaders`` directive, written after ``search`` and before the first
+statement, pins a program to the 1.x shader catalog instead of the 2.x catalog.
+A program has at most one ``shaders`` directive. The unparser writes it on its
+own line after ``search`` and before ``gamut`` and ``seed``. Its value is a 1.x
+version without leading zeros, at major, minor, or patch precision:
+
+* ``shaders 1`` resolves to the floating 1.x line (``/1/``).
+* ``shaders 1.0`` resolves to the floating 1.0 line (``/1.0/``).
+* ``shaders 1.0.353`` resolves to that exact release (``/1.0.353/``).
+
+On the web, the renderer loads the requested line or release from the shader
+CDN into an isolated edition store so 2.x registries are not mutated. A host
+can also supply the 1.x shader bundles directly through
+``legacyShadersProvider``. Forward migration leaves programs with a ``shaders``
+directive unchanged. A program may combine ``shaders`` with ``gamut p3`` to run
+1.x shaders with wide-gamut presentation.
+
+.. code-block:: none
+
+  search synth, filter
+  shaders 1
+
+  noise(scaleX: 4)
+    .bloom()
+    .write(o0)
+
+  render(o0)
 
 Wide gamut
 ^^^^^^^^^^
@@ -1371,6 +1403,10 @@ Diagnostics
      - Parser
      - Error
      - Invalid migration directive
+   * - P014
+     - Parser
+     - Error
+     - Invalid shaders directive
    * - S001
      - Semantic
      - Error

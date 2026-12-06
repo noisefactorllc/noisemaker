@@ -10,7 +10,18 @@
  * Internal registry.  Shape: { [oldOpName]: newEffectName }
  * @type {Object<string, string>}
  */
-const registry = Object.create(null)
+const defaultRegistry = Object.create(null)
+let registry = defaultRegistry
+
+export function withEffectAliasRegistry(nextRegistry, fn) {
+    const prev = registry
+    registry = nextRegistry
+    try {
+        return fn()
+    } finally {
+        registry = prev
+    }
+}
 
 /**
  * Register a deprecated effect alias.

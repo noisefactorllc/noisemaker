@@ -82,6 +82,35 @@ export async function mergeIntoEnums(source, mergeEnumsFn) {
   return frozenEnums
 }
 
+/** Create an isolated mutable/frozen enum store initialized from a base tree. */
+export function createIsolatedEnumStore(baseTree = null) {
+  const mutable = baseTree ? deepClone(baseTree) : {}
+  const frozen = deepFreezeEnumTree(deepClone(mutable))
+  return { mutable, frozen }
+}
+
+/** Merge choices into an isolated enum store without mutating global stdEnums. */
+export function mergeIntoIsolatedEnumStore(store, source) {
+  if (!source || typeof source !== 'object') return store.frozen
+  deepMerge(store.mutable, source)
+  store.frozen = deepFreezeEnumTree(deepClone(store.mutable))
+  return store.frozen
+}
+
+/** Synchronously activate an isolated enum store for the duration of `fn()`. */
+export function withEnumsStore(store, fn) {
+  const prevMutable = mutableEnums
+  const prevFrozen = frozenEnums
+  mutableEnums = store.mutable
+  frozenEnums = store.frozen
+  try {
+    return fn()
+  } finally {
+    mutableEnums = prevMutable
+    frozenEnums = prevFrozen
+  }
+}
+
 // Initialize with empty enums
 rebuildFrozenEnums()
 

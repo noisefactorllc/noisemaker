@@ -46,6 +46,14 @@ import { defaultCapabilityRegistry } from '../portable/capabilities.js'
 import { abortPortableEffect, instantiatePortableEffect } from '../portable/instantiate.js'
 import { loadPortablePackage } from '../portable/package.js'
 import { resolvePackageIncludes, scanIncludeDirectives } from '../portable/includes.js'
+import {
+    createLegacyEdition,
+    extractShadersPragma,
+    registerLegacyEffectInEdition,
+    registerLegacyManifestStarterOps,
+    resolveShadersPragmaSource,
+    withLegacyEdition,
+} from '../runtime/shaders-pragma.js'
 import '../portable/providers/index.js'
 
 let sceneModules = null
@@ -334,6 +342,11 @@ export class CanvasRenderer {
         // Bundle loading mode
         this._useBundles = options.useBundles || false
         this._bundlePath = options.bundlePath || '../../dist/effects'
+
+        // Isolated 1.x edition support for `shaders 1` / `1.0` / `1.0.353` pragmas.
+        this._legacyShadersOrigin = options.legacyShadersOrigin || null
+        this._legacyShadersProvider = options.legacyShadersProvider || null
+        this._legacyEditions = new Map()
 
         // Callbacks
         this._onFrame = options.onFrame || null
@@ -1034,12 +1047,21 @@ export class CanvasRenderer {
      * @returns {Promise<object|null>} The compile result
      */
     async setSeed(seed) {
-        const compiled = validate(parse(lex(this._currentDsl)))
-        setProgramSeed(compiled, seed)
-        const dsl = unparse(compiled, {}, {
-            getEffectDef: (name, namespace) => getEffect(name) || getEffect(name.replace('.', '/')) ||
-                (namespace ? getEffect(`${namespace}/${name}`) || getEffect(`${namespace}.${name}`) : null)
-        })
+        const pragmaVersion = extractShadersPragma(this._currentDsl)
+        const legacyEdition = pragmaVersion
+            ? await this._ensureLegacyEditionForDsl(pragmaVersion, this._currentDsl)
+            : null
+        const buildSeededDsl = () => {
+            const compiled = validate(parse(lex(this._currentDsl)))
+            setProgramSeed(compiled, seed)
+            return unparse(compiled, {}, {
+                getEffectDef: (name, namespace) => getEffect(name) || getEffect(name.replace('.', '/')) ||
+                    (namespace ? getEffect(`${namespace}/${name}`) || getEffect(`${namespace}.${name}`) : null)
+            })
+        }
+        const dsl = legacyEdition
+            ? withLegacyEdition(legacyEdition, buildSeededDsl, { userEffects: this._loadedEffects })
+            : buildSeededDsl()
         return this.compile(dsl)
     }
 
@@ -2081,10 +2103,33 @@ export class CanvasRenderer {
 
         this._currentDsl = dsl
 
+        // When the program declares a 1.x `shaders` pragma (`shaders 1`, `1.0`,
+        // or `1.0.353`), load its 1.x bundles into an isolated edition store and
+        // compile inside that store so 2.x registries are never mutated.
+        const pragmaVersion = extractShadersPragma(dsl)
+        let legacyEdition = null
+        if (pragmaVersion) {
+            legacyEdition = await this._ensureLegacyEditionForDsl(pragmaVersion, dsl)
+        }
+
         // Compile once, here: the graph tells us whether this is a scene
         // program, and is then handed to createRuntime so the pipeline is built
         // from it rather than from a second compile of the same source.
-        const graph = compileGraph(dsl, { shaderOverrides })
+        const graph = legacyEdition
+            ? withLegacyEdition(legacyEdition, () => compileGraph(dsl, { shaderOverrides }), { userEffects: this._loadedEffects })
+            : compileGraph(dsl, { shaderOverrides })
+        if (legacyEdition) {
+            // Snapshot the edition's effect lookup (plus any user.* portable effects)
+            // onto the graph so runtime resize/regen/recovery never hits 2.x globals.
+            const editionLookup = new Map(legacyEdition.effects)
+            for (const [id, eff] of this._loadedEffects) {
+                if (!id.startsWith('user/') || !eff?.instance) continue
+                const func = eff.instance.func || eff.name
+                editionLookup.set(`user.${func}`, eff.instance)
+                editionLookup.set(`user/${func}`, eff.instance)
+            }
+            graph.effectRegistry = editionLookup
+        }
 
         // Prepare scene state without replacing the active scene. Compilation
         // can fail or be cancelled before the new pipeline is ready.
@@ -2140,7 +2185,12 @@ export class CanvasRenderer {
                 // running graph. A rejected shader throws here and leaves the
                 // accepted graph, its programs and its surfaces in place, so
                 // the next frames render the accepted program.
-                const newGraph = compileGraphFor(compilationPipeline, dsl, { shaderOverrides, graph })
+                const newGraph = legacyEdition
+                    ? withLegacyEdition(legacyEdition, () => compileGraphFor(compilationPipeline, dsl, { shaderOverrides, graph }), { userEffects: this._loadedEffects })
+                    : compileGraphFor(compilationPipeline, dsl, { shaderOverrides, graph })
+                if (newGraph && graph?.effectRegistry) {
+                    newGraph.effectRegistry = graph.effectRegistry
+                }
                 // The accepted graph's programs, which a refused candidate gives back:
                 // the candidate's programs can share their ids.
                 const backend = compilationPipeline.backend
@@ -3218,6 +3268,145 @@ export class CanvasRenderer {
     }
 
     /**
+     * Load or reuse an isolated 1.x shader edition for a `shaders <version>` pragma
+     * and populate every effect referenced by `dsl` inside that edition only.
+     * @private
+     */
+    async _ensureLegacyEditionForDsl(version, dsl) {
+        let edition = this._legacyEditions.get(version)
+        if (!edition) {
+            const source = resolveShadersPragmaSource(version, {
+                legacyShadersOrigin: this._legacyShadersOrigin,
+                legacyShadersProvider: this._legacyShadersProvider,
+            })
+            edition = createLegacyEdition(version, source, this._enums)
+            this._legacyEditions.set(version, edition)
+        }
+        if (!edition.manifest) {
+            if (!edition.manifestPromise) {
+                edition.manifestPromise = (async () => {
+                    if (edition.source.manifest) {
+                        edition.manifest = edition.source.manifest
+                        return edition.manifest
+                    }
+                    const url = edition.source.manifestUrl
+                    if (!url) throw new Error(`No manifest available for shaders ${version}`)
+                    const res = await fetch(url)
+                    if (!res.ok) throw new Error(`Failed to fetch 1.x manifest ${url}: HTTP ${res.status}`)
+                    edition.manifest = await res.json()
+                    return edition.manifest
+                })()
+            }
+            try {
+                await edition.manifestPromise
+            } catch (err) {
+                edition.manifestPromise = null
+                throw err
+            }
+        }
+        registerLegacyManifestStarterOps(edition)
+
+        // Resolve referenced effect IDs from the program's search namespaces and call/identifier tokens.
+        const ast = parse(lex(dsl))
+        const searchNamespaces = ast.namespace?.searchOrder || []
+        const refNames = new Set()
+        const visitRefs = (node) => {
+            if (!node || typeof node !== 'object') return
+            if ((node.type === 'Call' || node.type === 'Ident') && typeof node.name === 'string') {
+                refNames.add(node.name)
+            }
+            for (const val of Object.values(node)) {
+                if (Array.isArray(val)) val.forEach(visitRefs)
+                else if (val && typeof val === 'object') visitRefs(val)
+            }
+        }
+        visitRefs(ast)
+
+        const toLoad = new Set()
+        const manifest = edition.manifest || {}
+        const byNsFunc = new Map()
+        for (const [id, entry] of Object.entries(manifest)) {
+            const slash = id.indexOf('/')
+            if (slash < 0) continue
+            const ns = id.slice(0, slash)
+            const funcName = typeof entry?.func === 'string' && entry.func ? entry.func : id.slice(slash + 1)
+            byNsFunc.set(`${ns}/${funcName}`, id)
+        }
+        for (const refName of refNames) {
+            if (refName.startsWith('user.')) continue
+            if (refName.includes('.')) {
+                const [ns, name] = refName.split('.')
+                const candidate = `${ns}/${name}`
+                if (Object.hasOwn(manifest, candidate)) toLoad.add(candidate)
+                else if (byNsFunc.has(candidate)) toLoad.add(byNsFunc.get(candidate))
+                continue
+            }
+            for (const ns of searchNamespaces) {
+                const candidate = `${ns}/${refName}`
+                if (Object.hasOwn(manifest, candidate)) {
+                    toLoad.add(candidate)
+                    break
+                }
+                if (byNsFunc.has(candidate)) {
+                    toLoad.add(byNsFunc.get(candidate))
+                    break
+                }
+            }
+        }
+
+        await Promise.all([...toLoad].map((id) => this._loadLegacyEffect(edition, id)))
+        return edition
+    }
+
+    /** @private Load one 1.x effect bundle into an isolated edition without touching 2.x globals. */
+    async _loadLegacyEffect(edition, effectId) {
+        if (edition.loadedEffects.has(effectId)) return edition.loadedEffects.get(effectId)
+        if (edition.loadingPromises.has(effectId)) return edition.loadingPromises.get(effectId)
+
+        const [namespace, effectName] = effectId.split('/')
+        const promise = (async () => {
+            try {
+                let effect
+                if (edition.source.loadEffect) {
+                    const provided = await edition.source.loadEffect(effectId, { namespace, name: effectName, version: edition.version })
+                    if (!provided) throw new Error(`Host 1.x provider returned no effect for ${effectId}`)
+                    const instance = typeof provided === 'function'
+                        ? new provided()
+                        : (provided.instance ? provided.instance : provided)
+                    if (typeof provided === 'function' && provided.shaders && !instance.shaders) instance.shaders = provided.shaders
+                    effect = { namespace, name: effectName, instance }
+                } else {
+                    const url = edition.source.effectBundleUrl(namespace, effectName)
+                    const mod = await import(url)
+                    const exported = mod.default
+                    if (!exported) throw new Error(`No default export in 1.x bundle ${url}`)
+                    let instance
+                    if (typeof exported === 'function') {
+                        instance = new exported()
+                        if (exported.shaders && !instance.shaders) instance.shaders = exported.shaders
+                        if (exported.help && !instance.help) instance.help = exported.help
+                    } else {
+                        instance = exported
+                    }
+                    if (mod.help && !instance.help) instance.help = mod.help
+                    effect = { namespace, name: effectName, instance }
+                }
+                if (edition.manifest?.[effectId]?.starter === true && effect.instance.starter === undefined) {
+                    effect.instance.starter = true
+                }
+                registerLegacyEffectInEdition(edition, effect)
+                edition.loadedEffects.set(effectId, effect)
+                return effect
+            } finally {
+                edition.loadingPromises.delete(effectId)
+            }
+        })()
+
+        edition.loadingPromises.set(effectId, promise)
+        return promise
+    }
+
+    /**
      * Load a single effect on demand (with caching)
      * @param {string} effectId - Effect ID (namespace/name)
      * @param {object} [options] - Loading options
@@ -4119,7 +4308,11 @@ export class CanvasRenderer {
             if (!stepParams) continue
 
             const effectKey = pass.effectKey
-            const effectDef = effectKey ? getEffect(effectKey) : null
+            const effectDef = effectKey
+                ? (this._pipeline.graph.effectRegistry instanceof Map
+                    ? this._pipeline.graph.effectRegistry.get(effectKey)
+                    : getEffect(effectKey))
+                : null
             if (!effectDef || !effectDef.globals) continue
 
             // Build set of uniforms controlled by colorModeUniform

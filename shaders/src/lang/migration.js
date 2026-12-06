@@ -266,7 +266,7 @@ function readHeader(source) {
             while (tokens[j + 1]?.type === 'NUMBER' && tokens[j + 1].lexeme.startsWith('.') &&
                 tokens[j + 1].position.start === tokens[j].position.end) j++
             const version = source.slice(tokens[i + 1].position.start, tokens[j].position.end)
-            header.pragma = { index: i, last: j, version, legacy: /^1(\.[0-9]+){0,2}$/.test(version) }
+            header.pragma = { index: i, last: j, version, legacy: /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/.test(version) }
             header.last = j
             i = j + 1
         } else {

@@ -12,7 +12,18 @@ export const ALIAS_EOL_DATE = '2028-06-01'
  * Internal registry.  Shape: { [opName]: { oldName: newName, ... } }
  * @type {Object<string, Object<string, string>>}
  */
-const registry = Object.create(null)
+const defaultRegistry = Object.create(null)
+let registry = defaultRegistry
+
+export function withParamAliasRegistry(nextRegistry, fn) {
+    const prev = registry
+    registry = nextRegistry
+    try {
+        return fn()
+    } finally {
+        registry = prev
+    }
+}
 
 /**
  * Register alias mappings for a given op.

@@ -44,7 +44,17 @@ const ALLOWED_STRING_PARAMS = new Set([
 
 const stateSurfaces = new Set(['time','frame','mouse','resolution','seed','a'])
 const stateValues = new Set(['time','frame','mouse','resolution','seed','a','u1','u2','u3','u4','s1','s2','b1','b2','a1','a2','deltaTime'])
-const STARTER_OPS = new Set()
+let STARTER_OPS = new Set()
+
+export function withStarterOps(nextStarterOps, fn) {
+    const prev = STARTER_OPS
+    STARTER_OPS = nextStarterOps
+    try {
+        return fn()
+    } finally {
+        STARTER_OPS = prev
+    }
+}
 
 const SURFACE_PASSTHROUGH_CALLS = new Set(['read'])
 
@@ -3479,6 +3489,7 @@ export function validate(ast, options = {}) {
     if (hasSeedDirective) { result.seed = programSeed }
     if (ast.gamut) { result.gamut = ast.gamut.value }
     if (ast.migration) { result.migration = ast.migration.value }
+    if (ast.shaders) { result.shaders = ast.shaders.value }
     if (ast.parts) { result.parts = ast.parts }
     Object.defineProperty(result, 'letSources', { value: letSources, enumerable: false })
     Object.defineProperty(result, 'compileDecisions', { value: compileDecisions, enumerable: false })

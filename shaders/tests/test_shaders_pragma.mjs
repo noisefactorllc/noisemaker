@@ -1,0 +1,414 @@
+// The shaders pragma directive: a 2.x program may declare `shaders 1`,
+// `shaders 1.0`, or `shaders 1.0.353` after `search` and before the first
+// statement, at most once, in any order with `migration`, `gamut`, and `seed`.
+// The unparser writes it after `search` and before `migration`/`gamut`/`seed`,
+// W19's `migrate()` leaves pragma programs unchanged, and `CanvasRenderer`
+// loads/compiles 1.x shader editions in completely isolated registries.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+    CanvasRenderer,
+    Effect,
+    compile,
+    compileGraph,
+    DEFAULT_SHADERS_CDN_ORIGIN,
+    extractShadersPragma,
+    getEffect,
+    migrate,
+    parseShadersPragma,
+    registerEffect,
+    registerStarterOps,
+    resolveShadersPragmaSource,
+    unparse,
+} from '../src/index.js'
+import stdEnums, { mergeIntoEnums } from '../src/lang/enums.js'
+import { ops } from '../src/lang/ops.js'
+import { getParamAliases } from '../src/lang/paramAliases.js'
+import { checkEffectAlias } from '../src/lang/effectAliases.js'
+import { isStarterOp } from '../src/lang/validator.js'
+
+const noiseV2 = new Effect({
+    name: 'Noise',
+    namespace: 'synth',
+    func: 'noise',
+    starter: true,
+    globals: {
+        scaleX: { type: 'float', default: 4, min: 1, max: 100, uniform: 'scaleX' },
+        mode: { type: 'int', default: 0, choices: { smooth: 0, sharp: 1 }, uniform: 'mode' },
+    },
+    passes: [{ name: 'main', program: 'noise', outputs: { fragColor: 'outputTex' } }],
+    shaders: {
+        noise: {
+            glsl: '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main(){fragColor=vec4(0.2,0.0,0.0,1.0);}',
+            wgsl: '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(0.2,0.0,0.0,1.0); }',
+        },
+    },
+})
+
+const bloomV2 = new Effect({
+    name: 'Bloom',
+    namespace: 'filter',
+    func: 'bloom',
+    globals: {
+        amount: { type: 'float', default: 0.5, min: 0, max: 1, uniform: 'amount' },
+    },
+    passes: [{ name: 'main', program: 'bloom', inputs: { inputTex: 'inputTex' }, outputs: { fragColor: 'outputTex' } }],
+    shaders: {
+        bloom: {
+            glsl: '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main(){fragColor=vec4(1.0);}',
+            wgsl: '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }',
+        },
+    },
+})
+
+const setupRenderer = new CanvasRenderer()
+for (const [namespace, name, instance] of [['synth', 'Noise', noiseV2], ['filter', 'Bloom', bloomV2]]) {
+    const choices = setupRenderer.registerEffectWithRuntime({ namespace, name, instance })
+    if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
+}
+registerStarterOps(['synth.noise', 'noise'])
+
+const errors = c => c.diagnostics.filter(d => d.severity === 'error')
+
+function parseError(src) {
+    try {
+        compile(src)
+    } catch (error) {
+        return error
+    }
+    assert.fail(`expected a parse error for:\n${src}`)
+}
+
+const EXAMPLE = 'search synth, filter\nshaders 1\n\nnoise(scaleX: 4)\n  .bloom()\n  .write(o0)\n\nrender(o0)'
+
+test('a program with shaders 1, 1.0, or 1.0.353 compiles with its exact version string, and one without has none', () => {
+    for (const version of ['1', '1.0', '1.0.353', '1.5', '1.5.12']) {
+        const src = EXAMPLE.replace('shaders 1', `shaders ${version}`)
+        const declared = compile(src)
+        assert.deepEqual(errors(declared), [], version)
+        assert.equal(declared.shaders, version, version)
+        assert.equal(compileGraph(src).shaders, version, version)
+        assert.equal(extractShadersPragma(src), version, version)
+    }
+    const plainSrc = EXAMPLE.replace('shaders 1\n', '')
+    const plain = compile(plainSrc)
+    assert.deepEqual(errors(plain), [])
+    assert.equal('shaders' in plain, false)
+    assert.equal(compileGraph(plainSrc).shaders, null)
+    assert.equal(extractShadersPragma(plainSrc), null)
+})
+
+test('the shaders directive may sit in any order with migration, gamut, and seed', () => {
+    const headers = ['shaders 1.0.353', 'migration 2', 'gamut p3', 'seed 7']
+    const perms = [
+        [0, 1, 2, 3],
+        [3, 2, 1, 0],
+        [1, 0, 3, 2],
+        [2, 3, 0, 1],
+        [3, 0, 2, 1],
+        [1, 2, 3, 0],
+    ]
+    for (const order of perms) {
+        const src = `search synth\n${order.map(i => headers[i]).join('\n')}\nnoise().write(o0)`
+        const c = compile(src)
+        assert.deepEqual(errors(c), [], src)
+        assert.equal(c.shaders, '1.0.353', src)
+        assert.equal(c.migration, 2, src)
+        assert.equal(c.gamut, 'p3', src)
+        assert.equal(c.seed, 7, src)
+        const graph = compileGraph(src)
+        assert.equal(graph.shaders, '1.0.353', src)
+        assert.equal(graph.gamut, 'p3', src)
+    }
+})
+
+test('invalid, duplicate, misplaced, split, leading-zero, 4-part, or non-1.x shaders directives fail with P014 and locations', () => {
+    const cases = [
+        ['search synth\nshaders 1\nshaders 1\nnoise().write(o0)', /Only one shaders directive/, { line: 3, column: 1 }],
+        ['search synth\nnoise().write(o0)\nshaders 1', /must appear before other statements/, { line: 3, column: 1 }],
+        ['search synth\nlet a = 1\nshaders 1\nnoise().write(o0)', /must appear before other statements/, { line: 3, column: 1 }],
+        ['search synth\npart edge {\n  .bloom()\n}\nshaders 1\nnoise().write(o0)', /must appear before other statements/, { line: 5, column: 1 }],
+        ['search synth\ncamera(fov: 30)\nshaders 1\nnoise().write(o0)', /must appear before other statements/, { line: 3, column: 1 }],
+        ['search synth\nrender(o0)\nshaders 1', /must appear before other statements/, { line: 3, column: 1 }],
+        ['shaders 1\nsearch synth\nnoise().write(o0)', /must follow the search directive/, { line: 1, column: 1 }],
+        ['search synth\nshaders 1.0 .353\nnoise().write(o0)', /Unexpected token/, { line: 2, column: 13 }],
+        ['search synth\nshaders 1.0.353.1\nnoise().write(o0)', /must be a 1\.x version/, { line: 2, column: 9 }],
+        ['search synth\nshaders 1.00\nnoise().write(o0)', /must be a 1\.x version/, { line: 2, column: 9 }],
+        ['search synth\nshaders 1.0.01\nnoise().write(o0)', /must be a 1\.x version/, { line: 2, column: 9 }],
+        ['search synth\nshaders 01\nnoise().write(o0)', /must be a 1\.x version/, { line: 2, column: 9 }],
+        ['search synth\nshaders 2\nnoise().write(o0)', /must be a 1\.x version/, { line: 2, column: 9 }],
+        ['search synth\nshaders 2.0\nnoise().write(o0)', /must be a 1\.x version/, { line: 2, column: 9 }],
+        ['search synth\nshaders 0.9\nnoise().write(o0)', /must be a 1\.x version/, { line: 2, column: 9 }],
+        ['search synth\nshaders 1 foo\nnoise().write(o0)', /Unexpected token/, { line: 2, column: 11 }],
+        ['search synth\nshaders one\nnoise().write(o0)', /must be a 1\.x version/, { line: 2, column: 9 }],
+        ['search synth\nshaders\nnoise().write(o0)', /must be a 1\.x version/, { line: 3, column: 1 }],
+    ]
+    for (const [src, pattern, expectedLoc] of cases) {
+        const error = parseError(src)
+        assert.equal(error.diagnostic?.code, 'P014', src)
+        assert.match(error.message, pattern, src)
+        assert.match(error.message, /at line \d+ col \d+/, src)
+        assert.deepEqual(error.diagnostic.location, expectedLoc, src)
+    }
+})
+
+test('shaders stays an ordinary identifier or call name, and a comment may precede the directive', () => {
+    const named = compile('search synth\nlet shaders = 4\nnoise(scaleX: shaders).write(o0)')
+    assert.deepEqual(errors(named), [])
+    assert.equal('shaders' in named, false)
+
+    const commented = compile('search synth\n// pinned to 1.x\nshaders 1.0.353\nnoise().write(o0)')
+    assert.deepEqual(errors(commented), [])
+    assert.equal(commented.shaders, '1.0.353')
+
+    const call = compile('search synth\nshaders().write(o0)')
+    assert.equal('shaders' in call, false)
+    assert.equal(call.diagnostics.some(d => d.code === 'P014'), false)
+})
+
+test('unparser writes shaders after search and before migration/gamut/seed in both omitSearchDirective modes and round-trips identically', () => {
+    assert.match(unparse(compile(EXAMPLE)), /^search synth, filter\nshaders 1\n\n/)
+    assert.match(
+        unparse(compile('search synth\nseed 7\ngamut p3\nmigration 3\nshaders 1.0.353\nnoise().write(o0)')),
+        /^search synth\nshaders 1\.0\.353\nmigration 3\ngamut p3\nseed 7\n\n/
+    )
+    assert.match(
+        unparse(compile('search synth\nseed 7\ngamut p3\nshaders 1.0\nnoise().write(o0)'), {}, { omitSearchDirective: true }),
+        /^shaders 1\.0\ngamut p3\nseed 7\n\n/
+    )
+
+    for (const version of ['1', '1.0', '1.0.353']) {
+        const variants = [
+            EXAMPLE.replace('shaders 1', `shaders ${version}`),
+            `search synth\nshaders ${version}\ngamut p3\nseed 7\n\nnoise(scaleX: 4)\n  .write(o0)\n\nrender(o0)`,
+        ]
+        for (const src of variants) {
+            const once = unparse(compile(src))
+            const recompiled = compile(once)
+            assert.deepEqual(errors(recompiled), [], src)
+            assert.equal(recompiled.shaders, version, src)
+            const again = unparse(recompiled)
+            assert.equal(again, once, src)
+        }
+    }
+    assert.doesNotMatch(unparse(compile(EXAMPLE.replace('shaders 1\n', ''))), /shaders/)
+})
+
+test('W19 migrate() leaves any valid shaders 1.x pragma program byte-for-byte unchanged', () => {
+    for (const version of ['1', '1.0', '1.0.353']) {
+        const src = `search synth, render\nshaders ${version}\nnoise().pointsRender(viewMode: perspective).write(o0)\nrender(o0)\n`
+        const result = migrate(src)
+        assert.equal(result.changed, false, version)
+        assert.equal(result.source, src, version)
+    }
+})
+
+test('resolveShadersPragmaSource maps 1, 1.0, and 1.0.353 to CDN paths and honors host-supplied providers', () => {
+    for (const [version, precision] of [['1', 'major'], ['1.0', 'minor'], ['1.0.353', 'patch']]) {
+        const parsed = parseShadersPragma(version)
+        assert.equal(parsed.precision, precision)
+        assert.equal(parsed.pathSegment, `/${version}/`)
+
+        const cdn = resolveShadersPragmaSource(version)
+        assert.equal(cdn.kind, 'cdn')
+        assert.equal(cdn.baseUrl, `${DEFAULT_SHADERS_CDN_ORIGIN}/${version}`)
+        assert.equal(cdn.manifestUrl, `${DEFAULT_SHADERS_CDN_ORIGIN}/${version}/effects/manifest.json`)
+        assert.equal(cdn.effectBundleUrl('synth', 'noise'), `${DEFAULT_SHADERS_CDN_ORIGIN}/${version}/effects/synth/noise.js`)
+    }
+
+    const customOrigin = resolveShadersPragmaSource('1.0', { legacyShadersOrigin: 'https://cdn.example.test/' })
+    assert.equal(customOrigin.manifestUrl, 'https://cdn.example.test/1.0/effects/manifest.json')
+
+    const byUrlMap = resolveShadersPragmaSource('1.0.353', {
+        legacyShadersProvider: { '1.0.353': 'https://local.bundle.test/1.0.353/' },
+    })
+    assert.equal(byUrlMap.kind, 'host-url')
+    assert.equal(byUrlMap.manifestUrl, 'https://local.bundle.test/1.0.353/effects/manifest.json')
+    assert.equal(byUrlMap.effectBundleUrl('filter', 'bloom'), 'https://local.bundle.test/1.0.353/effects/filter/bloom.js')
+
+    const byWildcard = resolveShadersPragmaSource('1', {
+        legacyShadersProvider: new Map([['*', (v) => `https://bundled.test/${v}`]]),
+    })
+    assert.equal(byWildcard.kind, 'cdn') // non-string/non-object map value falls back
+
+    const byFn = resolveShadersPragmaSource('1', {
+        legacyShadersProvider: (version) => ({
+            baseUrl: `file:///bundled/${version}`,
+            manifest: { 'synth/noise': { starter: true } },
+            loadEffect: async () => null,
+        }),
+    })
+    assert.equal(byFn.kind, 'host-provider')
+    assert.deepEqual(byFn.manifest, { 'synth/noise': { starter: true } })
+    assert.equal(typeof byFn.loadEffect, 'function')
+
+    assert.throws(() => parseShadersPragma('2.0'), /Invalid shaders pragma version/)
+    assert.throws(() => parseShadersPragma('1.0.01'), /Invalid shaders pragma version/)
+})
+
+test('isolated 1.x editions compile with legacy aliases, enums, bundled Effect stubs, and user.* without mutating 2.x globals', async () => {
+    // Simulate a bundled 1.x Effect base class (esbuild inlines its own Effect class in 1.x bundles).
+    class BundledLegacyEffect {
+        constructor(cfg = {}) {
+            Object.assign(this, cfg)
+            if (cfg.asyncInit) this._configAsyncInit = cfg.asyncInit
+            if (cfg.onUpdate) this._configOnUpdate = cfg.onUpdate
+        }
+        onInit() { this._configOnInit && this._configOnInit.call(this) }
+        onUpdate(e) { return this._configOnUpdate ? this._configOnUpdate.call(this, e) : {} }
+        onDestroy() { this._configOnDestroy && this._configOnDestroy.call(this) }
+        asyncInit(e) { return this._configAsyncInit ? this._configAsyncInit.call(this, e) : Promise.resolve() }
+    }
+
+    const legacyNoiseV1 = new BundledLegacyEffect({
+        name: 'Noise',
+        namespace: 'synth',
+        func: 'noise',
+        starter: true,
+        paramAliases: { legacyScale: 'scaleX' },
+        globals: {
+            scaleX: { type: 'float', default: 75, min: 1, max: 100, uniform: 'scaleX' },
+            mode: { type: 'int', default: 0, choices: { legacyOnlyChoice: 7 }, uniform: 'mode' },
+        },
+        passes: [{ name: 'main', program: 'noise', outputs: { fragColor: 'outputTex' } }],
+        shaders: {
+            noise: {
+                glsl: '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main(){fragColor=vec4(0.9,0.0,0.0,1.0);}',
+                wgsl: '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(0.9,0.0,0.0,1.0); }',
+            },
+        },
+    })
+
+    const legacyAsyncEffect = new BundledLegacyEffect({
+        name: 'LegacyText',
+        namespace: 'synth',
+        func: 'legacyText',
+        starter: true,
+        asyncInit() { return Promise.resolve() },
+        globals: {
+            size: { type: 'float', default: 12, min: 1, max: 64, uniform: 'size' },
+        },
+        passes: [{ name: 'main', program: 'legacyText', outputs: { fragColor: 'outputTex' } }],
+        shaders: {
+            legacyText: {
+                glsl: '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main(){fragColor=vec4(0.5);}',
+                wgsl: '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(0.5); }',
+            },
+        },
+    })
+
+    const legacyNoisePinned = new BundledLegacyEffect({
+        name: 'Noise',
+        namespace: 'synth',
+        func: 'noise',
+        starter: true,
+        globals: {
+            scaleX: { type: 'float', default: 50, min: 1, max: 100, uniform: 'scaleX' },
+        },
+        passes: [{ name: 'main', program: 'noise', outputs: { fragColor: 'outputTex' } }],
+        shaders: {
+            noise: {
+                glsl: '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main(){fragColor=vec4(0.3,0.3,0.0,1.0);}',
+                wgsl: '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(0.3,0.3,0.0,1.0); }',
+            },
+        },
+    })
+
+    const loadCounts = new Map()
+    const provider = (version) => ({
+        manifest: {
+            'synth/noise': { starter: true },
+            'synth/legacyText': { starter: true },
+        },
+        loadEffect: async (effectId) => {
+            const key = `${version}:${effectId}`
+            loadCounts.set(key, (loadCounts.get(key) || 0) + 1)
+            // Yield microtask to verify concurrent load deduplication.
+            await Promise.resolve()
+            if (effectId === 'synth/legacyText') return legacyAsyncEffect
+            if (version === '1.0.353') return legacyNoisePinned
+            return legacyNoiseV1
+        },
+    })
+
+    const renderer = new CanvasRenderer({ legacyShadersProvider: provider })
+    // Snapshot 2.x globals before touching any 1.x pragma edition.
+    const beforeNoiseV2 = getEffect('synth.noise')
+    const beforeOpsKeys = Object.keys(ops).sort()
+    const beforeNoiseAliases = { ...getParamAliases('synth.noise') }
+    const beforeEnumKeys = Object.keys(stdEnums.synth?.noise?.mode || {}).sort()
+    const beforeManifestKeys = Object.keys(renderer._manifest)
+
+    // Load a `user.*` portable effect on the renderer and verify it works inside `shaders 1`.
+    const userTint = new Effect({
+        name: 'myTint',
+        namespace: 'user',
+        func: 'myTint',
+        globals: { gain: { type: 'float', default: 1.0, uniform: 'gain' } },
+        passes: [{ name: 'main', program: 'myTint', inputs: { inputTex: 'inputTex' }, outputs: { fragColor: 'outputTex' } }],
+        shaders: {
+            myTint: {
+                glsl: '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main(){fragColor=vec4(1.0);}',
+                wgsl: '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }',
+            },
+        },
+    })
+    renderer._loadedEffects.set('user/myTint', { namespace: 'user', name: 'myTint', instance: userTint })
+
+    // Concurrent + interleaved edition loads across `1` and `1.0.353`.
+    const dslV1 = 'search synth, user\nshaders 1\ngamut p3\nlet fn = noise\nfn(legacyScale: 12, mode: legacyOnlyChoice).myTint(gain: 0.5).write(o0)\nrender(o0)'
+    const dslV10353 = 'search synth\nshaders 1.0.353\nnoise(scaleX: 22).write(o0)\nrender(o0)'
+    const dslAsync = 'search synth\nshaders 1\nlegacyText(size: 18).write(o0)\nrender(o0)'
+
+    const [ed1a, ed1b, edPinned, edAsync] = await Promise.all([
+        renderer._ensureLegacyEditionForDsl('1', dslV1),
+        renderer._ensureLegacyEditionForDsl('1', dslV1),
+        renderer._ensureLegacyEditionForDsl('1.0.353', dslV10353),
+        renderer._ensureLegacyEditionForDsl('1', dslAsync),
+    ])
+
+    assert.equal(ed1a, ed1b)
+    assert.equal(ed1a, edAsync)
+    assert.notEqual(ed1a, edPinned)
+    assert.equal(loadCounts.get('1:synth/noise'), 1, 'concurrent loads in edition 1 must deduplicate')
+    assert.equal(loadCounts.get('1.0.353:synth/noise'), 1, 'edition 1.0.353 loads independently')
+
+    // Bundled no-op hooks normalized to Effect.prototype, real hooks preserved.
+    assert.equal(legacyNoiseV1.asyncInit, Effect.prototype.asyncInit)
+    assert.equal(legacyNoiseV1.onUpdate, Effect.prototype.onUpdate)
+    assert.notEqual(legacyAsyncEffect.asyncInit, Effect.prototype.asyncInit)
+    assert.equal(typeof legacyAsyncEffect._configAsyncInit, 'function')
+
+    // Compile 1.x programs inside their isolated editions.
+    const { withLegacyEdition } = await import('../src/runtime/shaders-pragma.js')
+    const graphV1 = withLegacyEdition(ed1a, () => compileGraph(dslV1), { userEffects: renderer._loadedEffects })
+    assert.equal(graphV1.shaders, '1')
+    assert.equal(graphV1.gamut, 'p3')
+    assert.equal(graphV1.passes[0].uniforms.scaleX, 12, '1.x legacyScale param alias resolves in edition 1')
+    assert.equal(graphV1.passes[0].uniforms.mode, 7, '1.x legacyOnlyChoice enum resolves in edition 1')
+    assert.equal(graphV1.passes[1].uniforms.gain, 0.5, 'user.* effect resolves alongside shaders 1')
+
+    const graphPinned = withLegacyEdition(edPinned, () => compileGraph(dslV10353), { userEffects: renderer._loadedEffects })
+    assert.equal(graphPinned.shaders, '1.0.353')
+    assert.equal(graphPinned.passes[0].uniforms.scaleX, 22)
+
+    // Verify ZERO mutation of 2.x global registries and renderer state!
+    assert.equal(getEffect('synth.noise'), beforeNoiseV2)
+    assert.equal(getEffect('synth.legacyText'), undefined)
+    assert.deepEqual(Object.keys(ops).sort(), beforeOpsKeys)
+    assert.deepEqual(getParamAliases('synth.noise'), beforeNoiseAliases)
+    assert.equal(checkEffectAlias('synth.legacyText'), null)
+    assert.equal(isStarterOp('synth.legacyText'), false)
+    assert.deepEqual(Object.keys(stdEnums.synth?.noise?.mode || {}).sort(), beforeEnumKeys)
+    assert.deepEqual(Object.keys(renderer._manifest), beforeManifestKeys)
+    assert.equal(renderer._loadedEffects.has('synth/noise'), false)
+    assert.equal(renderer._effectLoadingPromises.size, 0)
+
+    // And a 2.x compile still sees 2.x's choices/aliases only (legacyScale/legacyOnlyChoice do NOT leak).
+    const v2Compiled = compile('search synth\nnoise(scaleX: 8, mode: sharp).write(o0)\nrender(o0)')
+    assert.deepEqual(errors(v2Compiled), [])
+    assert.equal(compile('search synth\nnoise(mode: legacyOnlyChoice).write(o0)').diagnostics.some(d => d.severity === 'error'), true)
+})
+
+// Keep import referenced even if no test adds a global effect directly.
+assert.equal(typeof registerEffect, 'function')
