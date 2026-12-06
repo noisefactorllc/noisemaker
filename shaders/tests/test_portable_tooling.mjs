@@ -18,7 +18,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { build as esbuild } from 'esbuild'
@@ -27,6 +27,9 @@ import {
     legacyCatalogRetired, readCatalogMetadata, readDefinitionJson, readPortableCatalog,
 } from '../../scripts/lib/portable-catalog.mjs'
 import { buildManifest } from '../scripts/generate-shader-manifest.mjs'
+import {
+    PINNED_LEGACY_SHADE_PROJECTION_IDS, SHADE_PROJECTION_RELATIVE, isolatedGitEnv, recordConsumers, recordEffects,
+} from '../../scripts/audit-portable-migration.mjs'
 import { convertEffects, wrapperDrift } from '../../scripts/migrate-portable-effects.mjs'
 import { toPortablePackage } from '../src/portable/definition.js'
 import { capabilityUseOf } from '../src/portable/capabilities.js'
@@ -667,11 +670,11 @@ test('Shade\'s vendored reader keeps every field of a version 2 catalog definiti
             assert.deepEqual(readPass?.[control], value, `pass ${name}: ${control} survives`)
         }
     }
-    const projections = JSON.parse(fs.readFileSync(path.join(ROOT, 'shaders/tests/fixtures/portable/consumers/shade-projection.json'), 'utf8'))
+    const projections = JSON.parse(fs.readFileSync(path.join(ROOT, SHADE_PROJECTION_RELATIVE), 'utf8'))
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-shade-legacy-'))
     const legacyRoot = path.join(scratch, 'effects')
     try {
-        for (const id of ['synth/noise', 'classicNoisedeck/cellNoise', 'synth3d/noise3d']) {
+        for (const id of PINNED_LEGACY_SHADE_PROJECTION_IDS) {
             const dir = legacyEffect(legacyRoot, id)
             assert.equal(fs.existsSync(path.join(dir, 'definition.json')), false, `${id}: pinned legacy baseline has no definition.json`)
             const legacy = await loadEffectDefinition(dir)
@@ -686,11 +689,11 @@ test('Shade\'s vendored reader keeps every field of a version 2 catalog definiti
 
 test('Shade\'s 1.x legacy-reader fixture stays pinned to the baseline after a named effect is converted', async () => {
     const { loadEffectDefinition } = await import('../../vendor/shade-mcp/formats/index.js')
-    const projections = JSON.parse(fs.readFileSync(path.join(ROOT, 'shaders/tests/fixtures/portable/consumers/shade-projection.json'), 'utf8'))
+    const projections = JSON.parse(fs.readFileSync(path.join(ROOT, SHADE_PROJECTION_RELATIVE), 'utf8'))
     const { shapes } = baselineExportShapes()
     const { root, effectsRoot } = engineTree('portable-shade-converted-')
     try {
-        const id = 'synth/noise'
+        const id = PINNED_LEGACY_SHADE_PROJECTION_IDS[0]
         const convertedDir = copyEffect(effectsRoot, id, path.join(EFFECTS_ROOT, ...id.split('/')))
         if (!fs.existsSync(path.join(convertedDir, 'definition.json'))) {
             assert.deepEqual(await convertEffects([id], { effectsRoot, shapes }), [id])
@@ -710,6 +713,61 @@ test('Shade\'s 1.x legacy-reader fixture stays pinned to the baseline after a na
             `${id}: pinned 1.x legacy definition.js still matches Task 1's fixture after conversion`)
     } finally {
         fs.rmSync(root, { recursive: true, force: true })
+    }
+})
+
+test('recordEffects and recordConsumers keep pinned 1.x Shade projections while updating unpinned effects', async () => {
+    const scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'portable-shade-pins-'))
+    const home = path.join(scratch, 'home')
+    fs.mkdirSync(home)
+    const env = isolatedGitEnv(home)
+    const clone = path.join(scratch, 'clone')
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=portable test', '-c', 'user.email=portable-test@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+        { cwd: clone, env, encoding: 'utf8' }).trim()
+    try {
+        execFileSync('git', ['clone', '-q', '--shared', ROOT, clone], { env })
+        const mainHead = execFileSync('git', ['-C', ROOT, 'rev-parse', 'origin/main'], { env, encoding: 'utf8' }).trim()
+        git('update-ref', 'refs/remotes/origin/main', mainHead)
+
+        const projectionPath = path.join(clone, SHADE_PROJECTION_RELATIVE)
+        const before = JSON.parse(fs.readFileSync(projectionPath, 'utf8'))
+        const pinnedId = PINNED_LEGACY_SHADE_PROJECTION_IDS[0]
+        const unpinnedId = 'filter/invert'
+        assert.equal(before[pinnedId].format, 'js', `${pinnedId}: fixture starts as 1.x JS projection`)
+
+        const touchDescription = (id, suffix) => {
+            const defPath = path.join(clone, 'shaders/effects', ...id.split('/'), 'definition.json')
+            const def = JSON.parse(fs.readFileSync(defPath, 'utf8'))
+            def.description = `${def.description}${suffix}`
+            fs.writeFileSync(defPath, `${JSON.stringify(def, null, 2)}\n`)
+            return def.description
+        }
+        touchDescription(pinnedId, ' (pinned probe)')
+        const updatedDescription = touchDescription(unpinnedId, ' (unpinned probe)')
+        git('commit', '-q', '-a', '-m', 'touch pinned and unpinned definitions')
+        const effectCommit = git('rev-parse', 'HEAD')
+
+        await recordEffects(clone, { ids: [pinnedId, unpinnedId], commit: effectCommit, reason: 'probe pinned shade projections' })
+        const afterEffects = JSON.parse(fs.readFileSync(projectionPath, 'utf8'))
+        assert.deepEqual(afterEffects[pinnedId], before[pinnedId], `${pinnedId}: --record --effects preserves pinned 1.x JS projection`)
+        assert.equal(afterEffects[unpinnedId].format, 'json', `${unpinnedId}: --record --effects writes fresh native projection`)
+        assert.equal(afterEffects[unpinnedId].description, updatedDescription, `${unpinnedId}: fresh projection reflects updated definition`)
+
+        git('commit', '-q', '-a', '-m', 'record effect baseline')
+        const shadeIndex = path.join(clone, 'vendor/shade-mcp/formats/index.js')
+        fs.writeFileSync(shadeIndex, `${fs.readFileSync(shadeIndex, 'utf8')}\n// consumer probe\n`)
+        git('commit', '-q', '-a', '-m', 'touch vendored shade parser')
+
+        await recordConsumers(clone)
+        const afterConsumers = JSON.parse(fs.readFileSync(projectionPath, 'utf8'))
+        for (const id of PINNED_LEGACY_SHADE_PROJECTION_IDS) {
+            assert.deepEqual(afterConsumers[id], before[id], `${id}: --record --consumers preserves pinned 1.x JS projection`)
+        }
+        assert.equal(afterConsumers[unpinnedId].format, 'json', `${unpinnedId}: --record --consumers writes native projection`)
+        assert.equal(afterConsumers[unpinnedId].description, updatedDescription, `${unpinnedId}: consumer projection reflects updated definition`)
+        assert.equal(afterConsumers['filter/adjust'].format, 'json', 'filter/adjust: --record --consumers updates unpinned entries')
+    } finally {
+        fs.rmSync(scratch, { recursive: true, force: true })
     }
 })
 
