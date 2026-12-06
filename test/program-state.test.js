@@ -237,9 +237,9 @@ console.log('Testing ProgramState...')
         values: { levels: 4 }
     })
 
-    // Set float value should be converted to int
+    // Set float value should be rounded to int
     state.setValue('step_0', 'levels', 7.8)
-    assert.strictEqual(state.getValue('step_0', 'levels'), 7, 'Float should be truncated to int')
+    assert.strictEqual(state.getValue('step_0', 'levels'), 8, 'Float should be rounded to int')
 
     // Set value above max
     state.setValue('step_0', 'levels', 100)

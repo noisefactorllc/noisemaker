@@ -19820,7 +19820,7 @@
     {
       "id": "curated/1d6lhg",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/1d6lhg.json",
-      "caseSha256": "6a31285a2a48a5af06c9b25afc852b8b6355618be37d694c817e8dc214be54d1",
+      "caseSha256": "6e020159c5c2f3417679c8cb672555f8dc0ea08b8102a2fc53cd8a74ca2affcb",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -22291,7 +22291,7 @@
     {
       "id": "curated/cixssg",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/cixssg.json",
-      "caseSha256": "4a21f5ebe1f8b4a2e9ac410c5a0219df70d0a6c41379f2bb22f2d7eb855bd7dc",
+      "caseSha256": "90c214ffdfc5a7e8f4a40fbd494b9dd1a2cbace858c9066fb4fb57134000311a",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -24365,7 +24365,7 @@
     {
       "id": "curated/k3mmgw",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/k3mmgw.json",
-      "caseSha256": "a9034e4407eea7b59868249d3aa326011c0b7871528c7f77b1fa749b360fd5d9",
+      "caseSha256": "7c9f1f46a0ee87816b6f3427a5f3cca1ee6ef7158c45085027ac4a6a99712cf9",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -27371,7 +27371,7 @@
     {
       "id": "curated/tlmc4w",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/tlmc4w.json",
-      "caseSha256": "83b4cb79fcc29dc58b198e3e0f146da97e1b5df9abb11cd3e8caa98d3e031a7b",
+      "caseSha256": "9d0d350d31a6aa1d21bd0106fe4b600d6d74ea6e39d5155ba050e7fc9515f933",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -28409,7 +28409,7 @@
     {
       "id": "curated/vrdcjg",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/vrdcjg.json",
-      "caseSha256": "3f0e2bd1a3fc03b6f72df641dc227ed1ebd95df8b99f04023ed14680449107ed",
+      "caseSha256": "e43eaf61697b7c767a54526206e65dba86cb074f1b5861cfccbed1fa2647e7b9",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -29039,7 +29039,7 @@
     {
       "id": "curated/yexlqw",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/yexlqw.json",
-      "caseSha256": "2671d0c3ae2c0909bc992760e6bdfbd7d1defba143d1642baf9dfd6502e5884c",
+      "caseSha256": "4c53a438dc95741f6ba8f0ecfc6d5033d4bb2c50bec941e64b5a9af60fa3cd60",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
