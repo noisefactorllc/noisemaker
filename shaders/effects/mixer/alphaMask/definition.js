@@ -10,22 +10,28 @@ export default new Effect({
         "blend"
     ],
     "globals": {
-        "tex": {
+        "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "source b"
+                "label": "source b",
+                "control": "surface",
+                "category": "input"
             }
         },
         "baseTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
                 "label": "mask background",
                 "enabledBy": {
                     "param": "maskMode",
                     "eq": true
-                }
+                },
+                "control": "surface",
+                "category": "input"
             }
         },
         "mix": {
@@ -59,7 +65,7 @@ export default new Effect({
             "program": "alphaMask",
             "inputs": {
                 "inputTex": "inputTex",
-                "tex": "tex",
+                "tex": "blendTex",
                 "baseTex": "baseTex"
             },
             "uniforms": {
@@ -71,6 +77,9 @@ export default new Effect({
             }
         }
     ],
-    "defaultProgram": "search mixer, synth\n\npolygon(smooth: 0, bgAlpha: 0)\n  .write(o0)\n\n noise(scaleX: 100, scaleY: 100)\n  .alphaMask(tex: read(o0))\n  .write(o1)\n",
-    "tiling": "exact"
+    "defaultProgram": "search mixer, synth\n\npolygon(smooth: 0, bgAlpha: 0)\n  .write(o0)\n\n noise(scaleX: 100, scaleY: 100)\n  .alphaMask(blendTex: read(o0))\n  .write(o1)\n",
+    "tiling": "exact",
+    "paramAliases": {
+        "tex": "blendTex"
+    }
 })

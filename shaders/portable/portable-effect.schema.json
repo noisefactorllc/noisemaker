@@ -152,7 +152,8 @@
                 "color",
                 "button",
                 "vector3",
-                "vec3"
+                "vec3",
+                "surface"
               ]
             },
             {
@@ -267,6 +268,14 @@
         "colorModeUniform": {},
         "inheritsSeed": {
           "type": "boolean"
+        },
+        "unset": {
+          "enum": [
+            "chain",
+            "black",
+            "own",
+            "named"
+          ]
         },
         "ui": {
           "$ref": "#/$defs/ui"

@@ -395,8 +395,20 @@ test('channelCombine keeps starter: false from either form, without a new key, a
             tiling: _tiling,
             tilingReason: _tilingReason,
             samplingRadius: _samplingRadius,
-            ...recorded
+            globals: recordedGlobals,
+            ...recordedRest
         } = BASELINE.metadata[id].definition
+        // Strip Portable v2 input-texture metadata added after the pinned 1.x legacy snapshot.
+        const recorded = {
+            ...recordedRest,
+            globals: Object.fromEntries(Object.entries(recordedGlobals).map(([k, spec]) => {
+                if (spec.type !== 'surface') return [k, spec]
+                const { unset: _unset, ui, ...rest } = spec
+                if (!ui) return [k, rest]
+                const { category: _cat, control: _ctrl, ...restUi } = ui
+                return [k, { ...rest, ui: restUi }]
+            })),
+        }
         const load = async () => {
             const exported = (await import(`${pathToFileURL(path.join(dir, 'definition.js')).href}?${process.hrtime.bigint()}`)).default
             return typeof exported === 'function' ? new exported() : exported
@@ -947,13 +959,13 @@ test('generateWrapper compacts synth/remap while preserving exact values, proper
         // Mutating nested objects and arrays in one generated entry must not leak to siblings.
         generated.globals.zone0_v0.default[0] = 99
         generated.globals.zone0_v0.ui.label = 'mutated'
-        generated.globals.zone0_tex.ui.enabledBy.gt = 999
+        generated.globals.zone0Tex.ui.enabledBy.gt = 999
         generated.uniformLayout.zone0_v0.slot = -1
         assert.equal(generated.globals.zone0_v1.default[0], 0, 'sibling vertex array stays independent')
         assert.equal(generated.globals.zone1_v0.default[0], 0, 'cross-zone vertex array stays independent')
         assert.equal(generated.globals.zone0_v1.ui.label, 'verts 2–3', 'sibling ui object stays independent')
         assert.equal(generated.globals.zone1_v0.ui.label, 'verts 0–1', 'cross-zone ui object stays independent')
-        assert.equal(generated.globals.zone1_tex.ui.enabledBy.gt, 1, 'cross-zone enabledBy stays independent')
+        assert.equal(generated.globals.zone1Tex.ui.enabledBy.gt, 1, 'cross-zone enabledBy stays independent')
         assert.equal(generated.uniformLayout.zone0_v1.slot, 11, 'sibling uniformLayout entry stays independent')
         assert.equal(generated.uniformLayout.zone1_v0.slot, 42, 'cross-zone uniformLayout entry stays independent')
     } finally {

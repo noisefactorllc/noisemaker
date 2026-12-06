@@ -14,9 +14,11 @@ export default new Effect({
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "chain",
             "ui": {
                 "label": "diffuse map",
-                "category": "types"
+                "category": "input",
+                "control": "surface"
             }
         },
         "stateSize": {

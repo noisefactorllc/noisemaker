@@ -96,7 +96,7 @@ test('each planned step records its occurrence name and its key name', () => {
 })
 
 test('a step from a chain held by a let records no names: its element is written in the let', () => {
-    const held = steps('let c = perlin().feedback(_id: "fb")\nnoise().blendMode(tex: c).write(o0)')
+    const held = steps('let c = perlin().feedback(_id: "fb")\nnoise().blendMode(blendTex: c).write(o0)')
     const [perlin, feedback] = ['synth.perlin', 'filter.feedback'].map(op => held.find(step => step.op === op))
     assert.ok(perlin && feedback)
     for (const step of [perlin, feedback]) {
@@ -106,7 +106,7 @@ test('a step from a chain held by a let records no names: its element is written
     assert.deepEqual([noise.occurrence, noise.keyName], ['noise_1', 'noise_1'])
     // A let that holds one call, passed as a value, applied, or read twice.
     for (const [source, op] of [
-        ['let t = reactionDiffusion()\nnoise().blendMode(tex: t).write(o0)\nreactionDiffusion().write(o1)', 'synth.reactionDiffusion'],
+        ['let t = reactionDiffusion()\nnoise().blendMode(blendTex: t).write(o0)\nreactionDiffusion().write(o1)', 'synth.reactionDiffusion'],
         ['let y = feedback()\nnoise().y().write(o0)\nnoise().feedback().write(o1)', 'filter.feedback'],
         ['let y = noise()\ny().write(o0)\ny().write(o1)', 'synth.noise']
     ]) {
@@ -119,20 +119,20 @@ test('a step from a chain held by a let records no names: its element is written
     // Elements passed as values inside a let, read once or twice, or applied.
     // Only the elements written outside the let are named.
     for (const [source, written] of [
-        ['let c = perlin().blendMode(tex: noise().feedback())\nnoise().blendMode(tex: c).write(o0)',
+        ['let c = perlin().blendMode(blendTex: noise().feedback())\nnoise().blendMode(blendTex: c).write(o0)',
             ['synth.noise', 'mixer.blendMode']],
-        ['let c = perlin().blendMode(tex: noise().feedback())\nnoise().blendMode(tex: c).write(o0)\nnoise().blendMode(tex: c).write(o1)',
+        ['let c = perlin().blendMode(blendTex: noise().feedback())\nnoise().blendMode(blendTex: c).write(o0)\nnoise().blendMode(blendTex: c).write(o1)',
             ['synth.noise', 'mixer.blendMode', 'synth.noise', 'mixer.blendMode']],
-        ['let c = perlin().blendMode(tex: noise(_id: "inner").feedback())\nnoise().blendMode(tex: c).write(o0)',
+        ['let c = perlin().blendMode(blendTex: noise(_id: "inner").feedback())\nnoise().blendMode(blendTex: c).write(o0)',
             ['synth.noise', 'mixer.blendMode']],
-        ['let y = blendMode(tex: perlin().feedback())\nnoise().y().write(o0)', ['synth.noise']],
+        ['let y = blendMode(blendTex: perlin().feedback())\nnoise().y().write(o0)', ['synth.noise']],
         // The let's call applied two values deep, and as the head of a value.
-        ['let y = bloom()\nnoise().blendMode(tex: perlin().blendMode(tex: solid().y())).write(o0)',
+        ['let y = bloom()\nnoise().blendMode(blendTex: perlin().blendMode(blendTex: solid().y())).write(o0)',
             ['synth.noise', 'synth.perlin', 'synth.solid', 'mixer.blendMode', 'mixer.blendMode']],
-        ['let y = perlin()\nnoise().blendMode(tex: solid().blendMode(tex: y().bloom())).write(o0)',
+        ['let y = perlin()\nnoise().blendMode(blendTex: solid().blendMode(blendTex: y().bloom())).write(o0)',
             ['synth.noise', 'synth.solid', 'filter.bloom', 'mixer.blendMode', 'mixer.blendMode']],
         // An alias renames the effect that the applied let calls, two values deep.
-        ['let y = bloom()\nlet bloom = feedback\nnoise().blendMode(tex: perlin().blendMode(tex: solid().y())).write(o0)',
+        ['let y = bloom()\nlet bloom = feedback\nnoise().blendMode(blendTex: perlin().blendMode(blendTex: solid().y())).write(o0)',
             ['synth.noise', 'synth.perlin', 'synth.solid', 'mixer.blendMode', 'mixer.blendMode']],
         // An alias called outside any let is written where it is called,
         // and so is a part let that a use argument replaces with an alias.
@@ -167,15 +167,15 @@ test('a step in a part body records its use path, and its names count within the
 test('an element written in a use argument that replaces a part\'s let records no names, at any depth', () => {
     const FB = 'part p {\n  let h = feedback();\n  .h()\n}\n'
     for (const [source, written] of [
-        [`${FB}noise().use(p, h: blendMode(tex: perlin())).write(o0)`, ['synth.noise']],
-        [`${FB}noise().use(p, h: blendMode(tex: perlin().feedback())).write(o0)`, ['synth.noise']],
-        [`${FB}noise().use(p, h: blendMode(tex: pick(perlin(), solid()))).write(o0)`, ['synth.noise']],
+        [`${FB}noise().use(p, h: blendMode(blendTex: perlin())).write(o0)`, ['synth.noise']],
+        [`${FB}noise().use(p, h: blendMode(blendTex: perlin().feedback())).write(o0)`, ['synth.noise']],
+        [`${FB}noise().use(p, h: blendMode(blendTex: pick(perlin(), solid()))).write(o0)`, ['synth.noise']],
         // The part body's own blendMode is written in the part, not in a let.
-        ['part p {\n  let h = perlin();\n  .blendMode(tex: h)\n}\nnoise().use(p, h: perlin().blendMode(tex: solid())).write(o0)',
+        ['part p {\n  let h = perlin();\n  .blendMode(blendTex: h)\n}\nnoise().use(p, h: perlin().blendMode(blendTex: solid())).write(o0)',
             ['synth.noise', 'mixer.blendMode']],
-        ['part p {\n  let h = perlin();\n  let g = blendMode(tex: h);\n  .g()\n}\nnoise().use(p, h: solid()).write(o0)', ['synth.noise']],
-        ['part a {\n  let h = feedback();\n  .h()\n}\npart b {\n  .use(a, h: blendMode(tex: solid()))\n}\nnoise().use(b).write(o0)', ['synth.noise']],
-        ['part q {\n  let h = feedback();\n  noise().h().write(o0)\n}\nuse(q, h: blendMode(tex: perlin()))', ['synth.noise']]
+        ['part p {\n  let h = perlin();\n  let g = blendMode(blendTex: h);\n  .g()\n}\nnoise().use(p, h: solid()).write(o0)', ['synth.noise']],
+        ['part a {\n  let h = feedback();\n  .h()\n}\npart b {\n  .use(a, h: blendMode(blendTex: solid()))\n}\nnoise().use(b).write(o0)', ['synth.noise']],
+        ['part q {\n  let h = feedback();\n  noise().h().write(o0)\n}\nuse(q, h: blendMode(blendTex: perlin()))', ['synth.noise']]
     ]) {
         const compiled = compile(program(source))
         assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), [], source)

@@ -20,7 +20,7 @@ import { FEATURES } from '../stability.js'
 import { DISCRETE_INT_LIMIT, isValidDiscreteIntBound } from '../lang/discrete-int.js'
 import { validateTilingDeclaration } from '../portable/tiling-spec.js'
 import {
-    GLOBAL_TYPES, UI_CONTROLS, UI_KEYS, ENABLED_BY_OPS, GLOBAL_SPEC_KEYS, PASS_KEYS,
+    GLOBAL_TYPES, INPUT_TEXTURE_TYPES, UNSET_BEHAVIORS, UI_CONTROLS, UI_KEYS, ENABLED_BY_OPS, GLOBAL_SPEC_KEYS, PASS_KEYS,
     SAMPLER_TYPES, TEXTURE_SPEC_KEYS, TEXTURE_FILTERS, CONDITION_CONTAINER_KEYS,
     DIM_KEYWORDS, FORMATS, DRAW_MODES, PASS_TYPES, FEEDBACK_PREFIX,
     LAYOUT_ENTRY_KEYS as LAYOUT_ENTRY_KEY_LIST,
@@ -719,6 +719,32 @@ function validateGlobals(globals, errors, context) {
 
         if (spec.colorModeUniform !== undefined && (typeof spec.colorModeUniform !== 'string' || !spec.colorModeUniform)) {
             errors.push(`${label}: "colorModeUniform" must be a non-empty string`)
+        }
+
+        if (spec.unset !== undefined) {
+            if (!INPUT_TEXTURE_TYPES.includes(spec.type)) {
+                errors.push(`${label}: "unset" is only valid for surface, volume, or geometry globals`)
+            } else if (!UNSET_BEHAVIORS.includes(spec.unset)) {
+                errors.push(`${label}: "unset" must be one of ${UNSET_BEHAVIORS.join(', ')}`)
+            } else if (spec.unset === 'named') {
+                if (typeof spec.default !== 'string' || !spec.default || spec.default === 'none' || spec.default === 'inputTex') {
+                    errors.push(`${label}: unset "named" requires a named default resource (not "none" or "inputTex")`)
+                }
+            } else if (spec.unset === 'black' || spec.unset === 'own') {
+                if (spec.default !== undefined && spec.default !== 'none') {
+                    errors.push(`${label}: unset "${spec.unset}" requires default "none" (got '${String(spec.default)}')`)
+                }
+            } else if (spec.unset === 'chain') {
+                const directChain = spec.default === 'inputTex'
+                const activeFlagChain = (spec.default === undefined || spec.default === 'none') && typeof spec.colorModeUniform === 'string' && spec.colorModeUniform.length > 0
+                if (!directChain && !activeFlagChain) {
+                    errors.push(`${label}: unset "chain" requires default "inputTex" or default "none" with colorModeUniform`)
+                }
+            }
+        }
+
+        if (spec.ui?.control === 'surface' && !INPUT_TEXTURE_TYPES.includes(spec.type)) {
+            errors.push(`${label}: ui.control "surface" is only valid for surface, volume, or geometry globals`)
         }
 
         if (spec.choices !== undefined) {

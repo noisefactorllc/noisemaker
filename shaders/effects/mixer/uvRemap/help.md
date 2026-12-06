@@ -10,7 +10,7 @@ Uses the color channels of one input as UV coordinates to sample the other input
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
-| tex | surface | none | - | Source B |
+| uvTex | surface | none | - | Source B |
 | mapSource | int | sourceA | sourceA/sourceB | Which input provides the UV map |
 | channel | int | redGreen | redGreen/redBlue/greenBlue | Which color channels to use as U and V |
 | scale | float | 100 | 0-200 | UV scale as percentage (100 = identity mapping) |

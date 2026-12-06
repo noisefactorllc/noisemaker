@@ -18,19 +18,19 @@ In Noisedeck, edit zones directly over the live canvas from the Remap effect. Ex
 4. Set zone names, outline colors, and opacity in the effect controls.
 5. Choose **export remap config** to save the portable map, or **import remap config** to load an existing map.
 
-The canvas editor manages the hidden shape parameters (`zoneN_count`, `zoneN_vP`). Runtime integrations can still apply these parameters through `applyStepParameterValues({ step_N: params })` and wire source surfaces in DSL with `zoneN_tex: read(oN)`. Existing maps and hexadecimal vertex literals remain valid.
+The canvas editor manages the hidden shape parameters (`zoneN_count`, `zoneN_vP`). Runtime integrations can still apply these parameters through `applyStepParameterValues({ step_N: params })` and wire source surfaces in DSL with `zone<N>Tex: read(oN)`. Existing maps and hexadecimal vertex literals remain valid.
 
 ## Parameters
 
 ### General
-- **Zone count**: how many of the eight slots are active (0–8). Slots with `vertices < 3` or with `zoneN_tex` unwired are skipped automatically.
+- **Zone count**: how many of the eight slots are active (0–8). Slots with `vertices < 3` or with `zone<N>Tex` unwired are skipped automatically.
 - **Background**: color for pixels outside every active zone. It also shows through transparent sources and partially transparent zones.
 - **Background alpha**: alpha channel for the background. The output is premultiplied, so a background alpha below 1 leaves the surface partially transparent.
 - **Edge smoothing**: outward feather at polygon boundaries. At 1 the feather is 5% of the shorter canvas side wide (54 px on a 1920×1080 canvas); at the default 0.04 it is about 2 px on that same canvas. The feather only extends outward, so a zone never shrinks, shared edges never show the background, and the same value gives the same pixel width on both axes whatever the aspect ratio. Set it to 0 for hard edges.
 
 ### Zones (1–8)
 For each zone:
-- **Zone N source** (`zoneN_tex`): the engine surface to sample. Wire in DSL with `zoneN_tex: read(oN)`. When unwired (default `"none"`), the zone is skipped.
+- **Zone N source** (`zone<N>Tex`): the engine surface to sample. Wire in DSL with `zone<N>Tex: read(oN)`. When unwired (default `"none"`), the zone is skipped.
 - **Alpha**: per-zone opacity, multiplied with the source's own alpha. Zones with a higher number are composited on top of lower ones.
 - **Vertices** (hidden): vertex count, managed by canvas editing or map import.
 - **verts P–P+1** (hidden): packed `vec4` holding two vertices, managed by canvas editing or map import.

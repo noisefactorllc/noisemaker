@@ -11,6 +11,7 @@ import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { compile, unparse } from '../src/lang/index.js'
+import { registerParamAliases } from '../src/lang/paramAliases.js'
 import { registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums } from '../src/index.js'
 import { compileGraph } from '../src/runtime/compiler.js'
 
@@ -45,6 +46,7 @@ async function register(id) {
         }
     })
     registerOp(name, { name: effect.func, args })
+    if (effect.paramAliases) registerParamAliases(name, effect.paramAliases)
     if (Object.keys(choices).length) mergeIntoEnums({ [namespace]: { [effect.func]: choices } })
     if (effect.enums) mergeIntoEnums(effect.enums)
     if (manifest[id]?.starter) registerStarterOps([name])
@@ -75,7 +77,7 @@ test('an effect call keeps its _id:, and the unparser writes it first among the 
 })
 
 test('an inline starter passed as a value keeps its _id:', () => {
-    const result = compile(`${HEAD}noise(_id: "base").blendMode(tex: noise(_id: "over", octaves: 5)).write(o0)`)
+    const result = compile(`${HEAD}noise(_id: "base").blendMode(blendTex: noise(_id: "over", octaves: 5)).write(o0)`)
     assert.deepEqual(errors(result), [])
     const byId = Object.fromEntries(steps(result).filter(s => s.args?._id).map(s => [s.args._id, s.op]))
     assert.deepEqual(byId, { base: 'synth.noise', over: 'synth.noise' })
@@ -159,7 +161,7 @@ noise(_id: "a").invert().write(o1)`)
 })
 
 test('S010 settles a repeated _id: in traversal order, an inline starter before the call that holds it', () => {
-    const result = compile(`${HEAD}noise().blendMode(_id: "x", tex: noise(_id: "x")).write(o0)`)
+    const result = compile(`${HEAD}noise().blendMode(_id: "x", blendTex: noise(_id: "x")).write(o0)`)
     const warning = result.diagnostics.find(d => d.code === 'S010')
     // blendMode's value `"x"` starts at column 24.
     assert.deepEqual(warning?.location, { line: 2, column: 24 })
@@ -171,8 +173,8 @@ test('a repeated _id: from a let value keeps the same owner after a round trip',
     const marks = result => steps(result).filter(s => s.args?._id === 'n').map(s => [s.temp, s.idDuplicate])
     for (const [source, expected] of [
         [`${HEAD}let y = noise(_id: "n")\nnoise(_id: "n").write(o0)\ny().write(o1)`, [[0, undefined], [2, true]]],
-        [`${HEAD}let t = noise(_id: "n")\nnoise(_id: "n").write(o0)\nnoise().blendMode(_id: "b", tex: t).write(o1)`, [[0, undefined], [3, true]]],
-        [`${HEAD}noise(_id: "n").write(o0)\nlet t = noise(_id: "n")\nnoise().blendMode(_id: "b", tex: t).write(o1)`, [[0, undefined], [3, true]]],
+        [`${HEAD}let t = noise(_id: "n")\nnoise(_id: "n").write(o0)\nnoise().blendMode(_id: "b", blendTex: t).write(o1)`, [[0, undefined], [3, true]]],
+        [`${HEAD}noise(_id: "n").write(o0)\nlet t = noise(_id: "n")\nnoise().blendMode(_id: "b", blendTex: t).write(o1)`, [[0, undefined], [3, true]]],
     ]) {
         const first = compile(source)
         assert.deepEqual(marks(first), expected, source)
@@ -211,8 +213,8 @@ y().invert().write(o1)`)
     assert.ok(errors(twice).some(d => d.code === 'S011'), JSON.stringify(twice.diagnostics))
     assert.ok(!codes(twice).includes('S010'), 'the repeated id is reported once, as S011')
     const asValue = compile(`${HEAD}let t = noise(_id: "t")
-noise().blendMode(tex: t).write(o0)
-noise().blendMode(tex: t).write(o1)`)
+noise().blendMode(blendTex: t).write(o0)
+noise().blendMode(blendTex: t).write(o1)`)
     assert.ok(errors(asValue).some(d => d.code === 'S011'), JSON.stringify(asValue.diagnostics))
     const once = compile(`${HEAD}let y = noise(_id: "n")
 y().write(o0)`)
@@ -239,9 +241,9 @@ registerOp('synth.volumeProbe', { name: 'volumeProbe', args: [{ name: 'volume', 
 registerStarterOps(['synth.volumeProbe'])
 
 test('a read() passed as a value takes no _id:', () => {
-    for (const source of [`${HEAD}noise().blendMode(tex: read(o1, _id: "r")).write(o0)`,
-        `${HEAD}let r = read(o1, _id: "r")\nnoise().blendMode(tex: r).write(o0)`,
-        `${HEAD}noise().blendMode(tex: read3d(vol0, geo0, _id: "r")).write(o0)`,
+    for (const source of [`${HEAD}noise().blendMode(blendTex: read(o1, _id: "r")).write(o0)`,
+        `${HEAD}let r = read(o1, _id: "r")\nnoise().blendMode(blendTex: r).write(o0)`,
+        `${HEAD}noise().blendMode(blendTex: read3d(vol0, geo0, _id: "r")).write(o0)`,
         `${HEAD}volumeProbe(volume: read3d(vol0, _id: "r")).write(o0)`,
         `${HEAD}volumeProbe(volume: read3d(vol0, geo0, _id: "r")).write(o0)`,
         `${HEAD}volumeProbe(geometry: read3d(geo0, _id: "r")).write(o0)`,
@@ -283,7 +285,7 @@ noise(_id: "a").write(o1)`)
 
 const ID_PROGRAMS = [
     `${HEAD}noise(_id: "pond", octaves: 4).invert(_id: "flip").write(o0, _id: "out")`,
-    `${HEAD}noise(_id: "base").blendMode(_id: "mix", tex: noise(_id: "over")).write(o0)`,
+    `${HEAD}noise(_id: "base").blendMode(_id: "mix", blendTex: noise(_id: "over")).write(o0)`,
     `${HEAD}noise().write(o1)\nread(o1, _id: "again").invert(_id: "inv").write(o0)`,
     `${HEAD}noise3d(_id: "vol").write3d(vol0, geo0, _id: "w3")\nread3d(vol0, geo0, _id: "r3").write(o0)`,
     `${HEAD}noise(_id: "n").subchain(name: "s", id: "sc") {\n  .invert(_id: "inner")\n}.write(o0)`,

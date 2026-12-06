@@ -11,11 +11,14 @@ export default new Effect({
         "blur"
     ],
     "globals": {
-        "tex": {
+        "depthTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "source b"
+                "label": "source b",
+                "control": "surface",
+                "category": "input"
             }
         },
         "depthSource": {
@@ -74,7 +77,7 @@ export default new Effect({
             "program": "focusBlur",
             "inputs": {
                 "inputTex": "inputTex",
-                "tex": "tex"
+                "tex": "depthTex"
             },
             "outputs": {
                 "fragColor": "outputTex"
@@ -84,5 +87,8 @@ export default new Effect({
     "tiling": "overlap",
     "samplingRadius": {
         "param": "sampleBias"
+    },
+    "paramAliases": {
+        "tex": "depthTex"
     }
 })

@@ -14,9 +14,11 @@ export default new Effect({
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "own",
             "ui": {
                 "label": "diffuse map",
-                "category": "kernel"
+                "category": "input",
+                "control": "surface"
             }
         },
         "muK": {

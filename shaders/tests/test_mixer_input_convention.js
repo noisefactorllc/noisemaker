@@ -1,11 +1,11 @@
 /**
  * Test to verify two-input mixer effects take the chain input as inputTex and
- * their second surface as tex.
+ * bind their role-named secondary surface input to the shader's tex sampler
+ * while retaining the deprecated `tex` alias.
  *
  * The nd mixers this test first covered were renamed into classicNoisedeck or
  * removed (73ec67c5, a4eeaa88, 9a0fe987), and coalesce and composite later
- * moved into mixer/. It covers every current mixer that declares a `tex`
- * surface parameter in mixer/.
+ * moved into mixer/. It covers every current two-input mixer in mixer/.
  */
 
 import { existsSync, readdirSync } from 'node:fs'
@@ -19,7 +19,10 @@ for (const id of candidates) {
     if (!existsSync(definitionUrl)) continue
     const definition = (await import(definitionUrl.href)).default
     const effect = typeof definition === 'function' ? new definition() : definition
-    if (effect.globals?.tex?.type === 'surface') mixerEffects.push({ name: id, effect })
+    const firstPass = effect.passes?.[0]
+    if (firstPass?.inputs?.inputTex === 'inputTex' && firstPass?.inputs?.tex) {
+        mixerEffects.push({ name: id, effect, secondaryParam: firstPass.inputs.tex })
+    }
 }
 
 function test(name, fn) {
@@ -40,33 +43,36 @@ let failed = 0
 
 
 // Test each mixer effect
-if (mixerEffects.length < 2) {
-    console.error(`✗ FAIL: expected the current two-input mixers, found ${mixerEffects.length}`)
+if (mixerEffects.length < 15) {
+    console.error(`✗ FAIL: expected at least 15 two-input mixers, found ${mixerEffects.length}`)
     failed++
 }
 
-for (const { name, effect } of mixerEffects) {
-    if (test(`${name} - uses inputTex and tex with correct values`, () => {
+for (const { name, effect, secondaryParam } of mixerEffects) {
+    if (test(`${name} - uses inputTex and role-named ${secondaryParam} (with tex alias)`, () => {
         const firstPass = effect.passes[0]
 
         if (!firstPass.inputs) {
             throw new Error(`${name} doesn't have inputs`)
         }
 
-        if (!firstPass.inputs.inputTex) {
-            throw new Error(`${name} doesn't have inputTex in inputs`)
-        }
-
-        if (!firstPass.inputs.tex) {
-            throw new Error(`${name} doesn't have tex in inputs`)
-        }
-
-        if (firstPass.inputs.inputTex !== "inputTex") {
+        if (firstPass.inputs.inputTex !== 'inputTex') {
             throw new Error(`${name} inputTex maps to ${firstPass.inputs.inputTex}, expected "inputTex"`)
         }
 
-        if (firstPass.inputs.tex !== "tex") {
-            throw new Error(`${name} tex maps to ${firstPass.inputs.tex}, expected "tex"`)
+        if (secondaryParam === 'tex') {
+            throw new Error(`${name} still uses role-less parameter name "tex"`)
+        }
+
+        const spec = effect.globals?.[secondaryParam]
+        if (spec?.type !== 'surface') {
+            throw new Error(`${name} secondary input ${secondaryParam} is not a surface global`)
+        }
+        if (spec.ui?.category !== 'input' || spec.ui?.control !== 'surface' || !spec.unset) {
+            throw new Error(`${name}.${secondaryParam} is missing input category, surface control, or unset declaration`)
+        }
+        if (effect.paramAliases?.tex !== secondaryParam) {
+            throw new Error(`${name} paramAliases.tex is ${JSON.stringify(effect.paramAliases?.tex)}, expected ${JSON.stringify(secondaryParam)}`)
         }
     })) {
         passed++

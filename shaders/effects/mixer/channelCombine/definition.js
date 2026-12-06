@@ -13,22 +13,31 @@ export default new Effect({
         "rTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "red source"
+                "label": "red source",
+                "control": "surface",
+                "category": "input"
             }
         },
         "gTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "green source"
+                "label": "green source",
+                "control": "surface",
+                "category": "input"
             }
         },
         "bTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "blue source"
+                "label": "blue source",
+                "control": "surface",
+                "category": "input"
             }
         },
         "rLevel": {

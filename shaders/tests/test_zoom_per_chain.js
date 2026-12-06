@@ -131,7 +131,7 @@ await test('two reactionDiffusions with different zooms get distinct sizes', () 
     const { pipeline } = buildPipeline(
         `search synth, filter
 perlin().write(o0)
-reactionDiffusion(zoom: x4, tex: read(o0)).write(o1)
+reactionDiffusion(zoom: x4, seedTex: read(o0)).write(o1)
 reactionDiffusion(zoom: x16).write(o2)
 render(o2)`
     )

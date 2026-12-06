@@ -134,20 +134,24 @@ export default new Effect({
                 "buttonLabel": "reset"
             }
         },
-        "source": {
+        "seedVol": {
             "type": "volume",
             "default": "vol0",
+            "unset": "named",
             "ui": {
                 "label": "source vol",
-                "category": "input"
+                "category": "input",
+                "control": "surface"
             }
         },
-        "geoSource": {
+        "seedGeo": {
             "type": "geometry",
             "default": "geo0",
+            "unset": "named",
             "ui": {
                 "label": "source geo",
-                "category": "input"
+                "category": "input",
+                "control": "surface"
             }
         },
         "weight": {
@@ -181,7 +185,7 @@ export default new Effect({
             },
             "inputs": {
                 "stateTex": "global_rd_state",
-                "seedTex": "source"
+                "seedTex": "seedVol"
             },
             "outputs": {
                 "color": "global_rd_state"
@@ -229,5 +233,9 @@ export default new Effect({
     "outputTex3d": "global_rd_state",
     "outputGeo": "geoBuffer",
     "tiling": "none",
-    "tilingReason": "reads previous-frame 3D reaction-diffusion state (global_rd_state)"
+    "tilingReason": "reads previous-frame 3D reaction-diffusion state (global_rd_state)",
+    "paramAliases": {
+        "source": "seedVol",
+        "geoSource": "seedGeo"
+    }
 })

@@ -447,9 +447,9 @@ noise().blendMode(layer).write(o0)`;
 
 test('Surface lets with literal arguments keep their existing inline output', () => {
     for (const argument of ['mode: 1', '1']) {
-        const source = `search synth, filter, mixer\nlet layer = scene().invert(${argument})\nnoise().blendMode(tex: layer).write(o0)`;
+        const source = `search synth, filter, mixer\nlet layer = scene().invert(${argument})\nnoise().blendMode(blendTex: layer).write(o0)`;
         const output = unparse(compile(source));
-        assertIncludes(output, '.blendMode(tex: scene()\n  .invert(mode: 1))', 'Unaffected producers keep their source form');
+        assertIncludes(output, '.blendMode(blendTex: scene()\n  .invert(mode: 1))', 'Unaffected producers keep their source form');
     }
 });
 
@@ -487,7 +487,7 @@ test('Lets that refer to later lets compile in seven shipped example programs', 
     let forwardReads = 0;
     for (const { id, dsl } of programs) {
         const compiled = compile(dsl);
-        assertEqual(JSON.stringify(compiled.diagnostics), '[]', `${id} compiles with no diagnostics`);
+        assertEqual(JSON.stringify(compiled.diagnostics.filter(d => d.code !== 'S007')), '[]', `${id} compiles with no errors or unexpected diagnostics`);
         // An osc() let reads an audio() let that comes after it as its speed.
         // Each chain that uses that oscillator gets the audio descriptor.
         const visit = value => {

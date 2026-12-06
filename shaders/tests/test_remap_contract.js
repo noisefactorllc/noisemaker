@@ -37,7 +37,7 @@ await test('synth/remap definition imports and exposes a valid default program',
     assert.match(effect.defaultProgram, /^search synth\n/)
     assert.match(effect.defaultProgram, /remap\(bgColor: #336699, bgAlpha: 1, zoneCount: 8,/)
     for (let zone = 0; zone < 8; zone++) {
-        assert.match(effect.defaultProgram, new RegExp(`zone${zone}_tex: read\\(o[12]\\), zone${zone}_count: 4,`))
+        assert.match(effect.defaultProgram, new RegExp(`zone${zone}Tex: read\\(o[12]\\), zone${zone}_count: 4,`))
     }
     assert.match(effect.defaultProgram, /\)\.write\(o0\)\nrender\(o0\)$/)
 })

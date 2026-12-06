@@ -323,10 +323,10 @@ test('an effect passed as a value inherits a seed only with a seed directive or 
 })
 
 test('a save of a program that does not draw writes its lets as before', () => {
-    const c = compile('search synth, mixer\nlet a = noise()\na().write(o0)\nlet y = noise().blendMode()\nnoise().blendMode(tex: y).write(o1)')
+    const c = compile('search synth, mixer\nlet a = noise()\na().write(o0)\nlet y = noise().blendMode()\nnoise().blendMode(blendTex: y).write(o1)')
     const text = unparse(c)
     assert.match(text, /\n\nnoise\(\)\n  \.write\(o0\)/)
-    assert.match(text, /\.blendMode\(tex: noise\(\)\n  \.blendMode\(\)\)/)
+    assert.match(text, /\.blendMode\(blendTex: noise\(\)\n  \.blendMode\(\)\)/)
 })
 
 test('use arguments for alias and value lets, and a let built from a let call, draw under their own lets', () => {
@@ -503,9 +503,9 @@ test('a save by a let\'s name keeps in-place edits inside objects and arrays, an
         assert.deepEqual(errors(again), [], text)
         return { text, chain: again.plans.at(-1).chain }
     }
-    const blend = saveOf('search synth, mixer\nseed 5\nnoise().write(o1)\nlet b = blendMode(tex: read(o1))\nnoise(octaves: 3).b().write(o0)',
-        chain => { chain.find(step => step.op === 'mixer.blendMode').args.tex.name = 'o2' })
-    assert.equal(blend.chain.find(step => step.op === 'mixer.blendMode').args.tex.name, 'o2', blend.text)
+    const blend = saveOf('search synth, mixer\nseed 5\nnoise().write(o1)\nlet b = blendMode(blendTex: read(o1))\nnoise(octaves: 3).b().write(o0)',
+        chain => { chain.find(step => step.op === 'mixer.blendMode').args.blendTex.name = 'o2' })
+    assert.equal(blend.chain.find(step => step.op === 'mixer.blendMode').args.blendTex.name, 'o2', blend.text)
     const tinted = saveOf('search synth, filter\nseed 5\nlet t = tint(color: #804020)\nnoise().t().write(o0)',
         chain => { chain[1].args.color[0] = 51 / 255 })
     assert.equal(tinted.chain[1].args.color[0], 51 / 255, tinted.text)

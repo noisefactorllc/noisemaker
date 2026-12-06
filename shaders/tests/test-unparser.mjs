@@ -523,13 +523,13 @@ for (const [name, def] of inlineDefinitions) {
 }
 registerStarterOps(['synth.solid', 'synth.noise', 'synth3d.heightmap3d']);
 const inlineOptions = { getEffectDef: name => inlineDefinitions.get(name) };
-const surfaceProgram = 'search synth, filter, synth3d, render\nheightmap3d(heightTex: solid(color: #00ff00).invert(), tex: solid(color: #ff0000)).renderLandscape3d().write(o0)\nrender(o0)';
+const surfaceProgram = 'search synth, filter, synth3d, render\nheightmap3d(heightTex: solid(color: #00ff00).invert(), colorTex: solid(color: #ff0000)).renderLandscape3d().write(o0)\nrender(o0)';
 const semantics = dsl => compile(dsl).plans.map(plan => plan.chain.map(({ op, args, from, temp }) => ({ op, args, from, temp })));
 
 test('Inline height and color chains retain independent producer edits during mode changes', () => {
     const overrides = { 0: { color: [1, 0, 0] }, 2: { color: [0, 0, 1] }, 4: { viewMode: 2 } };
     const result = unparse(compile(surfaceProgram), overrides, inlineOptions);
-    const expected = surfaceProgram.replace('#00ff00', '#ff0000').replace('tex: solid(color: #ff0000)', 'tex: solid(color: #0000ff)')
+    const expected = surfaceProgram.replace('#00ff00', '#ff0000').replace('colorTex: solid(color: #ff0000)', 'colorTex: solid(color: #0000ff)')
         .replace('renderLandscape3d()', 'renderLandscape3d(viewMode: perspective)');
     assert.deepEqual(semantics(result), semantics(expected));
 });

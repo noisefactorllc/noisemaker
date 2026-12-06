@@ -4,6 +4,8 @@ import { CanvasRenderer, compile, registerStarterOps, predictReplacement, replac
 import { ops } from '../src/lang/ops.js'
 import noise from '../effects/synth/noise/definition.js'
 import blendMode from '../effects/mixer/blendMode/definition.js'
+import lighting from '../effects/filter/lighting/definition.js'
+import mashup from '../effects/mixer/mashup/definition.js'
 import flow from '../effects/points/flow/definition.js'
 import dla from '../effects/points/dla/definition.js'
 import physarum from '../effects/points/physarum/definition.js'
@@ -11,10 +13,12 @@ import physarum from '../effects/points/physarum/definition.js'
 const renderer = new CanvasRenderer()
 renderer.registerEffectWithRuntime({ namespace: 'synth', name: 'Noise', instance: noise })
 renderer.registerEffectWithRuntime({ namespace: 'mixer', name: 'BlendMode', instance: blendMode })
+renderer.registerEffectWithRuntime({ namespace: 'mixer', name: 'Mashup', instance: mashup })
+renderer.registerEffectWithRuntime({ namespace: 'filter', name: 'Lighting', instance: lighting })
 for (const [name, instance] of [['Flow', flow], ['Dla', dla], ['Physarum', physarum]]) {
     renderer.registerEffectWithRuntime({ namespace: 'points', name, instance })
 }
-registerStarterOps(['synth.noise'])
+registerStarterOps(['synth.noise', 'mixer.mashup'])
 
 test('retired parameter names fail validation while canonical names compile', () => {
     const retired = compile('search synth\nnoise(xScale: 4).write(o0)')
@@ -71,15 +75,41 @@ test('portable effects reject parameter alias metadata', async () => {
 })
 
 for (const effect of ['flow', 'dla', 'physarum']) {
-    test(`${effect} accepts fieldTex as a deprecated alias for heightTex until 2027-06-01`, () => {
+    test(`${effect} accepts fieldTex as a deprecated alias for heightTex until 2028-06-01`, () => {
         const program = `search synth, points\nnoise().write(o1)\nnoise().${effect}(%s: read(o1)).write(o0)`
         const aliased = compile(program.replace('%s', 'fieldTex'))
         assert.ok(!aliased.diagnostics.some(d => d.severity === 'error'), JSON.stringify(aliased.diagnostics))
         const warning = aliased.diagnostics.find(d => d.code === 'S007')
-        assert.match(warning?.message || '', /param 'fieldTex' is deprecated, use 'heightTex' instead\. Aliases will be removed on 2027-06-01\./)
+        assert.match(warning?.message || '', /param 'fieldTex' is deprecated, use 'heightTex' instead\. Aliases will be removed on 2028-06-01\./)
         const canonical = compile(program.replace('%s', 'heightTex'))
         assert.ok(!canonical.diagnostics.some(d => d.code === 'S007'))
         assert.deepEqual(aliased.plans[1].chain[1].args, canonical.plans[1].chain[1].args)
         assert.equal('fieldTex' in aliased.plans[1].chain[1].args, false)
     })
 }
+
+test('renamed input-texture parameters resolve legacy aliases with S007 until 2028-06-01', () => {
+    const cases = [
+        ['search synth, mixer\nnoise().write(o1)\nnoise().blendMode(tex: read(o1)).write(o0)',
+            'search synth, mixer\nnoise().write(o1)\nnoise().blendMode(blendTex: read(o1)).write(o0)',
+            'tex', 'blendTex'],
+        ['search synth, filter\nnoise().write(o1)\nnoise().lighting(heightMap: read(o1)).write(o0)',
+            'search synth, filter\nnoise().write(o1)\nnoise().lighting(heightTex: read(o1)).write(o0)',
+            'heightMap', 'heightTex'],
+        ['search synth, mixer\nnoise().write(o1)\nmashup(source: read(o1), layer0_tex: read(o1)).write(o0)',
+            'search synth, mixer\nnoise().write(o1)\nmashup(baseTex: read(o1), layer0Tex: read(o1)).write(o0)',
+            'source', 'baseTex'],
+    ]
+    for (const [legacySrc, canonicalSrc, oldName, newName] of cases) {
+        const aliased = compile(legacySrc)
+        assert.ok(!aliased.diagnostics.some(d => d.severity === 'error'), JSON.stringify(aliased.diagnostics))
+        const warnings = aliased.diagnostics.filter(d => d.code === 'S007')
+        assert.ok(warnings.some(w => w.message.includes(`param '${oldName}' is deprecated, use '${newName}' instead. Aliases will be removed on 2028-06-01.`)),
+            JSON.stringify(warnings))
+        const canonical = compile(canonicalSrc)
+        assert.ok(!canonical.diagnostics.some(d => d.code === 'S007'))
+        const stepIdx = aliased.plans[1].chain.length - 2
+        assert.deepEqual(aliased.plans[1].chain[stepIdx].args, canonical.plans[1].chain[stepIdx].args)
+        assert.equal(oldName in aliased.plans[1].chain[stepIdx].args, false)
+    }
+})

@@ -299,7 +299,7 @@ try {
         {
             name: 'branch_blur_3_7_join_2',
             expectedOverlap: 9,
-            dsl: 'search synth, filter, mixer\nnoise().blur(radiusX: 3, radiusY: 3).blendMode(tex: noise().blur(radiusX: 7, radiusY: 7)).blur(radiusX: 2, radiusY: 2).write(o0)\nrender(o0)',
+            dsl: 'search synth, filter, mixer\nnoise().blur(radiusX: 3, radiusY: 3).blendMode(blendTex: noise().blur(radiusX: 7, radiusY: 7)).blur(radiusX: 2, radiusY: 2).write(o0)\nrender(o0)',
         },
     ]
     for (const [preferWebGPU, label] of [[false, 'WebGL2'], [true, 'WebGPU']]) {

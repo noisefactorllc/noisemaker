@@ -126,6 +126,44 @@ if (test(`Every effect whose first pass reads the chain input uses inputTex (${c
 }
 
 
+// Test 6: every in-scope surface/volume/geometry parameter declares input category, surface control, and unset behavior
+const EXCLUDED_CLASSIC = new Set(['classicNoisedeck/cellNoise', 'classicNoisedeck/shapeMixer', 'classicNoisedeck/shapes3d'])
+const VALID_UNSET = new Set(['chain', 'black', 'own', 'named'])
+const inputParams = []
+for (const namespace of readdirSync(effectsRoot).filter((name) => statSync(new URL(name, effectsRoot)).isDirectory())) {
+    for (const name of readdirSync(new URL(`${namespace}/`, effectsRoot))) {
+        const id = `${namespace}/${name}`
+        if (EXCLUDED_CLASSIC.has(id)) continue
+        const definitionUrl = new URL(`${namespace}/${name}/definition.js`, effectsRoot)
+        if (!existsSync(definitionUrl)) continue
+        const effect = instantiate((await import(definitionUrl.href)).default)
+        for (const [param, spec] of Object.entries(effect.globals ?? {})) {
+            if (['surface', 'volume', 'geometry'].includes(spec.type)) {
+                inputParams.push({ id, param, spec })
+            }
+        }
+    }
+}
+if (test(`Every in-scope input texture parameter declares input category, surface control, and unset behavior (${inputParams.length} params)`, () => {
+    const problems = []
+    for (const { id, param, spec } of inputParams) {
+        if (param === 'tex' || param === 'heightMap' || param === 'source' || param === 'geoSource' || /_tex$/.test(param)) {
+            problems.push(`${id}.${param}: non-role name`)
+        }
+        if (spec.ui?.category !== 'input') problems.push(`${id}.${param}: ui.category is ${JSON.stringify(spec.ui?.category)}, expected "input"`)
+        if (spec.ui?.control !== 'surface') problems.push(`${id}.${param}: ui.control is ${JSON.stringify(spec.ui?.control)}, expected "surface"`)
+        if (!VALID_UNSET.has(spec.unset)) problems.push(`${id}.${param}: unset is ${JSON.stringify(spec.unset)}`)
+    }
+    if (problems.length > 0) {
+        throw new Error(problems.join('\n'))
+    }
+})) {
+    passed++
+} else {
+    failed++
+}
+
+
 console.log(`\n============================================================`)
 console.log(`Results: ${passed} passed, ${failed} failed (out of ${passed + failed} tests)`)
 console.log(`============================================================`)

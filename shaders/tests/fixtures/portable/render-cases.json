@@ -9124,7 +9124,7 @@
         "points/heightGrid",
         "render/pointsBillboardRender"
       ],
-      "dsl": "search synth, points, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
+      "dsl": "search synth, points, render\nmigration 4\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         96,
@@ -9143,7 +9143,7 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": "search synth, points, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
+      "withoutTarget": "search synth, points, render\nmigration 4\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
       "seeds": [
         [
           "render.pointsEmit",
@@ -9773,7 +9773,7 @@
         "points/heightGrid",
         "render/pointsBillboardRender"
       ],
-      "dsl": "search synth, points, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).pointsBillboardRender(blendMode: alpha, depositOpacity: 100, viewMode: ortho, shapeMode: star, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
+      "dsl": "search synth, points, render\nmigration 4\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).pointsBillboardRender(blendMode: alpha, depositOpacity: 100, viewMode: ortho, shapeMode: star, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.25), zoom: 0.8, focalDistance: 2, sizeDistance: 4, brightnessDistance: 5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, aperture: 0.5).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         96,
@@ -9792,7 +9792,7 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": "search synth, points, render\nmigration 3\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).write(o0)\nrender(o0)",
+      "withoutTarget": "search synth, points, render\nmigration 4\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 80, heightScale: 25).write(o0)\nrender(o0)",
       "seeds": [
         [
           "render.pointsEmit",
@@ -9921,7 +9921,7 @@
         "points/heightGrid",
         "render/pointsRender"
       ],
-      "dsl": "search synth, points, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 75, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 64, heightScale: 18).pointsRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.25, 0.3), zoom: 0.8, density: 100, intensity: 0, inputIntensity: 0, matteOpacity: 0).write(o0)\nrender(o0)",
+      "dsl": "search synth, points, render\nmigration 4\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 75, height: 2)\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 64, heightScale: 18).pointsRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.25, 0.3), zoom: 0.8, density: 100, intensity: 0, inputIntensity: 0, matteOpacity: 0).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         160,
@@ -9940,7 +9940,7 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": "search synth, points, render\nmigration 3\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 64, heightScale: 18).write(o0)\nrender(o0)",
+      "withoutTarget": "search synth, points, render\nmigration 4\ntestPattern(pattern: gradient).write(o1)\ntestPattern(pattern: colorBars).write(o2)\nsolid().pointsEmit(stateSize: x64).heightGrid(heightTex: read(o1), diffuseTex: read(o2), gridScale: 64, heightScale: 18).write(o0)\nrender(o0)",
       "seeds": [
         [
           "render.pointsEmit",
@@ -10164,7 +10164,7 @@
         "synth3d/heightmap3d",
         "render/renderLandscape3d"
       ],
-      "dsl": "search synth, synth3d, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\nheightmap3d(heightTex: testPattern(pattern: gradient), tex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).renderLandscape3d(filtering: isosurface, viewMode: perspective, rotation: vec3(35.523383, 28.64789, 0), translation: vec3(0, 0.3, 0), zoom: 0.8, lightDirection: vec3(-0.4, 0.85, 0.6)).write(o0)\nrender(o0)",
+      "dsl": "search synth, synth3d, render\nmigration 4\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\nheightmap3d(heightTex: testPattern(pattern: gradient), colorTex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).renderLandscape3d(filtering: isosurface, viewMode: perspective, rotation: vec3(35.523383, 28.64789, 0), translation: vec3(0, 0.3, 0), zoom: 0.8, lightDirection: vec3(-0.4, 0.85, 0.6)).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         96,
@@ -12483,7 +12483,7 @@
         "synth3d/heightmap3d",
         "render/renderLandscape3d"
       ],
-      "dsl": "search synth, synth3d, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\nheightmap3d(heightTex: testPattern(pattern: gradient), tex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).renderLandscape3d(panY: -0.1, rotation: vec3(45, 324.73561, 330), translation: vec3(0, 0, 0), zoom: 0.623713, lightDirection: vec3(-0.634361, 0.549373, 0.543852)).write(o0)\nrender(o0)",
+      "dsl": "search synth, synth3d, render\nmigration 4\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\nheightmap3d(heightTex: testPattern(pattern: gradient), colorTex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).renderLandscape3d(panY: -0.1, rotation: vec3(45, 324.73561, 330), translation: vec3(0, 0, 0), zoom: 0.623713, lightDirection: vec3(-0.634361, 0.549373, 0.543852)).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         96,

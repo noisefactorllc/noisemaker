@@ -38,16 +38,18 @@ const capabilities = composeCatalogCapabilities({
                 "category": "source"
             }
         },
-        "tex": {
+        "spriteTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
                 "label": "sprite",
-                "category": "source",
+                "category": "input",
                 "enabledBy": {
                     "param": "shapeMode",
                     "eq": 0
-                }
+                },
+                "control": "surface"
             }
         },
         "blendMode": {
@@ -385,7 +387,7 @@ const capabilities = composeCatalogCapabilities({
                 ]
             },
             "inputs": {
-                "spriteTex": "tex"
+                "spriteTex": "spriteTex"
             },
             "uniforms": {
                 "shapeMode": "shapeMode",
@@ -485,7 +487,7 @@ const capabilities = composeCatalogCapabilities({
                     "xyzTex": "global_xyz",
                     "rgbaTex": "global_rgba",
                     "orderTex": "depthOrderA",
-                    "spriteTex": "tex",
+                    "spriteTex": "spriteTex",
                     "spriteMeanTex": "spriteMean"
                 },
                 "uniforms": {
@@ -567,7 +569,7 @@ const capabilities = composeCatalogCapabilities({
                     "xyzTex": "global_xyz",
                     "rgbaTex": "global_rgba",
                     "orderTex": "depthOrderA",
-                    "spriteTex": "tex",
+                    "spriteTex": "spriteTex",
                     "spriteMeanTex": "spriteMean"
                 },
                 "uniforms": {
@@ -625,7 +627,7 @@ const capabilities = composeCatalogCapabilities({
                     "xyzTex": "global_xyz",
                     "rgbaTex": "global_rgba",
                     "orderTex": "depthOrderA",
-                    "spriteTex": "tex",
+                    "spriteTex": "spriteTex",
                     "spriteMeanTex": "spriteMean"
                 },
                 "uniforms": {
@@ -729,7 +731,10 @@ const capabilities = composeCatalogCapabilities({
         }
     ],
     "tiling": "none",
-    "tilingReason": "reads shared particle state buffers and scatters billboard geometry across the full frame"
+    "tilingReason": "reads shared particle state buffers and scatters billboard geometry across the full frame",
+    "paramAliases": {
+        "tex": "spriteTex"
+    }
 })
 
 const effect = new class extends Effect {

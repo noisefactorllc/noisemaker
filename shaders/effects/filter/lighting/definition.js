@@ -163,12 +163,14 @@ export default new Effect({
                 }
             }
         },
-        "heightMap": {
+        "heightTex": {
             "type": "surface",
             "default": "inputTex",
+            "unset": "chain",
             "ui": {
                 "label": "height map",
-                "category": "general"
+                "category": "input",
+                "control": "surface"
             }
         }
     },
@@ -178,7 +180,7 @@ export default new Effect({
             "program": "lighting",
             "inputs": {
                 "inputTex": "inputTex",
-                "heightMap": "heightMap"
+                "heightMap": "heightTex"
             },
             "outputs": {
                 "fragColor": "outputTex"
@@ -187,5 +189,8 @@ export default new Effect({
     ],
     "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.lighting(normalStrength: 2)\n.write(o0)",
     "tiling": "none",
-    "tilingReason": "applies resolution-proportional refraction and reflection UV offsets"
+    "tilingReason": "applies resolution-proportional refraction and reflection UV offsets",
+    "paramAliases": {
+        "heightMap": "heightTex"
+    }
 })

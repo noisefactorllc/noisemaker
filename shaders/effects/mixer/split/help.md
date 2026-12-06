@@ -10,7 +10,7 @@ Divides the frame along a straight line, showing source A on one side and source
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
-| tex | surface | none | - | Source B |
+| blendTex | surface | none | - | Source B |
 | position | float | 0 | -1-1 | Offset of the split line from center |
 | rotation | float | 0 | -180-180 | Angle of the split line in degrees |
 | softness | float | 0 | 0-1 | Edge feathering (0 = hard edge) |

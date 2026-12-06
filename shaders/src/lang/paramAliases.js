@@ -6,7 +6,7 @@
  */
 
 /** Hard removal date for all parameter aliases. */
-export const ALIAS_EOL_DATE = '2027-06-01'
+export const ALIAS_EOL_DATE = '2028-06-01'
 
 /**
  * Internal registry.  Shape: { [opName]: { oldName: newName, ... } }

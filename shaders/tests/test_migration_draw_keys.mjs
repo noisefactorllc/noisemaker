@@ -126,9 +126,14 @@ test('all five moved classicNoisedeck effects preserve draw keys, inherited seed
         }
     ]
 
-    // Temporarily register the pre-move ops to measure exact pre-move draws.
+    // Temporarily register the pre-move 1.x ops (using pre-rename `tex` on mixers) to measure exact pre-move draws.
     for (const { oldOp, newOp } of moved) {
-        registerOp(oldOp, ops[newOp])
+        const current = ops[newOp]
+        const preMove = {
+            ...current,
+            args: (current.args || []).map(a => a.name === 'blendTex' ? { ...a, name: 'tex' } : a),
+        }
+        registerOp(oldOp, preMove)
     }
     const beforeByOp = new Map()
     try {

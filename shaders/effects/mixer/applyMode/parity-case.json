@@ -12,5 +12,5 @@
     "synth/solid",
     "mixer/applyMode"
   ],
-  "dsl": "search synth, mixer\ntestPattern(pattern: colorBars).applyMode(tex: solid(color: #804020)).write(o0)\nrender(o0)"
+  "dsl": "search synth, mixer\ntestPattern(pattern: colorBars).applyMode(blendTex: solid(color: #804020)).write(o0)\nrender(o0)"
 }

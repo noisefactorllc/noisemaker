@@ -10,11 +10,14 @@ export default new Effect({
         "blend"
     ],
     "globals": {
-        "tex": {
+        "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "source b"
+                "label": "source b",
+                "control": "surface",
+                "category": "input"
             }
         },
         "invert": {
@@ -88,13 +91,16 @@ export default new Effect({
             "program": "split",
             "inputs": {
                 "inputTex": "inputTex",
-                "tex": "tex"
+                "tex": "blendTex"
             },
             "outputs": {
                 "fragColor": "outputTex"
             }
         }
     ],
-    "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(seed: 2, ridges: true)\n.split(tex: read(o0), softness: 1)\n.write(o1)",
-    "tiling": "exact"
+    "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(seed: 2, ridges: true)\n.split(blendTex: read(o0), softness: 1)\n.write(o1)",
+    "tiling": "exact",
+    "paramAliases": {
+        "tex": "blendTex"
+    }
 })

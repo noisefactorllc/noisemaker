@@ -10,7 +10,7 @@ Classic 2D cellular automata simulation supporting various rule sets including C
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
-| tex | surface | none | - | Texture |
+| seedTex | surface | none | - | Texture |
 | zoom | int | x32 | x1/x2/x4/x8/x16/x32/x64 | Zoom |
 | smoothing | int | constant | constant/linear/hermite/catmullRom3x3/catmullRom4x4/bSpline3x3/bSpline4x4 | Smoothing |
 | seed | float | 1 | 1-100 | Seed |

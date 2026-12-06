@@ -69,6 +69,7 @@ export {
     cloneParamValue,
     isValidIdentifier,
     sanitizeEnumName,
+    getPrimarySurfaceParam,
     hasTexSurfaceParam,
     hasExplicitTexParam,
     getVolGeoParams,

@@ -15,7 +15,7 @@ pressure gradient so the velocity is divergence-free. Renders the dye channel in
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
-| tex | surface | none | - | Optional input surface |
+| forceTex | surface | none | - | Optional input surface |
 | zoom | int | x4 | x1/x2/x4/x8/x16/x32 | Sim resolution divider |
 | iterations | int | 20 | 4-40 | Jacobi pressure iterations |
 | smoothing | int | linear | constant/linear/hermite/catmullRom3x3/catmullRom4x4/bSpline3x3/bSpline4x4 | Display interpolation |

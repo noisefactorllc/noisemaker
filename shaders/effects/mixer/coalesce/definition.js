@@ -11,11 +11,14 @@ export default new Effect({
         "distort"
     ],
     "globals": {
-        "tex": {
+        "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "source b"
+                "label": "source b",
+                "control": "surface",
+                "category": "input"
             }
         },
         "blendMode": {
@@ -173,7 +176,7 @@ export default new Effect({
             "program": "coalesce",
             "inputs": {
                 "inputTex": "inputTex",
-                "tex": "tex"
+                "tex": "blendTex"
             },
             "uniforms": {
                 "mixAmt": "mix"
@@ -183,5 +186,8 @@ export default new Effect({
             }
         }
     ],
-    "tiling": "exact"
+    "tiling": "exact",
+    "paramAliases": {
+        "tex": "blendTex"
+    }
 })

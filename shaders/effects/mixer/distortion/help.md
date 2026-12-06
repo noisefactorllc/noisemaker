@@ -10,7 +10,7 @@ Applies displacement, reflection, and refraction effects between two surfaces us
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
-| tex | surface | none | - | Source B |
+| displacementTex | surface | none | - | Source B |
 | mode | int | refract | displace/refract/reflect | Mode |
 | mapSource | int | sourceB | sourceA/sourceB | Map source |
 | intensity | float | 50 | 0-100 | Intensity |

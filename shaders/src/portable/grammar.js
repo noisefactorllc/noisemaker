@@ -18,7 +18,11 @@ export const GLOBAL_TYPES = /* @__PURE__ */ Object.freeze([
     'string'
 ])
 
-export const UI_CONTROLS = /* @__PURE__ */ Object.freeze(['slider', 'checkbox', 'dropdown', 'color', 'button', 'vector3', 'vec3'])
+export const UI_CONTROLS = /* @__PURE__ */ Object.freeze(['slider', 'checkbox', 'dropdown', 'color', 'button', 'vector3', 'vec3', 'surface'])
+
+export const INPUT_TEXTURE_TYPES = /* @__PURE__ */ Object.freeze(['surface', 'volume', 'geometry'])
+
+export const UNSET_BEHAVIORS = /* @__PURE__ */ Object.freeze(['chain', 'black', 'own', 'named'])
 
 export const UI_KEYS = /* @__PURE__ */ Object.freeze(['label', 'control', 'category', 'hidden', 'hint', 'format', 'buttonLabel', 'enabledBy', 'multiline', 'resetOnChange'])
 
@@ -27,7 +31,7 @@ export const ENABLED_BY_OPS = /* @__PURE__ */ Object.freeze(['eq', 'neq', 'lt', 
 export const GLOBAL_SPEC_KEYS = /* @__PURE__ */ Object.freeze([
     'type', 'default', 'uniform', 'define', 'choices', 'enum', 'displayOrder',
     'min', 'max', 'step', 'zero', 'randMin', 'randMax', 'randChance', 'randChoices',
-    'colorModeUniform', 'inheritsSeed', 'ui'
+    'colorModeUniform', 'inheritsSeed', 'unset', 'ui'
 ])
 
 export const PASS_KEYS = /* @__PURE__ */ Object.freeze([

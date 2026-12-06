@@ -10,7 +10,7 @@ Divides the frame using one of nine geometric patterns, showing source A in one 
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
-| tex | surface | none | - | Source B |
+| blendTex | surface | none | - | Source B |
 | type | int | stripes | checkerboard/concentricRings/dots/grid/hexagons/radialLines/spiral/stripes/triangularGrid | Pattern type |
 | scale | float | 18 | 1-20 | Pattern scale (lower = more repetitions) |
 | thickness | float | 0.5 | 0-1 | Line/dot thickness |

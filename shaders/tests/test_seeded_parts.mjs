@@ -124,15 +124,15 @@ test('parts, uses and maybes are written back as authored, and the round trip is
 })
 
 test('an effect passed as a value in an authored statement is written as authored', () => {
-    const src = 'search synth, mixer, filter\nseed 3\n\nnoise()\n  maybe(0.5) {\n      .edge()\n  }\n  .blendMode(tex: reactionDiffusion(_id: "pond", zoom: x4, feed: rand(20, 40)))\n  .write(o0)'
+    const src = 'search synth, mixer, filter\nseed 3\n\nnoise()\n  maybe(0.5) {\n      .edge()\n  }\n  .blendMode(blendTex: reactionDiffusion(_id: "pond", zoom: x4, feed: rand(20, 40)))\n  .write(o0)'
     const c = compile(src)
     assert.deepEqual(errors(c), [])
     const once = unparse(c)
-    assert.match(once, /\.blendMode\(tex: reactionDiffusion\(_id: "pond", zoom: x4, feed: rand\(20, 40\)\)\)/)
+    assert.match(once, /\.blendMode\(blendTex: reactionDiffusion\(_id: "pond", zoom: x4, feed: rand\(20, 40\)\)\)/)
     assert.equal(unparse(compile(once)), once)
     for (const value of ['noise(scaleX: 40).edge()', 'read(o1)']) {
         const text = unparse(compile(src.replace(/reactionDiffusion\(.*\)\)\)/, `${value})`)))
-        assert.ok(text.includes(`.blendMode(tex: ${value})`), text)
+        assert.ok(text.includes(`.blendMode(blendTex: ${value})`), text)
         assert.equal(unparse(compile(text)), text)
     }
 })
@@ -236,7 +236,7 @@ test('formatSourceStatement preserves from() wrappers, read3d(), and read/write 
     }
     // 4. Nested from() call value inside a part body
     {
-        const src = 'search filter, mixer, synth\nseed 3\npart p {\n    .blendMode(tex: from(synth, noise(scaleX: rand(1, 9))))\n}\nfrom(synth, cell()).use(p).write(o0)'
+        const src = 'search filter, mixer, synth\nseed 3\npart p {\n    .blendMode(blendTex: from(synth, noise(scaleX: rand(1, 9))))\n}\nfrom(synth, cell()).use(p).write(o0)'
         const first = compile(src)
         assert.deepEqual(errors(first), [])
         const text = unparse(first)

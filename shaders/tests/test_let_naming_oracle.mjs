@@ -50,10 +50,10 @@ for (const id of Object.keys(manifest).sort()) {
     if (Object.keys(choices).length) mergeIntoEnums({ [namespace]: { [effect.func]: choices } })
     if (effect.enums) mergeIntoEnums(effect.enums)
     if (manifest[id]?.starter) registerStarterOps([name])
-    // Starters begin chains, filters follow them, and mixers take a `tex:` value.
+    // Starters begin chains, filters follow them, and mixers take a `blendTex:` value.
     if (namespace === 'synth' && manifest[id]?.starter) pools.S.push(effect.func)
     else if (namespace === 'filter' && !manifest[id]?.starter) pools.F.push(effect.func)
-    else if (namespace === 'mixer' && effect.globals?.tex) pools.M.push(effect.func)
+    else if (namespace === 'mixer' && effect.globals?.blendTex) pools.M.push(effect.func)
 }
 
 const HEAD = 'search synth, filter, mixer\n'
@@ -123,8 +123,8 @@ function generator(seed) {
             if (top && ctx.parts?.length && r < 0.25) return useOf(pickOne(ctx.parts), ctx)
             if (r < 0.35 && aliases.length) return `.${pickOne(aliases).name}()`
             if (r < 0.45 && filterLets.length) return `.${pickOne(filterLets).name}()`
-            if (r < 0.55 && mixerLets.length && depth < 3) return `.${pickOne(mixerLets).name}(tex: ${value(ctx, depth)})`
-            if (r < 0.75 && depth < 3) return `.${call(take('M', ctx.form), `tex: ${value(ctx, depth)}`)}`
+            if (r < 0.55 && mixerLets.length && depth < 3) return `.${pickOne(mixerLets).name}(blendTex: ${value(ctx, depth)})`
+            if (r < 0.75 && depth < 3) return `.${call(take('M', ctx.form), `blendTex: ${value(ctx, depth)}`)}`
             return `.${call(take('F', ctx.form), '')}`
         }
         function letExpression(kind, ctx) {
@@ -139,7 +139,7 @@ function generator(seed) {
                     const effect = take('F', form)
                     return { source: call(effect, ''), effect }
                 }
-                return { source: call(take('M', form), `tex: ${value(inner, 1)}`) }
+                return { source: call(take('M', form), `blendTex: ${value(inner, 1)}`) }
             }
             return { source: call(take('M', form), '') }
         }

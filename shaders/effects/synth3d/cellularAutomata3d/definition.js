@@ -139,20 +139,24 @@ export default new Effect({
                 "buttonLabel": "reset"
             }
         },
-        "source": {
+        "seedVol": {
             "type": "volume",
             "default": "vol0",
+            "unset": "named",
             "ui": {
                 "label": "source vol",
-                "category": "input"
+                "category": "input",
+                "control": "surface"
             }
         },
-        "geoSource": {
+        "seedGeo": {
             "type": "geometry",
             "default": "geo0",
+            "unset": "named",
             "ui": {
                 "label": "source geo",
-                "category": "input"
+                "category": "input",
+                "control": "surface"
             }
         },
         "weight": {
@@ -185,7 +189,7 @@ export default new Effect({
             },
             "inputs": {
                 "stateTex": "global_ca_state",
-                "seedTex": "source"
+                "seedTex": "seedVol"
             },
             "outputs": {
                 "color": "global_ca_state"
@@ -234,5 +238,9 @@ export default new Effect({
     "outputGeo": "geoBuffer",
     "defaultProgram": "search synth3d, filter3d, render\n\ncellularAutomata3d(ruleIndex: diamoeba)\n.render3d()\n.write(o0)",
     "tiling": "none",
-    "tilingReason": "reads previous-frame 3D cellular automata state (global_ca_state)"
+    "tilingReason": "reads previous-frame 3D cellular automata state (global_ca_state)",
+    "paramAliases": {
+        "source": "seedVol",
+        "geoSource": "seedGeo"
+    }
 })

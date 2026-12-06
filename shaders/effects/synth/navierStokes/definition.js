@@ -9,12 +9,14 @@ export default new Effect({
         "sim"
     ],
     "globals": {
-        "tex": {
+        "forceTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
                 "label": "texture",
-                "category": "input"
+                "category": "input",
+                "control": "surface"
             }
         },
         "zoom": {
@@ -116,7 +118,7 @@ export default new Effect({
                 "control": "slider",
                 "category": "input",
                 "enabledBy": {
-                    "param": "tex",
+                    "param": "forceTex",
                     "neq": "none"
                 }
             }
@@ -134,7 +136,7 @@ export default new Effect({
                 "control": "slider",
                 "category": "input",
                 "enabledBy": {
-                    "param": "tex",
+                    "param": "forceTex",
                     "neq": "none"
                 }
             }
@@ -151,7 +153,7 @@ export default new Effect({
                 "control": "slider",
                 "category": "input",
                 "enabledBy": {
-                    "param": "tex",
+                    "param": "forceTex",
                     "neq": "none"
                 }
             }
@@ -184,7 +186,7 @@ export default new Effect({
             "program": "nsSplat",
             "inputs": {
                 "bufTex": "global_ns_velocity",
-                "inputTex": "tex"
+                "inputTex": "forceTex"
             },
             "outputs": {
                 "fragColor": "global_ns_velocity"
@@ -247,7 +249,7 @@ export default new Effect({
             "program": "ns",
             "inputs": {
                 "fbTex": "global_ns_smoothed",
-                "inputTex": "tex"
+                "inputTex": "forceTex"
             },
             "outputs": {
                 "fragColor": "outputTex"
@@ -374,7 +376,10 @@ export default new Effect({
             }
         }
     },
-    "defaultProgram": "search synth\n\nnoise(\n  type: hermite,\n  ridges: true,\n  speed: 30,\n  colorMode: mono\n)\n  .write(o0)\n\nnavierStokes(\n  tex: read(o0),\n  dyeDecay: 98,\n  inputForce: 0.5,\n  inputIntensity: 10\n)\n  .write(o1)\n\nrender(o1)",
+    "defaultProgram": "search synth\n\nnoise(\n  type: hermite,\n  ridges: true,\n  speed: 30,\n  colorMode: mono\n)\n  .write(o0)\n\nnavierStokes(\n  forceTex: read(o0),\n  dyeDecay: 98,\n  inputForce: 0.5,\n  inputIntensity: 10\n)\n  .write(o1)\n\nrender(o1)",
     "tiling": "none",
-    "tilingReason": "reads previous-frame fluid simulation state (global_ns_*)"
+    "tilingReason": "reads previous-frame fluid simulation state (global_ns_*)",
+    "paramAliases": {
+        "tex": "forceTex"
+    }
 })

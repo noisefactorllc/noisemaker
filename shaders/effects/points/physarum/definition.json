@@ -13,18 +13,22 @@
             "type": "surface",
             "default": "none",
             "colorModeUniform": "fieldActive",
+            "unset": "chain",
             "ui": {
                 "label": "height map",
-                "category": "general"
+                "category": "input",
+                "control": "surface"
             }
         },
         "diffuseTex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "own",
             "ui": {
                 "label": "diffuse map",
-                "category": "general"
+                "category": "input",
+                "control": "surface"
             }
         },
         "moveSpeed": {

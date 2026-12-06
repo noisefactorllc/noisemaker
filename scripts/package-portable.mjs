@@ -79,7 +79,20 @@ export function zipEntries(entries) {
     let offset = 0
     if (entries.length > 0xffff) throw new Error('too many files for a ZIP archive without ZIP64')
     for (const [name, file] of entries) {
-        const data = fs.readFileSync(file)
+        let data = fs.readFileSync(file)
+        // Catalog definitions may carry catalog-only paramAliases; Portable
+        // packages reject paramAliases on load, so strip it when packaging.
+        if (name === 'definition.json') {
+            try {
+                const parsed = JSON.parse(data.toString('utf8'))
+                if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'paramAliases')) {
+                    const { paramAliases: _aliases, ...portable } = parsed
+                    data = Buffer.from(`${JSON.stringify(portable, null, 4)}\n`, 'utf8')
+                }
+            } catch {
+                // Keep raw bytes so malformed JSON still surfaces on load.
+            }
+        }
         const compressed = deflateRawSync(data, { level: 9 })
         const nameBytes = Buffer.from(name, 'utf8')
         const { time, date } = dosDateTime(fs.statSync(file).mtime)

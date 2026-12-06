@@ -10,11 +10,14 @@ export default new Effect({
         "blend"
     ],
     "globals": {
-        "tex": {
+        "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "source b"
+                "label": "source b",
+                "control": "surface",
+                "category": "input"
             }
         },
         "mode": {
@@ -187,13 +190,16 @@ export default new Effect({
             "program": "thresholdMix",
             "inputs": {
                 "inputTex": "inputTex",
-                "tex": "tex"
+                "tex": "blendTex"
             },
             "outputs": {
                 "fragColor": "outputTex"
             }
         }
     ],
-    "defaultProgram": "search mixer, synth\n\nnoise()\n.write(o0)\n\nsolid(color: #000000)\n.thresholdMix(tex: read(o0))\n.write(o1)\n",
-    "tiling": "exact"
+    "defaultProgram": "search mixer, synth\n\nnoise()\n.write(o0)\n\nsolid(color: #000000)\n.thresholdMix(blendTex: read(o0))\n.write(o1)\n",
+    "tiling": "exact",
+    "paramAliases": {
+        "tex": "blendTex"
+    }
 })

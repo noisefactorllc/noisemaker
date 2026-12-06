@@ -75,6 +75,7 @@ export function buildPortableSchema() {
             enum: STRING,
             displayOrder: { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 } },
             inheritsSeed: BOOLEAN,
+            unset: { enum: [...grammar.UNSET_BEHAVIORS] },
             ui: { $ref: '#/$defs/ui' },
         }),
         required: ['type'],

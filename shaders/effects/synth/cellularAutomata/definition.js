@@ -9,12 +9,14 @@ export default new Effect({
         "sim"
     ],
     "globals": {
-        "tex": {
+        "seedTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
                 "label": "texture",
-                "category": "input"
+                "category": "input",
+                "control": "surface"
             }
         },
         "zoom": {
@@ -151,7 +153,7 @@ export default new Effect({
                 "control": "slider",
                 "category": "input",
                 "enabledBy": {
-                    "param": "tex",
+                    "param": "seedTex",
                     "neq": "none"
                 }
             },
@@ -174,7 +176,7 @@ export default new Effect({
             "program": "caFb",
             "inputs": {
                 "bufTex": "global_ca_state",
-                "tex": "tex"
+                "tex": "seedTex"
             },
             "outputs": {
                 "fragColor": "global_ca_state"
@@ -187,7 +189,7 @@ export default new Effect({
                 "fbTex": "global_ca_state",
                 "prevFrameTex": "global_ca_state",
                 "bufTex": "global_ca_state",
-                "tex": "tex"
+                "tex": "seedTex"
             },
             "outputs": {
                 "fragColor": "outputTex"
@@ -285,5 +287,8 @@ export default new Effect({
         }
     },
     "tiling": "none",
-    "tilingReason": "reads previous-frame cellular automata state (global_ca_state)"
+    "tilingReason": "reads previous-frame cellular automata state (global_ca_state)",
+    "paramAliases": {
+        "tex": "seedTex"
+    }
 })

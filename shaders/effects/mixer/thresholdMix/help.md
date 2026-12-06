@@ -10,7 +10,7 @@ Mixes two input textures using a threshold-based mask derived from one of the in
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
-| tex | surface | none | - | Source B |
+| blendTex | surface | none | - | Source B |
 | mode | int | luminance | luminance/rgb | Threshold mode |
 | quantize | int | 0 | 0-8 | Posterization bands (0 = disabled) |
 | mapSource | int | sourceB | sourceA/sourceB | Which input provides threshold values |

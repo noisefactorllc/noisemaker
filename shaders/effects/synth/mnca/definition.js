@@ -9,12 +9,14 @@ export default new Effect({
         "sim"
     ],
     "globals": {
-        "tex": {
+        "seedTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
                 "label": "texture",
-                "category": "input"
+                "category": "input",
+                "control": "surface"
             }
         },
         "zoom": {
@@ -102,7 +104,7 @@ export default new Effect({
                 "control": "slider",
                 "category": "input",
                 "enabledBy": {
-                    "param": "tex",
+                    "param": "seedTex",
                     "neq": "none"
                 }
             },
@@ -276,7 +278,7 @@ export default new Effect({
             "program": "mncaFb",
             "inputs": {
                 "bufTex": "global_mnca_state",
-                "seedTex": "tex"
+                "seedTex": "seedTex"
             },
             "outputs": {
                 "fragColor": "global_mnca_state"
@@ -289,7 +291,7 @@ export default new Effect({
                 "fbTex": "global_mnca_state",
                 "prevFrameTex": "global_mnca_state",
                 "bufTex": "global_mnca_state",
-                "seedTex": "tex"
+                "seedTex": "seedTex"
             },
             "outputs": {
                 "fragColor": "outputTex"
@@ -399,5 +401,8 @@ export default new Effect({
         }
     },
     "tiling": "none",
-    "tilingReason": "reads previous-frame cellular automata state (global_mnca_state)"
+    "tilingReason": "reads previous-frame cellular automata state (global_mnca_state)",
+    "paramAliases": {
+        "tex": "seedTex"
+    }
 })

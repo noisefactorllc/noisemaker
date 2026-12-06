@@ -329,7 +329,7 @@ test('computeProgramOverlap handles chains, branches, multipass effects, renderS
     // Branching DAG: max(3, 7) + 2 = 9 (NOT 3 + 7 + 2 = 12)
     const branchDsl = [
         'search synth, filter, mixer',
-        'noise().blur(radiusX: 3, radiusY: 3).blendMode(tex: noise().blur(radiusX: 7, radiusY: 7)).blur(radiusX: 2, radiusY: 2).write(o0)',
+        'noise().blur(radiusX: 3, radiusY: 3).blendMode(blendTex: noise().blur(radiusX: 7, radiusY: 7)).blur(radiusX: 2, radiusY: 2).write(o0)',
         'render(o0)',
     ].join('\n')
     const branch = computeProgramOverlap(branchDsl)
@@ -383,7 +383,7 @@ test('computeProgramOverlap handles chains, branches, multipass effects, renderS
     assert.deepEqual({ canTile: degaussRes.canTile, overlap: degaussRes.overlap }, { canTile: true, overlap: 256 })
     const strokesRes = computeProgramOverlap('search synth, filter\nnoise().strokes().write(o0)\nrender(o0)')
     assert.deepEqual({ canTile: strokesRes.canTile, overlap: strokesRes.overlap }, { canTile: true, overlap: 24 })
-    const distortionRes = computeProgramOverlap('search synth, mixer\nnoise().write(o1)\nnoise().distortion(tex: read(o1)).write(o0)\nrender(o0)')
+    const distortionRes = computeProgramOverlap('search synth, mixer\nnoise().write(o1)\nnoise().distortion(displacementTex: read(o1)).write(o0)\nrender(o0)')
     assert.equal(distortionRes.canTile, false, 'distortion() must block tiling')
     assert.equal(distortionRes.overlap, null)
     assert.ok(distortionRes.blockers.length > 0 && distortionRes.blockers[0].reason.length > 0)

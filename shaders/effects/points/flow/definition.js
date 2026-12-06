@@ -14,18 +14,22 @@ export default new Effect({
             "type": "surface",
             "default": "none",
             "colorModeUniform": "fieldActive",
+            "unset": "chain",
             "ui": {
                 "label": "height map",
-                "category": "agents"
+                "category": "input",
+                "control": "surface"
             }
         },
         "diffuseTex": {
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "own",
             "ui": {
                 "label": "diffuse map",
-                "category": "agents"
+                "category": "input",
+                "control": "surface"
             }
         },
         "stateSize": {

@@ -11,11 +11,14 @@ export default new Effect({
         "distort"
     ],
     "globals": {
-        "tex": {
+        "displacementTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "source b"
+                "label": "source b",
+                "control": "surface",
+                "category": "input"
             }
         },
         "mapSource": {
@@ -120,14 +123,17 @@ export default new Effect({
             "program": "distortion",
             "inputs": {
                 "inputTex": "inputTex",
-                "tex": "tex"
+                "tex": "displacementTex"
             },
             "outputs": {
                 "fragColor": "outputTex"
             }
         }
     ],
-    "defaultProgram": "search mixer, synth\n\ncell()\n.write(o0)\n\nnoise(ridges: true)\n.distortion(tex: read(o0))\n.write(o1)",
+    "defaultProgram": "search mixer, synth\n\ncell()\n.write(o0)\n\nnoise(ridges: true)\n.distortion(displacementTex: read(o0))\n.write(o1)",
     "tiling": "none",
-    "tilingReason": "default refract mode displaces UV coordinates by normal.xy * intensity * 0.0125 (up to 0.625 of the full frame) and wraps across full-frame edges (distortion.glsl:127-128)"
+    "tilingReason": "default refract mode displaces UV coordinates by normal.xy * intensity * 0.0125 (up to 0.625 of the full frame) and wraps across full-frame edges (distortion.glsl:127-128)",
+    "paramAliases": {
+        "tex": "displacementTex"
+    }
 })

@@ -13,15 +13,21 @@ export default new Effect({
         "heightTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "height image"
+                "label": "height image",
+                "control": "surface",
+                "category": "input"
             }
         },
-        "tex": {
+        "colorTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "color image"
+                "label": "color image",
+                "control": "surface",
+                "category": "input"
             }
         },
         "volumeSize": {
@@ -86,7 +92,7 @@ export default new Effect({
             },
             "inputs": {
                 "heightTex": "heightTex",
-                "tex": "tex"
+                "tex": "colorTex"
             },
             "outputs": {
                 "color": "volumeCache",
@@ -122,7 +128,10 @@ export default new Effect({
     },
     "outputTex3d": "volumeCache",
     "outputGeo": "geoBuffer",
-    "defaultProgram": "search synth, synth3d, render\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(panY: -0.18).write(o0)\nrender(o0)",
+    "defaultProgram": "search synth, synth3d, render\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), colorTex: read(o2)).renderLandscape3d(panY: -0.18).write(o0)\nrender(o0)",
     "tiling": "none",
-    "tilingReason": "samples the full 2D height and color input textures across all 3D volume columns"
+    "tilingReason": "samples the full 2D height and color input textures across all 3D volume columns",
+    "paramAliases": {
+        "tex": "colorTex"
+    }
 })

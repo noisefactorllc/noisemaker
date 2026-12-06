@@ -118,12 +118,12 @@ test('a replacement effect under the same id gets new state', () => {
     assert.equal(keys(before).filter(key => keys(after).includes(key)).length, 0)
 })
 
-const BASE = 'perlin().write(o1)\nnoise().blendMode(tex: reactionDiffusion(_id: "pond", zoom: x4)).feedback(_id: "loop").write(o0)'
+const BASE = 'perlin().write(o1)\nnoise().blendMode(blendTex: reactionDiffusion(_id: "pond", zoom: x4)).feedback(_id: "loop").write(o0)'
 const EDITS = {
     'a chain is inserted before its chain': `solid(color: #ff0000).write(o2)\n${BASE}`,
-    'an effect is inserted before it': 'perlin().write(o1)\nnoise().invert().blendMode(tex: reactionDiffusion(_id: "pond", zoom: x4)).invert().feedback(_id: "loop").write(o0)',
-    'an earlier chain is deleted': 'noise().blendMode(tex: reactionDiffusion(_id: "pond", zoom: x4)).feedback(_id: "loop").write(o0)',
-    'the chains are reordered': 'noise().blendMode(tex: reactionDiffusion(_id: "pond", zoom: x4)).feedback(_id: "loop").write(o0)\nperlin().write(o1)'
+    'an effect is inserted before it': 'perlin().write(o1)\nnoise().invert().blendMode(blendTex: reactionDiffusion(_id: "pond", zoom: x4)).invert().feedback(_id: "loop").write(o0)',
+    'an earlier chain is deleted': 'noise().blendMode(blendTex: reactionDiffusion(_id: "pond", zoom: x4)).feedback(_id: "loop").write(o0)',
+    'the chains are reordered': 'noise().blendMode(blendTex: reactionDiffusion(_id: "pond", zoom: x4)).feedback(_id: "loop").write(o0)\nperlin().write(o1)'
 }
 
 for (const [edit, body] of Object.entries(EDITS)) {

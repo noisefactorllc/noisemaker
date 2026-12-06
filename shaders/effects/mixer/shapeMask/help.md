@@ -10,7 +10,7 @@ Uses a signed distance field to divide the frame into inside and outside regions
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
-| tex | surface | none | - | Source B (outside shape) |
+| blendTex | surface | none | - | Source B (outside shape) |
 | invert | int | sourceA | sourceA/sourceB | Which source fills the shape interior |
 | shape | int | circle | circle/triangle/square/pentagon/hexagon/flower/ring/star | Shape type |
 | radius | float | 0.7 | 0–1 | Shape size |

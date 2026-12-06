@@ -32,16 +32,18 @@
                 "category": "source"
             }
         },
-        "tex": {
+        "spriteTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
                 "label": "sprite",
-                "category": "source",
+                "category": "input",
                 "enabledBy": {
                     "param": "shapeMode",
                     "eq": 0
-                }
+                },
+                "control": "surface"
             }
         },
         "blendMode": {
@@ -974,7 +976,7 @@
                 ]
             },
             "inputs": {
-                "spriteTex": "tex"
+                "spriteTex": "spriteTex"
             },
             "uniforms": {
                 "shapeMode": "shapeMode",
@@ -1070,7 +1072,7 @@
                 "xyzTex": "global_xyz",
                 "rgbaTex": "global_rgba",
                 "orderTex": "depthOrderA",
-                "spriteTex": "tex",
+                "spriteTex": "spriteTex",
                 "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -1132,7 +1134,7 @@
                 "xyzTex": "global_xyz",
                 "rgbaTex": "global_rgba",
                 "orderTex": "depthOrderA",
-                "spriteTex": "tex",
+                "spriteTex": "spriteTex",
                 "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -1209,7 +1211,7 @@
                 "xyzTex": "global_xyz",
                 "rgbaTex": "global_rgba",
                 "orderTex": "depthOrderA",
-                "spriteTex": "tex",
+                "spriteTex": "spriteTex",
                 "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -1261,7 +1263,7 @@
                 "xyzTex": "global_xyz",
                 "rgbaTex": "global_rgba",
                 "orderTex": "depthOrderA",
-                "spriteTex": "tex",
+                "spriteTex": "spriteTex",
                 "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -1313,7 +1315,7 @@
                 "xyzTex": "global_xyz",
                 "rgbaTex": "global_rgba",
                 "orderTex": "depthOrderA",
-                "spriteTex": "tex",
+                "spriteTex": "spriteTex",
                 "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -1368,7 +1370,7 @@
                 "xyzTex": "global_xyz",
                 "rgbaTex": "global_rgba",
                 "orderTex": "depthOrderA",
-                "spriteTex": "tex",
+                "spriteTex": "spriteTex",
                 "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -1423,7 +1425,7 @@
                 "xyzTex": "global_xyz",
                 "rgbaTex": "global_rgba",
                 "orderTex": "depthOrderA",
-                "spriteTex": "tex",
+                "spriteTex": "spriteTex",
                 "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -1478,7 +1480,7 @@
                 "xyzTex": "global_xyz",
                 "rgbaTex": "global_rgba",
                 "orderTex": "depthOrderA",
-                "spriteTex": "tex",
+                "spriteTex": "spriteTex",
                 "spriteMeanTex": "spriteMean"
             },
             "uniforms": {
@@ -1579,5 +1581,8 @@
         }
     ],
     "tiling": "none",
-    "tilingReason": "reads shared particle state buffers and scatters billboard geometry across the full frame"
+    "tilingReason": "reads shared particle state buffers and scatters billboard geometry across the full frame",
+    "paramAliases": {
+        "tex": "spriteTex"
+    }
 }

@@ -10,12 +10,15 @@ export default new Effect({
         "color"
     ],
     "globals": {
-        "tex": {
+        "blendTex": {
             "type": "surface",
             "default": "none",
             "uniform": "tex",
+            "unset": "black",
             "ui": {
-                "label": "source b"
+                "label": "source b",
+                "control": "surface",
+                "category": "input"
             }
         },
         "blendMode": {
@@ -105,7 +108,7 @@ export default new Effect({
             "program": "composite",
             "inputs": {
                 "inputTex": "inputTex",
-                "tex": "tex"
+                "tex": "blendTex"
             },
             "uniforms": {
                 "mixAmt": "mix"
@@ -115,5 +118,8 @@ export default new Effect({
             }
         }
     ],
-    "tiling": "exact"
+    "tiling": "exact",
+    "paramAliases": {
+        "tex": "blendTex"
+    }
 })

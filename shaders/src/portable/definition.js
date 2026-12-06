@@ -22,7 +22,7 @@
 
 import {
     PORTABLE_FORMAT, PORTABLE_VERSION, MARKER_KEYS, DECLARATIVE_TOP_LEVEL_KEYS,
-    LIFECYCLE_KEYS, RUNTIME_STATE_KEYS, GLOBAL_SPEC_KEYS, GLOBAL_TYPES, UI_KEYS,
+    LIFECYCLE_KEYS, RUNTIME_STATE_KEYS, GLOBAL_SPEC_KEYS, GLOBAL_TYPES, INPUT_TEXTURE_TYPES, UNSET_BEHAVIORS, UI_KEYS,
     UI_CONTROLS, PASS_KEYS, PASS_TYPES, DRAW_MODES, TEXTURE_SPEC_KEYS, FORMATS,
     TEXTURE_FILTERS, RESERVED_KEYS, IDENTIFIER_PATTERN, INERT_PASS_KEYS, INERT_DIM_SPEC_KEYS, INERT_PIPELINE_INPUTS,
     CAPABILITY_ID_PATTERN, CAPABILITY_KEYS, BINDING_KINDS, PACKAGE_ONLY_KEYS,
@@ -145,6 +145,13 @@ function checkGlobals(globals, diagnostics) {
         unknownFields(spec, GLOBAL_SPEC_KEYS, path, diagnostics)
         if (spec.type === undefined) diagnostics.push(diagnostic('missing-field', `${path}.type`, `${path}.type is required`))
         checkEnum(spec.type, GLOBAL_TYPES, `${path}.type`, diagnostics)
+        if (spec.unset !== undefined) {
+            if (spec.type !== undefined && GLOBAL_TYPES.includes(spec.type) && !INPUT_TEXTURE_TYPES.includes(spec.type)) {
+                diagnostics.push(diagnostic('invalid-value', `${path}.unset`, `${path}.unset is only valid for surface, volume, or geometry parameters`))
+            } else {
+                checkEnum(spec.unset, UNSET_BEHAVIORS, `${path}.unset`, diagnostics)
+            }
+        }
         if (spec.ui !== undefined) {
             if (!isRecord(spec.ui)) {
                 diagnostics.push(diagnostic('invalid-value', `${path}.ui`, `${path}.ui must be an object`))

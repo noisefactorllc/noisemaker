@@ -10,11 +10,14 @@ export default new Effect({
         "color"
     ],
     "globals": {
-        "tex": {
+        "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "source b"
+                "label": "source b",
+                "control": "surface",
+                "category": "input"
             }
         },
         "mode": {
@@ -80,7 +83,7 @@ export default new Effect({
             "program": "blendMode",
             "inputs": {
                 "inputTex": "inputTex",
-                "tex": "tex"
+                "tex": "blendTex"
             },
             "uniforms": {
                 "mixAmt": "mix"
@@ -90,6 +93,9 @@ export default new Effect({
             }
         }
     ],
-    "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin()\n.blendMode(tex: read(o0), mode: phoenix)\n.write(o1)",
-    "tiling": "exact"
+    "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin()\n.blendMode(blendTex: read(o0), mode: phoenix)\n.write(o1)",
+    "tiling": "exact",
+    "paramAliases": {
+        "tex": "blendTex"
+    }
 })

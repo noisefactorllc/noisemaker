@@ -136,7 +136,7 @@ test('rewriting an argument between positional and named form changes no draw', 
 
 test('swapping the effect under a name changes that element\'s draws only', () => {
     const before = run('seed 3\nnoise().tint(alpha: rand()).write(o0)\nnoise(scaleX: rand(1, 9)).write(o1)')
-    const after = run('seed 3\nnoise().blendMode(tex: solid(), mix: rand(0, 100)).write(o0)\nnoise(scaleX: rand(1, 9)).write(o1)')
+    const after = run('seed 3\nnoise().blendMode(blendTex: solid(), mix: rand(0, 100)).write(o0)\nnoise(scaleX: rand(1, 9)).write(o1)')
     assert.ok(changed(before, after).every(key => key.startsWith('filter.tint@tint_1/') || key.startsWith('mixer.blendMode@blendMode_1/')), changed(before, after).join(' '))
     assert.equal(after.draws.get('synth.noise@noise_2/scaleX'), before.draws.get('synth.noise@noise_2/scaleX'))
 })

@@ -15,9 +15,11 @@ export default new Effect({
             "type": "surface",
             "default": "none",
             "colorModeUniform": "diffuseActive",
+            "unset": "own",
             "ui": {
                 "label": "diffuse map",
-                "category": "fractal"
+                "category": "input",
+                "control": "surface"
             }
         },
         "stateSize": {

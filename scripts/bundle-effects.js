@@ -53,21 +53,30 @@ function isStarterEffect(effectDef) {
 }
 
 /**
- * Check if effect has a tex surface parameter
+ * Return the name of an effect's primary surface parameter, if any.
  */
-function hasTexSurfaceParam(effectDef) {
-    if (!effectDef || !effectDef.globals) return false
-    const texSpec = effectDef.globals.tex
-    return texSpec && texSpec.type === 'surface'
+function getPrimarySurfaceParam(effectDef) {
+    if (!effectDef || !effectDef.globals) return null
+    if (effectDef.globals.tex?.type === 'surface') return 'tex'
+    for (const [key, spec] of Object.entries(effectDef.globals)) {
+        if (spec?.type === 'surface') return key
+    }
+    return null
 }
 
 /**
- * Check if effect has explicit tex parameter (not inputTex default)
+ * Check if effect has a surface input parameter
+ */
+function hasTexSurfaceParam(effectDef) {
+    return getPrimarySurfaceParam(effectDef) !== null
+}
+
+/**
+ * Check if effect has explicit surface parameter (not inputTex default)
  */
 function hasExplicitTexParam(effectDef) {
-    if (!effectDef || !effectDef.globals) return false
-    const texSpec = effectDef.globals.tex
-    return texSpec && texSpec.type === 'surface' && texSpec.default !== 'inputTex'
+    const key = getPrimarySurfaceParam(effectDef)
+    return Boolean(key && effectDef.globals[key]?.default !== 'inputTex')
 }
 
 /**
@@ -156,6 +165,7 @@ function buildDslSource(effectDef) {
     }
 
     const starter = isStarterEffect(effectDef)
+    const primarySurface = getPrimarySurfaceParam(effectDef)
     const hasTex = hasTexSurfaceParam(effectDef)
     const hasExplicitTex = hasExplicitTexParam(effectDef)
     const { volParam, geoParam } = getVolGeoParams(effectDef)
@@ -168,12 +178,12 @@ function buildDslSource(effectDef) {
         return `search synth3d, filter3d, render\n\nnoise3d(volumeSize: x32)\n  .write3d(vol0, geo0)\n\n${funcName}(${volParam}: read3d(vol0, geo0), ${geoParam}: read3d(vol0, geo0))\n  .render3d()\n  .write(o0)\n\nrender(o0)`
     }
 
-    // Effects with explicit tex param
+    // Effects with explicit surface param
     if (hasExplicitTex) {
         if (starter) {
-            return `${searchDirective}${noiseCall}\n  .write(o0)\n\n${funcName}(tex: read(o0))\n  .write(o1)\n\nrender(o1)`
+            return `${searchDirective}${noiseCall}\n  .write(o0)\n\n${funcName}(${primarySurface}: read(o0))\n  .write(o1)\n\nrender(o1)`
         } else {
-            return `${searchDirective}${noiseCall}\n  .write(o0)\n\nnoise(seed: 2, ridges: true)\n  .${funcName}(tex: read(o0))\n  .write(o1)\n\nrender(o1)`
+            return `${searchDirective}${noiseCall}\n  .write(o0)\n\nnoise(seed: 2, ridges: true)\n  .${funcName}(${primarySurface}: read(o0))\n  .write(o1)\n\nrender(o1)`
         }
     }
 
@@ -181,11 +191,11 @@ function buildDslSource(effectDef) {
         if (hasTex) {
             const sourceSurface = 'o0'
             const outputSurface = 'o1'
-            return `${searchDirective}${noiseCall}\n  .write(${sourceSurface})\n\n${funcName}(tex: read(${sourceSurface}))\n  .write(${outputSurface})\n\nrender(${outputSurface})`
+            return `${searchDirective}${noiseCall}\n  .write(${sourceSurface})\n\n${funcName}(${primarySurface}: read(${sourceSurface}))\n  .write(${outputSurface})\n\nrender(${outputSurface})`
         }
         return `${searchDirective}${funcName}()\n  .write(o0)\n\nrender(o0)`
     } else if (hasTex) {
-        return `${searchDirective}${noiseCall}\n  .write(o0)\n\nnoise(seed: 2, ridges: true)\n  .${funcName}(tex: read(o0))\n  .write(o1)\n\nrender(o1)`
+        return `${searchDirective}${noiseCall}\n  .write(o0)\n\nnoise(seed: 2, ridges: true)\n  .${funcName}(${primarySurface}: read(o0))\n  .write(o1)\n\nrender(o1)`
     } else {
         return `${searchDirective}${noiseCall}\n  .${funcName}()\n  .write(o0)\n\nrender(o0)`
     }

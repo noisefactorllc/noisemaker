@@ -11,12 +11,14 @@ export default new Effect({
         "pattern"
     ],
     "globals": {
-        "tex": {
+        "colorTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
                 "label": "texture",
-                "category": "input"
+                "category": "input",
+                "control": "surface"
             }
         },
         "mode": {
@@ -112,7 +114,7 @@ export default new Effect({
                 "control": "slider",
                 "category": "input",
                 "enabledBy": {
-                    "param": "tex",
+                    "param": "colorTex",
                     "neq": "none"
                 }
             }
@@ -145,7 +147,7 @@ export default new Effect({
                 "control": "dropdown",
                 "category": "input",
                 "enabledBy": {
-                    "param": "tex",
+                    "param": "colorTex",
                     "neq": "none"
                 }
             }
@@ -156,7 +158,7 @@ export default new Effect({
             "name": "render",
             "program": "subdivide",
             "inputs": {
-                "inputTex": "tex"
+                "inputTex": "colorTex"
             },
             "outputs": {
                 "fragColor": "outputTex"
@@ -222,5 +224,8 @@ export default new Effect({
         }
     },
     "tiling": "none",
-    "tilingReason": "maps the full input image into each subdivided cell"
+    "tilingReason": "maps the full input image into each subdivided cell",
+    "paramAliases": {
+        "tex": "colorTex"
+    }
 })

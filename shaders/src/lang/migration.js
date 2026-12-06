@@ -125,7 +125,8 @@ export const MIGRATED_CAMERA = Object.freeze({ pos: Object.freeze([0, 0, 2]), ta
 const RULES = Object.freeze({
     camera: (text) => migrateCamera(text),
     moveEffects: (text, context) => migrateMoveEffects(text, context),
-    discreteInts: (text) => migrateDiscreteInts(text)
+    discreteInts: (text) => migrateDiscreteInts(text),
+    inputTextures: (text, context) => migrateInputTextures(text, context)
 })
 
 // ------------------------------------------------------------------ migrate
@@ -1654,6 +1655,104 @@ function migrateDiscreteInts(text) {
                 from: raw,
                 to: coerced.value,
                 note: `Migrated ${target.effect}.${paramSpec.param} from ${raw} to ${coerced.value}.`
+            })
+        }
+    })
+
+    return { source: applyEdits(parseable, edits, text, header), report }
+}
+
+/**
+ * Rename input-texture keyword arguments declared as `renameParam` entries at
+ * this revision. Rewrites only keyword identifier tokens so all formatting,
+ * comments, and other arguments stay byte-identical.
+ */
+function migrateInputTextures(text, { entries = MIGRATION_ENTRIES, revision } = {}) {
+    const rawRenames = entries.filter(e => e.kind === 'renameParam' && e.revision === revision)
+    if (!rawRenames.length) return { source: text, report: [] }
+
+    const renamesByLeaf = new Map()
+    for (const entry of rawRenames) {
+        const dot = entry.op.lastIndexOf('.')
+        if (dot <= 0) continue
+        const ns = entry.op.slice(0, dot)
+        const leaf = entry.op.slice(dot + 1)
+        if (!renamesByLeaf.has(leaf)) renamesByLeaf.set(leaf, new Map())
+        const nsMap = renamesByLeaf.get(leaf)
+        if (!nsMap.has(ns)) nsMap.set(ns, new Map())
+        nsMap.get(ns).set(entry.from, entry.to)
+    }
+    if (!renamesByLeaf.size) return { source: text, report: [] }
+
+    const header = readHeader(text)
+    const parseable = parseableText(text, header)
+    let ast
+    try {
+        ast = parse(lex(parseable))
+    } catch {
+        return { source: text, report: [] }
+    }
+
+    const src = new Source(parseable)
+    const searchOrder = ast.namespace?.searchOrder ?? []
+    const edits = []
+    const report = []
+
+    walkWithLets(ast, (node, lets) => {
+        if (node.type !== 'Call') return
+        const nsMap = renamesByLeaf.get(node.name)
+        if (!nsMap?.size) return
+
+        const callIndex = src.indexAt(node.loc)
+        if (callIndex === undefined) return
+        const span = src.args(callIndex)
+        if (!span?.items.length) return
+
+        let matchedNs = null
+        if (node.namespace?.fromOverride) {
+            if (nsMap.has(node.namespace.name)) matchedNs = node.namespace.name
+        } else {
+            const prevTok = previousSignificant(src.tokens, callIndex)
+            const isChainHead = prevTok?.type !== 'DOT'
+            if (isChainHead && lets.has(node.name)) return
+            for (const ns of searchOrder) {
+                if (nsMap.has(ns)) {
+                    matchedNs = ns
+                    break
+                }
+            }
+        }
+        if (!matchedNs) return
+
+        const paramMap = nsMap.get(matchedNs)
+        const presentNames = new Set(span.items.filter(item => item.name).map(item => item.name))
+
+        for (let idx = 0; idx < span.items.length; idx++) {
+            const item = span.items[idx]
+            if (!item.name) continue
+            const to = paramMap.get(item.name)
+            if (!to) continue
+            if (presentNames.has(to)) {
+                const prevItem = idx > 0 ? span.items[idx - 1] : null
+                const nextItem = idx + 1 < span.items.length ? span.items[idx + 1] : null
+                if (nextItem) {
+                    edits.push({ start: src.start(item.lead), end: src.start(nextItem.lead), text: '' })
+                } else if (prevItem) {
+                    edits.push({ start: src.end(prevItem.last), end: src.end(item.last), text: '' })
+                } else {
+                    edits.push({ start: src.start(item.lead), end: src.end(item.last), text: '' })
+                }
+            } else {
+                edits.push({ start: src.start(item.first), end: src.end(item.first), text: to })
+                presentNames.add(to)
+            }
+            report.push({
+                kind: 'renameParam',
+                line: node.loc.line,
+                op: `${matchedNs}.${node.name}`,
+                from: item.name,
+                to,
+                note: `Renamed '${item.name}' to '${to}' on ${matchedNs}.${node.name}.`
             })
         }
     })

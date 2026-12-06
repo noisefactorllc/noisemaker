@@ -11,11 +11,14 @@ export default new Effect({
         "noise"
     ],
     "globals": {
-        "tex": {
+        "blendTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "source b"
+                "label": "source b",
+                "control": "surface",
+                "category": "input"
             }
         },
         "invert": {
@@ -96,7 +99,7 @@ export default new Effect({
             "program": "cellSplit",
             "inputs": {
                 "inputTex": "inputTex",
-                "tex": "tex"
+                "tex": "blendTex"
             },
             "outputs": {
                 "fragColor": "outputTex"
@@ -104,5 +107,8 @@ export default new Effect({
         }
     ],
     "defaultProgram": "search mixer, synth\n\nsolid(color: #000000)\n.write(o0)\n\nnoise()\n.cellSplit(invert: sourceB)\n.write(o1)\n",
-    "tiling": "exact"
+    "tiling": "exact",
+    "paramAliases": {
+        "tex": "blendTex"
+    }
 })

@@ -23,6 +23,7 @@ import {
     getEffect,
     cloneParamValue,
     isStarterEffect,
+    getPrimarySurfaceParam,
     hasTexSurfaceParam,
     hasExplicitTexParam,
     getVolGeoParams,
@@ -1598,6 +1599,7 @@ export class UIController {
         const funcName = effect.instance.func
 
         const starter = isStarterEffect(effect)
+        const primarySurface = getPrimarySurfaceParam(effect)
         const hasTex = hasTexSurfaceParam(effect)
         const hasExplicitTex = hasExplicitTexParam(effect)
         const { volParam, geoParam } = getVolGeoParams(effect)
@@ -1626,7 +1628,7 @@ perlin(ridges: true)
   .pointsEmit(stateSize: x64)
   .physical()
   .pointsBillboardRender(
-    tex: read(o0),
+    spriteTex: read(o0),
     pointSize: 40,
     sizeVariation: 50,
     rotationVar: 50
@@ -1734,18 +1736,18 @@ render(o1)`
             return `search synth3d, filter3d, render\n\n${generatorCall}\n  .write3d(vol0, geo0)\n\n${effectCall}\n  .render3d()\n  .write(o0)\n\nrender(o0)`
         }
 
-        // Effects with explicit tex param (not inputTex default) - generate input
-        // Starters with explicit tex can stand alone; filters need to chain from input
+        // Effects with explicit surface param (not inputTex default) - generate input
+        // Starters with explicit surface param can stand alone; filters need to chain from input
         if (hasExplicitTex) {
             const kwargs = this._buildKwargs(effect.instance.globals, this._parameterValues)
-            // Override tex with read(o0)
-            kwargs.tex = { type: 'Read', surface: 'o0' }
+            // Override primary surface input with read(o0)
+            kwargs[primarySurface] = { type: 'Read', surface: 'o0' }
             const effectCall = fmtCall(funcName, kwargs)
             if (starter) {
-                // Starter with explicit tex param - standalone chain
+                // Starter with explicit surface param - standalone chain
                 return `${searchDirective}${noiseCall}\n  .write(o0)\n\n${effectCall}\n  .write(o1)\n\nrender(o1)`
             } else {
-                // Filter with explicit tex param - chain from second noise
+                // Filter with explicit surface param - chain from second noise
                 const noiseCall2 = fmtCall('noise', { seed: 2, ridges: true })
                 return `${searchDirective}${noiseCall}\n  .write(o0)\n\n${noiseCall2}\n  .${effectCall}\n  .write(o1)\n\nrender(o1)`
             }
@@ -1758,8 +1760,8 @@ render(o1)`
                 // First chain writes to o0, effect reads from o0 and writes to o1
                 const sourceSurface = 'o0'
                 const outputSurface = 'o1'
-                // Add tex as first param for effects with texture input
-                const kwargsWithTex = { tex: { type: 'Read', surface: sourceSurface }, ...kwargs }
+                // Add primary surface input as first param for effects with texture input
+                const kwargsWithTex = { [primarySurface]: { type: 'Read', surface: sourceSurface }, ...kwargs }
                 const effectCall = fmtCall(funcName, kwargsWithTex)
                 return `${searchDirective}${noiseCall}\n  .write(${sourceSurface})\n\n${effectCall}\n  .write(${outputSurface})\n\nrender(${outputSurface})`
             }
@@ -1767,10 +1769,10 @@ render(o1)`
             return `${searchDirective}${effectCall}\n  .write(o0)\n\nrender(o0)`
         } else if (hasTex) {
             // First chain writes to o0, second chain writes through effect to o1
-            const kwargs = { tex: { type: 'Read', surface: 'o0' } }
+            const kwargs = { [primarySurface]: { type: 'Read', surface: 'o0' } }
             if (effect.instance.globals) {
                 for (const [key, spec] of Object.entries(effect.instance.globals)) {
-                    if (key === 'tex' && spec.type === 'surface') continue
+                    if (key === primarySurface && spec.type === 'surface') continue
                     const value = this._parameterValues[key]
                     if (value === undefined || value === null) continue
 
@@ -4501,7 +4503,7 @@ render(o1)`
 }
 
 // Re-export utilities that might be needed externally
-export { cloneParamValue, isStarterEffect, hasTexSurfaceParam, hasExplicitTexParam, getVolGeoParams, is3dGenerator, is3dProcessor, getEffect }
+export { cloneParamValue, isStarterEffect, getPrimarySurfaceParam, hasTexSurfaceParam, hasExplicitTexParam, getVolGeoParams, is3dGenerator, is3dProcessor, getEffect }
 
 // Re-export DSL error formatting utilities
 export { formatDslError, isDslSyntaxError }

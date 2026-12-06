@@ -13,7 +13,7 @@ Re-projects the input as if the height map extruded it into relief viewed from a
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
-| heightMap | surface | inputTex | - | Height map |
+| heightTex | surface | inputTex | - | Height map |
 | direction | vec3 | 0.5,0.5,1 | - | Direction |
 | pivot | float | 0 | 0-1 | Pivot |
 

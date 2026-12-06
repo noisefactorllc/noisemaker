@@ -161,13 +161,29 @@ export function sanitizeEnumName(name) {
 }
 
 /**
- * Check if effect has a 'tex' surface parameter (mixer-type effects)
+ * Return the name of an effect's primary surface input parameter, if any.
+ * Prefers a legacy 'tex' surface parameter when present, otherwise the first
+ * declared global with type 'surface'.
+ * @param {object} effect - Effect wrapper or definition object
+ * @returns {string|null}
+ */
+export function getPrimarySurfaceParam(effect) {
+    const globals = effect?.instance?.globals ?? effect?.globals
+    if (!globals) return null
+    if (globals.tex?.type === 'surface') return 'tex'
+    for (const [key, spec] of Object.entries(globals)) {
+        if (spec?.type === 'surface') return key
+    }
+    return null
+}
+
+/**
+ * Check if effect has a surface input parameter (mixer-type or secondary-input effects)
  * @param {object} effect - Effect object
  * @returns {boolean}
  */
 export function hasTexSurfaceParam(effect) {
-    const texSpec = effect?.instance?.globals?.tex
-    return texSpec?.type === 'surface'
+    return getPrimarySurfaceParam(effect) !== null
 }
 
 /**
@@ -206,14 +222,16 @@ export function is3dProcessor(effect) {
 }
 
 /**
- * Check if effect has a tex surface param that does NOT default to inputTex
+ * Check if effect has a primary surface param that does NOT default to inputTex
  * (i.e., requires explicit surface binding, not pipeline chaining)
  * @param {object} effect - Effect object
  * @returns {boolean}
  */
 export function hasExplicitTexParam(effect) {
-    const texSpec = effect?.instance?.globals?.tex
-    return texSpec?.type === 'surface' && texSpec.default !== 'inputTex'
+    const key = getPrimarySurfaceParam(effect)
+    if (!key) return false
+    const globals = effect?.instance?.globals ?? effect?.globals
+    return globals[key]?.default !== 'inputTex'
 }
 
 /**

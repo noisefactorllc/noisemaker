@@ -10,7 +10,7 @@ Generates a Voronoi diagram and randomly assigns each cell to show either source
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
-| tex | surface | none | - | Source B |
+| blendTex | surface | none | - | Source B |
 | mode | int | edges | edges/split | Edges uses cells for A and edges for B. Split assigns cells randomly to A/B  |
 | scale | float | 15 | 1-30 | Number of cells (higher = more, smaller cells) |
 | edgeWidth | float | 0.08 | 0-0.2 | Width of visible edge lines at cell boundaries |

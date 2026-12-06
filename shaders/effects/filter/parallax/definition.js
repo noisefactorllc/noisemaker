@@ -10,12 +10,14 @@ export default new Effect({
         "distort"
     ],
     "globals": {
-        "heightMap": {
+        "heightTex": {
             "type": "surface",
             "default": "inputTex",
+            "unset": "chain",
             "ui": {
                 "label": "height map",
-                "category": "general"
+                "category": "input",
+                "control": "surface"
             }
         },
         "direction": {
@@ -52,7 +54,7 @@ export default new Effect({
             "program": "parallax",
             "inputs": {
                 "inputTex": "inputTex",
-                "heightMap": "heightMap"
+                "heightMap": "heightTex"
             },
             "outputs": {
                 "fragColor": "outputTex"
@@ -61,5 +63,8 @@ export default new Effect({
     ],
     "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.parallax()\n.write(o0)",
     "tiling": "none",
-    "tilingReason": "displaces parallax occlusion samples by resolution-proportional UV shifts"
+    "tilingReason": "displaces parallax occlusion samples by resolution-proportional UV shifts",
+    "paramAliases": {
+        "heightMap": "heightTex"
+    }
 })

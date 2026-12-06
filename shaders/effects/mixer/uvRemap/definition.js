@@ -11,11 +11,14 @@ export default new Effect({
         "distort"
     ],
     "globals": {
-        "tex": {
+        "uvTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
-                "label": "source b"
+                "label": "source b",
+                "control": "surface",
+                "category": "input"
             }
         },
         "mapSource": {
@@ -90,14 +93,17 @@ export default new Effect({
             "program": "uvRemap",
             "inputs": {
                 "inputTex": "inputTex",
-                "tex": "tex"
+                "tex": "uvTex"
             },
             "outputs": {
                 "fragColor": "outputTex"
             }
         }
     ],
-    "defaultProgram": "search mixer, synth\n\npattern()\n.write(o0)\n\nnoise(ridges: true)\n.uvRemap(tex: read(o0), scale: 25)\n.write(o1)",
+    "defaultProgram": "search mixer, synth\n\npattern()\n.write(o0)\n\nnoise(ridges: true)\n.uvRemap(uvTex: read(o0), scale: 25)\n.write(o1)",
     "tiling": "none",
-    "tilingReason": "remaps arbitrary full-frame UV coordinates from the control texture"
+    "tilingReason": "remaps arbitrary full-frame UV coordinates from the control texture",
+    "paramAliases": {
+        "tex": "uvTex"
+    }
 })

@@ -135,7 +135,7 @@ test('only the rules after a program\'s revision run, and the directive takes th
 })
 
 test('MIGRATION_REVISION is the highest entry revision, the entries are frozen, and both entry points export the module', () => {
-    assert.equal(MIGRATION_REVISION, 3)
+    assert.equal(MIGRATION_REVISION, 4)
     assert.equal(Math.max(...MIGRATION_ENTRIES.map(e => e.revision)), MIGRATION_REVISION)
     assert.ok(Object.isFrozen(MIGRATION_ENTRIES) && MIGRATION_ENTRIES.every(Object.isFrozen))
     for (const index of [langIndex, engineIndex]) {
@@ -577,22 +577,22 @@ test('rename and merge entries keep the old name, and draws are keyed by the fir
 // ------------------------------------------------ Revision 2: moved effects
 
 const MOVED_CLASSIC_EFFECTS = [
-    { leaf: 'cellRefract', toNs: 'filter', call: 'cellRefract(amount: 25)' },
-    { leaf: 'coalesce', toNs: 'mixer', call: 'coalesce(tex: read(o1), mix: 60)' },
-    { leaf: 'composite', toNs: 'mixer', call: 'composite(tex: o1)' },
-    { leaf: 'kaleido', toNs: 'filter', call: 'kaleido(loopOffset: noiseConstant, seed: 2)' },
-    { leaf: 'refract', toNs: 'filter', call: 'refract(amount: 20)' }
+    { leaf: 'cellRefract', toNs: 'filter', call: 'cellRefract(amount: 25)', expectedCall: 'cellRefract(amount: 25)' },
+    { leaf: 'coalesce', toNs: 'mixer', call: 'coalesce(tex: read(o1), mix: 60)', expectedCall: 'coalesce(blendTex: read(o1), mix: 60)' },
+    { leaf: 'composite', toNs: 'mixer', call: 'composite(tex: o1)', expectedCall: 'composite(blendTex: o1)' },
+    { leaf: 'kaleido', toNs: 'filter', call: 'kaleido(loopOffset: noiseConstant, seed: 2)', expectedCall: 'kaleido(loopOffset: noiseConstant, seed: 2)' },
+    { leaf: 'refract', toNs: 'filter', call: 'refract(amount: 20)', expectedCall: 'refract(amount: 20)' }
 ]
 
 test('revision 2 moves each of the five classicNoisedeck effects without changing search order', () => {
-    for (const { leaf, toNs, call } of MOVED_CLASSIC_EFFECTS) {
+    for (const { leaf, toNs, call, expectedCall } of MOVED_CLASSIC_EFFECTS) {
         const bare = `search synth, classicNoisedeck\nnoise(seed: 1).${call}.write(o0)\nrender(o0)`
         const bareResult = migrate(bare)
         assert.equal(bareResult.changed, true, `${leaf}: bare search call migrates`)
         assert.deepEqual(bareResult.revision, { from: 0, to: MIGRATION_REVISION }, leaf)
         assert.equal(
             bareResult.source,
-            `search synth, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nnoise(seed: 1).from(${toNs}, ${call}).write(o0)\nrender(o0)`,
+            `search synth, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nnoise(seed: 1).from(${toNs}, ${expectedCall}).write(o0)\nrender(o0)`,
             `${leaf}: bare call wraps in from(${toNs}, ...) and keeps search untouched`
         )
         assert.deepEqual(
@@ -607,7 +607,7 @@ test('revision 2 moves each of the five classicNoisedeck effects without changin
         const explicitResult = migrate(explicit)
         assert.equal(
             explicitResult.source,
-            `search synth\nmigration ${MIGRATION_REVISION}\nnoise(seed: 1).from(${toNs}, ${call}).write(o0)\nrender(o0)`,
+            `search synth\nmigration ${MIGRATION_REVISION}\nnoise(seed: 1).from(${toNs}, ${expectedCall}).write(o0)\nrender(o0)`,
             `${leaf}: explicit from(classicNoisedeck, ...) rewrites namespace in place`
         )
 
@@ -680,7 +680,7 @@ test('revision 2 rewrites nested calls, let bindings, subchains, and parts witho
         `migration ${MIGRATION_REVISION}\n` +
         'let k = from(filter, kaleido(seed: 2))\n' +
         'part p {\n  .from(filter, cellRefract())\n}\n' +
-        'noise(seed: 1).from(mixer, coalesce(tex: noise(seed: 2).from(filter, refract(amount: 20)))).use(p).k().write(o0)\n' +
+        'noise(seed: 1).from(mixer, coalesce(blendTex: noise(seed: 2).from(filter, refract(amount: 20)))).use(p).k().write(o0)\n' +
         'render(o0)'
     )
     assert.doesNotThrow(() => parse(lex(nested.source)))

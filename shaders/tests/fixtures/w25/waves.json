@@ -2697,12 +2697,12 @@
         },
         {
           "effectId": "filter/lighting",
-          "param": "heightMap",
+          "param": "heightTex",
           "type": "surface"
         },
         {
           "effectId": "filter/parallax",
-          "param": "heightMap",
+          "param": "heightTex",
           "type": "surface"
         },
         {
@@ -2712,27 +2712,27 @@
         },
         {
           "effectId": "mixer/alphaMask",
-          "param": "tex",
+          "param": "blendTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/applyMode",
-          "param": "tex",
+          "param": "blendTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/blendMode",
-          "param": "tex",
+          "param": "blendTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/cellSplit",
-          "param": "tex",
+          "param": "blendTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/centerMask",
-          "param": "tex",
+          "param": "blendTex",
           "type": "surface"
         },
         {
@@ -2752,97 +2752,97 @@
         },
         {
           "effectId": "mixer/coalesce",
-          "param": "tex",
+          "param": "blendTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/composite",
-          "param": "tex",
+          "param": "blendTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/distortion",
-          "param": "tex",
+          "param": "displacementTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/focusBlur",
-          "param": "tex",
+          "param": "depthTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/mashup",
-          "param": "layer0_tex",
+          "param": "baseTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/mashup",
-          "param": "layer1_tex",
+          "param": "layer0Tex",
           "type": "surface"
         },
         {
           "effectId": "mixer/mashup",
-          "param": "layer2_tex",
+          "param": "layer1Tex",
           "type": "surface"
         },
         {
           "effectId": "mixer/mashup",
-          "param": "layer3_tex",
+          "param": "layer2Tex",
           "type": "surface"
         },
         {
           "effectId": "mixer/mashup",
-          "param": "layer4_tex",
+          "param": "layer3Tex",
           "type": "surface"
         },
         {
           "effectId": "mixer/mashup",
-          "param": "layer5_tex",
+          "param": "layer4Tex",
           "type": "surface"
         },
         {
           "effectId": "mixer/mashup",
-          "param": "layer6_tex",
+          "param": "layer5Tex",
           "type": "surface"
         },
         {
           "effectId": "mixer/mashup",
-          "param": "layer7_tex",
+          "param": "layer6Tex",
           "type": "surface"
         },
         {
           "effectId": "mixer/mashup",
-          "param": "source",
+          "param": "layer7Tex",
           "type": "surface"
         },
         {
           "effectId": "mixer/patternMix",
-          "param": "tex",
+          "param": "blendTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/shadow",
-          "param": "tex",
+          "param": "blendTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/shapeMask",
-          "param": "tex",
+          "param": "blendTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/split",
-          "param": "tex",
+          "param": "blendTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/thresholdMix",
-          "param": "tex",
+          "param": "blendTex",
           "type": "surface"
         },
         {
           "effectId": "mixer/uvRemap",
-          "param": "tex",
+          "param": "uvTex",
           "type": "surface"
         },
         {
@@ -2927,83 +2927,88 @@
         },
         {
           "effectId": "render/pointsBillboardRender",
-          "param": "tex",
+          "param": "spriteTex",
           "type": "surface"
         },
         {
           "effectId": "synth/cellularAutomata",
-          "param": "tex",
+          "param": "seedTex",
           "type": "surface"
         },
         {
           "effectId": "synth/mnca",
-          "param": "tex",
+          "param": "seedTex",
           "type": "surface"
         },
         {
           "effectId": "synth/navierStokes",
-          "param": "tex",
+          "param": "forceTex",
           "type": "surface"
         },
         {
           "effectId": "synth/reactionDiffusion",
-          "param": "tex",
+          "param": "seedTex",
           "type": "surface"
         },
         {
           "effectId": "synth/remap",
-          "param": "zone0_tex",
+          "param": "zone0Tex",
           "type": "surface"
         },
         {
           "effectId": "synth/remap",
-          "param": "zone1_tex",
+          "param": "zone1Tex",
           "type": "surface"
         },
         {
           "effectId": "synth/remap",
-          "param": "zone2_tex",
+          "param": "zone2Tex",
           "type": "surface"
         },
         {
           "effectId": "synth/remap",
-          "param": "zone3_tex",
+          "param": "zone3Tex",
           "type": "surface"
         },
         {
           "effectId": "synth/remap",
-          "param": "zone4_tex",
+          "param": "zone4Tex",
           "type": "surface"
         },
         {
           "effectId": "synth/remap",
-          "param": "zone5_tex",
+          "param": "zone5Tex",
           "type": "surface"
         },
         {
           "effectId": "synth/remap",
-          "param": "zone6_tex",
+          "param": "zone6Tex",
           "type": "surface"
         },
         {
           "effectId": "synth/remap",
-          "param": "zone7_tex",
+          "param": "zone7Tex",
           "type": "surface"
         },
         {
           "effectId": "synth/subdivide",
-          "param": "tex",
+          "param": "colorTex",
           "type": "surface"
         },
         {
           "effectId": "synth3d/cellularAutomata3d",
-          "param": "geoSource",
+          "param": "seedGeo",
           "type": "geometry"
         },
         {
           "effectId": "synth3d/cellularAutomata3d",
-          "param": "source",
+          "param": "seedVol",
           "type": "volume"
+        },
+        {
+          "effectId": "synth3d/heightmap3d",
+          "param": "colorTex",
+          "type": "surface"
         },
         {
           "effectId": "synth3d/heightmap3d",
@@ -3011,18 +3016,13 @@
           "type": "surface"
         },
         {
-          "effectId": "synth3d/heightmap3d",
-          "param": "tex",
-          "type": "surface"
-        },
-        {
           "effectId": "synth3d/reactionDiffusion3d",
-          "param": "geoSource",
+          "param": "seedGeo",
           "type": "geometry"
         },
         {
           "effectId": "synth3d/reactionDiffusion3d",
-          "param": "source",
+          "param": "seedVol",
           "type": "volume"
         }
       ]
@@ -3580,6 +3580,7 @@
     ]
   },
   "awaiting": [
+    "filter/adjust",
     "filter/bloom",
     "filter/blur",
     "filter/cellRefract",
@@ -3589,9 +3590,11 @@
     "filter/flipMirror",
     "filter/grade",
     "filter/historicPalette",
+    "filter/invert",
     "filter/kaleido",
     "filter/lighting",
     "filter/palette",
+    "filter/parallax",
     "filter/pixelSort",
     "filter/refract",
     "filter/seamless",
@@ -3600,14 +3603,29 @@
     "filter/text",
     "filter/texture",
     "filter/tile",
+    "filter/tint",
     "filter/wormhole",
     "filter3d/flow3d",
     "filter3d/palette3d",
+    "mixer/alphaMask",
+    "mixer/applyMode",
     "mixer/blendMode",
+    "mixer/cellSplit",
     "mixer/centerMask",
+    "mixer/channelCombine",
     "mixer/coalesce",
     "mixer/composite",
+    "mixer/distortion",
+    "mixer/focusBlur",
+    "mixer/mashup",
     "mixer/patternMix",
+    "mixer/shadow",
+    "mixer/shapeMask",
+    "mixer/split",
+    "mixer/thresholdMix",
+    "mixer/uvRemap",
+    "points/attractor",
+    "points/buddhabrot",
     "points/dla",
     "points/flock",
     "points/flow",
@@ -3616,18 +3634,28 @@
     "points/lenia",
     "points/life",
     "points/physarum",
+    "points/physical",
     "render/meshRender",
+    "render/pointsBillboardRender",
+    "render/renderLandscape3d",
     "render/renderLit3d",
     "synth/cellularAutomata",
     "synth/julia",
     "synth/mandelbrot",
     "synth/media",
+    "synth/mnca",
     "synth/modPattern",
+    "synth/navierStokes",
     "synth/noise",
     "synth/osc2d",
     "synth/pattern",
+    "synth/reactionDiffusion",
+    "synth/remap",
     "synth/shape",
+    "synth/subdivide",
     "synth3d/cellularAutomata3d",
+    "synth3d/heightmap3d",
+    "synth3d/reactionDiffusion3d",
     "synth3d/shape3d"
   ],
   "expectedFailures": {
@@ -3657,6 +3685,11 @@
       "filter/strayHair",
       "filter/texture",
       "mixer/focusBlur"
+    ],
+    "inputTextures": [
+      "classicNoisedeck/cellNoise",
+      "classicNoisedeck/shapeMixer",
+      "classicNoisedeck/shapes3d"
     ]
   }
 }

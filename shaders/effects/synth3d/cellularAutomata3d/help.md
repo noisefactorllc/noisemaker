@@ -14,8 +14,8 @@
 | density | float | 50 | 1-100 | Initial density % |
 | colorMode | int | mono | mono/age | Mono uses grayscale. In age mode, live cells shift from red toward yellow as they age. |
 | resetState | boolean | false | - | State |
-| source | volume | vol0 | - | Source volume |
-| geoSource | geometry | geo0 | - | Source geometry |
+| seedVol | volume | vol0 | - | Source volume |
+| seedGeo | geometry | geo0 | - | Source geometry |
 | weight | float | 0 | 0-100 | Input weight |
 
 `density` is read only when the volume is seeded (marked `resetOnChange` in its definition): after changing it, fire `resetState` to reseed.

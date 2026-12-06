@@ -9,12 +9,14 @@ export default new Effect({
         "sim"
     ],
     "globals": {
-        "tex": {
+        "seedTex": {
             "type": "surface",
             "default": "none",
+            "unset": "black",
             "ui": {
                 "label": "texture",
-                "category": "input"
+                "category": "input",
+                "control": "surface"
             }
         },
         "zoom": {
@@ -251,7 +253,7 @@ export default new Effect({
                 "control": "slider",
                 "category": "input",
                 "enabledBy": {
-                    "param": "tex",
+                    "param": "seedTex",
                     "neq": "none"
                 }
             }
@@ -268,7 +270,7 @@ export default new Effect({
                 "control": "slider",
                 "category": "input",
                 "enabledBy": {
-                    "param": "tex",
+                    "param": "seedTex",
                     "neq": "none"
                 }
             }
@@ -281,7 +283,7 @@ export default new Effect({
             "repeat": "iterations",
             "inputs": {
                 "bufTex": "global_rd_state",
-                "inputTex": "tex"
+                "inputTex": "seedTex"
             },
             "outputs": {
                 "fragColor": "global_rd_state"
@@ -292,7 +294,7 @@ export default new Effect({
             "program": "rd",
             "inputs": {
                 "fbTex": "global_rd_state",
-                "inputTex": "tex"
+                "inputTex": "seedTex"
             },
             "outputs": {
                 "fragColor": "outputTex"
@@ -402,5 +404,8 @@ export default new Effect({
         }
     },
     "tiling": "none",
-    "tilingReason": "reads previous-frame reaction-diffusion state (global_rd_state)"
+    "tilingReason": "reads previous-frame reaction-diffusion state (global_rd_state)",
+    "paramAliases": {
+        "tex": "seedTex"
+    }
 })

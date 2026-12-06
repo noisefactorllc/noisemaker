@@ -10,7 +10,7 @@ Implements the Gray-Scott model of reaction-diffusion, producing organic, self-o
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
-| tex | surface | none | - | Texture |
+| seedTex | surface | none | - | Texture |
 | zoom | int | x8 | x1/x2/x4/x8/x16/x32/x64 | Zoom |
 | smoothing | int | linear | constant/linear/hermite/catmullRom3x3/catmullRom4x4/bSpline3x3/bSpline4x4 | Smoothing |
 | speed | float | 100 | 10-145 | Speed |
