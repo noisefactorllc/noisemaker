@@ -508,4 +508,21 @@ test('inline starter particle-surface seam forwards emitter inline inputs and is
     const isoFlow = isoGraph.passes.find(p => p.effectFunc === 'flow' && p.inputs && 'heightTex' in p.inputs)
     assert.equal(isoBehavior.uniforms.fieldActive, 1)
     assert.equal(isoFlow.uniforms.fieldActive, 0, 'inline member fieldActive must not leak into pipelineUniforms')
+
+    // 4. When heightTex is explicitly authored on an inline particle emitter, the received image
+    //    fills the second unset surface (diffuseTex) and forwards it to downstream behaviors.
+    const { graph: diffGraph } = expandNoErrors(
+        'search user, synth, points, render\nnoise().write(o1)\nsolid(color: #ff0000).inlineParticleEmitter(heightTex: read(o1)).flow().pointsRender().write(o0)\nrender(o0)'
+    )
+    const redOut = Object.values(diffGraph.passes.find(p => p.effectFunc === 'solid').outputs)[0]
+    const diffEmitter = diffGraph.passes.find(p => p.effectFunc === 'inlineParticleEmitter')
+    const diffFlow = diffGraph.passes.find(p => p.effectFunc === 'flow' && p.inputs && 'diffuseTex' in p.inputs)
+    assert.equal(diffEmitter.inputs.heightTex, 'global_o1')
+    assert.equal(diffEmitter.inputs.diffuseTex, redOut)
+    assert.equal(diffEmitter.uniforms.fieldActive, 1)
+    assert.equal(diffEmitter.uniforms.diffuseActive, 1)
+    assert.equal(diffFlow.inputs.heightTex, 'global_o1', 'downstream flow inherits authored emitter heightTex')
+    assert.equal(diffFlow.inputs.diffuseTex, redOut, 'downstream flow inherits emitter inline-bound diffuseTex')
+    assert.equal(diffFlow.uniforms.fieldActive, 1)
+    assert.equal(diffFlow.uniforms.diffuseActive, 1)
 })

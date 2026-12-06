@@ -642,7 +642,7 @@ export function expand(compilationResult, options = {}) {
                 return texName
             }
 
-            // Inline starter input binding (D24 item 7 B): when a starter appears inline
+            // Inline starter input binding: when a starter appears inline
             // after an upstream step, the received image fills its first unset input of
             // matching kind (surface / volume / geometry) in definition order without
             // overriding authored arguments.
