@@ -45,7 +45,7 @@ export const WAVE_E_IDS = [
     'filter/strayHair',
 ]
 
-export const D23_OUTCOMES = Object.freeze({
+export const CLASSIC_NOISEDECK_COURSES = Object.freeze({
     portToCore: [
         'classicNoisedeck/cellRefract',
         'classicNoisedeck/coalesce',
@@ -130,17 +130,19 @@ function effectHoldsState(definition) {
     return false
 }
 
-function hasFloatHash(code) {
-    if (/\bfract\s*\(\s*sin\s*\(/.test(code)) return true
-    if (/(?:\.1031\b|43758\.5453|12\.9898)/.test(code)) return true
+export function hasFloatHash(code) {
+    const stripped = stripShaderComments(code)
+    if (/\bfract\s*\(\s*sin\s*\(/.test(stripped)) return true
+    if (/(?:\.1031\b|43758\.5453|12\.9898)/.test(stripped)) return true
     const patterns = [
         /\b(?:float|vec[234]|int|uint|uvec[234]|ivec[234])\s+(\w*(?:hash|rand|prng|pcg|jitter|whitenoise)\w*)\s*\(([^)]*)\)/gi,
         /\bfn\s+(\w*(?:hash|rand|prng|pcg|jitter|whitenoise)\w*)\s*\(([^)]*)\)/gi,
     ]
+    const floatArgPattern = /\b(?:float\b|f32\b|vec[234]f\b|vec[234]\s*<\s*f32\s*>|vec[234]\b(?!\s*<))/
     for (const pattern of patterns) {
         let match
-        while ((match = pattern.exec(code)) !== null) {
-            if (/\b(?:float|f32|vec[234](?:f|<f32>)?)\b/.test(match[2])) {
+        while ((match = pattern.exec(stripped)) !== null) {
+            if (floatArgPattern.test(match[2])) {
                 return true
             }
         }
@@ -148,8 +150,21 @@ function hasFloatHash(code) {
     return false
 }
 
+export function readsTimeUniform(code) {
+    const stripped = stripShaderComments(code)
+        // GLSL uniform declarations (e.g. uniform float time;).
+        .replace(/\buniform\s+(?:(?:lowp|mediump|highp)\s+)?(?:float|int|uint)\s+(?:time|deltaTime)\s*;/g, '')
+        // WGSL uniform variable declarations (e.g. var<uniform> time: f32;).
+        .replace(/\bvar\s*<[^>]+>\s*(?:time|deltaTime)\s*:\s*[^;]+;/g, '')
+        // WGSL struct field declarations (e.g. time: f32, or deltaTime: f32).
+        .replace(/\b(?:time|deltaTime)\s*:\s*(?:f32|i32|u32)\b(?:\s*,)?/g, '')
+        // GLSL UBO / struct field declarations (e.g. float time;).
+        .replace(/^\s*(?:(?:lowp|mediump|highp)\s+)?(?:float|int|uint)\s+(?:time|deltaTime)\s*;\s*$/gm, '')
+    return /\b(?:time|deltaTime)\b/.test(stripped)
+}
+
 /**
- * Recompute W25's scope sets, D23 outcomes, and wave membership directly from
+ * Recompute W25's scope sets, classicNoisedeck courses, and wave membership directly from
  * the 2.x JSON-sourced catalog and manifest.json.
  */
 export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
@@ -182,7 +197,7 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
         })
         if (hasNoiseRange) noiseRange.push(id)
 
-        if (/\b(?:time|deltaTime)\b/.test(code) || effectHoldsState(def)) {
+        if (readsTimeUniform(code) || effectHoldsState(def)) {
             looping.push(id)
         }
 
@@ -232,25 +247,25 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
         throw new Error(`Missing camera renderer(s) in catalog: ${missing.join(', ')}`)
     }
 
-    const d23 = {
-        portToCore: [...D23_OUTCOMES.portToCore].sort(compareNames),
-        merge: Object.fromEntries(Object.entries(D23_OUTCOMES.merge).sort(([a], [b]) => compareNames(a, b))),
-        offload: [...D23_OUTCOMES.offload].sort(compareNames),
-        retire: [...D23_OUTCOMES.retire].sort(compareNames),
+    const classicNoisedeckCourses = {
+        portToCore: [...CLASSIC_NOISEDECK_COURSES.portToCore].sort(compareNames),
+        merge: Object.fromEntries(Object.entries(CLASSIC_NOISEDECK_COURSES.merge).sort(([a], [b]) => compareNames(a, b))),
+        offload: [...CLASSIC_NOISEDECK_COURSES.offload].sort(compareNames),
+        retire: [...CLASSIC_NOISEDECK_COURSES.retire].sort(compareNames),
     }
 
     const excluded = new Set([
-        ...Object.keys(d23.merge),
-        ...d23.offload,
-        ...d23.retire,
+        ...Object.keys(classicNoisedeckCourses.merge),
+        ...classicNoisedeckCourses.offload,
+        ...classicNoisedeckCourses.retire,
     ])
-    const portToCoreSet = new Set(d23.portToCore)
+    const portToCoreSet = new Set(classicNoisedeckCourses.portToCore)
 
-    // Verify every classicNoisedeck effect in the catalog has an explicit D23 course.
+    // Verify every classicNoisedeck effect in the catalog has an explicit course.
     const classicIds = allIds.filter((id) => id.startsWith('classicNoisedeck/'))
     for (const id of classicIds) {
         if (!portToCoreSet.has(id) && !excluded.has(id)) {
-            throw new Error(`classicNoisedeck effect lacks a D23 course: ${id}`)
+            throw new Error(`classicNoisedeck effect lacks a recorded course: ${id}`)
         }
     }
 
@@ -266,7 +281,7 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
         A: [...WAVE_A_IDS].sort(compareNames),
         B: [],
         C: [],
-        D: [...d23.portToCore].sort(compareNames),
+        D: [...classicNoisedeckCourses.portToCore].sort(compareNames),
         E: [...WAVE_E_IDS].sort(compareNames),
     }
 
@@ -311,7 +326,7 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
                 params: dropdownParams,
             },
         },
-        d23,
+        classicNoisedeckCourses,
         waves,
     }
 }
@@ -398,7 +413,7 @@ function runGit(repoRoot, args, { allowFailure = false } = {}) {
 export function findLastBoundaryCommit(repoRoot, waveRelativePath = W25_WAVES_RELATIVE, ref = 'HEAD') {
     const result = runGit(
         repoRoot,
-        ['log', '-1', '--format=%H', '-G"through"', ref, '--', waveRelativePath],
+        ['log', '-1', '--first-parent', '-m', '--format=%H', '-G"through"', ref, '--', waveRelativePath],
         { allowFailure: true },
     )
     if (result.status !== 0) return null
@@ -446,6 +461,7 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, {
     waveFile: waveFileOverride = null,
     checkFailures = {},
     skipScopeCheck = false,
+    skipGitCheck = false,
     mainRef = 'origin/main',
 } = {}) {
     const problems = []
@@ -466,17 +482,17 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, {
         problems.push('expectedFailures must be an object mapping check names to ID arrays')
     }
 
-    // 0. Scope sets, D23 outcomes, and waves match live 2.x sources.
+    // 0. Scope sets, classicNoisedeck courses, and waves match live 2.x sources.
     if (!skipScopeCheck) {
         const computed = await computeW25ScopeAndWaves(repoRoot)
         if (!isDeepStrictEqual(waveFile.scopeSets, computed.scopeSets)) {
             problems.push('scopeSets differs from recomputed 2.x sources (run node shaders/scripts/generate-w25-waves.mjs --write)')
         }
-        if (!isDeepStrictEqual(waveFile.d23, computed.d23)) {
-            problems.push('d23 differs from recorded D23 courses')
+        if (!isDeepStrictEqual(waveFile.classicNoisedeckCourses, computed.classicNoisedeckCourses)) {
+            problems.push('classicNoisedeckCourses differs from recorded classicNoisedeck courses')
         }
         if (!isDeepStrictEqual(waveFile.waves, computed.waves)) {
-            problems.push('waves membership differs from recomputed scope sets and D23 exclusions')
+            problems.push('waves membership differs from recomputed scope sets and classicNoisedeck exclusions')
         }
     }
 
@@ -508,95 +524,147 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, {
     }
 
     // Git-backed boundary checks (2 & 3).
-    const hasGit = runGit(repoRoot, ['rev-parse', '--git-dir'], { allowFailure: true }).status === 0
-    const headSha = hasGit ? runGit(repoRoot, ['rev-parse', 'HEAD'], { allowFailure: true }).stdout.trim() : null
-    if (hasGit && headSha) {
-        const lastBoundary = findLastBoundaryCommit(repoRoot, waveRelativePath, 'HEAD')
-        let referenceBoundary = lastBoundary
-        let isBoundaryCommit = false
-        if (lastBoundary === headSha) {
-            // Check whether HEAD itself changed "through" compared to its first parent.
-            const prevBoundary = findLastBoundaryCommit(repoRoot, waveRelativePath, 'HEAD^')
-            if (prevBoundary) {
-                referenceBoundary = prevBoundary
-                isBoundaryCommit = true
-            }
+    if (!skipGitCheck) {
+        const gitDirResult = runGit(repoRoot, ['rev-parse', '--git-dir'], { allowFailure: true })
+        if (gitDirResult.status !== 0) {
+            problems.push('W25 ratchet history checks require a git repository')
+            return problems
         }
-        // Check if working tree itself changed "through" compared to lastBoundary.
-        const boundaryDoc = referenceBoundary ? readJsonAtCommit(repoRoot, referenceBoundary, waveRelativePath) : null
-        if (boundaryDoc && boundaryDoc.through !== waveFile.through) {
-            isBoundaryCommit = true
+        const isShallow = runGit(repoRoot, ['rev-parse', '--is-shallow-repository'], { allowFailure: true }).stdout.trim()
+        if (isShallow === 'true') {
+            problems.push('W25 ratchet history checks cannot run on a shallow clone (git rev-parse --is-shallow-repository is true); full history is required')
+            return problems
         }
-
-        // 2. Ratchet monotonicity: expectedFailures may not grow since last boundary,
-        //    except for brand-new check sets or a boundary/merge commit adding an ID
-        //    from main with its explainedDifferences entry.
-        if (boundaryDoc && boundaryDoc.expectedFailures) {
-            const parents = runGit(repoRoot, ['rev-list', '--parents', '-n', '1', 'HEAD'], { allowFailure: true })
-                .stdout.trim().split(/\s+/).slice(1)
-            const isMergeCommit = parents.length > 1
-            const baselinePath = path.join(repoRoot, baselineRelativePath)
-            const baseline = fs.existsSync(baselinePath) ? JSON.parse(fs.readFileSync(baselinePath, 'utf8')) : null
-            const explainedAdditions = new Map()
-            for (const entry of baseline?.explainedDifferences || []) {
-                if (entry?.change === 'added' && typeof entry.effectId === 'string') {
-                    explainedAdditions.set(entry.effectId, entry)
+        const gitDir = path.resolve(repoRoot, gitDirResult.stdout.trim())
+        const headSha = runGit(repoRoot, ['rev-parse', 'HEAD'], { allowFailure: true }).stdout.trim()
+        if (headSha) {
+            const lastBoundary = findLastBoundaryCommit(repoRoot, waveRelativePath, 'HEAD')
+            let referenceBoundary = lastBoundary
+            if (lastBoundary === headSha) {
+                // Check whether HEAD itself changed "through" compared to its first parent.
+                const prevBoundary = findLastBoundaryCommit(repoRoot, waveRelativePath, 'HEAD^')
+                if (prevBoundary) {
+                    referenceBoundary = prevBoundary
                 }
             }
-            const hasMainRef = runGit(repoRoot, ['rev-parse', '--verify', mainRef], { allowFailure: true }).status === 0
+            const boundaryDoc = referenceBoundary ? readJsonAtCommit(repoRoot, referenceBoundary, waveRelativePath) : null
 
-            for (const [checkName, currentIds] of Object.entries(waveFile.expectedFailures || {})) {
-                if (!Array.isArray(currentIds)) continue
-                if (!Object.prototype.hasOwnProperty.call(boundaryDoc.expectedFailures, checkName)) {
-                    // Exempt: a check set that did not exist at the last boundary.
-                    continue
+            // 2. Ratchet monotonicity: expectedFailures may not grow since last boundary,
+            //    except for brand-new check sets or an ID whose introducing commit after the
+            //    boundary is a boundary or merge commit and that carries an explainedDifferences entry.
+            if (boundaryDoc && boundaryDoc.expectedFailures) {
+                const baselinePath = path.join(repoRoot, baselineRelativePath)
+                const baseline = fs.existsSync(baselinePath) ? JSON.parse(fs.readFileSync(baselinePath, 'utf8')) : null
+                const explainedAdditions = new Map()
+                for (const entry of baseline?.explainedDifferences || []) {
+                    if (entry?.change === 'added' && typeof entry.effectId === 'string') {
+                        explainedAdditions.set(entry.effectId, entry)
+                    }
                 }
-                const boundarySet = new Set(boundaryDoc.expectedFailures[checkName] || [])
-                for (const id of currentIds) {
-                    if (boundarySet.has(id)) continue
-                    const explained = explainedAdditions.get(id)
-                    const fromMain = explained && (
-                        hasMainRef
-                            ? isCommitAncestor(repoRoot, explained.commit, mainRef)
-                            : (isMergeCommit && parents.slice(1).some((p) => isCommitAncestor(repoRoot, explained.commit, p)))
-                    )
-                    if (!((isBoundaryCommit || isMergeCommit) && fromMain)) {
-                        problems.push(
-                            `expectedFailures.${checkName} added ${id}, which was not in that set at boundary ${referenceBoundary.slice(0, 8)}`,
-                        )
+                const hasMainRef = runGit(repoRoot, ['rev-parse', '--verify', mainRef], { allowFailure: true }).status === 0
+
+                const waveCommitsOut = runGit(
+                    repoRoot,
+                    ['rev-list', '--reverse', '--first-parent', `${referenceBoundary}..HEAD`, '--', waveRelativePath],
+                    { allowFailure: true },
+                ).stdout.trim()
+                const waveCommits = waveCommitsOut ? waveCommitsOut.split('\n').filter(Boolean) : []
+                const states = [
+                    { sha: referenceBoundary, doc: boundaryDoc, isWorkingTree: false },
+                    ...waveCommits.map((sha) => ({
+                        sha,
+                        doc: readJsonAtCommit(repoRoot, sha, waveRelativePath),
+                        isWorkingTree: false,
+                    })),
+                    { sha: null, doc: waveFile, isWorkingTree: true },
+                ]
+                const stepParents = new Map()
+                const getParents = (sha) => {
+                    if (!stepParents.has(sha)) {
+                        const p = runGit(repoRoot, ['rev-list', '--parents', '-n', '1', sha], { allowFailure: true })
+                            .stdout.trim().split(/\s+/).slice(1)
+                        stepParents.set(sha, p)
+                    }
+                    return stepParents.get(sha)
+                }
+                const hasMergeHead = fs.existsSync(path.join(gitDir, 'MERGE_HEAD'))
+
+                for (const [checkName, currentIds] of Object.entries(waveFile.expectedFailures || {})) {
+                    if (!Array.isArray(currentIds)) continue
+                    if (!Object.prototype.hasOwnProperty.call(boundaryDoc.expectedFailures, checkName)) {
+                        // Exempt: a check set that did not exist at the last boundary.
+                        continue
+                    }
+                    const boundarySet = new Set(boundaryDoc.expectedFailures[checkName] || [])
+                    for (const id of currentIds) {
+                        if (boundarySet.has(id)) continue
+
+                        // Locate the latest step that introduced `id` into expectedFailures[checkName].
+                        let introIdx = -1
+                        for (let i = states.length - 1; i >= 1; i -= 1) {
+                            const currIds = states[i].doc?.expectedFailures?.[checkName]
+                            const prevIds = states[i - 1].doc?.expectedFailures?.[checkName]
+                            const currHas = Array.isArray(currIds) && currIds.includes(id)
+                            const prevHas = Array.isArray(prevIds) && prevIds.includes(id)
+                            if (currHas && !prevHas) {
+                                introIdx = i
+                                break
+                            }
+                        }
+
+                        let admitted = false
+                        if (introIdx >= 1) {
+                            const intro = states[introIdx]
+                            const prev = states[introIdx - 1]
+                            const isBoundaryStep = intro.doc?.through !== prev.doc?.through
+                            const parents = intro.isWorkingTree ? [] : getParents(intro.sha)
+                            const isMergeStep = intro.isWorkingTree ? hasMergeHead : parents.length > 1
+                            const explained = explainedAdditions.get(id)
+                            const fromMain = Boolean(explained) && (
+                                (hasMainRef && isCommitAncestor(repoRoot, explained.commit, mainRef)) ||
+                                (!intro.isWorkingTree && isMergeStep && parents.slice(1).some((p) => isCommitAncestor(repoRoot, explained.commit, p)))
+                            )
+                            admitted = (isBoundaryStep || isMergeStep) && fromMain
+                        }
+
+                        if (!admitted) {
+                            problems.push(
+                                `expectedFailures.${checkName} added ${id}, which was not in that set at boundary ${referenceBoundary.slice(0, 8)}`,
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        // 3. Awaiting-set provenance: every awaiting ID must have a changed file in
-        //    shaders/effects/<id>/ or one of its included shared shader files since lastBoundary.
-        const diffBase = lastBoundary
-        if (awaiting.length > 0) {
-            if (!diffBase) {
-                problems.push('awaiting is non-empty but no boundary commit ("through") exists in git history')
-            } else {
-                for (const id of awaiting) {
-                    const trackedPaths = [`shaders/effects/${id}/`, ...effectSharedShaderFiles(repoRoot, id)]
-                    const committedDiff = runGit(
-                        repoRoot,
-                        ['diff', '--name-only', `${diffBase}..HEAD`, '--', ...trackedPaths],
-                        { allowFailure: true },
-                    ).stdout.trim()
-                    const workingDiff = runGit(
-                        repoRoot,
-                        ['diff', '--name-only', diffBase, '--', ...trackedPaths],
-                        { allowFailure: true },
-                    ).stdout.trim()
-                    const untracked = runGit(
-                        repoRoot,
-                        ['ls-files', '--others', '--exclude-standard', '--', ...trackedPaths],
-                        { allowFailure: true },
-                    ).stdout.trim()
-                    if (!committedDiff && !workingDiff && !untracked) {
-                        problems.push(
-                            `awaiting contains ${id}, but none of its files or shared shader includes changed since boundary ${diffBase.slice(0, 8)}`,
-                        )
+            // 3. Awaiting-set provenance: every awaiting ID must have a changed file in
+            //    shaders/effects/<id>/ or one of its included shared shader files since lastBoundary.
+            const diffBase = lastBoundary
+            if (awaiting.length > 0) {
+                if (!diffBase) {
+                    problems.push('awaiting is non-empty but no boundary commit ("through") exists in git history')
+                } else {
+                    for (const id of awaiting) {
+                        const trackedPaths = [`shaders/effects/${id}/`, ...effectSharedShaderFiles(repoRoot, id)]
+                        const committedDiff = runGit(
+                            repoRoot,
+                            ['diff', '--name-only', `${diffBase}..HEAD`, '--', ...trackedPaths],
+                            { allowFailure: true },
+                        ).stdout.trim()
+                        const workingDiff = runGit(
+                            repoRoot,
+                            ['diff', '--name-only', diffBase, '--', ...trackedPaths],
+                            { allowFailure: true },
+                        ).stdout.trim()
+                        const untracked = runGit(
+                            repoRoot,
+                            ['ls-files', '--others', '--exclude-standard', '--', ...trackedPaths],
+                            { allowFailure: true },
+                        ).stdout.trim()
+                        if (!committedDiff && !workingDiff && !untracked) {
+                            problems.push(
+                                `awaiting contains ${id}, but none of its files or shared shader includes changed since boundary ${diffBase.slice(0, 8)}`,
+                            )
+                        }
                     }
                 }
             }

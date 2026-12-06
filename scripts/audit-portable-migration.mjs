@@ -1166,6 +1166,7 @@ export async function pins(repo, { mode, listed, log = () => {} }) {
     const cases = doc.cases
     const { targets, problems } = pinTargets({ baselineIds: baseline.effectIds, cases, listed })
     const rendered = []
+    const awaitingReplaced = []
     if (mode === 'check') {
         const awaiting = readW25AwaitingSet(repo)
         const checkable = []
@@ -1176,8 +1177,8 @@ export async function pins(repo, { mode, listed, log = () => {} }) {
             if (awaiting.has(id)) {
                 const replacement = await verifyAwaitingReplacement(repo, id)
                 if (replacement.ok) {
-                    rendered.push(id)
-                    log(`ok ${id}`)
+                    awaitingReplaced.push(id)
+                    log(`ok ${id} (awaiting replacement)`)
                 } else {
                     problems.push(`${id}: awaiting replacement failed: ${replacement.errors.join('; ')}`)
                     log(`FAILED ${id}`)
@@ -1260,9 +1261,9 @@ export async function pins(repo, { mode, listed, log = () => {} }) {
             }
         }
         for (const id of listed ?? []) {
-            if (!rendered.includes(id) && !problems.some(problem => problem.startsWith(`${id} `) || problem.startsWith(`${id}:`))) problems.push(`${id} was listed and not rendered`)
+            if (!rendered.includes(id) && !awaitingReplaced.includes(id) && !problems.some(problem => problem.startsWith(`${id} `) || problem.startsWith(`${id}:`))) problems.push(`${id} was listed and not rendered`)
         }
-        return { rendered, problems }
+        return awaitingReplaced.length ? { rendered, awaitingReplaced, problems } : { rendered, problems }
     }
     const scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'portable-pins-'))
     try {
@@ -1648,13 +1649,16 @@ async function main() {
             }
             console.log(`Checked the pins of ${rendered.length} effects through their capability providers on both backends`)
         } else if (args.pins) {
-            const { rendered, problems } = await pins(REPO_ROOT, { mode: args.mode, listed: args.effects.length ? args.effects : null, log: line => console.log(line) })
+            const { rendered, awaitingReplaced = [], problems } = await pins(REPO_ROOT, { mode: args.mode, listed: args.effects.length ? args.effects : null, log: line => console.log(line) })
             if (problems.length) {
                 console.error(`The pins ${args.mode === 'record' ? 'were not all recorded' : 'do not hold'} (${problems.length} of the run's IDs):`)
                 for (const problem of problems) console.error(`  - ${problem}`)
                 process.exit(1)
             }
-            console.log(`${args.mode === 'record' ? 'Recorded and repeated' : 'Checked'} the pins of ${rendered.length} render cases on both backends`)
+            const replacedNote = awaitingReplaced.length
+                ? ` (${awaitingReplaced.length} checked by awaiting replacement)`
+                : ''
+            console.log(`${args.mode === 'record' ? 'Recorded and repeated' : 'Checked'} the pins of ${rendered.length} render cases on both backends${replacedNote}`)
         } else if (args.mode === 'check') {
             const problems = await check(REPO_ROOT)
             if (problems.length) {

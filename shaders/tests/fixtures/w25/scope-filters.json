@@ -1,0 +1,71 @@
+{
+  "description": "Scope-set classification fixtures for integer-only hash arguments and declaration-only time uniforms",
+  "floatHash": {
+    "integerOnly": [
+      {
+        "label": "WGSL vec3<u32> pcg3d and vec2<i32> hash12",
+        "code": "fn pcg3d(v_in: vec3<u32>) -> vec3<u32> { return v_in * 1664525u + 1013904223u; }\nfn hash12(p: vec2<i32>) -> f32 { let q = vec2<u32>(bitcast<u32>(p.x), bitcast<u32>(p.y)); return f32(q.x ^ q.y); }\n"
+      },
+      {
+        "label": "GLSL uvec3 and ivec2 hashes",
+        "code": "uvec3 pcg3d(uvec3 v) { return v * 1664525u + 1013904223u; }\nfloat hash12(ivec2 p) { return float(uint(p.x) ^ uint(p.y)); }\n"
+      },
+      {
+        "label": "WGSL vec4<u32> and u32/i32 hashes",
+        "code": "fn pcg4d(v: vec4<u32>, seed: u32) -> vec4<u32> { return v ^ vec4<u32>(seed); }\nfn hash11(n: i32) -> u32 { return bitcast<u32>(n) * 747796405u; }\n"
+      }
+    ],
+    "floatArgs": [
+      {
+        "label": "GLSL float hash",
+        "code": "float hash11(float p) { return p * 0.5; }\n"
+      },
+      {
+        "label": "GLSL vec2 hash",
+        "code": "float hash12(vec2 p) { return dot(p, vec2(1.0, 2.0)); }\n"
+      },
+      {
+        "label": "WGSL f32 hash",
+        "code": "fn hash11(p: f32) -> f32 { return p * 0.5; }\n"
+      },
+      {
+        "label": "WGSL vec3f hash",
+        "code": "fn hash13(p: vec3f) -> f32 { return p.x + p.y + p.z; }\n"
+      },
+      {
+        "label": "WGSL vec3<f32> hash",
+        "code": "fn hash13(p: vec3<f32>) -> f32 { return p.x + p.y + p.z; }\n"
+      }
+    ]
+  },
+  "timeReads": {
+    "declaredOnly": [
+      {
+        "label": "GLSL uniform float time declaration without read",
+        "code": "uniform float time;\nuniform sampler2D inputTex;\nvoid main() { fragColor = texture(inputTex, uv); }\n"
+      },
+      {
+        "label": "WGSL struct fields time and deltaTime without read",
+        "code": "struct Uniforms {\n    resolution: vec2<f32>,\n    time: f32,\n    deltaTime: f32,\n}\n@group(0) @binding(0) var<uniform> u: Uniforms;\n@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(u.resolution, 0.0, 1.0); }\n"
+      },
+      {
+        "label": "WGSL var<uniform> time declaration without read",
+        "code": "@group(0) @binding(3) var<uniform> time: f32;\n@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }\n"
+      }
+    ],
+    "read": [
+      {
+        "label": "GLSL uniform float time read in main",
+        "code": "uniform float time;\nvoid main() { float phase = sin(time * 6.2831853); fragColor = vec4(phase); }\n"
+      },
+      {
+        "label": "WGSL struct field u.time read in fragment",
+        "code": "struct Uniforms { time: f32, }\n@group(0) @binding(0) var<uniform> u: Uniforms;\n@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(sin(u.time)); }\n"
+      },
+      {
+        "label": "WGSL deltaTime read in update",
+        "code": "@group(0) @binding(1) var<uniform> deltaTime: f32;\nfn step(v: f32) -> f32 { return v + deltaTime; }\n"
+      }
+    ]
+  }
+}

@@ -18,12 +18,12 @@ import {
 } from '../../scripts/lib/w25-waves.mjs'
 
 export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null) {
-    const { scopeSets, d23, waves } = await computeW25ScopeAndWaves(repoRoot)
+    const { scopeSets, classicNoisedeckCourses, waves } = await computeW25ScopeAndWaves(repoRoot)
     return {
         schemaVersion: 1,
         through: existing && Object.prototype.hasOwnProperty.call(existing, 'through') ? existing.through : null,
         scopeSets,
-        d23,
+        classicNoisedeckCourses,
         waves,
         awaiting: Array.isArray(existing?.awaiting) ? existing.awaiting : [],
         expectedFailures:

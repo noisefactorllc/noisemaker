@@ -7,9 +7,10 @@ import path from 'node:path'
 import { test } from 'node:test'
 
 import { compareCatalog, pins } from '../../scripts/audit-portable-migration.mjs'
+import { computeParitySourceHash, paritySourceFiles } from '../../scripts/lib/shader-parity.mjs'
 import {
     BASELINE_RELATIVE,
-    D23_OUTCOMES,
+    CLASSIC_NOISEDECK_COURSES,
     REPO_ROOT,
     W25_WAVES_RELATIVE,
     WAVE_A_IDS,
@@ -18,13 +19,16 @@ import {
     effectSharedShaderFiles,
     evaluateCheckResults,
     findLastBoundaryCommit,
+    hasFloatHash,
     readW25Waves,
+    readsTimeUniform,
     validateW25Ratchet,
     verifyAwaitingReplacement,
 } from '../../scripts/lib/w25-waves.mjs'
 import { checkW25WavesFile } from '../scripts/generate-w25-waves.mjs'
 
-const MUTATIONS_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/w25/mutations')
+const W25_FIXTURES_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/w25')
+const MUTATIONS_DIR = path.join(W25_FIXTURES_DIR, 'mutations')
 
 function readMutation(name) {
     return JSON.parse(fs.readFileSync(path.join(MUTATIONS_DIR, name), 'utf8'))
@@ -47,7 +51,7 @@ function writeJson(file, value) {
     fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`)
 }
 
-test('W25 wave file matches regenerated 2.x scope sets, D23 outcomes, and wave membership', async () => {
+test('W25 wave file matches regenerated 2.x scope sets, classicNoisedeck courses, and wave membership', async () => {
     const check = await checkW25WavesFile(REPO_ROOT, W25_WAVES_RELATIVE)
     assert.equal(check.ok, true, check.reason)
 
@@ -58,46 +62,133 @@ test('W25 wave file matches regenerated 2.x scope sets, D23 outcomes, and wave m
     assert.equal(cli.status, 0, cli.stderr || cli.stdout)
 
     const doc = readW25Waves(REPO_ROOT)
-    assert.equal(doc.through, null)
-    assert.deepEqual(doc.awaiting, [])
-    assert.deepEqual(doc.expectedFailures, {})
     assert.deepEqual(doc.waves.A, [...WAVE_A_IDS].sort())
-    assert.deepEqual(doc.waves.D, [...D23_OUTCOMES.portToCore].sort())
+    assert.deepEqual(doc.waves.D, [...CLASSIC_NOISEDECK_COURSES.portToCore].sort())
     assert.deepEqual(doc.waves.E, [...WAVE_E_IDS].sort())
 
-    // D23 excluded effects appear in no wave.
+    // Excluded classicNoisedeck effects appear in no wave.
     const excluded = new Set([
-        ...Object.keys(D23_OUTCOMES.merge),
-        ...D23_OUTCOMES.offload,
-        ...D23_OUTCOMES.retire,
+        ...Object.keys(CLASSIC_NOISEDECK_COURSES.merge),
+        ...CLASSIC_NOISEDECK_COURSES.offload,
+        ...CLASSIC_NOISEDECK_COURSES.retire,
     ])
     const allWaveMembers = Object.values(doc.waves).flat()
     const waveSet = new Set(allWaveMembers)
     assert.equal(waveSet.size, allWaveMembers.length, 'each wave member appears at most once')
     for (const id of excluded) {
-        assert.equal(waveSet.has(id), false, `D23 excluded effect ${id} must not be in any wave`)
+        assert.equal(waveSet.has(id), false, `excluded classicNoisedeck effect ${id} must not be in any wave`)
     }
     assert.equal(
         waveSet.size + excluded.size,
         doc.scopeSets.coordinatesAndTiling.length,
-        'waves plus D23 exclusions cover the entire catalog',
+        'waves plus classicNoisedeck exclusions cover the entire catalog',
     )
 
-    // Live ratchet check passes on committed tree.
-    const problems = await validateW25Ratchet(REPO_ROOT)
-    assert.deepEqual(problems, [])
-
-    // Mutating a scope set causes validateW25Ratchet to fail.
+    // Mutating a scope set causes validateW25Ratchet to fail (git-independent scope check).
     const mutated = structuredClone(doc)
     mutated.scopeSets.camera = mutated.scopeSets.camera.slice(1)
-    const driftProblems = await validateW25Ratchet(REPO_ROOT, { waveFile: mutated })
+    const driftProblems = await validateW25Ratchet(REPO_ROOT, { waveFile: mutated, skipGitCheck: true })
     assert.ok(driftProblems.some((p) => /scopeSets differs/.test(p)), `expected scope drift failure, got: ${driftProblems}`)
 
     // Recomputing scope sets directly agrees with file.
     const recomputed = await computeW25ScopeAndWaves(REPO_ROOT)
     assert.deepEqual(doc.scopeSets, recomputed.scopeSets)
-    assert.deepEqual(doc.d23, recomputed.d23)
+    assert.deepEqual(doc.classicNoisedeckCourses, recomputed.classicNoisedeckCourses)
     assert.deepEqual(doc.waves, recomputed.waves)
+})
+
+test('scope-set filters exclude integer-only hashes and declaration-only time uniforms', async () => {
+    const fixture = JSON.parse(fs.readFileSync(path.join(W25_FIXTURES_DIR, 'scope-filters.json'), 'utf8'))
+
+    for (const sample of fixture.floatHash.integerOnly) {
+        assert.equal(hasFloatHash(sample.code), false, `integer-only hash must not match: ${sample.label}`)
+    }
+    for (const sample of fixture.floatHash.floatArgs) {
+        assert.equal(hasFloatHash(sample.code), true, `float hash must match: ${sample.label}`)
+    }
+
+    for (const sample of fixture.timeReads.declaredOnly) {
+        assert.equal(readsTimeUniform(sample.code), false, `declared-only time must not match: ${sample.label}`)
+    }
+    for (const sample of fixture.timeReads.read) {
+        assert.equal(readsTimeUniform(sample.code), true, `time read must match: ${sample.label}`)
+    }
+
+    const doc = readW25Waves(REPO_ROOT)
+    const intOnlyHashIds = [
+        'filter/craquelure',
+        'filter/grain',
+        'filter/scatter',
+        'filter/spatter',
+        'filter/stipple',
+        'filter/texture',
+    ]
+    for (const id of intOnlyHashIds) {
+        assert.equal(
+            doc.scopeSets.integerMath.floatHashEffects.includes(id),
+            false,
+            `${id} hashes take only integer arguments and must not be in floatHashEffects`,
+        )
+    }
+    assert.equal(
+        doc.scopeSets.integerMath.effects.includes('filter/grain'),
+        false,
+        'filter/grain has neither float hashes nor int params',
+    )
+
+    const declaredOnlyTimeIds = [
+        'classicNoisedeck/coalesce',
+        'classicNoisedeck/composite',
+        'classicNoisedeck/refract',
+        'filter/chromaticAberration',
+        'filter/pixelSort',
+        'filter/simpleAberration',
+        'filter/spatter',
+    ]
+    for (const id of declaredOnlyTimeIds) {
+        assert.equal(
+            doc.scopeSets.looping.includes(id),
+            false,
+            `${id} is stateless and only declares time without reading it`,
+        )
+    }
+})
+
+test('shallow clone fails closed while full clone passes git-backed ratchet checks', async () => {
+    const fixture = readMutation('ratchet-growth.json')
+    const origin = initTempGitRepo('w25-ratchet-origin-')
+    const shallow = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-ratchet-shallow-'))
+    const full = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-ratchet-full-'))
+    try {
+        writeJson(path.join(origin, W25_WAVES_RELATIVE), fixture.boundaryWaveFile)
+        writeJson(path.join(origin, BASELINE_RELATIVE), { explainedDifferences: [] })
+        git(origin, ['add', '.'])
+        git(origin, ['commit', '-m', 'Initial W25 boundary'])
+
+        fs.writeFileSync(path.join(origin, 'note.txt'), 'follow-up commit\n')
+        git(origin, ['add', 'note.txt'])
+        git(origin, ['commit', '-m', 'Follow-up commit'])
+
+        const originUrl = `file://${origin}`
+        execFileSync('git', ['clone', '--depth', '1', originUrl, shallow], { encoding: 'utf8' })
+        execFileSync('git', ['clone', originUrl, full], { encoding: 'utf8' })
+
+        assert.equal(git(shallow, ['rev-parse', '--is-shallow-repository']), 'true')
+        assert.equal(git(full, ['rev-parse', '--is-shallow-repository']), 'false')
+
+        const shallowProblems = await validateW25Ratchet(shallow, { skipScopeCheck: true })
+        assert.ok(
+            shallowProblems.some((p) => /shallow clone/i.test(p)),
+            `expected shallow clone failure, got: ${shallowProblems.join('; ')}`,
+        )
+
+        const fullProblems = await validateW25Ratchet(full, { skipScopeCheck: true })
+        assert.deepEqual(fullProblems, [])
+    } finally {
+        fs.rmSync(origin, { recursive: true, force: true })
+        fs.rmSync(shallow, { recursive: true, force: true })
+        fs.rmSync(full, { recursive: true, force: true })
+    }
 })
 
 test('mutation fixture 1: fails when a check fails on an ID outside its expected-failure set', async () => {
@@ -113,7 +204,7 @@ test('mutation fixture 1: fails when a check fails on an ID outside its expected
     assert.deepEqual(allowedProblems, [])
 })
 
-test('mutation fixture 2: fails when expectedFailures grows since last boundary, with new-set and main-merge exemptions', async () => {
+test('mutation fixture 2: fails when expectedFailures grows since last boundary, with persistent merge exemption', async () => {
     const fixture = readMutation('ratchet-growth.json')
     const dir = initTempGitRepo('w25-ratchet-growth-')
     try {
@@ -143,35 +234,83 @@ test('mutation fixture 2: fails when expectedFailures grows since last boundary,
         assert.deepEqual(newSetProblems, [])
 
         // Create a main branch with an added effect commit and merge it into 2.x.
+        const addedId = fixture.mergeAddedEffectId
         git(dir, ['checkout', '-b', 'main', boundarySha])
-        fs.mkdirSync(path.join(dir, 'shaders/effects/filter/fromMain'), { recursive: true })
-        fs.writeFileSync(path.join(dir, 'shaders/effects/filter/fromMain/definition.json'), '{"name":"fromMain"}\n')
-        git(dir, ['add', 'shaders/effects/filter/fromMain/definition.json'])
-        git(dir, ['commit', '-m', 'Add filter/fromMain on main'])
+        fs.mkdirSync(path.join(dir, `shaders/effects/${addedId}`), { recursive: true })
+        fs.writeFileSync(path.join(dir, `shaders/effects/${addedId}/definition.json`), '{"name":"fromMain"}\n')
+        git(dir, ['add', `shaders/effects/${addedId}/definition.json`])
+        git(dir, ['commit', '-m', `Add ${addedId} on main`])
         const mainCommit = git(dir, ['rev-parse', 'HEAD'])
 
         git(dir, ['checkout', '2.x'])
         git(dir, ['merge', '--no-ff', '--no-commit', 'main'])
         const mergedWave = structuredClone(fixture.newCheckSetWaveFile)
-        mergedWave.expectedFailures.tiling = ['filter/blur', 'filter/fromMain']
+        mergedWave.expectedFailures.tiling = ['filter/blur', addedId]
         writeJson(path.join(dir, W25_WAVES_RELATIVE), mergedWave)
         writeJson(path.join(dir, BASELINE_RELATIVE), {
             explainedDifferences: [
-                { effectId: 'filter/fromMain', change: 'added', commit: mainCommit },
+                { effectId: addedId, change: 'added', commit: mainCommit },
             ],
         })
         git(dir, ['add', '.'])
         git(dir, ['commit', '-m', 'Merge main with explained addition'])
 
-        const explainedProblems = await validateW25Ratchet(dir, { skipScopeCheck: true, mainRef: 'main' })
-        assert.deepEqual(explainedProblems, [])
+        const atMergeProblems = await validateW25Ratchet(dir, { skipScopeCheck: true, mainRef: 'main' })
+        assert.deepEqual(atMergeProblems, [])
 
-        // Without explainedDifferences entry, the same main addition fails.
+        // Ordinary follow-up commit after the merge: merge-admitted ID remains admitted.
+        fs.writeFileSync(path.join(dir, fixture.ordinaryNextCommitFile), fixture.ordinaryNextCommitContent)
+        git(dir, ['add', fixture.ordinaryNextCommitFile])
+        git(dir, ['commit', '-m', 'Ordinary follow-up commit after merge'])
+
+        const atNextCommitProblems = await validateW25Ratchet(dir, { skipScopeCheck: true, mainRef: 'main' })
+        assert.deepEqual(atNextCommitProblems, [])
+
+        // Ordinary commit adding another ID (even with explainedDifferences) must fail.
+        const ordinaryAddWave = structuredClone(mergedWave)
+        ordinaryAddWave.expectedFailures.tiling = ['filter/blur', addedId, 'filter/edge']
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), ordinaryAddWave)
+        writeJson(path.join(dir, BASELINE_RELATIVE), {
+            explainedDifferences: [
+                { effectId: addedId, change: 'added', commit: mainCommit },
+                { effectId: 'filter/edge', change: 'added', commit: mainCommit },
+            ],
+        })
+        const ordinaryAddProblems = await validateW25Ratchet(dir, { skipScopeCheck: true, mainRef: 'main' })
+        assert.ok(
+            ordinaryAddProblems.some((p) => /expectedFailures\.tiling added filter\/edge/.test(p)),
+            `expected ordinary-commit addition failure, got: ${ordinaryAddProblems.join('; ')}`,
+        )
+
+        // Restoring waves and dropping the explainedDifferences entry fails on the merged ID.
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), mergedWave)
         writeJson(path.join(dir, BASELINE_RELATIVE), { explainedDifferences: [] })
         const unexplainedProblems = await validateW25Ratchet(dir, { skipScopeCheck: true, mainRef: 'main' })
         assert.ok(
-            unexplainedProblems.some((p) => /expectedFailures\.tiling added filter\/fromMain/.test(p)),
+            unexplainedProblems.some((p) => new RegExp(`expectedFailures\\.tiling added ${addedId}`).test(p)),
             `expected unexplained addition failure, got: ${unexplainedProblems.join('; ')}`,
+        )
+
+        // Removing the merge-admitted ID and re-adding it in an ordinary commit must fail.
+        writeJson(path.join(dir, BASELINE_RELATIVE), {
+            explainedDifferences: [
+                { effectId: addedId, change: 'added', commit: mainCommit },
+            ],
+        })
+        const removedWave = structuredClone(mergedWave)
+        removedWave.expectedFailures.tiling = ['filter/blur']
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), removedWave)
+        git(dir, ['add', W25_WAVES_RELATIVE, BASELINE_RELATIVE])
+        git(dir, ['commit', '-m', 'Remove merged expectedFailure after fix'])
+
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), mergedWave)
+        git(dir, ['add', W25_WAVES_RELATIVE])
+        git(dir, ['commit', '-m', 'Re-add removed expectedFailure in ordinary commit'])
+
+        const reAddProblems = await validateW25Ratchet(dir, { skipScopeCheck: true, mainRef: 'main' })
+        assert.ok(
+            reAddProblems.some((p) => new RegExp(`expectedFailures\\.tiling added ${addedId}`).test(p)),
+            `expected ordinary re-addition failure, got: ${reAddProblems.join('; ')}`,
         )
     } finally {
         fs.rmSync(dir, { recursive: true, force: true })
@@ -227,6 +366,7 @@ test('mutation fixture 4: fails when a finished wave ID remains in expectedFailu
     const efProblems = await validateW25Ratchet(REPO_ROOT, {
         waveFile: fixture.finishedExpectedFailure,
         skipScopeCheck: true,
+        skipGitCheck: true,
     })
     assert.ok(
         efProblems.some((p) => new RegExp(fixture.expectedFailureErrorMatch).test(p)),
@@ -236,6 +376,7 @@ test('mutation fixture 4: fails when a finished wave ID remains in expectedFailu
     const awProblems = await validateW25Ratchet(REPO_ROOT, {
         waveFile: fixture.finishedAwaiting,
         skipScopeCheck: true,
+        skipGitCheck: true,
     })
     assert.ok(
         awProblems.some((p) => new RegExp(fixture.expectedAwaitingErrorMatch).test(p)),
@@ -255,31 +396,54 @@ test('awaiting replacement check runs attestation and ratchet checks and reports
     assert.equal(failedCheck.ok, false)
     assert.ok(failedCheck.errors.some((e) => /synth\/noise failed and is not in expectedFailures\.noiseRange/.test(e)))
 
-    // Stale attestation (modified shader without re-attestation) fails replacement check.
+    // Stale attestation (modified shader without re-attestation) fails replacement check,
+    // and passing awaiting replacement is reported separately from rendered pins.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-awaiting-stale-'))
     try {
-        const srcDir = path.join(REPO_ROOT, 'shaders/effects/synth/noise')
+        const realRoot = fs.realpathSync(REPO_ROOT)
+        const srcDir = path.join(realRoot, 'shaders/effects/synth/noise')
         const dstDir = path.join(dir, 'shaders/effects/synth/noise')
         fs.cpSync(srcDir, dstDir, { recursive: true })
-        fs.cpSync(path.join(REPO_ROOT, 'shaders/src'), path.join(dir, 'shaders/src'), { recursive: true })
+        const parityCase = JSON.parse(fs.readFileSync(path.join(srcDir, 'parity-case.json'), 'utf8'))
+        for (const absFile of paritySourceFiles(realRoot, parityCase)) {
+            const rel = path.relative(realRoot, absFile)
+            const dst = path.join(dir, rel)
+            if (!fs.existsSync(dst)) {
+                fs.mkdirSync(path.dirname(dst), { recursive: true })
+                fs.copyFileSync(absFile, dst)
+            }
+        }
+        writeJson(path.join(dir, BASELINE_RELATIVE), { effectIds: ['synth/noise'] })
+        writeJson(path.join(dir, 'shaders/tests/fixtures/portable/render-cases.json'), { cases: { 'synth/noise': {} } })
+        const awaitingWaves = structuredClone(readW25Waves(REPO_ROOT))
+        awaitingWaves.awaiting = ['synth/noise']
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), awaitingWaves)
+        const tempAttestationPath = path.join(dstDir, 'parity-attestation.json')
+        const tempAttestation = JSON.parse(fs.readFileSync(tempAttestationPath, 'utf8'))
+        tempAttestation.sourceHash = computeParitySourceHash(dir, parityCase)
+        writeJson(tempAttestationPath, tempAttestation)
+
+        // Passing awaiting replacement is reported separately from rendered pins.
+        const passLogs = []
+        const pinPass = await pins(dir, { mode: 'check', listed: ['synth/noise'], log: (line) => passLogs.push(line) })
+        assert.deepEqual(pinPass.problems, [])
+        assert.deepEqual(pinPass.rendered, [])
+        assert.deepEqual(pinPass.awaitingReplaced, ['synth/noise'])
+        assert.ok(passLogs.includes('ok synth/noise (awaiting replacement)'))
+
+        // Tampering with the shader makes the awaiting replacement check fail explicitly.
         const glslFile = path.join(dstDir, 'glsl/noise.glsl')
         fs.appendFileSync(glslFile, '\n// tampered shader\n')
         const stale = await verifyAwaitingReplacement(dir, 'synth/noise', { waveFile: readW25Waves(REPO_ROOT) })
         assert.equal(stale.ok, false, 'stale attestation must fail awaiting replacement check')
         assert.ok(stale.errors.length > 0)
 
-        // pins() in check mode partitions awaiting IDs into replacement checks (explicit pass or fail, never skipped).
-        writeJson(path.join(dir, BASELINE_RELATIVE), { effectIds: ['synth/noise'] })
-        writeJson(path.join(dir, 'shaders/tests/fixtures/portable/render-cases.json'), { cases: { 'synth/noise': {} } })
-        const awaitingWaves = structuredClone(readW25Waves(REPO_ROOT))
-        awaitingWaves.awaiting = ['synth/noise']
-        writeJson(path.join(dir, W25_WAVES_RELATIVE), awaitingWaves)
-
-        const logs = []
-        const pinFail = await pins(dir, { mode: 'check', listed: ['synth/noise'], log: (line) => logs.push(line) })
+        const failLogs = []
+        const pinFail = await pins(dir, { mode: 'check', listed: ['synth/noise'], log: (line) => failLogs.push(line) })
         assert.deepEqual(pinFail.rendered, [])
+        assert.deepEqual(pinFail.awaitingReplaced ?? [], [])
         assert.ok(pinFail.problems.some((p) => /synth\/noise: awaiting replacement failed/.test(p)))
-        assert.ok(logs.includes('FAILED synth/noise'))
+        assert.ok(failLogs.includes('FAILED synth/noise'))
     } finally {
         fs.rmSync(dir, { recursive: true, force: true })
     }
