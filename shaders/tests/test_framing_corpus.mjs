@@ -75,7 +75,7 @@ let browser
 let releaseServer
 try {
     const ref = await fetchDeliveryReference(refDir, {
-        expectedIds: baseline.effectIds,
+        expectedIds: baseline.referenceEffectIds,
         version: fixture.reference.version,
         source: fixture.reference.gitHash,
     })
@@ -84,31 +84,42 @@ try {
     assert.ok(coreEntry, `1.x delivery lacks ${fixture.reference.core}`)
     assert.equal(coreEntry.sha256, fixture.reference.coreSha256, '1.x core bundle digest differs from pinned fixture')
 
-    const manifest = JSON.parse(fs.readFileSync(path.join(refDir, 'shaders/effects/manifest.json'), 'utf8'))
-    const byFunc = new Map()
-    for (const [id, meta] of Object.entries(manifest)) {
-        const fn = meta.func || id.split('/')[1]
-        if (!byFunc.has(fn)) byFunc.set(fn, [])
-        byFunc.get(fn).push(id)
+    // An effect that 2.x moved to another namespace has a different ID on each
+    // line, so each line loads the IDs that its own manifest gives for the
+    // functions a case calls.
+    const funcIndex = manifest => {
+        const byFunc = new Map()
+        for (const [id, meta] of Object.entries(manifest)) {
+            const fn = meta.func || id.split('/')[1]
+            if (!byFunc.has(fn)) byFunc.set(fn, [])
+            byFunc.get(fn).push(id)
+        }
+        return byFunc
     }
+    const byFunc1x = funcIndex(JSON.parse(fs.readFileSync(path.join(refDir, 'shaders/effects/manifest.json'), 'utf8')))
+    const byFunc2x = funcIndex(JSON.parse(fs.readFileSync(path.join(root, 'shaders/effects/manifest.json'), 'utf8')))
 
     const cases = fixture.cases.map(entry => {
         const dsl1x = fs.readFileSync(path.join(root, entry.file), 'utf8')
         const dsl2x = migrate(dsl1x).source
-        const caseEffects = new Set()
-        for (const source of [dsl1x, dsl2x]) {
-            const tokens = lex(source)
-            for (let i = 0; i + 1 < tokens.length; i++) {
-                if (tokens[i].type === 'IDENT' && tokens[i + 1].type === 'LPAREN') {
-                    for (const effectId of byFunc.get(tokens[i].lexeme) || []) caseEffects.add(effectId)
+        const effectsFor = byFunc => {
+            const caseEffects = new Set()
+            for (const source of [dsl1x, dsl2x]) {
+                const tokens = lex(source)
+                for (let i = 0; i + 1 < tokens.length; i++) {
+                    if (tokens[i].type === 'IDENT' && tokens[i + 1].type === 'LPAREN') {
+                        for (const effectId of byFunc.get(tokens[i].lexeme) || []) caseEffects.add(effectId)
+                    }
                 }
             }
+            return [...caseEffects].sort()
         }
         return {
             id: entry.ids[0].id,
             exempt: entry.exempt,
             coverage: entry.coverage,
-            effects: [...caseEffects].sort(),
+            effects1x: effectsFor(byFunc1x),
+            effects2x: effectsFor(byFunc2x),
             dsl1x,
             dsl2x,
         }
@@ -315,8 +326,8 @@ try {
                 const p2 = await openLinePage('2.x', backend, width, height)
                 try {
                     for (const entry of chunk) {
-                        const s1 = await renderCaseMasks(p1.page, entry.dsl1x, entry.effects, fixture.check.time, fixture.check.frame)
-                        const s2 = await renderCaseMasks(p2.page, entry.dsl2x, entry.effects, fixture.check.time, fixture.check.frame)
+                        const s1 = await renderCaseMasks(p1.page, entry.dsl1x, entry.effects1x, fixture.check.time, fixture.check.frame)
+                        const s2 = await renderCaseMasks(p2.page, entry.dsl2x, entry.effects2x, fixture.check.time, fixture.check.frame)
                         assert.equal(s1.length, s2.length, `${entry.id} (${key}): 1.x/2.x step count mismatch (${s1.length} vs ${s2.length})`)
                         const stepRows = []
                         for (let i = 0; i < s1.length; i++) {
