@@ -38,6 +38,7 @@ const EXCLUDED = [
     ['shaders/tests/fixtures/portable/consumers/shade-projection.json', 'Shade consumer projection of catalog definitions, whose default programs are effect data, as in shaders/effects/'],
     ['shaders/tests/fixtures/portable/package-forms.json', 'package definitions, whose default programs are effect data, as in shaders/effects/'],
     ['shaders/tests/fixtures/camera/framing-corpus', 'the framing corpus: 1.x programs from the ports, the program lists, the definitions and documentation and the 1.x camera tests, which the framing check migrates'],
+    ['shaders/tests/fixtures/w25/p3-cases.json', '1.x shaders pragma P3 cases, which hold unmigrated 1.x and pragma programs'],
 ]
 
 // A program: optional comments, then a search line that ends with a newline.

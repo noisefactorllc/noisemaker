@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "description": "P3 parity cases for the 1.x shaders pragma: original 1.x records of the regression corpus with `shaders 1` (WebGL2-only for the GLSL-only custom-effect programs), plus explicit `shaders 1.0`, `shaders 1.0.353`, and `shaders 1` + `gamut p3` cases.",
+  "corpusPath": "shaders/tests/fixtures/wide-gamut/corpus.json",
+  "migratedOriginalsPath": "shaders/tests/fixtures/migration/migrated-programs.json",
+  "corpusGroups": [
+    "parity",
+    "basics",
+    "classic",
+    "curated"
+  ],
+  "webgl2OnlyIds": [
+    "curated/7invow",
+    "curated/b5obsa",
+    "curated/d-mpwa",
+    "curated/fui1ya",
+    "curated/n2fcpa"
+  ],
+  "cdnOrigin": "https://shaders.noisedeck.app",
+  "pinnedCases": [
+    {
+      "id": "pragma/line-1.0",
+      "pragmaVersion": "1.0",
+      "description": "Floating 1.0 line compared against the exact 1.0.x release resolved from /1.0/deployment-meta.json",
+      "dsl": "search synth, filter\nnoise(scaleX: 40, scaleY: 40, seed: 7, speed: 0)\n  .bloom(intensity: 40)\n  .write(o0)\nrender(o0)",
+      "effects": [
+        "synth/noise",
+        "filter/bloom"
+      ],
+      "resolution": [
+        64,
+        64
+      ],
+      "surface": "o0",
+      "time": 0,
+      "settleMs": 0,
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ]
+    },
+    {
+      "id": "pragma/release-1.0.353",
+      "pragmaVersion": "1.0.353",
+      "expectedGitHash": "7c1ec2270057f89981b336aebad505fad351bc63",
+      "description": "Exact release 1.0.353 compared against /1.0.353/",
+      "dsl": "search synth, classicNoisedeck\nnoise(scaleX: 50, scaleY: 50, seed: 11, speed: 0)\n  .splat(cutoff: 30, seed: 5)\n  .write(o0)\nrender(o0)",
+      "effects": [
+        "synth/noise",
+        "classicNoisedeck/splat"
+      ],
+      "resolution": [
+        64,
+        64
+      ],
+      "surface": "o0",
+      "time": 0,
+      "settleMs": 0,
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ]
+    }
+  ],
+  "gamutCase": {
+    "id": "pragma/gamut-p3-present",
+    "pragmaVersion": "1",
+    "description": "1.x shaders with `gamut p3` render through the Display P3 unclamped present step while without `gamut p3` sRGB clamping applies",
+    "dslWithGamut": "search synth\nshaders 1\ngamut p3\nsolid(color: [1.0930, -0.2267, -0.1501], alpha: 1).write(o0)\nrender(o0)",
+    "dslWithoutGamut": "search synth\nshaders 1\nsolid(color: [1.0930, -0.2267, -0.1501], alpha: 1).write(o0)\nrender(o0)",
+    "effects": [
+      "synth/solid"
+    ],
+    "resolution": [
+      8,
+      4
+    ],
+    "time": 0,
+    "backends": [
+      "webgl2",
+      "webgpu"
+    ]
+  },
+  "acceptedDifferences": []
+}

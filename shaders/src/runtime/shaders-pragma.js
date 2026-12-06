@@ -14,7 +14,7 @@ import { parse } from '../lang/parser.js'
 import { withOpsMap, registerOp } from '../lang/ops.js'
 import { withParamAliasRegistry, registerParamAliases } from '../lang/paramAliases.js'
 import { withEffectAliasRegistry, registerEffectAlias } from '../lang/effectAliases.js'
-import { withStarterOps, registerStarterOps } from '../lang/validator.js'
+import { isStarterOp, withStarterOps, registerStarterOps } from '../lang/validator.js'
 import stdEnums, { createIsolatedEnumStore, mergeIntoIsolatedEnumStore, withEnumsStore } from '../lang/enums.js'
 import { withEffectsMap, registerEffect } from './registry.js'
 import { Effect } from './effect.js'
@@ -194,7 +194,16 @@ function normalizeBundledBaseHooks(instance) {
 export function withLegacyEdition(edition, fn, { userEffects = null } = {}) {
     const addedUserKeys = []
     const addedUserOps = []
+    const addedUserStarters = []
+    const prevUserEnum = Object.prototype.hasOwnProperty.call(edition.enumStore, 'user')
+        ? edition.enumStore.user
+        : undefined
+    let touchedUserEnum = false
     if (userEffects instanceof Map) {
+        if (stdEnums.user && !Object.prototype.hasOwnProperty.call(edition.enumStore, 'user')) {
+            edition.enumStore.user = stdEnums.user
+            touchedUserEnum = true
+        }
         for (const [id, effect] of userEffects) {
             if (!id.startsWith('user/')) continue
             const inst = effect?.instance
@@ -209,19 +218,37 @@ export function withLegacyEdition(edition, fn, { userEffects = null } = {}) {
             const opKey = `user.${func}`
             if (!(opKey in edition.ops)) {
                 edition.ops[opKey] = {
-                    name: opKey,
-                    args: Object.entries(inst.globals || {}).map(([name, spec]) => ({
-                        name,
-                        type: spec.type,
-                        default: spec.default,
-                        min: spec.min,
-                        max: spec.max,
-                        step: spec.step,
-                        choices: spec.choices,
-                        enum: spec.enum,
-                    })),
+                    name: func,
+                    args: Object.entries(inst.globals || {}).map(([name, spec]) => {
+                        let enumPath = spec.enum || spec.enumPath
+                        if (spec.choices && !enumPath) enumPath = `user.${func}.${name}`
+                        return {
+                            name,
+                            type: spec.type === 'vec4' ? 'color' : spec.type,
+                            default: spec.default,
+                            min: spec.min,
+                            max: spec.max,
+                            step: spec.step,
+                            uniform: spec.uniform,
+                            choices: spec.choices,
+                            enum: enumPath,
+                            enumPath,
+                            ...(spec.inheritsSeed && { inheritsSeed: true }),
+                        }
+                    }),
                 }
                 addedUserOps.push(opKey)
+            }
+            const isUserStarter = inst.starter === true
+                || isStarterOp(opKey)
+                || (Array.isArray(inst.passes) && inst.passes.every((p) => !Object.values(p?.inputs || {}).includes('inputTex')))
+            if (isUserStarter) {
+                for (const sKey of [opKey, func]) {
+                    if (!edition.starterOps.has(sKey)) {
+                        edition.starterOps.add(sKey)
+                        addedUserStarters.push(sKey)
+                    }
+                }
             }
         }
     }
@@ -241,6 +268,11 @@ export function withLegacyEdition(edition, fn, { userEffects = null } = {}) {
     } finally {
         for (const key of addedUserKeys) edition.effects.delete(key)
         for (const key of addedUserOps) delete edition.ops[key]
+        for (const key of addedUserStarters) edition.starterOps.delete(key)
+        if (touchedUserEnum) {
+            if (prevUserEnum === undefined) delete edition.enumStore.user
+            else edition.enumStore.user = prevUserEnum
+        }
     }
 }
 
