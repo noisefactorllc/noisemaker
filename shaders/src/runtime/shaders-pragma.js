@@ -239,9 +239,17 @@ export function withLegacyEdition(edition, fn, { userEffects = null } = {}) {
                 }
                 addedUserOps.push(opKey)
             }
-            const isUserStarter = inst.starter === true
-                || isStarterOp(opKey)
-                || (Array.isArray(inst.passes) && inst.passes.every((p) => !Object.values(p?.inputs || {}).includes('inputTex')))
+            const USER_PIPELINE_INPUTS = new Set([
+                'inputTex', 'inputTex3d',
+                'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7',
+            ])
+            const isUserStarter = inst.starter === false
+                ? false
+                : (inst.starter === true
+                    || isStarterOp(opKey)
+                    || !Array.isArray(inst.passes)
+                    || inst.passes.length === 0
+                    || !inst.passes.some((p) => p?.inputs && Object.values(p.inputs).some((v) => USER_PIPELINE_INPUTS.has(v))))
             if (isUserStarter) {
                 for (const sKey of [opKey, func]) {
                     if (!edition.starterOps.has(sKey)) {

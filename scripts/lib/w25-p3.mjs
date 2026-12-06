@@ -6,8 +6,8 @@
  *   - resolves floating 1.x CDN lines (`/1/`, `/1.0/`) once via
  *     `deployment-meta.json` so reference and candidate pin the exact same
  *     release,
- *   - performs exact epsilon-0 RGBA frame comparison with optional row-order
- *     normalization and explicit operator-approved `acceptedDifferences`.
+ *   - performs exact epsilon-0 RGBA frame comparison with uniform-frame
+ *     rejection and explicit operator-approved `acceptedDifferences`.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -136,6 +136,7 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
         pinnedCases,
         gamutCase: config.gamutCase,
         acceptedDifferences: new Map((config.acceptedDifferences || []).map((d) => [d.id, d])),
+        uniformAllowedIds: new Set(config.uniformAllowedIds || []),
     }
 }
 
@@ -173,13 +174,13 @@ export async function resolveLineRelease(
 
 /**
  * Exact epsilon-0 RGBA8 frame comparison.
- * Optionally flips candidate rows top-to-bottom when comparing a 2.x top-down
- * WebGPU surface readback against a 1.x bottom-up WebGPU surface readback.
+ * Rejects uninformative uniform pairs (reference frames containing only one
+ * distinct RGBA value) unless `allowUniform: true` is explicitly set.
  */
 export function compareExactRgbaFrames(
     refBytes,
     candBytes,
-    { width, height, flipCandidateRows = false, caseId = null, acceptedDifferences = null } = {},
+    { width, height, caseId = null, acceptedDifferences = null, allowUniform = false } = {},
 ) {
     if (refBytes.length !== candBytes.length) {
         throw new Error(`Frame byte length mismatch: ref=${refBytes.length} cand=${candBytes.length}`)
@@ -192,16 +193,27 @@ export function compareExactRgbaFrames(
     let diffPixels = 0
     let maxChannelDelta = 0
     let firstDiff = null
+    let refUniform = true
+    const r0 = refBytes[0]
+    const g0 = refBytes[1]
+    const b0 = refBytes[2]
+    const a0 = refBytes[3]
 
     for (let y = 0; y < height; y++) {
-        const refRow = y * rowStride
-        const candRow = (flipCandidateRows ? (height - 1 - y) : y) * rowStride
+        const row = y * rowStride
         for (let x = 0; x < width; x++) {
-            const ro = refRow + x * 4
-            const co = candRow + x * 4
+            const off = row + x * 4
+            if (refUniform && (
+                refBytes[off] !== r0 ||
+                refBytes[off + 1] !== g0 ||
+                refBytes[off + 2] !== b0 ||
+                refBytes[off + 3] !== a0
+            )) {
+                refUniform = false
+            }
             let pixelMax = 0
             for (let c = 0; c < 4; c++) {
-                const delta = Math.abs(refBytes[ro + c] - candBytes[co + c])
+                const delta = Math.abs(refBytes[off + c] - candBytes[off + c])
                 if (delta > pixelMax) pixelMax = delta
             }
             if (pixelMax > 0) {
@@ -211,8 +223,8 @@ export function compareExactRgbaFrames(
                     firstDiff = {
                         x,
                         y,
-                        ref: [refBytes[ro], refBytes[ro + 1], refBytes[ro + 2], refBytes[ro + 3]],
-                        cand: [candBytes[co], candBytes[co + 1], candBytes[co + 2], candBytes[co + 3]],
+                        ref: [refBytes[off], refBytes[off + 1], refBytes[off + 2], refBytes[off + 3]],
+                        cand: [candBytes[off], candBytes[off + 1], candBytes[off + 2], candBytes[off + 3]],
                     }
                 }
             }
@@ -220,13 +232,16 @@ export function compareExactRgbaFrames(
     }
 
     const exact = diffPixels === 0
-    const accepted = !exact && caseId && acceptedDifferences instanceof Map && acceptedDifferences.has(caseId)
+    const uniformRejected = refUniform && !allowUniform
+    const accepted = !exact && !uniformRejected && caseId && acceptedDifferences instanceof Map && acceptedDifferences.has(caseId)
         ? acceptedDifferences.get(caseId)
         : null
 
     return {
         exact,
-        passed: exact || Boolean(accepted),
+        refUniform,
+        uniformRejected,
+        passed: !uniformRejected && (exact || Boolean(accepted)),
         accepted,
         diffPixels,
         totalPixels: width * height,

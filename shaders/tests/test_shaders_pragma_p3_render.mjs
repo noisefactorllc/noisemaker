@@ -301,6 +301,7 @@ try {
                 height: caseSpec.resolution[1],
                 caseId: caseSpec.id,
                 acceptedDifferences: p3.acceptedDifferences,
+                allowUniform: p3.uniformAllowedIds.has(caseSpec.id) || caseSpec.allowUniform === true,
             })
             results.push({
                 id: caseSpec.id,
@@ -310,8 +311,11 @@ try {
                 ...cmp,
             })
             if (!cmp.passed) {
-                failures.push(`${caseSpec.id} (${backend}, shaders ${caseSpec.pragmaVersion} -> ${rel.resolvedVersion}): ${cmp.diffPixels}/${cmp.totalPixels} pixels differ (maxDelta=${cmp.maxChannelDelta})`)
-                console.error(`FAIL ${caseSpec.id} [${backend}] diffPixels=${cmp.diffPixels} maxDelta=${cmp.maxChannelDelta}`)
+                const reason = cmp.uniformRejected
+                    ? 'reference frame is uniform (single RGBA color) and case is not listed in uniformAllowedIds'
+                    : `${cmp.diffPixels}/${cmp.totalPixels} pixels differ (maxDelta=${cmp.maxChannelDelta})`
+                failures.push(`${caseSpec.id} (${backend}, shaders ${caseSpec.pragmaVersion} -> ${rel.resolvedVersion}): ${reason}`)
+                console.error(`FAIL ${caseSpec.id} [${backend}] ${reason}`)
             } else {
                 console.log(`PASS ${caseSpec.id} [${backend}] shaders ${caseSpec.pragmaVersion} (${rel.resolvedVersion}) exact=${cmp.exact}`)
             }

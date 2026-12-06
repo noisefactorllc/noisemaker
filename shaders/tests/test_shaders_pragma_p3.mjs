@@ -100,7 +100,7 @@ test('resolveLineRelease pins floating /1/ and /1.0/ lines once from deployment-
     ])
 })
 
-test('compareExactRgbaFrames enforces epsilon-0, supports row-order normalization, and honors acceptedDifferences only when listed', () => {
+test('compareExactRgbaFrames enforces epsilon-0, rejects uniform frames unless allowed, and honors acceptedDifferences only when listed', () => {
     // 2x2 RGBA frame: row 0 = [10,20,30,255 | 40,50,60,255], row 1 = [70,80,90,255 | 100,110,120,255]
     const ref = new Uint8Array([
         10, 20, 30, 255, 40, 50, 60, 255,
@@ -133,13 +133,31 @@ test('compareExactRgbaFrames enforces epsilon-0, supports row-order normalizatio
     assert.equal(accepted.passed, true)
     assert.equal(accepted.accepted.reason, 'operator-approved')
 
-    // Flipped candidate rows match when flipCandidateRows is true.
+    // Vertically flipped frames fail epsilon-0 unconditionally (no row-flip option).
     const flipped = new Uint8Array([
         70, 80, 90, 255, 100, 110, 120, 255,
         10, 20, 30, 255, 40, 50, 60, 255,
     ])
-    assert.equal(compareExactRgbaFrames(ref, flipped, { width: 2, height: 2, flipCandidateRows: false }).exact, false)
-    assert.equal(compareExactRgbaFrames(ref, flipped, { width: 2, height: 2, flipCandidateRows: true }).exact, true)
+    const flippedCmp = compareExactRgbaFrames(ref, flipped, { width: 2, height: 2 })
+    assert.equal(flippedCmp.exact, false)
+    assert.equal(flippedCmp.passed, false)
+
+    // Identical uniform frames are rejected unless allowUniform: true is set.
+    const uniform = new Uint8Array([
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+    ])
+    const uniformFail = compareExactRgbaFrames(uniform, new Uint8Array(uniform), { width: 2, height: 2 })
+    assert.equal(uniformFail.exact, true)
+    assert.equal(uniformFail.refUniform, true)
+    assert.equal(uniformFail.uniformRejected, true)
+    assert.equal(uniformFail.passed, false)
+
+    const uniformAllowed = compareExactRgbaFrames(uniform, new Uint8Array(uniform), { width: 2, height: 2, allowUniform: true })
+    assert.equal(uniformAllowed.exact, true)
+    assert.equal(uniformAllowed.refUniform, true)
+    assert.equal(uniformAllowed.uniformRejected, false)
+    assert.equal(uniformAllowed.passed, true)
 })
 
 test('GLSL-only user.* custom-effect starter (curated/7invow) compiles cleanly inside isolated shaders 1 edition', async () => {
