@@ -140,7 +140,11 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, { exportShapes =
             const externalMesh = text(definition.externalMesh);
             if (externalMesh) effectManifest.externalMesh = externalMesh;
 
-            if (definition.globals?.tex?.type === 'surface') effectManifest.hasTex = true;
+            const texGlobal = definition.globals?.tex
+                ?? (typeof definition.paramAliases?.tex === 'string'
+                    ? definition.globals?.[definition.paramAliases.tex]
+                    : undefined);
+            if (texGlobal?.type === 'surface') effectManifest.hasTex = true;
 
             if (Array.isArray(definition.tags) && definition.tags.length) effectManifest.tags = [...definition.tags];
 

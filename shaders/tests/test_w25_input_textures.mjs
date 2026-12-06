@@ -23,6 +23,7 @@ import {
 } from '../src/index.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import { ALIAS_EOL_DATE } from '../src/lang/paramAliases.js'
+import { buildManifest } from '../scripts/generate-shader-manifest.mjs'
 import { ops, registerOp } from '../src/lang/ops.js'
 import { migrate, MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName } from '../src/lang/migration.js'
 import { packagePortable } from '../../scripts/package-portable.mjs'
@@ -350,4 +351,34 @@ test('live catalog input-texture check passes against waves.json expectedFailure
         checkFailures: { inputTextures: report.failingEffects },
     })
     assert.deepEqual(ratchetProblems, [])
+})
+
+test('generate-shader-manifest reproduces the committed manifest.json exactly and preserves hasTex across renamed tex aliases', async () => {
+    const built = await buildManifest(path.join(REPO_ROOT, 'shaders/effects'))
+    const committed = fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/manifest.json'), 'utf8')
+    assert.equal(JSON.stringify(built), committed)
+    for (const id of [
+        'classicNoisedeck/cellNoise',
+        'mixer/alphaMask',
+        'mixer/blendMode',
+        'mixer/distortion',
+        'render/pointsBillboardRender',
+        'synth/cellularAutomata',
+        'synth/navierStokes',
+        'synth3d/heightmap3d',
+    ]) {
+        assert.equal(built[id]?.hasTex, true, `${id} should preserve hasTex: true`)
+    }
+    for (const id of [
+        'filter/lighting',
+        'filter/parallax',
+        'mixer/channelCombine',
+        'mixer/mashup',
+        'points/attractor',
+        'points/life',
+        'render/pointsEmit',
+        'synth/remap',
+    ]) {
+        assert.equal(built[id]?.hasTex, undefined, `${id} should not gain hasTex`)
+    }
 })
