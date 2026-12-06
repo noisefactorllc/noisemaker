@@ -32,7 +32,7 @@ scene(
     .material(solid(color: [1, 1, 1]))
 ).write(o1)
 
-heightmap3d(heightTex: read(o4), tex: read(o4), volumeSize: x64, heightScale: 0.03125, baseHeight: 0)
+heightmap3d(heightTex: read(o4), colorTex: read(o4), volumeSize: x64, heightScale: 0.03125, baseHeight: 0)
   .renderLandscape3d(viewMode: perspective, filtering: voxel, rotation: vec3(0, 0, 0), translation: vec3(0.3, 1.16875, -0.25), zoom: 1, panX: 0, panY: 0, ambient: 1, diffuseIntensity: 0, specularIntensity: 0, bgColor: #000000, bgAlpha: 1)
   .write(o2)
 

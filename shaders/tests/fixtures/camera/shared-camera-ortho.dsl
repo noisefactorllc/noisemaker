@@ -16,7 +16,7 @@ camera(pos: [0, 0, 3], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
 
 polygon(sides: 4, radius: 0.053, smooth: 0, rotation: 0, fgColor: #ffffff, bgColor: #000000).write(o4)
 
-heightmap3d(heightTex: read(o4), tex: read(o4), volumeSize: x64, heightScale: 0.03125, baseHeight: 0)
+heightmap3d(heightTex: read(o4), colorTex: read(o4), volumeSize: x64, heightScale: 0.03125, baseHeight: 0)
   .renderLandscape3d(viewMode: ortho, filtering: voxel, rotation: vec3(0, 0, 0), translation: vec3(0.3, 1.16875, -0.25), zoom: 1, panX: 0, panY: 0, ambient: 1, diffuseIntensity: 0, specularIntensity: 0, bgColor: #000000, bgAlpha: 1)
   .write(o2)
 
