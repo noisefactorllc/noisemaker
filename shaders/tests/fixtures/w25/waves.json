@@ -18,12 +18,10 @@
       "classicNoisedeck/bitEffects",
       "classicNoisedeck/caustic",
       "classicNoisedeck/cellNoise",
-      "classicNoisedeck/cellRefract",
       "classicNoisedeck/colorLab",
       "classicNoisedeck/effects",
       "classicNoisedeck/fractal",
       "classicNoisedeck/glitch",
-      "classicNoisedeck/kaleido",
       "classicNoisedeck/lensDistortion",
       "classicNoisedeck/moodscape",
       "classicNoisedeck/noise",
@@ -32,6 +30,7 @@
       "classicNoisedeck/shapes",
       "classicNoisedeck/shapes3d",
       "classicNoisedeck/splat",
+      "filter/cellRefract",
       "filter/clouds",
       "filter/convolutionFeedback",
       "filter/corrupt",
@@ -42,6 +41,7 @@
       "filter/fibers",
       "filter/grain",
       "filter/historicPalette",
+      "filter/kaleido",
       "filter/lensWarp",
       "filter/lightLeak",
       "filter/lowPoly",
@@ -129,19 +129,14 @@
         "classicNoisedeck/bitEffects",
         "classicNoisedeck/caustic",
         "classicNoisedeck/cellNoise",
-        "classicNoisedeck/cellRefract",
-        "classicNoisedeck/coalesce",
         "classicNoisedeck/colorLab",
-        "classicNoisedeck/composite",
         "classicNoisedeck/effects",
         "classicNoisedeck/fractal",
         "classicNoisedeck/glitch",
-        "classicNoisedeck/kaleido",
         "classicNoisedeck/lensDistortion",
         "classicNoisedeck/moodscape",
         "classicNoisedeck/noise",
         "classicNoisedeck/noise3d",
-        "classicNoisedeck/refract",
         "classicNoisedeck/shapeMixer",
         "classicNoisedeck/shapes",
         "classicNoisedeck/shapes3d",
@@ -150,6 +145,7 @@
         "filter/bloom",
         "filter/bulge",
         "filter/celShading",
+        "filter/cellRefract",
         "filter/clouds",
         "filter/convolutionFeedback",
         "filter/corrupt",
@@ -172,6 +168,7 @@
         "filter/hatch",
         "filter/historicPalette",
         "filter/invert",
+        "filter/kaleido",
         "filter/lensFlare",
         "filter/lensWarp",
         "filter/lightLeak",
@@ -190,6 +187,7 @@
         "filter/polar",
         "filter/pondRipples",
         "filter/posterize",
+        "filter/refract",
         "filter/relief",
         "filter/repeat",
         "filter/reverb",
@@ -232,6 +230,8 @@
         "mixer/blendMode",
         "mixer/cellSplit",
         "mixer/centerMask",
+        "mixer/coalesce",
+        "mixer/composite",
         "mixer/distortion",
         "mixer/focusBlur",
         "mixer/mashup",
@@ -296,11 +296,9 @@
         "classicNoisedeck/bitEffects",
         "classicNoisedeck/caustic",
         "classicNoisedeck/cellNoise",
-        "classicNoisedeck/cellRefract",
         "classicNoisedeck/colorLab",
         "classicNoisedeck/effects",
         "classicNoisedeck/glitch",
-        "classicNoisedeck/kaleido",
         "classicNoisedeck/moodscape",
         "classicNoisedeck/noise",
         "classicNoisedeck/noise3d",
@@ -308,6 +306,7 @@
         "classicNoisedeck/shapes",
         "classicNoisedeck/shapes3d",
         "classicNoisedeck/splat",
+        "filter/cellRefract",
         "filter/corrupt",
         "filter/crt",
         "filter/directionalBlur",
@@ -316,6 +315,7 @@
         "filter/glyphMap",
         "filter/grime",
         "filter/hatch",
+        "filter/kaleido",
         "filter/lensWarp",
         "filter/lightLeak",
         "filter/lowPoly",
@@ -433,34 +433,6 @@
           "param": "texInfluence"
         },
         {
-          "effectId": "classicNoisedeck/cellRefract",
-          "param": "effectWidth"
-        },
-        {
-          "effectId": "classicNoisedeck/cellRefract",
-          "param": "kernel"
-        },
-        {
-          "effectId": "classicNoisedeck/cellRefract",
-          "param": "seed"
-        },
-        {
-          "effectId": "classicNoisedeck/cellRefract",
-          "param": "shape"
-        },
-        {
-          "effectId": "classicNoisedeck/cellRefract",
-          "param": "speed"
-        },
-        {
-          "effectId": "classicNoisedeck/cellRefract",
-          "param": "wrap"
-        },
-        {
-          "effectId": "classicNoisedeck/coalesce",
-          "param": "blendMode"
-        },
-        {
           "effectId": "classicNoisedeck/colorLab",
           "param": "colorMode"
         },
@@ -483,10 +455,6 @@
         {
           "effectId": "classicNoisedeck/colorLab",
           "param": "repeatPalette"
-        },
-        {
-          "effectId": "classicNoisedeck/composite",
-          "param": "blendMode"
         },
         {
           "effectId": "classicNoisedeck/effects",
@@ -551,30 +519,6 @@
         {
           "effectId": "classicNoisedeck/glitch",
           "param": "yChonk"
-        },
-        {
-          "effectId": "classicNoisedeck/kaleido",
-          "param": "direction"
-        },
-        {
-          "effectId": "classicNoisedeck/kaleido",
-          "param": "kernel"
-        },
-        {
-          "effectId": "classicNoisedeck/kaleido",
-          "param": "loopOffset"
-        },
-        {
-          "effectId": "classicNoisedeck/kaleido",
-          "param": "metric"
-        },
-        {
-          "effectId": "classicNoisedeck/kaleido",
-          "param": "seed"
-        },
-        {
-          "effectId": "classicNoisedeck/kaleido",
-          "param": "sides"
         },
         {
           "effectId": "classicNoisedeck/lensDistortion",
@@ -659,18 +603,6 @@
         {
           "effectId": "classicNoisedeck/noise3d",
           "param": "type"
-        },
-        {
-          "effectId": "classicNoisedeck/refract",
-          "param": "blendMode"
-        },
-        {
-          "effectId": "classicNoisedeck/refract",
-          "param": "mode"
-        },
-        {
-          "effectId": "classicNoisedeck/refract",
-          "param": "wrap"
         },
         {
           "effectId": "classicNoisedeck/shapeMixer",
@@ -811,6 +743,30 @@
         {
           "effectId": "filter/celShading",
           "param": "levels"
+        },
+        {
+          "effectId": "filter/cellRefract",
+          "param": "effectWidth"
+        },
+        {
+          "effectId": "filter/cellRefract",
+          "param": "kernel"
+        },
+        {
+          "effectId": "filter/cellRefract",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/cellRefract",
+          "param": "shape"
+        },
+        {
+          "effectId": "filter/cellRefract",
+          "param": "speed"
+        },
+        {
+          "effectId": "filter/cellRefract",
+          "param": "wrap"
         },
         {
           "effectId": "filter/clouds",
@@ -973,6 +929,30 @@
           "param": "mode"
         },
         {
+          "effectId": "filter/kaleido",
+          "param": "direction"
+        },
+        {
+          "effectId": "filter/kaleido",
+          "param": "kernel"
+        },
+        {
+          "effectId": "filter/kaleido",
+          "param": "loopOffset"
+        },
+        {
+          "effectId": "filter/kaleido",
+          "param": "metric"
+        },
+        {
+          "effectId": "filter/kaleido",
+          "param": "seed"
+        },
+        {
+          "effectId": "filter/kaleido",
+          "param": "sides"
+        },
+        {
           "effectId": "filter/lensFlare",
           "param": "lensType"
         },
@@ -1111,6 +1091,18 @@
         {
           "effectId": "filter/posterize",
           "param": "levels"
+        },
+        {
+          "effectId": "filter/refract",
+          "param": "blendMode"
+        },
+        {
+          "effectId": "filter/refract",
+          "param": "mode"
+        },
+        {
+          "effectId": "filter/refract",
+          "param": "wrap"
         },
         {
           "effectId": "filter/relief",
@@ -1359,6 +1351,14 @@
         {
           "effectId": "mixer/centerMask",
           "param": "shape"
+        },
+        {
+          "effectId": "mixer/coalesce",
+          "param": "blendMode"
+        },
+        {
+          "effectId": "mixer/composite",
+          "param": "blendMode"
         },
         {
           "effectId": "mixer/distortion",
@@ -2210,19 +2210,14 @@
       "classicNoisedeck/bitEffects",
       "classicNoisedeck/caustic",
       "classicNoisedeck/cellNoise",
-      "classicNoisedeck/cellRefract",
-      "classicNoisedeck/coalesce",
       "classicNoisedeck/colorLab",
-      "classicNoisedeck/composite",
       "classicNoisedeck/effects",
       "classicNoisedeck/fractal",
       "classicNoisedeck/glitch",
-      "classicNoisedeck/kaleido",
       "classicNoisedeck/lensDistortion",
       "classicNoisedeck/moodscape",
       "classicNoisedeck/noise",
       "classicNoisedeck/noise3d",
-      "classicNoisedeck/refract",
       "classicNoisedeck/shapeMixer",
       "classicNoisedeck/shapes",
       "classicNoisedeck/shapes3d",
@@ -2232,6 +2227,7 @@
       "filter/blur",
       "filter/bulge",
       "filter/celShading",
+      "filter/cellRefract",
       "filter/channel",
       "filter/chroma",
       "filter/chromaticAberration",
@@ -2263,6 +2259,7 @@
       "filter/highPass",
       "filter/historicPalette",
       "filter/invert",
+      "filter/kaleido",
       "filter/lens",
       "filter/lensFlare",
       "filter/lensWarp",
@@ -2291,6 +2288,7 @@
       "filter/pondRipples",
       "filter/posterize",
       "filter/prismaticAberration",
+      "filter/refract",
       "filter/reindex",
       "filter/relief",
       "filter/repeat",
@@ -2348,6 +2346,8 @@
       "mixer/cellSplit",
       "mixer/centerMask",
       "mixer/channelCombine",
+      "mixer/coalesce",
+      "mixer/composite",
       "mixer/distortion",
       "mixer/focusBlur",
       "mixer/mashup",
@@ -2478,8 +2478,6 @@
     "inputTextures": {
       "effects": [
         "classicNoisedeck/cellNoise",
-        "classicNoisedeck/coalesce",
-        "classicNoisedeck/composite",
         "classicNoisedeck/shapeMixer",
         "classicNoisedeck/shapes3d",
         "filter/lighting",
@@ -2490,6 +2488,8 @@
         "mixer/cellSplit",
         "mixer/centerMask",
         "mixer/channelCombine",
+        "mixer/coalesce",
+        "mixer/composite",
         "mixer/distortion",
         "mixer/focusBlur",
         "mixer/mashup",
@@ -2524,16 +2524,6 @@
       "params": [
         {
           "effectId": "classicNoisedeck/cellNoise",
-          "param": "tex",
-          "type": "surface"
-        },
-        {
-          "effectId": "classicNoisedeck/coalesce",
-          "param": "tex",
-          "type": "surface"
-        },
-        {
-          "effectId": "classicNoisedeck/composite",
           "param": "tex",
           "type": "surface"
         },
@@ -2600,6 +2590,16 @@
         {
           "effectId": "mixer/channelCombine",
           "param": "rTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/coalesce",
+          "param": "tex",
+          "type": "surface"
+        },
+        {
+          "effectId": "mixer/composite",
+          "param": "tex",
           "type": "surface"
         },
         {
@@ -2890,28 +2890,28 @@
         "classicNoisedeck/bitEffects",
         "classicNoisedeck/caustic",
         "classicNoisedeck/cellNoise",
-        "classicNoisedeck/cellRefract",
-        "classicNoisedeck/coalesce",
         "classicNoisedeck/colorLab",
-        "classicNoisedeck/composite",
         "classicNoisedeck/effects",
         "classicNoisedeck/fractal",
-        "classicNoisedeck/kaleido",
         "classicNoisedeck/moodscape",
         "classicNoisedeck/noise",
-        "classicNoisedeck/refract",
         "classicNoisedeck/shapeMixer",
         "classicNoisedeck/shapes",
         "classicNoisedeck/shapes3d",
+        "filter/cellRefract",
         "filter/dither",
         "filter/edge",
         "filter/feedback",
         "filter/flipMirror",
         "filter/grade",
         "filter/historicPalette",
+        "filter/kaleido",
+        "filter/refract",
         "filter/texture",
         "mixer/blendMode",
         "mixer/centerMask",
+        "mixer/coalesce",
+        "mixer/composite",
         "mixer/patternMix",
         "synth/cellularAutomata",
         "synth/julia",
@@ -2940,24 +2940,9 @@
           "choiceCount": 56
         },
         {
-          "effectId": "classicNoisedeck/cellRefract",
-          "param": "kernel",
-          "choiceCount": 13
-        },
-        {
-          "effectId": "classicNoisedeck/coalesce",
-          "param": "blendMode",
-          "choiceCount": 26
-        },
-        {
           "effectId": "classicNoisedeck/colorLab",
           "param": "palette",
           "choiceCount": 56
-        },
-        {
-          "effectId": "classicNoisedeck/composite",
-          "param": "blendMode",
-          "choiceCount": 16
         },
         {
           "effectId": "classicNoisedeck/effects",
@@ -2973,16 +2958,6 @@
           "effectId": "classicNoisedeck/fractal",
           "param": "palette",
           "choiceCount": 56
-        },
-        {
-          "effectId": "classicNoisedeck/kaleido",
-          "param": "kernel",
-          "choiceCount": 12
-        },
-        {
-          "effectId": "classicNoisedeck/kaleido",
-          "param": "loopOffset",
-          "choiceCount": 25
         },
         {
           "effectId": "classicNoisedeck/moodscape",
@@ -3003,11 +2978,6 @@
           "effectId": "classicNoisedeck/noise",
           "param": "type",
           "choiceCount": 9
-        },
-        {
-          "effectId": "classicNoisedeck/refract",
-          "param": "blendMode",
-          "choiceCount": 18
         },
         {
           "effectId": "classicNoisedeck/shapeMixer",
@@ -3055,6 +3025,11 @@
           "choiceCount": 9
         },
         {
+          "effectId": "filter/cellRefract",
+          "param": "kernel",
+          "choiceCount": 13
+        },
+        {
           "effectId": "filter/dither",
           "param": "palette",
           "choiceCount": 10
@@ -3085,6 +3060,21 @@
           "choiceCount": 21
         },
         {
+          "effectId": "filter/kaleido",
+          "param": "kernel",
+          "choiceCount": 12
+        },
+        {
+          "effectId": "filter/kaleido",
+          "param": "loopOffset",
+          "choiceCount": 25
+        },
+        {
+          "effectId": "filter/refract",
+          "param": "blendMode",
+          "choiceCount": 18
+        },
+        {
           "effectId": "filter/texture",
           "param": "mode",
           "choiceCount": 15
@@ -3096,6 +3086,16 @@
         },
         {
           "effectId": "mixer/centerMask",
+          "param": "blendMode",
+          "choiceCount": 16
+        },
+        {
+          "effectId": "mixer/coalesce",
+          "param": "blendMode",
+          "choiceCount": 26
+        },
+        {
+          "effectId": "mixer/composite",
           "param": "blendMode",
           "choiceCount": 16
         },
@@ -3174,11 +3174,11 @@
   },
   "classicNoisedeckCourses": {
     "portToCore": [
-      "classicNoisedeck/cellRefract",
-      "classicNoisedeck/coalesce",
-      "classicNoisedeck/composite",
-      "classicNoisedeck/kaleido",
-      "classicNoisedeck/refract"
+      "filter/cellRefract",
+      "filter/kaleido",
+      "filter/refract",
+      "mixer/coalesce",
+      "mixer/composite"
     ],
     "merge": {
       "classicNoisedeck/cellNoise": "synth/cell",
@@ -3397,11 +3397,11 @@
       "synth3d/shape3d"
     ],
     "D": [
-      "classicNoisedeck/cellRefract",
-      "classicNoisedeck/coalesce",
-      "classicNoisedeck/composite",
-      "classicNoisedeck/kaleido",
-      "classicNoisedeck/refract"
+      "filter/cellRefract",
+      "filter/kaleido",
+      "filter/refract",
+      "mixer/coalesce",
+      "mixer/composite"
     ],
     "E": [
       "filter/fibers",
@@ -3409,6 +3409,12 @@
       "filter/strayHair"
     ]
   },
-  "awaiting": [],
+  "awaiting": [
+    "filter/cellRefract",
+    "filter/kaleido",
+    "filter/refract",
+    "mixer/coalesce",
+    "mixer/composite"
+  ],
   "expectedFailures": {}
 }

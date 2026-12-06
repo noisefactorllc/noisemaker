@@ -8,19 +8,14 @@
     "classicNoisedeck/bitEffects",
     "classicNoisedeck/caustic",
     "classicNoisedeck/cellNoise",
-    "classicNoisedeck/cellRefract",
-    "classicNoisedeck/coalesce",
     "classicNoisedeck/colorLab",
-    "classicNoisedeck/composite",
     "classicNoisedeck/effects",
     "classicNoisedeck/fractal",
     "classicNoisedeck/glitch",
-    "classicNoisedeck/kaleido",
     "classicNoisedeck/lensDistortion",
     "classicNoisedeck/moodscape",
     "classicNoisedeck/noise",
     "classicNoisedeck/noise3d",
-    "classicNoisedeck/refract",
     "classicNoisedeck/shapeMixer",
     "classicNoisedeck/shapes",
     "classicNoisedeck/shapes3d",
@@ -30,6 +25,7 @@
     "filter/blur",
     "filter/bulge",
     "filter/celShading",
+    "filter/cellRefract",
     "filter/channel",
     "filter/chroma",
     "filter/chromaticAberration",
@@ -61,6 +57,7 @@
     "filter/highPass",
     "filter/historicPalette",
     "filter/invert",
+    "filter/kaleido",
     "filter/lens",
     "filter/lensFlare",
     "filter/lensWarp",
@@ -89,6 +86,7 @@
     "filter/pondRipples",
     "filter/posterize",
     "filter/prismaticAberration",
+    "filter/refract",
     "filter/reindex",
     "filter/relief",
     "filter/repeat",
@@ -146,6 +144,8 @@
     "mixer/cellSplit",
     "mixer/centerMask",
     "mixer/channelCombine",
+    "mixer/coalesce",
+    "mixer/composite",
     "mixer/distortion",
     "mixer/focusBlur",
     "mixer/mashup",
@@ -551,6 +551,78 @@
       "change": "changed",
       "commit": "89b285af34ad22910e4deae49e98b5cf8573ae04",
       "reason": "Camera-aware renderer bundles require renderer-owned camera globals and refuse incompatible execution before any render pass."
+    },
+    {
+      "effectId": "classicNoisedeck/cellRefract",
+      "change": "removed",
+      "commit": "7897bb7a8fcd3e464b433961029aa27180ee8899",
+      "reason": "moved to filter/cellRefract"
+    },
+    {
+      "effectId": "classicNoisedeck/coalesce",
+      "change": "removed",
+      "commit": "7897bb7a8fcd3e464b433961029aa27180ee8899",
+      "reason": "moved to mixer/coalesce"
+    },
+    {
+      "effectId": "classicNoisedeck/composite",
+      "change": "removed",
+      "commit": "7897bb7a8fcd3e464b433961029aa27180ee8899",
+      "reason": "moved to mixer/composite"
+    },
+    {
+      "effectId": "classicNoisedeck/kaleido",
+      "change": "removed",
+      "commit": "7897bb7a8fcd3e464b433961029aa27180ee8899",
+      "reason": "moved to filter/kaleido"
+    },
+    {
+      "effectId": "classicNoisedeck/refract",
+      "change": "removed",
+      "commit": "7897bb7a8fcd3e464b433961029aa27180ee8899",
+      "reason": "moved to filter/refract"
+    },
+    {
+      "effectId": "filter/cellRefract",
+      "change": "added",
+      "commit": "7897bb7a8fcd3e464b433961029aa27180ee8899",
+      "reason": "moved from classicNoisedeck/cellRefract"
+    },
+    {
+      "effectId": "mixer/coalesce",
+      "change": "added",
+      "commit": "7897bb7a8fcd3e464b433961029aa27180ee8899",
+      "reason": "moved from classicNoisedeck/coalesce"
+    },
+    {
+      "effectId": "mixer/composite",
+      "change": "added",
+      "commit": "7897bb7a8fcd3e464b433961029aa27180ee8899",
+      "reason": "moved from classicNoisedeck/composite"
+    },
+    {
+      "effectId": "filter/kaleido",
+      "change": "added",
+      "commit": "7897bb7a8fcd3e464b433961029aa27180ee8899",
+      "reason": "moved from classicNoisedeck/kaleido"
+    },
+    {
+      "effectId": "filter/refract",
+      "change": "added",
+      "commit": "7897bb7a8fcd3e464b433961029aa27180ee8899",
+      "reason": "moved from classicNoisedeck/refract"
+    },
+    {
+      "effectId": "points/heightGrid",
+      "change": "changed",
+      "commit": "7897bb7a8fcd3e464b433961029aa27180ee8899",
+      "reason": "re-run migrate() on defaultProgram for migration revision 2"
+    },
+    {
+      "effectId": "render/renderLandscape3d",
+      "change": "changed",
+      "commit": "7897bb7a8fcd3e464b433961029aa27180ee8899",
+      "reason": "re-run migrate() on defaultProgram for migration revision 2"
     }
   ],
   "exportKinds": [
@@ -567,20 +639,8 @@
       "class"
     ],
     [
-      "classicNoisedeck/cellRefract",
-      "instance"
-    ],
-    [
-      "classicNoisedeck/coalesce",
-      "instance"
-    ],
-    [
       "classicNoisedeck/colorLab",
       "class"
-    ],
-    [
-      "classicNoisedeck/composite",
-      "instance"
     ],
     [
       "classicNoisedeck/effects",
@@ -592,10 +652,6 @@
     ],
     [
       "classicNoisedeck/glitch",
-      "instance"
-    ],
-    [
-      "classicNoisedeck/kaleido",
       "instance"
     ],
     [
@@ -612,10 +668,6 @@
     ],
     [
       "classicNoisedeck/noise3d",
-      "instance"
-    ],
-    [
-      "classicNoisedeck/refract",
       "instance"
     ],
     [
@@ -652,6 +704,10 @@
     ],
     [
       "filter/celShading",
+      "instance"
+    ],
+    [
+      "filter/cellRefract",
       "instance"
     ],
     [
@@ -779,6 +835,10 @@
       "instance"
     ],
     [
+      "filter/kaleido",
+      "instance"
+    ],
+    [
       "filter/lens",
       "instance"
     ],
@@ -888,6 +948,10 @@
     ],
     [
       "filter/prismaticAberration",
+      "instance"
+    ],
+    [
+      "filter/refract",
       "instance"
     ],
     [
@@ -1116,6 +1180,14 @@
     ],
     [
       "mixer/channelCombine",
+      "instance"
+    ],
+    [
+      "mixer/coalesce",
+      "instance"
+    ],
+    [
+      "mixer/composite",
       "instance"
     ],
     [
@@ -2556,468 +2628,6 @@
         ]
       }
     },
-    "classicNoisedeck/cellRefract": {
-      "id": "classicNoisedeck/cellRefract",
-      "namespace": {
-        "directory": "classicNoisedeck",
-        "declared": "classicNoisedeck"
-      },
-      "func": "cellRefract",
-      "starter": {
-        "manifest": false,
-        "loader": false
-      },
-      "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
-        "needsInputTex3d": false,
-        "is3dGenerator": false,
-        "is3dProcessor": false,
-        "volGeoParams": {
-          "volParam": null,
-          "geoParam": null
-        }
-      },
-      "classes": [
-        "Effect"
-      ],
-      "customMethods": [],
-      "passOrder": [
-        [
-          "render",
-          "cellRefract",
-          null
-        ]
-      ],
-      "ephemeral": {
-        "state": [],
-        "uniforms": []
-      },
-      "manifest": {
-        "description": "Cell-based refraction",
-        "glsl": {
-          "cellRefract": "combined"
-        },
-        "starter": false,
-        "tags": [
-          "distort",
-          "noise"
-        ],
-        "wgsl": {
-          "cellRefract": 1
-        }
-      },
-      "attachments": [
-        "definition.js",
-        "glsl/cellRefract.glsl",
-        "help.md",
-        "wgsl/cellRefract.wgsl"
-      ],
-      "definition": {
-        "name": "CellRefract",
-        "namespace": "classicNoisedeck",
-        "func": "cellRefract",
-        "description": "Cell-based refraction",
-        "tags": [
-          "distort",
-          "noise"
-        ],
-        "globals": {
-          "amount": {
-            "type": "float",
-            "default": 23,
-            "uniform": "refractAmt",
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "refract",
-              "control": "slider"
-            }
-          },
-          "direction": {
-            "type": "float",
-            "default": 0,
-            "uniform": "direction",
-            "min": 0,
-            "max": 360,
-            "ui": {
-              "label": "refract dir",
-              "control": "slider"
-            }
-          },
-          "wrap": {
-            "type": "int",
-            "default": 0,
-            "uniform": "wrap",
-            "choices": {
-              "mirror": 0,
-              "repeat": 1
-            },
-            "ui": {
-              "label": "wrap",
-              "control": "dropdown"
-            }
-          },
-          "speed": {
-            "type": "int",
-            "default": 1,
-            "uniform": "speed",
-            "min": 0,
-            "max": 5,
-            "zero": 0,
-            "ui": {
-              "label": "speed",
-              "control": "slider"
-            }
-          },
-          "shape": {
-            "type": "int",
-            "default": 1,
-            "define": "SHAPE",
-            "choices": {
-              "circle": 0,
-              "diamond": 1,
-              "hexagon": 2,
-              "octagon": 3,
-              "square": 4,
-              "triangle": 6
-            },
-            "ui": {
-              "label": "shape",
-              "control": "dropdown",
-              "category": "cells"
-            }
-          },
-          "scale": {
-            "type": "float",
-            "default": 50,
-            "uniform": "scale",
-            "min": 1,
-            "max": 100,
-            "ui": {
-              "label": "scale",
-              "control": "slider",
-              "category": "cells"
-            }
-          },
-          "cellScale": {
-            "type": "float",
-            "default": 75,
-            "uniform": "cellScale",
-            "min": 1,
-            "max": 100,
-            "ui": {
-              "label": "cell scale",
-              "control": "slider",
-              "category": "cells"
-            }
-          },
-          "smooth": {
-            "type": "float",
-            "default": 0,
-            "uniform": "cellSmooth",
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "cell smooth",
-              "control": "slider",
-              "category": "cells"
-            }
-          },
-          "variation": {
-            "type": "float",
-            "default": 0,
-            "uniform": "variation",
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "cell variation",
-              "control": "slider",
-              "category": "cells"
-            }
-          },
-          "seed": {
-            "type": "int",
-            "default": 1,
-            "uniform": "seed",
-            "min": 1,
-            "max": 100,
-            "ui": {
-              "label": "seed",
-              "control": "slider",
-              "category": "cells"
-            }
-          },
-          "kernel": {
-            "type": "int",
-            "default": 0,
-            "define": "KERNEL",
-            "choices": {
-              "none": 0,
-              "blur": 1,
-              "derivatives": 120,
-              "derivDivide": 2,
-              "edge": 3,
-              "emboss": 4,
-              "litEdge": 9,
-              "outline": 5,
-              "pixels": 100,
-              "posterize": 110,
-              "shadow": 6,
-              "sharpen": 7,
-              "sobel": 8
-            },
-            "ui": {
-              "label": "effect",
-              "control": "dropdown",
-              "category": "effect"
-            }
-          },
-          "effectWidth": {
-            "type": "int",
-            "default": 0,
-            "uniform": "effectWidth",
-            "min": 0,
-            "max": 10,
-            "ui": {
-              "label": "effect width",
-              "control": "slider",
-              "category": "effect",
-              "enabledBy": {
-                "param": "kernel",
-                "neq": 0
-              }
-            }
-          }
-        },
-        "passes": [
-          {
-            "name": "render",
-            "program": "cellRefract",
-            "inputs": {
-              "inputTex": "inputTex"
-            },
-            "outputs": {
-              "fragColor": "outputTex"
-            }
-          }
-        ]
-      }
-    },
-    "classicNoisedeck/coalesce": {
-      "id": "classicNoisedeck/coalesce",
-      "namespace": {
-        "directory": "classicNoisedeck",
-        "declared": "classicNoisedeck"
-      },
-      "func": "coalesce",
-      "starter": {
-        "manifest": false,
-        "loader": false
-      },
-      "derived": {
-        "hasTexSurfaceParam": true,
-        "hasExplicitTexParam": true,
-        "needsInputTex3d": false,
-        "is3dGenerator": false,
-        "is3dProcessor": false,
-        "volGeoParams": {
-          "volParam": null,
-          "geoParam": null
-        }
-      },
-      "classes": [
-        "Effect"
-      ],
-      "customMethods": [],
-      "passOrder": [
-        [
-          "render",
-          "coalesce",
-          null
-        ]
-      ],
-      "ephemeral": {
-        "state": [],
-        "uniforms": []
-      },
-      "manifest": {
-        "description": "Coalescing blend effect",
-        "glsl": {
-          "coalesce": "combined"
-        },
-        "hasTex": true,
-        "starter": false,
-        "tags": [
-          "blend",
-          "distort"
-        ],
-        "wgsl": {
-          "coalesce": 1
-        }
-      },
-      "attachments": [
-        "definition.js",
-        "glsl/coalesce.glsl",
-        "help.md",
-        "wgsl/coalesce.wgsl"
-      ],
-      "definition": {
-        "name": "Coalesce",
-        "namespace": "classicNoisedeck",
-        "func": "coalesce",
-        "description": "Coalescing blend effect",
-        "tags": [
-          "blend",
-          "distort"
-        ],
-        "globals": {
-          "tex": {
-            "type": "surface",
-            "default": "none",
-            "ui": {
-              "label": "source b"
-            }
-          },
-          "blendMode": {
-            "type": "int",
-            "default": 10,
-            "uniform": "blendMode",
-            "choices": {
-              "add": 0,
-              "alpha": 1,
-              "brightnessAB": 1004,
-              "brightnessBA": 1005,
-              "cloak": 100,
-              "colorBurn": 2,
-              "colorDodge": 3,
-              "darken": 4,
-              "difference": 5,
-              "exclusion": 6,
-              "glow": 7,
-              "hardLight": 8,
-              "hueAB": 1000,
-              "hueBA": 1001,
-              "lighten": 9,
-              "mix": 10,
-              "multiply": 11,
-              "negation": 12,
-              "overlay": 13,
-              "phoenix": 14,
-              "reflect": 15,
-              "saturationAB": 1002,
-              "saturationBA": 1003,
-              "screen": 16,
-              "softLight": 17,
-              "subtract": 18
-            },
-            "ui": {
-              "label": "blend mode",
-              "control": "dropdown"
-            }
-          },
-          "mix": {
-            "type": "float",
-            "default": 0,
-            "uniform": "mixAmt",
-            "min": -100,
-            "max": 100,
-            "ui": {
-              "label": "mix",
-              "control": "slider"
-            }
-          },
-          "refractAAmt": {
-            "type": "float",
-            "default": 0,
-            "uniform": "refractAAmt",
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "refract a \u2192 b",
-              "control": "slider",
-              "category": "refract"
-            }
-          },
-          "refractBAmt": {
-            "type": "float",
-            "default": 0,
-            "uniform": "refractBAmt",
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "refract b \u2192 a",
-              "control": "slider",
-              "category": "refract"
-            }
-          },
-          "refractADir": {
-            "type": "float",
-            "default": 0,
-            "uniform": "refractADir",
-            "min": -180,
-            "max": 180,
-            "ui": {
-              "label": "refract dir a",
-              "control": "slider",
-              "category": "refract",
-              "enabledBy": {
-                "and": [
-                  {
-                    "param": "refractAAmt",
-                    "gt": 0
-                  },
-                  {
-                    "param": "blendMode",
-                    "neq": 100
-                  }
-                ]
-              }
-            }
-          },
-          "refractBDir": {
-            "type": "float",
-            "default": 0,
-            "uniform": "refractBDir",
-            "min": -180,
-            "max": 180,
-            "ui": {
-              "label": "refract dir b",
-              "control": "slider",
-              "category": "refract",
-              "enabledBy": {
-                "and": [
-                  {
-                    "param": "refractBAmt",
-                    "gt": 0
-                  },
-                  {
-                    "param": "blendMode",
-                    "neq": 100
-                  }
-                ]
-              }
-            }
-          }
-        },
-        "passes": [
-          {
-            "name": "render",
-            "program": "coalesce",
-            "inputs": {
-              "inputTex": "inputTex",
-              "tex": "tex"
-            },
-            "uniforms": {
-              "mixAmt": "mix"
-            },
-            "outputs": {
-              "fragColor": "outputTex"
-            }
-          }
-        ]
-      }
-    },
     "classicNoisedeck/colorLab": {
       "id": "classicNoisedeck/colorLab",
       "namespace": {
@@ -3403,161 +3013,6 @@
             "program": "colorLab",
             "inputs": {
               "inputTex": "inputTex"
-            },
-            "outputs": {
-              "fragColor": "outputTex"
-            }
-          }
-        ]
-      }
-    },
-    "classicNoisedeck/composite": {
-      "id": "classicNoisedeck/composite",
-      "namespace": {
-        "directory": "classicNoisedeck",
-        "declared": "classicNoisedeck"
-      },
-      "func": "composite",
-      "starter": {
-        "manifest": false,
-        "loader": false
-      },
-      "derived": {
-        "hasTexSurfaceParam": true,
-        "hasExplicitTexParam": true,
-        "needsInputTex3d": false,
-        "is3dGenerator": false,
-        "is3dProcessor": false,
-        "volGeoParams": {
-          "volParam": null,
-          "geoParam": null
-        }
-      },
-      "classes": [
-        "Effect"
-      ],
-      "customMethods": [],
-      "passOrder": [
-        [
-          "render",
-          "composite",
-          null
-        ]
-      ],
-      "ephemeral": {
-        "state": [],
-        "uniforms": []
-      },
-      "manifest": {
-        "description": "Multi-layer compositing",
-        "glsl": {
-          "composite": "combined"
-        },
-        "hasTex": true,
-        "starter": false,
-        "tags": [
-          "color"
-        ],
-        "wgsl": {
-          "composite": 1
-        }
-      },
-      "attachments": [
-        "definition.js",
-        "glsl/composite.glsl",
-        "help.md",
-        "wgsl/composite.wgsl"
-      ],
-      "definition": {
-        "name": "Composite",
-        "namespace": "classicNoisedeck",
-        "func": "composite",
-        "description": "Multi-layer compositing",
-        "tags": [
-          "color"
-        ],
-        "globals": {
-          "tex": {
-            "type": "surface",
-            "default": "none",
-            "uniform": "tex",
-            "ui": {
-              "label": "source b"
-            }
-          },
-          "blendMode": {
-            "type": "int",
-            "default": 1,
-            "uniform": "blendMode",
-            "choices": {
-              "colorSplash": 0,
-              "greenscreenAB": 1,
-              "greenscreenBA": 2,
-              "aBBlack": 3,
-              "aBColorBlack": 4,
-              "aBHue": 5,
-              "aBSaturation": 6,
-              "aBValue": 7,
-              "bABlack": 8,
-              "bAColorBlack": 9,
-              "bAHue": 10,
-              "bASaturation": 11,
-              "bAValue": 12,
-              "mix": 13,
-              "psychedelic": 14,
-              "psychedelic2": 15
-            },
-            "ui": {
-              "label": "blend mode",
-              "control": "dropdown"
-            }
-          },
-          "inputColor": {
-            "type": "color",
-            "default": [
-              0,
-              0,
-              0
-            ],
-            "uniform": "inputColor",
-            "ui": {
-              "label": "target color",
-              "control": "color"
-            }
-          },
-          "range": {
-            "type": "float",
-            "default": 20,
-            "uniform": "range",
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "range",
-              "control": "slider"
-            }
-          },
-          "mix": {
-            "type": "float",
-            "default": 50,
-            "uniform": "mixAmt",
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "mix",
-              "control": "slider"
-            }
-          }
-        },
-        "passes": [
-          {
-            "name": "render",
-            "program": "composite",
-            "inputs": {
-              "inputTex": "inputTex",
-              "tex": "tex"
-            },
-            "uniforms": {
-              "mixAmt": "mix"
             },
             "outputs": {
               "fragColor": "outputTex"
@@ -4605,291 +4060,6 @@
               "fragColor": "outputTex"
             }
           }
-        ]
-      }
-    },
-    "classicNoisedeck/kaleido": {
-      "id": "classicNoisedeck/kaleido",
-      "namespace": {
-        "directory": "classicNoisedeck",
-        "declared": "classicNoisedeck"
-      },
-      "func": "kaleido",
-      "starter": {
-        "manifest": false,
-        "loader": false
-      },
-      "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
-        "needsInputTex3d": false,
-        "is3dGenerator": false,
-        "is3dProcessor": false,
-        "volGeoParams": {
-          "volParam": null,
-          "geoParam": null
-        }
-      },
-      "classes": [
-        "Effect"
-      ],
-      "customMethods": [],
-      "passOrder": [
-        [
-          "render",
-          "kaleido",
-          null
-        ]
-      ],
-      "ephemeral": {
-        "state": [],
-        "uniforms": []
-      },
-      "manifest": {
-        "description": "Kaleidoscope effect",
-        "glsl": {
-          "kaleido": "combined"
-        },
-        "starter": false,
-        "tags": [
-          "geometric",
-          "transform"
-        ],
-        "wgsl": {
-          "kaleido": 1
-        }
-      },
-      "attachments": [
-        "definition.js",
-        "glsl/kaleido.glsl",
-        "help.md",
-        "wgsl/kaleido.wgsl"
-      ],
-      "definition": {
-        "name": "Kaleido",
-        "namespace": "classicNoisedeck",
-        "func": "kaleido",
-        "description": "Kaleidoscope effect",
-        "tags": [
-          "geometric",
-          "transform"
-        ],
-        "globals": {
-          "sides": {
-            "type": "int",
-            "default": 8,
-            "uniform": "kaleido",
-            "min": 2,
-            "max": 32,
-            "ui": {
-              "label": "sides",
-              "control": "slider"
-            }
-          },
-          "metric": {
-            "type": "int",
-            "default": 0,
-            "define": "METRIC",
-            "choices": {
-              "circle": 0,
-              "diamond": 1,
-              "hexagon": 2,
-              "octagon": 3,
-              "square": 4,
-              "triangle": 5
-            },
-            "ui": {
-              "label": "shape",
-              "control": "dropdown"
-            }
-          },
-          "loopOffset": {
-            "type": "int",
-            "default": 10,
-            "define": "LOOP_OFFSET",
-            "choices": {
-              "Shapes:": null,
-              "circle": 10,
-              "triangle": 20,
-              "diamond": 30,
-              "square": 40,
-              "pentagon": 50,
-              "hexagon": 60,
-              "heptagon": 70,
-              "octagon": 80,
-              "nonagon": 90,
-              "decagon": 100,
-              "hendecagon": 110,
-              "dodecagon": 120,
-              "Directional:": null,
-              "horizontalScan": 200,
-              "verticalScan": 210,
-              "Noise:": null,
-              "noiseConstant": 300,
-              "noiseLinear": 310,
-              "noiseHermite": 320,
-              "noiseCatmullRom3x3": 330,
-              "noiseCatmullRom4x4": 340,
-              "noiseBSpline3x3": 350,
-              "noiseBSpline4x4": 360,
-              "noiseSimplex": 370,
-              "noiseSine": 380,
-              "Misc:": null,
-              "rings": 400,
-              "sine": 410
-            },
-            "ui": {
-              "label": "loop offset",
-              "control": "dropdown",
-              "category": "animation"
-            }
-          },
-          "loopScale": {
-            "type": "float",
-            "default": 1,
-            "uniform": "loopScale",
-            "min": 1,
-            "max": 100,
-            "ui": {
-              "label": "loop scale",
-              "control": "slider",
-              "category": "animation"
-            }
-          },
-          "speed": {
-            "type": "float",
-            "default": 5,
-            "uniform": "speed",
-            "min": -100,
-            "max": 100,
-            "randMin": -20,
-            "randMax": 20,
-            "zero": 0,
-            "ui": {
-              "label": "speed",
-              "control": "slider",
-              "category": "animation"
-            }
-          },
-          "seed": {
-            "type": "int",
-            "default": 1,
-            "uniform": "seed",
-            "min": 1,
-            "max": 100,
-            "ui": {
-              "label": "seed",
-              "control": "slider",
-              "category": "animation",
-              "enabledBy": {
-                "param": "loopOffset",
-                "in": [
-                  300,
-                  310,
-                  320,
-                  330,
-                  340,
-                  350,
-                  360,
-                  370,
-                  380
-                ]
-              }
-            }
-          },
-          "wrap": {
-            "type": "boolean",
-            "default": true,
-            "uniform": "wrap",
-            "ui": {
-              "label": "wrap",
-              "control": "checkbox",
-              "category": "animation",
-              "enabledBy": {
-                "param": "loopOffset",
-                "in": [
-                  300,
-                  310,
-                  320,
-                  330,
-                  340,
-                  350,
-                  360
-                ]
-              }
-            }
-          },
-          "direction": {
-            "type": "int",
-            "default": 2,
-            "define": "DIRECTION",
-            "choices": {
-              "clockwise": 1,
-              "counterclock": 0,
-              "none": 2
-            },
-            "ui": {
-              "label": "rotate",
-              "control": "dropdown",
-              "category": "animation"
-            }
-          },
-          "kernel": {
-            "type": "int",
-            "default": 0,
-            "define": "KERNEL",
-            "choices": {
-              "none": 0,
-              "blur": 1,
-              "derivatives": 120,
-              "derivDivide": 2,
-              "edge": 3,
-              "emboss": 4,
-              "outline": 5,
-              "pixels": 10,
-              "posterize": 110,
-              "shadow": 6,
-              "sharpen": 7,
-              "sobel": 8
-            },
-            "ui": {
-              "label": "effect",
-              "control": "dropdown",
-              "category": "effect"
-            }
-          },
-          "effectWidth": {
-            "type": "float",
-            "default": 0,
-            "uniform": "effectWidth",
-            "min": 0,
-            "max": 10,
-            "ui": {
-              "label": "effect width",
-              "control": "slider",
-              "category": "effect",
-              "enabledBy": {
-                "param": "kernel",
-                "neq": 0
-              }
-            }
-          }
-        },
-        "passes": [
-          {
-            "name": "render",
-            "program": "kaleido",
-            "inputs": {
-              "inputTex": "inputTex"
-            },
-            "outputs": {
-              "fragColor": "outputTex"
-            }
-          }
-        ],
-        "openCategories": [
-          "general",
-          "animation"
         ]
       }
     },
@@ -6306,178 +5476,6 @@
             "name": "render",
             "program": "noise3d",
             "inputs": {},
-            "outputs": {
-              "fragColor": "outputTex"
-            }
-          }
-        ]
-      }
-    },
-    "classicNoisedeck/refract": {
-      "id": "classicNoisedeck/refract",
-      "namespace": {
-        "directory": "classicNoisedeck",
-        "declared": "classicNoisedeck"
-      },
-      "func": "refract",
-      "starter": {
-        "manifest": false,
-        "loader": false
-      },
-      "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
-        "needsInputTex3d": false,
-        "is3dGenerator": false,
-        "is3dProcessor": false,
-        "volGeoParams": {
-          "volParam": null,
-          "geoParam": null
-        }
-      },
-      "classes": [
-        "Effect"
-      ],
-      "customMethods": [],
-      "passOrder": [
-        [
-          "render",
-          "refract",
-          null
-        ]
-      ],
-      "ephemeral": {
-        "state": [],
-        "uniforms": []
-      },
-      "manifest": {
-        "description": "Refraction distortion",
-        "glsl": {
-          "refract": "combined"
-        },
-        "starter": false,
-        "tags": [
-          "distort"
-        ],
-        "wgsl": {
-          "refract": 1
-        }
-      },
-      "attachments": [
-        "definition.js",
-        "glsl/refract.glsl",
-        "help.md",
-        "wgsl/refract.wgsl"
-      ],
-      "definition": {
-        "name": "Refract",
-        "namespace": "classicNoisedeck",
-        "func": "refract",
-        "description": "Refraction distortion",
-        "tags": [
-          "distort"
-        ],
-        "globals": {
-          "blendMode": {
-            "type": "int",
-            "default": 10,
-            "uniform": "blendMode",
-            "choices": {
-              "add": 0,
-              "colorBurn": 2,
-              "colorDodge": 3,
-              "darken": 4,
-              "difference": 5,
-              "exclusion": 6,
-              "glow": 7,
-              "hardLight": 8,
-              "lighten": 9,
-              "mix": 10,
-              "multiply": 11,
-              "negation": 12,
-              "overlay": 13,
-              "phoenix": 14,
-              "reflect": 15,
-              "screen": 16,
-              "softLight": 17,
-              "subtract": 18
-            },
-            "ui": {
-              "label": "blend mode",
-              "control": "dropdown"
-            }
-          },
-          "mix": {
-            "type": "float",
-            "default": 50,
-            "uniform": "mixAmt",
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "mix",
-              "control": "slider"
-            }
-          },
-          "mode": {
-            "type": "int",
-            "default": 0,
-            "uniform": "mode",
-            "choices": {
-              "refract": 0,
-              "reflect": 1
-            },
-            "ui": {
-              "label": "mode",
-              "control": "dropdown"
-            }
-          },
-          "amount": {
-            "type": "float",
-            "default": 50,
-            "uniform": "amount",
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "amount",
-              "control": "slider"
-            }
-          },
-          "direction": {
-            "type": "float",
-            "default": 0,
-            "uniform": "direction",
-            "min": 0,
-            "max": 360,
-            "ui": {
-              "label": "refract dir",
-              "control": "slider"
-            }
-          },
-          "wrap": {
-            "type": "int",
-            "default": 0,
-            "uniform": "wrap",
-            "choices": {
-              "clamp": 2,
-              "mirror": 0,
-              "repeat": 1
-            },
-            "ui": {
-              "label": "wrap",
-              "control": "dropdown"
-            }
-          }
-        },
-        "passes": [
-          {
-            "name": "render",
-            "program": "refract",
-            "inputs": {
-              "inputTex": "inputTex"
-            },
-            "uniforms": {
-              "mixAmt": "mix"
-            },
             "outputs": {
               "fragColor": "outputTex"
             }
@@ -9346,6 +8344,254 @@
         "defaultProgram": "search filter, synth\n\nnoise(octaves: 4, scaleX: 100, scaleY: 100, ridges: true)\n  .celShading()\n  .write(o0)"
       }
     },
+    "filter/cellRefract": {
+      "id": "filter/cellRefract",
+      "namespace": {
+        "directory": "filter",
+        "declared": "filter"
+      },
+      "func": "cellRefract",
+      "starter": {
+        "manifest": false,
+        "loader": false
+      },
+      "derived": {
+        "hasTexSurfaceParam": false,
+        "hasExplicitTexParam": false,
+        "needsInputTex3d": false,
+        "is3dGenerator": false,
+        "is3dProcessor": false,
+        "volGeoParams": {
+          "volParam": null,
+          "geoParam": null
+        }
+      },
+      "classes": [
+        "Effect"
+      ],
+      "customMethods": [],
+      "passOrder": [
+        [
+          "render",
+          "cellRefract",
+          null
+        ]
+      ],
+      "ephemeral": {
+        "state": [],
+        "uniforms": []
+      },
+      "manifest": {
+        "description": "Cell-based refraction",
+        "glsl": {
+          "cellRefract": "combined"
+        },
+        "starter": false,
+        "tags": [
+          "distort",
+          "noise"
+        ],
+        "wgsl": {
+          "cellRefract": 1
+        }
+      },
+      "attachments": [
+        "definition.js",
+        "glsl/cellRefract.glsl",
+        "help.md",
+        "wgsl/cellRefract.wgsl"
+      ],
+      "definition": {
+        "name": "CellRefract",
+        "namespace": "filter",
+        "func": "cellRefract",
+        "description": "Cell-based refraction",
+        "tags": [
+          "distort",
+          "noise"
+        ],
+        "globals": {
+          "amount": {
+            "type": "float",
+            "default": 23,
+            "uniform": "refractAmt",
+            "min": 0,
+            "max": 100,
+            "ui": {
+              "label": "refract",
+              "control": "slider"
+            }
+          },
+          "direction": {
+            "type": "float",
+            "default": 0,
+            "uniform": "direction",
+            "min": 0,
+            "max": 360,
+            "ui": {
+              "label": "refract dir",
+              "control": "slider"
+            }
+          },
+          "wrap": {
+            "type": "int",
+            "default": 0,
+            "uniform": "wrap",
+            "choices": {
+              "mirror": 0,
+              "repeat": 1
+            },
+            "ui": {
+              "label": "wrap",
+              "control": "dropdown"
+            }
+          },
+          "speed": {
+            "type": "int",
+            "default": 1,
+            "uniform": "speed",
+            "min": 0,
+            "max": 5,
+            "zero": 0,
+            "ui": {
+              "label": "speed",
+              "control": "slider"
+            }
+          },
+          "shape": {
+            "type": "int",
+            "default": 1,
+            "define": "SHAPE",
+            "choices": {
+              "circle": 0,
+              "diamond": 1,
+              "hexagon": 2,
+              "octagon": 3,
+              "square": 4,
+              "triangle": 6
+            },
+            "ui": {
+              "label": "shape",
+              "control": "dropdown",
+              "category": "cells"
+            }
+          },
+          "scale": {
+            "type": "float",
+            "default": 50,
+            "uniform": "scale",
+            "min": 1,
+            "max": 100,
+            "ui": {
+              "label": "scale",
+              "control": "slider",
+              "category": "cells"
+            }
+          },
+          "cellScale": {
+            "type": "float",
+            "default": 75,
+            "uniform": "cellScale",
+            "min": 1,
+            "max": 100,
+            "ui": {
+              "label": "cell scale",
+              "control": "slider",
+              "category": "cells"
+            }
+          },
+          "smooth": {
+            "type": "float",
+            "default": 0,
+            "uniform": "cellSmooth",
+            "min": 0,
+            "max": 100,
+            "ui": {
+              "label": "cell smooth",
+              "control": "slider",
+              "category": "cells"
+            }
+          },
+          "variation": {
+            "type": "float",
+            "default": 0,
+            "uniform": "variation",
+            "min": 0,
+            "max": 100,
+            "ui": {
+              "label": "cell variation",
+              "control": "slider",
+              "category": "cells"
+            }
+          },
+          "seed": {
+            "type": "int",
+            "default": 1,
+            "uniform": "seed",
+            "min": 1,
+            "max": 100,
+            "ui": {
+              "label": "seed",
+              "control": "slider",
+              "category": "cells"
+            }
+          },
+          "kernel": {
+            "type": "int",
+            "default": 0,
+            "define": "KERNEL",
+            "choices": {
+              "none": 0,
+              "blur": 1,
+              "derivatives": 120,
+              "derivDivide": 2,
+              "edge": 3,
+              "emboss": 4,
+              "litEdge": 9,
+              "outline": 5,
+              "pixels": 100,
+              "posterize": 110,
+              "shadow": 6,
+              "sharpen": 7,
+              "sobel": 8
+            },
+            "ui": {
+              "label": "effect",
+              "control": "dropdown",
+              "category": "effect"
+            }
+          },
+          "effectWidth": {
+            "type": "int",
+            "default": 0,
+            "uniform": "effectWidth",
+            "min": 0,
+            "max": 10,
+            "ui": {
+              "label": "effect width",
+              "control": "slider",
+              "category": "effect",
+              "enabledBy": {
+                "param": "kernel",
+                "neq": 0
+              }
+            }
+          }
+        },
+        "passes": [
+          {
+            "name": "render",
+            "program": "cellRefract",
+            "inputs": {
+              "inputTex": "inputTex"
+            },
+            "outputs": {
+              "fragColor": "outputTex"
+            }
+          }
+        ]
+      }
+    },
     "filter/channel": {
       "id": "filter/channel",
       "namespace": {
@@ -10108,7 +9354,7 @@
             "step": 0.01,
             "uniform": "replaceAlpha",
             "ui": {
-              "label": "matched \u03b1",
+              "label": "matched α",
               "control": "slider"
             }
           },
@@ -10120,7 +9366,7 @@
             "step": 0.01,
             "uniform": "keepAlpha",
             "ui": {
-              "label": "unmatched \u03b1",
+              "label": "unmatched α",
               "control": "slider"
             }
           }
@@ -12052,7 +11298,7 @@
             "max": 100,
             "uniform": "refractAAmt",
             "ui": {
-              "label": "refract a\u2192b",
+              "label": "refract a→b",
               "control": "slider",
               "category": "refract"
             }
@@ -12064,7 +11310,7 @@
             "max": 100,
             "uniform": "refractBAmt",
             "ui": {
-              "label": "refract b\u2192a",
+              "label": "refract b→a",
               "control": "slider",
               "category": "refract"
             }
@@ -14645,6 +13891,291 @@
               "fragColor": "outputTex"
             }
           }
+        ]
+      }
+    },
+    "filter/kaleido": {
+      "id": "filter/kaleido",
+      "namespace": {
+        "directory": "filter",
+        "declared": "filter"
+      },
+      "func": "kaleido",
+      "starter": {
+        "manifest": false,
+        "loader": false
+      },
+      "derived": {
+        "hasTexSurfaceParam": false,
+        "hasExplicitTexParam": false,
+        "needsInputTex3d": false,
+        "is3dGenerator": false,
+        "is3dProcessor": false,
+        "volGeoParams": {
+          "volParam": null,
+          "geoParam": null
+        }
+      },
+      "classes": [
+        "Effect"
+      ],
+      "customMethods": [],
+      "passOrder": [
+        [
+          "render",
+          "kaleido",
+          null
+        ]
+      ],
+      "ephemeral": {
+        "state": [],
+        "uniforms": []
+      },
+      "manifest": {
+        "description": "Kaleidoscope effect",
+        "glsl": {
+          "kaleido": "combined"
+        },
+        "starter": false,
+        "tags": [
+          "geometric",
+          "transform"
+        ],
+        "wgsl": {
+          "kaleido": 1
+        }
+      },
+      "attachments": [
+        "definition.js",
+        "glsl/kaleido.glsl",
+        "help.md",
+        "wgsl/kaleido.wgsl"
+      ],
+      "definition": {
+        "name": "Kaleido",
+        "namespace": "filter",
+        "func": "kaleido",
+        "description": "Kaleidoscope effect",
+        "tags": [
+          "geometric",
+          "transform"
+        ],
+        "globals": {
+          "sides": {
+            "type": "int",
+            "default": 8,
+            "uniform": "kaleido",
+            "min": 2,
+            "max": 32,
+            "ui": {
+              "label": "sides",
+              "control": "slider"
+            }
+          },
+          "metric": {
+            "type": "int",
+            "default": 0,
+            "define": "METRIC",
+            "choices": {
+              "circle": 0,
+              "diamond": 1,
+              "hexagon": 2,
+              "octagon": 3,
+              "square": 4,
+              "triangle": 5
+            },
+            "ui": {
+              "label": "shape",
+              "control": "dropdown"
+            }
+          },
+          "loopOffset": {
+            "type": "int",
+            "default": 10,
+            "define": "LOOP_OFFSET",
+            "choices": {
+              "Shapes:": null,
+              "circle": 10,
+              "triangle": 20,
+              "diamond": 30,
+              "square": 40,
+              "pentagon": 50,
+              "hexagon": 60,
+              "heptagon": 70,
+              "octagon": 80,
+              "nonagon": 90,
+              "decagon": 100,
+              "hendecagon": 110,
+              "dodecagon": 120,
+              "Directional:": null,
+              "horizontalScan": 200,
+              "verticalScan": 210,
+              "Noise:": null,
+              "noiseConstant": 300,
+              "noiseLinear": 310,
+              "noiseHermite": 320,
+              "noiseCatmullRom3x3": 330,
+              "noiseCatmullRom4x4": 340,
+              "noiseBSpline3x3": 350,
+              "noiseBSpline4x4": 360,
+              "noiseSimplex": 370,
+              "noiseSine": 380,
+              "Misc:": null,
+              "rings": 400,
+              "sine": 410
+            },
+            "ui": {
+              "label": "loop offset",
+              "control": "dropdown",
+              "category": "animation"
+            }
+          },
+          "loopScale": {
+            "type": "float",
+            "default": 1,
+            "uniform": "loopScale",
+            "min": 1,
+            "max": 100,
+            "ui": {
+              "label": "loop scale",
+              "control": "slider",
+              "category": "animation"
+            }
+          },
+          "speed": {
+            "type": "float",
+            "default": 5,
+            "uniform": "speed",
+            "min": -100,
+            "max": 100,
+            "randMin": -20,
+            "randMax": 20,
+            "zero": 0,
+            "ui": {
+              "label": "speed",
+              "control": "slider",
+              "category": "animation"
+            }
+          },
+          "seed": {
+            "type": "int",
+            "default": 1,
+            "uniform": "seed",
+            "min": 1,
+            "max": 100,
+            "ui": {
+              "label": "seed",
+              "control": "slider",
+              "category": "animation",
+              "enabledBy": {
+                "param": "loopOffset",
+                "in": [
+                  300,
+                  310,
+                  320,
+                  330,
+                  340,
+                  350,
+                  360,
+                  370,
+                  380
+                ]
+              }
+            }
+          },
+          "wrap": {
+            "type": "boolean",
+            "default": true,
+            "uniform": "wrap",
+            "ui": {
+              "label": "wrap",
+              "control": "checkbox",
+              "category": "animation",
+              "enabledBy": {
+                "param": "loopOffset",
+                "in": [
+                  300,
+                  310,
+                  320,
+                  330,
+                  340,
+                  350,
+                  360
+                ]
+              }
+            }
+          },
+          "direction": {
+            "type": "int",
+            "default": 2,
+            "define": "DIRECTION",
+            "choices": {
+              "clockwise": 1,
+              "counterclock": 0,
+              "none": 2
+            },
+            "ui": {
+              "label": "rotate",
+              "control": "dropdown",
+              "category": "animation"
+            }
+          },
+          "kernel": {
+            "type": "int",
+            "default": 0,
+            "define": "KERNEL",
+            "choices": {
+              "none": 0,
+              "blur": 1,
+              "derivatives": 120,
+              "derivDivide": 2,
+              "edge": 3,
+              "emboss": 4,
+              "outline": 5,
+              "pixels": 10,
+              "posterize": 110,
+              "shadow": 6,
+              "sharpen": 7,
+              "sobel": 8
+            },
+            "ui": {
+              "label": "effect",
+              "control": "dropdown",
+              "category": "effect"
+            }
+          },
+          "effectWidth": {
+            "type": "float",
+            "default": 0,
+            "uniform": "effectWidth",
+            "min": 0,
+            "max": 10,
+            "ui": {
+              "label": "effect width",
+              "control": "slider",
+              "category": "effect",
+              "enabledBy": {
+                "param": "kernel",
+                "neq": 0
+              }
+            }
+          }
+        },
+        "passes": [
+          {
+            "name": "render",
+            "program": "kaleido",
+            "inputs": {
+              "inputTex": "inputTex"
+            },
+            "outputs": {
+              "fragColor": "outputTex"
+            }
+          }
+        ],
+        "openCategories": [
+          "general",
+          "animation"
         ]
       }
     },
@@ -18877,6 +18408,178 @@
           }
         ],
         "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.prismaticAberration(modulate: true)\n.write(o0)"
+      }
+    },
+    "filter/refract": {
+      "id": "filter/refract",
+      "namespace": {
+        "directory": "filter",
+        "declared": "filter"
+      },
+      "func": "refract",
+      "starter": {
+        "manifest": false,
+        "loader": false
+      },
+      "derived": {
+        "hasTexSurfaceParam": false,
+        "hasExplicitTexParam": false,
+        "needsInputTex3d": false,
+        "is3dGenerator": false,
+        "is3dProcessor": false,
+        "volGeoParams": {
+          "volParam": null,
+          "geoParam": null
+        }
+      },
+      "classes": [
+        "Effect"
+      ],
+      "customMethods": [],
+      "passOrder": [
+        [
+          "render",
+          "refract",
+          null
+        ]
+      ],
+      "ephemeral": {
+        "state": [],
+        "uniforms": []
+      },
+      "manifest": {
+        "description": "Refraction distortion",
+        "glsl": {
+          "refract": "combined"
+        },
+        "starter": false,
+        "tags": [
+          "distort"
+        ],
+        "wgsl": {
+          "refract": 1
+        }
+      },
+      "attachments": [
+        "definition.js",
+        "glsl/refract.glsl",
+        "help.md",
+        "wgsl/refract.wgsl"
+      ],
+      "definition": {
+        "name": "Refract",
+        "namespace": "filter",
+        "func": "refract",
+        "description": "Refraction distortion",
+        "tags": [
+          "distort"
+        ],
+        "globals": {
+          "blendMode": {
+            "type": "int",
+            "default": 10,
+            "uniform": "blendMode",
+            "choices": {
+              "add": 0,
+              "colorBurn": 2,
+              "colorDodge": 3,
+              "darken": 4,
+              "difference": 5,
+              "exclusion": 6,
+              "glow": 7,
+              "hardLight": 8,
+              "lighten": 9,
+              "mix": 10,
+              "multiply": 11,
+              "negation": 12,
+              "overlay": 13,
+              "phoenix": 14,
+              "reflect": 15,
+              "screen": 16,
+              "softLight": 17,
+              "subtract": 18
+            },
+            "ui": {
+              "label": "blend mode",
+              "control": "dropdown"
+            }
+          },
+          "mix": {
+            "type": "float",
+            "default": 50,
+            "uniform": "mixAmt",
+            "min": 0,
+            "max": 100,
+            "ui": {
+              "label": "mix",
+              "control": "slider"
+            }
+          },
+          "mode": {
+            "type": "int",
+            "default": 0,
+            "uniform": "mode",
+            "choices": {
+              "refract": 0,
+              "reflect": 1
+            },
+            "ui": {
+              "label": "mode",
+              "control": "dropdown"
+            }
+          },
+          "amount": {
+            "type": "float",
+            "default": 50,
+            "uniform": "amount",
+            "min": 0,
+            "max": 100,
+            "ui": {
+              "label": "amount",
+              "control": "slider"
+            }
+          },
+          "direction": {
+            "type": "float",
+            "default": 0,
+            "uniform": "direction",
+            "min": 0,
+            "max": 360,
+            "ui": {
+              "label": "refract dir",
+              "control": "slider"
+            }
+          },
+          "wrap": {
+            "type": "int",
+            "default": 0,
+            "uniform": "wrap",
+            "choices": {
+              "clamp": 2,
+              "mirror": 0,
+              "repeat": 1
+            },
+            "ui": {
+              "label": "wrap",
+              "control": "dropdown"
+            }
+          }
+        },
+        "passes": [
+          {
+            "name": "render",
+            "program": "refract",
+            "inputs": {
+              "inputTex": "inputTex"
+            },
+            "uniforms": {
+              "mixAmt": "mix"
+            },
+            "outputs": {
+              "fragColor": "outputTex"
+            }
+          }
+        ]
       }
     },
     "filter/reindex": {
@@ -28127,6 +27830,375 @@
         "defaultProgram": "search mixer, synth, filter\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin(colorMode: mono)\n.write(o1)\n\ngradient(type: linear)\n.write(o2)\n\nchannelCombine(rTex: read(o0), gTex: read(o1), bTex: read(o2))\n.write(o3)"
       }
     },
+    "mixer/coalesce": {
+      "id": "mixer/coalesce",
+      "namespace": {
+        "directory": "mixer",
+        "declared": "mixer"
+      },
+      "func": "coalesce",
+      "starter": {
+        "manifest": false,
+        "loader": false
+      },
+      "derived": {
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
+        "needsInputTex3d": false,
+        "is3dGenerator": false,
+        "is3dProcessor": false,
+        "volGeoParams": {
+          "volParam": null,
+          "geoParam": null
+        }
+      },
+      "classes": [
+        "Effect"
+      ],
+      "customMethods": [],
+      "passOrder": [
+        [
+          "render",
+          "coalesce",
+          null
+        ]
+      ],
+      "ephemeral": {
+        "state": [],
+        "uniforms": []
+      },
+      "manifest": {
+        "description": "Coalescing blend effect",
+        "glsl": {
+          "coalesce": "combined"
+        },
+        "hasTex": true,
+        "starter": false,
+        "tags": [
+          "blend",
+          "distort"
+        ],
+        "wgsl": {
+          "coalesce": 1
+        }
+      },
+      "attachments": [
+        "definition.js",
+        "glsl/coalesce.glsl",
+        "help.md",
+        "wgsl/coalesce.wgsl"
+      ],
+      "definition": {
+        "name": "Coalesce",
+        "namespace": "mixer",
+        "func": "coalesce",
+        "description": "Coalescing blend effect",
+        "tags": [
+          "blend",
+          "distort"
+        ],
+        "globals": {
+          "tex": {
+            "type": "surface",
+            "default": "none",
+            "ui": {
+              "label": "source b"
+            }
+          },
+          "blendMode": {
+            "type": "int",
+            "default": 10,
+            "uniform": "blendMode",
+            "choices": {
+              "add": 0,
+              "alpha": 1,
+              "brightnessAB": 1004,
+              "brightnessBA": 1005,
+              "cloak": 100,
+              "colorBurn": 2,
+              "colorDodge": 3,
+              "darken": 4,
+              "difference": 5,
+              "exclusion": 6,
+              "glow": 7,
+              "hardLight": 8,
+              "hueAB": 1000,
+              "hueBA": 1001,
+              "lighten": 9,
+              "mix": 10,
+              "multiply": 11,
+              "negation": 12,
+              "overlay": 13,
+              "phoenix": 14,
+              "reflect": 15,
+              "saturationAB": 1002,
+              "saturationBA": 1003,
+              "screen": 16,
+              "softLight": 17,
+              "subtract": 18
+            },
+            "ui": {
+              "label": "blend mode",
+              "control": "dropdown"
+            }
+          },
+          "mix": {
+            "type": "float",
+            "default": 0,
+            "uniform": "mixAmt",
+            "min": -100,
+            "max": 100,
+            "ui": {
+              "label": "mix",
+              "control": "slider"
+            }
+          },
+          "refractAAmt": {
+            "type": "float",
+            "default": 0,
+            "uniform": "refractAAmt",
+            "min": 0,
+            "max": 100,
+            "ui": {
+              "label": "refract a → b",
+              "control": "slider",
+              "category": "refract"
+            }
+          },
+          "refractBAmt": {
+            "type": "float",
+            "default": 0,
+            "uniform": "refractBAmt",
+            "min": 0,
+            "max": 100,
+            "ui": {
+              "label": "refract b → a",
+              "control": "slider",
+              "category": "refract"
+            }
+          },
+          "refractADir": {
+            "type": "float",
+            "default": 0,
+            "uniform": "refractADir",
+            "min": -180,
+            "max": 180,
+            "ui": {
+              "label": "refract dir a",
+              "control": "slider",
+              "category": "refract",
+              "enabledBy": {
+                "and": [
+                  {
+                    "param": "refractAAmt",
+                    "gt": 0
+                  },
+                  {
+                    "param": "blendMode",
+                    "neq": 100
+                  }
+                ]
+              }
+            }
+          },
+          "refractBDir": {
+            "type": "float",
+            "default": 0,
+            "uniform": "refractBDir",
+            "min": -180,
+            "max": 180,
+            "ui": {
+              "label": "refract dir b",
+              "control": "slider",
+              "category": "refract",
+              "enabledBy": {
+                "and": [
+                  {
+                    "param": "refractBAmt",
+                    "gt": 0
+                  },
+                  {
+                    "param": "blendMode",
+                    "neq": 100
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "passes": [
+          {
+            "name": "render",
+            "program": "coalesce",
+            "inputs": {
+              "inputTex": "inputTex",
+              "tex": "tex"
+            },
+            "uniforms": {
+              "mixAmt": "mix"
+            },
+            "outputs": {
+              "fragColor": "outputTex"
+            }
+          }
+        ]
+      }
+    },
+    "mixer/composite": {
+      "id": "mixer/composite",
+      "namespace": {
+        "directory": "mixer",
+        "declared": "mixer"
+      },
+      "func": "composite",
+      "starter": {
+        "manifest": false,
+        "loader": false
+      },
+      "derived": {
+        "hasTexSurfaceParam": true,
+        "hasExplicitTexParam": true,
+        "needsInputTex3d": false,
+        "is3dGenerator": false,
+        "is3dProcessor": false,
+        "volGeoParams": {
+          "volParam": null,
+          "geoParam": null
+        }
+      },
+      "classes": [
+        "Effect"
+      ],
+      "customMethods": [],
+      "passOrder": [
+        [
+          "render",
+          "composite",
+          null
+        ]
+      ],
+      "ephemeral": {
+        "state": [],
+        "uniforms": []
+      },
+      "manifest": {
+        "description": "Multi-layer compositing",
+        "glsl": {
+          "composite": "combined"
+        },
+        "hasTex": true,
+        "starter": false,
+        "tags": [
+          "color"
+        ],
+        "wgsl": {
+          "composite": 1
+        }
+      },
+      "attachments": [
+        "definition.js",
+        "glsl/composite.glsl",
+        "help.md",
+        "wgsl/composite.wgsl"
+      ],
+      "definition": {
+        "name": "Composite",
+        "namespace": "mixer",
+        "func": "composite",
+        "description": "Multi-layer compositing",
+        "tags": [
+          "color"
+        ],
+        "globals": {
+          "tex": {
+            "type": "surface",
+            "default": "none",
+            "uniform": "tex",
+            "ui": {
+              "label": "source b"
+            }
+          },
+          "blendMode": {
+            "type": "int",
+            "default": 1,
+            "uniform": "blendMode",
+            "choices": {
+              "colorSplash": 0,
+              "greenscreenAB": 1,
+              "greenscreenBA": 2,
+              "aBBlack": 3,
+              "aBColorBlack": 4,
+              "aBHue": 5,
+              "aBSaturation": 6,
+              "aBValue": 7,
+              "bABlack": 8,
+              "bAColorBlack": 9,
+              "bAHue": 10,
+              "bASaturation": 11,
+              "bAValue": 12,
+              "mix": 13,
+              "psychedelic": 14,
+              "psychedelic2": 15
+            },
+            "ui": {
+              "label": "blend mode",
+              "control": "dropdown"
+            }
+          },
+          "inputColor": {
+            "type": "color",
+            "default": [
+              0,
+              0,
+              0
+            ],
+            "uniform": "inputColor",
+            "ui": {
+              "label": "target color",
+              "control": "color"
+            }
+          },
+          "range": {
+            "type": "float",
+            "default": 20,
+            "uniform": "range",
+            "min": 0,
+            "max": 100,
+            "ui": {
+              "label": "range",
+              "control": "slider"
+            }
+          },
+          "mix": {
+            "type": "float",
+            "default": 50,
+            "uniform": "mixAmt",
+            "min": 0,
+            "max": 100,
+            "ui": {
+              "label": "mix",
+              "control": "slider"
+            }
+          }
+        },
+        "passes": [
+          {
+            "name": "render",
+            "program": "composite",
+            "inputs": {
+              "inputTex": "inputTex",
+              "tex": "tex"
+            },
+            "uniforms": {
+              "mixAmt": "mix"
+            },
+            "outputs": {
+              "fragColor": "outputTex"
+            }
+          }
+        ]
+      }
+    },
     "mixer/distortion": {
       "id": "mixer/distortion",
       "namespace": {
@@ -31376,7 +31448,7 @@
           "source",
           "terrain"
         ],
-        "defaultProgram": "search synth, points, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)"
+        "defaultProgram": "search synth, points, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)"
       }
     },
     "points/hydraulic": {
@@ -31700,7 +31772,7 @@
             "max": 30,
             "step": 0.5,
             "ui": {
-              "label": "kernel \u03bc",
+              "label": "kernel μ",
               "control": "slider",
               "category": "kernel"
             }
@@ -31713,7 +31785,7 @@
             "max": 10,
             "step": 0.1,
             "ui": {
-              "label": "kernel \u03c3",
+              "label": "kernel σ",
               "control": "slider",
               "category": "kernel"
             }
@@ -31726,7 +31798,7 @@
             "max": 2,
             "step": 0.01,
             "ui": {
-              "label": "growth \u03bc",
+              "label": "growth μ",
               "control": "slider",
               "category": "growth"
             }
@@ -31739,7 +31811,7 @@
             "max": 0.5,
             "step": 0.01,
             "ui": {
-              "label": "growth \u03c3",
+              "label": "growth σ",
               "control": "slider",
               "category": "growth"
             }
@@ -36856,7 +36928,7 @@
         },
         "outputTex3d": "inputTex3d",
         "outputGeo": "screenGeoBuffer",
-        "defaultProgram": "search synth, synth3d, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)"
+        "defaultProgram": "search synth, synth3d, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)"
       }
     },
     "render/renderLit3d": {
@@ -43567,7 +43639,7 @@
             ],
             "uniform": "zone0_v0",
             "ui": {
-              "label": "verts 0\u20131",
+              "label": "verts 0–1",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43584,7 +43656,7 @@
             ],
             "uniform": "zone0_v1",
             "ui": {
-              "label": "verts 2\u20133",
+              "label": "verts 2–3",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43601,7 +43673,7 @@
             ],
             "uniform": "zone0_v2",
             "ui": {
-              "label": "verts 4\u20135",
+              "label": "verts 4–5",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43618,7 +43690,7 @@
             ],
             "uniform": "zone0_v3",
             "ui": {
-              "label": "verts 6\u20137",
+              "label": "verts 6–7",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43635,7 +43707,7 @@
             ],
             "uniform": "zone0_v4",
             "ui": {
-              "label": "verts 8\u20139",
+              "label": "verts 8–9",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43652,7 +43724,7 @@
             ],
             "uniform": "zone0_v5",
             "ui": {
-              "label": "verts 10\u201311",
+              "label": "verts 10–11",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43669,7 +43741,7 @@
             ],
             "uniform": "zone0_v6",
             "ui": {
-              "label": "verts 12\u201313",
+              "label": "verts 12–13",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43686,7 +43758,7 @@
             ],
             "uniform": "zone0_v7",
             "ui": {
-              "label": "verts 14\u201315",
+              "label": "verts 14–15",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43703,7 +43775,7 @@
             ],
             "uniform": "zone0_v8",
             "ui": {
-              "label": "verts 16\u201317",
+              "label": "verts 16–17",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43720,7 +43792,7 @@
             ],
             "uniform": "zone0_v9",
             "ui": {
-              "label": "verts 18\u201319",
+              "label": "verts 18–19",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43737,7 +43809,7 @@
             ],
             "uniform": "zone0_v10",
             "ui": {
-              "label": "verts 20\u201321",
+              "label": "verts 20–21",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43754,7 +43826,7 @@
             ],
             "uniform": "zone0_v11",
             "ui": {
-              "label": "verts 22\u201323",
+              "label": "verts 22–23",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43771,7 +43843,7 @@
             ],
             "uniform": "zone0_v12",
             "ui": {
-              "label": "verts 24\u201325",
+              "label": "verts 24–25",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43788,7 +43860,7 @@
             ],
             "uniform": "zone0_v13",
             "ui": {
-              "label": "verts 26\u201327",
+              "label": "verts 26–27",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43805,7 +43877,7 @@
             ],
             "uniform": "zone0_v14",
             "ui": {
-              "label": "verts 28\u201329",
+              "label": "verts 28–29",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43822,7 +43894,7 @@
             ],
             "uniform": "zone0_v15",
             "ui": {
-              "label": "verts 30\u201331",
+              "label": "verts 30–31",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43839,7 +43911,7 @@
             ],
             "uniform": "zone0_v16",
             "ui": {
-              "label": "verts 32\u201333",
+              "label": "verts 32–33",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43856,7 +43928,7 @@
             ],
             "uniform": "zone0_v17",
             "ui": {
-              "label": "verts 34\u201335",
+              "label": "verts 34–35",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43873,7 +43945,7 @@
             ],
             "uniform": "zone0_v18",
             "ui": {
-              "label": "verts 36\u201337",
+              "label": "verts 36–37",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43890,7 +43962,7 @@
             ],
             "uniform": "zone0_v19",
             "ui": {
-              "label": "verts 38\u201339",
+              "label": "verts 38–39",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43907,7 +43979,7 @@
             ],
             "uniform": "zone0_v20",
             "ui": {
-              "label": "verts 40\u201341",
+              "label": "verts 40–41",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43924,7 +43996,7 @@
             ],
             "uniform": "zone0_v21",
             "ui": {
-              "label": "verts 42\u201343",
+              "label": "verts 42–43",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43941,7 +44013,7 @@
             ],
             "uniform": "zone0_v22",
             "ui": {
-              "label": "verts 44\u201345",
+              "label": "verts 44–45",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43958,7 +44030,7 @@
             ],
             "uniform": "zone0_v23",
             "ui": {
-              "label": "verts 46\u201347",
+              "label": "verts 46–47",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43975,7 +44047,7 @@
             ],
             "uniform": "zone0_v24",
             "ui": {
-              "label": "verts 48\u201349",
+              "label": "verts 48–49",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -43992,7 +44064,7 @@
             ],
             "uniform": "zone0_v25",
             "ui": {
-              "label": "verts 50\u201351",
+              "label": "verts 50–51",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44009,7 +44081,7 @@
             ],
             "uniform": "zone0_v26",
             "ui": {
-              "label": "verts 52\u201353",
+              "label": "verts 52–53",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44026,7 +44098,7 @@
             ],
             "uniform": "zone0_v27",
             "ui": {
-              "label": "verts 54\u201355",
+              "label": "verts 54–55",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44043,7 +44115,7 @@
             ],
             "uniform": "zone0_v28",
             "ui": {
-              "label": "verts 56\u201357",
+              "label": "verts 56–57",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44060,7 +44132,7 @@
             ],
             "uniform": "zone0_v29",
             "ui": {
-              "label": "verts 58\u201359",
+              "label": "verts 58–59",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44077,7 +44149,7 @@
             ],
             "uniform": "zone0_v30",
             "ui": {
-              "label": "verts 60\u201361",
+              "label": "verts 60–61",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44094,7 +44166,7 @@
             ],
             "uniform": "zone0_v31",
             "ui": {
-              "label": "verts 62\u201363",
+              "label": "verts 62–63",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44174,7 +44246,7 @@
             ],
             "uniform": "zone1_v0",
             "ui": {
-              "label": "verts 0\u20131",
+              "label": "verts 0–1",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44191,7 +44263,7 @@
             ],
             "uniform": "zone1_v1",
             "ui": {
-              "label": "verts 2\u20133",
+              "label": "verts 2–3",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44208,7 +44280,7 @@
             ],
             "uniform": "zone1_v2",
             "ui": {
-              "label": "verts 4\u20135",
+              "label": "verts 4–5",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44225,7 +44297,7 @@
             ],
             "uniform": "zone1_v3",
             "ui": {
-              "label": "verts 6\u20137",
+              "label": "verts 6–7",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44242,7 +44314,7 @@
             ],
             "uniform": "zone1_v4",
             "ui": {
-              "label": "verts 8\u20139",
+              "label": "verts 8–9",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44259,7 +44331,7 @@
             ],
             "uniform": "zone1_v5",
             "ui": {
-              "label": "verts 10\u201311",
+              "label": "verts 10–11",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44276,7 +44348,7 @@
             ],
             "uniform": "zone1_v6",
             "ui": {
-              "label": "verts 12\u201313",
+              "label": "verts 12–13",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44293,7 +44365,7 @@
             ],
             "uniform": "zone1_v7",
             "ui": {
-              "label": "verts 14\u201315",
+              "label": "verts 14–15",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44310,7 +44382,7 @@
             ],
             "uniform": "zone1_v8",
             "ui": {
-              "label": "verts 16\u201317",
+              "label": "verts 16–17",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44327,7 +44399,7 @@
             ],
             "uniform": "zone1_v9",
             "ui": {
-              "label": "verts 18\u201319",
+              "label": "verts 18–19",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44344,7 +44416,7 @@
             ],
             "uniform": "zone1_v10",
             "ui": {
-              "label": "verts 20\u201321",
+              "label": "verts 20–21",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44361,7 +44433,7 @@
             ],
             "uniform": "zone1_v11",
             "ui": {
-              "label": "verts 22\u201323",
+              "label": "verts 22–23",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44378,7 +44450,7 @@
             ],
             "uniform": "zone1_v12",
             "ui": {
-              "label": "verts 24\u201325",
+              "label": "verts 24–25",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44395,7 +44467,7 @@
             ],
             "uniform": "zone1_v13",
             "ui": {
-              "label": "verts 26\u201327",
+              "label": "verts 26–27",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44412,7 +44484,7 @@
             ],
             "uniform": "zone1_v14",
             "ui": {
-              "label": "verts 28\u201329",
+              "label": "verts 28–29",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44429,7 +44501,7 @@
             ],
             "uniform": "zone1_v15",
             "ui": {
-              "label": "verts 30\u201331",
+              "label": "verts 30–31",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44446,7 +44518,7 @@
             ],
             "uniform": "zone1_v16",
             "ui": {
-              "label": "verts 32\u201333",
+              "label": "verts 32–33",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44463,7 +44535,7 @@
             ],
             "uniform": "zone1_v17",
             "ui": {
-              "label": "verts 34\u201335",
+              "label": "verts 34–35",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44480,7 +44552,7 @@
             ],
             "uniform": "zone1_v18",
             "ui": {
-              "label": "verts 36\u201337",
+              "label": "verts 36–37",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44497,7 +44569,7 @@
             ],
             "uniform": "zone1_v19",
             "ui": {
-              "label": "verts 38\u201339",
+              "label": "verts 38–39",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44514,7 +44586,7 @@
             ],
             "uniform": "zone1_v20",
             "ui": {
-              "label": "verts 40\u201341",
+              "label": "verts 40–41",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44531,7 +44603,7 @@
             ],
             "uniform": "zone1_v21",
             "ui": {
-              "label": "verts 42\u201343",
+              "label": "verts 42–43",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44548,7 +44620,7 @@
             ],
             "uniform": "zone1_v22",
             "ui": {
-              "label": "verts 44\u201345",
+              "label": "verts 44–45",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44565,7 +44637,7 @@
             ],
             "uniform": "zone1_v23",
             "ui": {
-              "label": "verts 46\u201347",
+              "label": "verts 46–47",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44582,7 +44654,7 @@
             ],
             "uniform": "zone1_v24",
             "ui": {
-              "label": "verts 48\u201349",
+              "label": "verts 48–49",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44599,7 +44671,7 @@
             ],
             "uniform": "zone1_v25",
             "ui": {
-              "label": "verts 50\u201351",
+              "label": "verts 50–51",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44616,7 +44688,7 @@
             ],
             "uniform": "zone1_v26",
             "ui": {
-              "label": "verts 52\u201353",
+              "label": "verts 52–53",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44633,7 +44705,7 @@
             ],
             "uniform": "zone1_v27",
             "ui": {
-              "label": "verts 54\u201355",
+              "label": "verts 54–55",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44650,7 +44722,7 @@
             ],
             "uniform": "zone1_v28",
             "ui": {
-              "label": "verts 56\u201357",
+              "label": "verts 56–57",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44667,7 +44739,7 @@
             ],
             "uniform": "zone1_v29",
             "ui": {
-              "label": "verts 58\u201359",
+              "label": "verts 58–59",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44684,7 +44756,7 @@
             ],
             "uniform": "zone1_v30",
             "ui": {
-              "label": "verts 60\u201361",
+              "label": "verts 60–61",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44701,7 +44773,7 @@
             ],
             "uniform": "zone1_v31",
             "ui": {
-              "label": "verts 62\u201363",
+              "label": "verts 62–63",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44781,7 +44853,7 @@
             ],
             "uniform": "zone2_v0",
             "ui": {
-              "label": "verts 0\u20131",
+              "label": "verts 0–1",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44798,7 +44870,7 @@
             ],
             "uniform": "zone2_v1",
             "ui": {
-              "label": "verts 2\u20133",
+              "label": "verts 2–3",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44815,7 +44887,7 @@
             ],
             "uniform": "zone2_v2",
             "ui": {
-              "label": "verts 4\u20135",
+              "label": "verts 4–5",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44832,7 +44904,7 @@
             ],
             "uniform": "zone2_v3",
             "ui": {
-              "label": "verts 6\u20137",
+              "label": "verts 6–7",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44849,7 +44921,7 @@
             ],
             "uniform": "zone2_v4",
             "ui": {
-              "label": "verts 8\u20139",
+              "label": "verts 8–9",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44866,7 +44938,7 @@
             ],
             "uniform": "zone2_v5",
             "ui": {
-              "label": "verts 10\u201311",
+              "label": "verts 10–11",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44883,7 +44955,7 @@
             ],
             "uniform": "zone2_v6",
             "ui": {
-              "label": "verts 12\u201313",
+              "label": "verts 12–13",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44900,7 +44972,7 @@
             ],
             "uniform": "zone2_v7",
             "ui": {
-              "label": "verts 14\u201315",
+              "label": "verts 14–15",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44917,7 +44989,7 @@
             ],
             "uniform": "zone2_v8",
             "ui": {
-              "label": "verts 16\u201317",
+              "label": "verts 16–17",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44934,7 +45006,7 @@
             ],
             "uniform": "zone2_v9",
             "ui": {
-              "label": "verts 18\u201319",
+              "label": "verts 18–19",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44951,7 +45023,7 @@
             ],
             "uniform": "zone2_v10",
             "ui": {
-              "label": "verts 20\u201321",
+              "label": "verts 20–21",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44968,7 +45040,7 @@
             ],
             "uniform": "zone2_v11",
             "ui": {
-              "label": "verts 22\u201323",
+              "label": "verts 22–23",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -44985,7 +45057,7 @@
             ],
             "uniform": "zone2_v12",
             "ui": {
-              "label": "verts 24\u201325",
+              "label": "verts 24–25",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45002,7 +45074,7 @@
             ],
             "uniform": "zone2_v13",
             "ui": {
-              "label": "verts 26\u201327",
+              "label": "verts 26–27",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45019,7 +45091,7 @@
             ],
             "uniform": "zone2_v14",
             "ui": {
-              "label": "verts 28\u201329",
+              "label": "verts 28–29",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45036,7 +45108,7 @@
             ],
             "uniform": "zone2_v15",
             "ui": {
-              "label": "verts 30\u201331",
+              "label": "verts 30–31",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45053,7 +45125,7 @@
             ],
             "uniform": "zone2_v16",
             "ui": {
-              "label": "verts 32\u201333",
+              "label": "verts 32–33",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45070,7 +45142,7 @@
             ],
             "uniform": "zone2_v17",
             "ui": {
-              "label": "verts 34\u201335",
+              "label": "verts 34–35",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45087,7 +45159,7 @@
             ],
             "uniform": "zone2_v18",
             "ui": {
-              "label": "verts 36\u201337",
+              "label": "verts 36–37",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45104,7 +45176,7 @@
             ],
             "uniform": "zone2_v19",
             "ui": {
-              "label": "verts 38\u201339",
+              "label": "verts 38–39",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45121,7 +45193,7 @@
             ],
             "uniform": "zone2_v20",
             "ui": {
-              "label": "verts 40\u201341",
+              "label": "verts 40–41",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45138,7 +45210,7 @@
             ],
             "uniform": "zone2_v21",
             "ui": {
-              "label": "verts 42\u201343",
+              "label": "verts 42–43",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45155,7 +45227,7 @@
             ],
             "uniform": "zone2_v22",
             "ui": {
-              "label": "verts 44\u201345",
+              "label": "verts 44–45",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45172,7 +45244,7 @@
             ],
             "uniform": "zone2_v23",
             "ui": {
-              "label": "verts 46\u201347",
+              "label": "verts 46–47",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45189,7 +45261,7 @@
             ],
             "uniform": "zone2_v24",
             "ui": {
-              "label": "verts 48\u201349",
+              "label": "verts 48–49",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45206,7 +45278,7 @@
             ],
             "uniform": "zone2_v25",
             "ui": {
-              "label": "verts 50\u201351",
+              "label": "verts 50–51",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45223,7 +45295,7 @@
             ],
             "uniform": "zone2_v26",
             "ui": {
-              "label": "verts 52\u201353",
+              "label": "verts 52–53",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45240,7 +45312,7 @@
             ],
             "uniform": "zone2_v27",
             "ui": {
-              "label": "verts 54\u201355",
+              "label": "verts 54–55",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45257,7 +45329,7 @@
             ],
             "uniform": "zone2_v28",
             "ui": {
-              "label": "verts 56\u201357",
+              "label": "verts 56–57",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45274,7 +45346,7 @@
             ],
             "uniform": "zone2_v29",
             "ui": {
-              "label": "verts 58\u201359",
+              "label": "verts 58–59",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45291,7 +45363,7 @@
             ],
             "uniform": "zone2_v30",
             "ui": {
-              "label": "verts 60\u201361",
+              "label": "verts 60–61",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45308,7 +45380,7 @@
             ],
             "uniform": "zone2_v31",
             "ui": {
-              "label": "verts 62\u201363",
+              "label": "verts 62–63",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45388,7 +45460,7 @@
             ],
             "uniform": "zone3_v0",
             "ui": {
-              "label": "verts 0\u20131",
+              "label": "verts 0–1",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45405,7 +45477,7 @@
             ],
             "uniform": "zone3_v1",
             "ui": {
-              "label": "verts 2\u20133",
+              "label": "verts 2–3",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45422,7 +45494,7 @@
             ],
             "uniform": "zone3_v2",
             "ui": {
-              "label": "verts 4\u20135",
+              "label": "verts 4–5",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45439,7 +45511,7 @@
             ],
             "uniform": "zone3_v3",
             "ui": {
-              "label": "verts 6\u20137",
+              "label": "verts 6–7",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45456,7 +45528,7 @@
             ],
             "uniform": "zone3_v4",
             "ui": {
-              "label": "verts 8\u20139",
+              "label": "verts 8–9",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45473,7 +45545,7 @@
             ],
             "uniform": "zone3_v5",
             "ui": {
-              "label": "verts 10\u201311",
+              "label": "verts 10–11",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45490,7 +45562,7 @@
             ],
             "uniform": "zone3_v6",
             "ui": {
-              "label": "verts 12\u201313",
+              "label": "verts 12–13",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45507,7 +45579,7 @@
             ],
             "uniform": "zone3_v7",
             "ui": {
-              "label": "verts 14\u201315",
+              "label": "verts 14–15",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45524,7 +45596,7 @@
             ],
             "uniform": "zone3_v8",
             "ui": {
-              "label": "verts 16\u201317",
+              "label": "verts 16–17",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45541,7 +45613,7 @@
             ],
             "uniform": "zone3_v9",
             "ui": {
-              "label": "verts 18\u201319",
+              "label": "verts 18–19",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45558,7 +45630,7 @@
             ],
             "uniform": "zone3_v10",
             "ui": {
-              "label": "verts 20\u201321",
+              "label": "verts 20–21",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45575,7 +45647,7 @@
             ],
             "uniform": "zone3_v11",
             "ui": {
-              "label": "verts 22\u201323",
+              "label": "verts 22–23",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45592,7 +45664,7 @@
             ],
             "uniform": "zone3_v12",
             "ui": {
-              "label": "verts 24\u201325",
+              "label": "verts 24–25",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45609,7 +45681,7 @@
             ],
             "uniform": "zone3_v13",
             "ui": {
-              "label": "verts 26\u201327",
+              "label": "verts 26–27",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45626,7 +45698,7 @@
             ],
             "uniform": "zone3_v14",
             "ui": {
-              "label": "verts 28\u201329",
+              "label": "verts 28–29",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45643,7 +45715,7 @@
             ],
             "uniform": "zone3_v15",
             "ui": {
-              "label": "verts 30\u201331",
+              "label": "verts 30–31",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45660,7 +45732,7 @@
             ],
             "uniform": "zone3_v16",
             "ui": {
-              "label": "verts 32\u201333",
+              "label": "verts 32–33",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45677,7 +45749,7 @@
             ],
             "uniform": "zone3_v17",
             "ui": {
-              "label": "verts 34\u201335",
+              "label": "verts 34–35",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45694,7 +45766,7 @@
             ],
             "uniform": "zone3_v18",
             "ui": {
-              "label": "verts 36\u201337",
+              "label": "verts 36–37",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45711,7 +45783,7 @@
             ],
             "uniform": "zone3_v19",
             "ui": {
-              "label": "verts 38\u201339",
+              "label": "verts 38–39",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45728,7 +45800,7 @@
             ],
             "uniform": "zone3_v20",
             "ui": {
-              "label": "verts 40\u201341",
+              "label": "verts 40–41",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45745,7 +45817,7 @@
             ],
             "uniform": "zone3_v21",
             "ui": {
-              "label": "verts 42\u201343",
+              "label": "verts 42–43",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45762,7 +45834,7 @@
             ],
             "uniform": "zone3_v22",
             "ui": {
-              "label": "verts 44\u201345",
+              "label": "verts 44–45",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45779,7 +45851,7 @@
             ],
             "uniform": "zone3_v23",
             "ui": {
-              "label": "verts 46\u201347",
+              "label": "verts 46–47",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45796,7 +45868,7 @@
             ],
             "uniform": "zone3_v24",
             "ui": {
-              "label": "verts 48\u201349",
+              "label": "verts 48–49",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45813,7 +45885,7 @@
             ],
             "uniform": "zone3_v25",
             "ui": {
-              "label": "verts 50\u201351",
+              "label": "verts 50–51",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45830,7 +45902,7 @@
             ],
             "uniform": "zone3_v26",
             "ui": {
-              "label": "verts 52\u201353",
+              "label": "verts 52–53",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45847,7 +45919,7 @@
             ],
             "uniform": "zone3_v27",
             "ui": {
-              "label": "verts 54\u201355",
+              "label": "verts 54–55",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45864,7 +45936,7 @@
             ],
             "uniform": "zone3_v28",
             "ui": {
-              "label": "verts 56\u201357",
+              "label": "verts 56–57",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45881,7 +45953,7 @@
             ],
             "uniform": "zone3_v29",
             "ui": {
-              "label": "verts 58\u201359",
+              "label": "verts 58–59",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45898,7 +45970,7 @@
             ],
             "uniform": "zone3_v30",
             "ui": {
-              "label": "verts 60\u201361",
+              "label": "verts 60–61",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45915,7 +45987,7 @@
             ],
             "uniform": "zone3_v31",
             "ui": {
-              "label": "verts 62\u201363",
+              "label": "verts 62–63",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -45995,7 +46067,7 @@
             ],
             "uniform": "zone4_v0",
             "ui": {
-              "label": "verts 0\u20131",
+              "label": "verts 0–1",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46012,7 +46084,7 @@
             ],
             "uniform": "zone4_v1",
             "ui": {
-              "label": "verts 2\u20133",
+              "label": "verts 2–3",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46029,7 +46101,7 @@
             ],
             "uniform": "zone4_v2",
             "ui": {
-              "label": "verts 4\u20135",
+              "label": "verts 4–5",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46046,7 +46118,7 @@
             ],
             "uniform": "zone4_v3",
             "ui": {
-              "label": "verts 6\u20137",
+              "label": "verts 6–7",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46063,7 +46135,7 @@
             ],
             "uniform": "zone4_v4",
             "ui": {
-              "label": "verts 8\u20139",
+              "label": "verts 8–9",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46080,7 +46152,7 @@
             ],
             "uniform": "zone4_v5",
             "ui": {
-              "label": "verts 10\u201311",
+              "label": "verts 10–11",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46097,7 +46169,7 @@
             ],
             "uniform": "zone4_v6",
             "ui": {
-              "label": "verts 12\u201313",
+              "label": "verts 12–13",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46114,7 +46186,7 @@
             ],
             "uniform": "zone4_v7",
             "ui": {
-              "label": "verts 14\u201315",
+              "label": "verts 14–15",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46131,7 +46203,7 @@
             ],
             "uniform": "zone4_v8",
             "ui": {
-              "label": "verts 16\u201317",
+              "label": "verts 16–17",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46148,7 +46220,7 @@
             ],
             "uniform": "zone4_v9",
             "ui": {
-              "label": "verts 18\u201319",
+              "label": "verts 18–19",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46165,7 +46237,7 @@
             ],
             "uniform": "zone4_v10",
             "ui": {
-              "label": "verts 20\u201321",
+              "label": "verts 20–21",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46182,7 +46254,7 @@
             ],
             "uniform": "zone4_v11",
             "ui": {
-              "label": "verts 22\u201323",
+              "label": "verts 22–23",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46199,7 +46271,7 @@
             ],
             "uniform": "zone4_v12",
             "ui": {
-              "label": "verts 24\u201325",
+              "label": "verts 24–25",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46216,7 +46288,7 @@
             ],
             "uniform": "zone4_v13",
             "ui": {
-              "label": "verts 26\u201327",
+              "label": "verts 26–27",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46233,7 +46305,7 @@
             ],
             "uniform": "zone4_v14",
             "ui": {
-              "label": "verts 28\u201329",
+              "label": "verts 28–29",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46250,7 +46322,7 @@
             ],
             "uniform": "zone4_v15",
             "ui": {
-              "label": "verts 30\u201331",
+              "label": "verts 30–31",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46267,7 +46339,7 @@
             ],
             "uniform": "zone4_v16",
             "ui": {
-              "label": "verts 32\u201333",
+              "label": "verts 32–33",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46284,7 +46356,7 @@
             ],
             "uniform": "zone4_v17",
             "ui": {
-              "label": "verts 34\u201335",
+              "label": "verts 34–35",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46301,7 +46373,7 @@
             ],
             "uniform": "zone4_v18",
             "ui": {
-              "label": "verts 36\u201337",
+              "label": "verts 36–37",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46318,7 +46390,7 @@
             ],
             "uniform": "zone4_v19",
             "ui": {
-              "label": "verts 38\u201339",
+              "label": "verts 38–39",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46335,7 +46407,7 @@
             ],
             "uniform": "zone4_v20",
             "ui": {
-              "label": "verts 40\u201341",
+              "label": "verts 40–41",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46352,7 +46424,7 @@
             ],
             "uniform": "zone4_v21",
             "ui": {
-              "label": "verts 42\u201343",
+              "label": "verts 42–43",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46369,7 +46441,7 @@
             ],
             "uniform": "zone4_v22",
             "ui": {
-              "label": "verts 44\u201345",
+              "label": "verts 44–45",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46386,7 +46458,7 @@
             ],
             "uniform": "zone4_v23",
             "ui": {
-              "label": "verts 46\u201347",
+              "label": "verts 46–47",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46403,7 +46475,7 @@
             ],
             "uniform": "zone4_v24",
             "ui": {
-              "label": "verts 48\u201349",
+              "label": "verts 48–49",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46420,7 +46492,7 @@
             ],
             "uniform": "zone4_v25",
             "ui": {
-              "label": "verts 50\u201351",
+              "label": "verts 50–51",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46437,7 +46509,7 @@
             ],
             "uniform": "zone4_v26",
             "ui": {
-              "label": "verts 52\u201353",
+              "label": "verts 52–53",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46454,7 +46526,7 @@
             ],
             "uniform": "zone4_v27",
             "ui": {
-              "label": "verts 54\u201355",
+              "label": "verts 54–55",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46471,7 +46543,7 @@
             ],
             "uniform": "zone4_v28",
             "ui": {
-              "label": "verts 56\u201357",
+              "label": "verts 56–57",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46488,7 +46560,7 @@
             ],
             "uniform": "zone4_v29",
             "ui": {
-              "label": "verts 58\u201359",
+              "label": "verts 58–59",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46505,7 +46577,7 @@
             ],
             "uniform": "zone4_v30",
             "ui": {
-              "label": "verts 60\u201361",
+              "label": "verts 60–61",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46522,7 +46594,7 @@
             ],
             "uniform": "zone4_v31",
             "ui": {
-              "label": "verts 62\u201363",
+              "label": "verts 62–63",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46602,7 +46674,7 @@
             ],
             "uniform": "zone5_v0",
             "ui": {
-              "label": "verts 0\u20131",
+              "label": "verts 0–1",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46619,7 +46691,7 @@
             ],
             "uniform": "zone5_v1",
             "ui": {
-              "label": "verts 2\u20133",
+              "label": "verts 2–3",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46636,7 +46708,7 @@
             ],
             "uniform": "zone5_v2",
             "ui": {
-              "label": "verts 4\u20135",
+              "label": "verts 4–5",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46653,7 +46725,7 @@
             ],
             "uniform": "zone5_v3",
             "ui": {
-              "label": "verts 6\u20137",
+              "label": "verts 6–7",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46670,7 +46742,7 @@
             ],
             "uniform": "zone5_v4",
             "ui": {
-              "label": "verts 8\u20139",
+              "label": "verts 8–9",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46687,7 +46759,7 @@
             ],
             "uniform": "zone5_v5",
             "ui": {
-              "label": "verts 10\u201311",
+              "label": "verts 10–11",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46704,7 +46776,7 @@
             ],
             "uniform": "zone5_v6",
             "ui": {
-              "label": "verts 12\u201313",
+              "label": "verts 12–13",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46721,7 +46793,7 @@
             ],
             "uniform": "zone5_v7",
             "ui": {
-              "label": "verts 14\u201315",
+              "label": "verts 14–15",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46738,7 +46810,7 @@
             ],
             "uniform": "zone5_v8",
             "ui": {
-              "label": "verts 16\u201317",
+              "label": "verts 16–17",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46755,7 +46827,7 @@
             ],
             "uniform": "zone5_v9",
             "ui": {
-              "label": "verts 18\u201319",
+              "label": "verts 18–19",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46772,7 +46844,7 @@
             ],
             "uniform": "zone5_v10",
             "ui": {
-              "label": "verts 20\u201321",
+              "label": "verts 20–21",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46789,7 +46861,7 @@
             ],
             "uniform": "zone5_v11",
             "ui": {
-              "label": "verts 22\u201323",
+              "label": "verts 22–23",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46806,7 +46878,7 @@
             ],
             "uniform": "zone5_v12",
             "ui": {
-              "label": "verts 24\u201325",
+              "label": "verts 24–25",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46823,7 +46895,7 @@
             ],
             "uniform": "zone5_v13",
             "ui": {
-              "label": "verts 26\u201327",
+              "label": "verts 26–27",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46840,7 +46912,7 @@
             ],
             "uniform": "zone5_v14",
             "ui": {
-              "label": "verts 28\u201329",
+              "label": "verts 28–29",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46857,7 +46929,7 @@
             ],
             "uniform": "zone5_v15",
             "ui": {
-              "label": "verts 30\u201331",
+              "label": "verts 30–31",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46874,7 +46946,7 @@
             ],
             "uniform": "zone5_v16",
             "ui": {
-              "label": "verts 32\u201333",
+              "label": "verts 32–33",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46891,7 +46963,7 @@
             ],
             "uniform": "zone5_v17",
             "ui": {
-              "label": "verts 34\u201335",
+              "label": "verts 34–35",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46908,7 +46980,7 @@
             ],
             "uniform": "zone5_v18",
             "ui": {
-              "label": "verts 36\u201337",
+              "label": "verts 36–37",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46925,7 +46997,7 @@
             ],
             "uniform": "zone5_v19",
             "ui": {
-              "label": "verts 38\u201339",
+              "label": "verts 38–39",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46942,7 +47014,7 @@
             ],
             "uniform": "zone5_v20",
             "ui": {
-              "label": "verts 40\u201341",
+              "label": "verts 40–41",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46959,7 +47031,7 @@
             ],
             "uniform": "zone5_v21",
             "ui": {
-              "label": "verts 42\u201343",
+              "label": "verts 42–43",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46976,7 +47048,7 @@
             ],
             "uniform": "zone5_v22",
             "ui": {
-              "label": "verts 44\u201345",
+              "label": "verts 44–45",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -46993,7 +47065,7 @@
             ],
             "uniform": "zone5_v23",
             "ui": {
-              "label": "verts 46\u201347",
+              "label": "verts 46–47",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47010,7 +47082,7 @@
             ],
             "uniform": "zone5_v24",
             "ui": {
-              "label": "verts 48\u201349",
+              "label": "verts 48–49",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47027,7 +47099,7 @@
             ],
             "uniform": "zone5_v25",
             "ui": {
-              "label": "verts 50\u201351",
+              "label": "verts 50–51",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47044,7 +47116,7 @@
             ],
             "uniform": "zone5_v26",
             "ui": {
-              "label": "verts 52\u201353",
+              "label": "verts 52–53",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47061,7 +47133,7 @@
             ],
             "uniform": "zone5_v27",
             "ui": {
-              "label": "verts 54\u201355",
+              "label": "verts 54–55",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47078,7 +47150,7 @@
             ],
             "uniform": "zone5_v28",
             "ui": {
-              "label": "verts 56\u201357",
+              "label": "verts 56–57",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47095,7 +47167,7 @@
             ],
             "uniform": "zone5_v29",
             "ui": {
-              "label": "verts 58\u201359",
+              "label": "verts 58–59",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47112,7 +47184,7 @@
             ],
             "uniform": "zone5_v30",
             "ui": {
-              "label": "verts 60\u201361",
+              "label": "verts 60–61",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47129,7 +47201,7 @@
             ],
             "uniform": "zone5_v31",
             "ui": {
-              "label": "verts 62\u201363",
+              "label": "verts 62–63",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47209,7 +47281,7 @@
             ],
             "uniform": "zone6_v0",
             "ui": {
-              "label": "verts 0\u20131",
+              "label": "verts 0–1",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47226,7 +47298,7 @@
             ],
             "uniform": "zone6_v1",
             "ui": {
-              "label": "verts 2\u20133",
+              "label": "verts 2–3",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47243,7 +47315,7 @@
             ],
             "uniform": "zone6_v2",
             "ui": {
-              "label": "verts 4\u20135",
+              "label": "verts 4–5",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47260,7 +47332,7 @@
             ],
             "uniform": "zone6_v3",
             "ui": {
-              "label": "verts 6\u20137",
+              "label": "verts 6–7",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47277,7 +47349,7 @@
             ],
             "uniform": "zone6_v4",
             "ui": {
-              "label": "verts 8\u20139",
+              "label": "verts 8–9",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47294,7 +47366,7 @@
             ],
             "uniform": "zone6_v5",
             "ui": {
-              "label": "verts 10\u201311",
+              "label": "verts 10–11",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47311,7 +47383,7 @@
             ],
             "uniform": "zone6_v6",
             "ui": {
-              "label": "verts 12\u201313",
+              "label": "verts 12–13",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47328,7 +47400,7 @@
             ],
             "uniform": "zone6_v7",
             "ui": {
-              "label": "verts 14\u201315",
+              "label": "verts 14–15",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47345,7 +47417,7 @@
             ],
             "uniform": "zone6_v8",
             "ui": {
-              "label": "verts 16\u201317",
+              "label": "verts 16–17",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47362,7 +47434,7 @@
             ],
             "uniform": "zone6_v9",
             "ui": {
-              "label": "verts 18\u201319",
+              "label": "verts 18–19",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47379,7 +47451,7 @@
             ],
             "uniform": "zone6_v10",
             "ui": {
-              "label": "verts 20\u201321",
+              "label": "verts 20–21",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47396,7 +47468,7 @@
             ],
             "uniform": "zone6_v11",
             "ui": {
-              "label": "verts 22\u201323",
+              "label": "verts 22–23",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47413,7 +47485,7 @@
             ],
             "uniform": "zone6_v12",
             "ui": {
-              "label": "verts 24\u201325",
+              "label": "verts 24–25",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47430,7 +47502,7 @@
             ],
             "uniform": "zone6_v13",
             "ui": {
-              "label": "verts 26\u201327",
+              "label": "verts 26–27",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47447,7 +47519,7 @@
             ],
             "uniform": "zone6_v14",
             "ui": {
-              "label": "verts 28\u201329",
+              "label": "verts 28–29",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47464,7 +47536,7 @@
             ],
             "uniform": "zone6_v15",
             "ui": {
-              "label": "verts 30\u201331",
+              "label": "verts 30–31",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47481,7 +47553,7 @@
             ],
             "uniform": "zone6_v16",
             "ui": {
-              "label": "verts 32\u201333",
+              "label": "verts 32–33",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47498,7 +47570,7 @@
             ],
             "uniform": "zone6_v17",
             "ui": {
-              "label": "verts 34\u201335",
+              "label": "verts 34–35",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47515,7 +47587,7 @@
             ],
             "uniform": "zone6_v18",
             "ui": {
-              "label": "verts 36\u201337",
+              "label": "verts 36–37",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47532,7 +47604,7 @@
             ],
             "uniform": "zone6_v19",
             "ui": {
-              "label": "verts 38\u201339",
+              "label": "verts 38–39",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47549,7 +47621,7 @@
             ],
             "uniform": "zone6_v20",
             "ui": {
-              "label": "verts 40\u201341",
+              "label": "verts 40–41",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47566,7 +47638,7 @@
             ],
             "uniform": "zone6_v21",
             "ui": {
-              "label": "verts 42\u201343",
+              "label": "verts 42–43",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47583,7 +47655,7 @@
             ],
             "uniform": "zone6_v22",
             "ui": {
-              "label": "verts 44\u201345",
+              "label": "verts 44–45",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47600,7 +47672,7 @@
             ],
             "uniform": "zone6_v23",
             "ui": {
-              "label": "verts 46\u201347",
+              "label": "verts 46–47",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47617,7 +47689,7 @@
             ],
             "uniform": "zone6_v24",
             "ui": {
-              "label": "verts 48\u201349",
+              "label": "verts 48–49",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47634,7 +47706,7 @@
             ],
             "uniform": "zone6_v25",
             "ui": {
-              "label": "verts 50\u201351",
+              "label": "verts 50–51",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47651,7 +47723,7 @@
             ],
             "uniform": "zone6_v26",
             "ui": {
-              "label": "verts 52\u201353",
+              "label": "verts 52–53",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47668,7 +47740,7 @@
             ],
             "uniform": "zone6_v27",
             "ui": {
-              "label": "verts 54\u201355",
+              "label": "verts 54–55",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47685,7 +47757,7 @@
             ],
             "uniform": "zone6_v28",
             "ui": {
-              "label": "verts 56\u201357",
+              "label": "verts 56–57",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47702,7 +47774,7 @@
             ],
             "uniform": "zone6_v29",
             "ui": {
-              "label": "verts 58\u201359",
+              "label": "verts 58–59",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47719,7 +47791,7 @@
             ],
             "uniform": "zone6_v30",
             "ui": {
-              "label": "verts 60\u201361",
+              "label": "verts 60–61",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47736,7 +47808,7 @@
             ],
             "uniform": "zone6_v31",
             "ui": {
-              "label": "verts 62\u201363",
+              "label": "verts 62–63",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47816,7 +47888,7 @@
             ],
             "uniform": "zone7_v0",
             "ui": {
-              "label": "verts 0\u20131",
+              "label": "verts 0–1",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47833,7 +47905,7 @@
             ],
             "uniform": "zone7_v1",
             "ui": {
-              "label": "verts 2\u20133",
+              "label": "verts 2–3",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47850,7 +47922,7 @@
             ],
             "uniform": "zone7_v2",
             "ui": {
-              "label": "verts 4\u20135",
+              "label": "verts 4–5",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47867,7 +47939,7 @@
             ],
             "uniform": "zone7_v3",
             "ui": {
-              "label": "verts 6\u20137",
+              "label": "verts 6–7",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47884,7 +47956,7 @@
             ],
             "uniform": "zone7_v4",
             "ui": {
-              "label": "verts 8\u20139",
+              "label": "verts 8–9",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47901,7 +47973,7 @@
             ],
             "uniform": "zone7_v5",
             "ui": {
-              "label": "verts 10\u201311",
+              "label": "verts 10–11",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47918,7 +47990,7 @@
             ],
             "uniform": "zone7_v6",
             "ui": {
-              "label": "verts 12\u201313",
+              "label": "verts 12–13",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47935,7 +48007,7 @@
             ],
             "uniform": "zone7_v7",
             "ui": {
-              "label": "verts 14\u201315",
+              "label": "verts 14–15",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47952,7 +48024,7 @@
             ],
             "uniform": "zone7_v8",
             "ui": {
-              "label": "verts 16\u201317",
+              "label": "verts 16–17",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47969,7 +48041,7 @@
             ],
             "uniform": "zone7_v9",
             "ui": {
-              "label": "verts 18\u201319",
+              "label": "verts 18–19",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -47986,7 +48058,7 @@
             ],
             "uniform": "zone7_v10",
             "ui": {
-              "label": "verts 20\u201321",
+              "label": "verts 20–21",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48003,7 +48075,7 @@
             ],
             "uniform": "zone7_v11",
             "ui": {
-              "label": "verts 22\u201323",
+              "label": "verts 22–23",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48020,7 +48092,7 @@
             ],
             "uniform": "zone7_v12",
             "ui": {
-              "label": "verts 24\u201325",
+              "label": "verts 24–25",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48037,7 +48109,7 @@
             ],
             "uniform": "zone7_v13",
             "ui": {
-              "label": "verts 26\u201327",
+              "label": "verts 26–27",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48054,7 +48126,7 @@
             ],
             "uniform": "zone7_v14",
             "ui": {
-              "label": "verts 28\u201329",
+              "label": "verts 28–29",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48071,7 +48143,7 @@
             ],
             "uniform": "zone7_v15",
             "ui": {
-              "label": "verts 30\u201331",
+              "label": "verts 30–31",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48088,7 +48160,7 @@
             ],
             "uniform": "zone7_v16",
             "ui": {
-              "label": "verts 32\u201333",
+              "label": "verts 32–33",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48105,7 +48177,7 @@
             ],
             "uniform": "zone7_v17",
             "ui": {
-              "label": "verts 34\u201335",
+              "label": "verts 34–35",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48122,7 +48194,7 @@
             ],
             "uniform": "zone7_v18",
             "ui": {
-              "label": "verts 36\u201337",
+              "label": "verts 36–37",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48139,7 +48211,7 @@
             ],
             "uniform": "zone7_v19",
             "ui": {
-              "label": "verts 38\u201339",
+              "label": "verts 38–39",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48156,7 +48228,7 @@
             ],
             "uniform": "zone7_v20",
             "ui": {
-              "label": "verts 40\u201341",
+              "label": "verts 40–41",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48173,7 +48245,7 @@
             ],
             "uniform": "zone7_v21",
             "ui": {
-              "label": "verts 42\u201343",
+              "label": "verts 42–43",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48190,7 +48262,7 @@
             ],
             "uniform": "zone7_v22",
             "ui": {
-              "label": "verts 44\u201345",
+              "label": "verts 44–45",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48207,7 +48279,7 @@
             ],
             "uniform": "zone7_v23",
             "ui": {
-              "label": "verts 46\u201347",
+              "label": "verts 46–47",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48224,7 +48296,7 @@
             ],
             "uniform": "zone7_v24",
             "ui": {
-              "label": "verts 48\u201349",
+              "label": "verts 48–49",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48241,7 +48313,7 @@
             ],
             "uniform": "zone7_v25",
             "ui": {
-              "label": "verts 50\u201351",
+              "label": "verts 50–51",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48258,7 +48330,7 @@
             ],
             "uniform": "zone7_v26",
             "ui": {
-              "label": "verts 52\u201353",
+              "label": "verts 52–53",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48275,7 +48347,7 @@
             ],
             "uniform": "zone7_v27",
             "ui": {
-              "label": "verts 54\u201355",
+              "label": "verts 54–55",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48292,7 +48364,7 @@
             ],
             "uniform": "zone7_v28",
             "ui": {
-              "label": "verts 56\u201357",
+              "label": "verts 56–57",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48309,7 +48381,7 @@
             ],
             "uniform": "zone7_v29",
             "ui": {
-              "label": "verts 58\u201359",
+              "label": "verts 58–59",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48326,7 +48398,7 @@
             ],
             "uniform": "zone7_v30",
             "ui": {
-              "label": "verts 60\u201361",
+              "label": "verts 60–61",
               "control": "slider",
               "hidden": true,
               "format": "vector",
@@ -48343,7 +48415,7 @@
             ],
             "uniform": "zone7_v31",
             "ui": {
-              "label": "verts 62\u201363",
+              "label": "verts 62–63",
               "control": "slider",
               "hidden": true,
               "format": "vector",

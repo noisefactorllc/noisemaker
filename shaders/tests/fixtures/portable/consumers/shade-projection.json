@@ -778,371 +778,6 @@
       "globals.palette.choices: references paletteChoices"
     ]
   },
-  "classicNoisedeck/cellRefract": {
-    "func": "cellRefract",
-    "name": "CellRefract",
-    "namespace": "classicNoisedeck",
-    "description": "Cell-based refraction",
-    "tags": [
-      "distort",
-      "noise"
-    ],
-    "globals": {
-      "amount": {
-        "name": "amount",
-        "type": "float",
-        "uniform": "refractAmt",
-        "default": 23,
-        "min": 0,
-        "max": 100,
-        "ui": {
-          "label": "refract",
-          "control": "slider"
-        }
-      },
-      "direction": {
-        "name": "direction",
-        "type": "float",
-        "uniform": "direction",
-        "default": 0,
-        "min": 0,
-        "max": 360,
-        "ui": {
-          "label": "refract dir",
-          "control": "slider"
-        }
-      },
-      "wrap": {
-        "name": "wrap",
-        "type": "int",
-        "uniform": "wrap",
-        "default": 0,
-        "choices": {
-          "mirror": 0,
-          "repeat": 1
-        },
-        "ui": {
-          "label": "wrap",
-          "control": "dropdown"
-        }
-      },
-      "speed": {
-        "name": "speed",
-        "type": "int",
-        "uniform": "speed",
-        "default": 1,
-        "min": 0,
-        "max": 5,
-        "ui": {
-          "label": "speed",
-          "control": "slider"
-        }
-      },
-      "shape": {
-        "name": "shape",
-        "type": "int",
-        "uniform": "shape",
-        "default": 1,
-        "choices": {
-          "circle": 0,
-          "diamond": 1,
-          "hexagon": 2,
-          "octagon": 3,
-          "square": 4,
-          "triangle": 6
-        },
-        "define": "SHAPE",
-        "ui": {
-          "label": "shape",
-          "control": "dropdown",
-          "category": "cells"
-        }
-      },
-      "scale": {
-        "name": "scale",
-        "type": "float",
-        "uniform": "scale",
-        "default": 50,
-        "min": 1,
-        "max": 100,
-        "ui": {
-          "label": "scale",
-          "control": "slider",
-          "category": "cells"
-        }
-      },
-      "cellScale": {
-        "name": "cellScale",
-        "type": "float",
-        "uniform": "cellScale",
-        "default": 75,
-        "min": 1,
-        "max": 100,
-        "ui": {
-          "label": "cell scale",
-          "control": "slider",
-          "category": "cells"
-        }
-      },
-      "smooth": {
-        "name": "smooth",
-        "type": "float",
-        "uniform": "cellSmooth",
-        "default": 0,
-        "min": 0,
-        "max": 100,
-        "ui": {
-          "label": "cell smooth",
-          "control": "slider",
-          "category": "cells"
-        }
-      },
-      "variation": {
-        "name": "variation",
-        "type": "float",
-        "uniform": "variation",
-        "default": 0,
-        "min": 0,
-        "max": 100,
-        "ui": {
-          "label": "cell variation",
-          "control": "slider",
-          "category": "cells"
-        }
-      },
-      "seed": {
-        "name": "seed",
-        "type": "int",
-        "uniform": "seed",
-        "default": 1,
-        "min": 1,
-        "max": 100,
-        "ui": {
-          "label": "seed",
-          "control": "slider",
-          "category": "cells"
-        }
-      },
-      "kernel": {
-        "name": "kernel",
-        "type": "int",
-        "uniform": "kernel",
-        "default": 0,
-        "choices": {
-          "none": 0,
-          "blur": 1,
-          "derivatives": 120,
-          "derivDivide": 2,
-          "edge": 3,
-          "emboss": 4,
-          "litEdge": 9,
-          "outline": 5,
-          "pixels": 100,
-          "posterize": 110,
-          "shadow": 6,
-          "sharpen": 7,
-          "sobel": 8
-        },
-        "define": "KERNEL",
-        "ui": {
-          "label": "effect",
-          "control": "dropdown",
-          "category": "effect"
-        }
-      },
-      "effectWidth": {
-        "name": "effectWidth",
-        "type": "int",
-        "uniform": "effectWidth",
-        "default": 0,
-        "min": 0,
-        "max": 10,
-        "ui": {
-          "label": "effect width",
-          "control": "slider",
-          "category": "effect",
-          "enabledBy": {
-            "param": "kernel",
-            "neq": 0
-          }
-        }
-      }
-    },
-    "passes": [
-      {
-        "name": "render",
-        "program": "cellRefract",
-        "inputs": {
-          "inputTex": "inputTex"
-        },
-        "outputs": {
-          "fragColor": "outputTex"
-        }
-      }
-    ],
-    "format": "js"
-  },
-  "classicNoisedeck/coalesce": {
-    "func": "coalesce",
-    "name": "Coalesce",
-    "namespace": "classicNoisedeck",
-    "description": "Coalescing blend effect",
-    "tags": [
-      "blend",
-      "distort"
-    ],
-    "globals": {
-      "tex": {
-        "name": "tex",
-        "type": "surface",
-        "uniform": "tex",
-        "default": "none",
-        "ui": {
-          "label": "source b"
-        }
-      },
-      "blendMode": {
-        "name": "blendMode",
-        "type": "int",
-        "uniform": "blendMode",
-        "default": 10,
-        "choices": {
-          "add": 0,
-          "alpha": 1,
-          "brightnessAB": 1004,
-          "brightnessBA": 1005,
-          "cloak": 100,
-          "colorBurn": 2,
-          "colorDodge": 3,
-          "darken": 4,
-          "difference": 5,
-          "exclusion": 6,
-          "glow": 7,
-          "hardLight": 8,
-          "hueAB": 1000,
-          "hueBA": 1001,
-          "lighten": 9,
-          "mix": 10,
-          "multiply": 11,
-          "negation": 12,
-          "overlay": 13,
-          "phoenix": 14,
-          "reflect": 15,
-          "saturationAB": 1002,
-          "saturationBA": 1003,
-          "screen": 16,
-          "softLight": 17,
-          "subtract": 18
-        },
-        "ui": {
-          "label": "blend mode",
-          "control": "dropdown"
-        }
-      },
-      "mix": {
-        "name": "mix",
-        "type": "float",
-        "uniform": "mixAmt",
-        "default": 0,
-        "min": -100,
-        "max": 100,
-        "ui": {
-          "label": "mix",
-          "control": "slider"
-        }
-      },
-      "refractAAmt": {
-        "name": "refractAAmt",
-        "type": "float",
-        "uniform": "refractAAmt",
-        "default": 0,
-        "min": 0,
-        "max": 100,
-        "ui": {
-          "label": "refract a → b",
-          "control": "slider",
-          "category": "refract"
-        }
-      },
-      "refractBAmt": {
-        "name": "refractBAmt",
-        "type": "float",
-        "uniform": "refractBAmt",
-        "default": 0,
-        "min": 0,
-        "max": 100,
-        "ui": {
-          "label": "refract b → a",
-          "control": "slider",
-          "category": "refract"
-        }
-      },
-      "refractADir": {
-        "name": "refractADir",
-        "type": "float",
-        "uniform": "refractADir",
-        "default": 0,
-        "min": -180,
-        "max": 180,
-        "ui": {
-          "label": "refract dir a",
-          "control": "slider",
-          "category": "refract",
-          "enabledBy": {
-            "and": [
-              {
-                "param": "refractAAmt",
-                "gt": 0
-              },
-              {
-                "param": "blendMode",
-                "neq": 100
-              }
-            ]
-          }
-        }
-      },
-      "refractBDir": {
-        "name": "refractBDir",
-        "type": "float",
-        "uniform": "refractBDir",
-        "default": 0,
-        "min": -180,
-        "max": 180,
-        "ui": {
-          "label": "refract dir b",
-          "control": "slider",
-          "category": "refract",
-          "enabledBy": {
-            "and": [
-              {
-                "param": "refractBAmt",
-                "gt": 0
-              },
-              {
-                "param": "blendMode",
-                "neq": 100
-              }
-            ]
-          }
-        }
-      }
-    },
-    "passes": [
-      {
-        "name": "render",
-        "program": "coalesce",
-        "inputs": {
-          "inputTex": "inputTex",
-          "tex": "tex"
-        },
-        "outputs": {
-          "fragColor": "outputTex"
-        }
-      }
-    ],
-    "format": "js"
-  },
   "classicNoisedeck/colorLab": {
     "func": "colorLab",
     "name": "ColorLab",
@@ -1432,106 +1067,6 @@
     "partialReasons": [
       "globals.palette.choices: references paletteChoices"
     ]
-  },
-  "classicNoisedeck/composite": {
-    "func": "composite",
-    "name": "Composite",
-    "namespace": "classicNoisedeck",
-    "description": "Multi-layer compositing",
-    "tags": [
-      "color"
-    ],
-    "globals": {
-      "tex": {
-        "name": "tex",
-        "type": "surface",
-        "uniform": "tex",
-        "default": "none",
-        "ui": {
-          "label": "source b"
-        }
-      },
-      "blendMode": {
-        "name": "blendMode",
-        "type": "int",
-        "uniform": "blendMode",
-        "default": 1,
-        "choices": {
-          "colorSplash": 0,
-          "greenscreenAB": 1,
-          "greenscreenBA": 2,
-          "aBBlack": 3,
-          "aBColorBlack": 4,
-          "aBHue": 5,
-          "aBSaturation": 6,
-          "aBValue": 7,
-          "bABlack": 8,
-          "bAColorBlack": 9,
-          "bAHue": 10,
-          "bASaturation": 11,
-          "bAValue": 12,
-          "mix": 13,
-          "psychedelic": 14,
-          "psychedelic2": 15
-        },
-        "ui": {
-          "label": "blend mode",
-          "control": "dropdown"
-        }
-      },
-      "inputColor": {
-        "name": "inputColor",
-        "type": "color",
-        "uniform": "inputColor",
-        "default": [
-          0,
-          0,
-          0
-        ],
-        "ui": {
-          "label": "target color",
-          "control": "color"
-        }
-      },
-      "range": {
-        "name": "range",
-        "type": "float",
-        "uniform": "range",
-        "default": 20,
-        "min": 0,
-        "max": 100,
-        "ui": {
-          "label": "range",
-          "control": "slider"
-        }
-      },
-      "mix": {
-        "name": "mix",
-        "type": "float",
-        "uniform": "mixAmt",
-        "default": 50,
-        "min": 0,
-        "max": 100,
-        "ui": {
-          "label": "mix",
-          "control": "slider"
-        }
-      }
-    },
-    "passes": [
-      {
-        "name": "render",
-        "program": "composite",
-        "inputs": {
-          "inputTex": "inputTex",
-          "tex": "tex"
-        },
-        "outputs": {
-          "fragColor": "outputTex"
-        }
-      }
-    ],
-    "format": "js"
   },
   "classicNoisedeck/effects": {
     "func": "effects",
@@ -2253,241 +1788,6 @@
       {
         "name": "render",
         "program": "glitch",
-        "inputs": {
-          "inputTex": "inputTex"
-        },
-        "outputs": {
-          "fragColor": "outputTex"
-        }
-      }
-    ],
-    "format": "js"
-  },
-  "classicNoisedeck/kaleido": {
-    "func": "kaleido",
-    "name": "Kaleido",
-    "namespace": "classicNoisedeck",
-    "description": "Kaleidoscope effect",
-    "tags": [
-      "geometric",
-      "transform"
-    ],
-    "globals": {
-      "sides": {
-        "name": "sides",
-        "type": "int",
-        "uniform": "kaleido",
-        "default": 8,
-        "min": 2,
-        "max": 32,
-        "ui": {
-          "label": "sides",
-          "control": "slider"
-        }
-      },
-      "metric": {
-        "name": "metric",
-        "type": "int",
-        "uniform": "metric",
-        "default": 0,
-        "choices": {
-          "circle": 0,
-          "diamond": 1,
-          "hexagon": 2,
-          "octagon": 3,
-          "square": 4,
-          "triangle": 5
-        },
-        "define": "METRIC",
-        "ui": {
-          "label": "shape",
-          "control": "dropdown"
-        }
-      },
-      "loopOffset": {
-        "name": "loopOffset",
-        "type": "int",
-        "uniform": "loopOffset",
-        "default": 10,
-        "choices": {
-          "Shapes:": null,
-          "circle": 10,
-          "triangle": 20,
-          "diamond": 30,
-          "square": 40,
-          "pentagon": 50,
-          "hexagon": 60,
-          "heptagon": 70,
-          "octagon": 80,
-          "nonagon": 90,
-          "decagon": 100,
-          "hendecagon": 110,
-          "dodecagon": 120,
-          "Directional:": null,
-          "horizontalScan": 200,
-          "verticalScan": 210,
-          "Noise:": null,
-          "noiseConstant": 300,
-          "noiseLinear": 310,
-          "noiseHermite": 320,
-          "noiseCatmullRom3x3": 330,
-          "noiseCatmullRom4x4": 340,
-          "noiseBSpline3x3": 350,
-          "noiseBSpline4x4": 360,
-          "noiseSimplex": 370,
-          "noiseSine": 380,
-          "Misc:": null,
-          "rings": 400,
-          "sine": 410
-        },
-        "define": "LOOP_OFFSET",
-        "ui": {
-          "label": "loop offset",
-          "control": "dropdown",
-          "category": "animation"
-        }
-      },
-      "loopScale": {
-        "name": "loopScale",
-        "type": "float",
-        "uniform": "loopScale",
-        "default": 1,
-        "min": 1,
-        "max": 100,
-        "ui": {
-          "label": "loop scale",
-          "control": "slider",
-          "category": "animation"
-        }
-      },
-      "speed": {
-        "name": "speed",
-        "type": "float",
-        "uniform": "speed",
-        "default": 5,
-        "min": -100,
-        "max": 100,
-        "ui": {
-          "label": "speed",
-          "control": "slider",
-          "category": "animation"
-        }
-      },
-      "seed": {
-        "name": "seed",
-        "type": "int",
-        "uniform": "seed",
-        "default": 1,
-        "min": 1,
-        "max": 100,
-        "ui": {
-          "label": "seed",
-          "control": "slider",
-          "category": "animation",
-          "enabledBy": {
-            "param": "loopOffset",
-            "in": [
-              300,
-              310,
-              320,
-              330,
-              340,
-              350,
-              360,
-              370,
-              380
-            ]
-          }
-        }
-      },
-      "wrap": {
-        "name": "wrap",
-        "type": "boolean",
-        "uniform": "wrap",
-        "default": true,
-        "ui": {
-          "label": "wrap",
-          "control": "checkbox",
-          "category": "animation",
-          "enabledBy": {
-            "param": "loopOffset",
-            "in": [
-              300,
-              310,
-              320,
-              330,
-              340,
-              350,
-              360
-            ]
-          }
-        }
-      },
-      "direction": {
-        "name": "direction",
-        "type": "int",
-        "uniform": "direction",
-        "default": 2,
-        "choices": {
-          "clockwise": 1,
-          "counterclock": 0,
-          "none": 2
-        },
-        "define": "DIRECTION",
-        "ui": {
-          "label": "rotate",
-          "control": "dropdown",
-          "category": "animation"
-        }
-      },
-      "kernel": {
-        "name": "kernel",
-        "type": "int",
-        "uniform": "kernel",
-        "default": 0,
-        "choices": {
-          "none": 0,
-          "blur": 1,
-          "derivatives": 120,
-          "derivDivide": 2,
-          "edge": 3,
-          "emboss": 4,
-          "outline": 5,
-          "pixels": 10,
-          "posterize": 110,
-          "shadow": 6,
-          "sharpen": 7,
-          "sobel": 8
-        },
-        "define": "KERNEL",
-        "ui": {
-          "label": "effect",
-          "control": "dropdown",
-          "category": "effect"
-        }
-      },
-      "effectWidth": {
-        "name": "effectWidth",
-        "type": "float",
-        "uniform": "effectWidth",
-        "default": 0,
-        "min": 0,
-        "max": 10,
-        "ui": {
-          "label": "effect width",
-          "control": "slider",
-          "category": "effect",
-          "enabledBy": {
-            "param": "kernel",
-            "neq": 0
-          }
-        }
-      }
-    },
-    "passes": [
-      {
-        "name": "render",
-        "program": "kaleido",
         "inputs": {
           "inputTex": "inputTex"
         },
@@ -3529,125 +2829,6 @@
         "name": "render",
         "program": "noise3d",
         "inputs": {},
-        "outputs": {
-          "fragColor": "outputTex"
-        }
-      }
-    ],
-    "format": "js"
-  },
-  "classicNoisedeck/refract": {
-    "func": "refract",
-    "name": "Refract",
-    "namespace": "classicNoisedeck",
-    "description": "Refraction distortion",
-    "tags": [
-      "distort"
-    ],
-    "globals": {
-      "blendMode": {
-        "name": "blendMode",
-        "type": "int",
-        "uniform": "blendMode",
-        "default": 10,
-        "choices": {
-          "add": 0,
-          "colorBurn": 2,
-          "colorDodge": 3,
-          "darken": 4,
-          "difference": 5,
-          "exclusion": 6,
-          "glow": 7,
-          "hardLight": 8,
-          "lighten": 9,
-          "mix": 10,
-          "multiply": 11,
-          "negation": 12,
-          "overlay": 13,
-          "phoenix": 14,
-          "reflect": 15,
-          "screen": 16,
-          "softLight": 17,
-          "subtract": 18
-        },
-        "ui": {
-          "label": "blend mode",
-          "control": "dropdown"
-        }
-      },
-      "mix": {
-        "name": "mix",
-        "type": "float",
-        "uniform": "mixAmt",
-        "default": 50,
-        "min": 0,
-        "max": 100,
-        "ui": {
-          "label": "mix",
-          "control": "slider"
-        }
-      },
-      "mode": {
-        "name": "mode",
-        "type": "int",
-        "uniform": "mode",
-        "default": 0,
-        "choices": {
-          "refract": 0,
-          "reflect": 1
-        },
-        "ui": {
-          "label": "mode",
-          "control": "dropdown"
-        }
-      },
-      "amount": {
-        "name": "amount",
-        "type": "float",
-        "uniform": "amount",
-        "default": 50,
-        "min": 0,
-        "max": 100,
-        "ui": {
-          "label": "amount",
-          "control": "slider"
-        }
-      },
-      "direction": {
-        "name": "direction",
-        "type": "float",
-        "uniform": "direction",
-        "default": 0,
-        "min": 0,
-        "max": 360,
-        "ui": {
-          "label": "refract dir",
-          "control": "slider"
-        }
-      },
-      "wrap": {
-        "name": "wrap",
-        "type": "int",
-        "uniform": "wrap",
-        "default": 0,
-        "choices": {
-          "clamp": 2,
-          "mirror": 0,
-          "repeat": 1
-        },
-        "ui": {
-          "label": "wrap",
-          "control": "dropdown"
-        }
-      }
-    },
-    "passes": [
-      {
-        "name": "render",
-        "program": "refract",
-        "inputs": {
-          "inputTex": "inputTex"
-        },
         "outputs": {
           "fragColor": "outputTex"
         }
@@ -5635,6 +4816,211 @@
       }
     ],
     "format": "js"
+  },
+  "filter/cellRefract": {
+    "func": "cellRefract",
+    "name": "CellRefract",
+    "namespace": "filter",
+    "description": "Cell-based refraction",
+    "tags": [
+      "distort",
+      "noise"
+    ],
+    "globals": {
+      "amount": {
+        "type": "float",
+        "default": 23,
+        "uniform": "refractAmt",
+        "min": 0,
+        "max": 100,
+        "ui": {
+          "label": "refract",
+          "control": "slider"
+        },
+        "name": "amount"
+      },
+      "direction": {
+        "type": "float",
+        "default": 0,
+        "uniform": "direction",
+        "min": 0,
+        "max": 360,
+        "ui": {
+          "label": "refract dir",
+          "control": "slider"
+        },
+        "name": "direction"
+      },
+      "wrap": {
+        "type": "int",
+        "default": 0,
+        "uniform": "wrap",
+        "choices": {
+          "mirror": 0,
+          "repeat": 1
+        },
+        "ui": {
+          "label": "wrap",
+          "control": "dropdown"
+        },
+        "name": "wrap"
+      },
+      "speed": {
+        "type": "int",
+        "default": 1,
+        "uniform": "speed",
+        "min": 0,
+        "max": 5,
+        "zero": 0,
+        "ui": {
+          "label": "speed",
+          "control": "slider"
+        },
+        "name": "speed"
+      },
+      "shape": {
+        "type": "int",
+        "default": 1,
+        "define": "SHAPE",
+        "choices": {
+          "circle": 0,
+          "diamond": 1,
+          "hexagon": 2,
+          "octagon": 3,
+          "square": 4,
+          "triangle": 6
+        },
+        "ui": {
+          "label": "shape",
+          "control": "dropdown",
+          "category": "cells"
+        },
+        "name": "shape",
+        "uniform": "shape"
+      },
+      "scale": {
+        "type": "float",
+        "default": 50,
+        "uniform": "scale",
+        "min": 1,
+        "max": 100,
+        "ui": {
+          "label": "scale",
+          "control": "slider",
+          "category": "cells"
+        },
+        "name": "scale"
+      },
+      "cellScale": {
+        "type": "float",
+        "default": 75,
+        "uniform": "cellScale",
+        "min": 1,
+        "max": 100,
+        "ui": {
+          "label": "cell scale",
+          "control": "slider",
+          "category": "cells"
+        },
+        "name": "cellScale"
+      },
+      "smooth": {
+        "type": "float",
+        "default": 0,
+        "uniform": "cellSmooth",
+        "min": 0,
+        "max": 100,
+        "ui": {
+          "label": "cell smooth",
+          "control": "slider",
+          "category": "cells"
+        },
+        "name": "smooth"
+      },
+      "variation": {
+        "type": "float",
+        "default": 0,
+        "uniform": "variation",
+        "min": 0,
+        "max": 100,
+        "ui": {
+          "label": "cell variation",
+          "control": "slider",
+          "category": "cells"
+        },
+        "name": "variation"
+      },
+      "seed": {
+        "type": "int",
+        "default": 1,
+        "uniform": "seed",
+        "min": 1,
+        "max": 100,
+        "ui": {
+          "label": "seed",
+          "control": "slider",
+          "category": "cells"
+        },
+        "name": "seed"
+      },
+      "kernel": {
+        "type": "int",
+        "default": 0,
+        "define": "KERNEL",
+        "choices": {
+          "none": 0,
+          "blur": 1,
+          "derivatives": 120,
+          "derivDivide": 2,
+          "edge": 3,
+          "emboss": 4,
+          "litEdge": 9,
+          "outline": 5,
+          "pixels": 100,
+          "posterize": 110,
+          "shadow": 6,
+          "sharpen": 7,
+          "sobel": 8
+        },
+        "ui": {
+          "label": "effect",
+          "control": "dropdown",
+          "category": "effect"
+        },
+        "name": "kernel",
+        "uniform": "kernel"
+      },
+      "effectWidth": {
+        "type": "int",
+        "default": 0,
+        "uniform": "effectWidth",
+        "min": 0,
+        "max": 10,
+        "ui": {
+          "label": "effect width",
+          "control": "slider",
+          "category": "effect",
+          "enabledBy": {
+            "param": "kernel",
+            "neq": 0
+          }
+        },
+        "name": "effectWidth"
+      }
+    },
+    "passes": [
+      {
+        "program": "cellRefract",
+        "inputs": {
+          "inputTex": "inputTex"
+        },
+        "outputs": {
+          "fragColor": "outputTex"
+        },
+        "name": "render"
+      }
+    ],
+    "format": "json"
   },
   "filter/channel": {
     "func": "channel",
@@ -9000,6 +8386,248 @@
     ],
     "format": "js"
   },
+  "filter/kaleido": {
+    "func": "kaleido",
+    "name": "Kaleido",
+    "namespace": "filter",
+    "description": "Kaleidoscope effect",
+    "tags": [
+      "geometric",
+      "transform"
+    ],
+    "globals": {
+      "sides": {
+        "type": "int",
+        "default": 8,
+        "uniform": "kaleido",
+        "min": 2,
+        "max": 32,
+        "ui": {
+          "label": "sides",
+          "control": "slider"
+        },
+        "name": "sides"
+      },
+      "metric": {
+        "type": "int",
+        "default": 0,
+        "define": "METRIC",
+        "choices": {
+          "circle": 0,
+          "diamond": 1,
+          "hexagon": 2,
+          "octagon": 3,
+          "square": 4,
+          "triangle": 5
+        },
+        "ui": {
+          "label": "shape",
+          "control": "dropdown"
+        },
+        "name": "metric",
+        "uniform": "metric"
+      },
+      "loopOffset": {
+        "type": "int",
+        "default": 10,
+        "define": "LOOP_OFFSET",
+        "choices": {
+          "Shapes:": null,
+          "circle": 10,
+          "triangle": 20,
+          "diamond": 30,
+          "square": 40,
+          "pentagon": 50,
+          "hexagon": 60,
+          "heptagon": 70,
+          "octagon": 80,
+          "nonagon": 90,
+          "decagon": 100,
+          "hendecagon": 110,
+          "dodecagon": 120,
+          "Directional:": null,
+          "horizontalScan": 200,
+          "verticalScan": 210,
+          "Noise:": null,
+          "noiseConstant": 300,
+          "noiseLinear": 310,
+          "noiseHermite": 320,
+          "noiseCatmullRom3x3": 330,
+          "noiseCatmullRom4x4": 340,
+          "noiseBSpline3x3": 350,
+          "noiseBSpline4x4": 360,
+          "noiseSimplex": 370,
+          "noiseSine": 380,
+          "Misc:": null,
+          "rings": 400,
+          "sine": 410
+        },
+        "ui": {
+          "label": "loop offset",
+          "control": "dropdown",
+          "category": "animation"
+        },
+        "name": "loopOffset",
+        "uniform": "loopOffset"
+      },
+      "loopScale": {
+        "type": "float",
+        "default": 1,
+        "uniform": "loopScale",
+        "min": 1,
+        "max": 100,
+        "ui": {
+          "label": "loop scale",
+          "control": "slider",
+          "category": "animation"
+        },
+        "name": "loopScale"
+      },
+      "speed": {
+        "type": "float",
+        "default": 5,
+        "uniform": "speed",
+        "min": -100,
+        "max": 100,
+        "randMin": -20,
+        "randMax": 20,
+        "zero": 0,
+        "ui": {
+          "label": "speed",
+          "control": "slider",
+          "category": "animation"
+        },
+        "name": "speed"
+      },
+      "seed": {
+        "type": "int",
+        "default": 1,
+        "uniform": "seed",
+        "min": 1,
+        "max": 100,
+        "ui": {
+          "label": "seed",
+          "control": "slider",
+          "category": "animation",
+          "enabledBy": {
+            "param": "loopOffset",
+            "in": [
+              300,
+              310,
+              320,
+              330,
+              340,
+              350,
+              360,
+              370,
+              380
+            ]
+          }
+        },
+        "name": "seed"
+      },
+      "wrap": {
+        "type": "boolean",
+        "default": true,
+        "uniform": "wrap",
+        "ui": {
+          "label": "wrap",
+          "control": "checkbox",
+          "category": "animation",
+          "enabledBy": {
+            "param": "loopOffset",
+            "in": [
+              300,
+              310,
+              320,
+              330,
+              340,
+              350,
+              360
+            ]
+          }
+        },
+        "name": "wrap"
+      },
+      "direction": {
+        "type": "int",
+        "default": 2,
+        "define": "DIRECTION",
+        "choices": {
+          "clockwise": 1,
+          "counterclock": 0,
+          "none": 2
+        },
+        "ui": {
+          "label": "rotate",
+          "control": "dropdown",
+          "category": "animation"
+        },
+        "name": "direction",
+        "uniform": "direction"
+      },
+      "kernel": {
+        "type": "int",
+        "default": 0,
+        "define": "KERNEL",
+        "choices": {
+          "none": 0,
+          "blur": 1,
+          "derivatives": 120,
+          "derivDivide": 2,
+          "edge": 3,
+          "emboss": 4,
+          "outline": 5,
+          "pixels": 10,
+          "posterize": 110,
+          "shadow": 6,
+          "sharpen": 7,
+          "sobel": 8
+        },
+        "ui": {
+          "label": "effect",
+          "control": "dropdown",
+          "category": "effect"
+        },
+        "name": "kernel",
+        "uniform": "kernel"
+      },
+      "effectWidth": {
+        "type": "float",
+        "default": 0,
+        "uniform": "effectWidth",
+        "min": 0,
+        "max": 10,
+        "ui": {
+          "label": "effect width",
+          "control": "slider",
+          "category": "effect",
+          "enabledBy": {
+            "param": "kernel",
+            "neq": 0
+          }
+        },
+        "name": "effectWidth"
+      }
+    },
+    "passes": [
+      {
+        "program": "kaleido",
+        "inputs": {
+          "inputTex": "inputTex"
+        },
+        "outputs": {
+          "fragColor": "outputTex"
+        },
+        "name": "render"
+      }
+    ],
+    "openCategories": [
+      "general",
+      "animation"
+    ],
+    "format": "json"
+  },
   "filter/lens": {
     "func": "lens",
     "name": "Lens",
@@ -11444,6 +11072,128 @@
       }
     ],
     "format": "js"
+  },
+  "filter/refract": {
+    "func": "refract",
+    "name": "Refract",
+    "namespace": "filter",
+    "description": "Refraction distortion",
+    "tags": [
+      "distort"
+    ],
+    "globals": {
+      "blendMode": {
+        "type": "int",
+        "default": 10,
+        "uniform": "blendMode",
+        "choices": {
+          "add": 0,
+          "colorBurn": 2,
+          "colorDodge": 3,
+          "darken": 4,
+          "difference": 5,
+          "exclusion": 6,
+          "glow": 7,
+          "hardLight": 8,
+          "lighten": 9,
+          "mix": 10,
+          "multiply": 11,
+          "negation": 12,
+          "overlay": 13,
+          "phoenix": 14,
+          "reflect": 15,
+          "screen": 16,
+          "softLight": 17,
+          "subtract": 18
+        },
+        "ui": {
+          "label": "blend mode",
+          "control": "dropdown"
+        },
+        "name": "blendMode"
+      },
+      "mix": {
+        "type": "float",
+        "default": 50,
+        "uniform": "mixAmt",
+        "min": 0,
+        "max": 100,
+        "ui": {
+          "label": "mix",
+          "control": "slider"
+        },
+        "name": "mix"
+      },
+      "mode": {
+        "type": "int",
+        "default": 0,
+        "uniform": "mode",
+        "choices": {
+          "refract": 0,
+          "reflect": 1
+        },
+        "ui": {
+          "label": "mode",
+          "control": "dropdown"
+        },
+        "name": "mode"
+      },
+      "amount": {
+        "type": "float",
+        "default": 50,
+        "uniform": "amount",
+        "min": 0,
+        "max": 100,
+        "ui": {
+          "label": "amount",
+          "control": "slider"
+        },
+        "name": "amount"
+      },
+      "direction": {
+        "type": "float",
+        "default": 0,
+        "uniform": "direction",
+        "min": 0,
+        "max": 360,
+        "ui": {
+          "label": "refract dir",
+          "control": "slider"
+        },
+        "name": "direction"
+      },
+      "wrap": {
+        "type": "int",
+        "default": 0,
+        "uniform": "wrap",
+        "choices": {
+          "clamp": 2,
+          "mirror": 0,
+          "repeat": 1
+        },
+        "ui": {
+          "label": "wrap",
+          "control": "dropdown"
+        },
+        "name": "wrap"
+      }
+    },
+    "passes": [
+      {
+        "program": "refract",
+        "inputs": {
+          "inputTex": "inputTex"
+        },
+        "uniforms": {
+          "mixAmt": "mix"
+        },
+        "outputs": {
+          "fragColor": "outputTex"
+        },
+        "name": "render"
+      }
+    ],
+    "format": "json"
   },
   "filter/reindex": {
     "func": "reindex",
@@ -16784,6 +16534,273 @@
     ],
     "format": "js"
   },
+  "mixer/coalesce": {
+    "func": "coalesce",
+    "name": "Coalesce",
+    "namespace": "mixer",
+    "description": "Coalescing blend effect",
+    "tags": [
+      "blend",
+      "distort"
+    ],
+    "globals": {
+      "tex": {
+        "type": "surface",
+        "default": "none",
+        "ui": {
+          "label": "source b"
+        },
+        "name": "tex",
+        "uniform": "tex"
+      },
+      "blendMode": {
+        "type": "int",
+        "default": 10,
+        "uniform": "blendMode",
+        "choices": {
+          "add": 0,
+          "alpha": 1,
+          "brightnessAB": 1004,
+          "brightnessBA": 1005,
+          "cloak": 100,
+          "colorBurn": 2,
+          "colorDodge": 3,
+          "darken": 4,
+          "difference": 5,
+          "exclusion": 6,
+          "glow": 7,
+          "hardLight": 8,
+          "hueAB": 1000,
+          "hueBA": 1001,
+          "lighten": 9,
+          "mix": 10,
+          "multiply": 11,
+          "negation": 12,
+          "overlay": 13,
+          "phoenix": 14,
+          "reflect": 15,
+          "saturationAB": 1002,
+          "saturationBA": 1003,
+          "screen": 16,
+          "softLight": 17,
+          "subtract": 18
+        },
+        "ui": {
+          "label": "blend mode",
+          "control": "dropdown"
+        },
+        "name": "blendMode"
+      },
+      "mix": {
+        "type": "float",
+        "default": 0,
+        "uniform": "mixAmt",
+        "min": -100,
+        "max": 100,
+        "ui": {
+          "label": "mix",
+          "control": "slider"
+        },
+        "name": "mix"
+      },
+      "refractAAmt": {
+        "type": "float",
+        "default": 0,
+        "uniform": "refractAAmt",
+        "min": 0,
+        "max": 100,
+        "ui": {
+          "label": "refract a → b",
+          "control": "slider",
+          "category": "refract"
+        },
+        "name": "refractAAmt"
+      },
+      "refractBAmt": {
+        "type": "float",
+        "default": 0,
+        "uniform": "refractBAmt",
+        "min": 0,
+        "max": 100,
+        "ui": {
+          "label": "refract b → a",
+          "control": "slider",
+          "category": "refract"
+        },
+        "name": "refractBAmt"
+      },
+      "refractADir": {
+        "type": "float",
+        "default": 0,
+        "uniform": "refractADir",
+        "min": -180,
+        "max": 180,
+        "ui": {
+          "label": "refract dir a",
+          "control": "slider",
+          "category": "refract",
+          "enabledBy": {
+            "and": [
+              {
+                "param": "refractAAmt",
+                "gt": 0
+              },
+              {
+                "param": "blendMode",
+                "neq": 100
+              }
+            ]
+          }
+        },
+        "name": "refractADir"
+      },
+      "refractBDir": {
+        "type": "float",
+        "default": 0,
+        "uniform": "refractBDir",
+        "min": -180,
+        "max": 180,
+        "ui": {
+          "label": "refract dir b",
+          "control": "slider",
+          "category": "refract",
+          "enabledBy": {
+            "and": [
+              {
+                "param": "refractBAmt",
+                "gt": 0
+              },
+              {
+                "param": "blendMode",
+                "neq": 100
+              }
+            ]
+          }
+        },
+        "name": "refractBDir"
+      }
+    },
+    "passes": [
+      {
+        "program": "coalesce",
+        "inputs": {
+          "inputTex": "inputTex",
+          "tex": "tex"
+        },
+        "uniforms": {
+          "mixAmt": "mix"
+        },
+        "outputs": {
+          "fragColor": "outputTex"
+        },
+        "name": "render"
+      }
+    ],
+    "format": "json"
+  },
+  "mixer/composite": {
+    "func": "composite",
+    "name": "Composite",
+    "namespace": "mixer",
+    "description": "Multi-layer compositing",
+    "tags": [
+      "color"
+    ],
+    "globals": {
+      "tex": {
+        "type": "surface",
+        "default": "none",
+        "uniform": "tex",
+        "ui": {
+          "label": "source b"
+        },
+        "name": "tex"
+      },
+      "blendMode": {
+        "type": "int",
+        "default": 1,
+        "uniform": "blendMode",
+        "choices": {
+          "colorSplash": 0,
+          "greenscreenAB": 1,
+          "greenscreenBA": 2,
+          "aBBlack": 3,
+          "aBColorBlack": 4,
+          "aBHue": 5,
+          "aBSaturation": 6,
+          "aBValue": 7,
+          "bABlack": 8,
+          "bAColorBlack": 9,
+          "bAHue": 10,
+          "bASaturation": 11,
+          "bAValue": 12,
+          "mix": 13,
+          "psychedelic": 14,
+          "psychedelic2": 15
+        },
+        "ui": {
+          "label": "blend mode",
+          "control": "dropdown"
+        },
+        "name": "blendMode"
+      },
+      "inputColor": {
+        "type": "color",
+        "default": [
+          0,
+          0,
+          0
+        ],
+        "uniform": "inputColor",
+        "ui": {
+          "label": "target color",
+          "control": "color"
+        },
+        "name": "inputColor"
+      },
+      "range": {
+        "type": "float",
+        "default": 20,
+        "uniform": "range",
+        "min": 0,
+        "max": 100,
+        "ui": {
+          "label": "range",
+          "control": "slider"
+        },
+        "name": "range"
+      },
+      "mix": {
+        "type": "float",
+        "default": 50,
+        "uniform": "mixAmt",
+        "min": 0,
+        "max": 100,
+        "ui": {
+          "label": "mix",
+          "control": "slider"
+        },
+        "name": "mix"
+      }
+    },
+    "passes": [
+      {
+        "program": "composite",
+        "inputs": {
+          "inputTex": "inputTex",
+          "tex": "tex"
+        },
+        "uniforms": {
+          "mixAmt": "mix"
+        },
+        "outputs": {
+          "fragColor": "outputTex"
+        },
+        "name": "render"
+      }
+    ],
+    "format": "json"
+  },
   "mixer/distortion": {
     "func": "distortion",
     "name": "Distortion",
@@ -18825,7 +18842,7 @@
       "terrain"
     ],
     "textures": {},
-    "defaultProgram": "search synth, points, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)",
+    "defaultProgram": "search synth, points, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)",
     "format": "json"
   },
   "points/hydraulic": {
@@ -22790,7 +22807,7 @@
         "format": "rgba16f"
       }
     },
-    "defaultProgram": "search synth, synth3d, render\nmigration 1\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
+    "defaultProgram": "search synth, synth3d, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
     "outputTex3d": "inputTex3d",
     "outputGeo": "screenGeoBuffer",
     "format": "json"
