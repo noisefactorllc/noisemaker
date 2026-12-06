@@ -170,6 +170,9 @@ test('shaders-2x.yml keeps every main shader test across its CPU and GPU jobs', 
     }
   }
   assert.match(jobBlock(line, 'gpu'), /\n {6}group: noisemaker-gpu\n/)
+  const pragmaStep = jobBlock(line, 'gpu').match(/\n {4}- name: Verify 1\.x shaders pragma parity on both GPU backends\n([\s\S]*?)(?=\n {4}- name:|$)/)?.[1] ?? ''
+  assert.match(pragmaStep, /^ {6}run: npm run test:shaders:pragma:gpu$/m)
+  assert.doesNotMatch(pragmaStep, /^ {6}(if|continue-on-error):/m)
 })
 
 test('Linux runs the shared GPU contracts while device-specific pins stay on the existing runner', () => {

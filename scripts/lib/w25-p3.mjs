@@ -78,6 +78,7 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
 
     const allowedGroups = new Set(config.corpusGroups || ['parity', 'basics', 'classic', 'curated'])
     const webgl2OnlySet = new Set(config.webgl2OnlyIds || [])
+    const originalDslOverrides = config.originalDslOverrides || {}
     const corpusCases = []
 
     for (const entry of corpus.cases || []) {
@@ -86,7 +87,9 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
         if (!entry.case || !entry.case.endsWith('.json')) continue
         const caseFile = path.join(repoRoot, entry.case)
         const caseDoc = JSON.parse(fs.readFileSync(caseFile, 'utf8'))
-        const originalDsl = originalDslByFile.get(entry.case) ?? caseDoc.dsl
+        const originalDsl = (Object.hasOwn(originalDslOverrides, entry.case) ? originalDslOverrides[entry.case] : null)
+            ?? originalDslByFile.get(entry.case)
+            ?? caseDoc.dsl
         if (typeof originalDsl !== 'string') continue
         // P3 covers only programs without `gamut` (programs with `gamut` use the Display P3 present step).
         if (/^\s*gamut\b/m.test(originalDsl)) continue
@@ -136,7 +139,10 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
         pinnedCases,
         gamutCase: config.gamutCase,
         acceptedDifferences: new Map((config.acceptedDifferences || []).map((d) => [d.id, d])),
-        uniformAllowedIds: new Set(config.uniformAllowedIds || []),
+        uniformAllowedIds: new Set((config.uniformAllowedIds || []).map((entry) => (typeof entry === 'string' ? entry : entry.id))),
+        uniformAllowedReasons: new Map((config.uniformAllowedIds || [])
+            .filter((entry) => entry && typeof entry === 'object' && typeof entry.id === 'string')
+            .map((entry) => [entry.id, entry.reason || ''])),
     }
 }
 

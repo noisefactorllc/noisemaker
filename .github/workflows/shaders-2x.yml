@@ -164,6 +164,9 @@ jobs:
     - name: Verify the Portable migration's pins on both GPU backends
       run: npm run test:shaders:portable:gpu
 
+    - name: Verify 1.x shaders pragma parity on both GPU backends
+      run: npm run test:shaders:pragma:gpu
+
   gpu-linux:
     name: Linux GPU tests
     if: github.ref == 'refs/heads/2.x'

@@ -23,6 +23,18 @@ export const SHADERS_PRAGMA_PATTERN = /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/
 export const DEFAULT_SHADERS_CDN_ORIGIN = 'https://shaders.noisedeck.app'
 
 /**
+ * Whether a pragma version string or compiled graph targets the 1.x shader
+ * edition (major version 1). Keeps 2.x-only runtime transforms off `shaders 1*`
+ * programs without disabling them for any future major pragma.
+ */
+export function isLegacy1xEdition(versionOrGraph) {
+    const version = typeof versionOrGraph === 'string'
+        ? versionOrGraph
+        : (versionOrGraph && typeof versionOrGraph === 'object' ? versionOrGraph.shaders : null)
+    return typeof version === 'string' && SHADERS_PRAGMA_PATTERN.test(version)
+}
+
+/**
  * Parse and classify a 1.x `shaders` pragma version string.
  * Accepts major (`1`), minor (`1.0`), or exact patch (`1.0.353`) with no leading zeros.
  */

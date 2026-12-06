@@ -90,6 +90,7 @@ export { featureStability, listFeatures } from './stability.js'
 export {
     SHADERS_PRAGMA_PATTERN,
     DEFAULT_SHADERS_CDN_ORIGIN,
+    isLegacy1xEdition,
     parseShadersPragma,
     resolveShadersPragmaSource,
     extractShadersPragma,

@@ -187,3 +187,36 @@ test('GLSL-only user.* custom-effect starter (curated/7invow) compiles cleanly i
     assert.deepEqual(compiled.diagnostics.filter((d) => d.severity === 'error'), [])
     assert.equal(compiled.shaders, '1')
 })
+
+test('loadP3Cases keeps pre-rename 1.x original DSLs for all 17 renamed parity cases', () => {
+    const p3 = loadP3Cases(REPO_ROOT)
+    const byId = new Map(p3.corpusCases.map((c) => [c.id, c]))
+    const expected1xTexIds = [
+        'parity/filter/adjust',
+        'parity/filter/grade',
+        'parity/filter/invert',
+        'parity/filter/tint',
+        'parity/mixer/alphaMask',
+        'parity/mixer/applyMode',
+        'parity/mixer/blendMode',
+        'parity/mixer/cellSplit',
+        'parity/mixer/centerMask',
+        'parity/mixer/focusBlur',
+        'parity/mixer/patternMix',
+        'parity/mixer/shadow',
+        'parity/mixer/shapeMask',
+        'parity/mixer/uvRemap',
+        'parity/synth/navierStokes',
+        'parity/synth/reactionDiffusion',
+    ]
+    for (const id of expected1xTexIds) {
+        const entry = byId.get(id)
+        assert.ok(entry, `missing P3 case ${id}`)
+        assert.match(entry.originalDsl, /\btex:/, `${id} must retain 1.x tex: argument`)
+        assert.doesNotMatch(entry.originalDsl, /\b(blendTex|maskTex|seedTex|sourceTex|heightTex):/, `${id} must not pass 2.x canonical input names to 1.x`)
+    }
+    const remapCase = byId.get('parity/synth/remap')
+    assert.ok(remapCase, 'missing P3 case parity/synth/remap')
+    assert.match(remapCase.originalDsl, /\bzone0_tex:/, 'parity/synth/remap must retain 1.x zone0_tex:')
+    assert.doesNotMatch(remapCase.originalDsl, /\bzone0Tex:/, 'parity/synth/remap must not pass 2.x zone0Tex: to 1.x')
+})

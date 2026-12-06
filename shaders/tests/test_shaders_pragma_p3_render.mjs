@@ -147,13 +147,20 @@ async function renderCaseInPage({
         renderer.setLoopDuration?.(loopSeconds)
     }
     const dsl = line === '1.x' ? caseSpec.originalDsl : caseSpec.pragmaDsl
-    await renderer.compile(dsl)
+    try {
+        await renderer.compile(dsl)
+    } catch (err) {
+        if (err instanceof Error) throw err
+        throw new Error(typeof err === 'string' ? err : JSON.stringify(err))
+    }
     renderer.stop()
     if (errors.length) throw new Error(errors.join('; '))
     const actual = renderer.pipeline.backend.getName().toLowerCase()
     if (actual !== backend) throw new Error(`${backend} unavailable: got ${actual}`)
 
     await renderer.render(captureTimes[0])
+    const hasTextureInputs = (caseSpec.textureInputs?.length || 0) > 0
+    const hasMeshInputs = (caseSpec.meshInputs?.length || 0) > 0
     const matchesTarget = new Function(`return (${matchesTargetSrc})`)()
     for (const texture of caseSpec.textureInputs || []) {
         const srcCanvas = document.createElement('canvas')
@@ -182,7 +189,9 @@ async function renderCaseInPage({
     if (caseSpec.settleMs > 0) {
         await new Promise((r) => setTimeout(r, caseSpec.settleMs))
     }
-    await renderer.render(captureTimes.at(-1))
+    if (hasTextureInputs || hasMeshInputs || caseSpec.settleMs > 0) {
+        await renderer.render(captureTimes.at(-1))
+    }
     await renderer.pipeline.backend.waitForIdle?.()
     if (errors.length) throw new Error(errors.join('; '))
 
@@ -259,65 +268,79 @@ try {
         const backends = caseSpec.backends.filter((b) => allowedBackends.has(b))
 
         for (const backend of backends) {
-            const captures = {}
-            for (const line of ['1.x', '2.x']) {
-                const page = await browser.newPage({
-                    viewport: { width: caseSpec.resolution[0], height: caseSpec.resolution[1] },
-                    deviceScaleFactor: 1,
-                })
-                const errors = []
-                page.on('pageerror', (err) => errors.push(err.message))
-                page.on('console', (msg) => {
-                    if (isReadbackPerformanceWarning(msg.type(), msg.text())) return
-                    if (msg.type() === 'error') errors.push(msg.text())
-                })
-                try {
-                    await page.goto(`${baseUrl}/shaders/tests/blank.html`)
-                    await page.setContent(`<canvas width="${caseSpec.resolution[0]}" height="${caseSpec.resolution[1]}"></canvas>`)
-                    const pngB64 = await withPageDeadline(
-                        page,
-                        () => page.evaluate(renderCaseInPage, {
-                            baseUrl,
-                            line,
-                            pinnedBaseUrl: rel.pinnedBaseUrl,
-                            pragmaVersion: caseSpec.pragmaVersion,
-                            backend,
-                            caseSpec,
-                            captureTimes: times,
-                            loopSeconds,
-                            matchesTargetSrc: matchesTargetEffectPass.toString(),
-                        }),
-                        60_000,
-                    )
-                    assert.deepEqual(errors, [], `${caseSpec.id}/${backend}/${line} errors: ${errors.join('; ')}`)
-                    captures[line] = PNG.sync.read(Buffer.from(pngB64, 'base64')).data
-                } finally {
-                    await page.close()
+            try {
+                const captures = {}
+                for (const line of ['1.x', '2.x']) {
+                    const page = await browser.newPage({
+                        viewport: { width: caseSpec.resolution[0], height: caseSpec.resolution[1] },
+                        deviceScaleFactor: 1,
+                    })
+                    const errors = []
+                    page.on('pageerror', (err) => errors.push(err.message))
+                    page.on('console', (msg) => {
+                        if (isReadbackPerformanceWarning(msg.type(), msg.text())) return
+                        if (msg.type() === 'error') errors.push(msg.text())
+                    })
+                    try {
+                        await page.goto(`${baseUrl}/shaders/tests/blank.html`)
+                        await page.setContent(`<canvas width="${caseSpec.resolution[0]}" height="${caseSpec.resolution[1]}"></canvas>`)
+                        const pngB64 = await withPageDeadline(
+                            page,
+                            () => page.evaluate(renderCaseInPage, {
+                                baseUrl,
+                                line,
+                                pinnedBaseUrl: rel.pinnedBaseUrl,
+                                pragmaVersion: caseSpec.pragmaVersion,
+                                backend,
+                                caseSpec,
+                                captureTimes: times,
+                                loopSeconds,
+                                matchesTargetSrc: matchesTargetEffectPass.toString(),
+                            }),
+                            60_000,
+                        )
+                        assert.deepEqual(errors, [], `${caseSpec.id}/${backend}/${line} errors: ${errors.join('; ')}`)
+                        captures[line] = PNG.sync.read(Buffer.from(pngB64, 'base64')).data
+                    } finally {
+                        await page.close()
+                    }
                 }
-            }
 
-            const cmp = compareExactRgbaFrames(captures['1.x'], captures['2.x'], {
-                width: caseSpec.resolution[0],
-                height: caseSpec.resolution[1],
-                caseId: caseSpec.id,
-                acceptedDifferences: p3.acceptedDifferences,
-                allowUniform: p3.uniformAllowedIds.has(caseSpec.id) || caseSpec.allowUniform === true,
-            })
-            results.push({
-                id: caseSpec.id,
-                pragmaVersion: caseSpec.pragmaVersion,
-                resolvedVersion: rel.resolvedVersion,
-                backend,
-                ...cmp,
-            })
-            if (!cmp.passed) {
-                const reason = cmp.uniformRejected
-                    ? 'reference frame is uniform (single RGBA color) and case is not listed in uniformAllowedIds'
-                    : `${cmp.diffPixels}/${cmp.totalPixels} pixels differ (maxDelta=${cmp.maxChannelDelta})`
-                failures.push(`${caseSpec.id} (${backend}, shaders ${caseSpec.pragmaVersion} -> ${rel.resolvedVersion}): ${reason}`)
-                console.error(`FAIL ${caseSpec.id} [${backend}] ${reason}`)
-            } else {
-                console.log(`PASS ${caseSpec.id} [${backend}] shaders ${caseSpec.pragmaVersion} (${rel.resolvedVersion}) exact=${cmp.exact}`)
+                const cmp = compareExactRgbaFrames(captures['1.x'], captures['2.x'], {
+                    width: caseSpec.resolution[0],
+                    height: caseSpec.resolution[1],
+                    caseId: caseSpec.id,
+                    acceptedDifferences: p3.acceptedDifferences,
+                    allowUniform: p3.uniformAllowedIds.has(caseSpec.id) || caseSpec.allowUniform === true,
+                })
+                results.push({
+                    id: caseSpec.id,
+                    pragmaVersion: caseSpec.pragmaVersion,
+                    resolvedVersion: rel.resolvedVersion,
+                    backend,
+                    ...cmp,
+                })
+                if (!cmp.passed) {
+                    const reason = cmp.uniformRejected
+                        ? `reference frame is uniform (${Array.from(captures['1.x'].subarray(0, 4)).join(',')}; exact=${cmp.exact}, diffPixels=${cmp.diffPixels}, maxDelta=${cmp.maxChannelDelta}) and case is not listed in uniformAllowedIds`
+                        : `${cmp.diffPixels}/${cmp.totalPixels} pixels differ (maxDelta=${cmp.maxChannelDelta})`
+                    failures.push(`${caseSpec.id} (${backend}, shaders ${caseSpec.pragmaVersion} -> ${rel.resolvedVersion}): ${reason}`)
+                    console.error(`FAIL ${caseSpec.id} [${backend}] ${reason}`)
+                } else {
+                    console.log(`PASS ${caseSpec.id} [${backend}] shaders ${caseSpec.pragmaVersion} (${rel.resolvedVersion}) exact=${cmp.exact}`)
+                }
+            } catch (err) {
+                const detail = err instanceof Error ? err.message : JSON.stringify(err)
+                results.push({
+                    id: caseSpec.id,
+                    pragmaVersion: caseSpec.pragmaVersion,
+                    resolvedVersion: rel.resolvedVersion,
+                    backend,
+                    passed: false,
+                    error: detail,
+                })
+                failures.push(`${caseSpec.id} (${backend}, shaders ${caseSpec.pragmaVersion} -> ${rel.resolvedVersion}): error: ${detail}`)
+                console.error(`FAIL ${caseSpec.id} [${backend}] error: ${detail}`)
             }
         }
     }
@@ -326,32 +349,38 @@ try {
         const g = p3.gamutCase
         const rel = releases[g.pragmaVersion]
         for (const backend of g.backends.filter((b) => allowedBackends.has(b))) {
-            const readOne = async (dsl) => {
-                const page = await browser.newPage({ viewport: { width: g.resolution[0], height: g.resolution[1] }, deviceScaleFactor: 1 })
-                try {
-                    await page.goto(`${baseUrl}/shaders/tests/blank.html`)
-                    await page.setContent(`<canvas width="${g.resolution[0]}" height="${g.resolution[1]}"></canvas>`)
-                    return await withPageDeadline(
-                        page,
-                        () => page.evaluate(renderGamutPresentInPage, {
-                            baseUrl,
-                            pinnedBaseUrl: rel.pinnedBaseUrl,
-                            backend,
-                            dsl,
-                            resolution: g.resolution,
-                        }),
-                        60_000,
-                    )
-                } finally {
-                    await page.close()
+            try {
+                const readOne = async (dsl) => {
+                    const page = await browser.newPage({ viewport: { width: g.resolution[0], height: g.resolution[1] }, deviceScaleFactor: 1 })
+                    try {
+                        await page.goto(`${baseUrl}/shaders/tests/blank.html`)
+                        await page.setContent(`<canvas width="${g.resolution[0]}" height="${g.resolution[1]}"></canvas>`)
+                        return await withPageDeadline(
+                            page,
+                            () => page.evaluate(renderGamutPresentInPage, {
+                                baseUrl,
+                                pinnedBaseUrl: rel.pinnedBaseUrl,
+                                backend,
+                                dsl,
+                                resolution: g.resolution,
+                            }),
+                            60_000,
+                        )
+                    } finally {
+                        await page.close()
+                    }
                 }
+                const withGamut = await readOne(g.dslWithGamut)
+                const withoutGamut = await readOne(g.dslWithoutGamut)
+                assert.ok(withGamut.p3[0] > 0.99 && Math.max(withGamut.p3[1], withGamut.p3[2]) < 0.01, `${g.id}/${backend}: expected Display P3 red on canvas, got ${JSON.stringify(withGamut)}`)
+                assert.ok(withGamut.srgb[0] > 1.05 && withGamut.srgb[1] < -0.15 && withGamut.srgb[2] < -0.1, `${g.id}/${backend}: expected unclamped Display P3 red with gamut p3, got ${JSON.stringify(withGamut)}`)
+                assert.ok(Math.abs(withoutGamut.srgb[0] - 1) < 0.01 && Math.abs(withoutGamut.srgb[1]) < 0.01 && Math.abs(withoutGamut.srgb[2]) < 0.01, `${g.id}/${backend}: expected sRGB-clamped red without gamut p3, got ${JSON.stringify(withoutGamut)}`)
+                console.log(`PASS ${g.id} [${backend}] shaders 1 + gamut p3: with=${JSON.stringify(withGamut)} without=${JSON.stringify(withoutGamut)}`)
+            } catch (err) {
+                const detail = err instanceof Error ? err.message : JSON.stringify(err)
+                failures.push(`${g.id} (${backend}, shaders ${g.pragmaVersion} + gamut p3): error: ${detail}`)
+                console.error(`FAIL ${g.id} [${backend}] error: ${detail}`)
             }
-            const withGamut = await readOne(g.dslWithGamut)
-            const withoutGamut = await readOne(g.dslWithoutGamut)
-            assert.ok(withGamut.p3[0] > 0.99 && Math.max(withGamut.p3[1], withGamut.p3[2]) < 0.01, `${g.id}/${backend}: expected Display P3 red on canvas, got ${JSON.stringify(withGamut)}`)
-            assert.ok(withGamut.srgb[0] > 1.05 && withGamut.srgb[1] < -0.15 && withGamut.srgb[2] < -0.1, `${g.id}/${backend}: expected unclamped Display P3 red with gamut p3, got ${JSON.stringify(withGamut)}`)
-            assert.ok(Math.abs(withoutGamut.srgb[0] - 1) < 0.01 && Math.abs(withoutGamut.srgb[1]) < 0.01 && Math.abs(withoutGamut.srgb[2]) < 0.01, `${g.id}/${backend}: expected sRGB-clamped red without gamut p3, got ${JSON.stringify(withoutGamut)}`)
-            console.log(`PASS ${g.id} [${backend}] shaders 1 + gamut p3: with=${JSON.stringify(withGamut)} without=${JSON.stringify(withoutGamut)}`)
         }
     }
 

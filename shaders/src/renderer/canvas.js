@@ -3312,7 +3312,13 @@ export class CanvasRenderer {
         const refNames = new Set()
         const visitRefs = (node) => {
             if (!node || typeof node !== 'object') return
-            if ((node.type === 'Call' || node.type === 'Ident') && typeof node.name === 'string') {
+            if (node.type === 'Call' && typeof node.name === 'string') {
+                if (node.namespace?.name && !node.name.includes('.')) {
+                    refNames.add(`${node.namespace.name}.${node.name}`)
+                } else {
+                    refNames.add(node.name)
+                }
+            } else if (node.type === 'Ident' && typeof node.name === 'string') {
                 refNames.add(node.name)
             }
             for (const val of Object.values(node)) {

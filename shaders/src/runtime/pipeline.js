@@ -19,6 +19,7 @@ import { SimulationClock } from './simulation-clock.js'
 import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 import { capabilityUseOf } from '../portable/capabilities.js'
 import { coerceDiscreteInt } from '../lang/discrete-int.js'
+import { isLegacy1xEdition } from './shaders-pragma.js'
 
 // A uniform scoped to one element by its `_id:` (expander elementStateKey()).
 const ELEMENT_SCOPED = new RegExp(`_id_${ELEMENT_IDENTITY}@[^@]+$`)
@@ -840,6 +841,7 @@ export class Pipeline {
      * @returns {boolean}
      */
     get hasSimulation() {
+        if (isLegacy1xEdition(this.graph)) return false
         return this._simulation?.stepPasses.size > 0
     }
 
@@ -3632,7 +3634,7 @@ export class Pipeline {
                 pass = this._withRuntimeUniforms(pass, runtimeUniforms)
             }
         }
-        if (originalPass.effectNamespace === 'render' && RADIAN_ROTATION_RENDERERS.has(originalPass.effectFunc)) {
+        if (!isLegacy1xEdition(this.graph) && originalPass.effectNamespace === 'render' && RADIAN_ROTATION_RENDERERS.has(originalPass.effectFunc)) {
             pass = this._withRotationRadians(pass)
         }
         // Check pass conditions
@@ -3987,7 +3989,7 @@ export class Pipeline {
         // evaluation uses the same absolute time, so seeking and export remain
         // independent of frame order.
         const resolved = evaluateAutomation(value, time, paramSpec, this.externalState)
-        if (paramSpec?.type === 'int') {
+        if (!isLegacy1xEdition(this.graph) && paramSpec?.type === 'int') {
             const coerced = coerceDiscreteInt(resolved, { min: paramSpec.min, max: paramSpec.max })
             if (!coerced.ok) {
                 throw new RangeError(`Automation value for integer parameter must be finite and within |round(value)| < 2^24 (got ${resolved})`)

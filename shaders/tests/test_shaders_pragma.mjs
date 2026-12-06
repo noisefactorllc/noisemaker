@@ -410,5 +410,172 @@ test('isolated 1.x editions compile with legacy aliases, enums, bundled Effect s
     assert.equal(compile('search synth\nnoise(mode: legacyOnlyChoice).write(o0)').diagnostics.some(d => d.severity === 'error'), true)
 })
 
+test('isLegacy1xEdition gates 2.x-only pipeline transforms (simulation clock, rotation radians, int automation) on major version 1 only', async () => {
+    const { isLegacy1xEdition } = await import('../src/runtime/shaders-pragma.js')
+    const { Pipeline } = await import('../src/runtime/pipeline.js')
+
+    for (const v of ['1', '1.0', '1.0.353', { shaders: '1' }, { shaders: '1.0' }, { shaders: '1.0.353' }]) {
+        assert.equal(isLegacy1xEdition(v), true, `expected 1.x edition for ${JSON.stringify(v)}`)
+    }
+    for (const v of [null, undefined, '', '2', '2.0', { shaders: null }, { shaders: '2' }, { shaders: '2.0.0' }]) {
+        assert.equal(isLegacy1xEdition(v), false, `expected non-1.x edition for ${JSON.stringify(v)}`)
+    }
+
+    const makePipeline = (shadersVersion) => {
+        const uploadedPasses = []
+        const stubBackend = {
+            getName: () => 'WebGL2',
+            executePass: (pass) => { uploadedPasses.push(structuredClone(pass.uniforms)) },
+            textures: new Map(),
+            programs: new Map(),
+        }
+        const graph = {
+            shaders: shadersVersion,
+            passes: [
+                {
+                    id: 'step0',
+                    program: 'feedback',
+                    effectNamespace: 'filter',
+                    effectFunc: 'feedback',
+                    inputs: { prevTex: 'global_fb_chain_0' },
+                    outputs: { fragColor: 'global_fb_chain_0' },
+                    uniforms: {},
+                },
+                {
+                    id: 'step1',
+                    program: 'render',
+                    effectNamespace: 'render',
+                    effectFunc: 'pointsRender',
+                    inputs: {},
+                    outputs: { fragColor: 'global_o0' },
+                    uniforms: { rotation: [90, 180, 0] },
+                },
+            ],
+            textures: new Map(),
+        }
+        const pipeline = new Pipeline(graph, stubBackend)
+        pipeline._simulation = pipeline.analyzeSimulation()
+        return { pipeline, uploadedPasses, graph }
+    }
+
+    const p2x = makePipeline(null)
+    const p1x = makePipeline('1')
+    const pFuture = makePipeline('2')
+
+    // 1. Simulation clock gate: active on 2.x and non-1.x pragma, off on shaders 1.
+    assert.equal(p2x.pipeline.hasSimulation, true)
+    assert.equal(pFuture.pipeline.hasSimulation, true)
+    assert.equal(p1x.pipeline.hasSimulation, false)
+
+    // 2. Rotation degrees-to-radians conversion: active on 2.x and non-1.x pragma, off on shaders 1.
+    p2x.pipeline.executeGraphPass(p2x.graph.passes[1], 0, new Set())
+    pFuture.pipeline.executeGraphPass(pFuture.graph.passes[1], 0, new Set())
+    p1x.pipeline.executeGraphPass(p1x.graph.passes[1], 0, new Set())
+    assert.ok(Math.abs(p2x.uploadedPasses[0].rotation[0] - Math.PI / 2) < 1e-12)
+    assert.ok(Math.abs(pFuture.uploadedPasses[0].rotation[0] - Math.PI / 2) < 1e-12)
+    assert.deepEqual(p1x.uploadedPasses[0].rotation, [90, 180, 0])
+
+    // 3. Automated int coercion: active on 2.x and non-1.x pragma, uncoerced on shaders 1.
+    const sawAutomation = { type: 'Oscillator', oscType: 2, min: 0, max: 1, speed: 1, offset: 0 }
+    const intSpec = { type: 'int', min: 0, max: 10 }
+    const v2Val = p2x.pipeline.resolveUniformValue(sawAutomation, 0.37, intSpec)
+    const vFutureVal = pFuture.pipeline.resolveUniformValue(sawAutomation, 0.37, intSpec)
+    const v1Val = p1x.pipeline.resolveUniformValue(sawAutomation, 0.37, intSpec)
+    assert.equal(v2Val, 4)
+    assert.equal(vFutureVal, 4)
+    assert.ok(Math.abs(v1Val - 3.7) < 1e-9, `expected unrounded 3.7 under shaders 1, got ${v1Val}`)
+})
+
+test('shaders 1 loads from(namespace, call(...)) targets and shares legacy particle globals without cooperatingGroups', async () => {
+    const { withLegacyEdition } = await import('../src/runtime/shaders-pragma.js')
+    const loaded = []
+
+    const mkEffect = (cfg) => new Effect({
+        shaders: {
+            main: {
+                glsl: '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main(){fragColor=vec4(1.0);}',
+                wgsl: '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }',
+            },
+        },
+        ...cfg,
+    })
+
+    const legacyEffects = {
+        'classicNoisedeck/noise': mkEffect({
+            name: 'Noise',
+            namespace: 'classicNoisedeck',
+            func: 'noise',
+            starter: true,
+            globals: { xScale: { type: 'float', default: 50, uniform: 'xScale' } },
+            passes: [{ name: 'main', program: 'main', outputs: { fragColor: 'outputTex' } }],
+        }),
+        'render/pointsEmit': mkEffect({
+            name: 'PointsEmit',
+            namespace: 'render',
+            func: 'pointsEmit',
+            globals: {},
+            textures: {
+                global_xyz: { width: 64, height: 64, format: 'rgba32f' },
+                global_vel: { width: 64, height: 64, format: 'rgba32f' },
+                global_rgba: { width: 64, height: 64, format: 'rgba8' },
+            },
+            outputXyz: 'global_xyz',
+            outputVel: 'global_vel',
+            outputRgba: 'global_rgba',
+            passes: [{ name: 'init', program: 'main', inputs: { inputTex: 'inputTex' }, outputs: { xyz: 'global_xyz', vel: 'global_vel', rgba: 'global_rgba' } }],
+        }),
+        'points/flow': mkEffect({
+            name: 'Flow',
+            namespace: 'points',
+            func: 'flow',
+            globals: {},
+            passes: [{ name: 'agent', program: 'main', inputs: { xyzTex: 'global_xyz', velTex: 'global_vel', rgbaTex: 'global_rgba' }, outputs: { xyz: 'global_xyz', vel: 'global_vel', rgba: 'global_rgba' } }],
+        }),
+        'render/pointsRender': mkEffect({
+            name: 'PointsRender',
+            namespace: 'render',
+            func: 'pointsRender',
+            globals: {},
+            passes: [{ name: 'draw', program: 'main', inputs: { xyzTex: 'global_xyz', rgbaTex: 'global_rgba' }, outputs: { fragColor: 'outputTex' } }],
+        }),
+    }
+
+    const renderer = new CanvasRenderer({
+        legacyShadersProvider: {
+            '1': {
+                manifest: {
+                    'synth/noise': { starter: true },
+                    'classicNoisedeck/noise': { starter: true },
+                    'render/pointsEmit': {},
+                    'points/flow': {},
+                    'render/pointsRender': {},
+                },
+                loadEffect: async (id) => {
+                    loaded.push(id)
+                    return legacyEffects[id] || null
+                },
+            },
+        },
+    })
+
+    const dsl = [
+        'search synth, classicNoisedeck, points, render',
+        'shaders 1',
+        'from(classicNoisedeck, noise(xScale: 20)).pointsEmit().flow().pointsRender().write(o0)',
+        'render(o0)',
+    ].join('\n')
+
+    const edition = await renderer._ensureLegacyEditionForDsl('1', dsl)
+    assert.ok(loaded.includes('classicNoisedeck/noise'), `expected classicNoisedeck/noise to load via from(), loaded: ${loaded.join(', ')}`)
+    const graph = withLegacyEdition(edition, () => compileGraph(dsl), { userEffects: renderer._loadedEffects })
+    assert.equal(graph.shaders, '1')
+    const emitXyz = graph.passes[1].outputs.xyz
+    const flowInXyz = graph.passes[2].inputs.xyzTex
+    const renderInXyz = graph.passes[3].inputs.xyzTex
+    assert.ok(emitXyz && emitXyz.startsWith('global_xyz_'), `expected scoped global_xyz, got ${emitXyz}`)
+    assert.equal(flowInXyz, emitXyz, '1.x behavior must read the same global_xyz as pointsEmit without cooperatingGroups')
+    assert.equal(renderInXyz, emitXyz, '1.x renderer must read the same global_xyz as pointsEmit without cooperatingGroups')
+})
+
 // Keep import referenced even if no test adds a global effect directly.
 assert.equal(typeof registerEffect, 'function')
