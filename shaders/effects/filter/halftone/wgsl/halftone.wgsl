@@ -58,12 +58,18 @@ fn rotate2D(v: vec2<f32>, angleDeg: f32) -> vec2<f32> {
     return vec2<f32>(co * v.x + si * v.y, -si * v.x + co * v.y);
 }
 
-fn boxBlur3(uv: vec2<f32>, texel: vec2<f32>) -> vec3<f32> {
+// 3x3 box blur in full-image UV coordinates, resolved to integer tile texels
+// via textureLoad so non-power-of-two padded tiles never divide by tile size
+// while one-pass sampling remains bit-identical to fullResolution sampling.
+fn boxBlur3(fullUV: vec2<f32>, fullSize: vec2<f32>, fullTexel: vec2<f32>, maxCoord: vec2<i32>) -> vec3<f32> {
+    let offsetI = vec2<i32>(uniforms.tileOffset);
     var sum = vec3<f32>(0.0);
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
-            let o = vec2<f32>(f32(x), f32(y)) * texel;
-            sum += textureSample(inputTex, inputSampler, clamp(uv + o, vec2<f32>(0.0), vec2<f32>(1.0))).rgb;
+            let o = vec2<f32>(f32(x), f32(y)) * fullTexel;
+            let sampleUV = clamp(fullUV + o, vec2<f32>(0.0), vec2<f32>(1.0));
+            let coord = clamp(vec2<i32>(floor(sampleUV * fullSize)) - offsetI, vec2<i32>(0), maxCoord);
+            sum += textureLoad(inputTex, coord, 0).rgb;
         }
     }
     return sum / 9.0;
@@ -72,12 +78,11 @@ fn boxBlur3(uv: vec2<f32>, texel: vec2<f32>) -> vec3<f32> {
 // Blurred RGB sampled at the center of the rotated screen cell whose
 // already-rotated-and-scaled coordinate is `ruv` (= rotate2D(gc,
 // angleDeg) / frequency).
-fn cellSampleFromRuv(ruv: vec2<f32>, angleDeg: f32, texel: vec2<f32>) -> vec3<f32> {
-    let texSize = vec2<f32>(textureDimensions(inputTex));
+fn cellSampleFromRuv(ruv: vec2<f32>, angleDeg: f32, fullSize: vec2<f32>, fullTexel: vec2<f32>, maxCoord: vec2<i32>) -> vec3<f32> {
     let cellId = floor(ruv) + 0.5;
     let cellCenterGc = rotate2D(cellId * uniforms.frequency, -angleDeg);
-    let cellUV = clamp((cellCenterGc - uniforms.tileOffset) / texSize, vec2<f32>(0.0), vec2<f32>(1.0));
-    return boxBlur3(cellUV, texel);
+    let cellUV = clamp(cellCenterGc / fullSize, vec2<f32>(0.0), vec2<f32>(1.0));
+    return boxBlur3(cellUV, fullSize, fullTexel, maxCoord);
 }
 
 fn halftoneCoverage(d: f32, value: f32, sharpnessPct: f32) -> f32 {
@@ -114,12 +119,13 @@ fn roundDotCoverage(offset: vec2<f32>, value: f32, sharpnessPct: f32) -> f32 {
 
 @fragment
 fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let texSize = vec2<f32>(textureDimensions(inputTex));
+    let texDims = vec2<i32>(textureDimensions(inputTex));
+    let maxCoord = texDims - vec2<i32>(1);
+    let texSize = vec2<f32>(texDims);
     let fullSize = select(texSize, uniforms.fullResolution, uniforms.fullResolution.x > 0.0);
+    let fullTexel = 1.0 / fullSize;
     let globalCoord = pos.xy + uniforms.tileOffset;
-    let uv = pos.xy / texSize;
-    let texel = 1.0 / texSize;
-    let alpha = textureSample(inputTex, inputSampler, uv).a;
+    let alpha = textureLoad(inputTex, clamp(vec2<i32>(pos.xy), vec2<i32>(0), maxCoord), 0).a;
 
     if (MODE == 0) {
         // Subtractive color halftone.
@@ -127,10 +133,10 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         let ruvM = rotate2D(globalCoord, uniforms.magentaAngle) / uniforms.frequency;
         let ruvY = rotate2D(globalCoord, uniforms.yellowAngle) / uniforms.frequency;
         let ruvK = rotate2D(globalCoord, uniforms.blackAngle) / uniforms.frequency;
-        let valC = rgbToCmyk(cellSampleFromRuv(ruvC, uniforms.cyanAngle, texel)).r;
-        let valM = rgbToCmyk(cellSampleFromRuv(ruvM, uniforms.magentaAngle, texel)).g;
-        let valY = rgbToCmyk(cellSampleFromRuv(ruvY, uniforms.yellowAngle, texel)).b;
-        let valK = rgbToCmyk(cellSampleFromRuv(ruvK, uniforms.blackAngle, texel)).a;
+        let valC = rgbToCmyk(cellSampleFromRuv(ruvC, uniforms.cyanAngle, fullSize, fullTexel, maxCoord)).r;
+        let valM = rgbToCmyk(cellSampleFromRuv(ruvM, uniforms.magentaAngle, fullSize, fullTexel, maxCoord)).g;
+        let valY = rgbToCmyk(cellSampleFromRuv(ruvY, uniforms.yellowAngle, fullSize, fullTexel, maxCoord)).b;
+        let valK = rgbToCmyk(cellSampleFromRuv(ruvK, uniforms.blackAngle, fullSize, fullTexel, maxCoord)).a;
         let inkC = roundDotCoverage(fract(ruvC) - 0.5, valC, uniforms.sharpness);
         let inkM = roundDotCoverage(fract(ruvM) - 0.5, valM, uniforms.sharpness);
         let inkY = roundDotCoverage(fract(ruvY) - 0.5, valY, uniforms.sharpness);
@@ -146,12 +152,12 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if (PATTERN == 2) {
         // circle: concentric rings from the fixed image center, unrotated.
         let center = fullSize * 0.5;
-        value = 1.0 - lum(boxBlur3(uv, texel));
+        value = 1.0 - lum(boxBlur3(globalCoord / fullSize, fullSize, fullTexel, maxCoord));
         let rd = length(globalCoord - center) / uniforms.frequency;
         d = abs(fract(rd) - 0.5);
     } else {
         let ruv = rotate2D(globalCoord, uniforms.monoAngle) / uniforms.frequency;
-        value = 1.0 - lum(cellSampleFromRuv(ruv, uniforms.monoAngle, texel));
+        value = 1.0 - lum(cellSampleFromRuv(ruv, uniforms.monoAngle, fullSize, fullTexel, maxCoord));
         let off = fract(ruv) - 0.5;
         dotOffset = off;
         d = select(length(off), abs(off.y), PATTERN == 1); // 1 = line, else dot

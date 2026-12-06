@@ -56,18 +56,22 @@ fn lum(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
 }
 
-fn toSampleUV(globalPixelPos: vec2<f32>, texSize: vec2<f32>) -> vec2<f32> {
-    return clamp((globalPixelPos - uniforms.tileOffset) / texSize, vec2<f32>(0.0), vec2<f32>(1.0));
+// Sample inputTex at a global pixel coordinate via integer texel coordinates
+// (matching inputTex's nearest-neighbor sampling without dividing by the
+// tile's texture size, which rounds differently on non-power-of-two tiles).
+fn sampleInputAt(globalPixelPos: vec2<f32>, maxCoord: vec2<i32>) -> vec4<f32> {
+    let coord = clamp(vec2<i32>(floor(globalPixelPos)) - vec2<i32>(uniforms.tileOffset), vec2<i32>(0), maxCoord);
+    return textureLoad(inputTex, coord, 0);
 }
 
 // 3x3 mini-blur centered on a cell - see patchwork.glsl's cellAvgColor3x3.
-fn cellAvgColor3x3(centerPx: vec2<f32>, texSize: vec2<f32>) -> vec4<f32> {
+fn cellAvgColor3x3(centerPx: vec2<f32>, maxCoord: vec2<i32>) -> vec4<f32> {
     let sp = uniforms.squareSize * 0.25;
     var sum = vec4<f32>(0.0);
     for (var j = -1; j <= 1; j++) {
         for (var i = -1; i <= 1; i++) {
             let p = centerPx + vec2<f32>(f32(i), f32(j)) * sp;
-            sum = sum + textureSampleLevel(inputTex, inputSampler, toSampleUV(p, texSize), 0.0);
+            sum = sum + sampleInputAt(p, maxCoord);
         }
     }
     return sum * (1.0 / 9.0);
@@ -75,12 +79,13 @@ fn cellAvgColor3x3(centerPx: vec2<f32>, texSize: vec2<f32>) -> vec4<f32> {
 
 @fragment
 fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let texSize = vec2<f32>(textureDimensions(inputTex));
+    let texDims = vec2<i32>(textureDimensions(inputTex));
+    let maxCoord = texDims - vec2<i32>(1);
+    let texSize = vec2<f32>(texDims);
     var fullDims = texSize;
     if (uniforms.fullResolution.x > 0.0) { fullDims = uniforms.fullResolution; }
     let globalCoord = pos.xy + uniforms.tileOffset;
-    let uv = pos.xy / texSize;
-    let srcOwn = textureSample(inputTex, inputSampler, uv);
+    let srcOwn = textureLoad(inputTex, clamp(vec2<i32>(pos.xy), vec2<i32>(0), maxCoord), 0);
 
     // Center-anchored grid - see patchwork.glsl's header for why.
     let imgCenter = fullDims * 0.5;
@@ -89,7 +94,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let localPx = relPx - cellIdxF * uniforms.squareSize;
     let cellCenter = imgCenter + (cellIdxF + 0.5) * uniforms.squareSize;
 
-    let cellColor = cellAvgColor3x3(cellCenter, texSize).rgb;
+    let cellColor = cellAvgColor3x3(cellCenter, maxCoord).rgb;
     let h = lum(cellColor);
     let topFaceShade = 0.9 + 0.2 * (h - 0.5);
 
@@ -120,7 +125,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         }
 
         let neighborCenter = imgCenter + (neighborIdx + 0.5) * uniforms.squareSize;
-        let hNeighbor = lum(cellAvgColor3x3(neighborCenter, texSize).rgb);
+        let hNeighbor = lum(cellAvgColor3x3(neighborCenter, maxCoord).rgb);
         let dh = h - hNeighbor;
 
         let a = radians(uniforms.lightAngle);

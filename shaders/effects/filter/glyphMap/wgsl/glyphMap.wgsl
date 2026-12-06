@@ -157,22 +157,27 @@ fn glyphPixel(g: i32, x: i32, y: i32) -> f32 {
     return f32(bit);
 }
 
+// Sample inputTex at a global pixel coordinate via integer texel coordinates
+// (matching inputTex's nearest-neighbor sampling without dividing by the
+// tile's texture size, which rounds differently on non-power-of-two tiles).
+fn sampleInputAt(globalPx: vec2<f32>, texDims: vec2<i32>) -> vec4<f32> {
+    let maxCoord = texDims - vec2<i32>(1);
+    let coord = clamp(vec2<i32>(floor(globalPx)) - vec2<i32>(uniforms.tileOffset), vec2<i32>(0), maxCoord);
+    return textureLoad(inputTex, coord, 0);
+}
+
 @fragment
 fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let texSize = vec2<f32>(textureDimensions(inputTex));
+    let texDims = vec2<i32>(textureDimensions(inputTex));
+    let texSize = vec2<f32>(texDims);
     let tileOffset = uniforms.tileOffset;
     // Tiling is detected from the full-image size differing from the local
     // render size. tileOffset alone cannot detect tiling: the origin tile's
     // offset is (0, 0), the same value the runtime writes when not tiling.
     let isTile = any(uniforms.fullResolution != texSize);
-    // Non-tiling path is byte-identical to the previous shader. When tiling,
-    // mirror glsl/glyphMap.glsl: global pixel grid + renderScale-scaled cell
-    // (clamped to 512) so cells align across tiles. The renderScale multiply
-    // is unconditional, matching the GLSL at every tile including the origin.
-    var pixelCoord = pos.xy;
+    let pixelCoord = pos.xy + tileOffset;
     var cs = max(i32(f32(uniforms.cellSize) * uniforms.renderScale), 1);
     if (isTile) {
-        pixelCoord = pos.xy + tileOffset;
         cs = min(cs, 512);
     }
     let csf = f32(cs);
@@ -189,11 +194,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 
     // Sample the center of the cell for brightness
     let cellCenter = (cellIndex + 0.5) * csf;
-    var sampleUV = cellCenter / texSize;
-    if (isTile) {
-        sampleUV = clamp((cellCenter - tileOffset) / texSize, vec2<f32>(0.0), vec2<f32>(1.0));
-    }
-    let srcColor = textureSample(inputTex, inputSampler, sampleUV);
+    let srcColor = sampleInputAt(cellCenter, texDims);
 
     // Compute luminance
     let luma = dot(srcColor.rgb, vec3<f32>(0.299, 0.587, 0.114));

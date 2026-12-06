@@ -295,18 +295,25 @@ float glyphPixel(int g, int x, int y) {
     return float(bit);
 }
 
+// Sample inputTex at a global pixel coordinate via integer texel coordinates
+// (matching inputTex's nearest-neighbor sampling without dividing by the
+// tile's texture size, which rounds differently on non-power-of-two tiles).
+vec4 sampleInputAt(vec2 globalPx, ivec2 texSize) {
+    ivec2 maxCoord = texSize - ivec2(1);
+    ivec2 coord = clamp(ivec2(floor(globalPx)) - ivec2(tileOffset), ivec2(0), maxCoord);
+    return texelFetch(inputTex, coord, 0);
+}
+
 void main() {
     ivec2 texSize = textureSize(inputTex, 0);
     vec2 resolution = vec2(texSize);
     vec2 pixelCoord = gl_FragCoord.xy + tileOffset;
 
     int cs = max(int(float(cellSize) * renderScale), 1);
-    // Cell-size cap and the edge clamp below apply only when tiling, so
-    // normal-size output is byte-identical to the pre-tile-aware shader
-    // (zero baseline regression for all parameters).
-    // Tiling is detected from the full-image size differing from the local
-    // render size. tileOffset alone cannot detect tiling: the origin tile's
-    // offset is (0, 0), the same value the runtime writes when not tiling.
+    // Cell-size cap applies only when tiling, so normal-size output matches
+    // the pre-tile-aware shader for all parameters. Tiling is detected from
+    // the full-image size differing from the local render size: tileOffset
+    // alone cannot detect tiling because the origin tile's offset is (0, 0).
     bool isTileRendering = any(notEqual(fullResolution, resolution));
     if (isTileRendering) { cs = min(cs, 512); }
     float csf = float(cs);
@@ -320,9 +327,7 @@ void main() {
     gx = clamp(gx, 0, 4);
 
     vec2 cellCenter = (cellIndex + 0.5) * csf;
-    vec2 sampleUV = (cellCenter - tileOffset) / resolution;
-    if (isTileRendering) { sampleUV = clamp(sampleUV, 0.0, 1.0); }
-    vec4 srcColor = texture(inputTex, sampleUV);
+    vec4 srcColor = sampleInputAt(cellCenter, texSize);
 
     float luma = dot(srcColor.rgb, vec3(0.299, 0.587, 0.114));
 

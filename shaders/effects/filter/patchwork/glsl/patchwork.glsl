@@ -140,32 +140,33 @@ out vec4 fragColor;
 
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
-// globalPixelPos is in GLOBAL pixel space; converts to a tile-local
-// sample UV, clamped so the 3x3 mini-blur and neighbor-cell samples never
-// read past this tile's own coverage.
-vec2 toSampleUV(vec2 globalPixelPos) {
-    return clamp((globalPixelPos - tileOffset) / resolution, 0.0, 1.0);
+// Sample inputTex at a global pixel coordinate via integer texel coordinates
+// (matching inputTex's nearest-neighbor sampling without dividing by the
+// tile's texture size, which rounds differently on non-power-of-two tiles).
+vec4 sampleInputAt(vec2 globalPixelPos, ivec2 maxCoord) {
+    ivec2 coord = clamp(ivec2(floor(globalPixelPos)) - ivec2(tileOffset), ivec2(0), maxCoord);
+    return texelFetch(inputTex, coord, 0);
 }
 
 // 3x3 mini-blur centered on a cell (filter/extrude's cellAvgColor3x3
 // precedent): spaced at squareSize*0.25 so the full sample footprint
 // (squareSize*0.5 wide) stays inside the cell's own bounds.
-vec4 cellAvgColor3x3(vec2 centerPx) {
+vec4 cellAvgColor3x3(vec2 centerPx, ivec2 maxCoord) {
     float sp = squareSize * 0.25;
     vec4 sum = vec4(0.0);
     for (int j = -1; j <= 1; j++) {
         for (int i = -1; i <= 1; i++) {
             vec2 p = centerPx + vec2(float(i), float(j)) * sp;
-            sum += texture(inputTex, toSampleUV(p));
+            sum += sampleInputAt(p, maxCoord);
         }
     }
     return sum * (1.0 / 9.0);
 }
 
 void main() {
+    ivec2 maxCoord = textureSize(inputTex, 0) - ivec2(1);
     vec2 globalCoord = gl_FragCoord.xy + tileOffset;
-    vec2 uv = gl_FragCoord.xy / resolution;
-    vec4 srcOwn = texture(inputTex, uv);
+    vec4 srcOwn = texelFetch(inputTex, clamp(ivec2(gl_FragCoord.xy), ivec2(0), maxCoord), 0);
 
     // Center-anchored grid - see header for why.
     vec2 imgCenter = fullResolution * 0.5;
@@ -174,7 +175,7 @@ void main() {
     vec2 localPx = relPx - cellIdxF * squareSize;
     vec2 cellCenter = imgCenter + (cellIdxF + 0.5) * squareSize;
 
-    vec3 cellColor = cellAvgColor3x3(cellCenter).rgb;
+    vec3 cellColor = cellAvgColor3x3(cellCenter, maxCoord).rgb;
     float h = lum(cellColor);
     float topFaceShade = 0.9 + 0.2 * (h - 0.5);
 
@@ -205,7 +206,7 @@ void main() {
         }
 
         vec2 neighborCenter = imgCenter + (neighborIdx + 0.5) * squareSize;
-        float hNeighbor = lum(cellAvgColor3x3(neighborCenter).rgb);
+        float hNeighbor = lum(cellAvgColor3x3(neighborCenter, maxCoord).rgb);
         float dh = h - hNeighbor;
 
         float a = radians(lightAngle);

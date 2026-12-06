@@ -93,12 +93,18 @@ vec2 rotate2D(vec2 v, float angleDeg) {
     return mat2(co, -si, si, co) * v;
 }
 
-vec3 boxBlur3(vec2 uv, vec2 texel) {
+// 3x3 box blur in full-image UV coordinates, resolved to integer tile texels
+// via texelFetch so non-power-of-two padded tiles never divide by tile size
+// while one-pass sampling remains bit-identical to fullResolution sampling.
+vec3 boxBlur3(vec2 fullUV, vec2 fullSize, vec2 fullTexel, ivec2 maxCoord) {
+    ivec2 offsetI = ivec2(tileOffset);
     vec3 sum = vec3(0.0);
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
-            vec2 o = vec2(float(x), float(y)) * texel;
-            sum += texture(inputTex, clamp(uv + o, 0.0, 1.0)).rgb;
+            vec2 o = vec2(float(x), float(y)) * fullTexel;
+            vec2 sampleUV = clamp(fullUV + o, 0.0, 1.0);
+            ivec2 coord = clamp(ivec2(floor(sampleUV * fullSize)) - offsetI, ivec2(0), maxCoord);
+            sum += texelFetch(inputTex, coord, 0).rgb;
         }
     }
     return sum / 9.0;
@@ -109,11 +115,11 @@ vec3 boxBlur3(vec2 uv, vec2 texel) {
 // angleDeg) / frequency). Sampling the cell CENTER instead of the
 // current fragment gives every dot in the cell one flat size - see file
 // header.
-vec3 cellSampleFromRuv(vec2 ruv, float angleDeg, vec2 texel) {
+vec3 cellSampleFromRuv(vec2 ruv, float angleDeg, vec2 fullSize, vec2 fullTexel, ivec2 maxCoord) {
     vec2 cellId = floor(ruv) + 0.5;
     vec2 cellCenterGc = rotate2D(cellId * frequency, -angleDeg);
-    vec2 cellUV = clamp((cellCenterGc - tileOffset) / resolution, 0.0, 1.0);
-    return boxBlur3(cellUV, texel);
+    vec2 cellUV = clamp(cellCenterGc / fullSize, 0.0, 1.0);
+    return boxBlur3(cellUV, fullSize, fullTexel, maxCoord);
 }
 
 // Antialiased ink coverage (1 = full ink, 0 = bare paper) for a spot
@@ -154,10 +160,12 @@ float roundDotCoverage(vec2 offset, float value, float sharpnessPct) {
 }
 
 void main() {
+    ivec2 texDims = textureSize(inputTex, 0);
+    ivec2 maxCoord = texDims - ivec2(1);
+    vec2 fullSize = fullResolution.x > 0.0 ? fullResolution : vec2(texDims);
+    vec2 fullTexel = 1.0 / fullSize;
     vec2 globalCoord = gl_FragCoord.xy + tileOffset;
-    vec2 uv = gl_FragCoord.xy / resolution;
-    vec2 texel = 1.0 / resolution;
-    float alpha = texture(inputTex, uv).a;
+    float alpha = texelFetch(inputTex, clamp(ivec2(gl_FragCoord.xy), ivec2(0), maxCoord), 0).a;
 
 #if MODE == 0
     // Subtractive color halftone.
@@ -165,10 +173,10 @@ void main() {
     vec2 ruvM = rotate2D(globalCoord, magentaAngle) / frequency;
     vec2 ruvY = rotate2D(globalCoord, yellowAngle) / frequency;
     vec2 ruvK = rotate2D(globalCoord, blackAngle) / frequency;
-    float valC = rgbToCmyk(cellSampleFromRuv(ruvC, cyanAngle, texel)).r;
-    float valM = rgbToCmyk(cellSampleFromRuv(ruvM, magentaAngle, texel)).g;
-    float valY = rgbToCmyk(cellSampleFromRuv(ruvY, yellowAngle, texel)).b;
-    float valK = rgbToCmyk(cellSampleFromRuv(ruvK, blackAngle, texel)).a;
+    float valC = rgbToCmyk(cellSampleFromRuv(ruvC, cyanAngle, fullSize, fullTexel, maxCoord)).r;
+    float valM = rgbToCmyk(cellSampleFromRuv(ruvM, magentaAngle, fullSize, fullTexel, maxCoord)).g;
+    float valY = rgbToCmyk(cellSampleFromRuv(ruvY, yellowAngle, fullSize, fullTexel, maxCoord)).b;
+    float valK = rgbToCmyk(cellSampleFromRuv(ruvK, blackAngle, fullSize, fullTexel, maxCoord)).a;
     float inkC = roundDotCoverage(fract(ruvC) - 0.5, valC, sharpness);
     float inkM = roundDotCoverage(fract(ruvM) - 0.5, valM, sharpness);
     float inkY = roundDotCoverage(fract(ruvY) - 0.5, valY, sharpness);
@@ -183,13 +191,13 @@ void main() {
     vec2 dotOffset = vec2(0.0);
 #if PATTERN == 2
     // circle: concentric rings from the fixed image center, unrotated.
-    vec2 center = fullResolution * 0.5;
-    value = 1.0 - lum(boxBlur3(uv, texel));
+    vec2 center = fullSize * 0.5;
+    value = 1.0 - lum(boxBlur3(globalCoord / fullSize, fullSize, fullTexel, maxCoord));
     float rd = length(globalCoord - center) / frequency;
     d = abs(fract(rd) - 0.5);
 #else
     vec2 ruv = rotate2D(globalCoord, monoAngle) / frequency;
-    value = 1.0 - lum(cellSampleFromRuv(ruv, monoAngle, texel));
+    value = 1.0 - lum(cellSampleFromRuv(ruv, monoAngle, fullSize, fullTexel, maxCoord));
     vec2 off = fract(ruv) - 0.5;
     dotOffset = off;
     // 1 = line, else dot
