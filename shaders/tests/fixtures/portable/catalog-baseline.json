@@ -2201,6 +2201,42 @@
       "change": "changed",
       "commit": "e8de3b0d6a022355dfef3ae994913d8cf8f51079",
       "reason": "declare tiling mode and sampling radius metadata"
+    },
+    {
+      "effectId": "filter/normalMap",
+      "change": "changed",
+      "commit": "c157bcf115d837dbdee6f137a5d6d36cb636ab1e",
+      "reason": "declare strokes overlap 24 and full-frame effects repeat, normalize, normalMap, outline, and distortion tiling none"
+    },
+    {
+      "effectId": "filter/normalize",
+      "change": "changed",
+      "commit": "c157bcf115d837dbdee6f137a5d6d36cb636ab1e",
+      "reason": "declare strokes overlap 24 and full-frame effects repeat, normalize, normalMap, outline, and distortion tiling none"
+    },
+    {
+      "effectId": "filter/outline",
+      "change": "changed",
+      "commit": "c157bcf115d837dbdee6f137a5d6d36cb636ab1e",
+      "reason": "declare strokes overlap 24 and full-frame effects repeat, normalize, normalMap, outline, and distortion tiling none"
+    },
+    {
+      "effectId": "filter/repeat",
+      "change": "changed",
+      "commit": "c157bcf115d837dbdee6f137a5d6d36cb636ab1e",
+      "reason": "declare strokes overlap 24 and full-frame effects repeat, normalize, normalMap, outline, and distortion tiling none"
+    },
+    {
+      "effectId": "filter/strokes",
+      "change": "changed",
+      "commit": "c157bcf115d837dbdee6f137a5d6d36cb636ab1e",
+      "reason": "declare strokes overlap 24 and full-frame effects repeat, normalize, normalMap, outline, and distortion tiling none"
+    },
+    {
+      "effectId": "mixer/distortion",
+      "change": "changed",
+      "commit": "c157bcf115d837dbdee6f137a5d6d36cb636ab1e",
+      "reason": "declare strokes overlap 24 and full-frame effects repeat, normalize, normalMap, outline, and distortion tiling none"
     }
   ],
   "exportKinds": [
@@ -17720,8 +17756,8 @@
             }
           }
         ],
-        "tiling": "overlap",
-        "samplingRadius": 1
+        "tiling": "none",
+        "tilingReason": "wraps Sobel border samples modulo full frame width and height via wrap_coord to the opposite edge (normalMap.glsl:141-142)"
       }
     },
     "filter/normalize": {
@@ -17877,7 +17913,8 @@
           }
         },
         "defaultProgram": "search filter, synth\n\npattern(type: dots, smoothness: 0.2, fgColor: #c08060, bgColor: #304050)\n  .normalize()\n  .write(o0)",
-        "tiling": "exact"
+        "tiling": "none",
+        "tilingReason": "runs global min/max reduction passes (reduce1, reduce2, stats) across the full input frame"
       }
     },
     "filter/octaveWarp": {
@@ -18555,12 +18592,8 @@
             "format": "rgba16f"
           }
         },
-        "tiling": "overlap",
-        "samplingRadius": {
-          "param": "thickness",
-          "renderScale": true,
-          "min": 1
-        }
+        "tiling": "none",
+        "tilingReason": "wraps Sobel border samples modulo full frame width and height via wrapCoord to the opposite edge (outlineSobel.glsl:17-25,65-66)"
       }
     },
     "filter/palette": {
@@ -21182,7 +21215,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "none",
+        "tilingReason": "remaps UV coordinates across the full frame via fract(st) at default x=3, y=3 (repeat.glsl:27,36)"
       }
     },
     "filter/reverb": {
@@ -24734,12 +24768,7 @@
           }
         },
         "tiling": "overlap",
-        "samplingRadius": {
-          "param": "length",
-          "scale": 0.28,
-          "add": 3,
-          "max": 28
-        }
+        "samplingRadius": 24
       }
     },
     "filter/temporalAberration": {
@@ -30754,10 +30783,8 @@
           }
         ],
         "defaultProgram": "search mixer, synth\n\ncell()\n.write(o0)\n\nnoise(ridges: true)\n.distortion(tex: read(o0))\n.write(o1)",
-        "tiling": "overlap",
-        "samplingRadius": {
-          "param": "smoothing"
-        }
+        "tiling": "none",
+        "tilingReason": "default refract mode displaces UV coordinates by normal.xy * intensity * 0.0125 (up to 0.625 of the full frame) and wraps across full-frame edges (distortion.glsl:127-128)"
       }
     },
     "mixer/focusBlur": {

@@ -383,6 +383,10 @@ test('computeProgramOverlap handles chains, branches, multipass effects, renderS
     assert.deepEqual({ canTile: degaussRes.canTile, overlap: degaussRes.overlap }, { canTile: true, overlap: 256 })
     const strokesRes = computeProgramOverlap('search synth, filter\nnoise().strokes().write(o0)\nrender(o0)')
     assert.deepEqual({ canTile: strokesRes.canTile, overlap: strokesRes.overlap }, { canTile: true, overlap: 24 })
+    const distortionRes = computeProgramOverlap('search synth, mixer\nnoise().write(o1)\nnoise().distortion(tex: read(o1)).write(o0)\nrender(o0)')
+    assert.equal(distortionRes.canTile, false, 'distortion() must block tiling')
+    assert.equal(distortionRes.overlap, null)
+    assert.ok(distortionRes.blockers.length > 0 && distortionRes.blockers[0].reason.length > 0)
 
     // Automated parameter takes worst-case bound
     const oscRadius = evaluateSamplingRadius(

@@ -3649,19 +3649,13 @@
       "filter/directionalBlur",
       "filter/glowingEdge",
       "filter/grade",
-      "filter/normalMap",
-      "filter/normalize",
-      "filter/outline",
       "filter/pixels",
-      "filter/repeat",
       "filter/sharpen",
       "filter/sobel",
       "filter/spatter",
       "filter/spookyTicker",
       "filter/strayHair",
-      "filter/strokes",
       "filter/texture",
-      "mixer/distortion",
       "mixer/focusBlur"
     ]
   }
