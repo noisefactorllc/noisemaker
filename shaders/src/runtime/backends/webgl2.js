@@ -2575,8 +2575,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
                     if (meshInputId) {
                         refTex = this.textures.get(meshInputId)
                         if (!refTex) {
-                            // Try unscoped name (strip chain scope suffix)
-                            const unscopedId = meshInputId.replace(/_chain_\d+$/, '')
+                            // Try unscoped name (strip chain or element-id scope suffix)
+                            const unscopedId = meshInputId.replace(/(?:_chain_\d+|_id_.+)$/, '')
                             if (unscopedId !== meshInputId) {
                                 refTex = this.textures.get(unscopedId)
                             }
@@ -2704,10 +2704,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 texture = texInfo?.handle
 
                 // Fall back to unscoped name for externally uploaded textures (mesh data).
-                // The expander adds chain scope suffixes (_chain_N) but mesh uploads use
-                // the base name (global_mesh0_positions). Strip the scope suffix to find them.
+                // The expander adds chain or element-id scope suffixes (_chain_N, _id_...)
+                // but mesh uploads use the base name (global_mesh0_positions).
                 if (!texture) {
-                    const unscopedId = texId.replace(/_chain_\d+$/, '')
+                    const unscopedId = texId.replace(/(?:_chain_\d+|_id_.+)$/, '')
                     if (unscopedId !== texId) {
                         texInfo = this.textures.get(unscopedId)
                         texture = texInfo?.handle

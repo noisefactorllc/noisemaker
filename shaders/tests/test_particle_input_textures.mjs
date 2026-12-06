@@ -141,7 +141,7 @@ for (const effect of ['flow', 'hydraulic', 'dla', 'physarum', 'flock', 'physical
     test(`${effect} keeps each agent's own color in a pipeline-sized memory`, () => {
         const { agent } = agentPass(effect)
         assert.equal(agent.inputs.baseColorTex, agent.outputs.outBaseColor)
-        assert.match(agent.outputs.outBaseColor, new RegExp(`^global_${effect}_base_color_node_\\d+$`))
+        assert.match(agent.outputs.outBaseColor, new RegExp(`^global_${effect}_base_color_chain_\\d+$`))
         assert.doesNotMatch(agent.scopedParams?.stateSize ?? '', /_node_/, 'the memory reads the pipeline stateSize and never writes it')
     })
 }

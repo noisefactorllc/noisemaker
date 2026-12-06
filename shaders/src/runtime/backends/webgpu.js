@@ -3362,8 +3362,8 @@ export class WebGPUBackend extends Backend {
                 if (meshInputId) {
                     refTex = this.textures.get(meshInputId)
                     if (!refTex) {
-                        // Try unscoped name (strip chain scope suffix)
-                        const unscopedId = meshInputId.replace(/_chain_\d+$/, '')
+                        // Try unscoped name (strip chain or element-id scope suffix)
+                        const unscopedId = meshInputId.replace(/(?:_chain_\d+|_id_.+)$/, '')
                         if (unscopedId !== meshInputId) {
                             refTex = this.textures.get(unscopedId)
                         }
@@ -3583,7 +3583,7 @@ export class WebGPUBackend extends Backend {
                 // surface instead of the uploaded mesh texture makes the vertex shader
                 // read zeroed positions and the mesh renders degenerate (blank). Resolve
                 // these to the uploaded texture by its chain-stripped name first.
-                const unscopedMeshId = typeof texId === 'string' ? texId.replace(/_chain_\d+$/, '') : texId
+                const unscopedMeshId = typeof texId === 'string' ? texId.replace(/(?:_chain_\d+|_id_.+)$/, '') : texId
                 const isMeshData = typeof unscopedMeshId === 'string' &&
                     /^global_mesh\d+_(?:positions|normals|uvs)$/.test(unscopedMeshId)
 
@@ -3603,7 +3603,7 @@ export class WebGPUBackend extends Backend {
                         // Try scoped name first, then unscoped (strip chain scope suffix)
                         let tex = this.textures.get(texId)
                         if (!tex) {
-                            const unscopedId = texId.replace(/_chain_\d+$/, '')
+                            const unscopedId = texId.replace(/(?:_chain_\d+|_id_.+)$/, '')
                             if (unscopedId !== texId) {
                                 tex = this.textures.get(unscopedId)
                             }
@@ -3635,12 +3635,12 @@ export class WebGPUBackend extends Backend {
         // keeps LINEAR here too.
         const inputSamplerDefault = (pass.inputs && Object.values(pass.inputs).some(texId => {
             const t = this.textures.get(texId) ||
-                (typeof texId === 'string' ? this.textures.get(texId.replace(/_chain_\d+$/, '')) : null)
+                (typeof texId === 'string' ? this.textures.get(texId.replace(/(?:_chain_\d+|_id_.+)$/, '')) : null)
             return t?.isExternal === true
         })) ? 'default'
             : (pass.inputs && Object.values(pass.inputs).some(texId => {
                 const t = this.textures.get(texId) ||
-                    (typeof texId === 'string' ? this.textures.get(texId.replace(/_chain_\d+$/, '')) : null)
+                    (typeof texId === 'string' ? this.textures.get(texId.replace(/(?:_chain_\d+|_id_.+)$/, '')) : null)
                 return t?.mipmaps === true
             })) ? 'mipmap' : 'nearest'
 
@@ -3682,7 +3682,7 @@ export class WebGPUBackend extends Backend {
                     const sampledName = program.samplerTextureNames?.get(binding.name)
                     const texId = pass.inputs?.[sampledName]
                     const sampledTexture = this.textures.get(texId) ||
-                        (typeof texId === 'string' ? this.textures.get(texId.replace(/_chain_\d+$/, '')) : null)
+                        (typeof texId === 'string' ? this.textures.get(texId.replace(/(?:_chain_\d+|_id_.+)$/, '')) : null)
                     samplerType = sampledTexture?.is3D
                         ? (sampledTexture.filter === 'nearest' ? 'nearest' : 'default')
                         : inputSamplerDefault
@@ -4229,7 +4229,7 @@ export class WebGPUBackend extends Backend {
                     // 3D textures honor their authored `filter` spec; mipmapped
                     // 2D textures sample through the mipmap-capable sampler.
                     const texRec = this.textures.get(texId) ||
-                        (typeof texId === 'string' ? this.textures.get(texId.replace(/_chain_\d+$/, '')) : null)
+                        (typeof texId === 'string' ? this.textures.get(texId.replace(/(?:_chain_\d+|_id_.+)$/, '')) : null)
                     const legacyDefault = texRec?.isExternal ? 'default'
                         : texRec?.is3D ? (texRec.filter === 'linear' ? 'default' : 'nearest')
                         : texRec?.mipmaps ? 'mipmap' : 'nearest'
