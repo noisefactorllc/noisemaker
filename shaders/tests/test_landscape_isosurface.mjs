@@ -14,7 +14,7 @@ const browser = await launchShaderTestBrowser()
 const captures = new Map()
 const artifacts = process.env.LANDSCAPE_ISOSURFACE_ARTIFACTS
 if (artifacts) fs.mkdirSync(artifacts, { recursive: true })
-const terrain = 'heightmap3d(heightTex: testPattern(pattern: gradient), tex: solid(color: #00ffff), volumeSize: x16, heightScale: 0.6, baseHeight: 0.1)'
+const terrain = 'heightmap3d(heightTex: testPattern(pattern: gradient), colorTex: solid(color: #00ffff), volumeSize: x16, heightScale: 0.6, baseHeight: 0.1)'
 const alpha = frame => frame.color.filter((_, i) => i % 4 === 3)
 const hitCount = frame => alpha(frame).filter(v => v > 0).length
 
@@ -107,7 +107,7 @@ try {
             assert.ok(black.color.every((v, i) => i % 4 === 3 || v === 0), 'unlit black diffuse must remain black')
             for (const threshold of [0, 0.2, 0.5, 0.8, 1]) {
                 const white = await frame(`${view}-white-${threshold}`, view, 'isosurface',
-                    'heightmap3d(heightTex: solid(color: #ffffff), tex: solid(color: #ffffff), volumeSize: x16, heightScale: 0.5)',
+                    'heightmap3d(heightTex: solid(color: #ffffff), colorTex: solid(color: #ffffff), volumeSize: x16, heightScale: 0.5)',
                     `, threshold: ${threshold}, ambient: 1, diffuseIntensity: 0, specularIntensity: 0`)
                 assert.ok(hitCount(white) > 100, 'white heightfield must render')
                 assert.ok(white.color.every((v, i) => white.color[i - i % 4 + 3] === 0 || v === 255),
@@ -119,7 +119,7 @@ try {
                 // the same binary32 radians as 1.x's, which the rounded fixtures
                 // above do not. Its backends must agree exactly, as above.
                 const original = await frame('perspective-white-0-radians', view, 'isosurface',
-                    'heightmap3d(heightTex: solid(color: #ffffff), tex: solid(color: #ffffff), volumeSize: x16, heightScale: 0.5)',
+                    'heightmap3d(heightTex: solid(color: #ffffff), colorTex: solid(color: #ffffff), volumeSize: x16, heightScale: 0.5)',
                     ', threshold: 0, ambient: 1, diffuseIntensity: 0, specularIntensity: 0', undefined, '35.523383, 28.64789')
                 assert.ok(hitCount(original) > 100, 'white heightfield must render')
                 const uploaded = await page.evaluate(() => Array.from(new Uint32Array(Float32Array.from(
@@ -130,14 +130,14 @@ try {
                 // Vary the camera so boundary arithmetic is not GPU-specific.
                 for (const rotateX of [0.207, 0.214, 0.228, 0.543, 0.627]) {
                     const white = await frame(`${view}-white-boundary-${rotateX}`, view, 'isosurface',
-                        'heightmap3d(heightTex: solid(color: #ffffff), tex: solid(color: #ffffff), volumeSize: x16, heightScale: 0.5)',
+                        'heightmap3d(heightTex: solid(color: #ffffff), colorTex: solid(color: #ffffff), volumeSize: x16, heightScale: 0.5)',
                         ', threshold: 0, ambient: 1, diffuseIntensity: 0, specularIntensity: 0', rotateX)
                     assert.ok(hitCount(white) > 100, 'boundary fixture must render')
                     assert.ok(white.color.every((v, i) => white.color[i - i % 4 + 3] === 0 || v === 255),
                         `threshold-zero surface must retain white material at rotateX ${rotateX}`)
                 }
             }
-            const paletteSource = 'heightmap3d(heightTex: solid(color: #ffffff), tex: solid(color: #3399cc), volumeSize: x16, heightScale: 0.5).palette3d(index: palette.vaporwave)'
+            const paletteSource = 'heightmap3d(heightTex: solid(color: #ffffff), colorTex: solid(color: #3399cc), volumeSize: x16, heightScale: 0.5).palette3d(index: palette.vaporwave)'
             const unlit = ', ambient: 1, diffuseIntensity: 0, specularIntensity: 0'
             const paletteVoxel = await frame(`${view}-palette-voxel`, view, 'voxel', paletteSource, unlit)
             const firstHit = alpha(paletteVoxel).findIndex(v => v > 0) * 4
@@ -157,7 +157,7 @@ try {
                     'heightmap3d(volumeSize: x16, heightScale: 0)', `, threshold: ${threshold}`)
                 assert.equal(hitCount(empty), 0, 'empty geometry must stay empty at threshold endpoints')
                 const full = await frame(`${view}-full-${threshold}`, view, 'isosurface',
-                    'heightmap3d(heightTex: solid(color: #ffffff), tex: solid(color: #00ffff), volumeSize: x16, heightScale: 1)', `, threshold: ${threshold}`)
+                    'heightmap3d(heightTex: solid(color: #ffffff), colorTex: solid(color: #00ffff), volumeSize: x16, heightScale: 1)', `, threshold: ${threshold}`)
                 assert.ok(hitCount(full) > 100, 'solid volume must hit its bounding faces at threshold endpoints')
             }
             for (const source of ['shape3d', 'noise3d']) {

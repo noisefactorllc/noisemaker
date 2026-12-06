@@ -45,7 +45,7 @@ const measured = {
 
 noise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)
 gradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)
-heightmap3d(heightTex: read(o1), tex: read(o2), volumeSize: x128).renderLandscape3d(panY: -0.18).write(o0)
+heightmap3d(heightTex: read(o1), colorTex: read(o2), volumeSize: x128).renderLandscape3d(panY: -0.18).write(o0)
 render(o0)`
 }
 
@@ -70,7 +70,7 @@ render(o0)`
 // every other face is black. `fill` is the part of the 16 x 16 height image
 // that is full height: [x, y, width, height].
 const cliffProgram = view => `search synth, synth3d, render
-heightmap3d(heightTex: read(o1), tex: solid(color: #ffffff), volumeSize: x16, heightScale: 1, baseHeight: 0).renderLandscape3d(${view}, ambient: 0, diffuseIntensity: 1, specularIntensity: 0, bgAlpha: 0).write(o0)
+heightmap3d(heightTex: read(o1), colorTex: solid(color: #ffffff), volumeSize: x16, heightScale: 1, baseHeight: 0).renderLandscape3d(${view}, ambient: 0, diffuseIntensity: 1, specularIntensity: 0, bgAlpha: 0).write(o0)
 render(o0)`
 // Orthographic view of a cliff that faces +z. The frame is an odd number of
 // pixels wide, so the rays of its center column cross x and z boundaries at

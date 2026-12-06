@@ -174,7 +174,7 @@ render(o0)`,
         media: 'cube',
         matchWebGL2: true,
         dsl: `search synth3d, render, synth
-heightmap3d(heightTex: solid(color: #ffffff), tex: media(imageSize: [${size}, ${size}]), volumeSize: x64, heightScale: 1)
+heightmap3d(heightTex: solid(color: #ffffff), colorTex: media(imageSize: [${size}, ${size}]), volumeSize: x64, heightScale: 1)
   .${call}.write(o0)
 render(o0)`,
         check(rendered, authored, label) {
@@ -204,7 +204,7 @@ render(o0)`,
             matchWebGL2: true,
             camera,
             dsl: `search synth3d, render, synth
-heightmap3d(heightTex: solid(color: #ffffff), tex: media(imageSize: [${size}, ${size}]), volumeSize: x64, heightScale: 1)
+heightmap3d(heightTex: solid(color: #ffffff), colorTex: media(imageSize: [${size}, ${size}]), volumeSize: x64, heightScale: 1)
   .renderLandscape3d(viewMode: ${projection}, rotation: vec3(${rotation.join(', ')}), translation: vec3(0, 0, 0), zoom: ${projection === 'ortho' ? 0.8 : 2}, ambient: 1, diffuseIntensity: 0, specularIntensity: 0).write(o0)
 render(o0)`,
             check(rendered, authored, label) {
@@ -231,7 +231,7 @@ render(o0)`,
         cubemap: true,
         matchWebGL2: true,
         dsl: `search synth3d, render, synth
-heightmap3d(heightTex: solid(color: #ffffff), tex: media(imageSize: [${size}, ${size}]), volumeSize: x64, heightScale: 0.35)
+heightmap3d(heightTex: solid(color: #ffffff), colorTex: media(imageSize: [${size}, ${size}]), volumeSize: x64, heightScale: 0.35)
   .renderCubemapSurface().write(o0)
 render(o0)`,
         check(faces, authored, label) {

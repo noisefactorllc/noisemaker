@@ -170,12 +170,12 @@ try {
             return pixels
         }
         {
-            const oldCall = `search synth, synth3d, render\nheightmap3d(heightTex: testPattern(pattern: gradient), tex: testPattern(pattern: colorBars), volumeSize: x16).renderLandscape3d(64, 0.5, geometry, 1.4, 0.1, -0.18).write(o0)\nrender(o0)`
+            const oldCall = `search synth, synth3d, render\nheightmap3d(heightTex: testPattern(pattern: gradient), colorTex: testPattern(pattern: colorBars), volumeSize: x16).renderLandscape3d(64, 0.5, geometry, 1.4, 0.1, -0.18).write(o0)\nrender(o0)`
             const positional = await frame('legacy-positional', oldCall)
             const named = await frame('legacy-keyword', oldCall.replace('64, 0.5, geometry, 1.4, 0.1, -0.18', 'volumeSize: 64, threshold: 0.5, densitySource: geometry, zoom: 1.4, panX: 0.1, panY: -0.18'))
             assert.deepEqual(positional, named, 'existing positional arguments must preserve their meaning')
             const value = v => Array.isArray(v) ? `vec3(${v.join(', ')})` : v
-            const makeDsl = (args, color = '#00ffff', full = false) => `search synth, synth3d, render\nheightmap3d(heightTex: ${full ? 'solid(color: #ffffff)' : 'read(o1)'}, tex: solid(color: ${color}), volumeSize: x16, heightScale: ${full ? 1 : 0.0625}).renderLandscape3d(viewMode: perspective, ambient: 1, diffuseIntensity: 0, specularIntensity: 0, bgAlpha: 0${Object.entries({ ...placement, ...args }).map(([k, v]) => `, ${k}: ${value(v)}`).join('')}).write(o0)\nrender(o0)`
+            const makeDsl = (args, color = '#00ffff', full = false) => `search synth, synth3d, render\nheightmap3d(heightTex: ${full ? 'solid(color: #ffffff)' : 'read(o1)'}, colorTex: solid(color: ${color}), volumeSize: x16, heightScale: ${full ? 1 : 0.0625}).renderLandscape3d(viewMode: perspective, ambient: 1, diffuseIntensity: 0, specularIntensity: 0, bgAlpha: 0${Object.entries({ ...placement, ...args }).map(([k, v]) => `, ${k}: ${value(v)}`).join('')}).write(o0)\nrender(o0)`
             // 1.x's cases, migrated: posY 24 is a translation y of 0.6.
             const up = { translation: [0, 0.6, 3] }
             const cases = { default: {}, axisAligned: { rotation: [0, 0, 0] }, rotateY: { rotation: [17.1887, 34.3775, 0] },
@@ -208,7 +208,7 @@ try {
             const center = (Math.floor(height / 2) * width + Math.floor(width / 2)) * 4
             assert.deepEqual(Array.from(rotatedLight.subarray(center, center + 4)), [255,255,255,255],
                 'a rotated cube face pointing at the world light must remain fully lit')
-            const terrainDsl = `search synth, synth3d, render\nheightmap3d(heightTex: testPattern(pattern: gradient), tex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).renderLandscape3d(viewMode: perspective, rotation: vec3(35.5234, 28.6479, 0), translation: vec3(0, 0.3, 3), zoom: 0.8, lightDirection: vec3(-0.4, 0.85, 0.6)).write(o0)\nrender(o0)`
+            const terrainDsl = `search synth, synth3d, render\nheightmap3d(heightTex: testPattern(pattern: gradient), colorTex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).renderLandscape3d(viewMode: perspective, rotation: vec3(35.5234, 28.6479, 0), translation: vec3(0, 0.3, 3), zoom: 0.8, lightDirection: vec3(-0.4, 0.85, 0.6)).write(o0)\nrender(o0)`
             const terrain = await frame('lit-terrain', terrainDsl)
             assert.ok(new Set(Array.from({ length: width * height }, (_, i) => terrain.subarray(i * 4, i * 4 + 3).join(','))).size > 20,
                 'the lit terrain must contain varying face colors')

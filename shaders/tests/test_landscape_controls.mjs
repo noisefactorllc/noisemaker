@@ -17,11 +17,11 @@ const vectorKeys = ['lightDirection', 'rotation', 'translation']
 const sharedKeys = ['zoom', 'panX', 'panY', 'ambient', 'diffuseIntensity', 'specularIntensity', 'bgAlpha', 'bgColor']
 assert.deepEqual(Object.keys(landscape.globals).filter(key => landscape.globals[key].ui?.control !== false).sort(),
     [...sharedKeys, ...vectorKeys, 'viewMode', 'filtering'].sort(), 'every renderer control must have an audit case')
-assert.deepEqual(Object.keys(heightmap.globals).sort(), ['heightTex', 'tex', 'volumeSize', 'heightScale', 'baseHeight'].sort())
+assert.deepEqual(Object.keys(heightmap.globals).sort(), ['heightTex', 'colorTex', 'volumeSize', 'heightScale', 'baseHeight'].sort())
 
 function program(mode, renderArgs = {}, heightArgs = {}, auxiliary = false) {
     const h = { heightTex: 'noise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0)',
-        tex: 'gradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff)', ...heightArgs }
+        colorTex: 'gradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff)', ...heightArgs }
     const r = { panY: -0.18, viewMode: mode, ...renderArgs }
     const args = values => Object.entries(values).map(([key, value]) => `${key}: ${Array.isArray(value) ? `vec3(${value.join(', ')})` : value}`).join(', ')
     return `search synth, synth3d, render\n${auxiliary ? 'solid(color: #ffffff).write(o1)\nsolid(color: #ff00ff).write(o2)\n' : ''}heightmap3d(${args(h)}).renderLandscape3d(${args(r)}).write(o0)\nrender(o0)`
@@ -327,10 +327,10 @@ try {
                 }, mode === 'ortho' ? 1 : 2)
                 assert.ok((await compare(program(mode), `${mode}-rapid-restored`)).equals(original))
             })
-            for (const key of ['heightScale', 'baseHeight', 'volumeSize', 'heightTex', 'tex']) {
+            for (const key of ['heightScale', 'baseHeight', 'volumeSize', 'heightTex', 'colorTex']) {
                 await check(mode, `heightmap.${key}`, async () => {
                     const original = await start(program(mode, {}, {}, true))
-                    if (key === 'heightTex' || key === 'tex') {
+                    if (key === 'heightTex' || key === 'colorTex') {
                         assert.match(await heightPanel.locator(`[data-param-key="${key}"]`).textContent(), /inline/,
                             'inline sources must not be mislabeled as none')
                         // The zoom the control holds after each choice, which the next choice keeps.

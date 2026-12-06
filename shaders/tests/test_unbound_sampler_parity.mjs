@@ -6,7 +6,7 @@
  * transparent black texture. WebGPU applied it to every texture binding of the
  * shader. WebGL2 bound only the samplers listed in pass.inputs, so a declared
  * sampler outside that list kept unit 0 and sampled the first input instead.
- * cellularAutomata3d and reactionDiffusion3d reach that state when `source` is
+ * cellularAutomata3d and reactionDiffusion3d reach that state when `seedVol` is
  * written read3d(vol0, geo0): seedTex is left out of pass.inputs, and at
  * weight 100 WebGL2 blended the state with itself while WebGPU blended it with
  * black.
@@ -56,7 +56,7 @@ solid(color: #804020).unboundSamplerFixture().write(o0)
 render(o0)`
 const volumeDsl = (effect, source) => `search synth3d, render
 noise3d(volumeSize: x32).write3d(vol0, geo0)
-${effect}(volumeSize: x32, source: ${source}, weight: 100).render3d().write(o0)
+${effect}(volumeSize: x32, seedVol: ${source}, weight: 100).render3d().write(o0)
 render(o0)`
 const CASES = [
     ['fixture', fixtureDsl, 2],
