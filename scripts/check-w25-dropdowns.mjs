@@ -38,7 +38,6 @@ export const APPROVED_DROPDOWN_EXCEPTIONS = Object.freeze(new Set([
     'synth/media.position',
     'synth/media.flip',
     'filter/flipMirror.mode',
-    'classicNoisedeck/bitEffects.colorScheme',
 ]))
 
 const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
@@ -228,16 +227,22 @@ export function checkDropdownSpec(effectId, paramName, spec, { baselineSpec = nu
     }
 
     if (APPROVED_DROPDOWN_EXCEPTIONS.has(label)) {
+        if (!isDeepStrictEqual(order, resolved.rawKeys)) {
+            problems.push(`${label}: approved semantic-order exception displayOrder must match choices key order`)
+        }
+        return { checked: true, problems, resolved }
+    }
+
+    if (resolved.headers.length > 0) {
+        // Grouped dropdown: displayOrder must match the declared group and choice order.
+        if (!isDeepStrictEqual(order, resolved.rawKeys)) {
+            problems.push(`${label}: grouped displayOrder must preserve declared section headers and choice order`)
+        }
         return { checked: true, problems, resolved }
     }
 
     if (seenHeaders.size > 0) {
-        // Grouped dropdown: preserve every section header declared in choices.
-        for (const existingHeader of resolved.headers) {
-            if (!seenHeaders.has(existingHeader)) {
-                problems.push(`${label}: grouped displayOrder dropped section header '${existingHeader}'`)
-            }
-        }
+        problems.push(`${label}: displayOrder declares section headers not present in choices`)
         return { checked: true, problems, resolved }
     }
 

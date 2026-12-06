@@ -129,8 +129,8 @@ test('catalog long dropdowns pass with every core effect clean and expectedFailu
     assert.deepEqual(waveFile.expectedFailures.dropdowns, report.failingEffects)
 
     // Verify all approved core exceptions are present and valid.
+    assert.equal(APPROVED_DROPDOWN_EXCEPTIONS.has('classicNoisedeck/bitEffects.colorScheme'), false)
     for (const key of APPROVED_DROPDOWN_EXCEPTIONS) {
-        if (key.startsWith('classicNoisedeck/')) continue
         const [id, param] = key.split('.')
         const def = baseline.metadata[id]?.definition
         assert.ok(def?.globals?.[param], `Approved exception ${key} missing from catalog`)
@@ -143,6 +143,28 @@ test('catalog long dropdowns pass with every core effect clean and expectedFailu
         encoding: 'utf8',
     })
     assert.equal(cli.status, 0, `${cli.stdout}\n${cli.stderr}`)
+})
+
+test('approved exceptions and grouped dropdowns enforce exact declared order and reject invented headers', () => {
+    const noiseDef = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/synth/noise/definition.json'), 'utf8'))
+    const reversedException = structuredClone(noiseDef.globals.type)
+    reversedException.displayOrder = [...reversedException.displayOrder].reverse()
+    const excRes = checkDropdownSpec('synth/noise', 'type', reversedException)
+    assert.ok(excRes.problems.some(p => /approved semantic-order exception/.test(p)), excRes.problems.join('\n'))
+
+    const textureDef = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/filter/texture/definition.json'), 'utf8'))
+    const inventedHeader = structuredClone(textureDef.globals.mode)
+    inventedHeader.displayOrder = ['All:', ...[...inventedHeader.displayOrder].reverse()]
+    const hdrRes = checkDropdownSpec('filter/texture', 'mode', inventedHeader)
+    assert.ok(hdrRes.problems.some(p => /not present in choices/.test(p)), hdrRes.problems.join('\n'))
+
+    const shape3dDef = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/synth3d/shape3d/definition.json'), 'utf8'))
+    const reorderedGroup = structuredClone(shape3dDef.globals.loopAOffset)
+    const idx = reorderedGroup.displayOrder.indexOf('sphere')
+    reorderedGroup.displayOrder.splice(idx, 1)
+    reorderedGroup.displayOrder.splice(2, 0, 'sphere')
+    const grpRes = checkDropdownSpec('synth3d/shape3d', 'loopAOffset', reorderedGroup)
+    assert.ok(grpRes.problems.some(p => /grouped displayOrder must preserve/.test(p)), grpRes.problems.join('\n'))
 })
 
 const isEntry = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
