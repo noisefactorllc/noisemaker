@@ -77,7 +77,7 @@ test('loopLevel is in Portable v2 schema, defaults to noise, and validates exact
         assert.ok(runtimeErrors.some((e) => /"loopLevel" must be one of: noise, exact/.test(e)))
     }
 
-    // No catalog effect declares loopLevel: exact in F3.
+    // No catalog effect declares loopLevel: exact.
     const catalog = await readPortableCatalog({ root: REPO_ROOT })
     const exactCatalog = catalog.filter((entry) => entry.definition.loopLevel === 'exact').map((entry) => entry.effectId)
     assert.deepEqual(exactCatalog, [])
