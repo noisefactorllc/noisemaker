@@ -179,12 +179,12 @@ export async function measureExactLoopSeam(dsl, {
  * across a loop and `clock.stepTime(N)` wraps back to 0. To observe the noise
  * terms apart from accumulated state:
  *   1. Reset simulation state and run `warmupSteps` identical steps to reach state S0.
- *   2. Execute one evaluation pass with `time = 0.0` (overriding stepTime and draw time) -> frame F0.
+ *   2. Execute one evaluation pass with `time = 0.0` (overriding stepTime and draw time) -> frame 0.
  *   3. Reset simulation state and run the same `warmupSteps` identical steps to reach identical S0.
- *   4. Execute one evaluation pass with `time = 1.0` -> frame F1.
- *   5. Compare F0 and F1 using `compareSeamFrames`.
+ *   4. Execute one evaluation pass with `time = 1.0` -> frame 1.
+ *   5. Compare frame 0 and frame 1 using `compareSeamFrames`.
  *
- * For stateless effects, renders directly at `time = 0.0` (F0) and `time = 1.0` (F1).
+ * For stateless effects, renders directly at `time = 0.0` (frame 0) and `time = 1.0` (frame 1).
  */
 export async function measureNoiseLoopSeam(dsl, {
     backend = 'both',
