@@ -11,6 +11,8 @@
  *   node shaders/tests/test_w25_noise_range_render.mjs [--backend webgl2|webgpu|both]
  */
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 import { measureEffectNoiseRange, readNoiseRangeCases } from '../../scripts/lib/w25-noise-range.mjs'
 import { PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
@@ -18,31 +20,29 @@ import { PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
 const backendArg = process.argv.indexOf('--backend')
 const backend = backendArg >= 0 ? process.argv[backendArg + 1] : 'both'
 
-function buildProbePackage({ func, scaled }) {
+export function buildProbePackage({ func, scaled }) {
     const scaleExprGlsl = scaled ? 'mix(1.0, 2.5, step(1.5, float(octaves)))' : '1.0'
-    const scaleExprWgsl = scaled ? 'select(1.0, 2.5, uniforms.octaves > 1)' : '1.0'
+    const scaleExprWgsl = scaled ? 'select(1.0, 2.5, octaves > 1)' : '1.0'
     return {
-        definition: {
-            format: PORTABLE_FORMAT,
-            version: PORTABLE_VERSION,
-            name: func,
-            namespace: 'user',
-            func,
-            globals: {
-                seed: { type: 'int', default: 1, uniform: 'seed', min: 1, max: 100 },
-                octaves: { type: 'int', default: 1, uniform: 'octaves', min: 1, max: 4 },
-            },
-            passes: {
-                main: {
-                    program: 'main',
-                    inputs: {},
-                    outputs: { fragColor: 'outputTex' },
-                },
+        format: PORTABLE_FORMAT,
+        version: PORTABLE_VERSION,
+        name: func,
+        namespace: 'user',
+        func,
+        globals: {
+            seed: { type: 'int', default: 1, uniform: 'seed', min: 1, max: 100 },
+            octaves: { type: 'int', default: 1, uniform: 'octaves', min: 1, max: 4 },
+        },
+        passes: {
+            main: {
+                program: 'main',
+                inputs: {},
+                outputs: { fragColor: 'outputTex' },
             },
         },
         shaders: {
-            glsl: {
-                main: `#version 300 es
+            main: {
+                glsl: `#version 300 es
 precision highp float;
 uniform vec2 resolution;
 uniform int seed;
@@ -57,18 +57,13 @@ void main() {
     fragColor = vec4(v, v * 0.9, v * 1.1, 1.0);
 }
 `,
-            },
-            wgsl: {
-                main: `struct Uniforms {
-    resolution: vec2<f32>,
-    seed: i32,
-    octaves: i32,
-}
-@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+                wgsl: `@group(0) @binding(0) var<uniform> resolution: vec2<f32>;
+@group(0) @binding(1) var<uniform> seed: i32;
+@group(0) @binding(2) var<uniform> octaves: i32;
 @fragment
 fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let uv = pos.xy / uniforms.resolution;
-    let s = f32(uniforms.seed) * 0.01;
+    let uv = pos.xy / resolution;
+    let s = f32(seed) * 0.01;
     let g = (uv.x * 2.0 - 1.0) * 0.5 + 0.5 + s * 0.05;
     let scale = ${scaleExprWgsl};
     let v = (g - 0.5) * scale + 0.5;
@@ -80,55 +75,65 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     }
 }
 
-const casesDoc = readNoiseRangeCases()
+async function main() {
+    const casesDoc = readNoiseRangeCases()
 
-// 1. Octave-scaling mutation probe must FAIL on both WebGL2 and WebGPU.
-const scaledPkg = buildProbePackage({ func: 'octaveScaleProbe', scaled: true })
-const scaledResult = await measureEffectNoiseRange('user/octaveScaleProbe', {
-    backend,
-    casesDoc: { ...casesDoc, resolution: [64, 64], seeds: [1, 7, 19] },
-    dslBuilder: ({ seed, octaves }) => `search user\noctaveScaleProbe(seed: ${seed}, octaves: ${octaves}).write(o0)\nrender(o0)`,
-    packageOverrides: [scaledPkg],
-})
-assert.equal(scaledResult.passed, false, `octave-scaling probe must fail: ${JSON.stringify(scaledResult)}`)
-for (const b of scaledResult.backends) {
-    assert.equal(b.passed, false, `octave-scaling probe must fail on ${b.backend}`)
-    assert.ok(b.violations.length > 0, `expected violations on ${b.backend}`)
-    console.log(`PASS octave-scaling mutation failed as expected (${b.backend}): violations=${b.violations.length}, format=${b.sampleMeta.format}`)
-}
+    // 1. Octave-scaling mutation probe must FAIL on both WebGL2 and WebGPU.
+    const scaledPkg = buildProbePackage({ func: 'octaveScaleProbe', scaled: true })
+    const scaledResult = await measureEffectNoiseRange('user/octaveScaleProbe', {
+        backend,
+        casesDoc: { ...casesDoc, resolution: [64, 64], seeds: [1, 7, 19] },
+        dslBuilder: ({ seed, octaves }) => `search user\noctaveScaleProbe(seed: ${seed}, octaves: ${octaves}).write(o0)\nrender(o0)`,
+        packageOverrides: [scaledPkg],
+    })
+    assert.equal(scaledResult.passed, false, `octave-scaling probe must fail: ${JSON.stringify(scaledResult)}`)
+    for (const b of scaledResult.backends) {
+        assert.equal(b.passed, false, `octave-scaling probe must fail on ${b.backend}`)
+        assert.ok(b.violations.length > 0, `expected violations on ${b.backend}`)
+        console.log(`PASS octave-scaling mutation failed as expected (${b.backend}): violations=${b.violations.length}, format=${b.sampleMeta.format}`)
+    }
 
-// 2. Clean normalized probe must PASS on both WebGL2 and WebGPU.
-const cleanPkg = buildProbePackage({ func: 'cleanRangeProbe', scaled: false })
-const cleanResult = await measureEffectNoiseRange('user/cleanRangeProbe', {
-    backend,
-    casesDoc: { ...casesDoc, resolution: [64, 64], seeds: [1, 7, 19] },
-    dslBuilder: ({ seed, octaves }) => `search user\ncleanRangeProbe(seed: ${seed}, octaves: ${octaves}).write(o0)\nrender(o0)`,
-    packageOverrides: [cleanPkg],
-})
-assert.equal(cleanResult.passed, true, `clean range probe must pass: ${JSON.stringify(cleanResult)}`)
-for (const b of cleanResult.backends) {
-    assert.equal(b.passed, true, `clean range probe must pass on ${b.backend}`)
-    console.log(`PASS clean normalized probe passed (${b.backend}): format=${b.sampleMeta.format}`)
-}
+    // 2. Clean normalized probe must PASS on both WebGL2 and WebGPU.
+    const cleanPkg = buildProbePackage({ func: 'cleanRangeProbe', scaled: false })
+    const cleanResult = await measureEffectNoiseRange('user/cleanRangeProbe', {
+        backend,
+        casesDoc: { ...casesDoc, resolution: [64, 64], seeds: [1, 7, 19] },
+        dslBuilder: ({ seed, octaves }) => `search user\ncleanRangeProbe(seed: ${seed}, octaves: ${octaves}).write(o0)\nrender(o0)`,
+        packageOverrides: [cleanPkg],
+    })
+    assert.equal(cleanResult.passed, true, `clean range probe must pass: ${JSON.stringify(cleanResult)}`)
+    for (const b of cleanResult.backends) {
+        assert.equal(b.passed, true, `clean range probe must pass on ${b.backend}`)
+        console.log(`PASS clean normalized probe passed (${b.backend}): format=${b.sampleMeta.format}`)
+    }
 
-// 3. synth3d/noise3d measures its volumeCache float atlas directly (not render3d).
-const volResult = await measureEffectNoiseRange('synth3d/noise3d', {
-    backend,
-    casesDoc: {
-        ...casesDoc,
-        seeds: [1, 7],
-        cases: {
-            'synth3d/noise3d': {
-                ...casesDoc.cases['synth3d/noise3d'],
-                octaves: [1, 2],
-                ridges: [false],
+    // 3. synth3d/noise3d measures its volumeCache float atlas directly (not render3d).
+    const volResult = await measureEffectNoiseRange('synth3d/noise3d', {
+        backend,
+        casesDoc: {
+            ...casesDoc,
+            seeds: [1, 7],
+            cases: {
+                'synth3d/noise3d': {
+                    ...casesDoc.cases['synth3d/noise3d'],
+                    octaves: [1, 2],
+                    ridges: [false],
+                },
             },
         },
-    },
-})
-assert.equal(volResult.measureTarget, 'volumeCache')
-for (const b of volResult.backends) {
-    assert.equal(b.sampleMeta.width, 32, `volumeCache x32 atlas width must be 32 on ${b.backend}, got ${b.sampleMeta.width}`)
-    assert.equal(b.sampleMeta.height, 1024, `volumeCache x32 atlas height must be 1024 on ${b.backend}, got ${b.sampleMeta.height}`)
-    console.log(`PASS synth3d/noise3d read raw volumeCache (${b.backend}): ${b.sampleMeta.width}x${b.sampleMeta.height} ${b.sampleMeta.format}`)
+    })
+    assert.equal(volResult.measureTarget, 'volumeCache')
+    for (const b of volResult.backends) {
+        assert.equal(b.sampleMeta.width, 32, `volumeCache x32 atlas width must be 32 on ${b.backend}, got ${b.sampleMeta.width}`)
+        assert.equal(b.sampleMeta.height, 1024, `volumeCache x32 atlas height must be 1024 on ${b.backend}, got ${b.sampleMeta.height}`)
+        console.log(`PASS synth3d/noise3d read raw volumeCache (${b.backend}): ${b.sampleMeta.width}x${b.sampleMeta.height} ${b.sampleMeta.format}`)
+    }
+}
+
+const isEntry = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+if (isEntry) {
+    main().catch((error) => {
+        console.error(error?.stack || error?.message || String(error))
+        process.exit(1)
+    })
 }

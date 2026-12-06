@@ -25,6 +25,8 @@ import {
     validateNoiseRangeTolerances,
     validateW25Ratchet,
 } from '../../scripts/lib/w25-waves.mjs'
+import { normalizePortableDefinition } from '../src/portable/definition.js'
+import { buildProbePackage } from './test_w25_noise_range_render.mjs'
 
 const MUTATION = JSON.parse(
     fs.readFileSync(path.join(REPO_ROOT, 'shaders/tests/fixtures/w25/mutations/noise-range-octave-scale.json'), 'utf8'),
@@ -106,8 +108,8 @@ test('noise-range cases cover exact scopeSets.noiseRange and synth3d/noise3d tar
     assert.deepEqual(casesDoc.channels, ['r', 'g', 'b'])
     assert.deepEqual(casesDoc.percentiles, { low: 0.005, high: 0.995 })
 
-    // Template rendering substitutes seed, octaves, and ridges cleanly,
-    // and every case's first grid entry is the reference setting (1 octave, no ridges).
+        // Template rendering substitutes seed, octaves, and ridges cleanly,
+        // and every case's first grid entry is the reference setting (1 octave, no ridges).
     for (const [id, spec] of Object.entries(casesDoc.cases)) {
         if (spec.dslTemplate.includes('{octaves}')) {
             assert.equal(spec.octaves[0], 1, `${id}: first octave entry must be reference 1`)
@@ -121,6 +123,16 @@ test('noise-range cases cover exact scopeSets.noiseRange and synth3d/noise3d tar
             ridges: spec.ridges[0],
         })
         assert.equal(/\{(?:seed|octaves|ridges)\}/.test(dsl), false, `unsubstituted placeholder in ${id}`)
+    }
+    // Render probe packages normalize cleanly with flat definition + shaders[program].
+    for (const [func, scaled] of [['octaveScaleProbe', true], ['cleanRangeProbe', false]]) {
+        const pkg = buildProbePackage({ func, scaled })
+        const norm = normalizePortableDefinition(pkg, { loadedShaders: true })
+        assert.deepEqual(norm.diagnostics, [], `${func}: ${JSON.stringify(norm.diagnostics)}`)
+        assert.equal(norm.definition.func, func)
+        assert.deepEqual(Object.keys(norm.definition.shaders), ['main'])
+        assert.equal(typeof norm.definition.shaders.main.glsl, 'string')
+        assert.equal(typeof norm.definition.shaders.main.wgsl, 'string')
     }
 })
 
