@@ -151,16 +151,16 @@
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 2020,
-          "sha256": "1e9c1a08056a3caf3c11f3cdf76ab72be0df82d45118eb4544ab49b4951eeb7d"
+          "uniqueColors": 2139,
+          "sha256": "b81b6e3527730b78e3b92d27b8aa4b032348cc1c57aa71130c8359f26d1b289c"
         },
         "webgpu": {
           "method": "toBlob",
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 2020,
-          "sha256": "8140423116d686c0054ec5c9444e5a40a9c7fdcdfd91e9898ee3dc74ad38ffc0"
+          "uniqueColors": 2140,
+          "sha256": "9994865947bd8899c9c06423099a789a2301cc65c9124e7d5007701d364e2036"
         }
       },
       "shaders/tests/fixtures/wide-gamut/cases/curated/1feolq.json": {
@@ -801,16 +801,16 @@
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 27,
-          "sha256": "d8e97c5d83d3779c6df677dd8f02bacb1c3357f4613473cf043a2befb4256c2b"
+          "uniqueColors": 29,
+          "sha256": "2f3624f76da456dc6641f5d37840dae7b640e232f7bedfac9518223ab16744c7"
         },
         "webgpu": {
           "method": "toBlob",
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 27,
-          "sha256": "98624ca91f32430e575f5c4e17255a79841d48a1698f891fc1030cea625d6cce"
+          "uniqueColors": 29,
+          "sha256": "c4862446afbc7c2077142b5bc2275799f3da53909be1779b1fd56136a434b1e0"
         }
       },
       "shaders/tests/fixtures/wide-gamut/cases/curated/clf2jw.json": {
@@ -1379,16 +1379,16 @@
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 4062,
-          "sha256": "9df07cfdaab5bb66cc6eabb3905ce94e01007c31d971a090c18bf6a52f926390"
+          "uniqueColors": 4050,
+          "sha256": "c22638a73e069c16a2bab73f4093d4c5ecdc1f855f7ba29b9e34764de82e0c96"
         },
         "webgpu": {
           "method": "toBlob",
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 4062,
-          "sha256": "d440d8d1107a863821e1d0f3747cc1ce66b1a1b82a43c969b9572e7cc4e3ca76"
+          "uniqueColors": 4050,
+          "sha256": "e1ee796cf9c739bc01d490d9c5d542fa0d37e8145361b8d55d4ed8533e2ad346"
         }
       },
       "shaders/tests/fixtures/wide-gamut/cases/curated/kgbx4w.json": {
@@ -2217,16 +2217,16 @@
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 976,
-          "sha256": "245f19a2df69e133fa1df53d9cb1c7a1ddfac4ca5035eed582cc53a5018dcabc"
+          "uniqueColors": 981,
+          "sha256": "08e04a5b60597656785604fb43baa5827833aa9eed893146f39d78d474d8403c"
         },
         "webgpu": {
           "method": "toBlob",
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 976,
-          "sha256": "31283f64ecbcffd9ffacbee913977ed30ed7efc6814f0cd8ea55dc5a5488189b"
+          "uniqueColors": 981,
+          "sha256": "466fc79ec5154d41f26006271d788e7378dee0a1df0b3a6642a34ff944d3f1fa"
         }
       },
       "shaders/tests/fixtures/wide-gamut/cases/curated/txgb7g.json": {
@@ -2487,16 +2487,16 @@
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 3014,
-          "sha256": "5a20a02da70670043628197ab92dd45c50c0756e04f08799eb4ea6754dbc2a1a"
+          "uniqueColors": 2997,
+          "sha256": "bf6f32a436f9d5ae22d466e89fb753787f268c6d43b8ca9cb03b3dbebe69ddc6"
         },
         "webgpu": {
           "method": "toBlob",
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 3014,
-          "sha256": "a8b36c81459496dbfd2d382613cd30adfc699dff110164972d7d741c3d32435e"
+          "uniqueColors": 2997,
+          "sha256": "361a0229a9463bdeb65cb526b611c659355a1106d1b10c783905d3226ef92ab6"
         }
       },
       "shaders/tests/fixtures/wide-gamut/cases/curated/vzwbfa.json": {
@@ -2667,16 +2667,16 @@
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 3991,
-          "sha256": "13e6448981f339946f9ed7b80baed917e55c84401048a17bbb514d68e37a61d5"
+          "uniqueColors": 3989,
+          "sha256": "ee0229297d23f3b84c0310fb9bad16c683df375de259a8174e4df04531f30be4"
         },
         "webgpu": {
           "method": "toBlob",
           "width": 64,
           "height": 64,
           "nonzeroRgbPixels": 4096,
-          "uniqueColors": 3991,
-          "sha256": "8e1832d0235e2a85eee4c2ab926c27d530046233347b08b523999fb7d231d97b"
+          "uniqueColors": 3989,
+          "sha256": "1a4f55126951d321aae70a4142a97234475523a4ee8e68493c83acae4aa27f61"
         }
       },
       "shaders/tests/fixtures/wide-gamut/cases/curated/yiui8q.json": {
