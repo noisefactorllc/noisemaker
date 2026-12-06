@@ -779,6 +779,168 @@
       "change": "changed",
       "commit": "2431b9b37d81a34b0090673090b35ea00ad7b184",
       "reason": "add dropdown displayOrder metadata"
+    },
+    {
+      "effectId": "filter/bloom",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "filter/blur",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "filter/historicPalette",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "filter/lighting",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "filter/palette",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "filter/pixelSort",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "filter/seamless",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "filter/tetraColorArray",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "filter/tetraCosine",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "filter/text",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "filter/tile",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "filter/wormhole",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "filter3d/flow3d",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "filter3d/palette3d",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "points/dla",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "points/flock",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "points/flow",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "points/heightGrid",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "points/hydraulic",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "points/lenia",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "points/life",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "points/physarum",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "render/meshRender",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "render/renderLandscape3d",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "render/renderLit3d",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "synth/modPattern",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
+    },
+    {
+      "effectId": "synth/osc2d",
+      "change": "changed",
+      "commit": "51d0823f9e899fa08e859d771b71702234016ec0",
+      "reason": "declare discrete integer parameters and revision 3 default programs"
     }
   ],
   "exportKinds": [
@@ -7891,7 +8053,7 @@
             }
           },
           "radius": {
-            "type": "float",
+            "type": "int",
             "default": 32,
             "uniform": "radius",
             "min": 1,
@@ -8050,7 +8212,7 @@
         ],
         "globals": {
           "radiusX": {
-            "type": "float",
+            "type": "int",
             "default": 5,
             "uniform": "radiusX",
             "min": 0,
@@ -8063,7 +8225,7 @@
             }
           },
           "radiusY": {
-            "type": "float",
+            "type": "int",
             "default": 5,
             "uniform": "radiusY",
             "min": 0,
@@ -14014,7 +14176,7 @@
             }
           },
           "offset": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "uniform": "offset",
             "min": 0,
@@ -15131,7 +15293,7 @@
             }
           },
           "shininess": {
-            "type": "float",
+            "type": "int",
             "default": 64,
             "uniform": "shininess",
             "min": 8,
@@ -17085,7 +17247,7 @@
             }
           },
           "offset": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "uniform": "offset",
             "min": 0,
@@ -17801,7 +17963,7 @@
         ],
         "globals": {
           "angled": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "uniform": "angled",
             "min": -180,
@@ -20664,7 +20826,7 @@
             }
           },
           "repeat": {
-            "type": "float",
+            "type": "int",
             "default": 2,
             "min": 1,
             "max": 10,
@@ -23742,7 +23904,7 @@
             }
           },
           "repeat": {
-            "type": "float",
+            "type": "int",
             "default": 1,
             "uniform": "repeat",
             "min": 0,
@@ -23754,7 +23916,7 @@
               4,
               5
             ],
-            "step": 0.01,
+            "step": 1,
             "ui": {
               "label": "repeat",
               "control": "slider",
@@ -24170,7 +24332,7 @@
             }
           },
           "repeat": {
-            "type": "float",
+            "type": "int",
             "default": 1,
             "uniform": "repeat",
             "min": 0,
@@ -24182,7 +24344,7 @@
               4,
               5
             ],
-            "step": 0.01,
+            "step": 1,
             "ui": {
               "label": "repeat",
               "control": "slider",
@@ -24445,7 +24607,7 @@
             }
           },
           "rotation": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "min": -180,
             "max": 180,
@@ -24961,7 +25123,7 @@
             }
           },
           "angle": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "min": 0,
             "max": 360,
@@ -24974,7 +25136,7 @@
             }
           },
           "repeat": {
-            "type": "float",
+            "type": "int",
             "default": 2,
             "min": 1,
             "max": 10,
@@ -26616,7 +26778,7 @@
             }
           },
           "rotation": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "uniform": "rotation",
             "min": -180,
@@ -26943,7 +27105,7 @@
             }
           },
           "density": {
-            "type": "float",
+            "type": "int",
             "default": 20,
             "uniform": "density",
             "min": 1,
@@ -26991,7 +27153,7 @@
             }
           },
           "intensity": {
-            "type": "float",
+            "type": "int",
             "default": 90,
             "uniform": "intensity",
             "min": 0,
@@ -27003,7 +27165,7 @@
             }
           },
           "inputIntensity": {
-            "type": "float",
+            "type": "int",
             "default": 50,
             "uniform": "inputIntensity",
             "min": 0,
@@ -27015,7 +27177,7 @@
             }
           },
           "lifetime": {
-            "type": "float",
+            "type": "int",
             "default": 30,
             "uniform": "lifetime",
             "min": 0,
@@ -27389,7 +27551,7 @@
             }
           },
           "offset": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "uniform": "offset",
             "min": 0,
@@ -31125,7 +31287,7 @@
             }
           },
           "stride": {
-            "type": "float",
+            "type": "int",
             "default": 15,
             "uniform": "stride",
             "min": 1,
@@ -31138,7 +31300,7 @@
             }
           },
           "inputWeight": {
-            "type": "float",
+            "type": "int",
             "default": 15,
             "uniform": "inputWeight",
             "min": 0,
@@ -31443,7 +31605,7 @@
             }
           },
           "perceptionRadius": {
-            "type": "float",
+            "type": "int",
             "default": 50,
             "uniform": "perceptionRadius",
             "min": 10,
@@ -31456,7 +31618,7 @@
             }
           },
           "separationRadius": {
-            "type": "float",
+            "type": "int",
             "default": 25,
             "uniform": "separationRadius",
             "min": 5,
@@ -31509,7 +31671,7 @@
             }
           },
           "wallMargin": {
-            "type": "float",
+            "type": "int",
             "default": 50,
             "uniform": "wallMargin",
             "min": 10,
@@ -31719,7 +31881,7 @@
             }
           },
           "stride": {
-            "type": "float",
+            "type": "int",
             "default": 10,
             "uniform": "stride",
             "min": 1,
@@ -31768,7 +31930,7 @@
             }
           },
           "inputWeight": {
-            "type": "float",
+            "type": "int",
             "default": 100,
             "uniform": "inputWeight",
             "min": 0,
@@ -31937,7 +32099,7 @@
             }
           },
           "gridScale": {
-            "type": "float",
+            "type": "int",
             "default": 80,
             "min": 1,
             "max": 400,
@@ -32015,7 +32177,7 @@
           "source",
           "terrain"
         ],
-        "defaultProgram": "search synth, points, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)"
+        "defaultProgram": "search synth, points, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)"
       }
     },
     "points/hydraulic": {
@@ -32111,7 +32273,7 @@
             }
           },
           "stride": {
-            "type": "float",
+            "type": "int",
             "default": 10,
             "uniform": "stride",
             "min": 1,
@@ -32144,7 +32306,7 @@
             }
           },
           "inputWeight": {
-            "type": "float",
+            "type": "int",
             "default": 100,
             "uniform": "inputWeight",
             "min": 0,
@@ -32410,7 +32572,7 @@
             }
           },
           "searchRadius": {
-            "type": "float",
+            "type": "int",
             "default": 25,
             "uniform": "searchRadius",
             "min": 5,
@@ -32750,7 +32912,7 @@
             }
           },
           "matrixSeed": {
-            "type": "float",
+            "type": "int",
             "default": 42,
             "uniform": "matrixSeed",
             "inheritsSeed": true,
@@ -33038,7 +33200,7 @@
             }
           },
           "inputWeight": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "uniform": "inputWeight",
             "min": 0,
@@ -34011,7 +34173,7 @@
             }
           },
           "shininess": {
-            "type": "float",
+            "type": "int",
             "default": 32,
             "min": 1,
             "max": 256,
@@ -37495,7 +37657,7 @@
         },
         "outputTex3d": "inputTex3d",
         "outputGeo": "screenGeoBuffer",
-        "defaultProgram": "search synth, synth3d, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)"
+        "defaultProgram": "search synth, synth3d, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)"
       }
     },
     "render/renderLit3d": {
@@ -37743,7 +37905,7 @@
             }
           },
           "shininess": {
-            "type": "float",
+            "type": "int",
             "default": 32,
             "min": 1,
             "max": 256,
@@ -41431,7 +41593,7 @@
             }
           },
           "repeat1": {
-            "type": "float",
+            "type": "int",
             "default": 5,
             "min": 0,
             "max": 20,
@@ -41440,7 +41602,8 @@
             "ui": {
               "label": "repeat1",
               "category": "layer 1"
-            }
+            },
+            "step": 1
           },
           "shape2": {
             "type": "int",
@@ -41471,7 +41634,7 @@
             }
           },
           "repeat2": {
-            "type": "float",
+            "type": "int",
             "default": 8,
             "min": 0,
             "max": 10,
@@ -41480,7 +41643,8 @@
             "ui": {
               "label": "repeat2",
               "category": "layer 2"
-            }
+            },
+            "step": 1
           },
           "shape3": {
             "type": "int",
@@ -41511,8 +41675,8 @@
             }
           },
           "repeat3": {
-            "type": "float",
-            "default": 1.5,
+            "type": "int",
+            "default": 2,
             "min": 0,
             "max": 5,
             "randMax": 3,
@@ -41520,7 +41684,8 @@
             "ui": {
               "label": "repeat3",
               "category": "layer 3"
-            }
+            },
+            "step": 1
           },
           "blend": {
             "type": "int",
@@ -42989,7 +43154,7 @@
             }
           },
           "rotation": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "min": -180,
             "max": 180,

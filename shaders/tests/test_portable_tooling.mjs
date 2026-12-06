@@ -666,7 +666,7 @@ test('Shade\'s vendored reader keeps every field of a version 2 catalog definiti
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-shade-legacy-'))
     const legacyRoot = path.join(scratch, 'effects')
     try {
-        for (const id of ['synth/noise', 'classicNoisedeck/cellNoise', 'filter3d/flow3d']) {
+        for (const id of ['synth/noise', 'classicNoisedeck/cellNoise', 'synth3d/noise3d']) {
             const dir = legacyEffect(legacyRoot, id)
             assert.equal(fs.existsSync(path.join(dir, 'definition.json')), false, `${id}: pinned legacy baseline has no definition.json`)
             const legacy = await loadEffectDefinition(dir)
