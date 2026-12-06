@@ -179,9 +179,9 @@ test('migrate() rewrites all 45 renamed input-texture parameters cleanly and ide
         assert.equal(second.source, first.source)
     }
 
-    // Combined MV1 + F7 migration from 1.x classicNoisedeck.coalesce(tex: ...)
-    const legacyMv1F7 = 'search synth, classicNoisedeck\nnoise().write(o1)\nnoise().coalesce(tex: read(o1)).write(o0)\nrender(o0)'
-    const combined = migrate(legacyMv1F7)
+    // Combined namespace-move and input-texture-rename migration from 1.x classicNoisedeck.coalesce(tex: ...)
+    const legacyMovedRenamed = 'search synth, classicNoisedeck\nnoise().write(o1)\nnoise().coalesce(tex: read(o1)).write(o0)\nrender(o0)'
+    const combined = migrate(legacyMovedRenamed)
     assert.match(combined.source, /from\(mixer, coalesce\(blendTex: read\(o1\)\)\)/)
     assert.equal(migrate(combined.source).changed, false)
 })
@@ -234,7 +234,7 @@ test('draw keys preserve the first name in the rename chain on both C7-migrated 
         'pick() random draw on renamed surface param draws identically on both paths'
     )
 
-    // Case 3: MV1-moved + F7-renamed effect (coalesce) with inline Chain arg.
+    // Case 3: moved and input-renamed effect (coalesce) with inline Chain arg.
     const aliasedCoalesce = [
         'search synth, mixer, filter',
         'seed 123',
@@ -252,7 +252,7 @@ test('draw keys preserve the first name in the rename chain on both C7-migrated 
     assert.deepEqual(
         compiledMigratedCoalesce.plans[0].chain.map(s => ({ op: s.op, args: s.args })),
         compiledAliasCoalesce.plans[0].chain.map(s => ({ op: s.op, args: s.args })),
-        'chained MV1 + F7 inline subchain draws identically on both paths'
+        'chained namespace-moved and input-renamed inline subchain draws identically on both paths'
     )
 })
 
