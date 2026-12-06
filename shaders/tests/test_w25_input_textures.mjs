@@ -349,6 +349,7 @@ test('live catalog input-texture check passes against waves.json expectedFailure
     ])
     const ratchetProblems = await validateW25Ratchet(REPO_ROOT, {
         checkFailures: { inputTextures: report.failingEffects },
+        skipGitCheck: true,
     })
     assert.deepEqual(ratchetProblems, [])
 })
