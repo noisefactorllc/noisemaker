@@ -171,7 +171,8 @@ const testEntries = [
   { file: 'shaders/tests/test_w25_dropdowns.mjs', parity: false },
   { file: 'shaders/tests/test_w25_discrete_ints.mjs', parity: false },
   { file: 'shaders/tests/test_w25_tiling.mjs', parity: false },
-  { file: 'shaders/tests/test_w25_input_textures.mjs', parity: false }
+  { file: 'shaders/tests/test_w25_input_textures.mjs', parity: false },
+  { file: 'shaders/tests/test_w25_integer_hash.mjs', parity: false }
 ]
 
 const skipParity = process.argv.includes('--skip-parity')

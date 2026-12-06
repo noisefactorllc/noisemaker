@@ -20,6 +20,7 @@ import { fileURLToPath } from 'url'
 import { build } from 'esbuild'
 import { minifyShader } from './shader-minifier.js'
 import { assertNativeCatalogIfRetired } from './lib/portable-catalog.mjs'
+import { resolvePackageIncludes } from '../shaders/src/portable/includes.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
@@ -255,7 +256,7 @@ function loadEffectShaders(namespace, effectName, manifest, minifyShaders) {
     if (!effectManifest) return {}
 
     const shaders = {}
-
+    const stageEntries = []
     const maybeMinify = (src) => (minifyShaders ? minifyShader(src) : src)
 
     // Load GLSL shaders
@@ -265,15 +266,24 @@ function loadEffectShaders(namespace, effectName, manifest, minifyShaders) {
 
             if (info === 'combined') {
                 const src = readShaderSource(path.join(effectDir, 'glsl', `${prog}.glsl`))
-                if (src) shaders[prog].glsl = maybeMinify(src)
+                if (src) {
+                    shaders[prog].glsl = src
+                    stageEntries.push({ stagePath: `glsl/${prog}.glsl`, language: 'glsl', program: prog, key: 'glsl', source: src })
+                }
             } else if (typeof info === 'object') {
                 if (info.v) {
                     const src = readShaderSource(path.join(effectDir, 'glsl', `${prog}.vert`))
-                    if (src) shaders[prog].vertex = maybeMinify(src)
+                    if (src) {
+                        shaders[prog].vertex = src
+                        stageEntries.push({ stagePath: `glsl/${prog}.vert`, language: 'glsl', program: prog, key: 'vertex', source: src })
+                    }
                 }
                 if (info.f) {
                     const src = readShaderSource(path.join(effectDir, 'glsl', `${prog}.frag`))
-                    if (src) shaders[prog].fragment = maybeMinify(src)
+                    if (src) {
+                        shaders[prog].fragment = src
+                        stageEntries.push({ stagePath: `glsl/${prog}.frag`, language: 'glsl', program: prog, key: 'fragment', source: src })
+                    }
                 }
             }
         }
@@ -286,7 +296,44 @@ function loadEffectShaders(namespace, effectName, manifest, minifyShaders) {
 
             if (info === 1 || info === 'combined') {
                 const src = readShaderSource(path.join(effectDir, 'wgsl', `${prog}.wgsl`))
-                if (src) shaders[prog].wgsl = maybeMinify(src)
+                if (src) {
+                    shaders[prog].wgsl = src
+                    stageEntries.push({ stagePath: `wgsl/${prog}.wgsl`, language: 'wgsl', program: prog, key: 'wgsl', source: src })
+                }
+            }
+        }
+    }
+
+    // Resolve declared shared/#include dependencies before shader minification
+    // and inlining so built bundles carry expanded source with no runtime fetch.
+    const declaredIncludes = Array.isArray(effectManifest.includes) ? effectManifest.includes : []
+    if (declaredIncludes.length > 0) {
+        const sharedFileMap = new Map()
+        for (const inc of declaredIncludes) {
+            const fullPath = path.join(shadersDir, inc)
+            if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+                throw new Error(`${effectId}: missing shared shader shaders/${inc}`)
+            }
+            sharedFileMap.set(inc, new Uint8Array(fs.readFileSync(fullPath)))
+        }
+        const resolved = resolvePackageIncludes({
+            stageEntries,
+            declaredIncludes,
+            fileMap: sharedFileMap,
+        })
+        if (resolved.diagnostics.length > 0) {
+            const detail = resolved.diagnostics.map((d) => `${d.message} (${d.path})`).join('; ')
+            throw new Error(`${effectId}: shader include resolution failed: ${detail}`)
+        }
+        for (const entry of stageEntries) {
+            shaders[entry.program][entry.key] = resolved.expandedByStagePath.get(entry.stagePath)
+        }
+    }
+
+    if (minifyShaders) {
+        for (const stages of Object.values(shaders)) {
+            for (const [stageKey, src] of Object.entries(stages)) {
+                stages[stageKey] = maybeMinify(src)
             }
         }
     }

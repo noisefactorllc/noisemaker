@@ -113,6 +113,13 @@
         "$ref": "#/$defs/capability"
       }
     },
+    "includes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^shared/.+\\.(?:glsl|wgsl)$"
+      }
+    },
     "starter": {
       "type": "boolean"
     }

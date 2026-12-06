@@ -91,6 +91,16 @@ export { featureStability, listFeatures } from './stability.js'
 // in the engine's registry when this module loads.
 export { normalizePortableDefinition, toPortablePackage } from './portable/definition.js'
 export { loadPortablePackage, packageFiles, fileMapFromZip, readFileMap, normalizePackagePath } from './portable/package.js'
+export {
+    SHARED_DIRECTORY,
+    INCLUDE_DIGEST_DOMAIN,
+    compareUtf8Bytes,
+    validateDeclaredIncludes,
+    scanIncludeDirectives,
+    resolveStageIncludes,
+    resolvePackageIncludes,
+    computeStageIncludeDigest,
+} from './portable/includes.js'
 export { normalizeCapabilityDescriptor, checkCapabilityDeclarations } from './portable/descriptor.js'
 export {
     registerPortableCapability,

@@ -5,7 +5,7 @@
  * definition.json as from its legacy definition.js.
  */
 
-import { readdirSync, existsSync, writeFileSync, statSync } from 'fs';
+import { readdirSync, readFileSync, existsSync, writeFileSync, statSync } from 'fs';
 import { resolve, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { assertNativeCatalogIfRetired, baselineExportShapes, readCatalogMetadata } from '../../scripts/lib/portable-catalog.mjs';
@@ -152,6 +152,18 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, { exportShapes =
                 effectManifest.hidden = true;
                 const deprecatedBy = text(definition.deprecatedBy);
                 if (deprecatedBy) effectManifest.deprecatedBy = deprecatedBy;
+            }
+
+            const defJsonPath = join(effectDir, 'definition.json');
+            if (existsSync(defJsonPath)) {
+                try {
+                    const rawDef = JSON.parse(readFileSync(defJsonPath, 'utf8'));
+                    if (Array.isArray(rawDef?.includes) && rawDef.includes.length > 0) {
+                        effectManifest.includes = [...rawDef.includes];
+                    }
+                } catch {
+                    // Invalid JSON is reported by readCatalogMetadata above.
+                }
             }
 
             manifest[effectId] = effectManifest;

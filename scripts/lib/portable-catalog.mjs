@@ -133,6 +133,33 @@ export function readDefinitionJson(dir, { catalog = false } = {}) {
         } catch {
             // The package loader reports what is wrong with it.
         }
+        if (raw && typeof raw === 'object' && !Array.isArray(raw) && Array.isArray(raw.includes) && raw.includes.length > 0) {
+            const shadersRoot = path.join(REPO_ROOT, 'shaders')
+            for (const inc of raw.includes) {
+                if (typeof inc !== 'string' || !inc.startsWith('shared/')) continue
+                const catalogShared = path.join(shadersRoot, inc)
+                if (!fs.existsSync(catalogShared) || !fs.statSync(catalogShared).isFile()) {
+                    return {
+                        definition: null,
+                        shaders: null,
+                        diagnostics: [{ code: 'missing-include', path: inc, message: `missing catalog shared shader shaders/${inc}` }],
+                    }
+                }
+                const catalogBytes = new Uint8Array(fs.readFileSync(catalogShared))
+                if (files.has(inc)) {
+                    const existingBytes = files.get(inc)
+                    if (existingBytes.length !== catalogBytes.length || existingBytes.some((b, i) => b !== catalogBytes[i])) {
+                        return {
+                            definition: null,
+                            shaders: null,
+                            diagnostics: [{ code: 'mismatched-include', path: inc, message: `${inc} bytes differ from catalog shaders/${inc}` }],
+                        }
+                    }
+                } else {
+                    files.set(inc, catalogBytes)
+                }
+            }
+        }
         if (raw && typeof raw === 'object' && !Array.isArray(raw) && Object.hasOwn(raw, 'paramAliases')) {
             aliases = raw.paramAliases
             delete raw.paramAliases

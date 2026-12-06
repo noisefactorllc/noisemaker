@@ -1,0 +1,6 @@
+{
+  "description": "Mutation fixture: adding a fract(sin(...)) float hash to an effect fails the integer-math scan and ratchet",
+  "effectId": "filter/cleanFixture",
+  "cleanGlsl": "#version 300 es\nprecision highp float;\n#include \"shared/hash.glsl\"\nout vec4 fragColor;\nvoid main() {\n    uint h = nm_hash_uvec2(uvec2(uint(gl_FragCoord.x), uint(gl_FragCoord.y)));\n    fragColor = vec4(nm_hash_to_unorm(h), 0.0, 0.0, 1.0);\n}\n",
+  "mutatedGlsl": "#version 300 es\nprecision highp float;\nout vec4 fragColor;\nfloat badHash(vec2 p) {\n    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);\n}\nvoid main() {\n    fragColor = vec4(badHash(gl_FragCoord.xy), 0.0, 0.0, 1.0);\n}\n"
+}

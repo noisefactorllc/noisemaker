@@ -44,6 +44,8 @@ import { ViewContext } from './view-context.js'
 import { normalizePortableDefinition } from '../portable/definition.js'
 import { defaultCapabilityRegistry } from '../portable/capabilities.js'
 import { abortPortableEffect, instantiatePortableEffect } from '../portable/instantiate.js'
+import { loadPortablePackage } from '../portable/package.js'
+import { resolvePackageIncludes, scanIncludeDirectives } from '../portable/includes.js'
 import '../portable/providers/index.js'
 
 let sceneModules = null
@@ -2703,48 +2705,129 @@ export class CanvasRenderer {
 
         const shaderPromises = []
 
+        const declaredIncludes = Array.isArray(effectManifest.includes) ? effectManifest.includes : []
+        const fatalDecoder = new TextDecoder('utf-8', { fatal: true })
+        const fetchStageBytes = async (url, required = false) => {
+            const res = await fetch(url)
+            if (!res.ok) {
+                if (required) throw new Error(`Failed to fetch shader file ${url} (HTTP ${res.status})`)
+                return null
+            }
+            if (typeof res.arrayBuffer === 'function') {
+                const bytes = new Uint8Array(await res.arrayBuffer())
+                let text
+                try {
+                    text = fatalDecoder.decode(bytes)
+                } catch {
+                    throw new Error(`Invalid UTF-8 in shader file ${url}`)
+                }
+                return { bytes, text }
+            }
+            const text = await res.text()
+            return { bytes: new TextEncoder().encode(text), text }
+        }
+
+        const loadedBuckets = {}
+        const stageEntries = []
+        const seenStages = new Set()
+
         for (const pass of instance.passes) {
             if (!pass.program) continue
 
             const prog = pass.program
-            const shaderBucket = instance.shaders[prog] ?? (instance.shaders[prog] = {})
+            const shaderBucket = loadedBuckets[prog] ?? (loadedBuckets[prog] = {})
 
             // GLSL loading
             const glslInfo = effectManifest.glsl?.[prog]
             if (glslInfo === 'combined') {
-                shaderPromises.push(
-                    fetch(`${basePath}/glsl/${prog}.glsl`)
-                        .then(res => res.ok ? res.text() : null)
-                        .then(text => { if (text) shaderBucket.glsl = text })
-                )
-            } else if (glslInfo) {
-                if (glslInfo.v) {
+                const stagePath = `glsl/${prog}.glsl`
+                if (!seenStages.has(stagePath)) {
+                    seenStages.add(stagePath)
                     shaderPromises.push(
-                        fetch(`${basePath}/glsl/${prog}.vert`)
-                            .then(res => res.ok ? res.text() : null)
-                            .then(text => { if (text) shaderBucket.vertex = text })
+                        fetchStageBytes(`${basePath}/${stagePath}`, declaredIncludes.length > 0)
+                            .then((res) => {
+                                if (!res) return
+                                shaderBucket.glsl = res.text
+                                stageEntries.push({ stagePath, language: 'glsl', program: prog, key: 'glsl', source: res.text })
+                            })
                     )
                 }
+            } else if (glslInfo) {
+                if (glslInfo.v) {
+                    const stagePath = `glsl/${prog}.vert`
+                    if (!seenStages.has(stagePath)) {
+                        seenStages.add(stagePath)
+                        shaderPromises.push(
+                            fetchStageBytes(`${basePath}/${stagePath}`, declaredIncludes.length > 0)
+                                .then((res) => {
+                                    if (!res) return
+                                    shaderBucket.vertex = res.text
+                                    stageEntries.push({ stagePath, language: 'glsl', program: prog, key: 'vertex', source: res.text })
+                                })
+                        )
+                    }
+                }
                 if (glslInfo.f) {
-                    shaderPromises.push(
-                        fetch(`${basePath}/glsl/${prog}.frag`)
-                            .then(res => res.ok ? res.text() : null)
-                            .then(text => { if (text) shaderBucket.fragment = text })
-                    )
+                    const stagePath = `glsl/${prog}.frag`
+                    if (!seenStages.has(stagePath)) {
+                        seenStages.add(stagePath)
+                        shaderPromises.push(
+                            fetchStageBytes(`${basePath}/${stagePath}`, declaredIncludes.length > 0)
+                                .then((res) => {
+                                    if (!res) return
+                                    shaderBucket.fragment = res.text
+                                    stageEntries.push({ stagePath, language: 'glsl', program: prog, key: 'fragment', source: res.text })
+                                })
+                        )
+                    }
                 }
             }
 
             // WGSL loading
             if (effectManifest.wgsl?.[prog]) {
-                shaderPromises.push(
-                    fetch(`${basePath}/wgsl/${prog}.wgsl`)
-                        .then(res => res.ok ? res.text() : null)
-                        .then(text => { if (text) shaderBucket.wgsl = text })
-                )
+                const stagePath = `wgsl/${prog}.wgsl`
+                if (!seenStages.has(stagePath)) {
+                    seenStages.add(stagePath)
+                    shaderPromises.push(
+                        fetchStageBytes(`${basePath}/${stagePath}`, declaredIncludes.length > 0)
+                            .then((res) => {
+                                if (!res) return
+                                shaderBucket.wgsl = res.text
+                                stageEntries.push({ stagePath, language: 'wgsl', program: prog, key: 'wgsl', source: res.text })
+                            })
+                    )
+                }
             }
         }
 
+        const sharedFileMap = new Map()
+        for (const incPath of declaredIncludes) {
+            shaderPromises.push(
+                fetchStageBytes(`${this._basePath}/${incPath}`, true)
+                    .then((res) => { sharedFileMap.set(incPath, res.bytes) })
+            )
+        }
+
         await Promise.all(shaderPromises)
+
+        if (declaredIncludes.length > 0) {
+            const resolved = resolvePackageIncludes({
+                stageEntries,
+                declaredIncludes,
+                fileMap: sharedFileMap,
+            })
+            if (resolved.diagnostics.length > 0) {
+                const detail = resolved.diagnostics.map((d) => `${d.message} (${d.path})`).join('; ')
+                throw new Error(`${effectId}: shader include resolution failed: ${detail}`)
+            }
+            for (const entry of stageEntries) {
+                loadedBuckets[entry.program][entry.key] = resolved.expandedByStagePath.get(entry.stagePath)
+            }
+        }
+
+        for (const [prog, bucket] of Object.entries(loadedBuckets)) {
+            instance.shaders[prog] = { ...(instance.shaders[prog] || {}), ...bucket }
+        }
     }
 
     /**
@@ -2764,17 +2847,20 @@ export class CanvasRenderer {
      * @param {object} [options.host] - Host services that providers may use
      * @returns {Promise<object>} Cached user effect with an Effect instance
      */
-    async registerPortableEffect(definition, { capabilities, host } = {}) {
+    async registerPortableEffect(definition, { capabilities, host, files } = {}) {
         const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
         const fail = message => { throw new Error(`Portable effect: ${message}`) }
         if (!isRecord(definition)) fail('expected a definition object')
+        const rawIncludes = definition.includes
         // A version 2 package (with the format marker) is read into the runtime
         // form here, before any registry changes. A package without the marker
         // is returned as it is, and the checks below apply as before.
         const normalized = normalizePortableDefinition(definition, { loadedShaders: true })
         if (normalized.diagnostics.length > 0) {
-            fail(normalized.diagnostics.map(entry => entry.code === 'invalid-declaration' || !entry.path
-                ? entry.message : `${entry.message} (${entry.path})`).join('; '))
+            const error = new Error(`Portable effect: ${normalized.diagnostics.map(entry => entry.code === 'invalid-declaration' || !entry.path
+                ? entry.message : `${entry.message} (${entry.path})`).join('; ')}`)
+            error.diagnostics = normalized.diagnostics
+            throw error
         }
         definition = normalized.definition
         // A declared capability is behavior the effect needs from the host's
@@ -2814,6 +2900,78 @@ export class CanvasRenderer {
             const error = new Error(`Portable effect: ${message} (${path})`)
             error.diagnostics = [{ code, path, message }]
             throw error
+        }
+        // Version 2 shared-include verification:
+        // - Include-bearing packages require the authoritative complete package
+        //   file map (`{ files }`), verified for exact stage-set and expanded-text
+        //   equality across all languages before backend-coverage checks.
+        // - Include-free packages refuse any active raw `#include` line in supplied
+        //   shader strings, even without `{ files }`.
+        if (normalized.profile === 'v2') {
+            const declaredIncludes = Array.isArray(rawIncludes) ? rawIncludes : []
+            if (declaredIncludes.length > 0) {
+                if (!files) {
+                    refuse('missing-dependency-files', 'includes',
+                        'include-bearing version 2 packages require { files: loaded.files }')
+                }
+                const fromFiles = loadPortablePackage(files)
+                if (fromFiles.diagnostics.length > 0) {
+                    const error = new Error(`Portable effect: ${fromFiles.diagnostics.map(entry => `${entry.message} (${entry.path})`).join('; ')}`)
+                    error.diagnostics = fromFiles.diagnostics
+                    throw error
+                }
+                const expectedShaders = fromFiles.shaders || {}
+                const expectedPrograms = Object.keys(expectedShaders).sort()
+                const actualPrograms = Object.keys(shaders).sort()
+                if (expectedPrograms.length !== actualPrograms.length || expectedPrograms.some((p, i) => p !== actualPrograms[i])) {
+                    refuse('shader-mismatch', 'shaders',
+                        `supplied shader programs [${actualPrograms.join(', ')}] do not match files [${expectedPrograms.join(', ')}]`)
+                }
+                for (const prog of expectedPrograms) {
+                    const expStages = expectedShaders[prog]
+                    const actStages = shaders[prog]
+                    if (!isRecord(actStages)) {
+                        refuse('shader-mismatch', `shaders/${prog}`, `supplied stages for ${prog} must be an object`)
+                    }
+                    const expKeys = Object.keys(expStages).sort()
+                    const actKeys = Object.keys(actStages).sort()
+                    if (expKeys.length !== actKeys.length || expKeys.some((k, i) => k !== actKeys[i])) {
+                        refuse('shader-mismatch', `shaders/${prog}`,
+                            `supplied stages for ${prog} [${actKeys.join(', ')}] do not match files [${expKeys.join(', ')}]`)
+                    }
+                    for (const stageKey of expKeys) {
+                        if (actStages[stageKey] !== expStages[stageKey]) {
+                            refuse('shader-mismatch', `shaders/${prog}.${stageKey}`,
+                                `supplied expanded source for ${prog}.${stageKey} does not match authoritative files`)
+                        }
+                    }
+                }
+            } else {
+                const rawDiags = []
+                for (const [prog, stageMap] of Object.entries(shaders)) {
+                    if (!isRecord(stageMap)) continue
+                    for (const [stageKey, src] of Object.entries(stageMap)) {
+                        if (typeof src !== 'string') continue
+                        const lang = stageKey === 'wgsl' ? 'wgsl' : 'glsl'
+                        const ext = stageKey === 'vertex' ? '.vert' : stageKey === 'fragment' ? '.frag' : `.${lang}`
+                        const stagePath = `${lang}/${prog}${ext}`
+                        const scanned = scanIncludeDirectives(src, lang, stagePath)
+                        rawDiags.push(...scanned.diagnostics)
+                        for (const d of scanned.directives) {
+                            rawDiags.push({
+                                code: 'undeclared-include',
+                                path: stagePath,
+                                message: `${stagePath}:${d.lineNumber}: ${d.target} is not declared in definition.json includes`,
+                            })
+                        }
+                    }
+                }
+                if (rawDiags.length > 0) {
+                    const error = new Error(`Portable effect: ${rawDiags.map(entry => `${entry.message} (${entry.path})`).join('; ')}`)
+                    error.diagnostics = rawDiags
+                    throw error
+                }
+            }
         }
         // A GLSL program is one fragment stage (glsl) or split stages (vertex
         // with fragment), as the built-in loader reads them. WGSL is one file.
@@ -2883,10 +3041,12 @@ export class CanvasRenderer {
         // A package that declares capabilities is composed from its providers,
         // which are all resolved, and its declarations checked against their
         // descriptors, before any registry changes (../portable/instantiate.js).
+        const runtimeDefinition = { ...definition }
+        delete runtimeDefinition.includes
         const instance = declaresCapabilities
-            ? instantiatePortableEffect({ definition: { ...definition, func, namespace: 'user' }, shaders },
+            ? instantiatePortableEffect({ definition: { ...runtimeDefinition, func, namespace: 'user' }, shaders },
                 { capabilities: capabilities ?? defaultCapabilityRegistry, host })
-            : new Effect({ ...definition, func, namespace: 'user' })
+            : new Effect({ ...runtimeDefinition, func, namespace: 'user' })
         instance.shaders = shaders
         const pipelineInputs = ['inputTex', 'inputTex3d', 'inputGeo', 'inputXyz', 'inputVel', 'inputRgba', 'src', 'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7']
         instance.starter = starter ?? !passes.some(pass =>

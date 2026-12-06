@@ -1,0 +1,529 @@
+/**
+ * Shared shader `#include "shared/..."` validator, recursive expander, and
+ * deterministic SHA-256 framing (`nm-include-v1\0`).
+ *
+ * Zero Node imports: runs identically in browser source loading, bundle builds,
+ * Portable package loading, and registration verification.
+ */
+
+export const SHARED_DIRECTORY = 'shared/'
+export const INCLUDE_DIGEST_DOMAIN = 'nm-include-v1\0'
+
+const INCLUDE_LINE_RE = /^[ \t]*#include[ \t]+"(shared\/[^"]+)"[ \t]*$/
+const ANY_INCLUDE_START_RE = /^[ \t]*#include(?:\b|[^A-Za-z0-9_]|$)/
+const GLSL_VERSION_RE = /^[ \t]*#version(?:\b|$)/
+const WGSL_LEADING_DIRECTIVE_RE = /^[ \t]*(?:enable|requires)\b/
+
+const ENCODER = new TextEncoder()
+const DECODER = new TextDecoder('utf-8', { fatal: true })
+
+// Windows reserved device names (kept aligned with package.js normalizePackagePath).
+const DEVICE_NAME = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(\.|$)/i
+
+function diagnostic(code, path, message) {
+    return { code, path, message }
+}
+
+function normalizePath(value) {
+    if (typeof value !== 'string' || value.length === 0) return null
+    // eslint-disable-next-line no-control-regex
+    if (/[\u0000-\u001f\u007f]/.test(value)) return null
+    const unified = value.normalize('NFC').replace(/\\/g, '/')
+    if (unified.startsWith('/') || /^[A-Za-z]:/.test(unified)) return null
+    const segments = []
+    for (const segment of unified.split('/')) {
+        if (segment === '.') continue
+        if (segment === '' || segment === '..') return null
+        if (/[. ]$/.test(segment) || /[<>:"|?*]/.test(segment) || DEVICE_NAME.test(segment)) return null
+        segments.push(segment)
+    }
+    return segments.length > 0 ? segments.join('/') : null
+}
+
+function foldCase(name) {
+    let folded = ''
+    for (const char of name) {
+        const upper = char.toUpperCase()
+        folded += [...upper].length === 1 ? upper : char
+    }
+    return folded
+}
+
+/** Compare two strings by unsigned UTF-8 byte order (lexical byte comparison). */
+export function compareUtf8Bytes(a, b) {
+    const ba = ENCODER.encode(a)
+    const bb = ENCODER.encode(b)
+    const len = Math.min(ba.length, bb.length)
+    for (let i = 0; i < len; i++) {
+        if (ba[i] !== bb[i]) return ba[i] - bb[i]
+    }
+    return ba.length - bb.length
+}
+
+export function includeLanguageOf(includePath) {
+    if (typeof includePath !== 'string') return null
+    if (includePath.endsWith('.glsl')) return 'glsl'
+    if (includePath.endsWith('.wgsl')) return 'wgsl'
+    return null
+}
+
+function decodeUtf8(bytes) {
+    if (typeof bytes === 'string') return bytes
+    if (!(bytes instanceof Uint8Array)) return null
+    try {
+        return DECODER.decode(bytes)
+    } catch {
+        return null
+    }
+}
+
+function encodeUtf8(value) {
+    if (value instanceof Uint8Array) return value
+    return ENCODER.encode(String(value))
+}
+
+/**
+ * Validate a Portable v2 `includes` declaration array.
+ * Must be a unique, normalized-path, UTF-8 lexical-sorted list of `shared/*.glsl`
+ * or `shared/*.wgsl` paths.
+ */
+export function validateDeclaredIncludes(includes, diagnostics) {
+    if (includes === undefined) return []
+    if (!Array.isArray(includes)) {
+        diagnostics.push(diagnostic('invalid-value', 'includes', 'includes must be an array of normalized shared/ shader paths'))
+        return []
+    }
+    const seen = new Set()
+    const foldedSeen = new Map()
+    const valid = []
+    for (let i = 0; i < includes.length; i++) {
+        const entry = includes[i]
+        const itemPath = `includes.${i}`
+        if (typeof entry !== 'string' || entry.length === 0) {
+            diagnostics.push(diagnostic('invalid-value', itemPath, `${itemPath} must be a non-empty shared/ shader path`))
+            continue
+        }
+        const normalized = normalizePath(entry)
+        if (normalized === null || normalized !== entry || !entry.startsWith(SHARED_DIRECTORY)) {
+            diagnostics.push(diagnostic('invalid-include-path', itemPath, `${itemPath}: ${JSON.stringify(entry)} must be a normalized shared/ path`))
+            continue
+        }
+        const lang = includeLanguageOf(entry)
+        if (!lang || entry.length <= SHARED_DIRECTORY.length + lang.length + 1) {
+            diagnostics.push(diagnostic('invalid-include-path', itemPath, `${itemPath}: ${JSON.stringify(entry)} must end with .glsl or .wgsl under shared/`))
+            continue
+        }
+        if (seen.has(entry)) {
+            diagnostics.push(diagnostic('duplicate-include', itemPath, `${itemPath}: ${entry} is declared more than once`))
+            continue
+        }
+        const folded = foldCase(entry)
+        if (foldedSeen.has(folded)) {
+            diagnostics.push(diagnostic('duplicate-include', itemPath, `${itemPath}: ${entry} collides case-insensitively with ${foldedSeen.get(folded)}`))
+            continue
+        }
+        if (valid.length > 0 && compareUtf8Bytes(valid[valid.length - 1], entry) >= 0) {
+            diagnostics.push(diagnostic('unsorted-includes', itemPath, `${itemPath}: includes must be sorted in UTF-8 lexical order (${valid[valid.length - 1]} before ${entry})`))
+        }
+        seen.add(entry)
+        foldedSeen.set(folded, entry)
+        valid.push(entry)
+    }
+    return valid
+}
+
+/**
+ * Split text into physical lines while preserving exact line terminators
+ * (`\r\n`, `\n`, or `''`), and compute each line's active (comment-stripped)
+ * view with full multi-line block-comment and line-comment tracking.
+ */
+function scanPhysicalLines(source) {
+    const lines = []
+    let pos = 0
+    let inBlockComment = false
+    let lineNumber = 0
+    while (pos < source.length) {
+        lineNumber += 1
+        let end = pos
+        while (end < source.length && source[end] !== '\n' && source[end] !== '\r') end += 1
+        const body = source.slice(pos, end)
+        let eol = ''
+        if (end < source.length) {
+            if (source[end] === '\r' && source[end + 1] === '\n') {
+                eol = '\r\n'
+                pos = end + 2
+            } else {
+                eol = source[end]
+                pos = end + 1
+            }
+        } else {
+            pos = end
+        }
+
+        // Compute active (non-comment) content on this line.
+        let active = ''
+        let i = 0
+        let inString = false
+        while (i < body.length) {
+            if (inBlockComment) {
+                if (body[i] === '*' && body[i + 1] === '/') {
+                    inBlockComment = false
+                    i += 2
+                } else {
+                    i += 1
+                }
+                continue
+            }
+            if (!inString && body[i] === '/' && body[i + 1] === '*') {
+                inBlockComment = true
+                i += 2
+                continue
+            }
+            if (!inString && body[i] === '/' && body[i + 1] === '/') {
+                break
+            }
+            if (body[i] === '"') {
+                inString = !inString
+            }
+            active += body[i]
+            i += 1
+        }
+
+        lines.push({ lineNumber, body, eol, active })
+    }
+    return lines
+}
+
+/**
+ * Scan shader source for active `#include` directives (and forbidden
+ * `#version`/`enable`/`requires` directives inside included files).
+ */
+export function scanIncludeDirectives(source, language, stagePath, { isIncluded = false } = {}) {
+    const lines = scanPhysicalLines(source)
+    const directives = []
+    const diagnostics = []
+
+    for (const line of lines) {
+        const trimmedActive = line.active.trim()
+        if (trimmedActive.length === 0) continue
+
+        if (isIncluded) {
+            if (language === 'glsl' && GLSL_VERSION_RE.test(line.active)) {
+                diagnostics.push(diagnostic(
+                    'forbidden-include-directive',
+                    stagePath,
+                    `${stagePath}:${line.lineNumber}: included GLSL files may not contain an active #version directive`,
+                ))
+            } else if (language === 'wgsl' && WGSL_LEADING_DIRECTIVE_RE.test(line.active)) {
+                diagnostics.push(diagnostic(
+                    'forbidden-include-directive',
+                    stagePath,
+                    `${stagePath}:${line.lineNumber}: included WGSL files may not contain an active enable/requires directive`,
+                ))
+            }
+        }
+
+        if (!ANY_INCLUDE_START_RE.test(line.active)) continue
+
+        // Active line begins with `#include`: must match the exact whole-line form
+        // with NO trailing tokens or trailing comments on the physical line.
+        const match = INCLUDE_LINE_RE.exec(line.body)
+        if (!match) {
+            diagnostics.push(diagnostic(
+                'invalid-include',
+                stagePath,
+                `${stagePath}:${line.lineNumber}: malformed #include directive; expected whole-line #include "shared/<name>.${language}"`,
+            ))
+            continue
+        }
+        const target = match[1]
+        const normalized = normalizePath(target)
+        if (normalized === null || normalized !== target || !target.startsWith(SHARED_DIRECTORY)) {
+            diagnostics.push(diagnostic(
+                'invalid-include-path',
+                stagePath,
+                `${stagePath}:${line.lineNumber}: invalid include path ${JSON.stringify(target)}`,
+            ))
+            continue
+        }
+        const targetLang = includeLanguageOf(target)
+        if (targetLang !== language) {
+            diagnostics.push(diagnostic(
+                'include-language-mismatch',
+                stagePath,
+                `${stagePath}:${line.lineNumber}: ${language} stage cannot include ${target}`,
+            ))
+            continue
+        }
+        directives.push({ lineNumber: line.lineNumber, target, eol: line.eol })
+    }
+
+    return { lines, directives, diagnostics }
+}
+
+/**
+ * Recursively expand `#include "shared/..."` directives for one authored stage.
+ */
+export function resolveStageIncludes({
+    stagePath,
+    source,
+    language,
+    declaredIncludes = [],
+    fileMap = new Map(),
+}) {
+    const declaredSet = new Set(declaredIncludes)
+    const includedInStage = new Set()
+    const diagnostics = []
+
+    const expand = (currentPath, currentSource, stack, isIncluded) => {
+        const scanned = scanIncludeDirectives(currentSource, language, currentPath, { isIncluded })
+        diagnostics.push(...scanned.diagnostics)
+        const byLine = new Map(scanned.directives.map((d) => [d.lineNumber, d]))
+        let output = ''
+
+        for (const line of scanned.lines) {
+            const directive = byLine.get(line.lineNumber)
+            if (!directive) {
+                output += line.body + line.eol
+                continue
+            }
+            const target = directive.target
+            if (!declaredSet.has(target)) {
+                diagnostics.push(diagnostic(
+                    'undeclared-include',
+                    currentPath,
+                    `${currentPath}:${line.lineNumber}: ${target} is not declared in definition.json includes`,
+                ))
+                continue
+            }
+            if (stack.includes(target)) {
+                diagnostics.push(diagnostic(
+                    'include-cycle',
+                    currentPath,
+                    `${currentPath}:${line.lineNumber}: include cycle detected (${[...stack, target].join(' -> ')})`,
+                ))
+                continue
+            }
+            if (includedInStage.has(target)) {
+                diagnostics.push(diagnostic(
+                    'duplicate-include',
+                    currentPath,
+                    `${currentPath}:${line.lineNumber}: ${target} is included more than once in ${stagePath}`,
+                ))
+                continue
+            }
+            const rawBytes = fileMap.get(target)
+            if (rawBytes === undefined) {
+                diagnostics.push(diagnostic(
+                    'missing-include',
+                    currentPath,
+                    `${currentPath}:${line.lineNumber}: missing shared shader ${target}`,
+                ))
+                continue
+            }
+            const depText = decodeUtf8(rawBytes)
+            if (depText === null) {
+                diagnostics.push(diagnostic(
+                    'invalid-encoding',
+                    target,
+                    `${target} must be valid UTF-8`,
+                ))
+                continue
+            }
+            includedInStage.add(target)
+            const expandedDep = expand(target, depText, [...stack, target], true)
+            // Exact newline splicing: omit directive EOL when expanded text already ends in LF/CRLF.
+            if (expandedDep.endsWith('\n')) {
+                output += expandedDep
+            } else {
+                output += expandedDep + line.eol
+            }
+        }
+        return output
+    }
+
+    const expanded = expand(stagePath, source, [stagePath], false)
+    const reachable = [...includedInStage].sort(compareUtf8Bytes)
+    return { expanded, reachable, diagnostics }
+}
+
+/**
+ * Validate and expand all authored stages of a v2 package against its declared
+ * `includes` and complete file map. Checks all stages across all languages
+ * before any backend filtering, enforces `shared/` reservation, and checks
+ * reachability of every declared dependency.
+ */
+export function resolvePackageIncludes({
+    stageEntries,
+    declaredIncludes = [],
+    fileMap = new Map(),
+}) {
+    const diagnostics = []
+    const declaredSet = new Set(declaredIncludes)
+    const reachedAny = new Set()
+    const expandedByStagePath = new Map()
+    const reachableByStagePath = new Map()
+
+    // 1. Validate every declared include exists and is valid UTF-8.
+    for (const dep of declaredIncludes) {
+        if (!fileMap.has(dep)) {
+            diagnostics.push(diagnostic('missing-include', dep, `declared include ${dep} is missing from the package`))
+            continue
+        }
+        if (decodeUtf8(fileMap.get(dep)) === null) {
+            diagnostics.push(diagnostic('invalid-encoding', dep, `${dep} must be valid UTF-8`))
+        }
+    }
+
+    // 2. Enforce `shared/` reservation: no undeclared file under shared/.
+    for (const filePath of fileMap.keys()) {
+        if (filePath.startsWith(SHARED_DIRECTORY) && !declaredSet.has(filePath)) {
+            diagnostics.push(diagnostic(
+                'undeclared-shared-file',
+                filePath,
+                `${filePath}: shared/ is reserved for declared includes; list it in definition.json includes or remove it`,
+            ))
+        }
+    }
+
+    // 3. Expand every authored stage across all languages.
+    for (const entry of stageEntries) {
+        const res = resolveStageIncludes({
+            stagePath: entry.stagePath,
+            source: entry.source,
+            language: entry.language,
+            declaredIncludes,
+            fileMap,
+        })
+        diagnostics.push(...res.diagnostics)
+        expandedByStagePath.set(entry.stagePath, res.expanded)
+        reachableByStagePath.set(entry.stagePath, res.reachable)
+        for (const dep of res.reachable) reachedAny.add(dep)
+    }
+
+    // 4. Every declared include must be reachable from at least one authored stage.
+    for (const dep of declaredIncludes) {
+        if (!reachedAny.has(dep) && fileMap.has(dep)) {
+            diagnostics.push(diagnostic(
+                'unused-include',
+                dep,
+                `declared include ${dep} is not reachable from any authored shader stage`,
+            ))
+        }
+    }
+
+    return { expandedByStagePath, reachableByStagePath, diagnostics }
+}
+
+// Pure-JS synchronous SHA-256 (FIPS 180-4) so stage digests work identically in
+// browser and Node without async WebCrypto plumbing.
+const SHA256_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+])
+
+function sha256Hex(chunks) {
+    let totalBytes = 0
+    for (const c of chunks) totalBytes += c.byteLength
+    const paddedLen = Math.ceil((totalBytes + 9) / 64) * 64
+    const buf = new Uint8Array(paddedLen)
+    let offset = 0
+    for (const c of chunks) {
+        buf.set(c, offset)
+        offset += c.byteLength
+    }
+    buf[totalBytes] = 0x80
+    const view = new DataView(buf.buffer)
+    const bitLen = BigInt(totalBytes) * 8n
+    view.setBigUint64(paddedLen - 8, bitLen, false)
+
+    let h0 = 0x6a09e667
+    let h1 = 0xbb67ae85
+    let h2 = 0x3c6ef372
+    let h3 = 0xa54ff53a
+    let h4 = 0x510e527f
+    let h5 = 0x9b05688c
+    let h6 = 0x1f83d9ab
+    let h7 = 0x5be0cd19
+
+    const w = new Uint32Array(64)
+    for (let block = 0; block < paddedLen; block += 64) {
+        for (let i = 0; i < 16; i++) w[i] = view.getUint32(block + i * 4, false)
+        for (let i = 16; i < 64; i++) {
+            const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3)
+            const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10)
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0
+        }
+        let a = h0
+        let b = h1
+        let c = h2
+        let d = h3
+        let e = h4
+        let f = h5
+        let g = h6
+        let h = h7
+        for (let i = 0; i < 64; i++) {
+            const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))
+            const ch = (e & f) ^ (~e & g)
+            const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0
+            const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))
+            const maj = (a & b) ^ (a & c) ^ (b & c)
+            const temp2 = (S0 + maj) >>> 0
+            h = g
+            g = f
+            f = e
+            e = (d + temp1) >>> 0
+            d = c
+            c = b
+            b = a
+            a = (temp1 + temp2) >>> 0
+        }
+        h0 = (h0 + a) >>> 0
+        h1 = (h1 + b) >>> 0
+        h2 = (h2 + c) >>> 0
+        h3 = (h3 + d) >>> 0
+        h4 = (h4 + e) >>> 0
+        h5 = (h5 + f) >>> 0
+        h6 = (h6 + g) >>> 0
+        h7 = (h7 + h) >>> 0
+    }
+    return [h0, h1, h2, h3, h4, h5, h6, h7]
+        .map((v) => v.toString(16).padStart(8, '0'))
+        .join('')
+}
+
+function u64be(length) {
+    const out = new Uint8Array(8)
+    new DataView(out.buffer).setBigUint64(0, BigInt(length), false)
+    return out
+}
+
+/**
+ * Compute deterministic import/build identity for one authored stage and its
+ * reachable shared dependencies:
+ *   SHA-256("nm-include-v1\0" || frame(stagePath) || frame(stageBytes) ||
+ *           for dep in sorted(reachable): frame(depPath) || frame(depBytes))
+ * where frame(x) = u64be(x.byteLength) || x.
+ */
+export function computeStageIncludeDigest({ stagePath, sourceBytes, reachableIncludes = [], fileMap = new Map() }) {
+    const chunks = [ENCODER.encode(INCLUDE_DIGEST_DOMAIN)]
+    const stagePathBytes = encodeUtf8(stagePath)
+    const stageRaw = encodeUtf8(sourceBytes)
+    chunks.push(u64be(stagePathBytes.byteLength), stagePathBytes)
+    chunks.push(u64be(stageRaw.byteLength), stageRaw)
+
+    const sortedDeps = [...new Set(reachableIncludes)].sort(compareUtf8Bytes)
+    for (const depPath of sortedDeps) {
+        const depPathBytes = encodeUtf8(depPath)
+        const depRaw = encodeUtf8(fileMap.get(depPath) ?? new Uint8Array(0))
+        chunks.push(u64be(depPathBytes.byteLength), depPathBytes)
+        chunks.push(u64be(depRaw.byteLength), depRaw)
+    }
+    return sha256Hex(chunks)
+}

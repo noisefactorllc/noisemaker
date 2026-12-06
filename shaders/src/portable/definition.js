@@ -28,6 +28,7 @@ import {
     CAPABILITY_ID_PATTERN, CAPABILITY_KEYS, BINDING_KINDS, PACKAGE_ONLY_KEYS,
     PIPELINE_INPUTS, PIPELINE_OUTPUTS, FEEDBACK_PREFIX,
 } from './grammar.js'
+import { validateDeclaredIncludes } from './includes.js'
 import { validateEffectDefinition } from '../runtime/effect-validator.js'
 import { validateTilingDeclaration } from './tiling-spec.js'
 
@@ -436,6 +437,7 @@ export function normalizePortableDefinition(pkg, { loadedShaders = false } = {})
     checkTextures(declared.textures, 'textures', diagnostics)
     checkTextures(declared.textures3d, 'textures3d', diagnostics)
     checkCapabilities(declared.capabilities, declared, diagnostics)
+    validateDeclaredIncludes(declared.includes, diagnostics)
     const passes = normalizePasses(declared.passes, diagnostics)
     checkHandedOn(declared, passes, diagnostics)
     for (const d of validateTilingDeclaration({ ...declared, passes })) {

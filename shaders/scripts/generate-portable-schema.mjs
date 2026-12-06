@@ -208,6 +208,7 @@ export function buildPortableSchema() {
         defaultProgram: STRING,
         hidden: BOOLEAN,
         capabilities: { type: 'array', items: { $ref: '#/$defs/capability' } },
+        includes: { type: 'array', items: { type: 'string', pattern: '^shared/.+\\.(?:glsl|wgsl)$' } },
         starter: BOOLEAN,
         outputTex: TEXTURE_NAME,
         outputXyz: TEXTURE_NAME,

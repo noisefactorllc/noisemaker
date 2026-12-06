@@ -674,6 +674,20 @@
         "shaders/tests/test_w25_ratchet.mjs": {
             "role": "fixture"
         },
+        "scripts/package-portable.mjs": {
+            "role": "portable-package",
+            "note": "reads declared shared includes from catalog definition.json when packaging built-in effects"
+        },
+        "shaders/src/portable/includes.js": {
+            "role": "portable-package",
+            "note": "validates and resolves shared shader includes declared in Portable v2 packages"
+        },
+        "shaders/tests/test_w25_integer_hash.mjs": {
+            "role": "fixture"
+        },
+        "shaders/tests/test_w25_integer_hash_render.mjs": {
+            "role": "fixture"
+        },
         "shaders/tests/test_w25_tiling.mjs": {
             "role": "fixture"
         },

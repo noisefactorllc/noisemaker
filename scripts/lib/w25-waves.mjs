@@ -391,6 +391,23 @@ export function effectSharedShaderFiles(repoRoot, effectId) {
     }
 
     const effectPrefix = `shaders/effects/${effectId}/`
+    const defJsonPath = path.join(dir, 'definition.json')
+    if (fs.existsSync(defJsonPath)) {
+        try {
+            const rawDef = JSON.parse(fs.readFileSync(defJsonPath, 'utf8'))
+            for (const inc of Array.isArray(rawDef?.includes) ? rawDef.includes : []) {
+                if (typeof inc !== 'string' || !inc.startsWith('shared/')) continue
+                const candidate = path.resolve(repoRoot, 'shaders', inc)
+                if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+                    const rel = path.relative(repoRoot, candidate).split(path.sep).join('/')
+                    if (!rel.startsWith('..') && !rel.startsWith(effectPrefix)) shared.add(rel)
+                    queue.push(candidate)
+                }
+            }
+        } catch {
+            // Invalid JSON is validated elsewhere.
+        }
+    }
     while (queue.length > 0) {
         const current = queue.pop()
         if (visited.has(current) || !fs.existsSync(current)) continue
@@ -403,6 +420,7 @@ export function effectSharedShaderFiles(repoRoot, effectId) {
             const candidates = [
                 path.resolve(path.dirname(current), target),
                 path.resolve(repoRoot, target),
+                path.resolve(repoRoot, 'shaders', target),
                 path.resolve(repoRoot, 'shaders/effects', target),
                 path.resolve(repoRoot, 'shaders/src', target),
             ]

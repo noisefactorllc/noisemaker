@@ -140,8 +140,8 @@ export const FEEDBACK_PREFIX = 'feedback_'
 export const MARKER_KEYS = /* @__PURE__ */ Object.freeze(['format', 'version'])
 
 // Fields that only a version 2 package has. A JS definition has its lifecycle
-// in code, so it declares no capabilities.
-export const PACKAGE_ONLY_KEYS = /* @__PURE__ */ Object.freeze(['capabilities'])
+// in code, so it declares no capabilities or shader includes.
+export const PACKAGE_ONLY_KEYS = /* @__PURE__ */ Object.freeze(['capabilities', 'includes'])
 
 export const DECLARATIVE_TOP_LEVEL_KEYS = /* @__PURE__ */ (() => Object.freeze([...TOP_LEVEL_KEYS.filter(key =>
     !LIFECYCLE_KEYS.includes(key) && !RUNTIME_STATE_KEYS.includes(key) && key !== 'shaders' && key !== 'paramAliases'),

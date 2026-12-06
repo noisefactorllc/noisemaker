@@ -30,6 +30,7 @@
 import { normalizePortableDefinition } from './definition.js'
 import { checkCapabilityDeclarations, normalizeCapabilityDescriptor } from './descriptor.js'
 import { RESERVED_KEYS } from './grammar.js'
+import { SHARED_DIRECTORY, computeStageIncludeDigest, resolvePackageIncludes } from './includes.js'
 
 const DEFINITION = 'definition.json'
 const HELP = 'help.md'
@@ -222,6 +223,7 @@ export function loadPortablePackage(files, { backend, capabilityDescriptors = []
     // and keeps every file there as an asset, as before.
     const versioned = declared !== null && typeof declared === 'object' && !Array.isArray(declared) && declared.format !== undefined
     const shaders = {}
+    const stageEntries = []
     const assets = new Map()
     const carried = []
     const descriptorDiagnostics = []
@@ -232,12 +234,17 @@ export function loadPortablePackage(files, { backend, capabilityDescriptors = []
             if (descriptor) carried.push({ path, descriptor })
             continue
         }
+        if (versioned && path.startsWith(SHARED_DIRECTORY)) {
+            // In v2, shared/ is reserved for declared shader includes: kept in
+            // loaded.files / packageFiles(), excluded from loaded.assets.
+            continue
+        }
         const stage = stageOf(path)
         if (!stage) {
             assets.set(path, bytes)
             continue
         }
-        const [, program, key] = stage
+        const [language, program, key] = stage
         // A program name is a key of the shader map: one that reaches an
         // object prototype could write a stage into every object of the realm.
         if (RESERVED_KEYS.includes(program)) {
@@ -255,6 +262,7 @@ export function loadPortablePackage(files, { backend, capabilityDescriptors = []
         }
         const bucket = stagesOf(shaders, program) ?? (shaders[program] = {})
         bucket[key] = text
+        stageEntries.push({ stagePath: path, language, program, key, source: text, rawBytes: bytes })
     }
     if (diagnostics.length > 0) return failed(diagnostics)
 
@@ -275,6 +283,28 @@ export function loadPortablePackage(files, { backend, capabilityDescriptors = []
     const pathOf = index => (index < given.length ? `capabilityDescriptors.${index}` : carried[index - given.length].path)
     const checked = checkCapabilityDeclarations(normalized.profile === 'v2' ? normalized.definition : null, descriptorList, pathOf)
     if (checked.diagnostics.length > 0) return failed(checked.diagnostics, normalized.profile)
+
+    // In v2, validate and expand #include "shared/..." across ALL authored stages
+    // before any backend filter so unused/missing checks see every language.
+    const includeDigests = {}
+    if (normalized.profile === 'v2') {
+        const declaredIncludes = Array.isArray(declared.includes) ? declared.includes : []
+        const resolved = resolvePackageIncludes({
+            stageEntries,
+            declaredIncludes,
+            fileMap: read.files,
+        })
+        if (resolved.diagnostics.length > 0) return failed(resolved.diagnostics, normalized.profile)
+        for (const entry of stageEntries) {
+            shaders[entry.program][entry.key] = resolved.expandedByStagePath.get(entry.stagePath)
+            includeDigests[entry.stagePath] = computeStageIncludeDigest({
+                stagePath: entry.stagePath,
+                sourceBytes: entry.rawBytes,
+                reachableIncludes: resolved.reachableByStagePath.get(entry.stagePath) || [],
+                fileMap: read.files,
+            })
+        }
+    }
 
     for (const [program, stages] of Object.entries(shaders)) {
         if (stages.glsl && (stages.vertex || stages.fragment)) {
@@ -325,6 +355,7 @@ export function loadPortablePackage(files, { backend, capabilityDescriptors = []
         profile: normalized.profile, definition: declared, shaders, assets, help, files: read.files,
         capabilities: { complete: checked.complete, unresolved: checked.unresolved },
         capabilityDescriptors: checked.descriptors,
+        includeDigests,
         diagnostics: [],
     }
 }

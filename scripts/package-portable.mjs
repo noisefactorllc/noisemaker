@@ -53,6 +53,41 @@ export function packageEntries(dir) {
         }
     }
     walk(dir, '')
+
+    // For built-in catalog effects under shaders/effects/, materialize declared
+    // shared/ includes from shaders/shared/ into the archive. Third-party
+    // package directories have no catalog fallback.
+    const catalogRoot = path.join(REPO_ROOT, 'shaders', 'effects')
+    const resolvedDir = fs.existsSync(dir) ? fs.realpathSync(dir) : path.resolve(dir)
+    const resolvedCatalog = fs.existsSync(catalogRoot) ? fs.realpathSync(catalogRoot) : path.resolve(catalogRoot)
+    const isCatalogEffect = resolvedDir.startsWith(`${resolvedCatalog}${path.sep}`)
+    const defPath = path.join(dir, 'definition.json')
+    if (isCatalogEffect && fs.existsSync(defPath)) {
+        const raw = JSON.parse(fs.readFileSync(defPath, 'utf8'))
+        if (Array.isArray(raw?.includes) && raw.includes.length > 0) {
+            const entryMap = new Map(entries)
+            for (const inc of raw.includes) {
+                if (typeof inc !== 'string' || !inc.startsWith('shared/')) {
+                    throw new Error(`Invalid catalog include path: ${inc}`)
+                }
+                const sharedFile = path.join(REPO_ROOT, 'shaders', inc)
+                if (!fs.existsSync(sharedFile) || !fs.statSync(sharedFile).isFile()) {
+                    throw new Error(`Missing catalog shared shader: shaders/${inc}`)
+                }
+                if (entryMap.has(inc)) {
+                    const existingBytes = fs.readFileSync(entryMap.get(inc))
+                    const catalogBytes = fs.readFileSync(sharedFile)
+                    if (!existingBytes.equals(catalogBytes)) {
+                        throw new Error(`Mismatched shared shader ${inc} vs shaders/${inc}`)
+                    }
+                } else {
+                    entries.push([inc, sharedFile])
+                    entryMap.set(inc, sharedFile)
+                }
+            }
+        }
+    }
+
     return entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 }
 
