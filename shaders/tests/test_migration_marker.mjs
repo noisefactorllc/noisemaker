@@ -4,7 +4,8 @@
 // which tests read as 1.x programs or as recorded input from before the
 // directive. The demo writes the directive into the programs it creates. The
 // directive changes nothing else in a program, and migrate() leaves a program
-// that carries it as it is.
+// that carries it as it is. A program template is checked with its
+// placeholders filled, as the check that reads it fills them.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -14,9 +15,14 @@ import { lex, parse, migrate, writeMigrationDirective, MIGRATION_REVISION } from
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { UIController } from '../../demo/shaders/lib/demo-ui.js'
 import { packageProgram } from '../../demo/shaders/lib/portable-realm.js'
+import { renderNoiseCaseDsl } from '../../scripts/lib/w25-noise-range.mjs'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const ROOTS = ['demo/shaders', 'shaders/tests/fixtures']
+
+// The noise-range cases' templates hold {seed}, {octaves} and {ridges}
+// placeholders. The noise-range check fills them before it compiles a program.
+const fillPlaceholders = text => renderNoiseCaseDsl({ dslTemplate: text }, { seed: 1, octaves: 1, ridges: false })
 
 // The programs without the directive, by path prefix, each with its reason.
 const EXCLUDED = [
@@ -44,7 +50,7 @@ function filesUnder(dir) {
 }
 
 function programsIn(value, where) {
-    if (typeof value === 'string') return PROGRAM.test(value) ? [{ where, text: value }] : []
+    if (typeof value === 'string') return PROGRAM.test(value) ? [{ where, text: fillPlaceholders(value) }] : []
     if (Array.isArray(value)) return value.flatMap((item, i) => programsIn(item, `${where}[${i}]`))
     if (value && typeof value === 'object') return Object.entries(value).flatMap(([key, item]) => programsIn(item, `${where}.${key}`))
     return []
