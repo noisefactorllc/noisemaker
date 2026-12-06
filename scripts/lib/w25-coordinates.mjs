@@ -1,0 +1,1239 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { readPortableCatalog } from './portable-catalog.mjs'
+import { evaluateCheckResults, readW25Waves } from './w25-waves.mjs'
+import { agreementProgram } from '../../shaders/tests/agreement-cases.mjs'
+
+export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+export const MANIFEST_RELATIVE = 'shaders/effects/manifest.json'
+export const DEFAULT_REFERENCE_SIZE = 128
+export const CATALOG_REFERENCE_SIZE = 256
+export const ORIENTATION_MARGIN = 0.1
+export const ORIENTATION_FLOOR = 0.25
+
+const PI = Math.PI
+const TAU = Math.PI * 2
+
+/**
+ * Approved exemptions whose flips or mirrors are their purpose.
+ * Every ID is validated strictly against shaders/effects/manifest.json.
+ */
+export const COORDINATE_EXEMPTIONS = Object.freeze({
+    'filter/flipMirror': 'flip and mirror modes are its purpose',
+    'filter/tile': 'symmetry and mirror tiling are its purpose',
+    'filter/lensFlare': 'radially inverted lens reflection is its purpose',
+    'mixer/split': 'split and mirror symmetry are its purpose',
+})
+
+/**
+ * Approved mode-level exemptions: only the named flip parameter is exempt.
+ * The effect itself is still orientation-checked upright at default parameters.
+ */
+export const COORDINATE_PARAM_EXEMPTIONS = Object.freeze({
+    'synth/media': Object.freeze({
+        param: 'flip',
+        reason: 'flip mode is its purpose; default flip (none) is orientation-checked upright',
+    }),
+})
+
+export const REMAP_EFFECT_IDS = Object.freeze([
+    'filter/kaleido',
+    'filter/polar',
+    'filter/tunnel',
+])
+
+export const DIHEDRAL_SQUARE = Object.freeze([
+    'authored',
+    'mirrorX',
+    'flipY',
+    'rotate180',
+    'rotate90CW',
+    'rotate90CCW',
+    'transpose',
+    'antiTranspose',
+])
+
+export const DIHEDRAL_RECT = Object.freeze([
+    'authored',
+    'mirrorX',
+    'flipY',
+    'rotate180',
+])
+
+const compareNames = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+
+function fract(x) {
+    return x - Math.floor(x)
+}
+
+function posMod(x, m) {
+    const r = x % m
+    return r < 0 ? r + m : r
+}
+
+function smod(v, m) {
+    return m * (0.75 - Math.abs(fract(v) - 0.5) - 0.25)
+}
+
+function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v
+}
+
+function smoothstep(edge0, edge1, x) {
+    const t = clamp((x - edge0) / (edge1 - edge0), 0, 1)
+    return t * t * (3 - 2 * t)
+}
+
+/**
+ * Validate that every exempt ID exists in manifest.json. Fails closed on any
+ * missing or misspelled exemption.
+ * @param {Record<string, object>} manifest
+ * @param {Record<string, string>} [exemptions=COORDINATE_EXEMPTIONS]
+ * @param {Record<string, { param: string, reason: string }>} [paramExemptions=COORDINATE_PARAM_EXEMPTIONS]
+ */
+export function validateCoordinateExemptions(
+    manifest,
+    exemptions = COORDINATE_EXEMPTIONS,
+    paramExemptions = COORDINATE_PARAM_EXEMPTIONS,
+) {
+    if (!manifest || typeof manifest !== 'object') {
+        throw new Error('manifest must be an object')
+    }
+    const missing = []
+    for (const id of Object.keys(exemptions)) {
+        if (!Object.prototype.hasOwnProperty.call(manifest, id)) {
+            missing.push(id)
+        }
+    }
+    for (const [id, spec] of Object.entries(paramExemptions)) {
+        if (!Object.prototype.hasOwnProperty.call(manifest, id)) {
+            missing.push(id)
+        } else if (!spec || typeof spec.param !== 'string' || !spec.param) {
+            throw new Error(`Parameter coordinate exemption for ${id} must name a parameter`)
+        }
+    }
+    if (missing.length > 0) {
+        throw new Error(`Coordinate exemption(s) missing from manifest.json: ${missing.join(', ')}`)
+    }
+    return Object.keys(exemptions).sort(compareNames)
+}
+
+/**
+ * Resolve the non-mirror symbolic `wrap` choice for an effect definition that
+ * offers a `mirror` wrap mode: `clamp` when available, otherwise `repeat`.
+ * Returns null when the effect does not offer a mirror wrap mode.
+ * @param {object} definition
+ * @returns {'clamp'|'repeat'|null}
+ */
+export function wrapOverrideForDefinition(definition) {
+    const wrap = definition?.globals?.wrap
+    const choices = wrap?.choices
+    if (!choices || typeof choices !== 'object') return null
+    if (!Object.prototype.hasOwnProperty.call(choices, 'mirror')) return null
+    if (Object.prototype.hasOwnProperty.call(choices, 'clamp') && choices.clamp !== null) {
+        return 'clamp'
+    }
+    if (Object.prototype.hasOwnProperty.call(choices, 'repeat') && choices.repeat !== null) {
+        return 'repeat'
+    }
+    throw new Error(`Effect ${definition?.namespace}/${definition?.func} offers mirror wrap with neither clamp nor repeat choice`)
+}
+
+/**
+ * Generate a deterministic, CPU-authored asymmetric RGBA image (top row first)
+ * that breaks all 8 dihedral symmetries (square) or all 4 rectangle-preserving
+ * symmetries (non-square).
+ * @param {number} width
+ * @param {number} [height=width]
+ * @returns {{ width: number, height: number, data: Uint8Array }}
+ */
+export function generateAsymmetricReference(width, height = width) {
+    let seed = 0x2280f15
+    const rand = () => {
+        seed |= 0
+        seed = (seed + 0x6d2b79f5) | 0
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+
+    const shapes = Array.from({ length: 400 }, () => ({
+        disc: rand() < 0.5,
+        x: rand() * width,
+        y: rand() * height,
+        r: (3 / 256 + rand() * (15 / 256)) * Math.min(width, height),
+        w: (4 / 256 + rand() * (30 / 256)) * width,
+        h: (4 / 256 + rand() * (30 / 256)) * height,
+        c: [
+            Math.floor(rand() * 256),
+            Math.floor(rand() * 256),
+            Math.floor(rand() * 256),
+            255,
+        ],
+    }))
+
+    const data = new Uint8Array(width * height * 4)
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            let color = [96, 96, 96, 255]
+            for (const s of shapes) {
+                const hit = s.disc
+                    ? Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) < s.r
+                    : x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h
+                if (hit) color = s.c
+            }
+            const idx = (y * width + x) * 4
+            data[idx] = color[0]
+            data[idx + 1] = color[1]
+            data[idx + 2] = color[2]
+            data[idx + 3] = color[3]
+        }
+    }
+    return { width, height, data }
+}
+
+/**
+ * Asymmetric 4-corner cube/heightmap reference image (top row first):
+ * red=255 everywhere (density), green=255 on right half, blue=255 on top half.
+ * All 4 quadrants have distinct colors (TL magenta, TR white, BL red, BR yellow),
+ * breaking all 8 dihedral symmetries.
+ * @param {number} width
+ * @param {number} [height=width]
+ * @returns {{ width: number, height: number, data: Uint8Array }}
+ */
+export function generateAsymmetricCubeReference(width, height = width) {
+    const data = new Uint8Array(width * height * 4)
+    const halfX = width / 2
+    const halfY = height / 2
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const idx = (y * width + x) * 4
+            data[idx] = 255
+            data[idx + 1] = x < halfX ? 0 : 255
+            data[idx + 2] = y < halfY ? 255 : 0
+            data[idx + 3] = 255
+        }
+    }
+    return { width, height, data }
+}
+
+/**
+ * CPU-authored uvMap reference image (top row first):
+ * red rises to the right, green rises to the top.
+ * @param {number} width
+ * @param {number} [height=width]
+ * @returns {{ width: number, height: number, data: Uint8Array }}
+ */
+export function generateUvReference(width, height = width) {
+    const data = new Uint8Array(width * height * 4)
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const idx = (y * width + x) * 4
+            data[idx] = Math.round(255 * (x + 0.5) / width)
+            data[idx + 1] = Math.round(255 * (1 - (y + 0.5) / height))
+            data[idx + 2] = 0
+            data[idx + 3] = 255
+        }
+    }
+    return { width, height, data }
+}
+
+/**
+ * Top-left white quadrant over black (top row first) for locating control-map inputs.
+ * @param {number} width
+ * @param {number} [height=width]
+ * @returns {{ width: number, height: number, data: Uint8Array }}
+ */
+export function generateQuadrantReference(width, height = width) {
+    const data = new Uint8Array(width * height * 4)
+    const halfX = width / 2
+    const halfY = height / 2
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const idx = (y * width + x) * 4
+            const v = x < halfX && y < halfY ? 255 : 0
+            data[idx] = v
+            data[idx + 1] = v
+            data[idx + 2] = v
+            data[idx + 3] = 255
+        }
+    }
+    return { width, height, data }
+}
+
+/**
+ * Solid black RGBA reference image (top row first).
+ * @param {number} width
+ * @param {number} [height=width]
+ * @returns {{ width: number, height: number, data: Uint8Array }}
+ */
+export function generateBlackReference(width, height = width) {
+    const data = new Uint8Array(width * height * 4)
+    for (let i = 3; i < data.length; i += 4) data[i] = 255
+    return { width, height, data }
+}
+
+function dihedralSourceCoords(name, x, y, width, height) {
+    switch (name) {
+        case 'authored': return [x, y]
+        case 'mirrorX': return [width - 1 - x, y]
+        case 'flipY': return [x, height - 1 - y]
+        case 'rotate180': return [width - 1 - x, height - 1 - y]
+        case 'rotate90CW': return [y, width - 1 - x]
+        case 'rotate90CCW': return [height - 1 - y, x]
+        case 'transpose': return [y, x]
+        case 'antiTranspose': return [height - 1 - y, width - 1 - x]
+        default:
+            throw new Error(`Unknown dihedral transform: ${name}`)
+    }
+}
+
+/**
+ * Return a copy of an RGBA image under one dihedral symmetry transform.
+ * @param {{ width: number, height: number, data: Uint8Array|Buffer }} image
+ * @param {string} transformName
+ * @returns {{ width: number, height: number, data: Uint8Array }}
+ */
+export function transformImage(image, transformName) {
+    const { width, height, data } = image
+    if (width !== height && !DIHEDRAL_RECT.includes(transformName)) {
+        throw new Error(`Transform ${transformName} requires a square image (got ${width}x${height})`)
+    }
+    const out = new Uint8Array(width * height * 4)
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const [sx, sy] = dihedralSourceCoords(transformName, x, y, width, height)
+            const src = (sy * width + sx) * 4
+            const dst = (y * width + x) * 4
+            out[dst] = data[src]
+            out[dst + 1] = data[src + 1]
+            out[dst + 2] = data[src + 2]
+            out[dst + 3] = data[src + 3]
+        }
+    }
+    return { width, height, data: out }
+}
+
+/**
+ * Crop a sub-rectangle [x0, y0, x1, y1) from an RGBA image (top row first).
+ */
+export function cropImage(image, x0, y0, x1, y1) {
+    const width = x1 - x0
+    const height = y1 - y0
+    const data = new Uint8Array(width * height * 4)
+    for (let y = 0; y < height; y++) {
+        const srcRow = ((y0 + y) * image.width + x0) * 4
+        const dstRow = y * width * 4
+        data.set(image.data.subarray(srcRow, srcRow + width * 4), dstRow)
+    }
+    return { width, height, data }
+}
+
+/**
+ * Resize an RGBA image with bilinear sampling (top row first).
+ */
+export function resizeImage(image, dstWidth, dstHeight) {
+    const data = new Uint8Array(dstWidth * dstHeight * 4)
+    for (let y = 0; y < dstHeight; y++) {
+        const fy = (y + 0.5) / dstHeight * image.height - 0.5
+        const y0 = clamp(Math.floor(fy), 0, image.height - 1)
+        const y1 = clamp(y0 + 1, 0, image.height - 1)
+        const wy = clamp(fy - y0, 0, 1)
+        for (let x = 0; x < dstWidth; x++) {
+            const fx = (x + 0.5) / dstWidth * image.width - 0.5
+            const x0 = clamp(Math.floor(fx), 0, image.width - 1)
+            const x1 = clamp(x0 + 1, 0, image.width - 1)
+            const wx = clamp(fx - x0, 0, 1)
+            const i00 = (y0 * image.width + x0) * 4
+            const i10 = (y0 * image.width + x1) * 4
+            const i01 = (y1 * image.width + x0) * 4
+            const i11 = (y1 * image.width + x1) * 4
+            const dst = (y * dstWidth + x) * 4
+            for (let c = 0; c < 4; c++) {
+                const top = image.data[i00 + c] * (1 - wx) + image.data[i10 + c] * wx
+                const bot = image.data[i01 + c] * (1 - wx) + image.data[i11 + c] * wx
+                data[dst + c] = Math.round(top * (1 - wy) + bot * wy)
+            }
+        }
+    }
+    return { width: dstWidth, height: dstHeight, data }
+}
+
+function extractChannels(image) {
+    const { width, height, data } = image
+    const n = width * height
+    const channels = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)]
+    for (let i = 0; i < n; i++) {
+        const r = data[i * 4]
+        const g = data[i * 4 + 1]
+        const b = data[i * 4 + 2]
+        channels[0][i] = r
+        channels[1][i] = g
+        channels[2][i] = b
+        channels[3][i] = r * 0.299 + g * 0.587 + b * 0.114
+    }
+    return channels
+}
+
+function sobelMagnitude(luma, width, height) {
+    const out = new Float32Array(width * height)
+    for (let y = 1; y < height - 1; y++) {
+        for (let x = 1; x < width - 1; x++) {
+            const p = (dx, dy) => luma[(y + dy) * width + x + dx]
+            const gx = p(1, -1) + 2 * p(1, 0) + p(1, 1) - p(-1, -1) - 2 * p(-1, 0) - p(-1, 1)
+            const gy = p(-1, 1) + 2 * p(0, 1) + p(1, 1) - p(-1, -1) - 2 * p(0, -1) - p(1, -1)
+            out[y * width + x] = Math.hypot(gx, gy)
+        }
+    }
+    return out
+}
+
+function normalizedCrossCorrelation(a, b) {
+    const n = a.length
+    let ma = 0
+    let mb = 0
+    for (let i = 0; i < n; i++) {
+        ma += a[i]
+        mb += b[i]
+    }
+    ma /= n
+    mb /= n
+    let ab = 0
+    let aa = 0
+    let bb = 0
+    for (let i = 0; i < n; i++) {
+        const da = a[i] - ma
+        const db = b[i] - mb
+        ab += da * db
+        aa += da * da
+        bb += db * db
+    }
+    return aa < 1e-6 * n || bb < 1e-6 * n ? 0 : ab / Math.sqrt(aa * bb)
+}
+
+function transformPlane(plane, width, height, transformName) {
+    const out = new Float32Array(width * height)
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const [sx, sy] = dihedralSourceCoords(transformName, x, y, width, height)
+            out[y * width + x] = plane[sy * width + sx]
+        }
+    }
+    return out
+}
+
+/**
+ * Precompute RGB, luma and Sobel edge features for an RGBA image.
+ */
+export function imageFeatures(image) {
+    const channels = extractChannels(image)
+    const edge = sobelMagnitude(channels[3], image.width, image.height)
+    return { width: image.width, height: image.height, channels, edge }
+}
+
+/**
+ * Maximum |NCC| similarity between two same-sized feature sets.
+ */
+export function featureSimilarity(a, b) {
+    let best = 0
+    for (const ca of a.channels) {
+        for (const cb of b.channels) {
+            best = Math.max(best, Math.abs(normalizedCrossCorrelation(ca, cb)))
+        }
+    }
+    best = Math.max(best, normalizedCrossCorrelation(a.edge, b.edge))
+    return Number(best.toFixed(4))
+}
+
+/**
+ * Score an observed image against a reference image under all dihedral
+ * orientations (8 for square images, 4 for non-square images).
+ */
+export function orientationScores(observed, reference) {
+    const obsFeat = observed.channels ? observed : imageFeatures(observed)
+    const refFeat = reference.channels ? reference : imageFeatures(reference)
+    if (obsFeat.width !== refFeat.width || obsFeat.height !== refFeat.height) {
+        throw new Error(`Image size mismatch: observed ${obsFeat.width}x${obsFeat.height} vs reference ${refFeat.width}x${refFeat.height}`)
+    }
+    const transforms = obsFeat.width === obsFeat.height ? DIHEDRAL_SQUARE : DIHEDRAL_RECT
+    const scores = {}
+    for (const name of transforms) {
+        let best = 0
+        const refChannels = name === 'authored'
+            ? refFeat.channels
+            : refFeat.channels.map(c => transformPlane(c, refFeat.width, refFeat.height, name))
+        for (const oc of obsFeat.channels) {
+            for (const rc of refChannels) {
+                best = Math.max(best, Math.abs(normalizedCrossCorrelation(oc, rc)))
+            }
+        }
+        const refEdge = name === 'authored'
+            ? refFeat.edge
+            : transformPlane(refFeat.edge, refFeat.width, refFeat.height, name)
+        best = Math.max(best, normalizedCrossCorrelation(obsFeat.edge, refEdge))
+        scores[name] = Number(best.toFixed(4))
+    }
+    return scores
+}
+
+/**
+ * Classify orientation scores into 'upright', 'FLIPPED:<transform>', 'no-image', or 'inconclusive'.
+ */
+export function classifyOrientation(scores, { margin = ORIENTATION_MARGIN, floor = ORIENTATION_FLOOR } = {}) {
+    const others = Object.entries(scores)
+        .filter(([name]) => name !== 'authored')
+        .sort((a, b) => b[1] - a[1])
+    const [bestName, bestScore] = others[0]
+    if (Math.max(scores.authored, bestScore) === 0) return 'no-image'
+    if (scores.authored >= floor && scores.authored - bestScore >= margin) return 'upright'
+    if (bestScore >= floor && bestScore - scores.authored >= margin) return `FLIPPED:${bestName}`
+    return 'inconclusive'
+}
+
+/**
+ * Mean absolute RGB channel difference between two same-sized RGBA images.
+ */
+export function meanAbsDiffRgb(a, b) {
+    let sum = 0
+    const len = a.data.length
+    for (let i = 0; i < len; i += 4) {
+        sum += Math.abs(a.data[i] - b.data[i])
+        sum += Math.abs(a.data[i + 1] - b.data[i + 1])
+        sum += Math.abs(a.data[i + 2] - b.data[i + 2])
+    }
+    return sum / ((len / 4) * 3)
+}
+
+/**
+ * Bilinearly sample a top-row-first RGBA image using Noisemaker's bottom-left
+ * image coordinates (u in [0, 1] left-to-right, v in [0, 1] bottom-to-top).
+ */
+function sampleImageBottomLeft(image, u, v) {
+    const { width, height, data } = image
+    const fx = clamp(u, 0, 1) * width - 0.5
+    const fy = (1 - clamp(v, 0, 1)) * height - 0.5
+    const x0 = clamp(Math.floor(fx), 0, width - 1)
+    const x1 = clamp(x0 + 1, 0, width - 1)
+    const y0 = clamp(Math.floor(fy), 0, height - 1)
+    const y1 = clamp(y0 + 1, 0, height - 1)
+    const wx = clamp(fx - x0, 0, 1)
+    const wy = clamp(fy - y0, 0, 1)
+    const i00 = (y0 * width + x0) * 4
+    const i10 = (y0 * width + x1) * 4
+    const i01 = (y1 * width + x0) * 4
+    const i11 = (y1 * width + x1) * 4
+    const out = [0, 0, 0, 255]
+    for (let c = 0; c < 3; c++) {
+        const top = data[i00 + c] * (1 - wx) + data[i10 + c] * wx
+        const bot = data[i01 + c] * (1 - wx) + data[i11 + c] * wx
+        out[c] = top * (1 - wy) + bot * wy
+    }
+    return out
+}
+
+function remapCpuImage(srcImage, mapPixel) {
+    const { width, height } = srcImage
+    const data = new Uint8Array(width * height * 4)
+    const aspect = width / height
+    for (let y = 0; y < height; y++) {
+        const uvY = (height - 1 - y + 0.5) / height
+        for (let x = 0; x < width; x++) {
+            const uvX = (x + 0.5) / width
+            const mapped = mapPixel(uvX, uvY, aspect)
+            const rgb = sampleImageBottomLeft(srcImage, mapped.u, mapped.v)
+            const whiteMix = mapped.whiteMix ?? 0
+            const idx = (y * width + x) * 4
+            data[idx] = Math.round(rgb[0] * (1 - whiteMix) + 255 * whiteMix)
+            data[idx + 1] = Math.round(rgb[1] * (1 - whiteMix) + 255 * whiteMix)
+            data[idx + 2] = Math.round(rgb[2] * (1 - whiteMix) + 255 * whiteMix)
+            data[idx + 3] = 255
+        }
+    }
+    return { width, height, data }
+}
+
+/**
+ * Authored CPU coordinate mapping of filter/polar at default parameters
+ * (mode: polar, scale: 0, rotation: 0, speed: 0, time: 0, aspectLens: true).
+ */
+export function remapPolar(srcImage) {
+    return remapCpuImage(srcImage, (uvX, uvY, aspect) => {
+        const cx = (uvX - 0.5) * aspect
+        const cy = uvY - 0.5
+        return {
+            u: smod(Math.atan2(cy, cx) / TAU + 0.5, 1.0),
+            v: smod(Math.hypot(cx, cy), 1.0),
+        }
+    })
+}
+
+/**
+ * Authored CPU coordinate mapping of filter/tunnel at default parameters
+ * (shape: circle, scale: 0, speed: 1, rotation: 0, center: 100, time: 0, aspectLens: true).
+ */
+export function remapTunnel(srcImage) {
+    return remapCpuImage(srcImage, (uvX, uvY, aspect) => {
+        const cx = (uvX - 0.5) * aspect
+        const cy = uvY - 0.5
+        const r = Math.hypot(cx, cy)
+        const a = Math.atan2(cy, cx)
+        const centerMask = smoothstep(0.0, 0.5, r)
+        return {
+            u: smod(0.3 / Math.max(r, 1e-6), 1.0),
+            v: smod(a / PI, 1.0),
+            whiteMix: 1.0 - centerMask,
+        }
+    })
+}
+
+/**
+ * Authored CPU coordinate mapping of filter/kaleido at default parameters
+ * (sides: 8, metric: circle, loopOffset: circle, loopScale: 1, speed: 5, wrap: true, direction: none, time: 0).
+ */
+export function remapKaleido(srcImage) {
+    return remapCpuImage(srcImage, (uvX, uvY, aspect) => {
+        const stX = uvX * aspect
+        const stY = uvY
+        const dx = stX - 0.5 * aspect
+        const dy = stY - 0.5
+        const dist = Math.hypot(dx, dy)
+        const lf = 6.0
+        const t = dist * lf * 5.0 * 0.01
+        const blendy = (0.5 + 0.5 * Math.sin(t * TAU)) * (5.0 / 100.0 * 2.0)
+        const r = dist + blendy
+        const a = Math.atan2(dy, dx)
+        const sides = 8.0
+        const sector = TAU / sides
+        let ma = posMod(a + PI * 0.5 - sector, sector)
+        ma = Math.abs(ma - PI / sides)
+        return {
+            u: fract(r * Math.cos(ma)),
+            v: fract(r * Math.sin(ma)),
+        }
+    })
+}
+
+export const REMAP_ORACLES = Object.freeze({
+    'filter/kaleido': remapKaleido,
+    'filter/polar': remapPolar,
+    'filter/tunnel': remapTunnel,
+})
+
+/**
+ * Score a remap effect's rendered output directly against its CPU-authored
+ * mapping applied to each dihedral orientation of the CPU-authored reference.
+ */
+export function remapOrientationScores(observed, cpuReference, remapFn) {
+    const obsFeat = observed.channels ? observed : imageFeatures(observed)
+    const transforms = cpuReference.width === cpuReference.height ? DIHEDRAL_SQUARE : DIHEDRAL_RECT
+    const scores = {}
+    for (const name of transforms) {
+        const inputVariant = name === 'authored' ? cpuReference : transformImage(cpuReference, name)
+        const expected = remapFn(inputVariant)
+        scores[name] = featureSimilarity(obsFeat, imageFeatures(expected))
+    }
+    return scores
+}
+
+/**
+ * Build a flat Portable probe effect that deliberately mirrors its input on
+ * BOTH WebGL2 and WebGPU, so the independent CPU oracle must fail it on both.
+ * @param {'x'|'y'} [axis='x']
+ */
+export function createMirrorMutationEffect(axis = 'x') {
+    if (axis !== 'x' && axis !== 'y') {
+        throw new Error(`Unknown mirror axis: ${axis}`)
+    }
+    const suffix = axis === 'x' ? 'X' : 'Y'
+    const glslCoord = axis === 'x' ? 'vec2(1.0 - uv.x, uv.y)' : 'vec2(uv.x, 1.0 - uv.y)'
+    const wgslCoord = axis === 'x' ? 'vec2<f32>(1.0 - uv.x, uv.y)' : 'vec2<f32>(uv.x, 1.0 - uv.y)'
+    return {
+        namespace: 'user',
+        name: `mirrorMutation${suffix}`,
+        func: `mirrorMutation${suffix}`,
+        globals: {},
+        passes: [
+            {
+                program: 'main',
+                inputs: { inputTex: 'inputTex' },
+                outputs: { fragColor: 'outputTex' },
+            },
+        ],
+        shaders: {
+            main: {
+                glsl: `#version 300 es
+precision highp float;
+uniform sampler2D inputTex;
+uniform vec2 resolution;
+out vec4 fragColor;
+void main() {
+    vec2 uv = gl_FragCoord.xy / resolution;
+    fragColor = texture(inputTex, ${glslCoord});
+}`,
+                wgsl: `@group(0) @binding(0) var u_sampler: sampler;
+@group(0) @binding(1) var inputTex: texture_2d<f32>;
+@fragment
+fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let dims = vec2<f32>(textureDimensions(inputTex, 0));
+    let uv = pos.xy / dims;
+    return textureSample(inputTex, u_sampler, ${wgslCoord});
+}`,
+            },
+        },
+    }
+}
+
+/**
+ * Read the canonical STATEFUL effect list from test_simulation_reproducibility_render.mjs.
+ */
+export function readStatefulEffectIds(repoRoot = REPO_ROOT) {
+    const reproPath = path.join(repoRoot, 'shaders/tests/test_simulation_reproducibility_render.mjs')
+    const text = fs.readFileSync(reproPath, 'utf8')
+    const match = text.match(/const STATEFUL = Object\.freeze\(\[([\s\S]*?)\]\)/)
+    if (!match) throw new Error('Could not parse STATEFUL list from test_simulation_reproducibility_render.mjs')
+    return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort(compareNames)
+}
+
+function joinKwargs(...parts) {
+    return parts.filter(Boolean).join(', ')
+}
+
+function defaultReadsInputTex(definition) {
+    const rawPasses = definition?.passes
+    const passes = Array.isArray(rawPasses) ? rawPasses : Object.values(rawPasses || {})
+    return passes.some(p => Object.values(p?.inputs || {}).includes('inputTex'))
+}
+
+/**
+ * Build the complete catalog coordinate-check plan covering every effect in
+ * shaders/effects/manifest.json.
+ *
+ * Every effect receives at least one explicit orientation or cross-backend
+ * case:
+ * - Approved exemptions: verified by explicit flip/mode checks and/or
+ *   cross-backend agreement; never flagged as orientation failures.
+ * - Remaps (filter/kaleido, filter/polar, filter/tunnel): checked against
+ *   their authored CPU coordinate mapping across all 8 dihedral input variants.
+ * - 3D renderers: checked from front and directly above (including
+ *   render/meshRender, render/renderLit3d, render/renderLandscape3d,
+ *   filter3d/palette3d, synth3d/heightmap3d, render/render3d, cubemaps).
+ * - Mirror-wrap effects: automatically receive symbolic `wrap: clamp` (or
+ *   `wrap: repeat` where `clamp` does not exist, e.g. filter/cellRefract).
+ * - All remaining image-input stateless effects: checked directly against
+ *   CPU-authored asymmetric reference pixels across all 8 dihedral orientations
+ *   (with activation/control-map cases where defaults hide or modulate inputs).
+ * - Stateful image-input & particle effects: covered via multi-step stateful /
+ *   particle passthrough + heightGrid above-view checks and cross-backend match.
+ * - No-image-input generators: cross-backend agreement at default parameters.
+ */
+export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, { size = CATALOG_REFERENCE_SIZE } = {}) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, MANIFEST_RELATIVE), 'utf8'))
+    const exemptIds = validateCoordinateExemptions(manifest)
+    const exemptSet = new Set(exemptIds)
+    const statefulSet = new Set(readStatefulEffectIds(repoRoot))
+    const catalog = await readPortableCatalog({ root: repoRoot })
+    const byId = new Map(catalog.map(entry => [entry.effectId, entry.definition]))
+    for (const [id, spec] of Object.entries(COORDINATE_PARAM_EXEMPTIONS)) {
+        const def = byId.get(id)
+        if (!def?.globals || !Object.prototype.hasOwnProperty.call(def.globals, spec.param)) {
+            throw new Error(`Parameter coordinate exemption ${id}.${spec.param} is missing from its definition`)
+        }
+    }
+    const allIds = Object.keys(manifest).sort(compareNames)
+
+    const SRC = `media(imageSize: [${size}, ${size}])`
+    const GREY = 'solid(color: #808080)'
+    const NOISE = 'noise(seed: 1, ridges: true)'
+    const VOLUME_PREFIX = 'search synth, synth3d, filter3d, render'
+
+    // Effects whose defaults do not sample their secondary surface input at all
+    // unless activated.
+    const ACTIVATE = {
+        'classicNoisedeck/cellNoise': 'texIntensity: 100',
+        'classicNoisedeck/shapes3d': 'weight: 100, shapeA: cube, shapeB: cube, spinSpeed: 0, flipSpeed: 0, colorMode: diffuse',
+        'synth/subdivide': 'inputMix: 100, depth: 1, density: 100, outline: 0, fill: solid, speed: 0',
+    }
+
+    // Effects whose default parameter values scatter/tile/distort so heavily that
+    // full-frame NCC against the raw image is inconclusive even when upright;
+    // verified with explicit geometry-preserving checks (and still with wrap override).
+    const SPECIAL_STATELESS = new Set([
+        'filter/bulge',
+        'filter/chrome',
+        'filter/degauss',
+        'filter/glyphMap',
+        'filter/pinch',
+        'filter/repeat',
+        'filter/rotate',
+        'filter/scale',
+        'filter/seamless',
+        'filter/spiral',
+        'filter/warp',
+        'filter/waves',
+        'filter/wormhole',
+        'mixer/alphaMask',
+        'mixer/mashup',
+        'mixer/thresholdMix',
+        'mixer/uvRemap',
+        'classicNoisedeck/shapes3d',
+        'synth/subdivide',
+    ])
+
+    const cases = []
+    const wrapOverrides = {}
+    const coveredIds = new Set()
+
+    const addCase = (entry) => {
+        coveredIds.add(entry.id)
+        cases.push(entry)
+    }
+
+    for (const id of allIds) {
+        const def = byId.get(id)
+        if (!def) throw new Error(`Catalog entry missing definition for ${id}`)
+        const ns = id.split('/')[0]
+        const func = def.func
+        const wrapChoice = wrapOverrideForDefinition(def)
+        if (wrapChoice) wrapOverrides[id] = wrapChoice
+        const wrapKw = wrapChoice ? `wrap: ${wrapChoice}` : ''
+        const globals = def.globals || {}
+        const surfaces = Object.entries(globals)
+            .filter(([, s]) => s?.type === 'surface')
+            .map(([name, s]) => ({ name, default: s.default }))
+        const readsInputTex = defaultReadsInputTex(def)
+        const agreeDsl = agreementProgram({ namespace: ns, instance: def })
+
+        // 1. Approved whole-effect coordinate exemptions
+        if (exemptSet.has(id)) {
+            addCase({
+                id,
+                name: 'exempt (cross-backend agreement)',
+                kind: 'exempt-agree',
+                exempt: true,
+                dsl: agreeDsl,
+                effects: [id],
+            })
+            continue
+        }
+
+        // 1b. Parameter-exempt effects: only the named flip mode is exempt;
+        // check the effect itself upright at default parameters.
+        if (id === 'synth/media') {
+            addCase({
+                id,
+                name: 'default flip (none) upright',
+                kind: 'image',
+                image: 'shapes',
+                dsl: `search synth\n${SRC}.write(o0)\nrender(o0)`,
+                effects: [id],
+            })
+            continue
+        }
+
+        // 2. Authored-mapping remap effects (filter/kaleido, filter/polar, filter/tunnel)
+        if (REMAP_EFFECT_IDS.includes(id)) {
+            addCase({
+                id,
+                name: 'authored mapping matches upright input on both backends',
+                kind: 'remap',
+                remapId: id,
+                image: 'shapes',
+                dsl: `search ${ns}, synth\n${SRC}.${func}(${wrapKw}).write(o0)\nrender(o0)`,
+                effects: [id, 'synth/media'],
+            })
+            continue
+        }
+
+        // 3. 3D renderers and volume/mesh effects
+        if (id === 'render/meshRender') {
+            addCase({
+                id,
+                name: 'front view places +X right and +Y up',
+                kind: 'mesh3d-front',
+                mesh: 'share/meshes/cube.obj',
+                dsl: `search render\nmeshLoader().meshRender(scale: 0.3, offsetX: 0.45, offsetY: 0.45, offsetZ: 0, rotateX: 0, rotateY: 0, rotateZ: 0, bgColor: #000000, meshColor: #ffffff, ambientColor: #ffffff).write(o0)\nrender(o0)`,
+                effects: ['render/meshLoader', 'render/meshRender'],
+            })
+            addCase({
+                id,
+                name: 'seen from above places +X right and -Z at screen top',
+                kind: 'mesh3d-above',
+                mesh: 'share/meshes/cube.obj',
+                dsl: `search render\nmeshLoader().meshRender(scale: 0.3, offsetX: 0.45, offsetY: 0, offsetZ: -0.45, rotateX: 90, rotateY: 0, rotateZ: 0, bgColor: #000000, meshColor: #ffffff, ambientColor: #ffffff).write(o0)\nrender(o0)`,
+                effects: ['render/meshLoader', 'render/meshRender'],
+            })
+            continue
+        }
+
+        if (id === 'render/meshLoader') {
+            addCase({
+                id,
+                name: 'mesh loader preview cross-backend agreement',
+                kind: 'agree',
+                mesh: 'share/meshes/cube.obj',
+                dsl: agreeDsl,
+                effects: [id],
+            })
+            continue
+        }
+
+        if (id === 'filter3d/palette3d') {
+            const refAbove = `${VOLUME_PREFIX}\nheightmap3d(heightTex: solid(color: #ffffff), colorTex: ${SRC}, volumeSize: x64, heightScale: 1).renderLit3d(cameraPosition: [0, 1, 0]).write(o0)\nrender(o0)`
+            const baseAbove = `${VOLUME_PREFIX}\nheightmap3d(heightTex: solid(color: #ffffff), colorTex: ${SRC}, volumeSize: x64, heightScale: 1).palette3d().renderLit3d(cameraPosition: [0, 1, 0]).write(o0)\nrender(o0)`
+            addCase({
+                id,
+                name: 'seen from above keeps renderLit3d volume geometry upright',
+                kind: 'reference',
+                image: 'shapes',
+                dsl: baseAbove,
+                refDsl: refAbove,
+                effects: ['filter3d/palette3d', 'synth3d/heightmap3d', 'render/renderLit3d', 'synth/solid', 'synth/media'],
+            })
+            continue
+        }
+
+        if (id === 'render/renderLandscape3d' || id === 'synth3d/heightmap3d') {
+            addCase({
+                id,
+                name: 'seen from above places image right (+X) right and top (-Z) top',
+                kind: 'cube-above',
+                image: 'cube',
+                dsl: `${VOLUME_PREFIX}\nheightmap3d(heightTex: solid(color: #ffffff), colorTex: ${SRC}, volumeSize: x64, heightScale: 1).renderLandscape3d(viewMode: perspective, rotation: vec3(90, 0, 0), translation: vec3(0, 0, 0), zoom: 2, ambient: 1, diffuseIntensity: 0, specularIntensity: 0).write(o0)\nrender(o0)`,
+                effects: ['render/renderLandscape3d', 'synth3d/heightmap3d', 'synth/solid', 'synth/media'],
+            })
+            continue
+        }
+
+        if (id === 'render/renderLit3d') {
+            addCase({
+                id,
+                name: 'seen from above places image right (+X) right and top (-Z) top',
+                kind: 'cube-above',
+                image: 'cube',
+                dsl: `${VOLUME_PREFIX}\nheightmap3d(heightTex: solid(color: #ffffff), colorTex: ${SRC}, volumeSize: x64, heightScale: 1).renderLit3d(cameraPosition: [0, 1, 0]).write(o0)\nrender(o0)`,
+                effects: ['render/renderLit3d', 'synth3d/heightmap3d', 'synth/solid', 'synth/media'],
+            })
+            continue
+        }
+
+        if (id === 'render/render3d') {
+            addCase({
+                id,
+                name: 'seen from front places image right (+X) right',
+                kind: 'cube-front',
+                image: 'cube',
+                dsl: `${VOLUME_PREFIX}\nheightmap3d(heightTex: solid(color: #ffffff), colorTex: ${SRC}, volumeSize: x64, heightScale: 1).render3d().write(o0)\nrender(o0)`,
+                effects: ['render/render3d', 'synth3d/heightmap3d', 'synth/solid', 'synth/media'],
+            })
+            continue
+        }
+
+        if (id === 'render/renderCubemapSurface' || id === 'render/renderCubemap3d') {
+            addCase({
+                id,
+                name: 'cubemap faces match WebGL2 and orient upright',
+                kind: 'agree',
+                dsl: agreeDsl,
+                effects: [id],
+            })
+            continue
+        }
+
+        // 4. Stateful effects (28 total)
+        if (statefulSet.has(id)) {
+            if (id.startsWith('points/') && id !== 'points/heightGrid') {
+                const sim = func
+                addCase({
+                    id,
+                    name: 'passthrough preserves asymmetric input upright',
+                    kind: 'image',
+                    image: 'shapes',
+                    dsl: `search points, render, synth\n${SRC}.pointsEmit(stateSize: x64).${sim}().pointsRender(density: 0, inputIntensity: 100, intensity: 0).write(o0)\nrender(o0)`,
+                    effects: [id, 'render/pointsEmit', 'render/pointsRender', 'synth/media'],
+                })
+                continue
+            }
+            if (id === 'points/heightGrid' || id === 'render/pointsEmit' || id === 'render/pointsRender' || id === 'render/pointsBillboardRender') {
+                const call = id === 'render/pointsBillboardRender'
+                    ? 'pointsBillboardRender(viewMode: perspective, rotation: vec3(90.000210, 0, 0), density: 100, intensity: 0, inputIntensity: 0, pointSize: 2, depositOpacity: 100)'
+                    : 'pointsRender(viewMode: perspective, rotation: vec3(90.000210, 0, 0), density: 100, intensity: 0, inputIntensity: 0)'
+                addCase({
+                    id,
+                    name: 'seen from above shows asymmetric diffuse upright',
+                    kind: 'cube-above-grid',
+                    image: 'cube',
+                    dsl: `search synth, points, render\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n${SRC}.write(o1)\nsolid(color: #ffffff).pointsEmit(stateSize: x128).heightGrid(gridScale: 80, heightScale: 0, diffuseTex: read(o1)).${call}.write(o0)\nrender(o0)`,
+                    effects: ['synth/media', 'synth/solid', 'render/pointsEmit', 'points/heightGrid', id === 'render/pointsBillboardRender' ? 'render/pointsBillboardRender' : 'render/pointsRender'],
+                })
+                continue
+            }
+            if (id === 'filter/feedback' || id === 'filter/motionBlur' || id === 'filter/temporalAberration' || id === 'filter/convolutionFeedback') {
+                const kw = id === 'filter/feedback' ? 'mix: 50' : ''
+                addCase({
+                    id,
+                    name: 'stateful image input renders upright',
+                    kind: 'stateful-image',
+                    image: 'shapes',
+                    dsl: `search filter, synth\n${SRC}.${func}(${kw}).write(o0)\nrender(o0)`,
+                    effects: [id, 'synth/media'],
+                })
+                continue
+            }
+            if (id === 'render/loopBegin' || id === 'render/loopEnd') {
+                addCase({
+                    id,
+                    name: 'stateful loop chain renders upright',
+                    kind: 'stateful-image',
+                    image: 'shapes',
+                    dsl: `search render, synth\n${SRC}.loopBegin(alpha: 50).loopEnd().write(o0)\nrender(o0)`,
+                    effects: ['render/loopBegin', 'render/loopEnd', 'synth/media'],
+                })
+                continue
+            }
+            // Remaining pure stateful generators (cellularAutomata, mnca, navierStokes, reactionDiffusion, roll, *3d, flow3d)
+            addCase({
+                id,
+                name: 'stateful generator cross-backend agreement',
+                kind: 'agree',
+                dsl: agreeDsl,
+                effects: [id],
+            })
+            continue
+        }
+
+        // 5. Special stateless effects with non-identity default distortion/tiling/masking
+        if (SPECIAL_STATELESS.has(id)) {
+            if (id === 'filter/repeat') {
+                addCase({
+                    id,
+                    name: `inputTex upright (x: 1, y: 1, ${wrapKw})`,
+                    kind: 'image',
+                    image: 'shapes',
+                    dsl: `search filter, synth\n${SRC}.repeat(x: 1, y: 1, ${wrapKw}).write(o0)\nrender(o0)`,
+                    effects: [id, 'synth/media'],
+                })
+                continue
+            }
+            if (id === 'synth/subdivide') {
+                const half = size / 2
+                addCase({
+                    id,
+                    name: 'colorTex upright in cells with wrap override',
+                    kind: 'cells',
+                    image: 'cube',
+                    cells: [[0, 0, half, half], [half, 0, size, half], [0, half, half, size], [half, half, size, size]],
+                    dsl: `search synth\n${SRC}.write(o1)\nsubdivide(colorTex: read(o1), ${ACTIVATE[id]}, ${wrapKw}).write(o0)\nrender(o0)`,
+                    effects: [id, 'synth/media'],
+                })
+                continue
+            }
+            if (id === 'classicNoisedeck/shapes3d') {
+                const pad = Math.round(size * 84 / 256)
+                addCase({
+                    id,
+                    name: 'tex upright on front face of cube',
+                    kind: 'cells',
+                    image: 'cube',
+                    cells: [[pad, pad, size - pad, size - pad]],
+                    dsl: `search classicNoisedeck, synth\n${SRC}.write(o1)\nshapes3d(tex: read(o1), ${ACTIVATE[id]}).write(o0)\nrender(o0)`,
+                    effects: [id, 'synth/media'],
+                })
+                continue
+            }
+            if (id === 'mixer/uvRemap') {
+                addCase({
+                    id,
+                    name: 'uvTex sampled through identity uvMap with wrap override',
+                    kind: 'image',
+                    image: 'shapes',
+                    dsl: `search mixer, synth\n${SRC}.write(o1)\ntestPattern(pattern: uvMap).uvRemap(uvTex: read(o1), ${wrapKw}).write(o0)\nrender(o0)`,
+                    effects: [id, 'synth/testPattern', 'synth/media'],
+                })
+                continue
+            }
+            if (id === 'mixer/mashup') {
+                addCase({
+                    id,
+                    name: 'layers render upright',
+                    kind: 'image',
+                    image: 'shapes',
+                    dsl: `search mixer, synth\n${SRC}.write(o1)\n${GREY}.write(o2)\nmashup(baseTex: read(o2), layers: 4, layer0Tex: read(o1), layer1Tex: read(o1), layer2Tex: read(o1), layer3Tex: read(o1)).write(o0)\nrender(o0)`,
+                    effects: [id, 'synth/solid', 'synth/media'],
+                })
+                continue
+            }
+            if (id === 'mixer/alphaMask') {
+                addCase({
+                    id,
+                    name: 'baseTex upright under mask',
+                    kind: 'image',
+                    image: 'shapes',
+                    dsl: `search mixer, synth\n${SRC}.write(o1)\n${GREY}.write(o2)\n${GREY}.alphaMask(baseTex: read(o1), blendTex: read(o2), maskMode: true).write(o0)\nrender(o0)`,
+                    effects: [id, 'synth/solid', 'synth/media'],
+                })
+                continue
+            }
+            if (id === 'mixer/thresholdMix') {
+                addCase({
+                    id,
+                    name: 'blendTex upright at default mix',
+                    kind: 'image',
+                    image: 'shapes',
+                    dsl: `search mixer, synth\n${SRC}.write(o1)\nsolid(color: #ffffff).thresholdMix(blendTex: read(o1)).write(o0)\nrender(o0)`,
+                    effects: [id, 'synth/solid', 'synth/media'],
+                })
+                continue
+            }
+            const mildParams = {
+                'filter/bulge': 'strength: 10',
+                'filter/chrome': 'distortion: 0',
+                'filter/degauss': 'displacement: 0.01',
+                'filter/glyphMap': 'cellSize: 4',
+                'filter/pinch': 'strength: 10',
+                'filter/rotate': 'rotation: 3',
+                'filter/scale': 'x: 0.9, y: 0.9',
+                'filter/seamless': 'repeat: 1, blend: 0.1',
+                'filter/spiral': 'strength: 10',
+                'filter/warp': 'strength: 15',
+                'filter/waves': 'strength: 10',
+                'filter/wormhole': 'stride: 0',
+            }[id]
+            const kw = joinKwargs(mildParams, wrapKw)
+            addCase({
+                id,
+                name: `inputTex upright (${kw})`,
+                kind: 'image',
+                image: 'shapes',
+                dsl: `search ${ns}, synth\n${SRC}.${func}(${kw}).write(o0)\nrender(o0)`,
+                effects: [id, 'synth/media'],
+            })
+            continue
+        }
+
+        // 6. Standard stateless image-input effects (chain inputTex or surface parameter)
+        if (readsInputTex) {
+            const others = surfaces.filter(s => s.default !== 'inputTex')
+            const kw = joinKwargs(
+                ...others.map(s => `${s.name}: read(o1)`),
+                ACTIVATE[id],
+                wrapKw,
+            )
+            addCase({
+                id,
+                name: wrapChoice ? `inputTex (wrap: ${wrapChoice})` : 'inputTex',
+                kind: 'image',
+                image: 'shapes',
+                dsl: `search ${ns}, synth\n${others.length ? `${GREY}.write(o1)\n` : ''}${SRC}.${func}(${kw}).write(o0)\nrender(o0)`,
+                effects: [id, 'synth/media', ...(others.length ? ['synth/solid'] : [])],
+            })
+            // For control-map mixers/filters, also verify the control map is oriented top-left upright.
+            if (['mixer/distortion', 'mixer/focusBlur', 'mixer/shadow', 'filter/parallax'].includes(id)) {
+                const mapParam = {
+                    'filter/parallax': 'heightTex',
+                    'mixer/distortion': 'displacementTex',
+                    'mixer/focusBlur': 'depthTex',
+                    'mixer/shadow': 'blendTex',
+                }[id]
+                const extra = id === 'mixer/focusBlur'
+                    ? 'focalDistance: 1, aperture: 10'
+                    : id === 'mixer/distortion'
+                        ? 'mode: displace, intensity: 100'
+                        : ''
+                const qKw = joinKwargs(`${mapParam}: read(o1)`, extra, wrapKw)
+                addCase({
+                    id,
+                    name: `${mapParam} control map oriented upright`,
+                    kind: 'quadrant',
+                    image: 'quad',
+                    dsl: `search ${ns}, synth\n${SRC}.write(o1)\n${NOISE}.${func}(${qKw}).write(o0)\nrender(o0)`,
+                    effects: [id, 'synth/noise', 'synth/media'],
+                })
+            }
+            continue
+        }
+
+        if (surfaces.length > 0) {
+            if (id === 'synth/remap') {
+                const program = def.defaultProgram
+                const dsl = program
+                    .replace('noise(ridges: true).write(o1)', `${SRC}.write(o1)`)
+                    .replace('perlin(scale: 50).write(o2)', `${SRC}.write(o2)`)
+                addCase({
+                    id,
+                    name: 'zone textures upright',
+                    kind: 'image',
+                    image: 'shapes',
+                    dsl,
+                    effects: [id, 'synth/media', 'synth/shape'],
+                })
+                continue
+            }
+            const primary = surfaces[0]
+            const kw = joinKwargs(
+                `${primary.name}: read(o1)`,
+                ...surfaces.slice(1).map(o => `${o.name}: read(o2)`),
+                ACTIVATE[id],
+                wrapKw,
+            )
+            addCase({
+                id,
+                name: `${primary.name}${wrapChoice ? ` (wrap: ${wrapChoice})` : ''}`,
+                kind: 'image',
+                image: 'shapes',
+                dsl: `search ${ns}, synth\n${SRC}.write(o1)\n${surfaces.length > 1 ? `${GREY}.write(o2)\n` : ''}${func}(${kw}).write(o0)\nrender(o0)`,
+                effects: [id, 'synth/media', ...(surfaces.length > 1 ? ['synth/solid'] : [])],
+            })
+            continue
+        }
+
+        // 7. No-image-input stateless generators
+        addCase({
+            id,
+            name: 'no-image-input cross-backend agreement',
+            kind: 'agree',
+            dsl: agreeDsl,
+            effects: [id],
+        })
+    }
+
+    if (coveredIds.size !== allIds.length) {
+        const missing = allIds.filter(id => !coveredIds.has(id))
+        throw new Error(`Catalog coordinate plan missed ${missing.length} effect(s): ${missing.join(', ')}`)
+    }
+
+    return {
+        allIds,
+        exemptIds,
+        paramExemptions: COORDINATE_PARAM_EXEMPTIONS,
+        wrapOverrides,
+        cases,
+    }
+}
+
+/**
+ * Evaluate coordinate-check failing effect IDs against the wave file ratchet.
+ */
+export function evaluateCoordinateFailures(failingIds, repoRoot = REPO_ROOT, waveFile = null) {
+    const doc = waveFile ?? readW25Waves(repoRoot)
+    if (!doc) {
+        return {
+            ok: failingIds.length === 0,
+            unexpected: [...failingIds].sort(compareNames),
+            expected: [],
+            problems: failingIds.map(id => `coordinates: ${id} failed (no wave file found)`),
+        }
+    }
+    const sorted = [...new Set(failingIds)].sort(compareNames)
+    const problems = evaluateCheckResults(doc, { coordinates: sorted })
+    const expectedSet = new Set(Array.isArray(doc.expectedFailures?.coordinates) ? doc.expectedFailures.coordinates : [])
+    const expected = sorted.filter(id => expectedSet.has(id))
+    const unexpected = sorted.filter(id => !expectedSet.has(id))
+    return {
+        ok: problems.length === 0,
+        unexpected,
+        expected,
+        problems,
+    }
+}

@@ -3800,7 +3800,10 @@
       "classicNoisedeck/shapeMixer",
       "classicNoisedeck/shapes3d"
     ],
-    "particles": []
+    "particles": [],
+    "coordinates": [
+      "render/meshRender"
+    ]
   },
   "noiseRangeTolerances": {
     "classicNoisedeck/moodscape": {

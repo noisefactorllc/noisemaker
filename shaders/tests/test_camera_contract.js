@@ -20,12 +20,17 @@ import {
     IMAGE_COORD_GLSL,
     IMAGE_COORD_WGSL,
     ProgramCamera,
+    VERTEX_CLIP_GLSL,
+    VERTEX_CLIP_WGSL,
     WORLD,
     defaultProgramCamera,
+    injectVertexClipGLSL,
+    injectVertexClipWGSL,
     projectionMatrix,
     validateProgramCamera,
     viewMatrix
 } from '../src/scene/camera-contract.js'
+import { DEFAULT_VERTEX_SHADER, DEFAULT_VERTEX_SHADER_WGSL } from '../src/runtime/default-shaders.js'
 
 let checks = 0
 function check(name, fn) {
@@ -121,6 +126,50 @@ check('the image: origin at the bottom left, +x right, +y up, in [0, 1]', () => 
     for (const source of [IMAGE_COORD_GLSL, IMAGE_COORD_WGSL]) {
         assert.match(source, /return \(fragCoord \+ tileOffset\) \/ fullResolution;/)
     }
+})
+
+check('vertex-stage clip conversions keep GLSL and WGSL effect vertex stages free of backend Y flips', () => {
+    assert.match(VERTEX_CLIP_GLSL, /vec4 nmClipFromGL\(vec4 glClip\)/)
+    assert.match(VERTEX_CLIP_GLSL, /vec4 nmImageToClip\(vec2 imageCoord\)/)
+    assert.match(VERTEX_CLIP_WGSL, /fn nmClipFromGL\(glClip: vec4<f32>\) -> vec4<f32>/)
+    assert.match(VERTEX_CLIP_WGSL, /fn nmImageToClip\(imageCoord: vec2<f32>\) -> vec4<f32>/)
+    assert.match(VERTEX_CLIP_WGSL, /-glClip\.y/)
+    assert.match(VERTEX_CLIP_WGSL, /-ndc\.y/)
+
+    // Unreferenced or comment-only shaders are left untouched.
+    const plainGlsl = '#version 300 es\nprecision highp float;\n// nmImageToClip(uv)\nvoid main() { gl_Position = vec4(0.0); }\n'
+    assert.equal(injectVertexClipGLSL(plainGlsl), plainGlsl)
+    const plainWgsl = '// nmImageToClip(uv)\n@vertex fn vs_main() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }\n'
+    assert.equal(injectVertexClipWGSL(plainWgsl), plainWgsl)
+
+    // Already-declared helpers are not duplicated.
+    const declaredGlsl = `#version 300 es\nprecision highp float;\n${VERTEX_CLIP_GLSL}\nvoid main() { gl_Position = nmImageToClip(vec2(0.5)); }\n`
+    assert.equal(injectVertexClipGLSL(declaredGlsl), declaredGlsl)
+    const declaredWgsl = `${VERTEX_CLIP_WGSL}\n@vertex fn vs_main() -> @builtin(position) vec4<f32> { return nmImageToClip(vec2<f32>(0.5)); }\n`
+    assert.equal(injectVertexClipWGSL(declaredWgsl), declaredWgsl)
+
+    // GLSL injection inserts after #version, block comments, precision and #define.
+    const callGlsl = '#version 300 es\n/* header */\nprecision highp float;\n#define FOO 1\nvoid main() { gl_Position = nmImageToClip(vec2(0.25, 0.75)); }\n'
+    const injectedGlsl = injectVertexClipGLSL(callGlsl)
+    assert.ok(injectedGlsl.indexOf('precision highp float;') < injectedGlsl.indexOf('vec4 nmImageToClip'))
+    assert.ok(injectedGlsl.indexOf('#define FOO 1') < injectedGlsl.indexOf('vec4 nmImageToClip'))
+    assert.ok(injectedGlsl.indexOf('vec4 nmImageToClip') < injectedGlsl.indexOf('void main()'))
+    assert.ok(!injectedGlsl.includes('vec4 nmClipFromGL'), 'only the referenced helper is injected')
+
+    // WGSL injection appends at the end so diagnostic line numbers stay intact.
+    const callWgsl = '@vertex\nfn vs_main() -> @builtin(position) vec4<f32> {\n    return nmClipFromGL(vec4<f32>(0.0, 0.5, 0.0, 1.0));\n}'
+    const injectedWgsl = injectVertexClipWGSL(callWgsl)
+    assert.ok(injectedWgsl.startsWith(callWgsl), 'original WGSL lines remain at identical offsets')
+    assert.ok(injectedWgsl.includes('fn nmClipFromGL'))
+    assert.ok(!injectedWgsl.includes('fn nmImageToClip'), 'only the referenced helper is appended')
+
+    // Default fullscreen vertex shaders expose bottom-left imageCoord while keeping legacy uv intact.
+    assert.match(DEFAULT_VERTEX_SHADER, /out vec2 v_texCoord;/)
+    assert.match(DEFAULT_VERTEX_SHADER, /out vec2 v_imageCoord;/)
+    assert.match(DEFAULT_VERTEX_SHADER_WGSL, /@location\(0\) uv: vec2<f32>/)
+    assert.match(DEFAULT_VERTEX_SHADER_WGSL, /@location\(1\) imageCoord: vec2<f32>/)
+    assert.match(DEFAULT_VERTEX_SHADER_WGSL, /out\.uv = pos \* 0\.5 \+ vec2<f32>\(0\.5, 0\.5\);/)
+    assert.match(DEFAULT_VERTEX_SHADER_WGSL, /out\.imageCoord = vec2<f32>\(pos\.x \* 0\.5 \+ 0\.5, 0\.5 - pos\.y \* 0\.5\);/)
 })
 
 // ---------------------------------------------------------------------------

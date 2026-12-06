@@ -14,6 +14,7 @@ import {
     DEFAULT_VERTEX_ENTRY_POINT,
     DEFAULT_VERTEX_SHADER_WGSL
 } from '../default-shaders.js'
+import { injectVertexClipWGSL } from '../../scene/camera-contract.js'
 import { WebGPUFrameExportAdapter } from './webgpu-frame-export.js'
 import { DISPLAY_P3, SRGB, configureWebGPUCanvas, gamutQuery, refuseScreenOutput } from '../color-output.js'
 import { DISPLAY_P3_WGSL, MEDIA_DISPLAY_P3_WGSL, decodesInDisplayP3, decodePhotoRgba8, rgba8UploadBytes } from '../display-p3-conversion.js'
@@ -1744,9 +1745,10 @@ export class WebGPUBackend extends Backend {
 
         // Check if source contains @vertex (combined shader)
         const hasVertex = /@vertex\s/.test(source)
+        const mainSource = hasVertex ? injectVertexClipWGSL(source) : source
 
         // Compile module (will be used for both vertex and fragment if combined)
-        const mainModule = this.device.createShaderModule({ code: source })
+        const mainModule = this.device.createShaderModule({ code: mainSource })
         //const _tModule = performance.now()
         const moduleInfo = await mainModule.getCompilationInfo()
         //const _tInfo = performance.now()
@@ -1760,7 +1762,7 @@ export class WebGPUBackend extends Backend {
                 program: id,
                 detail: moduleErrors.map(e => `Line ${e.lineNum}: ${e.message}`).join('\n'),
                 messages: parseWebGPUCompilationMessages(moduleErrors),
-                source
+                source: mainSource
             })
         }
 
@@ -1772,7 +1774,7 @@ export class WebGPUBackend extends Backend {
 
         if (spec.vertexWGSL || spec.vertexWgsl) {
             // Separate vertex shader source provided
-            vertexSource = spec.vertexWGSL || spec.vertexWgsl
+            vertexSource = injectVertexClipWGSL(spec.vertexWGSL || spec.vertexWgsl)
             vertexModule = this.device.createShaderModule({ code: vertexSource })
             const vertexInfo = await vertexModule.getCompilationInfo()
             const vertexErrors = vertexInfo.messages.filter(m => m.type === 'error')

@@ -61,6 +61,116 @@ export const IMAGE_COORD_WGSL = `fn nmImageCoord(fragCoord: vec2<f32>, tileOffse
     return (fragCoord + tileOffset) / fullResolution;
 }`
 
+const VERTEX_CLIP_FROM_GL_GLSL = `vec4 nmClipFromGL(vec4 glClip) {
+    return glClip;
+}`
+
+const VERTEX_IMAGE_TO_CLIP_GLSL = `vec4 nmImageToClip(vec2 imageCoord) {
+    return vec4(imageCoord * 2.0 - 1.0, 0.0, 1.0);
+}`
+
+const VERTEX_CLIP_FROM_GL_WGSL = `fn nmClipFromGL(glClip: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(glClip.x, -glClip.y, (glClip.z + glClip.w) * 0.5, glClip.w);
+}`
+
+const VERTEX_IMAGE_TO_CLIP_WGSL = `fn nmImageToClip(imageCoord: vec2<f32>) -> vec4<f32> {
+    let ndc = imageCoord * 2.0 - vec2<f32>(1.0, 1.0);
+    return vec4<f32>(ndc.x, -ndc.y, 0.0, 1.0);
+}`
+
+/**
+ * Vertex-stage clip conversions in GLSL, paired with VERTEX_CLIP_WGSL.
+ *
+ * nmClipFromGL() leaves a GL clip position unchanged on WebGL2 and applies the
+ * WebGPU Y flip and Z remap ([-w, w] to [0, w]) on WebGPU, matching
+ * toWebGPUClip(). nmImageToClip() maps an image-space position in [0, 1]^2
+ * (bottom-left origin, +y up) to a 2D target clip position with depth 0.
+ *
+ * Both backends inject these helpers into custom vertex shaders that call them,
+ * so no effect vertex shader carries a backend-specific Y flip.
+ */
+export const VERTEX_CLIP_GLSL = `${VERTEX_CLIP_FROM_GL_GLSL}\n${VERTEX_IMAGE_TO_CLIP_GLSL}`
+
+/**
+ * The same vertex-stage clip conversions in WGSL.
+ */
+export const VERTEX_CLIP_WGSL = `${VERTEX_CLIP_FROM_GL_WGSL}\n${VERTEX_IMAGE_TO_CLIP_WGSL}`
+
+function stripCommentsForScan(source) {
+    return source
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/[^\n]*/g, '')
+}
+
+/**
+ * Inject missing nmClipFromGL() / nmImageToClip() helpers into a GLSL vertex
+ * shader that calls them. Inserts after leading #version, #extension, #define,
+ * precision directives and header comments.
+ * @param {string} source
+ * @returns {string}
+ */
+export function injectVertexClipGLSL(source) {
+    if (typeof source !== 'string' || !source) return source
+    const scanned = stripCommentsForScan(source)
+    const snippets = []
+    if (/\bnmClipFromGL\s*\(/.test(scanned) && !/\bvec4\s+nmClipFromGL\s*\(/.test(scanned)) {
+        snippets.push(VERTEX_CLIP_FROM_GL_GLSL)
+    }
+    if (/\bnmImageToClip\s*\(/.test(scanned) && !/\bvec4\s+nmImageToClip\s*\(/.test(scanned)) {
+        snippets.push(VERTEX_IMAGE_TO_CLIP_GLSL)
+    }
+    if (snippets.length === 0) return source
+
+    const lines = source.split('\n')
+    let insertAt = 0
+    let inBlockComment = false
+    while (insertAt < lines.length) {
+        const trimmed = lines[insertAt].trim()
+        if (inBlockComment) {
+            if (trimmed.includes('*/')) inBlockComment = false
+            insertAt++
+            continue
+        }
+        if (trimmed === '' || trimmed.startsWith('//')) {
+            insertAt++
+        } else if (trimmed.startsWith('/*')) {
+            if (!trimmed.includes('*/')) inBlockComment = true
+            insertAt++
+        } else if (
+            trimmed.startsWith('#version') ||
+            trimmed.startsWith('#extension') ||
+            trimmed.startsWith('#define') ||
+            trimmed.startsWith('precision ')
+        ) {
+            insertAt++
+        } else {
+            break
+        }
+    }
+    lines.splice(insertAt, 0, snippets.join('\n'))
+    return lines.join('\n')
+}
+
+/**
+ * Append missing nmClipFromGL() / nmImageToClip() helpers to a WGSL shader
+ * module that calls them. Appending preserves all original WGSL line numbers.
+ * @param {string} source
+ * @returns {string}
+ */
+export function injectVertexClipWGSL(source) {
+    if (typeof source !== 'string' || !source) return source
+    const scanned = stripCommentsForScan(source)
+    const snippets = []
+    if (/\bnmClipFromGL\s*\(/.test(scanned) && !/\bfn\s+nmClipFromGL\s*\(/.test(scanned)) {
+        snippets.push(VERTEX_CLIP_FROM_GL_WGSL)
+    }
+    if (/\bnmImageToClip\s*\(/.test(scanned) && !/\bfn\s+nmImageToClip\s*\(/.test(scanned)) {
+        snippets.push(VERTEX_IMAGE_TO_CLIP_WGSL)
+    }
+    if (snippets.length === 0) return source
+    return `${source}\n\n${snippets.join('\n')}\n`
+}
+
 /**
  * The program camera's fields: type, default and the range a binding selects
  * within. A literal value is checked by validateProgramCamera() alone, so the

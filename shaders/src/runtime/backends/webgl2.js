@@ -9,6 +9,7 @@ import {
     FULLSCREEN_TRIANGLE_POSITIONS,
     FULLSCREEN_TRIANGLE_VERTEX_COUNT
 } from '../default-shaders.js'
+import { injectVertexClipGLSL } from '../../scene/camera-contract.js'
 import { WebGL2FrameExportAdapter } from './webgl2-frame-export.js'
 import { DISPLAY_P3, SRGB, configureWebGL2Canvas, gamutQuery, refuseScreenOutput } from '../color-output.js'
 import { DISPLAY_P3_GLSL, MEDIA_DISPLAY_P3_GLSL, decodesInDisplayP3, decodePhotoRgba8, rgba8UploadBytes } from '../display-p3-conversion.js'
@@ -1936,9 +1937,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const source = this.injectDefines(rawSource, spec.defines || {})
 
         // Compile vertex shader
-        const vsSource = spec.vertex && Object.keys(spec.defines || {}).length
+        const rawVertex = spec.vertex && Object.keys(spec.defines || {}).length
             ? this.injectDefines(spec.vertex, spec.defines)
-            : spec.vertex || DEFAULT_VERTEX_SHADER
+            : spec.vertex
+        const vsSource = rawVertex ? injectVertexClipGLSL(rawVertex) : DEFAULT_VERTEX_SHADER
         const usingDefaultVertex = !spec.vertex
 
         let vertShader = null

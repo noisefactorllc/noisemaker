@@ -227,6 +227,138 @@ ${contract.IMAGE_COORD_WGSL}
     }
 }
 
+// Runs in the page: verifies both runtime vertex-stage Y conversions without
+// any backend Y flip in the effect shaders:
+// 1. Default fullscreen vertex imageCoord (v_imageCoord / @location(1) imageCoord)
+// 2. Custom vertex stage auto-injected nmImageToClip() and nmClipFromGL()
+async function renderVertexConversionProbes({ baseUrl, backend, size }) {
+    const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
+    const renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: size, height: size,
+        basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+    const read = async () => {
+        await renderer.render(0)
+        await renderer.render(0)
+        const pipeline = renderer.pipeline
+        const target = pipeline.frameReadTextures?.get('o0') ?? pipeline.surfaces.get('o0').read
+        const pixels = await pipeline.backend.readPixels(target)
+        return { width: pixels.width, height: pixels.height, data: Array.from(pixels.data) }
+    }
+    try {
+        await renderer.loadManifest()
+        await renderer.registerPortableEffect({
+            namespace: 'user', name: 'defaultVertexImageCoordProbe', func: 'defaultVertexImageCoordProbe',
+            globals: {},
+            shaders: {
+                probe: {
+                    glsl: `#version 300 es
+precision highp float;
+in vec2 v_imageCoord;
+out vec4 fragColor;
+void main() {
+    fragColor = vec4(v_imageCoord, 0.0, 1.0);
+}`,
+                    wgsl: `struct VertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(1) imageCoord: vec2<f32>,
+}
+@fragment fn main(in: VertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(in.imageCoord, 0.0, 1.0);
+}`
+                }
+            },
+            passes: [{ program: 'probe', outputs: { fragColor: 'outputTex' } }]
+        })
+        await renderer.compile('search user\ndefaultVertexImageCoordProbe().write(o0)\nrender(o0)')
+        const defaultVertexImage = await read()
+
+        // Custom vertex probe: 3 quads (18 vertices), calling runtime-injected
+        // nmImageToClip() and nmClipFromGL() with zero backend-specific Y flips.
+        // Quad 0 (red):   image [0.125, 0.375] x [0.625, 0.875] -> top-left
+        // Quad 1 (green): image [0.625, 0.875] x [0.125, 0.375] -> bottom-right
+        // Quad 2 (blue):  GL clip [0.25, 0.75] x [0.25, 0.75]   -> top-right via nmClipFromGL
+        await renderer.registerPortableEffect({
+            namespace: 'user', name: 'customVertexClipProbe', func: 'customVertexClipProbe',
+            globals: {},
+            shaders: {
+                probe: {
+                    vertex: `#version 300 es
+precision highp float;
+out vec3 v_color;
+void main() {
+    int quad = gl_VertexID / 6;
+    int corner = gl_VertexID % 6;
+    vec2 k[6] = vec2[6](
+        vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0),
+        vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)
+    );
+    vec2 c = k[corner];
+    if (quad == 0) {
+        gl_Position = nmImageToClip(vec2(0.125, 0.625) + c * 0.25);
+        v_color = vec3(1.0, 0.0, 0.0);
+    } else if (quad == 1) {
+        gl_Position = nmImageToClip(vec2(0.625, 0.125) + c * 0.25);
+        v_color = vec3(0.0, 1.0, 0.0);
+    } else {
+        gl_Position = nmClipFromGL(vec4(0.25 + c.x * 0.5, 0.25 + c.y * 0.5, 0.0, 1.0));
+        v_color = vec3(0.0, 0.0, 1.0);
+    }
+}`,
+                    fragment: `#version 300 es
+precision highp float;
+in vec3 v_color;
+out vec4 fragColor;
+void main() {
+    fragColor = vec4(v_color, 1.0);
+}`,
+                    wgsl: `struct VertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) color: vec3<f32>,
+}
+@vertex
+fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
+    let quad = vertexIndex / 6u;
+    let corner = vertexIndex % 6u;
+    let k = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0)
+    );
+    let c = k[corner];
+    var out: VertexOutput;
+    if (quad == 0u) {
+        out.position = nmImageToClip(vec2<f32>(0.125, 0.625) + c * 0.25);
+        out.color = vec3<f32>(1.0, 0.0, 0.0);
+    } else if (quad == 1u) {
+        out.position = nmImageToClip(vec2<f32>(0.625, 0.125) + c * 0.25);
+        out.color = vec3<f32>(0.0, 1.0, 0.0);
+    } else {
+        out.position = nmClipFromGL(vec4<f32>(0.25 + c.x * 0.5, 0.25 + c.y * 0.5, 0.0, 1.0));
+        out.color = vec3<f32>(0.0, 0.0, 1.0);
+    }
+    return out;
+}
+@fragment
+fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(in.color, 1.0);
+}`
+                }
+            },
+            passes: [{
+                program: 'probe',
+                drawMode: 'triangles',
+                count: 18,
+                clear: [0, 0, 0, 1],
+                outputs: { fragColor: 'outputTex' }
+            }]
+        })
+        await renderer.compile('search user\ncustomVertexClipProbe().write(o0)\nrender(o0)')
+        const customVertexImage = await read()
+        const pipelineBackend = renderer.pipeline.backend
+        return { backend: pipelineBackend.getName().toLowerCase(), defaultVertexImage, customVertexImage }
+    } finally {
+        await renderer.dispose()
+    }
+}
+
 async function renderScene({ baseUrl, backend, size, dsl, targets }) {
     const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
     const renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: size, height: size,
@@ -273,6 +405,29 @@ test('readback returns the top row first, and the image conversion holds untiled
                         for (const tile of result.tiles) {
                             assertProbe(tile, TILE, TILE, tile.offset, [FULL, FULL], `${backend} tile at ${tile.offset}`)
                         }
+                    })
+
+                await t.test(`${backend}: vertex-stage Y conversions place default imageCoord and custom vertex clip quads identically`,
+                    { timeout: 60000 }, async () => {
+                        const VERT_SIZE = 32
+                        const result = await inPage(browser, baseUrl, backend, VERT_SIZE, renderVertexConversionProbes, {})
+                        assertProbe(result.defaultVertexImage, VERT_SIZE, VERT_SIZE, [0, 0], [VERT_SIZE, VERT_SIZE],
+                            `${backend} default vertex imageCoord`)
+
+                        // Inspect center of each quadrant of customVertexImage (top row first):
+                        // top-left (8, 8) = red, bottom-right (24, 24) = green, top-right (24, 8) = blue, bottom-left (8, 24) = black
+                        const px = (x, y) => {
+                            const i = (y * VERT_SIZE + x) * 4
+                            return result.customVertexImage.data.slice(i, i + 4)
+                        }
+                        const tl = px(8, 8)
+                        const br = px(24, 24)
+                        const tr = px(24, 8)
+                        const bl = px(8, 24)
+                        assert.ok(tl[0] > 240 && tl[1] < 10 && tl[2] < 10, `${backend}: nmImageToClip top-left must be red (got ${tl})`)
+                        assert.ok(br[1] > 240 && br[0] < 10 && br[2] < 10, `${backend}: nmImageToClip bottom-right must be green (got ${br})`)
+                        assert.ok(tr[2] > 240 && tr[0] < 10 && tr[1] < 10, `${backend}: nmClipFromGL top-right must be blue (got ${tr})`)
+                        assert.ok(bl[0] < 10 && bl[1] < 10 && bl[2] < 10, `${backend}: bottom-left must stay black (got ${bl})`)
                     })
 
                 await t.test(`${backend}: every scene target reads back top row first`, { timeout: 60000 }, async () => {
