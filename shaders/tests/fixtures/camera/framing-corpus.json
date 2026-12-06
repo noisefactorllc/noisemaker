@@ -808,6 +808,16 @@
           "line": 27,
           "mode": "flat"
         }
+      ],
+      "referenceInputs": [
+        {
+          "effect": "points/life",
+          "param": "matrixSeed",
+          "line": 11,
+          "source": "78.425",
+          "value": 78,
+          "reason": "align 1.x float literal with 2.x discrete integer rounding on points/life.matrixSeed"
+        }
       ]
     },
     {
@@ -1011,6 +1021,16 @@
           "renderer": "pointsBillboardRender",
           "line": 56,
           "mode": "flat"
+        }
+      ],
+      "referenceInputs": [
+        {
+          "effect": "points/life",
+          "param": "matrixSeed",
+          "line": 27,
+          "source": "78.425",
+          "value": 78,
+          "reason": "align 1.x float literal with 2.x discrete integer rounding on points/life.matrixSeed"
         }
       ]
     },
@@ -1849,6 +1869,16 @@
           "line": 62,
           "mode": "perspective"
         }
+      ],
+      "referenceInputs": [
+        {
+          "effect": "filter/tile",
+          "param": "angle",
+          "line": 18,
+          "source": "osc(type: oscKind.noise, max: 0.15, speed: 2, seed: 8659)",
+          "value": 9,
+          "reason": "align 1.x float oscillator input at frame 0 with 2.x discrete integer rounding on filter/tile.angle"
+        }
       ]
     },
     {
@@ -1997,6 +2027,16 @@
           "line": 58,
           "mode": "perspective"
         }
+      ],
+      "referenceInputs": [
+        {
+          "effect": "filter/tile",
+          "param": "angle",
+          "line": 17,
+          "source": "osc(type: oscKind.noise, max: 0.15, speed: 2, seed: 8659)",
+          "value": 9,
+          "reason": "align 1.x float oscillator input at frame 0 with 2.x discrete integer rounding on filter/tile.angle"
+        }
       ]
     },
     {
@@ -2064,6 +2104,24 @@
           "renderer": "pointsBillboardRender",
           "line": 44,
           "mode": "perspective"
+        }
+      ],
+      "referenceInputs": [
+        {
+          "effect": "filter/tile",
+          "param": "angle",
+          "line": 17,
+          "source": "osc(type: oscKind.noise, max: 0.1, seed: 7632)",
+          "value": 20,
+          "reason": "align 1.x float oscillator input at frame 0 with 2.x discrete integer rounding on filter/tile.angle"
+        },
+        {
+          "effect": "points/heightGrid",
+          "param": "gridScale",
+          "line": 37,
+          "source": "osc(type: oscKind.tri, min: 0.53)",
+          "value": 212,
+          "reason": "align 1.x float oscillator input at frame 0 with 2.x discrete integer rounding on points/heightGrid.gridScale"
         }
       ]
     },
@@ -2245,6 +2303,40 @@
           "renderer": "renderLandscape3d",
           "line": 65,
           "mode": "perspective"
+        }
+      ],
+      "referenceInputs": [
+        {
+          "effect": "synth/modPattern",
+          "param": "repeat1",
+          "line": 12,
+          "source": "osc(type: oscKind.noise, min: 0.29, max: 0.75, seed: 1342)",
+          "value": 8,
+          "reason": "align 1.x float oscillator input at frame 0 with 2.x discrete integer rounding on synth/modPattern.repeat1"
+        },
+        {
+          "effect": "synth/modPattern",
+          "param": "repeat2",
+          "line": 12,
+          "source": "osc(type: oscKind.noise, min: 0.26, max: 0.79, seed: 3287)",
+          "value": 5,
+          "reason": "align 1.x float oscillator input at frame 0 with 2.x discrete integer rounding on synth/modPattern.repeat2"
+        },
+        {
+          "effect": "synth/modPattern",
+          "param": "repeat3",
+          "line": 12,
+          "source": "osc(type: oscKind.noise, min: 0.27, max: 0.72, seed: 7366)",
+          "value": 3,
+          "reason": "align 1.x float oscillator input at frame 0 with 2.x discrete integer rounding on synth/modPattern.repeat3"
+        },
+        {
+          "effect": "filter/tile",
+          "param": "angle",
+          "line": 25,
+          "source": "osc(type: oscKind.noise, max: 0.15, speed: 2, seed: 8659)",
+          "value": 9,
+          "reason": "align 1.x float oscillator input at frame 0 with 2.x discrete integer rounding on filter/tile.angle"
         }
       ]
     },
@@ -2519,6 +2611,16 @@
           "line": 37,
           "mode": "perspective"
         }
+      ],
+      "referenceInputs": [
+        {
+          "effect": "points/heightGrid",
+          "param": "gridScale",
+          "line": 30,
+          "source": "osc(type: oscKind.noise, min: 0.08, max: 0.59, seed: 5435)",
+          "value": 94,
+          "reason": "align 1.x float oscillator input at frame 0 with 2.x discrete integer rounding on points/heightGrid.gridScale"
+        }
       ]
     },
     {
@@ -2611,6 +2713,16 @@
           "line": 58,
           "mode": "perspective"
         }
+      ],
+      "referenceInputs": [
+        {
+          "effect": "filter/tile",
+          "param": "angle",
+          "line": 17,
+          "source": "osc(type: oscKind.noise, max: 0.15, speed: 2, seed: 8659)",
+          "value": 9,
+          "reason": "align 1.x float oscillator input at frame 0 with 2.x discrete integer rounding on filter/tile.angle"
+        }
       ]
     },
     {
@@ -2691,6 +2803,16 @@
           "renderer": "pointsBillboardRender",
           "line": 29,
           "mode": "perspective"
+        }
+      ],
+      "referenceInputs": [
+        {
+          "effect": "synth/osc2d",
+          "param": "rotation",
+          "line": 3,
+          "source": "-31.628",
+          "value": -32,
+          "reason": "align 1.x float literal with 2.x discrete integer rounding on synth/osc2d.rotation"
         }
       ]
     },
@@ -6084,6 +6206,24 @@
           "renderer": "pointsRender",
           "line": 45,
           "mode": "flat"
+        }
+      ],
+      "referenceInputs": [
+        {
+          "effect": "points/hydraulic",
+          "param": "stride",
+          "line": 44,
+          "source": "545.423",
+          "value": 545,
+          "reason": "align 1.x float literal with 2.x discrete integer rounding on points/hydraulic.stride"
+        },
+        {
+          "effect": "points/hydraulic",
+          "param": "inputWeight",
+          "line": 44,
+          "source": "22.194",
+          "value": 22,
+          "reason": "align 1.x float literal with 2.x discrete integer rounding on points/hydraulic.inputWeight"
         }
       ]
     },

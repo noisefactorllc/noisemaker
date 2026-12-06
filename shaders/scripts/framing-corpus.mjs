@@ -28,6 +28,9 @@ import { fileURLToPath } from 'node:url'
 import { lex } from '../src/lang/lexer.js'
 import { parse } from '../src/lang/parser.js'
 import { migrate } from '../src/lang/migration.js'
+import { coerceDiscreteInt } from '../src/lang/discrete-int.js'
+import { evaluateOscillator } from '../src/runtime/pipeline.js'
+import { APPROVED_DISCRETE_INT_PARAMS } from '../../scripts/check-w25-discrete-ints.mjs'
 import { ATTRACTOR, PLANE, SAMPLES, VOLUME, kindOf, legacyLandscape, legacyParticle, legacyValues, modeOf, nearOutput, provable, readProgram }
     from '../tests/camera-migration-projection.mjs'
 
@@ -39,6 +42,325 @@ export const CASE_DIR = 'shaders/tests/fixtures/camera/framing-corpus'
 export const LEGACY_DIR = 'shaders/tests/fixtures/camera/framing-corpus-legacy'
 export const legacyCopy = file => `${LEGACY_DIR}/${path.basename(file)}.txt`
 export const RENDERERS = ['renderLandscape3d', 'pointsRender', 'pointsBillboardRender']
+
+/** Camera and renderer-framing parameter names that reference-input alignment may never touch. */
+export const CAMERA_PARAMETERS = Object.freeze(new Set([
+    'rotateX', 'rotateY', 'rotateZ', 'posX', 'posY', 'posZ',
+    'viewScale', 'fieldOfView', 'zoom', 'viewMode',
+    'focalDistance', 'sizeDistance', 'brightnessDistance',
+    'camera', 'pos', 'target', 'up', 'fov', 'near', 'far', 'height', 'ortho', 'projection',
+]))
+
+const REFERENCE_INPUT_KEYS = ['effect', 'param', 'line', 'source', 'value', 'reason']
+const OSC_TYPE_MAP = Object.freeze({ sine: 0, tri: 1, saw: 2, sawInv: 3, square: 4, noise: 5, noise2d: 6 })
+const DISCRETE_INT_BY_EFFECT = (() => {
+    const byEffect = new Map()
+    for (const { effectId, param } of APPROVED_DISCRETE_INT_PARAMS) {
+        let entry = byEffect.get(effectId)
+        if (!entry) {
+            const [ns, funcDir] = effectId.split('/')
+            const def = JSON.parse(fs.readFileSync(path.join(repoRoot, `shaders/effects/${effectId}/definition.json`), 'utf8'))
+            const funcName = def.func || funcDir
+            const globalNames = Object.keys(def.globals || {})
+            entry = {
+                funcName,
+                ns,
+                effect: `${ns}.${funcName}`,
+                globalNames,
+                def,
+                paramMap: new Map(),
+            }
+            byEffect.set(effectId, entry)
+        }
+        const spec = entry.def.globals?.[param]
+        if (!spec || spec.type !== 'int' || typeof spec.min !== 'number' || typeof spec.max !== 'number') {
+            throw new Error(`Approved discrete integer parameter ${effectId}.${param} lacks int metadata in definition.json`)
+        }
+        entry.paramMap.set(param, {
+            param,
+            positionalIndex: entry.globalNames.indexOf(param),
+            min: spec.min,
+            max: spec.max,
+        })
+    }
+    return byEffect
+})()
+
+class SourceSpans {
+    constructor(text) {
+        this.text = text
+        this.tokens = lex(text)
+        this.byLoc = new Map()
+        this.tokens.forEach((t, i) => {
+            if (t.type !== 'COMMENT') this.byLoc.set(`${t.line}:${t.col}`, i)
+        })
+    }
+
+    start(i) { return this.tokens[i].position.start }
+    end(i) { return this.tokens[i].position.end }
+    slice(a, b) { return this.text.slice(this.start(a), this.end(b)) }
+    indexAt(loc) { return loc ? this.byLoc.get(`${loc.line}:${loc.col}`) : undefined }
+
+    next(i) {
+        let j = i + 1
+        while (this.tokens[j]?.type === 'COMMENT') j++
+        return j
+    }
+
+    args(i) {
+        const toks = this.tokens
+        const open = this.next(i)
+        if (toks[open]?.type !== 'LPAREN') return null
+        const items = []
+        let depth = 0
+        let item = null
+        for (let j = open + 1; j < toks.length; j++) {
+            const t = toks[j]
+            if (t.type === 'EOF') return null
+            if (depth === 0 && (t.type === 'COMMA' || t.type === 'RPAREN')) {
+                if (item && item.first !== undefined) items.push(this._finish(item))
+                item = null
+                if (t.type === 'RPAREN') return { name: i, open, close: j, items }
+                continue
+            }
+            if (t.type === 'LPAREN' || t.type === 'LBRACKET' || t.type === 'LBRACE') depth++
+            else if (t.type === 'RPAREN' || t.type === 'RBRACKET' || t.type === 'RBRACE') depth--
+            if (!item) item = { lead: j }
+            if (t.type !== 'COMMENT') {
+                if (item.first === undefined) item.first = j
+                item.last = j
+            }
+        }
+        return null
+    }
+
+    _finish(item) {
+        const toks = this.tokens
+        const second = this.next(item.first)
+        if (toks[item.first].type === 'IDENT' && toks[second]?.type === 'COLON' && second < item.last + 1) {
+            item.name = toks[item.first].lexeme
+            item.value = this.next(second)
+        } else {
+            item.value = item.first
+        }
+        return item
+    }
+}
+
+function numericLiteralValue(node) {
+    if (!node || typeof node !== 'object') return undefined
+    if (node.type === 'Number' && typeof node.value === 'number') return node.value
+    if ((node.type === 'UnaryExpr' || node.type === 'Unary') && node.op === '-') {
+        const inner = node.arg ?? node.expr ?? node.operand
+        if (inner?.type === 'Number' && typeof inner.value === 'number') return -inner.value
+    }
+    return undefined
+}
+
+function evaluateOscillatorAst(node, renderTime) {
+    if (!node || node.type !== 'Oscillator') return { ok: false, error: 'not an Oscillator AST node' }
+    let oscType
+    if (node.oscType?.type === 'Member' && Array.isArray(node.oscType.path)) {
+        oscType = OSC_TYPE_MAP[node.oscType.path[node.oscType.path.length - 1]]
+    } else if (node.oscType?.type === 'Ident') {
+        oscType = OSC_TYPE_MAP[node.oscType.name]
+    } else if (node.oscType?.type === 'Number') {
+        oscType = node.oscType.value
+    } else if (typeof node.oscType === 'number') {
+        oscType = node.oscType
+    } else if (node.oscType === undefined) {
+        oscType = 0
+    }
+    if (!Number.isInteger(oscType) || oscType < 0 || oscType > 6) {
+        return { ok: false, error: 'unsupported oscillator type' }
+    }
+    const min = node.min === undefined ? 0 : numericLiteralValue(node.min)
+    const max = node.max === undefined ? 1 : numericLiteralValue(node.max)
+    const speed = node.speed === undefined ? 1 : numericLiteralValue(node.speed)
+    const offset = node.offset === undefined ? 0 : numericLiteralValue(node.offset)
+    const seed = node.seed === undefined ? 1 : numericLiteralValue(node.seed)
+    if (![min, max, speed, offset, seed].every(v => typeof v === 'number' && Number.isFinite(v))) {
+        return { ok: false, error: 'oscillator has non-literal automation parameter' }
+    }
+    const pct = evaluateOscillator({ type: 'Oscillator', oscType, min, max, speed, offset, seed }, renderTime)
+    return { ok: true, pct }
+}
+
+/**
+ * Resolve one declared reference-input entry against `program` at `check.time`
+ * (single frame `check.frame === 0`), recomputing the exact integer substitution
+ * and returning the argument's character span in `program`.
+ */
+function resolveReferenceInput(entry, program, ast, src, vars, check) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        return { error: 'entry must be an object' }
+    }
+    const keys = Object.keys(entry)
+    for (const k of REFERENCE_INPUT_KEYS) {
+        if (!keys.includes(k)) return { error: `missing required key ${k}` }
+    }
+    for (const k of keys) {
+        if (!REFERENCE_INPUT_KEYS.includes(k)) return { error: `unexpected key ${k}` }
+    }
+    if (typeof entry.effect !== 'string' || !entry.effect) return { error: 'effect must be a non-empty string' }
+    if (typeof entry.param !== 'string' || !entry.param) return { error: 'param must be a non-empty string' }
+    if (!Number.isInteger(entry.line) || entry.line < 1) return { error: 'line must be a positive integer' }
+    if (typeof entry.source !== 'string' || !entry.source.trim()) return { error: 'source must be a non-empty string' }
+    if (typeof entry.value !== 'number' || !Number.isInteger(entry.value)) return { error: 'value must be an integer' }
+    if (typeof entry.reason !== 'string' || !entry.reason.trim()) return { error: 'reason must be a non-empty string' }
+
+    const effectBase = entry.effect.includes('/') ? entry.effect.split('/')[1] : entry.effect
+    if (CAMERA_PARAMETERS.has(entry.param) || RENDERERS.includes(effectBase) || effectBase === 'camera') {
+        return { error: `${entry.effect}.${entry.param} is a camera or renderer-framing parameter and may not be substituted` }
+    }
+    const target = DISCRETE_INT_BY_EFFECT.get(entry.effect)
+    const paramSpec = target?.paramMap.get(entry.param)
+    if (!target || !paramSpec) {
+        return { error: `${entry.effect}.${entry.param} is not a revision-3 discrete integer parameter` }
+    }
+    if (check?.frame !== 0 || typeof check?.time !== 'number' || !Number.isFinite(check.time)) {
+        return { error: `reference-input substitution requires single-frame frame 0 with finite time (got frame=${check?.frame}, time=${check?.time})` }
+    }
+
+    const calls = walkCalls(ast.plans).filter(call =>
+        call.loc?.line === entry.line &&
+        (call.name === target.funcName || call.name === target.effect))
+    if (calls.length !== 1) {
+        return { error: `expected 1 ${entry.effect} call on line ${entry.line}, found ${calls.length}` }
+    }
+    const call = calls[0]
+    const callIdx = src.indexAt(call.loc)
+    if (callIdx === undefined) return { error: `could not locate token for ${entry.effect} at line ${entry.line}` }
+    const callSpan = src.args(callIdx)
+    if (!callSpan) return { error: `could not locate argument list for ${entry.effect} at line ${entry.line}` }
+
+    let astArg
+    let argSpan
+    if (call.kwargs && Object.prototype.hasOwnProperty.call(call.kwargs, entry.param)) {
+        astArg = call.kwargs[entry.param]
+        argSpan = callSpan.items.find(item => item.name === entry.param)
+    } else {
+        const positional = callSpan.items.filter(item => !item.name)
+        if (call.args && paramSpec.positionalIndex < call.args.length && paramSpec.positionalIndex < positional.length) {
+            astArg = call.args[paramSpec.positionalIndex]
+            argSpan = positional[paramSpec.positionalIndex]
+        }
+    }
+    if (!astArg || !argSpan) {
+        return { error: `${entry.effect} on line ${entry.line} does not pass ${entry.param}` }
+    }
+
+    let expectedSource
+    let rawFloat
+    const litNum = numericLiteralValue(astArg)
+    if (litNum !== undefined) {
+        expectedSource = src.slice(argSpan.value, argSpan.last)
+        rawFloat = litNum
+    } else {
+        const resolved = astArg.type === 'Ident' && vars.has(astArg.name) ? vars.get(astArg.name) : astArg
+        if (resolved?.type !== 'Oscillator') {
+            return { error: `${entry.effect}.${entry.param} on line ${entry.line} is neither a numeric literal nor an oscillator` }
+        }
+        const oscIdx = src.indexAt(resolved.loc)
+        const oscSpan = oscIdx === undefined ? null : src.args(oscIdx)
+        if (!oscSpan) {
+            return { error: `could not locate oscillator source span for ${entry.effect}.${entry.param} on line ${entry.line}` }
+        }
+        expectedSource = src.slice(oscIdx, oscSpan.close)
+        const evaluated = evaluateOscillatorAst(resolved, check.time)
+        if (!evaluated.ok) {
+            return { error: `${entry.effect}.${entry.param} on line ${entry.line}: ${evaluated.error}` }
+        }
+        rawFloat = paramSpec.min + evaluated.pct * (paramSpec.max - paramSpec.min)
+    }
+
+    const coerced = coerceDiscreteInt(rawFloat, { min: paramSpec.min, max: paramSpec.max })
+    if (!coerced.ok) {
+        return { error: `${entry.effect}.${entry.param} on line ${entry.line}: discrete int coercion failed (${coerced.reason})` }
+    }
+    if (coerced.value === rawFloat) {
+        return { error: `${entry.effect}.${entry.param} on line ${entry.line}: value ${rawFloat} is already an exact integer and needs no substitution` }
+    }
+    if (entry.source !== expectedSource) {
+        return { error: `${entry.effect}.${entry.param} on line ${entry.line}: recorded source "${entry.source}" does not match program "${expectedSource}"` }
+    }
+    if (!Object.is(entry.value, coerced.value)) {
+        return { error: `${entry.effect}.${entry.param} on line ${entry.line}: recorded value ${entry.value} does not match recomputed ${coerced.value} (from ${rawFloat})` }
+    }
+
+    return {
+        start: src.start(argSpan.value),
+        end: src.end(argSpan.last),
+        replacement: String(coerced.value),
+    }
+}
+
+/**
+ * Validate every declared `referenceInputs` list across `cases`, recomputing each
+ * substituted value from the case's program file at `check.time` (frame 0).
+ */
+export function referenceInputProblems(cases, readCase, check) {
+    const problems = []
+    for (const entry of cases) {
+        const id = entry.ids[0].id
+        if (entry.referenceInputs === undefined) continue
+        if (!Array.isArray(entry.referenceInputs) || entry.referenceInputs.length === 0) {
+            problems.push(`${id}: referenceInputs must be a non-empty array when present`)
+            continue
+        }
+        const program = readCase(entry.file)
+        if (typeof program !== 'string') {
+            problems.push(`${id}: missing case file ${entry.file}`)
+            continue
+        }
+        const src = new SourceSpans(program)
+        const ast = parse(src.tokens)
+        const vars = new Map((ast.vars || []).map(v => [v.name, v.expr]))
+        const seen = new Set()
+        for (const item of entry.referenceInputs) {
+            const key = `${item?.effect}:${item?.param}:${item?.line}`
+            if (seen.has(key)) {
+                problems.push(`${id}: duplicate referenceInputs target ${key}`)
+                continue
+            }
+            seen.add(key)
+            const resolved = resolveReferenceInput(item, program, ast, src, vars, check)
+            if (resolved.error) problems.push(`${id}: ${resolved.error}`)
+        }
+    }
+    return problems
+}
+
+/**
+ * Apply validated reference-input substitutions to a 1.x reference program string.
+ * Touches only the declared non-camera discrete-int call arguments on the 1.x side;
+ * returns `program` byte-for-byte unchanged when `referenceInputs` is absent.
+ */
+export function applyReferenceInputs(program, referenceInputs, check) {
+    if (!referenceInputs || referenceInputs.length === 0) return program
+    const src = new SourceSpans(program)
+    const ast = parse(src.tokens)
+    const vars = new Map((ast.vars || []).map(v => [v.name, v.expr]))
+    const seen = new Set()
+    const edits = []
+    for (const item of referenceInputs) {
+        const key = `${item?.effect}:${item?.param}:${item?.line}`
+        if (seen.has(key)) throw new Error(`Duplicate referenceInputs target ${key}`)
+        seen.add(key)
+        const resolved = resolveReferenceInput(item, program, ast, src, vars, check)
+        if (resolved.error) throw new Error(resolved.error)
+        edits.push(resolved)
+    }
+    edits.sort((a, b) => b.start - a.start)
+    for (let i = 1; i < edits.length; i++) {
+        if (edits[i].end > edits[i - 1].start) throw new Error('Overlapping referenceInputs edits')
+    }
+    let out = program
+    for (const edit of edits) {
+        out = out.slice(0, edit.start) + edit.replacement + out.slice(edit.end)
+    }
+    return out
+}
 
 export const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
 const readJson = file => JSON.parse(fs.readFileSync(path.join(repoRoot, file), 'utf8'))
@@ -424,13 +746,29 @@ export function writeCases({ ports, noisedeck }) {
             fs.writeFileSync(path.join(repoRoot, legacyCopy(file)), show(repoRoot, fixture.sources.noisemaker.commit, file))
         }
     }
+    const existingRefInputs = new Map(
+        (fixture.cases ?? [])
+            .filter(entry => Array.isArray(entry.referenceInputs) && entry.referenceInputs.length > 0)
+            .map(entry => [entry.sha256, entry.referenceInputs]),
+    )
     fixture.cases = cases.map(({ file, sha256: hash, renderers, ids, program }) => ({
         file, sha256: hash, renderers, ids, exempt: exemptionsOf(program), proof: proofPlan(program), coverage: coveragePlan(program),
+        ...(existingRefInputs.has(hash) ? { referenceInputs: existingRefInputs.get(hash) } : {}),
     }))
     fixture.inventory = inventory
     fixture.excluded = excluded
     fs.writeFileSync(path.join(repoRoot, FIXTURE), JSON.stringify(fixture, null, 2) + '\n')
     return { cases: cases.length, ids: Object.keys(inventory.ids).length, excluded: excluded.length, inventorySha256: inventoryDigest(inventory) }
+}
+
+/** Strip derived/declared fields not produced directly by corpus source scanning. */
+export function stripDerivedCaseFields(entry) {
+    const { exempt, proof, coverage, referenceInputs, ...base } = entry
+    void exempt
+    void proof
+    void coverage
+    void referenceInputs
+    return base
 }
 
 /** Fail unless the sources give exactly the recorded inventory, cases and case files. */
@@ -440,8 +778,8 @@ export function verifySources({ ports, noisedeck }) {
     const problems = []
     if (JSON.stringify(inventory) !== JSON.stringify(fixture.inventory)) problems.push('the sources do not give the recorded inventory')
     if (JSON.stringify(excluded) !== JSON.stringify(fixture.excluded)) problems.push('the sources do not give the recorded exclusions')
-    // The exemptions, proof plans and coverage plans come from the migration and AST, not the sources; the fixture test recomputes them.
-    const recorded = JSON.stringify(fixture.cases.map(({ exempt, proof, coverage, ...entry }) => entry))
+    // The exemptions, proof plans, coverage plans and reference-input alignments come from the migration and AST, not the sources; the fixture test recomputes them.
+    const recorded = JSON.stringify(fixture.cases.map(stripDerivedCaseFields))
     if (JSON.stringify(cases.map(({ program, ...entry }) => entry)) !== recorded) problems.push('the sources do not give the recorded cases')
     for (const entry of cases) {
         const file = path.join(repoRoot, entry.file)

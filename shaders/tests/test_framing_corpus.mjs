@@ -6,9 +6,11 @@
 //       matches each program's recorded proof plan;
 //   (b) rendering the original 1.x program with the pinned 1.5.0 release from
 //       shaders.noisedeck.app (verified against its recorded SHA256SUMS and core
-//       digest) and the migrated 2.x program on the current tree covers the same
-//       3D pixels per renderer call with IoU >= 0.98, requiring non-empty
-//       coverage on every non-empty-planned renderer call.
+//       digest) — with declared `referenceInputs` aligning non-camera discrete
+//       integer parameters on the 1.x side only — and the unmodified migrated 2.x
+//       program on the current tree covers the same 3D pixels per renderer call
+//       with IoU >= 0.98, requiring non-empty coverage on every non-empty-planned
+//       renderer call.
 //
 // Coverage is extracted directly from each 3D renderer's own GPU surface before
 // downstream 2D filters:
@@ -34,7 +36,7 @@ import { fileURLToPath } from 'node:url'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { lex } from '../src/lang/lexer.js'
 import { migrate } from '../src/lang/migration.js'
-import { FIXTURE, proofProblems, renderProblems } from '../scripts/framing-corpus.mjs'
+import { FIXTURE, applyReferenceInputs, proofProblems, referenceInputProblems, renderProblems } from '../scripts/framing-corpus.mjs'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
 import { CASES_PER_PAGE } from './framing-corpus-lifecycle.mjs'
 import { fetchDeliveryReference } from './portable-delivery-reference.mjs'
@@ -68,6 +70,12 @@ for (const entry of fixture.cases) {
     proofResults.set(entry.ids[0].id, proveProgram(entry.ids[0].id, dsl))
 }
 assert.deepEqual(proofProblems(fixture.cases, proofResults), [], 'check (a) analytic projection proof failed')
+assert.equal(fixture.check.frame, 0, 'framing corpus rendered check must render single frame 0')
+assert.deepEqual(
+    referenceInputProblems(fixture.cases, file => fs.readFileSync(path.join(root, file), 'utf8'), fixture.check),
+    [],
+    'framing corpus referenceInputs validation failed',
+)
 
 // Fetch and verify the pinned 1.x reference delivery once into a fresh temp directory.
 const refDir = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-framing-ref-'))
@@ -100,11 +108,12 @@ try {
     const byFunc2x = funcIndex(JSON.parse(fs.readFileSync(path.join(root, 'shaders/effects/manifest.json'), 'utf8')))
 
     const cases = fixture.cases.map(entry => {
-        const dsl1x = fs.readFileSync(path.join(root, entry.file), 'utf8')
-        const dsl2x = migrate(dsl1x).source
+        const dsl1xRaw = fs.readFileSync(path.join(root, entry.file), 'utf8')
+        const dsl1x = applyReferenceInputs(dsl1xRaw, entry.referenceInputs, fixture.check)
+        const dsl2x = migrate(dsl1xRaw).source
         const effectsFor = byFunc => {
             const caseEffects = new Set()
-            for (const source of [dsl1x, dsl2x]) {
+            for (const source of [dsl1xRaw, dsl2x]) {
                 const tokens = lex(source)
                 for (let i = 0; i + 1 < tokens.length; i++) {
                     if (tokens[i].type === 'IDENT' && tokens[i + 1].type === 'LPAREN') {

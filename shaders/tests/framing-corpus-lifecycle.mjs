@@ -53,7 +53,9 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
     }
 
     const beginFrames = []
+    const beginTimes = []
     const passFrames = []
+    const passTimes = []
 
     const hadOwnBeginFrame = Object.prototype.hasOwnProperty.call(backend, 'beginFrame')
     const origBeginFrame = backend.beginFrame
@@ -63,12 +65,18 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
     if (typeof origBeginFrame === 'function') {
         backend.beginFrame = function (state, ...rest) {
             beginFrames.push(state?.globalUniforms?.frame)
+            if (state?.globalUniforms && 'time' in state.globalUniforms) {
+                beginTimes.push(state.globalUniforms.time)
+            }
             return origBeginFrame.call(this, state, ...rest)
         }
     }
     if (typeof origExecutePass === 'function') {
         backend.executePass = function (...args) {
             passFrames.push(pipeline.globalUniforms?.frame)
+            if (pipeline.globalUniforms && 'time' in pipeline.globalUniforms) {
+                passTimes.push(pipeline.globalUniforms.time)
+            }
             return origExecutePass.apply(this, args)
         }
     }
@@ -93,6 +101,9 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
     if (beginFrames.some(frame => frame !== expectedFrame)) {
         throw new Error(`Expected beginFrame globalUniforms.frame === ${expectedFrame}, observed [${beginFrames.join(', ')}]`)
     }
+    if (beginTimes.some(time => time !== renderTime)) {
+        throw new Error(`Expected beginFrame globalUniforms.time === ${renderTime}, observed [${beginTimes.join(', ')}]`)
+    }
     const graphPassCount = pipeline.graph?.passes?.length ?? 0
     if (graphPassCount > 0 && passFrames.length === 0) {
         throw new Error(`renderCaseAtFrame: expected at least one executePass for ${graphPassCount}-pass graph`)
@@ -100,11 +111,17 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
     if (passFrames.some(frame => frame !== expectedFrame)) {
         throw new Error(`Expected executePass globalUniforms.frame === ${expectedFrame}, observed [${passFrames.join(', ')}]`)
     }
+    if (passTimes.some(time => time !== renderTime)) {
+        throw new Error(`Expected executePass globalUniforms.time === ${renderTime}, observed [${passTimes.join(', ')}]`)
+    }
     if (frameIndexAfter !== expectedFrame + 1) {
         throw new Error(`Expected pipeline.frameIndex === ${expectedFrame + 1} after render, got ${frameIndexAfter}`)
     }
+    if (pipeline.clock && typeof pipeline.clock.stepsSinceStart === 'number' && pipeline.clock.stepsSinceStart > 1) {
+        throw new Error(`Expected single-frame simulation render (stepsSinceStart <= 1), got ${pipeline.clock.stepsSinceStart}`)
+    }
 
-    return { frameIndexBefore, frameIndexAfter, beginFrames, passFrames }
+    return { frameIndexBefore, frameIndexAfter, beginFrames, beginTimes, passFrames, passTimes }
 }
 
 /**

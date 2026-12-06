@@ -9,8 +9,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, checkCases, checkFixture, coveragePlan, exemptionsOf, inventoryDigest, legacyCopy, legacyPrograms, proofPlan, proofProblems,
-    renderProblems, renderersOf, sha256 } from '../scripts/framing-corpus.mjs'
+import { CAMERA_PARAMETERS, CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, applyReferenceInputs, checkCases, checkFixture, coveragePlan, exemptionsOf, inventoryDigest, legacyCopy, legacyPrograms, proofPlan, proofProblems,
+    referenceInputProblems, renderProblems, renderersOf, sha256, stripDerivedCaseFields } from '../scripts/framing-corpus.mjs'
+import { migrate } from '../src/lang/migration.js'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
 import { CASES_PER_PAGE, disposeCaseRenderer, renderCaseAtFrame, runIsolatedCase } from './framing-corpus-lifecycle.mjs'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
@@ -434,6 +435,27 @@ test('runIsolatedCase establishes frame zero across sequential cases (standard a
         () => renderCaseAtFrame(fakeRenderer, 0, 0),
         /Expected pipeline\.frameIndex === 0 before render, got 1/
     )
+
+    // Multi-frame render rejection: advancing more than one frame, observing a
+    // different time, or running > 1 simulation step fails closed.
+    const multiBackend = { textures: new Map(), beginFrame() {}, executePass() {}, endFrame() {}, destroy() {} }
+    const multi = new Pipeline({ passes: [{ id: 'draw', program: 'p', inputs: {}, outputs: {} }] }, multiBackend)
+    multi.width = 64
+    multi.height = 64
+    const multiRenderer = { pipeline: multi, async render(t) { multi.render(t); multi.render(t) } }
+    await assert.rejects(
+        () => renderCaseAtFrame(multiRenderer, 0, 0),
+        /Expected beginFrame globalUniforms\.frame === 0/
+    )
+
+    const driftedTime = new Pipeline({ passes: [{ id: 'draw', program: 'p', inputs: {}, outputs: {} }] }, multiBackend)
+    driftedTime.width = 64
+    driftedTime.height = 64
+    const driftedRenderer = { pipeline: driftedTime, async render() { driftedTime.render(0.25) } }
+    await assert.rejects(
+        () => renderCaseAtFrame(driftedRenderer, 0, 0),
+        /Expected beginFrame globalUniforms\.time === 0/
+    )
 })
 
 test('runIsolatedCase releases every compiled WebGL2 program handle, loses GL context, and destroys WebGPU devices per case', async () => {
@@ -558,13 +580,125 @@ test('runIsolatedCase releases every compiled WebGL2 program handle, loses GL co
     )
 })
 
-test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle and bounded page recycling', () => {
+test('referenceInputs recomputes every declared 1.x rounding from entry.file and rejects wrong values, non-discrete params, and camera params', () => {
+    assert.deepEqual(referenceInputProblems(fixture.cases, readCase, fixture.check), [])
+
+    const expectedCases = [
+        'noisedeck/curated/blaster:--PYCg',
+        'noisedeck/curated/blaster:1D6LHg',
+        'noisedeck/curated/blaster:HrVWKw',
+        'noisedeck/curated/blaster:LLtbBg',
+        'noisedeck/curated/blaster:e0ukeQ',
+        'noisedeck/curated/blaster:ifEfxg',
+        'noisedeck/curated/blaster:qOZV9Q',
+        'noisedeck/curated/blaster:rwN-MQ',
+        'noisedeck/curated/blaster:tLMC4w',
+        'port/noisemaker-for-threejs/parity/corpus/t-AMiQ.dsl',
+    ]
+    const actualCases = fixture.cases
+        .filter(entry => entry.referenceInputs !== undefined)
+        .map(entry => entry.ids[0].id)
+        .sort()
+    assert.deepEqual(actualCases, expectedCases)
+
+    // verifySources strips referenceInputs alongside exempt, proof, and coverage.
+    for (const entry of fixture.cases) {
+        const stripped = stripDerivedCaseFields(entry)
+        assert.deepEqual(Object.keys(stripped).sort(), ['file', 'ids', 'renderers', 'sha256'], entry.ids[0].id)
+    }
+
+    // Substitution touches only the 1.x reference side; untouched cases stay byte-identical.
+    const untouched = fixture.cases.find(entry => entry.referenceInputs === undefined)
+    const untouchedRaw = readCase(untouched.file)
+    assert.equal(applyReferenceInputs(untouchedRaw, untouched.referenceInputs, fixture.check), untouchedRaw)
+
+    // Oscillator-bound case: only the declared discrete-int call args change; let bindings,
+    // camera parameters, and migrate(raw) remain untouched.
+    const oscCase = fixture.cases.find(entry => entry.ids[0].id === 'noisedeck/curated/blaster:ifEfxg')
+    const oscRaw = readCase(oscCase.file)
+    const oscAligned = applyReferenceInputs(oscRaw, oscCase.referenceInputs, fixture.check)
+    assert.notEqual(oscAligned, oscRaw)
+    assert.match(oscAligned, /let osc2 = osc\(type: oscKind\.tri, min: 0\.53\)/)
+    assert.match(oscAligned, /let osc3 = osc\(type: oscKind\.noise, max: 0\.1, seed: 7632\)/)
+    assert.match(oscAligned, /angle: 20,/)
+    assert.match(oscAligned, /gridScale: 212,/)
+    assert.match(oscAligned, /rotateX: osc4,/)
+    assert.match(oscAligned, /rotateZ: osc1,/)
+    assert.equal(migrate(oscRaw).source, migrate(readCase(oscCase.file)).source)
+
+    // Literal-rounded case: only the declared literal changes.
+    const litCase = fixture.cases.find(entry => entry.ids[0].id === 'noisedeck/curated/blaster:--PYCg')
+    const litRaw = readCase(litCase.file)
+    const litAligned = applyReferenceInputs(litRaw, litCase.referenceInputs, fixture.check)
+    assert.match(litAligned, /matrixSeed: 78\b/)
+    assert.match(litAligned, /rotateX: 4\.221,/)
+
+    // Negative check 1: wrong substituted value (literal and oscillator) fails.
+    const wrongLit = structuredClone(fixture.cases)
+    wrongLit.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').referenceInputs[0].value = 79
+    assert.ok(referenceInputProblems(wrongLit, readCase, fixture.check).some(p => p.includes('does not match recomputed 78')))
+
+    const wrongOsc = structuredClone(fixture.cases)
+    wrongOsc.find(e => e.ids[0].id === 'noisedeck/curated/blaster:e0ukeQ').referenceInputs[0].value = 10
+    assert.ok(referenceInputProblems(wrongOsc, readCase, fixture.check).some(p => p.includes('does not match recomputed 9')))
+
+    // Negative check 2: wrong source text fails.
+    const wrongSrc = structuredClone(fixture.cases)
+    wrongSrc.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').referenceInputs[0].source = '78.4'
+    assert.ok(referenceInputProblems(wrongSrc, readCase, fixture.check).some(p => p.includes('does not match program')))
+
+    // Negative check 3: non-discrete-int parameter fails.
+    const nonDiscrete = structuredClone(fixture.cases)
+    nonDiscrete.find(e => e.ids[0].id === 'noisedeck/curated/blaster:e0ukeQ').referenceInputs.push({
+        effect: 'filter/tile',
+        param: 'scale',
+        line: 18,
+        source: '0.4',
+        value: 0,
+        reason: 'non-discrete float parameter must be rejected',
+    })
+    assert.ok(referenceInputProblems(nonDiscrete, readCase, fixture.check).some(p => p.includes('not a revision-3 discrete integer parameter')))
+
+    // Negative check 4: camera parameter fails.
+    for (const bad of [
+        { effect: 'render/pointsRender', param: 'rotateX', line: 27, source: '4.221', value: 4, reason: 'camera param must fail' },
+        { effect: 'render/renderLandscape3d', param: 'zoom', line: 58, source: '0.95', value: 1, reason: 'camera zoom must fail' },
+        { effect: 'render/pointsBillboardRender', param: 'fieldOfView', line: 29, source: '73', value: 73, reason: 'camera fov must fail' },
+    ]) {
+        assert.ok(CAMERA_PARAMETERS.has(bad.param))
+        const withCam = structuredClone(fixture.cases)
+        withCam.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').referenceInputs.push(bad)
+        assert.ok(
+            referenceInputProblems(withCam, readCase, fixture.check).some(p => p.includes('camera or renderer-framing parameter')),
+            `expected camera rejection for ${bad.effect}.${bad.param}`,
+        )
+    }
+
+    // Negative check 5: empty reason, duplicate target, and non-zero frame each fail.
+    const emptyReason = structuredClone(fixture.cases)
+    emptyReason.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').referenceInputs[0].reason = ''
+    assert.ok(referenceInputProblems(emptyReason, readCase, fixture.check).some(p => p.includes('reason must be a non-empty string')))
+
+    const dupEntry = structuredClone(fixture.cases)
+    const dupTarget = dupEntry.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').referenceInputs
+    dupTarget.push(structuredClone(dupTarget[0]))
+    assert.ok(referenceInputProblems(dupEntry, readCase, fixture.check).some(p => p.includes('duplicate referenceInputs target')))
+
+    assert.ok(
+        referenceInputProblems(fixture.cases, readCase, { ...fixture.check, frame: 1 }).some(p => p.includes('single-frame frame 0')),
+    )
+})
+
+test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle, referenceInputs alignment on 1.x only, and bounded page recycling', () => {
     const harness = fs.readFileSync(path.join(root, 'shaders/tests/test_framing_corpus.mjs'), 'utf8')
     assert.ok(CASES_PER_PAGE > 0 && CASES_PER_PAGE <= 32, 'bounded page recycling cadence')
     assert.match(harness, /framing-corpus-lifecycle\.mjs/)
     assert.match(harness, /lifecycle\.runIsolatedCase\(/)
     assert.match(harness, /CASES_PER_PAGE/)
     assert.match(harness, /fixture\.check\.frame/)
+    assert.match(harness, /referenceInputProblems\(/)
+    assert.match(harness, /applyReferenceInputs\(dsl1xRaw,\s*entry\.referenceInputs,\s*fixture\.check\)/)
+    assert.match(harness, /migrate\(dsl1xRaw\)\.source/)
     assert.doesNotMatch(harness, /pipeline\.reset\?\.\(\)/, 'broken no-op pipeline.reset?.() must be gone')
     assert.doesNotMatch(harness, /globalFrameCount\s*=\s*0/, 'unused globalFrameCount pseudo-reset must be gone')
     assert.doesNotMatch(harness, /pipeline\.frameCount\s*=\s*0/, 'unused pipeline.frameCount pseudo-reset must be gone')
