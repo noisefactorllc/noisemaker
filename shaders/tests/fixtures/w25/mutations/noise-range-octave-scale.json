@@ -1,0 +1,87 @@
+{
+  "description": "Mutation fixture: scaling an added octave breaks dynamic-range consistency and widening recorded tolerances fails the W25 ratchet",
+  "effectId": "user/octaveScaleProbe",
+  "referenceSeeds": [
+    {
+      "r": { "p05": 0.05, "p995": 0.95 },
+      "g": { "p05": 0.04, "p995": 0.94 },
+      "b": { "p05": 0.06, "p995": 0.96 }
+    },
+    {
+      "r": { "p05": 0.07, "p995": 0.97 },
+      "g": { "p05": 0.06, "p995": 0.96 },
+      "b": { "p05": 0.08, "p995": 0.98 }
+    },
+    {
+      "r": { "p05": 0.06, "p995": 0.96 },
+      "g": { "p05": 0.05, "p995": 0.95 },
+      "b": { "p05": 0.07, "p995": 0.97 }
+    }
+  ],
+  "cleanGrid": [
+    {
+      "setting": { "ridges": false, "octaves": 1 },
+      "percentiles": {
+        "r": { "p05": 0.06, "p995": 0.96 },
+        "g": { "p05": 0.05, "p995": 0.95 },
+        "b": { "p05": 0.07, "p995": 0.97 }
+      }
+    },
+    {
+      "setting": { "ridges": false, "octaves": 4 },
+      "percentiles": {
+        "r": { "p05": 0.065, "p995": 0.955 },
+        "g": { "p05": 0.055, "p995": 0.945 },
+        "b": { "p05": 0.075, "p995": 0.965 }
+      }
+    }
+  ],
+  "mutatedOctaveScaleGrid": [
+    {
+      "setting": { "ridges": false, "octaves": 1 },
+      "percentiles": {
+        "r": { "p05": 0.06, "p995": 0.96 },
+        "g": { "p05": 0.05, "p995": 0.95 },
+        "b": { "p05": 0.07, "p995": 0.97 }
+      }
+    },
+    {
+      "setting": { "ridges": false, "octaves": 4 },
+      "percentiles": {
+        "r": { "p05": -0.45, "p995": 1.65 },
+        "g": { "p05": -0.40, "p995": 1.60 },
+        "b": { "p05": -0.50, "p995": 1.70 }
+      }
+    }
+  ],
+  "toleranceGrowthFixture": {
+    "boundary": {
+      "synth/noise": {
+        "webgl2": {
+          "r": { "p05Spread": 0.02, "p995Spread": 0.02 },
+          "g": { "p05Spread": 0.02, "p995Spread": 0.02 },
+          "b": { "p05Spread": 0.02, "p995Spread": 0.02 }
+        }
+      }
+    },
+    "tightened": {
+      "synth/noise": {
+        "webgl2": {
+          "r": { "p05Spread": 0.015, "p995Spread": 0.02 },
+          "g": { "p05Spread": 0.02, "p995Spread": 0.015 },
+          "b": { "p05Spread": 0.02, "p995Spread": 0.02 }
+        }
+      }
+    },
+    "widened": {
+      "synth/noise": {
+        "webgl2": {
+          "r": { "p05Spread": 0.05, "p995Spread": 0.02 },
+          "g": { "p05Spread": 0.02, "p995Spread": 0.02 },
+          "b": { "p05Spread": 0.02, "p995Spread": 0.02 }
+        }
+      }
+    },
+    "expectedErrorMatch": "noiseRangeTolerances\\.synth/noise\\.webgl2\\.r\\.p05Spread grew"
+  }
+}

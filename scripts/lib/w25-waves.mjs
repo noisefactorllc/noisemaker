@@ -473,6 +473,46 @@ function isCommitAncestor(repoRoot, ancestor, descendant) {
 }
 
 /**
+ * Validate that recorded noise-range tolerances do not widen relative to the
+ * last boundary commit. Tightening or equal values pass; brand-new entries
+ * (when the table or an effect ID did not exist at the boundary) are exempt.
+ */
+export function validateNoiseRangeTolerances(currentTolerances, boundaryTolerances, boundaryLabel = 'boundary') {
+    const problems = []
+    if (!currentTolerances || typeof currentTolerances !== 'object' || Array.isArray(currentTolerances)) {
+        return problems
+    }
+    if (!boundaryTolerances || typeof boundaryTolerances !== 'object' || Array.isArray(boundaryTolerances)) {
+        return problems
+    }
+    const EPS = 1e-12
+    for (const [effectId, backends] of Object.entries(currentTolerances)) {
+        const prevBackends = boundaryTolerances[effectId]
+        if (!prevBackends || typeof prevBackends !== 'object') continue
+        for (const [backend, channels] of Object.entries(backends || {})) {
+            const prevChannels = prevBackends[backend]
+            if (!prevChannels || typeof prevChannels !== 'object') continue
+            for (const [ch, metrics] of Object.entries(channels || {})) {
+                const prev = prevChannels[ch]
+                if (!prev || typeof prev !== 'object') continue
+                for (const metric of ['p05Spread', 'p995Spread']) {
+                    const curVal = metrics?.[metric]
+                    const prevVal = prev?.[metric]
+                    if (typeof curVal !== 'number' || !Number.isFinite(curVal) || curVal < 0) {
+                        problems.push(`noiseRangeTolerances.${effectId}.${backend}.${ch}.${metric} must be a finite non-negative number`)
+                    } else if (typeof prevVal === 'number' && curVal > prevVal + EPS) {
+                        problems.push(
+                            `noiseRangeTolerances.${effectId}.${backend}.${ch}.${metric} grew from ${prevVal} to ${curVal} since ${boundaryLabel}`,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    return problems
+}
+
+/**
  * Evaluate Section 5 check failures against the wave file's expected-failure sets.
  * Fails on any failing ID that is not in that check's expected-failure set.
  */
@@ -674,6 +714,17 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, {
                         }
                     }
                 }
+            }
+
+            // 2b. Noise-range tolerances may not widen since last boundary.
+            if (boundaryDoc?.noiseRangeTolerances && waveFile.noiseRangeTolerances) {
+                problems.push(
+                    ...validateNoiseRangeTolerances(
+                        waveFile.noiseRangeTolerances,
+                        boundaryDoc.noiseRangeTolerances,
+                        `boundary ${referenceBoundary.slice(0, 8)}`,
+                    ),
+                )
             }
 
             // 3. Awaiting-set provenance: every awaiting ID must have a changed file in

@@ -19,7 +19,7 @@ import {
 
 export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null) {
     const { scopeSets, classicNoisedeckCourses, waves } = await computeW25ScopeAndWaves(repoRoot)
-    return {
+    const doc = {
         schemaVersion: 1,
         through: existing && Object.prototype.hasOwnProperty.call(existing, 'through') ? existing.through : null,
         scopeSets,
@@ -31,6 +31,10 @@ export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null
                 ? existing.expectedFailures
                 : {},
     }
+    if (existing?.noiseRangeTolerances && typeof existing.noiseRangeTolerances === 'object' && !Array.isArray(existing.noiseRangeTolerances)) {
+        doc.noiseRangeTolerances = existing.noiseRangeTolerances
+    }
+    return doc
 }
 
 export async function checkW25WavesFile(repoRoot = REPO_ROOT, relativePath = W25_WAVES_RELATIVE) {

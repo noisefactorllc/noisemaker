@@ -1,0 +1,194 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+
+import {
+    REPO_ROOT,
+    computeReferenceTolerance,
+    decodeFloat16,
+    decodeRawTextureValues,
+    encodeFloat16,
+    evaluateNoiseRangeGrid,
+    measureChannelPercentiles,
+    percentile,
+    readNoiseRangeCases,
+    renderNoiseCaseDsl,
+} from '../../scripts/lib/w25-noise-range.mjs'
+import {
+    BASELINE_RELATIVE,
+    W25_WAVES_RELATIVE,
+    readW25Waves,
+    validateNoiseRangeTolerances,
+    validateW25Ratchet,
+} from '../../scripts/lib/w25-waves.mjs'
+
+const MUTATION = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, 'shaders/tests/fixtures/w25/mutations/noise-range-octave-scale.json'), 'utf8'),
+)
+
+function git(cwd, args) {
+    return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim()
+}
+
+function writeJson(file, value) {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`)
+}
+
+test('raw float16/float32/rgba8 texture decoding preserves negative and >1 values and rejects non-finite samples', () => {
+    // Float16 round-trip across negative, subnormal, zero, unit, and >1 values.
+    const samples = [-2.5, -0.25, -0.000030517578125, 0, 0.5, 1.0, 3.75, 12.5]
+    const f16Buf = new ArrayBuffer(samples.length * 2)
+    const f16View = new DataView(f16Buf)
+    for (let i = 0; i < samples.length; i++) {
+        f16View.setUint16(i * 2, encodeFloat16(samples[i]), true)
+    }
+    const decoded16 = decodeRawTextureValues(new Uint8Array(f16Buf), 'rgba16float')
+    assert.equal(decoded16.length, samples.length)
+    for (let i = 0; i < samples.length; i++) {
+        assert.ok(Math.abs(decoded16[i] - samples[i]) < 1e-3, `float16 mismatch at ${i}: ${decoded16[i]} vs ${samples[i]}`)
+    }
+    assert.equal(decodeFloat16(0x7c00), Infinity)
+    assert.equal(decodeFloat16(0xfc00), -Infinity)
+    assert.ok(Number.isNaN(decodeFloat16(0x7e00)))
+
+    // Float32 preserves full precision including negatives and >1 values.
+    const f32 = new Float32Array([-1.75, 0.125, 2.5, 1.0])
+    const decoded32 = decodeRawTextureValues(new Uint8Array(f32.buffer), 'rgba32float')
+    assert.deepEqual([...decoded32], [-1.75, 0.125, 2.5, 1.0])
+
+    // RGBA8 normalizes to [0, 1].
+    const decoded8 = decodeRawTextureValues(new Uint8Array([0, 255, 51, 255]), 'rgba8unorm')
+    assert.equal(decoded8[0], 0)
+    assert.equal(decoded8[1], 1)
+    assert.ok(Math.abs(decoded8[2] - 0.2) < 1e-6)
+
+    // Non-finite values (NaN / Inf) fail closed.
+    const nanBuf = new Float32Array([0, Number.NaN, 0, 1])
+    assert.throws(() => decodeRawTextureValues(new Uint8Array(nanBuf.buffer), 'rgba32f'), /Non-finite/)
+    const inf16 = new ArrayBuffer(8)
+    new DataView(inf16).setUint16(0, 0x7c00, true)
+    assert.throws(() => decodeRawTextureValues(new Uint8Array(inf16), 'rgba16float'), /Non-finite/)
+})
+
+test('channel percentile measurement keeps negative and >1 values separate per channel', () => {
+    assert.equal(percentile([10, 0, 5, 20, 15], 0.5), 10)
+    // 201 pixels: R in [-1, 1], G in [0, 2], B constant 0.5.
+    const count = 201
+    const rgba = new Float64Array(count * 4)
+    for (let i = 0; i < count; i++) {
+        const t = i / (count - 1)
+        rgba[i * 4 + 0] = -1 + 2 * t
+        rgba[i * 4 + 1] = 2 * t
+        rgba[i * 4 + 2] = 0.5
+        rgba[i * 4 + 3] = 1.0
+    }
+    const m = measureChannelPercentiles(rgba, { channels: ['r', 'g', 'b'], low: 0.005, high: 0.995 })
+    assert.ok(Math.abs(m.r.p05 - (-0.99)) < 1e-9, `r.p05=${m.r.p05}`)
+    assert.ok(Math.abs(m.r.p995 - 0.99) < 1e-9, `r.p995=${m.r.p995}`)
+    assert.ok(Math.abs(m.g.p05 - 0.01) < 1e-9, `g.p05=${m.g.p05}`)
+    assert.ok(Math.abs(m.g.p995 - 1.99) < 1e-9, `g.p995=${m.g.p995}`)
+    assert.equal(m.b.p05, 0.5)
+    assert.equal(m.b.p995, 0.5)
+})
+
+test('noise-range cases cover exact scopeSets.noiseRange and synth3d/noise3d targets volumeCache', () => {
+    const waves = readW25Waves(REPO_ROOT)
+    const casesDoc = readNoiseRangeCases(REPO_ROOT)
+    const caseIds = Object.keys(casesDoc.cases).sort()
+    assert.deepEqual(caseIds, waves.scopeSets.noiseRange)
+    assert.equal(casesDoc.cases['synth3d/noise3d'].measureTarget, 'volumeCache')
+    assert.ok(Array.isArray(casesDoc.seeds) && casesDoc.seeds.length >= 3)
+    assert.deepEqual(casesDoc.channels, ['r', 'g', 'b'])
+    assert.deepEqual(casesDoc.percentiles, { low: 0.005, high: 0.995 })
+
+    // Template rendering substitutes seed, octaves, and ridges cleanly.
+    for (const [id, spec] of Object.entries(casesDoc.cases)) {
+        const dsl = renderNoiseCaseDsl(spec, {
+            seed: casesDoc.seeds[0],
+            octaves: spec.octaves[0],
+            ridges: spec.ridges[0],
+        })
+        assert.equal(/\{(?:seed|octaves|ridges)\}/.test(dsl), false, `unsubstituted placeholder in ${id}`)
+    }
+})
+
+test('mutation fixture: octave-scaled distribution fails check while normalized distribution passes', () => {
+    const { reference, tolerances } = computeReferenceTolerance(MUTATION.referenceSeeds, ['r', 'g', 'b'])
+    assert.ok(tolerances.r.p05Spread > 0 && tolerances.r.p995Spread > 0)
+
+    const cleanVerdict = evaluateNoiseRangeGrid({
+        reference,
+        tolerances,
+        gridMeasurements: MUTATION.cleanGrid,
+        channels: ['r', 'g', 'b'],
+    })
+    assert.equal(cleanVerdict.passed, true, JSON.stringify(cleanVerdict.violations))
+
+    const mutatedVerdict = evaluateNoiseRangeGrid({
+        reference,
+        tolerances,
+        gridMeasurements: MUTATION.mutatedOctaveScaleGrid,
+        channels: ['r', 'g', 'b'],
+    })
+    assert.equal(mutatedVerdict.passed, false)
+    assert.ok(
+        mutatedVerdict.violations.some((v) => v.setting.octaves === 4 && v.metric === 'p995'),
+        `expected octave-4 p995 violation, got: ${JSON.stringify(mutatedVerdict.violations)}`,
+    )
+})
+
+test('noiseRangeTolerances ratchet fails when any recorded tolerance widens and passes when tightened or equal', async () => {
+    const tf = MUTATION.toleranceGrowthFixture
+    const baseTol = tf.boundary
+    const widenedTol = tf.widened
+    const tightenedTol = tf.tightened
+    const errRe = new RegExp(tf.expectedErrorMatch)
+
+    assert.deepEqual(validateNoiseRangeTolerances(baseTol, baseTol, 'boundary'), [])
+    assert.deepEqual(validateNoiseRangeTolerances(tightenedTol, baseTol, 'boundary'), [])
+    const directProblems = validateNoiseRangeTolerances(widenedTol, baseTol, 'boundary')
+    assert.ok(
+        directProblems.some((p) => errRe.test(p)),
+        `expected tolerance growth failure, got: ${directProblems.join('; ')}`,
+    )
+
+    // Full git-backed ratchet test in a temp repo.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-noise-tol-ratchet-'))
+    try {
+        git(dir, ['init', '-b', '2.x'])
+        git(dir, ['config', 'user.name', 'Test Author'])
+        git(dir, ['config', 'user.email', 'test@example.com'])
+        const baseWave = {
+            schemaVersion: 1,
+            through: null,
+            waves: { A: ['synth/noise'], B: [], C: [], D: [], E: [] },
+            awaiting: [],
+            expectedFailures: { noiseRange: [] },
+            noiseRangeTolerances: baseTol,
+        }
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), baseWave)
+        writeJson(path.join(dir, BASELINE_RELATIVE), { explainedDifferences: [] })
+        git(dir, ['add', '.'])
+        git(dir, ['commit', '-m', 'Initial W25 boundary with noiseRangeTolerances'])
+
+        // Tightening tolerances passes.
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), { ...baseWave, noiseRangeTolerances: tightenedTol })
+        const tightProblems = await validateW25Ratchet(dir, { skipScopeCheck: true })
+        assert.deepEqual(tightProblems, [])
+
+        // Widening any tolerance fails.
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), { ...baseWave, noiseRangeTolerances: widenedTol })
+        const wideProblems = await validateW25Ratchet(dir, { skipScopeCheck: true })
+        assert.ok(
+            wideProblems.some((p) => errRe.test(p)),
+            `expected git-backed tolerance growth failure, got: ${wideProblems.join('; ')}`,
+        )
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true })
+    }
+})
