@@ -2707,6 +2707,8 @@
   "render/pointsEmit": "Émission de points",
   "render/pointsEmit#desc": "Initialise et maintient l'état des agents pour les systèmes de particules",
   "render/pointsEmit.attrition": "attrition",
+  "render/pointsEmit.diffuseTex": "carte de couleur",
+  "render/pointsEmit.heightTex": "carte de hauteur",
   "render/pointsEmit.layout": "disposition",
   "render/pointsEmit.layout.center": "centre",
   "render/pointsEmit.layout.clusters": "grappes",

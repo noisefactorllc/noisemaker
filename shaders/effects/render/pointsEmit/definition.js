@@ -85,6 +85,28 @@ export default new Effect({
                 "buttonLabel": "reset",
                 "label": "reset"
             }
+        },
+        "heightTex": {
+            "type": "surface",
+            "default": "none",
+            "colorModeUniform": "fieldActive",
+            "unset": "chain",
+            "ui": {
+                "label": "height map",
+                "category": "input",
+                "control": "surface"
+            }
+        },
+        "diffuseTex": {
+            "type": "surface",
+            "default": "none",
+            "colorModeUniform": "diffuseActive",
+            "unset": "chain",
+            "ui": {
+                "label": "diffuse map",
+                "category": "input",
+                "control": "surface"
+            }
         }
     },
     "passes": [
@@ -96,7 +118,8 @@ export default new Effect({
                 "xyzTex": "global_xyz",
                 "velTex": "global_vel",
                 "rgbaTex": "global_rgba",
-                "inputTex": "inputTex"
+                "inputTex": "inputTex",
+                "diffuseTex": "diffuseTex"
             },
             "uniforms": {
                 "layoutMode": "layout",

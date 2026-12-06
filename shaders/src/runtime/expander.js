@@ -242,6 +242,13 @@ export function expand(compilationResult, options = {}) {
         // textures (has outputXyz), it becomes the scope owner. All global_ particle
         // textures get suffixed with this ID for isolation between multiple pipelines.
         let currentParticlePipelineId = null
+        // Forwarded particle pipeline surfaces set on the owning emitter (render/pointsEmit).
+        // Inherited by downstream behaviors unless a behavior explicitly overrides the surface;
+        // reset whenever a new emitter starts a particle pipeline so earlier emitters never leak.
+        let currentParticleHeightTex = null
+        let currentParticleDiffuseTex = null
+        let currentParticleFieldActive = 0
+        let currentParticleDiffuseActive = 0
 
         // Pipeline uniforms accumulate from upstream effects for downstream consumption
         // Example: noise3d sets volumeSize, cellularAutomata3d uses it without declaring it
@@ -525,12 +532,50 @@ export function expand(compilationResult, options = {}) {
             // This distinguishes pointsEmit (creates textures) from middleware like life/flow
             // (which just pass through via outputXyz). Only the creator starts a new pipeline scope.
             const createsParticleTextures = effectDef.textures && effectDef.textures.global_xyz
+            const resolveSurfaceArg = (arg) => {
+                if (arg == null) return null
+                if (arg.kind === 'temp') return textureMap.get(`node_${arg.index}_out`) ?? null
+                if (arg.kind === 'pipeline' && (arg.name === 'inputTex' || arg.name === 'inputColor')) {
+                    return currentInput || arg.name
+                }
+                if (arg.kind === 'output' || arg.kind === 'source' || arg.kind === 'vol' ||
+                    arg.kind === 'geo' || arg.kind === 'xyz' || arg.kind === 'vel' || arg.kind === 'rgba') {
+                    return arg.name === 'none' ? null : `global_${arg.name}`
+                }
+                if (typeof arg === 'string') {
+                    return arg === 'none' ? null : resolveGlobalSurfaceRef(arg)
+                }
+                return null
+            }
             if (createsParticleTextures) {
                 currentParticlePipelineId = stateId
                 // Reset particle input variables - new pipeline starts fresh
                 currentInputXyz = null
                 currentInputVel = null
                 currentInputRgba = null
+                // Reset forwarded emitter surfaces and active flags so earlier emitters cannot leak
+                currentParticleHeightTex = null
+                currentParticleDiffuseTex = null
+                currentParticleFieldActive = 0
+                currentParticleDiffuseActive = 0
+                delete pipelineUniforms.fieldActive
+                delete pipelineUniforms.diffuseActive
+                if (step.args) {
+                    if (Object.prototype.hasOwnProperty.call(step.args, 'heightTex')) {
+                        const resolved = resolveSurfaceArg(step.args.heightTex)
+                        if (resolved) {
+                            currentParticleHeightTex = resolved
+                            currentParticleFieldActive = 1
+                        }
+                    }
+                    if (Object.prototype.hasOwnProperty.call(step.args, 'diffuseTex')) {
+                        const resolved = resolveSurfaceArg(step.args.diffuseTex)
+                        if (resolved) {
+                            currentParticleDiffuseTex = resolved
+                            currentParticleDiffuseActive = 1
+                        }
+                    }
+                }
             }
 
             // Compile-time defines: globals declared with `define: 'MACRO_NAME'` become
@@ -716,6 +761,47 @@ export function expand(compilationResult, options = {}) {
                 currentInput = textureMap.get(`${prevNodeId}_out`)
             }
 
+            // Per-step colorModeUniform overrides (e.g. fieldActive, diffuseActive).
+            // Kept per-step for particle-pipeline surfaces so a downstream behavior's own
+            // heightTex/diffuseTex override does not leak into later behaviors in the same pipeline.
+            const stepColorModeUniforms = {}
+            const isParticleForwardedFlag = (globalName, uniformName) =>
+                Boolean(currentParticlePipelineId) &&
+                ((globalName === 'heightTex' && uniformName === 'fieldActive') ||
+                 (globalName === 'diffuseTex' && uniformName === 'diffuseActive'))
+
+            // The validator populates step.args with every declared parameter's default.
+            // Distinguish an authored per-behavior surface override (via rawKwargs, an alias
+            // in rawKwargs, or a non-default positional/let value) from an omitted parameter
+            // that should inherit from the owning particle emitter (render/pointsEmit).
+            const isExplicitSurfaceArg = (paramName) => {
+                if (!step.args || !Object.prototype.hasOwnProperty.call(step.args, paramName)) return false
+                const rawKw = step.rawKwargs
+                if (rawKw && Object.prototype.hasOwnProperty.call(rawKw, paramName)) return true
+                if (rawKw && effectDef.paramAliases) {
+                    for (const [alias, canonical] of Object.entries(effectDef.paramAliases)) {
+                        if (canonical === paramName && Object.prototype.hasOwnProperty.call(rawKw, alias)) return true
+                    }
+                }
+                const globalDef = effectDef.globals?.[paramName]
+                const arg = step.args[paramName]
+                const defVal = globalDef?.default
+                if (defVal === 'none') {
+                    return !(arg === 'none' || arg?.name === 'none')
+                }
+                if (defVal === 'inputTex' || defVal === 'inputColor') {
+                    return !(arg === defVal || (arg?.kind === 'pipeline' && arg?.name === defVal))
+                }
+                return true
+            }
+
+            const shouldInheritParticleSurface = (paramName) =>
+                Boolean(currentParticlePipelineId) &&
+                !createsParticleTextures &&
+                (paramName === 'heightTex' || paramName === 'diffuseTex') &&
+                effectDef.globals?.[paramName]?.type === 'surface' &&
+                !isExplicitSurfaceArg(paramName)
+
             // Process globals BEFORE passes loop to ensure downstream effects can use
             // uniforms like volumeSize that are set by upstream 3D generators.
             // Only set defaults if the uniform isn't already set from upstream.
@@ -736,13 +822,22 @@ export function expand(compilationResult, options = {}) {
                     }
 
                     // For surface-type globals with colorModeUniform, set colorMode based on default
-                    // This handles the case where the surface param is not explicitly provided
+                    // or inherit forwarded particle-emitter flags when omitted on downstream behaviors.
                     if (def.type === 'surface' && def.colorModeUniform) {
-                        // Only set if not already determined by step.args
-                        if (!step.args || !Object.prototype.hasOwnProperty.call(step.args, globalName)) {
+                        if (shouldInheritParticleSurface(globalName)) {
+                            if (globalName === 'heightTex' && def.colorModeUniform === 'fieldActive') {
+                                stepColorModeUniforms.fieldActive = currentParticleFieldActive
+                            } else if (globalName === 'diffuseTex' && def.colorModeUniform === 'diffuseActive') {
+                                stepColorModeUniforms.diffuseActive = currentParticleDiffuseActive
+                            }
+                        } else if (!step.args || !Object.prototype.hasOwnProperty.call(step.args, globalName)) {
                             // Use default: 'none' means colorMode=0, anything else means colorMode=1
                             const isNone = def.default === 'none'
-                            pipelineUniforms[def.colorModeUniform] = isNone ? 0 : 1
+                            const activeVal = isNone ? 0 : 1
+                            stepColorModeUniforms[def.colorModeUniform] = activeVal
+                            if (!isParticleForwardedFlag(globalName, def.colorModeUniform)) {
+                                pipelineUniforms[def.colorModeUniform] = activeVal
+                            }
                         }
                     }
                 }
@@ -758,15 +853,26 @@ export function expand(compilationResult, options = {}) {
             // being set to its default before we know if a surface is provided
             if (step.args) {
                 for (const [argName, arg] of Object.entries(step.args)) {
+                    if (shouldInheritParticleSurface(argName)) {
+                        const globalDef = effectDef.globals?.[argName]
+                        if (globalDef?.colorModeUniform) {
+                            colorModeControlledUniforms.add(globalDef.colorModeUniform)
+                        }
+                        continue
+                    }
                     // Handle surface arguments that may resolve to 'none'
                     // If the global has a colorModeUniform, set it based on whether surface is 'none'
-                    if (isTextureArg(arg)) {
+                    if (isTextureArg(arg) || (typeof arg === 'string' && effectDef.globals?.[argName]?.type === 'surface')) {
                         // Check if this global has a colorModeUniform property
                         const globalDef = effectDef.globals?.[argName]
                         if (globalDef?.colorModeUniform) {
                             // Set colorMode: 0 if surface is 'none', 1 otherwise
-                            const isNone = arg.name === 'none'
-                            pipelineUniforms[globalDef.colorModeUniform] = isNone ? 0 : 1
+                            const isNone = arg === 'none' || arg?.name === 'none'
+                            const activeVal = isNone ? 0 : 1
+                            stepColorModeUniforms[globalDef.colorModeUniform] = activeVal
+                            if (!isParticleForwardedFlag(argName, globalDef.colorModeUniform)) {
+                                pipelineUniforms[globalDef.colorModeUniform] = activeVal
+                            }
                             colorModeControlledUniforms.add(globalDef.colorModeUniform)
                         }
                     }
@@ -902,7 +1008,7 @@ export function expand(compilationResult, options = {}) {
 
                 // Start with pipeline uniforms inherited from upstream effects
                 // This allows downstream effects to use uniforms like volumeSize without redeclaring them
-                pass.uniforms = { ...pipelineUniforms }
+                pass.uniforms = { ...pipelineUniforms, ...stepColorModeUniforms }
 
                 // Initialize uniforms with defaults only if not already set from upstream
                 // This preserves pipeline inheritance (e.g., volumeSize from noise3d to cellularAutomata3d)
@@ -1150,6 +1256,12 @@ export function expand(compilationResult, options = {}) {
                                     effect: effectName
                                 })
                             }
+                        } else if (shouldInheritParticleSurface(texRef) &&
+                                   ((texRef === 'heightTex' && currentParticleHeightTex) ||
+                                    (texRef === 'diffuseTex' && currentParticleDiffuseTex))) {
+                            pass.inputs[uniformName] = texRef === 'heightTex'
+                                ? currentParticleHeightTex
+                                : currentParticleDiffuseTex
                         } else if (step.args && Object.prototype.hasOwnProperty.call(step.args, texRef)) {
                             // Reference to an argument (e.g. blend(tex: ...))
                             const arg = step.args[texRef]

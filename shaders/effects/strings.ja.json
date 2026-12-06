@@ -2707,6 +2707,8 @@
   "render/pointsEmit": "ポイントエミット",
   "render/pointsEmit#desc": "パーティクルシステム用のエージェント状態を初期化・維持",
   "render/pointsEmit.attrition": "消耗",
+  "render/pointsEmit.diffuseTex": "カラーマップ",
+  "render/pointsEmit.heightTex": "高さマップ",
   "render/pointsEmit.layout": "レイアウト",
   "render/pointsEmit.layout.center": "中心",
   "render/pointsEmit.layout.clusters": "クラスター",

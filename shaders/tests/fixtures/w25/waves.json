@@ -2669,6 +2669,7 @@
         "points/physarum",
         "points/physical",
         "render/pointsBillboardRender",
+        "render/pointsEmit",
         "synth/cellularAutomata",
         "synth/mnca",
         "synth/navierStokes",
@@ -2928,6 +2929,16 @@
         {
           "effectId": "render/pointsBillboardRender",
           "param": "spriteTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "render/pointsEmit",
+          "param": "diffuseTex",
+          "type": "surface"
+        },
+        {
+          "effectId": "render/pointsEmit",
+          "param": "heightTex",
           "type": "surface"
         },
         {
@@ -3788,7 +3799,8 @@
       "classicNoisedeck/cellNoise",
       "classicNoisedeck/shapeMixer",
       "classicNoisedeck/shapes3d"
-    ]
+    ],
+    "particles": []
   },
   "noiseRangeTolerances": {
     "classicNoisedeck/moodscape": {

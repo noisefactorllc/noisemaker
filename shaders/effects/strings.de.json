@@ -2707,6 +2707,8 @@
   "render/pointsEmit": "Points-Emit",
   "render/pointsEmit#desc": "Initialisiert und pflegt den Agentenzustand für Partikelsysteme",
   "render/pointsEmit.attrition": "schwund",
+  "render/pointsEmit.diffuseTex": "Farbkarte",
+  "render/pointsEmit.heightTex": "Höhenkarte",
   "render/pointsEmit.layout": "layout",
   "render/pointsEmit.layout.center": "mitte",
   "render/pointsEmit.layout.clusters": "cluster",

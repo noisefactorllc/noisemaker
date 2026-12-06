@@ -6,6 +6,7 @@ struct Uniforms {
     layoutMode: i32,
     attrition: f32,
     resetState: u32,
+    diffuseActive: f32,
 };
 
 // Bindings: uniforms at 0, then textures consecutively (no samplers for textureLoad)
@@ -14,6 +15,7 @@ struct Uniforms {
 @group(0) @binding(2) var velTex: texture_2d<f32>;
 @group(0) @binding(3) var rgbaTex: texture_2d<f32>;
 @group(0) @binding(4) var inputTex: texture_2d<f32>;
+@group(0) @binding(5) var diffuseTex: texture_2d<f32>;
 
 struct Outputs {
     @location(0) outXYZ: vec4<f32>,
@@ -106,12 +108,20 @@ fn main(@builtin(position) coord: vec4<f32>) -> Outputs {
         newPos = vec3<f32>(clamp(newPos.xy, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
     }
     
-    // Sample color from inputTex - use textureLoad to avoid uniform control flow issue
-    let texDims = textureDimensions(inputTex);
-    let texCoord = vec2<i32>(newPos.xy * vec2<f32>(texDims));
-    let sampledCol = textureLoad(inputTex, texCoord, 0);
-    // Use sampled color if texture has content (alpha > 0), otherwise white
-    let newCol = select(vec4<f32>(1.0), sampledCol, sampledCol.a > 0.0);
+    // Sample color from diffuseTex when active, otherwise chained inputTex
+    // Use textureLoad to avoid uniform control flow issue
+    var sampledCol: vec4<f32>;
+    if (u.diffuseActive > 0.5) {
+        let dDims = textureDimensions(diffuseTex);
+        let dCoord = clamp(vec2<i32>(newPos.xy * vec2<f32>(dDims)), vec2<i32>(0), vec2<i32>(dDims) - vec2<i32>(1));
+        sampledCol = textureLoad(diffuseTex, dCoord, 0);
+    } else {
+        let texDims = textureDimensions(inputTex);
+        let texCoord = vec2<i32>(newPos.xy * vec2<f32>(texDims));
+        sampledCol = textureLoad(inputTex, texCoord, 0);
+    }
+    // Use sampled color when diffuseTex is active or chained input has content (alpha > 0), otherwise white
+    let newCol = select(vec4<f32>(1.0), sampledCol, u.diffuseActive > 0.5 || sampledCol.a > 0.0);
     
     // Select between spawned values and previous state
     if (needsRespawn) {

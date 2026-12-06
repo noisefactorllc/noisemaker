@@ -1,7 +1,16 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { compileGraph, registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums } from '../src/index.js'
+import { analyzeLiveness } from '../src/runtime/resources.js'
+import { checkCatalogParticles, checkPointsEmitDefinition } from '../../scripts/check-w25-particles.mjs'
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 mergeIntoEnums(stdEnums)
 
@@ -24,7 +33,10 @@ async function load(namespace, name, starter = false) {
 }
 
 await load('synth', 'solid', true)
+await load('synth', 'noise', true)
 await load('render', 'pointsEmit')
+await load('render', 'pointsRender')
+await load('render', 'pointsBillboardRender')
 for (const name of ['heightGrid', 'flow', 'hydraulic', 'dla', 'physarum', 'life',
     'flock', 'physical', 'attractor', 'buddhabrot', 'lenia']) {
     await load('points', name)
@@ -133,5 +145,203 @@ test('every particle behavior lists its height map before its diffuse map, as he
         const keys = Object.keys(effect.globals)
         if (!keys.includes('heightTex') || !keys.includes('diffuseTex')) continue
         assert.ok(keys.indexOf('heightTex') < keys.indexOf('diffuseTex'), `${name}: heightTex before diffuseTex`)
+    }
+})
+
+// --- F10: particle surfaces on render/pointsEmit ---
+
+function emitterPass(effect = '', { emitterParams = '', behaviorParams = '', renderer = 'pointsRender', subchain = false } = {}) {
+    const setup = 'solid(color: #ff0000).write(o1)\nsolid(color: #0000ff).write(o2)\n'
+    const body = `.pointsEmit(${emitterParams})${effect ? `.${effect}(${behaviorParams})` : ''}${renderer ? `.${renderer}()` : ''}`
+    const chain = subchain
+        ? `solid(color: #00ff00).subchain(name: "particles", id: "p0") { ${body} }.write(o0)`
+        : `solid(color: #00ff00)${body}.write(o0)`
+    const graph = compileGraph(`search synth, render, points\n${setup}${chain}\nrender(o0)`)
+    const init = graph.passes.find((p) => p.effectFunc === 'pointsEmit' && p.program.endsWith('_init'))
+    const agentSuffix = effect === 'lenia' ? '_agentField' : '_agent'
+    const agent = effect ? graph.passes.find((p) => p.effectFunc === effect && p.program.endsWith(agentSuffix)) : null
+    return { graph, init, agent }
+}
+
+test('pointsEmit declares heightTex before diffuseTex with F7 surface metadata and unset chain', async () => {
+    const def = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/render/pointsEmit/definition.json'), 'utf8'))
+    assert.deepEqual(checkPointsEmitDefinition(def), [])
+    const keys = Object.keys(def.globals)
+    assert.ok(keys.indexOf('heightTex') < keys.indexOf('diffuseTex'))
+    assert.equal(def.globals.heightTex.unset, 'chain')
+    assert.equal(def.globals.diffuseTex.unset, 'chain')
+    assert.equal(def.globals.heightTex.ui.category, 'input')
+    assert.equal(def.globals.heightTex.ui.control, 'surface')
+    assert.equal(def.globals.diffuseTex.ui.category, 'input')
+    assert.equal(def.globals.diffuseTex.ui.control, 'surface')
+})
+
+test('pointsEmit(diffuseTex:) reaches pointsRender and pointsBillboardRender directly without a behavior', () => {
+    for (const renderer of ['pointsRender', 'pointsBillboardRender']) {
+        const { graph, init } = emitterPass('', { emitterParams: 'diffuseTex: read(o1)', renderer })
+        assert.equal(init.inputs.diffuseTex, 'global_o1')
+        assert.equal(init.uniforms.diffuseActive, 1)
+        const deposit = graph.passes.find((p) => p.effectFunc === renderer && p.program.includes('_deposit'))
+        assert.equal(deposit.inputs.rgbaTex, init.outputs.outRGBA)
+
+        const unset = emitterPass('', { renderer })
+        assert.equal(unset.init.uniforms.diffuseActive, 0)
+        assert.equal(unset.init.inputs.diffuseTex, 'none')
+        assert.ok(unset.init.inputs.inputTex.startsWith('node_'))
+    }
+})
+
+for (const effect of ['heightGrid', 'flow', 'hydraulic', 'dla', 'physarum']) {
+    test(`pointsEmit(heightTex:) alone reaches ${effect} and unset falls back to chained input`, () => {
+        const { agent } = emitterPass(effect, { emitterParams: 'heightTex: read(o1)' })
+        assert.equal(agent.inputs.heightTex, 'global_o1')
+        if (effect === 'heightGrid') {
+            assert.ok(agent.inputs.diffuseTex.startsWith('node_'))
+        } else {
+            assert.equal(agent.uniforms.fieldActive, 1)
+            assert.equal(agent.uniforms.diffuseActive, 0)
+        }
+
+        const unset = emitterPass(effect).agent
+        if (effect === 'heightGrid') {
+            assert.ok(unset.inputs.heightTex.startsWith('node_'))
+            assert.ok(unset.inputs.diffuseTex.startsWith('node_'))
+        } else {
+            assert.equal(unset.uniforms.fieldActive, 0)
+            assert.equal(unset.uniforms.diffuseActive, 0)
+        }
+    })
+}
+
+for (const effect of ['heightGrid', 'flow', 'hydraulic', 'dla', 'physarum', 'life',
+    'flock', 'physical', 'attractor', 'buddhabrot', 'lenia']) {
+    test(`pointsEmit(diffuseTex:) alone reaches ${effect} downstream`, () => {
+        const { agent } = emitterPass(effect, { emitterParams: 'diffuseTex: read(o2)' })
+        assert.equal(agent.inputs.diffuseTex, 'global_o2')
+        if (effect !== 'heightGrid') {
+            assert.equal(agent.uniforms.diffuseActive, 1)
+        }
+    })
+}
+
+test('pointsEmit surfaces forward through subchains, skipped behaviors, and multi-behavior chains', () => {
+    const graph = compileGraph([
+        'search synth, render, points',
+        'solid(color: #ff0000).write(o1)',
+        'solid(color: #0000ff).write(o2)',
+        'solid(color: #00ff00).subchain(name: "p", id: "s0") {',
+        '  .pointsEmit(heightTex: read(o1), diffuseTex: read(o2))',
+        '  .life(_skip: true)',
+        '  .flow()',
+        '  .flock()',
+        '  .pointsRender()',
+        '  .pointsBillboardRender()',
+        '}.write(o0)',
+        'render(o0)',
+    ].join('\n'))
+    const flowAgent = graph.passes.find((p) => p.effectFunc === 'flow' && p.program.endsWith('_agent'))
+    const flockAgent = graph.passes.find((p) => p.effectFunc === 'flock' && p.program.endsWith('_agent'))
+    assert.equal(flowAgent.inputs.heightTex, 'global_o1')
+    assert.equal(flowAgent.inputs.diffuseTex, 'global_o2')
+    assert.equal(flowAgent.uniforms.fieldActive, 1)
+    assert.equal(flowAgent.uniforms.diffuseActive, 1)
+    assert.equal(flockAgent.inputs.diffuseTex, 'global_o2')
+    assert.equal(flockAgent.uniforms.diffuseActive, 1)
+})
+
+test('behavior-side override stays local and does not clobber emitter surfaces for later behaviors', () => {
+    const graph = compileGraph([
+        'search synth, render, points',
+        'solid(color: #ff0000).write(o1)',
+        'solid(color: #0000ff).write(o2)',
+        'solid(color: #00ff00).pointsEmit(diffuseTex: read(o1)).flow(diffuseTex: read(o2)).flock().write(o0)',
+        'render(o0)',
+    ].join('\n'))
+    const flowAgent = graph.passes.find((p) => p.effectFunc === 'flow' && p.program.endsWith('_agent'))
+    const flockAgent = graph.passes.find((p) => p.effectFunc === 'flock' && p.program.endsWith('_agent'))
+    assert.equal(flowAgent.inputs.diffuseTex, 'global_o2')
+    assert.equal(flowAgent.uniforms.diffuseActive, 1)
+    assert.equal(flockAgent.inputs.diffuseTex, 'global_o1')
+    assert.equal(flockAgent.uniforms.diffuseActive, 1)
+
+    const cleared = compileGraph([
+        'search synth, render, points',
+        'solid(color: #ff0000).write(o1)',
+        'solid(color: #00ff00).pointsEmit(diffuseTex: read(o1)).flow(diffuseTex: none).flock().write(o0)',
+        'render(o0)',
+    ].join('\n'))
+    const flowNone = cleared.passes.find((p) => p.effectFunc === 'flow' && p.program.endsWith('_agent'))
+    const flockInherited = cleared.passes.find((p) => p.effectFunc === 'flock' && p.program.endsWith('_agent'))
+    assert.equal(flowNone.uniforms.diffuseActive, 0)
+    assert.equal(flockInherited.inputs.diffuseTex, 'global_o1')
+    assert.equal(flockInherited.uniforms.diffuseActive, 1)
+})
+
+test('inline emitter surface subchains stay live through downstream consumers and never become emitter state', () => {
+    const graph = compileGraph(
+        'search synth, render, points\nsolid(color: #00ff00).pointsEmit(_id: "em", heightTex: noise(seed: 1), diffuseTex: solid(color: #ff0000)).flow().flock().pointsRender().write(o0)\nrender(o0)'
+    )
+    const flowIdx = graph.passes.findIndex((p) => p.effectFunc === 'flow' && p.program.endsWith('_agent'))
+    const flockIdx = graph.passes.findIndex((p) => p.effectFunc === 'flock' && p.program.endsWith('_agent'))
+    const flowPass = graph.passes[flowIdx]
+    const flockPass = graph.passes[flockIdx]
+    const liveness = analyzeLiveness(graph.passes)
+
+    assert.ok(flowPass.inputs.heightTex.startsWith('node_'))
+    assert.ok(flowPass.inputs.diffuseTex.startsWith('node_'))
+    assert.equal(flockPass.inputs.diffuseTex, flowPass.inputs.diffuseTex)
+    assert.ok(liveness.get(flowPass.inputs.heightTex).end >= flowIdx)
+    assert.ok(liveness.get(flowPass.inputs.diffuseTex).end >= flockIdx)
+
+    const ownedByEmitter = Object.values(graph.elementKeys.em.state)
+    assert.equal(ownedByEmitter.includes(flowPass.inputs.heightTex), false)
+    assert.equal(ownedByEmitter.includes(flowPass.inputs.diffuseTex), false)
+})
+
+test('a second pointsEmit in the same chain resets forwarded heightTex and diffuseTex cleanly', () => {
+    const graph = compileGraph([
+        'search synth, render, points',
+        'solid(color: #ff0000).write(o1)',
+        'solid(color: #0000ff).write(o2)',
+        'solid(color: #00ff00).pointsEmit(heightTex: read(o1), diffuseTex: read(o2)).flow().pointsRender().pointsEmit().flow().pointsRender().write(o0)',
+        'render(o0)',
+    ].join('\n'))
+    const flows = graph.passes.filter((p) => p.effectFunc === 'flow' && p.program.endsWith('_agent'))
+    assert.equal(flows.length, 2)
+    assert.equal(flows[0].inputs.heightTex, 'global_o1')
+    assert.equal(flows[0].inputs.diffuseTex, 'global_o2')
+    assert.equal(flows[0].uniforms.fieldActive, 1)
+    assert.equal(flows[0].uniforms.diffuseActive, 1)
+    assert.equal(flows[1].inputs.heightTex, 'none')
+    assert.equal(flows[1].inputs.diffuseTex, 'none')
+    assert.equal(flows[1].uniforms.fieldActive, 0)
+    assert.equal(flows[1].uniforms.diffuseActive, 0)
+})
+
+test('catalog particles check passes live and rejects a mutated pointsEmit without surface inputs', async () => {
+    const report = await checkCatalogParticles(REPO_ROOT)
+    assert.deepEqual(report.failingEffects, [])
+    assert.equal(report.checkedEffects, 14)
+
+    // Mutation control: pointsEmit without heightTex/diffuseTex must fail both API and CLI
+    const emitDef = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/render/pointsEmit/definition.json'), 'utf8'))
+    delete emitDef.globals.heightTex
+    delete emitDef.globals.diffuseTex
+    delete emitDef.passes.init.inputs.diffuseTex
+    const problems = checkPointsEmitDefinition(emitDef)
+    assert.ok(problems.some((p) => p.includes("missing surface global 'heightTex'")))
+    assert.ok(problems.some((p) => p.includes("missing surface global 'diffuseTex'")))
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-particles-'))
+    const fixtureFile = path.join(tmpDir, 'pointsEmit-mutated.json')
+    try {
+        fs.writeFileSync(fixtureFile, JSON.stringify(emitDef, null, 4))
+        assert.throws(() => {
+            execFileSync(process.execPath, [path.join(REPO_ROOT, 'scripts/check-w25-particles.mjs'), '--fixture', fixtureFile], {
+                stdio: 'pipe',
+            })
+        })
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
     }
 })

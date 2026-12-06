@@ -11,12 +11,14 @@ uniform int stateSize;
 uniform int layoutMode; // 0=Random, 1=Grid, 2=Center, 3=Ring
 uniform float attrition; // Per-frame respawn chance (0-10%)
 uniform bool resetState; // Force all agents to respawn
+uniform float diffuseActive;
 
 // Inputs
 uniform sampler2D xyzTex;
 uniform sampler2D velTex;
 uniform sampler2D rgbaTex;
 uniform sampler2D inputTex;  // Chained input for coloring agents
+uniform sampler2D diffuseTex;
 
 // Outputs (MRT)
 layout(location = 0) out vec4 outXYZ;
@@ -111,12 +113,20 @@ void main() {
         newPos.xy = clamp(newPos.xy, 0.0, 1.0);
     }
     
-    // Sample color from inputTex - use texelFetch to avoid uniform control flow issue
-    ivec2 texDims = textureSize(inputTex, 0);
-    ivec2 texCoord = ivec2(newPos.xy * vec2(texDims));
-    vec4 sampledCol = texelFetch(inputTex, texCoord, 0);
-    // Use sampled color if texture has content (alpha > 0), otherwise white
-    vec4 newCol = (sampledCol.a > 0.0) ? sampledCol : vec4(1.0);
+    // Sample color from diffuseTex when active, otherwise chained inputTex
+    // Use texelFetch to avoid uniform control flow issue
+    vec4 sampledCol;
+    if (diffuseActive > 0.5) {
+        ivec2 dDims = textureSize(diffuseTex, 0);
+        ivec2 dCoord = clamp(ivec2(newPos.xy * vec2(dDims)), ivec2(0), dDims - 1);
+        sampledCol = texelFetch(diffuseTex, dCoord, 0);
+    } else {
+        ivec2 texDims = textureSize(inputTex, 0);
+        ivec2 texCoord = ivec2(newPos.xy * vec2(texDims));
+        sampledCol = texelFetch(inputTex, texCoord, 0);
+    }
+    // Use sampled color when diffuseTex is active or chained input has content (alpha > 0), otherwise white
+    vec4 newCol = (diffuseActive > 0.5 || sampledCol.a > 0.0) ? sampledCol : vec4(1.0);
     
     // Select between spawned values and previous state
     if (needsRespawn) {

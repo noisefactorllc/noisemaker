@@ -30,6 +30,7 @@ try {
             window.renderer = renderer
             await renderer.loadManifest()
             await renderer.loadEffects(['synth/solid', 'synth/noise', 'render/pointsEmit', 'render/pointsRender',
+                'render/pointsBillboardRender', 'points/heightGrid',
                 'points/flow', 'points/hydraulic', 'points/dla', 'points/physarum', 'points/life',
                 'points/flock', 'points/physical', 'points/attractor', 'points/buddhabrot', 'points/lenia'])
             window.frame = async (dsl, effect, output) => {
@@ -151,6 +152,98 @@ try {
         }
         assert.deepEqual(errors, [], `${backend}: clean browser console`)
         console.log(`PASS ${backend}: particle source fallbacks, overrides, and visible color`)
+
+        // --- F10: surfaces set on render/pointsEmit alone reach every behavior and both renderers ---
+        const emitDsl = ({ emitParams = '', effect = '', params = '', rendererName = '',
+            source = 'solid(color: #ff0000)' } = {}) => {
+            const ep = emitParams ? `, ${emitParams}` : ''
+            const renderStep = rendererName === 'pointsBillboardRender'
+                ? '.pointsBillboardRender(density: 100, intensity: 0, inputIntensity: 0, pointSize: 12, depositOpacity: 100)'
+                : rendererName === 'pointsRender'
+                    ? '.pointsRender(density: 100, intensity: 0, inputIntensity: 0)'
+                    : ''
+            return `search synth, render, points\n${source}.write(o1)\nsolid(color: #00ff00).pointsEmit(stateSize: x64, layout: grid, resetState: true${ep})${effect ? `.${effect}(${params})` : ''}${renderStep}.write(o0)\nrender(o0)`
+        }
+
+        // 1. pointsEmit(diffuseTex: read(o1)) alone sets outRGBA and reaches both renderers with no behavior
+        const emitRed = await read(emitDsl({ emitParams: 'diffuseTex: read(o1)' }), 'pointsEmit', 'outRGBA')
+        assert.deepEqual(emitRed.values.slice(0, 4), [255, 0, 0, 255], `${backend}: pointsEmit(diffuseTex:) spawns red particles`)
+
+        for (const rendererName of ['pointsRender', 'pointsBillboardRender']) {
+            await read(emitDsl({ emitParams: 'diffuseTex: read(o1)', rendererName }), 'pointsEmit', 'outRGBA')
+            const img = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
+            let rCount = 0, gCount = 0
+            for (let i = 0; i < img.length; i += 4) {
+                if (img[i] > img[i + 1] + 20 && img[i + 3] > 0) rCount++
+                if (img[i + 1] > img[i] + 20 && img[i + 3] > 0) gCount++
+            }
+            assert.ok(rCount > 0, `${backend}: pointsEmit(diffuseTex:) reaches ${rendererName} directly`)
+            assert.equal(gCount, 0, `${backend}: ${rendererName} shows no chained green when pointsEmit sets red diffuseTex`)
+        }
+
+        // 2. pointsEmit(diffuseTex: read(o1)) alone reaches all 11 behaviors
+        for (const effect of ['heightGrid', 'flow', 'hydraulic', 'dla', 'physarum', 'life',
+            'flock', 'physical', 'attractor', 'buddhabrot', 'lenia']) {
+            const unsetRes = await read(emitDsl({ effect }), effect, 'outRGBA')
+            const emitSetRes = await read(emitDsl({ emitParams: 'diffuseTex: read(o1)', effect }), effect, 'outRGBA')
+            assert.notDeepEqual(emitSetRes.values, unsetRes.values, `${backend}: pointsEmit(diffuseTex:) changes ${effect} outRGBA`)
+            assert.ok(emitSetRes.values.some((v, i) => i % 4 === 0 && v > emitSetRes.values[i + 1]),
+                `${backend}: pointsEmit(diffuseTex:) produces red particles in ${effect}`)
+        }
+
+        // 3. pointsEmit(heightTex: read(o1)) alone reaches all 5 height behaviors
+        for (const { effect, params, source } of [
+            { effect: 'flow', params: 'inputWeight: 100', source: 'solid(color: #ff0000)' },
+            { effect: 'hydraulic', params: 'inputWeight: 100', source: 'noise(seed: 1)' },
+            { effect: 'dla', params: 'inputWeight: 100', source: 'solid(color: #ff0000)' },
+            { effect: 'physarum', params: 'inputWeight: 100', source: 'solid(color: #ff0000)' },
+            { effect: 'heightGrid', params: 'heightScale: 20', source: 'solid(color: #ffffff)' },
+        ]) {
+            const unsetPos = await read(emitDsl({ effect, params, source }), effect, 'outXYZ')
+            const setPos = await read(emitDsl({ emitParams: 'heightTex: read(o1)', effect, params, source }), effect, 'outXYZ')
+            assert.notDeepEqual(setPos.values, unsetPos.values, `${backend}: pointsEmit(heightTex:) reaches ${effect}`)
+        }
+
+        // 4. Inline surface subchains on pointsEmit render cleanly through downstream flow + pointsRender
+        await read(
+            'search synth, render, points\nsolid(color: #00ff00).pointsEmit(stateSize: x64, layout: grid, resetState: true, heightTex: noise(seed: 1), diffuseTex: solid(color: #ff0000)).flow(inputWeight: 100).pointsRender(density: 100, intensity: 0, inputIntensity: 0).write(o0)\nrender(o0)',
+            'flow', 'outRGBA'
+        )
+        const inlineImg = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
+        let inlineRed = 0, inlineGreen = 0
+        for (let i = 0; i < inlineImg.length; i += 4) {
+            if (inlineImg[i] > inlineImg[i + 1] + 20 && inlineImg[i + 3] > 0) inlineRed++
+            if (inlineImg[i + 1] > inlineImg[i] + 20 && inlineImg[i + 3] > 0) inlineGreen++
+        }
+        assert.ok(inlineRed > 0 && inlineGreen === 0, `${backend}: inline emitter surfaces render red particles`)
+
+        // 5. 3-phase toggle on pointsEmit(diffuseTex: none -> read(o1) -> none) restores agent color without resetState
+        const emitToggle = (effect, diffuse) => `search synth, render, points\nsolid(color: #ff0000).write(o1)\nnoise(seed: 3, colorMode: rgb).pointsEmit(stateSize: x64, diffuseTex: ${diffuse}).${effect}().write(o0)\nrender(o0)`
+        for (const effect of ['flow', 'flock', 'life']) {
+            const none = emitToggle(effect, 'none')
+            const control = await page.evaluate(({ phases, effect }) => window.phases(phases, effect),
+                { phases: [[none, 20], [none, 20], [none, 20]], effect })
+            const toggled = await page.evaluate(({ phases, effect }) => window.phases(phases, effect),
+                { phases: [[none, 20], [emitToggle(effect, 'read(o1)'), 20], [none, 20]], effect })
+            assert.notDeepEqual(toggled[1], control[1], `${backend}: pointsEmit(diffuseTex:) recolors ${effect}`)
+            assert.deepEqual(toggled[2], control[2], `${backend}: pointsEmit(diffuseTex: none) restores ${effect} color`)
+            assert.equal(redAgents(toggled[2]), 0, `${backend}: ${effect} keeps no emitter diffuse color after none`)
+        }
+
+        // 6. Second pointsEmit in one program does not inherit the first emitter's diffuseTex
+        const multiDsl = [
+            'search synth, render, points',
+            'solid(color: #ff0000).write(o1)',
+            'solid(color: #00ff00).pointsEmit(stateSize: x64, layout: grid, resetState: true, diffuseTex: read(o1)).flow().write(o2)',
+            'solid(color: #00ff00).pointsEmit(stateSize: x64, layout: grid, resetState: true).flock().write(o0)',
+            'render(o0)',
+        ].join('\n')
+        const secondEmitterFlock = await read(multiDsl, 'flock', 'outRGBA')
+        assert.deepEqual(secondEmitterFlock.values.slice(0, 4), [0, 255, 0, 255],
+            `${backend}: second emitter keeps chained green instead of leaking first emitter's red diffuseTex`)
+
+        assert.deepEqual(errors, [], `${backend}: clean browser console after emitter-surface checks`)
+        console.log(`PASS ${backend}: emitter-only particle surfaces, inline subchains, toggle, and multi-emitter isolation`)
         await page.close()
     }
 } finally {

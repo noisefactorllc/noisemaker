@@ -2707,6 +2707,8 @@
   "render/pointsEmit": "Points Emit",
   "render/pointsEmit#desc": "Initialize and maintain agent state for particle systems",
   "render/pointsEmit.attrition": "attrition",
+  "render/pointsEmit.diffuseTex": "diffuse map",
+  "render/pointsEmit.heightTex": "height map",
   "render/pointsEmit.layout": "layout",
   "render/pointsEmit.layout.center": "center",
   "render/pointsEmit.layout.clusters": "clusters",

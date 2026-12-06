@@ -18,6 +18,8 @@ This is the starting point for all agent-based effects. It creates and manages t
 | seed | int | 0 | 0-100 | Seed |
 | attrition | float | 0 | 0-10 | Attrition |
 | resetState | boolean | false | - | State |
+| heightTex | surface | none | - | Height map forwarded down the particle pipeline (unset reads chained input) |
+| diffuseTex | surface | none | - | Diffuse map forwarded down the particle pipeline (unset reads chained input) |
 
 ## Notes
 

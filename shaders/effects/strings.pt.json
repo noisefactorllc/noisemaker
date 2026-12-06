@@ -2707,6 +2707,8 @@
   "render/pointsEmit": "Emissão de Pontos",
   "render/pointsEmit#desc": "Inicializar e manter o estado dos agentes para sistemas de partículas",
   "render/pointsEmit.attrition": "desgaste",
+  "render/pointsEmit.diffuseTex": "mapa de cor",
+  "render/pointsEmit.heightTex": "mapa de alturas",
   "render/pointsEmit.layout": "disposição",
   "render/pointsEmit.layout.center": "centro",
   "render/pointsEmit.layout.clusters": "grupos",

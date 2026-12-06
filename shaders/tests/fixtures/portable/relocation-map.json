@@ -658,6 +658,9 @@
         "scripts/check-w25-tiling.mjs": {
             "role": "portable-package"
         },
+        "scripts/check-w25-particles.mjs": {
+            "role": "portable-package"
+        },
         "scripts/package-portable.mjs": {
             "role": "portable-package"
         },
