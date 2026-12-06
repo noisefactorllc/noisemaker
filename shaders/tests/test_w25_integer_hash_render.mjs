@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Dual-backend GPU verification of W25 F1:
+ * Dual-backend GPU verification of the integer hash library and `#include` delivery:
  *   Renders an include-bearing fixture effect (`shared/hash.glsl` + `shared/hash.wgsl`)
  *   across every fixed vector in `hash-bitexact.json` on BOTH WebGL2 and WebGPU,
  *   exercising ALL THREE delivery paths:
@@ -205,7 +205,7 @@ const CATALOG_DEF = {
     name: 'BitExactHashProbe',
     namespace: 'synth',
     func: 'bitExactHashProbe',
-    description: 'Fixture effect for W25 F1 source, bundle, and portable include verification',
+    description: 'Fixture effect for source, bundle, and portable include verification',
     tags: ['noise'],
     includes: ['shared/hash.glsl', 'shared/hash.wgsl'],
     globals: {},
@@ -305,7 +305,7 @@ const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/ha
 const baseUrl = await acquireServer(0, REPO_ROOT, process.env.SHADE_EFFECTS_DIR)
 let browser
 
-async function runMode(page, { baseUrl: url, fixtureUrl: fixUrl, backend: name, mode, entries }) {
+async function runMode({ baseUrl: url, fixtureUrl: fixUrl, backend: name, mode, entries }) {
     const { CanvasRenderer, loadPortablePackage: loadPkg } = await import(`${url}/shaders/src/index.js`)
     const errors = []
     const isPortable = mode === 'portable'
