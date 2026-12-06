@@ -340,7 +340,7 @@ test('catalog particles check passes live and rejects a mutated pointsEmit witho
     assert.ok(problems.some((p) => p.includes("missing surface global 'heightTex'")))
     assert.ok(problems.some((p) => p.includes("missing surface global 'diffuseTex'")))
 
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-particles-'))
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'particle-input-textures-'))
     const fixtureFile = path.join(tmpDir, 'pointsEmit-mutated.json')
     try {
         fs.writeFileSync(fixtureFile, JSON.stringify(emitDef, null, 4))
