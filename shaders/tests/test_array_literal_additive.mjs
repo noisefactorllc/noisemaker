@@ -81,7 +81,6 @@ const ARRAY_LITERAL_PROGRAMS = new Set([
     'points/heightGrid', // the program camera's position and the content's rotation and translation
     'render/meshRender', // the program camera's position
     'render/renderLandscape3d', // the program camera's position
-    'render/renderLit3d', // the program camera's position
 ])
 
 const allPrograms = await collectDefaultPrograms()

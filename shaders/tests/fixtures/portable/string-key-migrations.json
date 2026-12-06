@@ -379,6 +379,41 @@
         "render/pointsEmit.diffuseTex",
         "render/pointsEmit.heightTex"
       ]
+    },
+    {
+      "effectId": "render/meshRender",
+      "commit": "4f6c314da454d48a4b3ca5ca30f849f3d1ebf847",
+      "reason": "Program camera migration: combine pre-rotation offset into vec3 offset, replace per-axis rotation and translation with vec3 rotation and translation, and replace viewScale with zoom.",
+      "removed": [
+        "render/meshRender.offsetX",
+        "render/meshRender.offsetY",
+        "render/meshRender.offsetZ",
+        "render/meshRender.posX",
+        "render/meshRender.posY",
+        "render/meshRender.rotateX",
+        "render/meshRender.rotateY",
+        "render/meshRender.rotateZ",
+        "render/meshRender.viewScale"
+      ],
+      "added": [
+        "render/meshRender.offset",
+        "render/meshRender.rotation",
+        "render/meshRender.translation",
+        "render/meshRender.zoom"
+      ]
+    },
+    {
+      "effectId": "render/renderLit3d",
+      "commit": "4f6c314da454d48a4b3ca5ca30f849f3d1ebf847",
+      "reason": "Program camera migration: replace per-effect cameraPosition with program camera plus rigid model rotation, translation, and zoom.",
+      "removed": [
+        "render/renderLit3d.cameraPosition"
+      ],
+      "added": [
+        "render/renderLit3d.rotation",
+        "render/renderLit3d.translation",
+        "render/renderLit3d.zoom"
+      ]
     }
   ]
 }

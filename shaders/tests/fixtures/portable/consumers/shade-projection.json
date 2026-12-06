@@ -19060,6 +19060,7 @@
       "heightTex": {
         "type": "surface",
         "default": "inputTex",
+        "unset": "chain",
         "ui": {
           "label": "height map",
           "category": "input",
@@ -19071,6 +19072,7 @@
       "diffuseTex": {
         "type": "surface",
         "default": "inputTex",
+        "unset": "chain",
         "ui": {
           "label": "diffuse map",
           "category": "input",
@@ -19161,7 +19163,7 @@
       "terrain"
     ],
     "textures": {},
-    "defaultProgram": "search synth, points, render\nmigration 4\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)",
+    "defaultProgram": "search synth, points, render\nmigration 5\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)",
     "format": "json"
   },
   "points/hydraulic": {
@@ -20301,317 +20303,268 @@
     ],
     "globals": {
       "scale": {
-        "name": "scale",
         "type": "float",
-        "uniform": "meshScale",
         "default": 1,
         "min": 0.01,
         "max": 10,
+        "randMin": 0.1,
+        "randMax": 1,
+        "uniform": "meshScale",
         "ui": {
           "label": "mesh scale",
           "control": "slider",
           "category": "mesh"
-        }
+        },
+        "name": "scale"
       },
-      "offsetX": {
-        "name": "offsetX",
-        "type": "float",
-        "uniform": "offsetX",
-        "default": 0,
+      "offset": {
+        "type": "vec3",
+        "default": [
+          0,
+          0,
+          0
+        ],
         "min": -5,
         "max": 5,
+        "step": 0.01,
+        "randChance": 0,
+        "uniform": "meshOffset",
         "ui": {
-          "label": "mesh offset x",
-          "control": "slider",
+          "label": "mesh offset",
+          "control": "vector3",
           "category": "mesh"
-        }
+        },
+        "name": "offset"
       },
-      "offsetY": {
-        "name": "offsetY",
-        "type": "float",
-        "uniform": "offsetY",
-        "default": 0,
-        "min": -5,
-        "max": 5,
-        "ui": {
-          "label": "mesh offset y",
-          "control": "slider",
-          "category": "mesh"
-        }
-      },
-      "offsetZ": {
-        "name": "offsetZ",
-        "type": "float",
-        "uniform": "offsetZ",
-        "default": 0,
-        "min": -5,
-        "max": 5,
-        "ui": {
-          "label": "mesh offset z",
-          "control": "slider",
-          "category": "mesh"
-        }
-      },
-      "rotateX": {
-        "name": "rotateX",
-        "type": "float",
-        "uniform": "rotateX",
-        "default": 0,
+      "rotation": {
+        "type": "vec3",
+        "default": [
+          0,
+          0,
+          0
+        ],
         "min": -180,
         "max": 180,
-        "step": 1,
+        "step": 0.1,
+        "uniform": "rotation",
         "ui": {
-          "label": "rotate x",
-          "control": "slider",
+          "label": "rotation",
+          "control": "vector3",
           "category": "view"
-        }
+        },
+        "name": "rotation"
       },
-      "rotateY": {
-        "name": "rotateY",
-        "type": "float",
-        "uniform": "rotateY",
-        "default": 0,
-        "min": -180,
-        "max": 180,
-        "step": 1,
+      "translation": {
+        "type": "vec3",
+        "default": [
+          0,
+          0,
+          0
+        ],
+        "min": -100,
+        "max": 100,
+        "step": 0.01,
+        "randChance": 0,
+        "uniform": "translation",
         "ui": {
-          "label": "rotate y",
-          "control": "slider",
+          "label": "translation",
+          "control": "vector3",
           "category": "view"
-        }
+        },
+        "name": "translation"
       },
-      "rotateZ": {
-        "name": "rotateZ",
+      "zoom": {
         "type": "float",
-        "uniform": "rotateZ",
-        "default": 0,
-        "min": -180,
-        "max": 180,
-        "step": 1,
-        "ui": {
-          "label": "rotate z",
-          "control": "slider",
-          "category": "view"
-        }
-      },
-      "viewScale": {
-        "name": "viewScale",
-        "type": "float",
-        "uniform": "viewScale",
         "default": 1,
-        "min": 0.1,
-        "max": 10,
+        "min": 0.01,
+        "max": 100,
+        "step": 0.01,
+        "uniform": "zoom",
         "ui": {
           "label": "zoom",
           "control": "slider",
           "category": "view"
-        }
-      },
-      "posX": {
-        "name": "posX",
-        "type": "float",
-        "uniform": "posX",
-        "default": 0,
-        "min": -10,
-        "max": 10,
-        "ui": {
-          "label": "position x",
-          "control": "slider",
-          "category": "view"
-        }
-      },
-      "posY": {
-        "name": "posY",
-        "type": "float",
-        "uniform": "posY",
-        "default": 0,
-        "min": -10,
-        "max": 10,
-        "ui": {
-          "label": "position y",
-          "control": "slider",
-          "category": "view"
-        }
+        },
+        "name": "zoom"
       },
       "lightDirection": {
-        "name": "lightDirection",
         "type": "vec3",
-        "uniform": "lightDirection",
         "default": [
           0.5,
           0.7,
           0.5
         ],
+        "uniform": "lightDirection",
         "ui": {
           "label": "direction",
           "control": "vector3",
           "category": "lighting"
-        }
+        },
+        "name": "lightDirection"
       },
       "diffuseColor": {
-        "name": "diffuseColor",
         "type": "color",
-        "uniform": "diffuseColor",
         "default": [
           1,
           1,
           1
         ],
+        "uniform": "diffuseColor",
         "ui": {
           "label": "color",
           "control": "color",
           "category": "diffuse"
-        }
+        },
+        "name": "diffuseColor"
       },
       "diffuseIntensity": {
-        "name": "diffuseIntensity",
         "type": "float",
-        "uniform": "diffuseIntensity",
         "default": 0.7,
         "min": 0,
         "max": 2,
         "step": 0.01,
+        "uniform": "diffuseIntensity",
         "ui": {
           "label": "intensity",
           "control": "slider",
           "category": "diffuse"
-        }
+        },
+        "name": "diffuseIntensity"
       },
       "specularColor": {
-        "name": "specularColor",
         "type": "color",
-        "uniform": "specularColor",
         "default": [
           1,
           1,
           1
         ],
+        "uniform": "specularColor",
         "ui": {
           "label": "color",
           "control": "color",
           "category": "specular"
-        }
+        },
+        "name": "specularColor"
       },
       "specularIntensity": {
-        "name": "specularIntensity",
         "type": "float",
-        "uniform": "specularIntensity",
         "default": 0.3,
         "min": 0,
         "max": 2,
         "step": 0.01,
+        "uniform": "specularIntensity",
         "ui": {
           "label": "intensity",
           "control": "slider",
           "category": "specular"
-        }
+        },
+        "name": "specularIntensity"
       },
       "shininess": {
-        "name": "shininess",
         "type": "int",
-        "uniform": "shininess",
         "default": 32,
         "min": 1,
         "max": 256,
         "step": 1,
+        "uniform": "shininess",
         "ui": {
           "label": "shininess",
           "control": "slider",
           "category": "specular"
-        }
+        },
+        "name": "shininess"
       },
       "ambientColor": {
-        "name": "ambientColor",
         "type": "color",
-        "uniform": "ambientColor",
         "default": [
           0.1,
           0.1,
           0.1
         ],
+        "uniform": "ambientColor",
         "ui": {
           "label": "ambient color",
           "control": "color",
           "category": "ambient"
-        }
+        },
+        "name": "ambientColor"
       },
       "rimIntensity": {
-        "name": "rimIntensity",
         "type": "float",
-        "uniform": "rimIntensity",
         "default": 0.15,
         "min": 0,
         "max": 1,
         "step": 0.01,
+        "uniform": "rimIntensity",
         "ui": {
           "label": "rim intensity",
           "control": "slider",
           "category": "rim"
-        }
+        },
+        "name": "rimIntensity"
       },
       "rimPower": {
-        "name": "rimPower",
         "type": "float",
-        "uniform": "rimPower",
         "default": 3,
         "min": 0.5,
         "max": 8,
         "step": 0.1,
+        "uniform": "rimPower",
         "ui": {
           "label": "rim power",
           "control": "slider",
           "category": "rim"
-        }
+        },
+        "name": "rimPower"
       },
       "meshColor": {
-        "name": "meshColor",
         "type": "color",
-        "uniform": "meshColor",
         "default": [
           0.8,
           0.8,
           0.8
         ],
+        "uniform": "meshColor",
         "ui": {
           "label": "base color",
           "control": "color",
           "category": "material"
-        }
+        },
+        "name": "meshColor"
       },
       "bgColor": {
-        "name": "bgColor",
         "type": "color",
-        "uniform": "bgColor",
         "default": [
           0.1,
           0.1,
           0.15
         ],
+        "uniform": "bgColor",
         "ui": {
           "label": "bg color",
           "control": "color",
           "category": "material"
-        }
+        },
+        "name": "bgColor"
       },
       "bgAlpha": {
-        "name": "bgAlpha",
         "type": "float",
-        "uniform": "bgAlpha",
         "default": 1,
         "min": 0,
         "max": 1,
         "step": 0.01,
+        "uniform": "bgAlpha",
         "ui": {
           "label": "bg opacity",
           "control": "slider",
           "category": "material"
-        }
+        },
+        "name": "bgAlpha"
       },
       "wireframe": {
-        "name": "wireframe",
         "type": "int",
-        "uniform": "wireframe",
         "default": 0,
+        "uniform": "wireframe",
         "choices": {
           "solid": 0,
           "wireframe": 1
@@ -20620,32 +20573,60 @@
           "label": "render mode",
           "control": "dropdown",
           "category": "material"
-        }
+        },
+        "name": "wireframe"
       }
     },
     "passes": [
       {
-        "name": "clear",
         "program": "clear",
         "inputs": {},
+        "uniforms": {
+          "bgColor": "bgColor",
+          "bgAlpha": "bgAlpha"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "clear"
       },
       {
-        "name": "render",
         "program": "render",
+        "drawMode": "triangles",
+        "count": "input",
+        "blend": false,
         "inputs": {
           "inputTex": "inputTex",
           "meshPositions": "global_mesh0_positions",
           "meshNormals": "global_mesh0_normals"
         },
+        "uniforms": {
+          "meshScale": "meshScale",
+          "meshOffset": "meshOffset",
+          "rotation": "rotation",
+          "translation": "translation",
+          "zoom": "zoom",
+          "lightDirection": "lightDirection",
+          "diffuseColor": "diffuseColor",
+          "diffuseIntensity": "diffuseIntensity",
+          "specularColor": "specularColor",
+          "specularIntensity": "specularIntensity",
+          "shininess": "shininess",
+          "ambientColor": "ambientColor",
+          "rimIntensity": "rimIntensity",
+          "rimPower": "rimPower",
+          "meshColor": "meshColor",
+          "wireframe": "wireframe"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "textures": {},
+    "defaultProgram": "search render\nmigration 5\ncamera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nmeshLoader()\n  .meshRender(offset: vec3(0.35, 0.2, 0), rotation: vec3(-20, 30, 0), translation: vec3(0, 0, 0), zoom: 1, specularIntensity: 0.5, shininess: 16)\n  .write(o0)",
+    "format": "json"
   },
   "render/pointsBillboardRender": {
     "func": "pointsBillboardRender",
@@ -23269,7 +23250,7 @@
         "format": "rgba16f"
       }
     },
-    "defaultProgram": "search synth, synth3d, render\nmigration 4\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), colorTex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
+    "defaultProgram": "search synth, synth3d, render\nmigration 5\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), colorTex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
     "outputTex3d": "inputTex3d",
     "outputGeo": "screenGeoBuffer",
     "format": "json"
@@ -23284,10 +23265,9 @@
     ],
     "globals": {
       "volumeSize": {
-        "name": "volumeSize",
         "type": "int",
-        "uniform": "volumeSize",
         "default": 64,
+        "uniform": "volumeSize",
         "choices": {
           "v16": 16,
           "v32": 32,
@@ -23296,13 +23276,13 @@
         },
         "ui": {
           "control": false
-        }
+        },
+        "name": "volumeSize"
       },
       "shape": {
-        "name": "shape",
         "type": "int",
-        "uniform": "shape",
         "default": 0,
+        "uniform": "shape",
         "choices": {
           "cube": 0,
           "sphere": 1
@@ -23310,236 +23290,282 @@
         "ui": {
           "label": "shape bounds",
           "control": "dropdown"
-        }
+        },
+        "name": "shape"
       },
       "threshold": {
-        "name": "threshold",
         "type": "float",
-        "uniform": "threshold",
         "default": 0.5,
         "min": 0,
         "max": 1,
+        "randMax": 0.5,
+        "uniform": "threshold",
         "ui": {
           "label": "threshold"
-        }
+        },
+        "name": "threshold"
       },
       "invert": {
-        "name": "invert",
         "type": "boolean",
-        "uniform": "invert",
         "default": false,
+        "randChance": 0,
+        "uniform": "invert",
         "ui": {
           "label": "invert thresh"
-        }
+        },
+        "name": "invert"
       },
       "orbitSpeed": {
-        "name": "orbitSpeed",
         "type": "int",
-        "uniform": "orbitSpeed",
         "default": 1,
         "min": -5,
         "max": 5,
+        "randMin": -1,
+        "randMax": 1,
+        "zero": 0,
+        "uniform": "orbitSpeed",
         "ui": {
           "label": "orbit speed"
-        }
+        },
+        "name": "orbitSpeed"
       },
-      "cameraPosition": {
-        "name": "cameraPosition",
+      "rotation": {
         "type": "vec3",
-        "uniform": "cameraPosition",
+        "default": [
+          8.110048,
+          0,
+          0
+        ],
+        "min": 0,
+        "max": 360,
+        "step": 0.1,
+        "randChance": 0,
+        "uniform": "rotation",
+        "ui": {
+          "label": "rotation",
+          "control": "vector3",
+          "category": "view"
+        },
+        "name": "rotation"
+      },
+      "translation": {
+        "type": "vec3",
         "default": [
           0,
-          0.1425,
-          1
+          0,
+          1.464643
         ],
-        "min": [
-          -1,
-          -1,
-          -1
-        ],
-        "max": [
-          1,
-          1,
-          1
-        ],
+        "min": -100,
+        "max": 100,
         "step": 0.01,
+        "randChance": 0,
+        "uniform": "translation",
         "ui": {
-          "label": "camera pos",
-          "control": "vec3"
-        }
+          "label": "translation",
+          "control": "vector3",
+          "category": "view"
+        },
+        "name": "translation"
+      },
+      "zoom": {
+        "type": "float",
+        "default": 1.154701,
+        "min": 0.01,
+        "max": 100,
+        "step": 0.01,
+        "randChance": 0,
+        "uniform": "zoom",
+        "ui": {
+          "label": "zoom",
+          "control": "slider",
+          "category": "view"
+        },
+        "name": "zoom"
       },
       "bgColor": {
-        "name": "bgColor",
         "type": "color",
-        "uniform": "bgColor",
         "default": [
           0,
           0,
           0
         ],
+        "uniform": "bgColor",
         "ui": {
           "label": "bg color",
           "control": "color",
           "category": "background"
-        }
+        },
+        "name": "bgColor"
       },
       "bgAlpha": {
-        "name": "bgAlpha",
         "type": "float",
-        "uniform": "bgAlpha",
         "default": 1,
         "min": 0,
         "max": 1,
+        "randChance": 0,
+        "uniform": "bgAlpha",
         "ui": {
           "label": "bg opacity",
           "category": "background"
-        }
+        },
+        "name": "bgAlpha"
       },
       "lightDirection": {
-        "name": "lightDirection",
         "type": "vec3",
-        "uniform": "lightDirection",
         "default": [
-          0.5,
-          0.5,
-          1
+          0.408248,
+          0.288978,
+          0.865924
         ],
+        "uniform": "lightDirection",
         "ui": {
           "label": "light dir",
           "control": "vector3",
           "category": "lighting"
-        }
+        },
+        "name": "lightDirection"
       },
       "diffuseColor": {
-        "name": "diffuseColor",
         "type": "color",
-        "uniform": "diffuseColor",
         "default": [
           1,
           1,
           1
         ],
+        "uniform": "diffuseColor",
         "ui": {
           "label": "color",
           "control": "color",
           "category": "diffuse"
-        }
+        },
+        "name": "diffuseColor"
       },
       "diffuseIntensity": {
-        "name": "diffuseIntensity",
         "type": "float",
-        "uniform": "diffuseIntensity",
         "default": 0.7,
         "min": 0,
         "max": 2,
         "step": 0.01,
+        "uniform": "diffuseIntensity",
         "ui": {
           "label": "intensity",
           "control": "slider",
           "category": "diffuse"
-        }
+        },
+        "name": "diffuseIntensity"
       },
       "specularColor": {
-        "name": "specularColor",
         "type": "color",
-        "uniform": "specularColor",
         "default": [
           1,
           1,
           1
         ],
+        "uniform": "specularColor",
         "ui": {
           "label": "color",
           "control": "color",
           "category": "specular"
-        }
+        },
+        "name": "specularColor"
       },
       "specularIntensity": {
-        "name": "specularIntensity",
         "type": "float",
-        "uniform": "specularIntensity",
         "default": 0.3,
         "min": 0,
         "max": 2,
         "step": 0.01,
+        "uniform": "specularIntensity",
         "ui": {
           "label": "intensity",
           "control": "slider",
           "category": "specular"
-        }
+        },
+        "name": "specularIntensity"
       },
       "shininess": {
-        "name": "shininess",
         "type": "int",
-        "uniform": "shininess",
         "default": 32,
         "min": 1,
         "max": 256,
         "step": 1,
+        "uniform": "shininess",
         "ui": {
           "label": "shininess",
           "control": "slider",
           "category": "specular"
-        }
+        },
+        "name": "shininess"
       },
       "rimIntensity": {
-        "name": "rimIntensity",
         "type": "float",
-        "uniform": "rimIntensity",
         "default": 0.15,
         "min": 0,
         "max": 1,
         "step": 0.01,
+        "uniform": "rimIntensity",
         "ui": {
           "label": "intensity",
           "control": "slider",
           "category": "rim"
-        }
+        },
+        "name": "rimIntensity"
       },
       "rimPower": {
-        "name": "rimPower",
         "type": "float",
-        "uniform": "rimPower",
         "default": 3,
         "min": 0.5,
         "max": 8,
         "step": 0.1,
+        "uniform": "rimPower",
         "ui": {
           "label": "power",
           "control": "slider",
           "category": "rim"
-        }
+        },
+        "name": "rimPower"
       },
       "ambientColor": {
-        "name": "ambientColor",
         "type": "color",
-        "uniform": "ambientColor",
         "default": [
           0.1,
           0.1,
           0.1
         ],
+        "uniform": "ambientColor",
         "ui": {
           "label": "ambient color",
           "control": "color",
           "category": "lighting"
-        }
+        },
+        "name": "ambientColor"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "renderLit3d",
+        "drawBuffers": 2,
         "inputs": {
           "volumeCache": "inputTex3d"
         },
         "outputs": {
           "color": "outputTex",
           "geoOut": "screenGeoBuffer"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "textures": {
+      "screenGeoBuffer": {
+        "width": "resolution",
+        "height": "resolution",
+        "format": "rgba16f"
+      }
+    },
+    "defaultProgram": "search synth3d, filter3d, render\n\nnoise3d()\n.renderLit3d(specularIntensity: 2, shininess: 64)\n.write(o0)",
+    "outputTex3d": "inputTex3d",
+    "outputGeo": "screenGeoBuffer",
+    "format": "json"
   },
   "synth/bitwise": {
     "func": "bitwise",
