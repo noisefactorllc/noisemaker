@@ -120,6 +120,7 @@ jobs:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       with:
         persist-credentials: false
+        fetch-depth: 0
 
     # No hosted npm cache: the runner keeps ~/.npm on its own disk.
     - name: Set up Node.js
