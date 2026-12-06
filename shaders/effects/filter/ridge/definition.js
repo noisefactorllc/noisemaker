@@ -37,5 +37,6 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "exact"
 })

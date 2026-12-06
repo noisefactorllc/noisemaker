@@ -77,5 +77,7 @@ export default new Effect({
             "height": "100%",
             "format": "rgba16f"
         }
-    }
+    },
+    "tiling": "none",
+    "tilingReason": "reads previous-frame scrolling feedback buffer (_rollFb)"
 })

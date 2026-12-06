@@ -58,5 +58,7 @@
             }
         }
     },
-    "defaultProgram": "search filter, synth\n\ntestPattern()\n.skew(wrap: repeat)\n.write(o0)"
+    "defaultProgram": "search filter, synth\n\ntestPattern()\n.skew(wrap: repeat)\n.write(o0)",
+    "tiling": "none",
+    "tilingReason": "shears and rotates input coordinates across the full frame"
 }

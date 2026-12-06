@@ -79,5 +79,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "composites scaled copies of the full input image across the frame"
 })

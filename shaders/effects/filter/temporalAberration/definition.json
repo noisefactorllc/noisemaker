@@ -196,5 +196,7 @@
             }
         }
     },
-    "defaultProgram": "search filter, synth\n\nnoise(\n  speed: 40,\n  colorMode: mono,\n  ridges: true\n)\n  .temporalAberration()\n  .write(o0)"
+    "defaultProgram": "search filter, synth\n\nnoise(\n  speed: 40,\n  colorMode: mono,\n  ridges: true\n)\n  .temporalAberration()\n  .write(o0)",
+    "tiling": "none",
+    "tilingReason": "reads multi-frame temporal history buffers (_h1.._h8)"
 }

@@ -61,5 +61,7 @@ export default new Effect({
             "height": "input",
             "format": "rgba8unorm"
         }
-    }
+    },
+    "tiling": "none",
+    "tilingReason": "reads previous-frame feedback state (_selfTex)"
 })

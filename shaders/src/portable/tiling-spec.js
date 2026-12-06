@@ -1,0 +1,486 @@
+/**
+ * Pure declarative tiling grammar helpers, validation, and pass-level
+ * state/history inference for Portable v2 definitions and runtime validation.
+ *
+ * Kept free of compiler/runtime imports so standalone Portable validators and
+ * bundle entry points remain minimal and tree-shakeable.
+ */
+
+export const TILING_MODES = /* @__PURE__ */ Object.freeze(['exact', 'overlap', 'none'])
+export const RADIUS_PX_KEYS = /* @__PURE__ */ Object.freeze(['px', 'renderScale'])
+export const RADIUS_PARAM_KEYS = /* @__PURE__ */ Object.freeze(['param', 'scale', 'add', 'min', 'max', 'abs', 'renderScale'])
+export const RADIUS_COMBINE_KEYS = /* @__PURE__ */ Object.freeze(['max', 'sum', 'prod'])
+
+const TILING_MODE_SET = new Set(TILING_MODES)
+const RADIUS_PX_KEY_SET = new Set(RADIUS_PX_KEYS)
+const RADIUS_PARAM_KEY_SET = new Set(RADIUS_PARAM_KEYS)
+const RADIUS_COMBINE_KEY_SET = new Set(RADIUS_COMBINE_KEYS)
+
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isFiniteNumber(value) {
+    return typeof value === 'number' && Number.isFinite(value)
+}
+
+/**
+ * Validate a declarative `samplingRadius` expression against an effect's
+ * declared globals. Returns `{ code, path, message }` diagnostics.
+ *
+ * @param {unknown} spec
+ * @param {Record<string, object>|null|undefined} globals
+ * @param {string} [basePath='samplingRadius']
+ * @param {number} [depth=0]
+ * @returns {Array<{code: string, path: string, message: string}>}
+ */
+export function validateSamplingRadius(spec, globals = null, basePath = 'samplingRadius', depth = 0) {
+    const diagnostics = []
+    if (depth > 8) {
+        diagnostics.push({
+            code: 'invalid-value',
+            path: basePath,
+            message: `${basePath} exceeds maximum nesting depth`
+        })
+        return diagnostics
+    }
+    if (typeof spec === 'number') {
+        if (!Number.isFinite(spec) || spec < 0) {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: basePath,
+                message: `${basePath} must be a non-negative finite number`
+            })
+        }
+        return diagnostics
+    }
+    if (!isRecord(spec)) {
+        diagnostics.push({
+            code: 'invalid-value',
+            path: basePath,
+            message: `${basePath} must be a non-negative number or a radius expression object`
+        })
+        return diagnostics
+    }
+    const keys = Object.keys(spec)
+    if (keys.length === 0) {
+        diagnostics.push({
+            code: 'invalid-value',
+            path: basePath,
+            message: `${basePath} must not be empty`
+        })
+        return diagnostics
+    }
+
+    const hasPx = Object.prototype.hasOwnProperty.call(spec, 'px')
+    const hasParam = Object.prototype.hasOwnProperty.call(spec, 'param')
+    const combineKey = !hasPx && !hasParam
+        ? keys.find(k => RADIUS_COMBINE_KEY_SET.has(k))
+        : undefined
+    const formCount = (hasPx ? 1 : 0) + (hasParam ? 1 : 0) + (combineKey ? 1 : 0)
+
+    if (formCount !== 1) {
+        diagnostics.push({
+            code: 'invalid-value',
+            path: basePath,
+            message: `${basePath} must specify exactly one of px, param, max, sum, or prod`
+        })
+        return diagnostics
+    }
+
+    if (hasPx) {
+        for (const key of keys) {
+            if (!RADIUS_PX_KEY_SET.has(key)) {
+                diagnostics.push({
+                    code: 'unknown-field',
+                    path: `${basePath}.${key}`,
+                    message: `${basePath}.${key} is not a recognized pixel-radius field`
+                })
+            }
+        }
+        if (!isFiniteNumber(spec.px) || spec.px < 0) {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: `${basePath}.px`,
+                message: `${basePath}.px must be a non-negative finite number`
+            })
+        }
+        if (spec.renderScale !== undefined && typeof spec.renderScale !== 'boolean') {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: `${basePath}.renderScale`,
+                message: `${basePath}.renderScale must be a boolean`
+            })
+        }
+        return diagnostics
+    }
+
+    if (hasParam) {
+        for (const key of keys) {
+            if (!RADIUS_PARAM_KEY_SET.has(key)) {
+                diagnostics.push({
+                    code: 'unknown-field',
+                    path: `${basePath}.${key}`,
+                    message: `${basePath}.${key} is not a recognized parameter-radius field`
+                })
+            }
+        }
+        if (typeof spec.param !== 'string' || spec.param.length === 0) {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: `${basePath}.param`,
+                message: `${basePath}.param must be a non-empty parameter name`
+            })
+        } else if (isRecord(globals) && !Object.prototype.hasOwnProperty.call(globals, spec.param)) {
+            diagnostics.push({
+                code: 'unknown-binding',
+                path: `${basePath}.param`,
+                message: `${basePath}.param names '${spec.param}', which is not declared in globals`
+            })
+        }
+        for (const numKey of ['scale', 'add', 'min', 'max']) {
+            if (spec[numKey] !== undefined && !isFiniteNumber(spec[numKey])) {
+                diagnostics.push({
+                    code: 'invalid-value',
+                    path: `${basePath}.${numKey}`,
+                    message: `${basePath}.${numKey} must be a finite number`
+                })
+            }
+        }
+        if (isFiniteNumber(spec.min) && spec.min < 0) {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: `${basePath}.min`,
+                message: `${basePath}.min must be non-negative`
+            })
+        }
+        if (isFiniteNumber(spec.max) && spec.max < 0) {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: `${basePath}.max`,
+                message: `${basePath}.max must be non-negative`
+            })
+        }
+        if (isFiniteNumber(spec.min) && isFiniteNumber(spec.max) && spec.min > spec.max) {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: `${basePath}.min`,
+                message: `${basePath}.min (${spec.min}) must not exceed max (${spec.max})`
+            })
+        }
+        for (const boolKey of ['abs', 'renderScale']) {
+            if (spec[boolKey] !== undefined && typeof spec[boolKey] !== 'boolean') {
+                diagnostics.push({
+                    code: 'invalid-value',
+                    path: `${basePath}.${boolKey}`,
+                    message: `${basePath}.${boolKey} must be a boolean`
+                })
+            }
+        }
+        return diagnostics
+    }
+
+    for (const key of keys) {
+        if (key !== combineKey) {
+            diagnostics.push({
+                code: 'unknown-field',
+                path: `${basePath}.${key}`,
+                message: `${basePath}.${key} is not allowed alongside '${combineKey}'`
+            })
+        }
+    }
+    const items = spec[combineKey]
+    if (!Array.isArray(items) || items.length === 0) {
+        diagnostics.push({
+            code: 'invalid-value',
+            path: `${basePath}.${combineKey}`,
+            message: `${basePath}.${combineKey} must be a non-empty array of radius expressions`
+        })
+        return diagnostics
+    }
+    for (let i = 0; i < items.length; i++) {
+        diagnostics.push(...validateSamplingRadius(items[i], globals, `${basePath}.${combineKey}.${i}`, depth + 1))
+    }
+    return diagnostics
+}
+
+/**
+ * Validate `tiling`, `tilingReason`, and `samplingRadius` on an effect
+ * definition (both structural validity and state/history inference agreement).
+ *
+ * @param {object} def
+ * @returns {Array<{code: string, path: string, message: string}>}
+ */
+export function validateTilingDeclaration(def) {
+    const diagnostics = []
+    if (!isRecord(def)) return diagnostics
+    const { tiling, tilingReason, samplingRadius, globals } = def
+
+    if (tiling === undefined) {
+        if (tilingReason !== undefined) {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: 'tilingReason',
+                message: 'tilingReason requires tiling: "none"'
+            })
+        }
+        if (samplingRadius !== undefined) {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: 'samplingRadius',
+                message: 'samplingRadius requires a tiling declaration'
+            })
+        }
+        return diagnostics
+    }
+
+    if (typeof tiling !== 'string' || !TILING_MODE_SET.has(tiling)) {
+        diagnostics.push({
+            code: 'invalid-value',
+            path: 'tiling',
+            message: `tiling must be one of ${TILING_MODES.join(', ')}`
+        })
+        return diagnostics
+    }
+
+    if (tiling === 'exact') {
+        if (tilingReason !== undefined) {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: 'tilingReason',
+                message: 'tilingReason is only allowed when tiling is "none"'
+            })
+        }
+        if (samplingRadius !== undefined && samplingRadius !== 0) {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: 'samplingRadius',
+                message: 'samplingRadius must be 0 or omitted when tiling is "exact"'
+            })
+        }
+    } else if (tiling === 'overlap') {
+        if (tilingReason !== undefined) {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: 'tilingReason',
+                message: 'tilingReason is only allowed when tiling is "none"'
+            })
+        }
+        if (samplingRadius === undefined) {
+            diagnostics.push({
+                code: 'missing-field',
+                path: 'samplingRadius',
+                message: 'samplingRadius is required when tiling is "overlap"'
+            })
+        } else {
+            diagnostics.push(...validateSamplingRadius(samplingRadius, globals, 'samplingRadius'))
+        }
+    } else if (tiling === 'none') {
+        if (typeof tilingReason !== 'string' || tilingReason.trim().length === 0) {
+            diagnostics.push({
+                code: tilingReason === undefined ? 'missing-field' : 'invalid-value',
+                path: 'tilingReason',
+                message: 'tilingReason must be a non-empty string when tiling is "none"'
+            })
+        }
+        if (samplingRadius !== undefined) {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: 'samplingRadius',
+                message: 'samplingRadius must be omitted when tiling is "none"'
+            })
+        }
+    }
+
+    // State/history inference contradiction check
+    if (tiling === 'exact' || tiling === 'overlap') {
+        const inferred = inferEffectTilingRestrictions(def)
+        if (inferred.requiresNone) {
+            diagnostics.push({
+                code: 'invalid-value',
+                path: 'tiling',
+                message: `tiling "${tiling}" contradicts effect state/history: ${inferred.reasons.join('; ')}`
+            })
+        }
+    }
+
+    return diagnostics
+}
+
+function normalizePassesArray(def) {
+    if (Array.isArray(def?.passes)) return def.passes
+    if (isRecord(def?.passes)) {
+        return Object.entries(def.passes).map(([name, pass]) => ({ name, ...pass }))
+    }
+    return []
+}
+
+function dimSpecsEqual(a, b) {
+    if (a === b) return true
+    const norm = v => (v === 'full' || v === '100%') ? 'screen' : v
+    if (norm(a) === norm(b)) return true
+    if (!isRecord(a) || !isRecord(b)) return false
+    const ka = Object.keys(a).filter(k => a[k] !== undefined).sort()
+    const kb = Object.keys(b).filter(k => b[k] !== undefined).sort()
+    if (ka.length !== kb.length) return false
+    return ka.every((k, i) => k === kb[i] && dimSpecsEqual(a[k], b[k]))
+}
+
+function viewportCoversOutputs(pass, textures) {
+    const viewport = pass.viewport
+    if (!viewport) return true
+    if (typeof viewport === 'string') return viewport === 'screen' || viewport === 'full' || viewport === '100%'
+    if (!isRecord(viewport)) return false
+    if ((viewport.x ?? 0) !== 0 || (viewport.y ?? 0) !== 0) return false
+    const widthSpec = viewport.width ?? viewport.w
+    const heightSpec = viewport.height ?? viewport.h
+    if (widthSpec === undefined || heightSpec === undefined) return false
+    const outputs = Object.values(pass.outputs || pass.storageTextures || {})
+    if (outputs.length === 0) return false
+    return outputs.every(id => {
+        if (typeof id !== 'string') return false
+        const spec = textures[id]
+        if (!spec) {
+            return dimSpecsEqual(widthSpec, 'screen') && dimSpecsEqual(heightSpec, 'screen')
+        }
+        return dimSpecsEqual(spec.width, widthSpec) && dimSpecsEqual(spec.height, heightSpec)
+    })
+}
+
+/**
+ * Infer whether an effect definition reads previous-frame state, shared state,
+ * or scatters geometry across the full frame, which forbids `tiling: "exact"`
+ * and `tiling: "overlap"`.
+ *
+ * @param {object} effectDef
+ * @returns {{ requiresNone: boolean, reasons: string[] }}
+ */
+export function inferEffectTilingRestrictions(effectDef) {
+    const reasons = []
+    if (!isRecord(effectDef)) return { requiresNone: false, reasons }
+
+    const textures = isRecord(effectDef.textures) ? effectDef.textures : {}
+    const textures3d = isRecord(effectDef.textures3d) ? effectDef.textures3d : {}
+    const passes = normalizePassesArray(effectDef)
+
+    for (const [texName, spec] of Object.entries({ ...textures, ...textures3d })) {
+        if (isRecord(spec) && spec.persistent === true) {
+            reasons.push(`declares persistent texture '${texName}'`)
+        }
+    }
+
+    if (typeof effectDef.externalMesh === 'string' && effectDef.externalMesh.length > 0) {
+        reasons.push(`reads host-filled mesh geometry ('${effectDef.externalMesh}')`)
+    }
+
+    const globalRefs = new Set()
+    for (const texName of [...Object.keys(textures), ...Object.keys(textures3d)]) {
+        if (texName.startsWith('global_')) globalRefs.add(texName)
+    }
+    for (const pass of passes) {
+        if (!isRecord(pass)) continue
+        for (const map of [pass.inputs, pass.outputs, pass.storageTextures]) {
+            if (!isRecord(map)) continue
+            for (const ref of Object.values(map)) {
+                if (typeof ref === 'string' && ref.startsWith('global_')) {
+                    globalRefs.add(ref)
+                }
+            }
+        }
+    }
+    if (globalRefs.size > 0) {
+        reasons.push(`uses shared global state (${[...globalRefs].sort().join(', ')})`)
+    }
+
+    const feedbackInputs = new Set()
+    const scatterDrawModes = new Set()
+    for (const pass of passes) {
+        if (!isRecord(pass)) continue
+        if (typeof pass.drawMode === 'string' && pass.drawMode.length > 0 && pass.drawMode !== 'quad') {
+            scatterDrawModes.add(pass.drawMode)
+        }
+        if (isRecord(pass.inputs)) {
+            for (const ref of Object.values(pass.inputs)) {
+                if (ref === 'feedback' || ref === 'selfTex') {
+                    feedbackInputs.add(ref)
+                }
+            }
+        }
+        if (isRecord(pass.outputs)) {
+            for (const ref of Object.values(pass.outputs)) {
+                if (typeof ref === 'string' && ref.startsWith('feedback_')) {
+                    feedbackInputs.add(ref)
+                }
+            }
+        }
+    }
+    if (feedbackInputs.size > 0) {
+        reasons.push(`reads previous-frame feedback (${[...feedbackInputs].sort().join(', ')})`)
+    }
+    if (scatterDrawModes.size > 0) {
+        reasons.push(`uses full-frame geometry draw mode (${[...scatterDrawModes].sort().join(', ')})`)
+    }
+
+    const reads = []
+    const writes = []
+    const definite = []
+    for (const pass of passes) {
+        if (!isRecord(pass)) {
+            reads.push(new Set())
+            writes.push([])
+            definite.push(true)
+            continue
+        }
+        const passOutputs = []
+        const seenOut = new Set()
+        for (const map of [pass.outputs, pass.storageTextures]) {
+            if (!isRecord(map)) continue
+            for (const ref of Object.values(map)) {
+                if (typeof ref === 'string' && !seenOut.has(ref)) {
+                    seenOut.add(ref)
+                    passOutputs.push(ref)
+                }
+            }
+        }
+        const passInputs = new Set()
+        if (isRecord(pass.inputs)) {
+            for (const ref of Object.values(pass.inputs)) {
+                if (typeof ref === 'string') passInputs.add(ref)
+            }
+        }
+        const partialViewport = Boolean(pass.viewport && !pass.clear && !viewportCoversOutputs(pass, { ...textures, ...textures3d }))
+        const partial = Boolean((pass.drawMode && pass.drawMode !== 'quad') || pass.blend || partialViewport)
+        if (partial) {
+            for (const key of passOutputs) passInputs.add(key)
+        }
+        reads.push(passInputs)
+        writes.push(passOutputs)
+        definite.push(!pass.conditions && !partial)
+    }
+
+    const definitelyWritten = new Set()
+    const written = new Set()
+    const readBeforeWrite = new Set()
+    for (let i = 0; i < passes.length; i++) {
+        for (const key of reads[i]) {
+            if (definitelyWritten.has(key)) continue
+            readBeforeWrite.add(key)
+        }
+        for (const key of writes[i]) {
+            written.add(key)
+            if (definite[i]) definitelyWritten.add(key)
+        }
+    }
+
+    const frameHistoryKeys = [...readBeforeWrite]
+        .filter(key => written.has(key) && !key.startsWith('global_') && key !== 'outputTex')
+        .sort()
+    if (frameHistoryKeys.length > 0) {
+        reasons.push(`reads previous-frame internal state (${frameHistoryKeys.join(', ')})`)
+    }
+
+    return {
+        requiresNone: reasons.length > 0,
+        reasons
+    }
+}

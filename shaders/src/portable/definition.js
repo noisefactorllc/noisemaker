@@ -29,6 +29,7 @@ import {
     PIPELINE_INPUTS, PIPELINE_OUTPUTS, FEEDBACK_PREFIX,
 } from './grammar.js'
 import { validateEffectDefinition } from '../runtime/effect-validator.js'
+import { validateTilingDeclaration } from './tiling-spec.js'
 
 const IDENTIFIER = new RegExp(IDENTIFIER_PATTERN)
 const CAPABILITY_ID = new RegExp(CAPABILITY_ID_PATTERN)
@@ -430,6 +431,9 @@ export function normalizePortableDefinition(pkg, { loadedShaders = false } = {})
     checkCapabilities(declared.capabilities, declared, diagnostics)
     const passes = normalizePasses(declared.passes, diagnostics)
     checkHandedOn(declared, passes, diagnostics)
+    for (const d of validateTilingDeclaration({ ...declared, passes })) {
+        diagnostics.push(diagnostic(d.code, d.path, d.message))
+    }
     if (diagnostics.length > 0) return { profile: 'v2', definition: null, diagnostics }
 
     const definition = { ...omit(declared, MARKER_KEYS), passes }

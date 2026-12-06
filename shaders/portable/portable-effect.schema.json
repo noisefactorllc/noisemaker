@@ -93,6 +93,20 @@
       "type": "string",
       "pattern": "\\S"
     },
+    "tiling": {
+      "enum": [
+        "exact",
+        "overlap",
+        "none"
+      ]
+    },
+    "tilingReason": {
+      "type": "string",
+      "minLength": 1
+    },
+    "samplingRadius": {
+      "$ref": "#/$defs/radiusExpr"
+    },
     "capabilities": {
       "type": "array",
       "items": {
@@ -620,6 +634,111 @@
       "required": [
         "id",
         "version"
+      ]
+    },
+    "radiusExpr": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "px": {
+              "type": "number",
+              "minimum": 0
+            },
+            "renderScale": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "px"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "param": {
+              "type": "string",
+              "minLength": 1
+            },
+            "scale": {
+              "type": "number"
+            },
+            "add": {
+              "type": "number"
+            },
+            "min": {
+              "type": "number",
+              "minimum": 0
+            },
+            "max": {
+              "type": "number",
+              "minimum": 0
+            },
+            "abs": {
+              "type": "boolean"
+            },
+            "renderScale": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "param"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/radiusExpr"
+              }
+            }
+          },
+          "required": [
+            "max"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "sum": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/radiusExpr"
+              }
+            }
+          },
+          "required": [
+            "sum"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "prod": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/radiusExpr"
+              }
+            }
+          },
+          "required": [
+            "prod"
+          ]
+        }
       ]
     }
   }

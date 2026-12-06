@@ -113,5 +113,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "applies whole-frame symmetry, rotation, and scale tiling over the input image"
 })

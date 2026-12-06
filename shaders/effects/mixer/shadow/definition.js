@@ -162,5 +162,7 @@ export default new Effect({
         "general",
         "shadow"
     ],
-    "defaultProgram": "search mixer, synth\n\nnoise(scaleX: 100, scaleY: 100)\n.write(o0)\n\nnoise(ridges: true, colorMode: mono)\n.shadow(tex: read(o0))\n.write(o1)"
+    "defaultProgram": "search mixer, synth\n\nnoise(scaleX: 100, scaleY: 100)\n.write(o0)\n\nnoise(ridges: true, colorMode: mono)\n.shadow(tex: read(o0))\n.write(o1)",
+    "tiling": "none",
+    "tilingReason": "offsets shadow mask sampling by resolution-proportional UV offsets"
 })

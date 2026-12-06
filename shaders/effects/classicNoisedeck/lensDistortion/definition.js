@@ -220,5 +220,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "applies whole-frame radial lens distortion and chromatic aberration"
 })

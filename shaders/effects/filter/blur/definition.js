@@ -65,5 +65,18 @@ export default new Effect({
             "height": "input",
             "format": "rgba8unorm"
         }
+    },
+    "tiling": "overlap",
+    "samplingRadius": {
+        "max": [
+            {
+                "param": "radiusX",
+                "renderScale": true
+            },
+            {
+                "param": "radiusY",
+                "renderScale": true
+            }
+        ]
     }
 })

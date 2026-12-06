@@ -321,5 +321,7 @@ export default new Effect({
         }
     },
     "outputTex3d": "global_flow3d_blended",
-    "outputGeo": "geoBuffer"
+    "outputGeo": "geoBuffer",
+    "tiling": "none",
+    "tilingReason": "reads and writes persistent 3D agent state (global_flow3d_*) and scatters points"
 })

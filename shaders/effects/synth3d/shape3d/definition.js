@@ -215,5 +215,6 @@ export default new Effect({
     },
     "outputTex3d": "volumeCache",
     "outputGeo": "geoBuffer",
-    "defaultProgram": "search synth3d, filter3d, render\n\nshape3d(speedA: -2, speedB: 2)\n.render3d(threshold: 0.75)\n.write(o0)"
+    "defaultProgram": "search synth3d, filter3d, render\n\nshape3d(speedA: -2, speedB: 2)\n.render3d(threshold: 0.75)\n.write(o0)",
+    "tiling": "exact"
 })

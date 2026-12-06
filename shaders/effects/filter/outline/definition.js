@@ -91,5 +91,11 @@ export default new Effect({
             "height": "100%",
             "format": "rgba16f"
         }
+    },
+    "tiling": "overlap",
+    "samplingRadius": {
+        "param": "thickness",
+        "renderScale": true,
+        "min": 1
     }
 })

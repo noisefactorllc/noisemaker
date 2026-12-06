@@ -82,5 +82,10 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "overlap",
+    "samplingRadius": {
+        "param": "size",
+        "scale": 7
+    }
 })

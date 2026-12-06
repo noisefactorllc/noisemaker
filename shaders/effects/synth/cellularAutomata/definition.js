@@ -283,5 +283,7 @@ export default new Effect({
                 "components": "z"
             }
         }
-    }
+    },
+    "tiling": "none",
+    "tilingReason": "reads previous-frame cellular automata state (global_ca_state)"
 })

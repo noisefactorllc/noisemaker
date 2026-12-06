@@ -29,5 +29,7 @@
                 "fragColor": "outputTex"
             }
         }
-    }
+    },
+    "tiling": "none",
+    "tilingReason": "writes shared cross-frame loop accumulator state (global_accum)"
 }

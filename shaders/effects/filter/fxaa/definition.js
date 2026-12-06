@@ -57,5 +57,7 @@ export default new Effect({
             }
         }
     ],
-    "defaultProgram": "search filter, synth\n\npattern(type: stripes, scale: 10, rotation: 30, smoothness: 0.001, bgColor: #666666)\n  .fxaa()\n  .write(o0)"
+    "defaultProgram": "search filter, synth\n\npattern(type: stripes, scale: 10, rotation: 30, smoothness: 0.001, bgColor: #666666)\n  .fxaa()\n  .write(o0)",
+    "tiling": "overlap",
+    "samplingRadius": 1
 })

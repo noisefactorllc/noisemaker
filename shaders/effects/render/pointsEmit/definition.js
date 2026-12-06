@@ -157,5 +157,7 @@ export default new Effect({
     },
     "outputXyz": "global_xyz",
     "outputVel": "global_vel",
-    "outputRgba": "global_rgba"
+    "outputRgba": "global_rgba",
+    "tiling": "none",
+    "tilingReason": "writes shared particle state buffers (global_xyz, global_vel, global_rgba)"
 })

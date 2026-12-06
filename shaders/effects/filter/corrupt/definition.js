@@ -192,5 +192,7 @@ export default new Effect({
             "slot": 3,
             "components": "zw"
         }
-    }
+    },
+    "tiling": "none",
+    "tilingReason": "shifts and sorts horizontal byte-stream bands by resolution-proportional UV offsets"
 })

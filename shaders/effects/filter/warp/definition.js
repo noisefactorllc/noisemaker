@@ -90,5 +90,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "warps input coordinates by resolution-proportional noise UV offsets"
 })

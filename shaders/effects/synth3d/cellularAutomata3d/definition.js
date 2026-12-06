@@ -232,5 +232,7 @@ export default new Effect({
     },
     "outputTex3d": "global_ca_state",
     "outputGeo": "geoBuffer",
-    "defaultProgram": "search synth3d, filter3d, render\n\ncellularAutomata3d(ruleIndex: diamoeba)\n.render3d()\n.write(o0)"
+    "defaultProgram": "search synth3d, filter3d, render\n\ncellularAutomata3d(ruleIndex: diamoeba)\n.render3d()\n.write(o0)",
+    "tiling": "none",
+    "tilingReason": "reads previous-frame 3D cellular automata state (global_ca_state)"
 })

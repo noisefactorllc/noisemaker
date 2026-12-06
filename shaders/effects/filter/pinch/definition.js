@@ -77,5 +77,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "remaps radial UV coordinates across the full frame"
 })

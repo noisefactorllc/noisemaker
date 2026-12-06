@@ -178,5 +178,13 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "overlap",
+    "samplingRadius": {
+        "param": "size",
+        "add": 1,
+        "renderScale": true,
+        "min": 1,
+        "max": 3
+    }
 })

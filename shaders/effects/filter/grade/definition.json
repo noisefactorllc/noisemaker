@@ -665,5 +665,6 @@
             "height": "input",
             "format": "rgba16f"
         }
-    }
+    },
+    "tiling": "exact"
 }

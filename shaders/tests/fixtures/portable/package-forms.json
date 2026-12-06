@@ -1602,6 +1602,70 @@
   ],
   "grammarFixtures": [
     {
+      "id": "grammar-tiling-overlap",
+      "kind": "positive",
+      "definition": {
+        "namespace": "user",
+        "tiling": "overlap",
+        "samplingRadius": {
+          "param": "radius",
+          "renderScale": true
+        },
+        "globals": {
+          "radius": {
+            "type": "float",
+            "default": 4,
+            "min": 0,
+            "max": 32,
+            "uniform": "radius"
+          }
+        },
+        "passes": {
+          "main": {
+            "program": "main",
+            "inputs": {
+              "inputTex": "inputTex"
+            },
+            "outputs": {
+              "fragColor": "outputTex"
+            }
+          }
+        }
+      },
+      "shaders": {
+        "main": [
+          "glsl",
+          "wgsl"
+        ]
+      }
+    },
+    {
+      "id": "grammar-tiling-none",
+      "kind": "positive",
+      "definition": {
+        "namespace": "user",
+        "tiling": "none",
+        "tilingReason": "remaps full-frame coordinates across the entire output",
+        "passes": {
+          "main": {
+            "program": "main",
+            "inputs": {
+              "inputTex": "inputTex"
+            },
+            "outputs": {
+              "fragColor": "outputTex"
+            }
+          }
+        }
+      },
+      "shaders": {
+        "main": [
+          "glsl",
+          "wgsl"
+        ]
+      }
+    },
+    {
       "id": "grammar-globals-and-ui",
       "kind": "positive",
       "definition": {

@@ -64,5 +64,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "applies resolution-proportional horizontal aberration across the full frame"
 })

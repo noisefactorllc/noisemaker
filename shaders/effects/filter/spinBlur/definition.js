@@ -56,5 +56,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "blurs along circular arcs whose pixel length scales with distance from image center"
 })

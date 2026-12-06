@@ -545,6 +545,7 @@ class Fractal extends Effect {
             }
         }
     ]
+    "tiling" = "exact"
 }
 
 export default Fractal

@@ -79,5 +79,6 @@
                 "color": "outputTex"
             }
         }
-    }
+    },
+    "tiling": "exact"
 }

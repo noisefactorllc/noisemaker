@@ -233,5 +233,6 @@
     "openCategories": [
         "general",
         "layers"
-    ]
+    ],
+    "tiling": "exact"
 }

@@ -448,6 +448,7 @@ class CellNoise extends Effect {
             }
         }
     ]
+    "tiling" = "exact"
 }
 
 export default CellNoise

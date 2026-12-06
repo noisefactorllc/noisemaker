@@ -1,0 +1,459 @@
+/**
+ * Program overlap calculation and clamped tile layout helper.
+ *
+ * Re-exports the pure tiling declaration/inference helpers from
+ * `../portable/tiling-spec.js` and adds `evaluateSamplingRadius()`,
+ * `computeProgramOverlap()`, and `computeClampedTileLayout()`.
+ */
+
+import { compile } from '../lang/index.js'
+import stdEnums from '../lang/enums.js'
+import { getEffect } from './registry.js'
+import {
+    TILING_MODES,
+    RADIUS_PX_KEYS,
+    RADIUS_PARAM_KEYS,
+    RADIUS_COMBINE_KEYS,
+    validateSamplingRadius,
+    validateTilingDeclaration,
+    inferEffectTilingRestrictions
+} from '../portable/tiling-spec.js'
+
+export {
+    TILING_MODES,
+    RADIUS_PX_KEYS,
+    RADIUS_PARAM_KEYS,
+    RADIUS_COMBINE_KEYS,
+    validateSamplingRadius,
+    validateTilingDeclaration,
+    inferEffectTilingRestrictions
+}
+
+const SURFACE_REF_PATTERN = /^(o[0-7]|vol[0-7]|geo[0-7]|xyz[0-7]|vel[0-7]|rgba[0-7]|mesh[0-7])$/
+
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isFiniteNumber(value) {
+    return typeof value === 'number' && Number.isFinite(value)
+}
+
+function resolveEnum(path) {
+    if (typeof path !== 'string' || !path.includes('.')) return null
+    const parts = path.split('.')
+    let cur = stdEnums
+    for (const part of parts) {
+        if (!cur || typeof cur !== 'object' || !Object.prototype.hasOwnProperty.call(cur, part)) return null
+        cur = cur[part]
+    }
+    return isRecord(cur) && isFiniteNumber(cur.value) ? cur.value : (isFiniteNumber(cur) ? cur : null)
+}
+
+function resolveParamBounds(paramName, paramValues, globals) {
+    const spec = isRecord(globals) ? globals[paramName] : null
+    const raw = paramValues && Object.prototype.hasOwnProperty.call(paramValues, paramName)
+        ? paramValues[paramName]
+        : spec?.default
+
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+        return [raw, raw]
+    }
+    if (typeof raw === 'string') {
+        if (isRecord(spec?.choices) && isFiniteNumber(spec.choices[raw])) {
+            return [spec.choices[raw], spec.choices[raw]]
+        }
+        const enumVal = resolveEnum(raw)
+        if (isFiniteNumber(enumVal)) return [enumVal, enumVal]
+    }
+    if (isRecord(raw)) {
+        if (isFiniteNumber(raw.value)) return [raw.value, raw.value]
+        if (isFiniteNumber(raw.min) && isFiniteNumber(raw.max)) {
+            return [Math.min(raw.min, raw.max), Math.max(raw.min, raw.max)]
+        }
+        if (raw.type === 'OscConfig' || raw.type === 'MidiConfig' || raw.type === 'AudioConfig' || raw.kind === 'var') {
+            const min = isFiniteNumber(spec?.min) ? spec.min : (isFiniteNumber(spec?.default) ? spec.default : 0)
+            const max = isFiniteNumber(spec?.max) ? spec.max : min
+            return [Math.min(min, max), Math.max(min, max)]
+        }
+    }
+    if (isFiniteNumber(spec?.default)) return [spec.default, spec.default]
+    return [0, 0]
+}
+
+/**
+ * Evaluate a `samplingRadius` expression in output pixels.
+ *
+ * @param {number|object} spec
+ * @param {Record<string, unknown>} [paramValues={}]
+ * @param {{ renderScale?: number, globals?: Record<string, object> }} [options={}]
+ * @returns {number}
+ */
+export function evaluateSamplingRadius(spec, paramValues = {}, options = {}) {
+    const renderScale = isFiniteNumber(options.renderScale) && options.renderScale > 0
+        ? options.renderScale
+        : 1
+    const globals = options.globals || null
+
+    if (typeof spec === 'number') {
+        return Number.isFinite(spec) && spec > 0 ? spec : 0
+    }
+    if (!isRecord(spec)) return 0
+
+    if (Object.prototype.hasOwnProperty.call(spec, 'px')) {
+        const base = isFiniteNumber(spec.px) && spec.px > 0 ? spec.px : 0
+        return spec.renderScale ? base * renderScale : base
+    }
+
+    if (Object.prototype.hasOwnProperty.call(spec, 'param')) {
+        const [lo, hi] = resolveParamBounds(spec.param, paramValues, globals)
+        const scale = isFiniteNumber(spec.scale) ? spec.scale : 1
+        const add = isFiniteNumber(spec.add) ? spec.add : 0
+        const evalOne = (val) => {
+            const v = spec.abs ? Math.abs(val) : val
+            let r = v * scale + add
+            if (spec.renderScale) r *= renderScale
+            if (isFiniteNumber(spec.min)) r = Math.max(spec.min, r)
+            if (isFiniteNumber(spec.max)) r = Math.min(spec.max, r)
+            return Math.max(0, r)
+        }
+        const candidates = [evalOne(lo), evalOne(hi)]
+        if (spec.abs && lo < 0 && hi > 0) candidates.push(evalOne(0))
+        return Math.max(...candidates)
+    }
+
+    if (Array.isArray(spec.max)) {
+        return spec.max.reduce((acc, item) => Math.max(acc, evaluateSamplingRadius(item, paramValues, options)), 0)
+    }
+    if (Array.isArray(spec.sum)) {
+        return spec.sum.reduce((acc, item) => acc + evaluateSamplingRadius(item, paramValues, options), 0)
+    }
+    if (Array.isArray(spec.prod)) {
+        return spec.prod.reduce((acc, item) => acc * evaluateSamplingRadius(item, paramValues, options), 1)
+    }
+    return 0
+}
+
+function surfaceKeyForRef(ref) {
+    if (typeof ref === 'string') {
+        if (ref === 'none') return null
+        if (SURFACE_REF_PATTERN.test(ref)) return ref
+        return null
+    }
+    if (!isRecord(ref)) return null
+    if (ref.name === 'none') return null
+    if (ref.kind === 'feedback') return `feedback:${ref.name}`
+    if (['output', 'source', 'vol', 'geo', 'xyz', 'vel', 'rgba'].includes(ref.kind) && typeof ref.name === 'string') {
+        return ref.name
+    }
+    return null
+}
+
+/**
+ * Compute the output-pixel overlap required to render a program in tiles.
+ *
+ * @param {string|object} compiledOrSource - DSL string or compiled `{ plans, render }`
+ * @param {{ renderScale?: number, getEffect?: (name: string) => object }} [options={}]
+ * @returns {{
+ *   canTile: boolean,
+ *   overlap: number|null,
+ *   blockers: Array<{ step: number|null, op: string, reason: string }>,
+ *   stepRadii: Record<string, number>
+ * }}
+ */
+export function computeProgramOverlap(compiledOrSource, options = {}) {
+    const compiled = typeof compiledOrSource === 'string' ? compile(compiledOrSource) : compiledOrSource
+    const lookupEffect = typeof options.getEffect === 'function' ? options.getEffect : getEffect
+    const renderScale = isFiniteNumber(options.renderScale) && options.renderScale > 0
+        ? options.renderScale
+        : 1
+
+    const plans = Array.isArray(compiled?.plans) ? compiled.plans : []
+    const blockers = []
+    const stepRadii = {}
+
+    const surfaceRadius = new Map()
+    const surfaceBlockers = new Map()
+    const planTailRadii = []
+    const planTailBlockers = []
+
+    const addBlocker = (list, entry) => {
+        if (!list.some(b => b.step === entry.step && b.op === entry.op && b.reason === entry.reason)) {
+            list.push(entry)
+        }
+    }
+
+    for (let planIndex = 0; planIndex < plans.length; planIndex++) {
+        const plan = plans[planIndex]
+        if (!plan || !Array.isArray(plan.chain)) continue
+        const tempRadius = new Map()
+        const tempBlockers = new Map()
+
+        const collectInputState = (step, prevTemp) => {
+            let maxUpstream = 0
+            const inheritedBlockers = []
+
+            const mergeSource = (radius, srcBlockers) => {
+                if (radius > maxUpstream) maxUpstream = radius
+                if (srcBlockers) {
+                    for (const b of srcBlockers) addBlocker(inheritedBlockers, b)
+                }
+            }
+
+            const fromIdx = step.from !== undefined ? step.from : prevTemp
+            if (fromIdx !== null && fromIdx !== undefined && tempRadius.has(fromIdx)) {
+                mergeSource(tempRadius.get(fromIdx), tempBlockers.get(fromIdx))
+            }
+
+            if (isRecord(step.args)) {
+                for (const [argName, arg] of Object.entries(step.args)) {
+                    if (argName === '_id' || argName === '_seed' || argName === '_skip') continue
+                    if (isRecord(arg) && arg.kind === 'temp' && typeof arg.index === 'number') {
+                        if (tempRadius.has(arg.index)) {
+                            mergeSource(tempRadius.get(arg.index), tempBlockers.get(arg.index))
+                        }
+                        continue
+                    }
+                    const surfKey = surfaceKeyForRef(arg)
+                    if (!surfKey) continue
+                    if (surfKey.startsWith('feedback:')) {
+                        addBlocker(inheritedBlockers, {
+                            step: step.temp ?? null,
+                            op: step.op || '_read',
+                            reason: `reads previous-frame feedback surface '${surfKey.slice('feedback:'.length)}'`
+                        })
+                        continue
+                    }
+                    if (surfaceRadius.has(surfKey)) {
+                        mergeSource(surfaceRadius.get(surfKey), surfaceBlockers.get(surfKey))
+                    } else {
+                        addBlocker(inheritedBlockers, {
+                            step: step.temp ?? null,
+                            op: step.op || '_read',
+                            reason: `reads surface '${surfKey}' before it is written in the current frame`
+                        })
+                    }
+                }
+            }
+
+            return { maxUpstream, inheritedBlockers }
+        }
+
+        let prevTemp = null
+        let chainFinalTemp = null
+
+        for (const step of plan.chain) {
+            if (!step) continue
+            const temp = step.temp
+            const srcTemp = step.from !== undefined ? step.from : prevTemp
+
+            if (step.args?._skip === true) {
+                const upstream = srcTemp !== null && tempRadius.has(srcTemp) ? tempRadius.get(srcTemp) : 0
+                const upstreamB = srcTemp !== null && tempBlockers.has(srcTemp) ? [...tempBlockers.get(srcTemp)] : []
+                tempRadius.set(temp, upstream)
+                tempBlockers.set(temp, upstreamB)
+                prevTemp = temp
+                chainFinalTemp = temp
+                continue
+            }
+
+            if (step.builtin) {
+                if (step.op === '_read' || step.op === '_read3d') {
+                    const { maxUpstream, inheritedBlockers } = collectInputState(step, null)
+                    tempRadius.set(temp, maxUpstream)
+                    tempBlockers.set(temp, inheritedBlockers)
+                } else if (step.op === '_write') {
+                    const upstream = srcTemp !== null && tempRadius.has(srcTemp) ? tempRadius.get(srcTemp) : 0
+                    const upstreamB = srcTemp !== null && tempBlockers.has(srcTemp) ? [...tempBlockers.get(srcTemp)] : []
+                    const targetKey = surfaceKeyForRef(step.args?.tex)
+                    if (targetKey && !targetKey.startsWith('feedback:')) {
+                        surfaceRadius.set(targetKey, upstream)
+                        surfaceBlockers.set(targetKey, [...upstreamB])
+                    }
+                    tempRadius.set(temp, upstream)
+                    tempBlockers.set(temp, upstreamB)
+                } else if (step.op === '_write3d') {
+                    const upstream = srcTemp !== null && tempRadius.has(srcTemp) ? tempRadius.get(srcTemp) : 0
+                    const upstreamB = srcTemp !== null && tempBlockers.has(srcTemp) ? [...tempBlockers.get(srcTemp)] : []
+                    for (const field of ['tex3d', 'geo']) {
+                        const targetKey = surfaceKeyForRef(step.args?.[field])
+                        if (targetKey && !targetKey.startsWith('feedback:')) {
+                            surfaceRadius.set(targetKey, upstream)
+                            surfaceBlockers.set(targetKey, [...upstreamB])
+                        }
+                    }
+                    tempRadius.set(temp, upstream)
+                    tempBlockers.set(temp, upstreamB)
+                } else {
+                    const upstream = srcTemp !== null && tempRadius.has(srcTemp) ? tempRadius.get(srcTemp) : 0
+                    const upstreamB = srcTemp !== null && tempBlockers.has(srcTemp) ? [...tempBlockers.get(srcTemp)] : []
+                    tempRadius.set(temp, upstream)
+                    tempBlockers.set(temp, upstreamB)
+                }
+                prevTemp = temp
+                chainFinalTemp = temp
+                continue
+            }
+
+            if (step.scene) {
+                const { maxUpstream, inheritedBlockers } = collectInputState(step, prevTemp)
+                tempRadius.set(temp, maxUpstream)
+                tempBlockers.set(temp, inheritedBlockers)
+                prevTemp = temp
+                chainFinalTemp = temp
+                continue
+            }
+
+            const { maxUpstream, inheritedBlockers } = collectInputState(step, prevTemp)
+            const effectDef = lookupEffect(step.op)
+            if (!effectDef) {
+                addBlocker(inheritedBlockers, {
+                    step: temp ?? null,
+                    op: step.op,
+                    reason: `unknown effect '${step.op}'`
+                })
+                tempRadius.set(temp, maxUpstream)
+                tempBlockers.set(temp, inheritedBlockers)
+                prevTemp = temp
+                chainFinalTemp = temp
+                continue
+            }
+
+            const inferred = inferEffectTilingRestrictions(effectDef)
+            const mode = effectDef.tiling
+            let ownRadius = 0
+
+            if (mode === undefined) {
+                addBlocker(inheritedBlockers, {
+                    step: temp ?? null,
+                    op: step.op,
+                    reason: `effect '${step.op}' does not declare tiling`
+                })
+            } else if (mode === 'none') {
+                addBlocker(inheritedBlockers, {
+                    step: temp ?? null,
+                    op: step.op,
+                    reason: effectDef.tilingReason || `effect '${step.op}' declares tiling: "none"`
+                })
+            } else if (inferred.requiresNone) {
+                addBlocker(inheritedBlockers, {
+                    step: temp ?? null,
+                    op: step.op,
+                    reason: `effect '${step.op}' declares tiling: "${mode}" but ${inferred.reasons.join('; ')}`
+                })
+            } else if (mode === 'overlap') {
+                ownRadius = evaluateSamplingRadius(effectDef.samplingRadius, step.args || {}, {
+                    renderScale,
+                    globals: effectDef.globals
+                })
+            } else if (mode === 'exact') {
+                ownRadius = 0
+            } else {
+                addBlocker(inheritedBlockers, {
+                    step: temp ?? null,
+                    op: step.op,
+                    reason: `effect '${step.op}' has invalid tiling mode '${mode}'`
+                })
+            }
+
+            stepRadii[`${planIndex}:${temp}`] = ownRadius
+            tempRadius.set(temp, maxUpstream + ownRadius)
+            tempBlockers.set(temp, inheritedBlockers)
+            prevTemp = temp
+            chainFinalTemp = temp
+        }
+
+        const finalTemp = plan.final !== null && plan.final !== undefined ? plan.final : chainFinalTemp
+        if (finalTemp !== null && tempRadius.has(finalTemp)) {
+            planTailRadii.push(tempRadius.get(finalTemp))
+            planTailBlockers.push(tempBlockers.get(finalTemp) || [])
+        }
+
+        if (plan.write && finalTemp !== null && tempRadius.has(finalTemp)) {
+            const targetKey = surfaceKeyForRef(plan.write)
+            if (targetKey && !targetKey.startsWith('feedback:')) {
+                surfaceRadius.set(targetKey, tempRadius.get(finalTemp))
+                surfaceBlockers.set(targetKey, [...(tempBlockers.get(finalTemp) || [])])
+            }
+        }
+    }
+
+    const renderKey = surfaceKeyForRef(compiled?.render)
+    let maxOverlap = 0
+    if (renderKey && surfaceRadius.has(renderKey)) {
+        maxOverlap = surfaceRadius.get(renderKey)
+        for (const b of surfaceBlockers.get(renderKey) || []) addBlocker(blockers, b)
+    } else if (renderKey) {
+        addBlocker(blockers, {
+            step: null,
+            op: 'render',
+            reason: `render target '${renderKey}' is never written in the current frame`
+        })
+    } else {
+        for (const [k, r] of surfaceRadius.entries()) {
+            if (r > maxOverlap) maxOverlap = r
+            for (const b of surfaceBlockers.get(k) || []) addBlocker(blockers, b)
+        }
+        if (surfaceRadius.size === 0) {
+            for (let i = 0; i < planTailRadii.length; i++) {
+                if (planTailRadii[i] > maxOverlap) maxOverlap = planTailRadii[i]
+                for (const b of planTailBlockers[i] || []) addBlocker(blockers, b)
+            }
+        }
+    }
+
+    if (blockers.length > 0) {
+        return {
+            canTile: false,
+            overlap: null,
+            blockers,
+            stepRadii
+        }
+    }
+
+    return {
+        canTile: true,
+        overlap: Math.ceil(maxOverlap),
+        blockers: [],
+        stepRadii
+    }
+}
+
+/**
+ * Compute clamped-to-frame tile rectangles for rendering a full image of size
+ * `(fullWidth, fullHeight)` in tiles of `(tileWidth, tileHeight)` with `overlap`
+ * pixels of halo around interior tile joins.
+ *
+ * @param {number} fullWidth
+ * @param {number} fullHeight
+ * @param {number} tileWidth
+ * @param {number} tileHeight
+ * @param {number} [overlap=0]
+ */
+export function computeClampedTileLayout(fullWidth, fullHeight, tileWidth, tileHeight, overlap = 0) {
+    const pad = Math.max(0, Math.ceil(overlap))
+    const tiles = []
+    for (let ry = 0; ry < fullHeight; ry += tileHeight) {
+        const rh = Math.min(tileHeight, fullHeight - ry)
+        const y0 = Math.max(0, ry - pad)
+        const y1 = Math.min(fullHeight, ry + rh + pad)
+        for (let rx = 0; rx < fullWidth; rx += tileWidth) {
+            const rw = Math.min(tileWidth, fullWidth - rx)
+            const x0 = Math.max(0, rx - pad)
+            const x1 = Math.min(fullWidth, rx + rw + pad)
+            tiles.push({
+                regionX: rx,
+                regionY: ry,
+                regionWidth: rw,
+                regionHeight: rh,
+                offsetX: x0,
+                offsetY: y0,
+                renderWidth: x1 - x0,
+                renderHeight: y1 - y0,
+                cropX: rx - x0,
+                cropY: ry - y0
+            })
+        }
+    }
+    return tiles
+}

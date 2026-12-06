@@ -64,5 +64,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "blends half-image-offset wrapped samples across the full frame"
 })

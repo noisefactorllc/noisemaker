@@ -672,5 +672,6 @@ export default new Effect({
             "height": "input",
             "format": "rgba16f"
         }
-    }
+    },
+    "tiling": "exact"
 })

@@ -33,5 +33,9 @@
                 "fragColor": "outputTex"
             }
         }
+    },
+    "tiling": "overlap",
+    "samplingRadius": {
+        "param": "size"
     }
 }

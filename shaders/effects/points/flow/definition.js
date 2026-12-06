@@ -178,6 +178,8 @@ export default new Effect({
     "outputXyz": "global_xyz",
     "outputVel": "global_vel",
     "outputRgba": "global_rgba",
+    "tiling": "none",
+    "tilingReason": "reads and writes shared particle state buffers",
     "paramAliases": {
         "fieldTex": "heightTex"
     }

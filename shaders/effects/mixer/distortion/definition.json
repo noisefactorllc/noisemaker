@@ -125,5 +125,9 @@
             }
         }
     },
-    "defaultProgram": "search mixer, synth\n\ncell()\n.write(o0)\n\nnoise(ridges: true)\n.distortion(tex: read(o0))\n.write(o1)"
+    "defaultProgram": "search mixer, synth\n\ncell()\n.write(o0)\n\nnoise(ridges: true)\n.distortion(tex: read(o0))\n.write(o1)",
+    "tiling": "overlap",
+    "samplingRadius": {
+        "param": "smoothing"
+    }
 }

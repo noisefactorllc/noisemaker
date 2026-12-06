@@ -18,6 +18,15 @@ import { Effect, groupGlobalsByCategory, getUniformCategory, getCategories, DEFA
 export { Effect, groupGlobalsByCategory, getUniformCategory, getCategories, DEFAULT_CATEGORY }
 export { registerEffect, unregisterEffect, getEffect, getAllEffects } from './runtime/registry.js'
 export { expand } from './runtime/expander.js'
+export {
+    TILING_MODES,
+    validateSamplingRadius,
+    validateTilingDeclaration,
+    evaluateSamplingRadius,
+    inferEffectTilingRestrictions,
+    computeProgramOverlap,
+    computeClampedTileLayout
+} from './runtime/tiling.js'
 export { analyzeLiveness, allocateResources } from './runtime/resources.js'
 
 // Tags & Namespaces

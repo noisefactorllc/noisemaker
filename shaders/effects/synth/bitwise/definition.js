@@ -238,5 +238,6 @@ export default new Effect({
     "openCategories": [
         "general",
         "color"
-    ]
+    ],
+    "tiling": "exact"
 })

@@ -59,5 +59,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "mirrors and flips input coordinates across the full frame"
 })

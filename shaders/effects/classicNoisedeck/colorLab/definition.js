@@ -330,6 +330,7 @@ class ColorLab extends Effect {
             }
         }
     ]
+    "tiling" = "exact"
 }
 
 export default ColorLab

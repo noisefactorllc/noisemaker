@@ -82,5 +82,7 @@ export default new Effect({
                 "color": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "scales input coordinates around a center across the full frame"
 })

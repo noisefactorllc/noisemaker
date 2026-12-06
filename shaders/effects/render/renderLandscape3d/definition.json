@@ -237,5 +237,6 @@
             "id": "noisemaker/program-camera",
             "version": 1
         }
-    ]
+    ],
+    "tiling": "exact"
 }

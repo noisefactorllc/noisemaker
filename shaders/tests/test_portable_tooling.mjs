@@ -388,7 +388,12 @@ test('channelCombine keeps starter: false from either form, without a new key, a
         const id = 'mixer/channelCombine'
         const dir = legacyEffect(effectsRoot, id)
         const { shapes } = baselineExportShapes()
-        const recorded = BASELINE.metadata[id].definition
+        const {
+            tiling: _tiling,
+            tilingReason: _tilingReason,
+            samplingRadius: _samplingRadius,
+            ...recorded
+        } = BASELINE.metadata[id].definition
         const load = async () => {
             const exported = (await import(`${pathToFileURL(path.join(dir, 'definition.js')).href}?${process.hrtime.bigint()}`)).default
             return typeof exported === 'function' ? new exported() : exported

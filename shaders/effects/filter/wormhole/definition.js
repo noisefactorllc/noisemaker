@@ -126,5 +126,7 @@ export default new Effect({
             "height": "100%",
             "format": "rgba16f"
         }
-    }
+    },
+    "tiling": "none",
+    "tilingReason": "scatters points across the full frame (drawMode: points)"
 })

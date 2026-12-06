@@ -327,5 +327,6 @@
                 "fragColor": "outputTex"
             }
         }
-    }
+    },
+    "tiling": "exact"
 }

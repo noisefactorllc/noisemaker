@@ -58,5 +58,6 @@ export default new Effect({
                 "color": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "exact"
 })

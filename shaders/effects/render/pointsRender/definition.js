@@ -278,7 +278,9 @@ const capabilities = composeCatalogCapabilities({
             "id": "noisemaker/program-camera",
             "version": 1
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "reads shared particle state buffers and scatters point primitives across the full frame"
 })
 
 const effect = new class extends Effect {

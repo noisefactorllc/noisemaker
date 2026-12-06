@@ -90,5 +90,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "twists input coordinates radially across the full frame"
 })

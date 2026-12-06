@@ -232,5 +232,7 @@
     "outputRgba": "global_rgba",
     "paramAliases": {
         "fieldTex": "heightTex"
-    }
+    },
+    "tiling": "none",
+    "tilingReason": "reads and writes shared particle state buffers and scatters points"
 }

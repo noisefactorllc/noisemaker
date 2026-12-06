@@ -269,7 +269,8 @@ const capabilities = composeCatalogCapabilities({
                 }
             }
         }
-    ]
+    ],
+    "tiling": "exact"
 })
 
 class Media extends Effect {

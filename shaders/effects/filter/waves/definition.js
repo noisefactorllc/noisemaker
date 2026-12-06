@@ -90,5 +90,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "displaces input coordinates by resolution-proportional sinusoidal UV offsets"
 })

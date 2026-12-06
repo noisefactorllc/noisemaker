@@ -101,5 +101,13 @@
             "height": "input",
             "format": "rgba8unorm"
         }
+    },
+    "tiling": "overlap",
+    "samplingRadius": {
+        "param": "detail",
+        "scale": 0.2323232323,
+        "add": 0.7676767677,
+        "min": 1,
+        "max": 24
     }
 }

@@ -180,5 +180,11 @@ export default new Effect({
         "general",
         "edges"
     ],
-    "defaultProgram": "search filter, synth\n\nnoise(octaves: 4, scaleX: 100, scaleY: 100, ridges: true)\n  .celShading()\n  .write(o0)"
+    "defaultProgram": "search filter, synth\n\nnoise(octaves: 4, scaleX: 100, scaleY: 100, ridges: true)\n  .celShading()\n  .write(o0)",
+    "tiling": "overlap",
+    "samplingRadius": {
+        "param": "edgeWidth",
+        "renderScale": true,
+        "min": 1
+    }
 })

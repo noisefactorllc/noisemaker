@@ -38,5 +38,7 @@ export default new Effect({
             }
         }
     ],
-    "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.simpleAberration()\n.write(o0)"
+    "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.simpleAberration()\n.write(o0)",
+    "tiling": "none",
+    "tilingReason": "displaces color channels by resolution-proportional UV offsets"
 })

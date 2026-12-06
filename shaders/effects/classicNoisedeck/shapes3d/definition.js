@@ -649,6 +649,8 @@ class Shapes3D extends Effect {
             }
         }
     ]
+    "tiling" = "none"
+    "tilingReason" = "triplanar-maps the full input texture across 3D surface coordinates when texture weight is active"
 }
 
 export default Shapes3D

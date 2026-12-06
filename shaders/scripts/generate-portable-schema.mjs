@@ -140,6 +140,58 @@ export function buildPortableSchema() {
         }),
         required: ['id', 'version'],
     }
+    const radiusExpr = {
+        anyOf: [
+            { type: 'number', minimum: 0 },
+            {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                    px: { type: 'number', minimum: 0 },
+                    renderScale: BOOLEAN,
+                },
+                required: ['px'],
+            },
+            {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                    param: { type: 'string', minLength: 1 },
+                    scale: NUMBER,
+                    add: NUMBER,
+                    min: { type: 'number', minimum: 0 },
+                    max: { type: 'number', minimum: 0 },
+                    abs: BOOLEAN,
+                    renderScale: BOOLEAN,
+                },
+                required: ['param'],
+            },
+            {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                    max: { type: 'array', minItems: 1, items: { $ref: '#/$defs/radiusExpr' } },
+                },
+                required: ['max'],
+            },
+            {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                    sum: { type: 'array', minItems: 1, items: { $ref: '#/$defs/radiusExpr' } },
+                },
+                required: ['sum'],
+            },
+            {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                    prod: { type: 'array', minItems: 1, items: { $ref: '#/$defs/radiusExpr' } },
+                },
+                required: ['prod'],
+            },
+        ],
+    }
     const topLevel = {
         format: { const: grammar.PORTABLE_FORMAT },
         version: { const: grammar.PORTABLE_VERSION },
@@ -160,6 +212,9 @@ export function buildPortableSchema() {
         outputXyz: TEXTURE_NAME,
         outputVel: TEXTURE_NAME,
         outputRgba: TEXTURE_NAME,
+        tiling: { enum: [...grammar.TILING_MODES] },
+        tilingReason: { type: 'string', minLength: 1 },
+        samplingRadius: { $ref: '#/$defs/radiusExpr' },
     }
     return {
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -169,7 +224,7 @@ export function buildPortableSchema() {
         ...closedObject(PACKAGE_KEYS, topLevel),
         required: ['format', 'version', 'passes'],
         anyOf: [{ required: ['func'] }, { required: ['name'] }],
-        $defs: { ui, parameter, pass, texture, dimension, capability },
+        $defs: { ui, parameter, pass, texture, dimension, capability, radiusExpr },
     }
 }
 

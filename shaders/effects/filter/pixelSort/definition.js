@@ -163,5 +163,7 @@ export default new Effect({
             "height": "100%",
             "format": "rgba16f"
         }
-    }
+    },
+    "tiling": "none",
+    "tilingReason": "sorts pixels across full rows and columns of the image"
 })

@@ -336,6 +336,7 @@ class ShapeMixer extends Effect {
             }
         }
     ]
+    "tiling" = "exact"
 }
 
 export default ShapeMixer

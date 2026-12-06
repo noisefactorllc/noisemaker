@@ -104,5 +104,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "maps input coordinates through a whole-frame polar tunnel projection"
 })

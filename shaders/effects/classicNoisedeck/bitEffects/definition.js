@@ -358,5 +358,6 @@ export default new Effect({
     "openCategories": [
         "general",
         "bit mask"
-    ]
+    ],
+    "tiling": "exact"
 })

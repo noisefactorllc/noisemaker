@@ -104,5 +104,13 @@ export default new Effect({
             "height": "input",
             "format": "rgba8unorm"
         }
+    },
+    "tiling": "overlap",
+    "samplingRadius": {
+        "param": "detail",
+        "scale": -0.1,
+        "add": 13,
+        "min": 3,
+        "max": 13
     }
 })

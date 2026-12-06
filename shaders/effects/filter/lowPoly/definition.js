@@ -150,5 +150,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "samples Voronoi cell centers whose spacing scales with full image resolution"
 })

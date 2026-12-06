@@ -576,6 +576,7 @@ class Noise extends Effect {
             }
         }
     ]
+    "tiling" = "exact"
 }
 
 export default Noise

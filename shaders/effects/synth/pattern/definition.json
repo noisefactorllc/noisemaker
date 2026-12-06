@@ -203,5 +203,6 @@
                 "color": "outputTex"
             }
         }
-    }
+    },
+    "tiling": "exact"
 }

@@ -154,5 +154,6 @@ export default new Effect({
             "slot": 3,
             "components": "zw"
         }
-    }
+    },
+    "tiling": "exact"
 })

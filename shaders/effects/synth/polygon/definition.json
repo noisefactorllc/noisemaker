@@ -118,5 +118,6 @@
                 "color": "outputTex"
             }
         }
-    }
+    },
+    "tiling": "exact"
 }

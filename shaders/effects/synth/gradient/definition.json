@@ -243,5 +243,6 @@
     "openCategories": [
         "general",
         "color"
-    ]
+    ],
+    "tiling": "exact"
 }

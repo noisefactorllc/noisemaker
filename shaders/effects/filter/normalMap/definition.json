@@ -19,5 +19,7 @@
                 "fragColor": "outputTex"
             }
         }
-    }
+    },
+    "tiling": "overlap",
+    "samplingRadius": 1
 }

@@ -163,6 +163,7 @@ class Text extends Effect {
             }
         }
     ]
+    "tiling" = "exact"
 }
 
 export default Text

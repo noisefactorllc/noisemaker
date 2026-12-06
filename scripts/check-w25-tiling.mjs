@@ -1,0 +1,512 @@
+#!/usr/bin/env node
+/**
+ * Tiling declaration, state-inference, and dual-backend tiled-vs-single check
+ * for the Portable effect catalog.
+ *
+ *   node scripts/check-w25-tiling.mjs                  checks declarations, inference, and GPU tiled parity against expectedFailures.tiling
+ *   node scripts/check-w25-tiling.mjs --static-only    checks declarations, inference, and overlap computation without launching a browser
+ *   node scripts/check-w25-tiling.mjs --write-expected runs dual-backend GPU check and writes failing IDs into expectedFailures.tiling
+ *   node scripts/check-w25-tiling.mjs --skip-git-check skips full-history git ratchet check
+ *   node scripts/check-w25-tiling.mjs --effects a/b,c/d runs GPU check on a comma-separated subset of effects
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+import { readPortableCatalog } from './lib/portable-catalog.mjs'
+import { launchShaderTestBrowser } from './lib/shader-test-browser.mjs'
+import { isReadbackPerformanceWarning } from './lib/shader-parity-attestation.mjs'
+import {
+    REPO_ROOT,
+    W25_WAVES_RELATIVE,
+    readW25Waves,
+    validateW25Ratchet,
+} from './lib/w25-waves.mjs'
+import {
+    CanvasRenderer,
+    compile,
+    computeClampedTileLayout,
+    computeProgramOverlap,
+    inferEffectTilingRestrictions,
+    isStarterEffect,
+    registerStarterOps,
+    validateTilingDeclaration,
+} from '../shaders/src/index.js'
+import { mergeIntoEnums } from '../shaders/src/lang/enums.js'
+
+const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+
+function is3dGeneratorDef(def) {
+    return Boolean(def?.outputTex3d || def?.outputGeo || def?.textures3d)
+}
+
+function is3dConsumerDef(def) {
+    for (const pass of def?.passes || []) {
+        for (const v of Object.values(pass.inputs || {})) {
+            if (v === 'inputTex3d' || v === 'inputGeo') return true
+        }
+    }
+    return false
+}
+
+/**
+ * Build a deterministic test DSL for checking an `exact` or `overlap` effect.
+ */
+export function buildTilingCheckDsl(effectId, instance) {
+    const [ns] = effectId.split('/')
+    const func = instance.func
+
+    if (effectId === 'synth/remap') {
+        return [
+            'search synth',
+            'testPattern(pattern: uvMap).write(o1)',
+            'remap(zoneCount: 1, zone0_count: 4, zone0_v0: [0.08, 0.12, 0.85, 0.12], zone0_v1: [0.85, 0.72, 0.08, 0.72], zone0_alpha: 1, zone0_tex: read(o1), smoothEdge: 0, bgColor: #102030, bgAlpha: 1).write(o0)',
+            'render(o0)',
+        ].join('\n')
+    }
+    if (effectId === 'filter/grade') {
+        return `search synth, filter\ntestPattern(pattern: uvMap).grade(vignetteAmount: 60).write(o0)\nrender(o0)`
+    }
+    if (effectId === 'filter/text') {
+        return `search synth, filter\ntestPattern(pattern: uvMap).text(matteOpacity: 0).write(o0)\nrender(o0)`
+    }
+    if (effectId === 'mixer/channelCombine') {
+        return `search synth, mixer\ntestPattern(pattern: uvMap).write(o1)\ntestPattern(pattern: checkerboard).channelCombine(rTex: read(o1), gTex: read(o1), bTex: read(o1)).write(o0)\nrender(o0)`
+    }
+    if (effectId === 'mixer/mashup') {
+        return `search synth, mixer\ntestPattern(pattern: uvMap).write(o1)\ntestPattern(pattern: checkerboard).write(o2)\nmashup(source: read(o1), layer0_tex: read(o2)).write(o0)\nrender(o0)`
+    }
+    if (ns === 'synth3d' || is3dGeneratorDef(instance)) {
+        if (is3dConsumerDef(instance)) {
+            return `search synth3d, filter3d, render\nnoise3d(volumeSize: x32).${func}().renderLit3d().write(o0)\nrender(o0)`
+        }
+        return `search synth3d, render\n${func}(volumeSize: x32).renderLit3d().write(o0)\nrender(o0)`
+    }
+    if (is3dConsumerDef(instance)) {
+        if (ns === 'render') {
+            return `search synth3d, render\nnoise3d(volumeSize: x32).${func}().write(o0)\nrender(o0)`
+        }
+        return `search synth3d, ${ns}, render\nnoise3d(volumeSize: x32).${func}().renderLit3d().write(o0)\nrender(o0)`
+    }
+    if (instance.starter !== false && isStarterEffect({ instance })) {
+        return `search ${ns}\n${func}().write(o0)\nrender(o0)`
+    }
+    if (ns === 'mixer' || Object.values(instance.globals || {}).some(g => g?.type === 'surface')) {
+        const surfaceParam = Object.entries(instance.globals || {}).find(([, g]) => g?.type === 'surface')?.[0]
+        if (surfaceParam) {
+            return `search synth, ${ns}\ntestPattern(pattern: uvMap).write(o1)\ntestPattern(pattern: checkerboard).${func}(${surfaceParam}: read(o1)).write(o0)\nrender(o0)`
+        }
+    }
+    return `search synth, ${ns}\ntestPattern(pattern: uvMap).${func}().write(o0)\nrender(o0)`
+}
+
+async function registerCatalogForTilingCheck(repoRoot) {
+    const catalog = await readPortableCatalog({ root: repoRoot })
+    const renderer = new CanvasRenderer()
+    const starterOps = []
+    const byId = new Map()
+
+    for (const entry of catalog) {
+        const modPath = path.join(repoRoot, 'shaders/effects', entry.effectId, 'definition.js')
+        if (!fs.existsSync(modPath)) continue
+        const { default: exported } = await import(pathToFileURL(modPath).href)
+        const instance = typeof exported === 'function' ? new exported() : exported
+        const [namespace] = entry.effectId.split('/')
+        const choices = renderer.registerEffectWithRuntime({ namespace, name: instance.name, instance })
+        if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
+        if (instance.starter !== false && isStarterEffect({ instance })) {
+            starterOps.push(`${namespace}.${instance.func}`)
+            if (namespace === 'synth' || namespace === 'synth3d') starterOps.push(instance.func)
+        }
+        byId.set(entry.effectId, { ...entry, instance, namespace, func: instance.func })
+    }
+    registerStarterOps(starterOps)
+    return { catalog, byId }
+}
+
+/**
+ * Static declaration + state/history inference + overlap computation check
+ * across all catalog effects (pure CPU, no browser).
+ */
+export async function checkCatalogTilingDeclarations(repoRoot = REPO_ROOT) {
+    const { catalog, byId } = await registerCatalogForTilingCheck(repoRoot)
+    const checkedEffects = []
+    const declarationFailures = {}
+    const summary = { exact: [], overlap: [], none: [] }
+
+    for (const entry of catalog) {
+        const id = entry.effectId
+        checkedEffects.push(id)
+        const info = byId.get(id)
+        if (!info) {
+            declarationFailures[id] = ['missing effect instance']
+            continue
+        }
+        const def = info.instance
+        const errs = []
+
+        if (def.tiling === undefined) {
+            errs.push('missing required catalog tiling declaration')
+        } else {
+            for (const d of validateTilingDeclaration(def)) {
+                errs.push(`${d.path}: ${d.message}`)
+            }
+            const inferred = inferEffectTilingRestrictions(def)
+            if (inferred.requiresNone && def.tiling !== 'none') {
+                errs.push(`state/history contradiction: declared '${def.tiling}' but ${inferred.reasons.join('; ')}`)
+            }
+        }
+
+        if (errs.length === 0) {
+            summary[def.tiling].push(id)
+            if (def.tiling === 'exact' || def.tiling === 'overlap') {
+                const dsl = buildTilingCheckDsl(id, def)
+                const compiled = compile(dsl)
+                const compileErrors = (compiled.diagnostics || []).filter(d => d.severity === 'error')
+                if (compileErrors.length > 0) {
+                    errs.push(`test DSL compile error: ${compileErrors.map(d => `${d.code}: ${d.message}`).join('; ')}`)
+                } else {
+                    const ov = computeProgramOverlap(compiled, { renderScale: 1 })
+                    if (!ov.canTile || !Number.isInteger(ov.overlap) || ov.overlap < 0) {
+                        errs.push(`computeProgramOverlap failed for ${def.tiling} effect: ${JSON.stringify(ov.blockers)}`)
+                    }
+                    if (def.tiling === 'exact' && ov.overlap !== 0) {
+                        errs.push(`exact effect reported non-zero overlap ${ov.overlap}`)
+                    }
+                }
+            }
+        }
+
+        if (errs.length > 0) declarationFailures[id] = errs
+    }
+
+    checkedEffects.sort(compareIds)
+    const failingDeclarations = Object.keys(declarationFailures).sort(compareIds)
+    return {
+        checkedEffects,
+        failingDeclarations,
+        declarationFailures,
+        summary,
+        byId,
+    }
+}
+
+function comparePixels(a, b) {
+    if (a.length !== b.length) return { count: Math.max(a.length, b.length), max: 255 }
+    let count = 0
+    let max = 0
+    for (let i = 0; i < a.length; i++) {
+        const diff = Math.abs(a[i] - b[i])
+        if (diff > 0) {
+            count++
+            if (diff > max) max = diff
+        }
+    }
+    return { count, max }
+}
+
+/**
+ * Dual-backend GPU tiled-vs-single check over all `exact` and `overlap`
+ * catalog effects (or a requested subset), plus the required WGSL `tileOffset`
+ * mutation fixture check.
+ */
+export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {}) {
+    const staticReport = await checkCatalogTilingDeclarations(repoRoot)
+    if (staticReport.failingDeclarations.length > 0) {
+        return {
+            ...staticReport,
+            failingEffects: staticReport.failingDeclarations,
+            failuresByEffect: staticReport.declarationFailures,
+            wgslMutationPassed: false,
+        }
+    }
+
+    const subset = options.effects ? new Set(options.effects) : null
+    const candidates = [...staticReport.summary.exact, ...staticReport.summary.overlap]
+        .filter(id => !subset || subset.has(id))
+        .sort(compareIds)
+
+    process.env.SHADE_PROJECT_ROOT = repoRoot
+    process.env.SHADE_EFFECTS_DIR = path.join(repoRoot, 'shaders/effects')
+    const { acquireServer, releaseServer } = await import(
+        pathToFileURL(path.join(repoRoot, 'vendor/shade-mcp/harness/index.js')).href
+    )
+    const baseUrl = await acquireServer(undefined, repoRoot, process.env.SHADE_EFFECTS_DIR)
+    const browser = await launchShaderTestBrowser()
+
+    const failuresByEffect = {}
+    let wgslMutationPassed = false
+
+    try {
+        for (const backend of ['webgl2', 'webgpu']) {
+            const page = await browser.newPage({ viewport: { width: 256, height: 256 } })
+            const pageErrors = []
+            page.on('pageerror', e => pageErrors.push(e.message))
+            page.on('console', m => {
+                if (isReadbackPerformanceWarning(m.type(), m.text())) return
+                if (m.type() === 'error') pageErrors.push(m.text())
+            })
+            try {
+                await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
+                await page.setContent('<link rel="icon" href="data:,">')
+                await page.evaluate(async ({ baseUrl, backend }) => {
+                    const { CanvasRenderer, computeClampedTileLayout } = await import(`${baseUrl}/shaders/src/index.js`)
+                    window.__computeClampedTileLayout = computeClampedTileLayout
+                    window.__makeRenderer = async (w, h, effects) => {
+                        const canvas = document.createElement('canvas')
+                        canvas.width = w
+                        canvas.height = h
+                        document.body.appendChild(canvas)
+                        const renderer = new CanvasRenderer({
+                            canvas,
+                            width: w,
+                            height: h,
+                            basePath: `${baseUrl}/shaders`,
+                            preferWebGPU: backend === 'webgpu',
+                        })
+                        await renderer.loadManifest()
+                        await renderer.loadEffects(effects)
+                        return { renderer, canvas }
+                    }
+                    window.__uploadMediaOrText = (renderer, fullW, fullH) => {
+                        const steps = renderer.getMediaSteps?.() || []
+                        for (const step of steps) {
+                            const c = document.createElement('canvas')
+                            c.width = fullW
+                            c.height = fullH
+                            const ctx = c.getContext('2d')
+                            ctx.fillStyle = '#cc2233'
+                            ctx.fillRect(0, 0, fullW / 2, fullH)
+                            ctx.fillStyle = '#22bb44'
+                            ctx.fillRect(fullW / 2, 0, fullW / 2, fullH / 2)
+                            ctx.fillStyle = '#2255dd'
+                            ctx.fillRect(fullW / 2, fullH / 2, fullW / 2, fullH / 2)
+                            renderer.updateTextureFromSource(step.textureId, c, { flipY: true })
+                        }
+                    }
+                    window.__readSurface = async (renderer) => {
+                        renderer.render(0)
+                        renderer.render(0)
+                        await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone?.()
+                        const surf = renderer.pipeline.surfaces.get('o0')
+                        const pixels = await renderer.pipeline.backend.readPixels(surf.read)
+                        return {
+                            width: pixels.width,
+                            height: pixels.height,
+                            data: Array.from(pixels.data),
+                            backend: renderer.pipeline.backend.getName().toLowerCase(),
+                        }
+                    }
+                    window.__runTiledComparison = async ({ dsl, effects, full, tile, overlap, shaderOverrides }) => {
+                        const u = await window.__makeRenderer(full, full, effects)
+                        try {
+                            await u.renderer.compile(dsl, shaderOverrides ? { shaderOverrides } : undefined)
+                            u.renderer.stop()
+                            u.renderer.clearTileRegion()
+                            window.__uploadMediaOrText(u.renderer, full, full)
+                            const reference = await window.__readSurface(u.renderer)
+
+                            const layout = window.__computeClampedTileLayout(full, full, tile, tile, overlap)
+                            const stitched = new Array(full * full * 4).fill(0)
+                            for (const t of layout) {
+                                const tr = await window.__makeRenderer(t.renderWidth, t.renderHeight, effects)
+                                try {
+                                    await tr.renderer.compile(dsl, shaderOverrides ? { shaderOverrides } : undefined)
+                                    tr.renderer.stop()
+                                    tr.renderer.setTileRegion({
+                                        offset: [t.offsetX, t.offsetY],
+                                        fullResolution: [full, full],
+                                        renderScale: 1,
+                                    })
+                                    window.__uploadMediaOrText(tr.renderer, full, full)
+                                    const out = await window.__readSurface(tr.renderer)
+                                    // Readback rows run top-first; tile offsets count from bottom-left.
+                                    for (let ry = 0; ry < t.regionHeight; ry++) {
+                                        const globalBottomY = t.regionY + ry
+                                        const fullTopRow = full - 1 - globalBottomY
+                                        const tileLocalBottomY = t.cropY + ry
+                                        const tileTopRow = t.renderHeight - 1 - tileLocalBottomY
+                                        for (let rx = 0; rx < t.regionWidth; rx++) {
+                                            const srcIdx = (tileTopRow * t.renderWidth + (t.cropX + rx)) * 4
+                                            const dstIdx = (fullTopRow * full + (t.regionX + rx)) * 4
+                                            stitched[dstIdx] = out.data[srcIdx]
+                                            stitched[dstIdx + 1] = out.data[srcIdx + 1]
+                                            stitched[dstIdx + 2] = out.data[srcIdx + 2]
+                                            stitched[dstIdx + 3] = out.data[srcIdx + 3]
+                                        }
+                                    }
+                                } finally {
+                                    tr.renderer.destroy?.()
+                                    tr.canvas.remove()
+                                }
+                            }
+                            return { reference, stitched }
+                        } finally {
+                            u.renderer.destroy?.()
+                            u.canvas.remove()
+                        }
+                    }
+                }, { baseUrl, backend })
+
+                for (const id of candidates) {
+                    const info = staticReport.byId.get(id)
+                    const dsl = buildTilingCheckDsl(id, info.instance)
+                    const ov = computeProgramOverlap(dsl, { renderScale: 1 })
+                    const overlap = ov.overlap ?? 0
+                    const tile = overlap >= 48 ? 128 : 64
+                    const full = tile * 2
+                    const loadList = [...new Set([
+                        id,
+                        'synth/testPattern',
+                        'synth3d/noise3d',
+                        'render/renderLit3d',
+                    ])]
+                    try {
+                        const res = await page.evaluate(args => window.__runTiledComparison(args), {
+                            dsl,
+                            effects: loadList,
+                            full,
+                            tile,
+                            overlap,
+                        })
+                        if (res.reference.backend !== backend) {
+                            throw new Error(`requested ${backend}, got ${res.reference.backend}`)
+                        }
+                        const diff = comparePixels(res.stitched, res.reference.data)
+                        if (diff.count > 0) {
+                            if (!failuresByEffect[id]) failuresByEffect[id] = []
+                            failuresByEffect[id].push(`${backend}: ${diff.count} channel values differ (max ${diff.max}, overlap=${overlap})`)
+                        }
+                    } catch (err) {
+                        if (!failuresByEffect[id]) failuresByEffect[id] = []
+                        failuresByEffect[id].push(`${backend}: ${err.message}`)
+                    }
+                }
+
+                // Required mutation fixture: ignoring tileOffset on WGSL must fail WebGPU.
+                if (backend === 'webgpu') {
+                    const wgslPath = path.join(repoRoot, 'shaders/effects/synth/noise/wgsl/noise.wgsl')
+                    const wgslSrc = fs.readFileSync(wgslPath, 'utf8')
+                    const mutatedWgsl = wgslSrc.replace(/\btileOffset\b/g, 'vec2<f32>(0.0, 0.0)')
+                    if (mutatedWgsl === wgslSrc) {
+                        throw new Error('WGSL tileOffset mutation did not alter synth/noise WGSL source')
+                    }
+                    const dsl = 'search synth\nnoise().write(o0)\nrender(o0)'
+                    const mutRes = await page.evaluate(args => window.__runTiledComparison(args), {
+                        dsl,
+                        effects: ['synth/noise'],
+                        full: 128,
+                        tile: 64,
+                        overlap: 0,
+                        shaderOverrides: { 0: { noise: { wgsl: mutatedWgsl } } },
+                    })
+                    const diff = comparePixels(mutRes.stitched, mutRes.reference.data)
+                    if (diff.count === 0) {
+                        throw new Error('WGSL tileOffset mutation unexpectedly passed on WebGPU')
+                    }
+                    wgslMutationPassed = true
+                }
+            } finally {
+                await page.close()
+            }
+        }
+    } finally {
+        await browser.close()
+        await releaseServer()
+    }
+
+    const failingEffects = Object.keys(failuresByEffect).sort(compareIds)
+    return {
+        ...staticReport,
+        checkedRenderEffects: candidates,
+        failingEffects,
+        failuresByEffect,
+        wgslMutationPassed,
+    }
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isMain) {
+    const args = process.argv.slice(2)
+    const staticOnly = args.includes('--static-only')
+    const writeExpected = args.includes('--write-expected')
+    const skipGitCheck = args.includes('--skip-git-check')
+    const effectsFlagIdx = args.indexOf('--effects')
+    const effects = effectsFlagIdx >= 0 && args[effectsFlagIdx + 1]
+        ? args[effectsFlagIdx + 1].split(',').map(s => s.trim()).filter(Boolean)
+        : null
+
+    if (staticOnly) {
+        const report = await checkCatalogTilingDeclarations(REPO_ROOT)
+        if (report.failingDeclarations.length > 0) {
+            console.error(`FAIL: ${report.failingDeclarations.length} tiling declaration/inference failure(s):`)
+            for (const id of report.failingDeclarations) {
+                console.error(`  - ${id}: ${report.declarationFailures[id].join('; ')}`)
+            }
+            process.exit(1)
+        }
+        console.log(
+            `PASS (static): checked ${report.checkedEffects.length} effects ` +
+            `(exact=${report.summary.exact.length}, overlap=${report.summary.overlap.length}, none=${report.summary.none.length})`
+        )
+        process.exit(0)
+    }
+
+    const report = await checkCatalogTilingRender(REPO_ROOT, { effects })
+
+    if (writeExpected) {
+        if (effects) {
+            console.error('ERROR: --write-expected cannot be combined with --effects')
+            process.exit(1)
+        }
+        const wavesPath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
+        const waves = readW25Waves(REPO_ROOT)
+        waves.expectedFailures = { ...(waves.expectedFailures || {}), tiling: report.failingEffects }
+        fs.writeFileSync(wavesPath, `${JSON.stringify(waves, null, 2)}\n`)
+        console.log(`Wrote expectedFailures.tiling (${report.failingEffects.length} IDs) to ${W25_WAVES_RELATIVE}`)
+        process.exit(0)
+    }
+
+    if (report.failingDeclarations.length > 0) {
+        console.error(`FAIL: ${report.failingDeclarations.length} tiling declaration/inference failure(s):`)
+        for (const id of report.failingDeclarations) {
+            console.error(`  - ${id}: ${report.declarationFailures[id].join('; ')}`)
+        }
+        process.exit(1)
+    }
+
+    if (!report.wgslMutationPassed) {
+        console.error('FAIL: WGSL tileOffset mutation fixture did not trigger failure')
+        process.exit(1)
+    }
+
+    if (effects) {
+        if (report.failingEffects.length > 0) {
+            console.error(`FAIL: ${report.failingEffects.length} effect(s) failed tiled-vs-single parity:`)
+            for (const id of report.failingEffects) {
+                console.error(`  - ${id}: ${report.failuresByEffect[id].join('; ')}`)
+            }
+            process.exit(1)
+        }
+        console.log(`PASS: ${report.checkedRenderEffects.length} requested effect(s) matched tiled-vs-single on both backends`)
+        process.exit(0)
+    }
+
+    const ratchet = validateW25Ratchet({
+        repoRoot: REPO_ROOT,
+        checkName: 'tiling',
+        failingIds: report.failingEffects,
+        skipGitCheck,
+    })
+    if (!ratchet.ok) {
+        console.error('FAIL: tiling check failed ratchet validation:')
+        for (const err of ratchet.errors) console.error(`  - ${err}`)
+        process.exit(1)
+    }
+
+    console.log(
+        `PASS: checked ${report.checkedEffects.length} effects ` +
+        `(${report.checkedRenderEffects.length} rendered on both backends, ` +
+        `${report.failingEffects.length} in expectedFailures.tiling, WGSL tileOffset mutation verified)`
+    )
+}

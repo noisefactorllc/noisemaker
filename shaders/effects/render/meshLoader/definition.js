@@ -37,6 +37,8 @@ class MeshLoader extends Effect {
             }
         }
     ]
+    "tiling" = "none"
+    "tilingReason" = "reads host-filled mesh geometry buffers (global_mesh0_*)"
 }
 
 export default MeshLoader

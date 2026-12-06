@@ -129,5 +129,10 @@ export default new Effect({
             "height": "input",
             "format": "rgba16float"
         }
+    },
+    "tiling": "overlap",
+    "samplingRadius": {
+        "param": "radius",
+        "renderScale": true
     }
 })

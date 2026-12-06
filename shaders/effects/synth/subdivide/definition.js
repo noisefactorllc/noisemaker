@@ -220,5 +220,7 @@ export default new Effect({
             "slot": 4,
             "components": "x"
         }
-    }
+    },
+    "tiling": "none",
+    "tilingReason": "maps the full input image into each subdivided cell"
 })

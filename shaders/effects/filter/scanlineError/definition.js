@@ -92,5 +92,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "shifts scanlines horizontally by resolution-proportional UV offsets"
 })

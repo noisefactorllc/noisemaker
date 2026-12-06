@@ -57,5 +57,7 @@
             }
         }
     },
-    "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.parallax()\n.write(o0)"
+    "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.parallax()\n.write(o0)",
+    "tiling": "none",
+    "tilingReason": "displaces parallax occlusion samples by resolution-proportional UV shifts"
 }

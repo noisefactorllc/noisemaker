@@ -194,5 +194,7 @@ export default new Effect({
     "openCategories": [
         "fractal"
     ],
-    "defaultProgram": "search points, synth, render\n\nperlin()\n  .pointsEmit(stateSize: 512)\n  .buddhabrot()\n  .pointsRender(intensity: 99)\n  .write(o0)\n\nrender(o0)"
+    "defaultProgram": "search points, synth, render\n\nperlin()\n  .pointsEmit(stateSize: 512)\n  .buddhabrot()\n  .pointsRender(intensity: 99)\n  .write(o0)\n\nrender(o0)",
+    "tiling": "none",
+    "tilingReason": "reads and writes shared particle state buffers"
 })

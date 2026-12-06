@@ -95,5 +95,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "displaces input coordinates by resolution-proportional radial ripple UV offsets"
 })

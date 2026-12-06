@@ -87,5 +87,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "transforms between Cartesian and polar coordinates across the full frame"
 })

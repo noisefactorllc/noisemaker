@@ -70,5 +70,6 @@ export default new Effect({
             "format": "rgba16f"
         }
     },
-    "defaultProgram": "search filter, synth\n\npattern(type: dots, smoothness: 0.2, fgColor: #c08060, bgColor: #304050)\n  .normalize()\n  .write(o0)"
+    "defaultProgram": "search filter, synth\n\npattern(type: dots, smoothness: 0.2, fgColor: #c08060, bgColor: #304050)\n  .normalize()\n  .write(o0)",
+    "tiling": "exact"
 })

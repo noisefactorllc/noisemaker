@@ -101,12 +101,15 @@ export const DIM_SPEC_KEYS = /* @__PURE__ */ (() => Object.freeze(['param', 'pow
 // Every top-level field a definition may carry. The lifecycle names and the
 // runtime state belong to JS definitions only: a Portable package is data
 // (DECLARATIVE_TOP_LEVEL_KEYS below).
+export const TILING_MODES = /* @__PURE__ */ Object.freeze(['exact', 'overlap', 'none'])
+
 export const TOP_LEVEL_KEYS = /* @__PURE__ */ Object.freeze([
     'name', 'namespace', 'func', 'description', 'feature', 'tags', 'globals', 'passes',
     'textures', 'textures3d', 'shaders', 'uniformLayout', 'uniformLayouts',
     'paramAliases', 'openCategories', 'defaultProgram', 'hidden', 'deprecatedBy',
     'externalTexture', 'externalMesh', 'builtinMeshes', 'outputTex', 'outputTex3d', 'outputGeo',
     'outputXyz', 'outputVel', 'outputRgba',
+    'tiling', 'tilingReason', 'samplingRadius',
     'state', 'uniforms', 'onInit', 'onUpdate', 'onDestroy', 'asyncInit'
 ])
 

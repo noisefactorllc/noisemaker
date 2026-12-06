@@ -88,5 +88,7 @@ export default new Effect({
             }
         }
     ],
-    "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.prismaticAberration(modulate: true)\n.write(o0)"
+    "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.prismaticAberration(modulate: true)\n.write(o0)",
+    "tiling": "none",
+    "tilingReason": "applies whole-frame radial lens and chromatic aberration offsets"
 })

@@ -86,5 +86,7 @@ export default new Effect({
             "height": "input",
             "format": "rgba16f"
         }
-    }
+    },
+    "tiling": "none",
+    "tilingReason": "uses shared global pigment state (global_wc_state)"
 })

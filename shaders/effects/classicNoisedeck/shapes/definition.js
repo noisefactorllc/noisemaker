@@ -473,6 +473,7 @@ class Shapes extends Effect {
             }
         }
     ]
+    "tiling" = "exact"
 }
 
 export default Shapes

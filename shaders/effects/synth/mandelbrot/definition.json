@@ -303,5 +303,6 @@
     "openCategories": [
         "fractal",
         "animation"
-    ]
+    ],
+    "tiling": "exact"
 }

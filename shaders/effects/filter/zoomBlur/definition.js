@@ -34,5 +34,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "samples along radial lines toward the image center across the full frame"
 })

@@ -244,7 +244,8 @@ const capabilities = composeCatalogCapabilities({
             "id": "noisemaker/program-camera",
             "version": 1
         }
-    ]
+    ],
+    "tiling": "exact"
 })
 
 const effect = new class extends Effect {

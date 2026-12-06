@@ -68,5 +68,7 @@ export default new Effect({
             "height": 1,
             "format": "rgba16f"
         }
-    }
+    },
+    "tiling": "none",
+    "tilingReason": "computes whole-frame luminance statistics in shared global state (global_stats)"
 })

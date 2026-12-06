@@ -80,5 +80,10 @@
                 "fragColor": "outputTex"
             }
         }
+    },
+    "tiling": "overlap",
+    "samplingRadius": {
+        "param": "size",
+        "scale": 7
     }
 }

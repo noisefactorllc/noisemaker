@@ -270,5 +270,6 @@
             "slot": 4,
             "components": "zw"
         }
-    }
+    },
+    "tiling": "exact"
 }

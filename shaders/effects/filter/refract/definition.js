@@ -134,5 +134,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "displaces input sampling by resolution-proportional UV offsets"
 })

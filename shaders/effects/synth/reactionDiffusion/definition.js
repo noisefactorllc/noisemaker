@@ -400,5 +400,7 @@ export default new Effect({
                 "components": "w"
             }
         }
-    }
+    },
+    "tiling": "none",
+    "tilingReason": "reads previous-frame reaction-diffusion state (global_rd_state)"
 })

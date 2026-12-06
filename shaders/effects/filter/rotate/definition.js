@@ -63,5 +63,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "rotates input coordinates across the full frame"
 })

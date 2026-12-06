@@ -49,7 +49,9 @@ try {
             await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
             await page.setContent('<link rel="icon" href="data:,">')
             await page.evaluate(async ({ baseUrl, backend, effects }) => {
-                const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
+                const { CanvasRenderer, computeProgramOverlap, computeClampedTileLayout } = await import(`${baseUrl}/shaders/src/index.js`)
+                window.computeProgramOverlap = computeProgramOverlap
+                window.computeClampedTileLayout = computeClampedTileLayout
                 const make = async size => {
                     const canvas = document.createElement('canvas')
                     canvas.width = size
@@ -79,27 +81,32 @@ try {
                 window.untiled = await make(64)
                 window.tiled = await make(32)
                 window.renderCase = async (dsl, generator, renderScale) => {
+                    const overlapInfo = window.computeProgramOverlap(dsl, { renderScale })
                     await untiled.compile(dsl)
                     untiled.stop()
                     const reference = await capture(untiled, generator)
                     await tiled.compile(dsl)
                     tiled.stop()
+                    const layout = window.computeClampedTileLayout(64, 64, 32, 32, overlapInfo.overlap ?? 0)
                     const tiles = []
-                    for (const offset of [[0, 0], [32, 0], [0, 32], [32, 32]]) {
+                    for (const t of layout) {
+                        const offset = [t.offsetX, t.offsetY]
                         tiled.setTileRegion({ offset, fullResolution: [64, 64], renderScale })
                         tiles.push({ offset, ...await capture(tiled, generator) })
                     }
                     tiled.clearTileRegion()
-                    return { reference, tiles }
+                    return { overlapInfo, reference, tiles }
                 }
             }, { baseUrl, backend, effects })
 
             for (const generator of generators) for (const renderScale of [1, 2]) {
                 const label = `${backend} synth3d/${generator} at renderScale ${renderScale}`
                 const dsl = `search synth3d, render\n${generator}(volumeSize: x32).renderLit3d().write(o0)\nrender(o0)`
-                const { reference, tiles } = await page.evaluate(({ dsl, generator, renderScale }) =>
+                const { overlapInfo, reference, tiles } = await page.evaluate(({ dsl, generator, renderScale }) =>
                     window.renderCase(dsl, generator, renderScale), { dsl, generator, renderScale })
                 try {
+                    assert.deepEqual({ canTile: overlapInfo.canTile, overlap: overlapInfo.overlap }, { canTile: true, overlap: 0 },
+                        `${label}: volume generator + renderLit3d must declare exact tiling (overlap 0)`)
                     assert.equal(reference.backend, backend, 'requested backend must execute')
                     assert.ok(reference.frame.data.some((v, i) => i % 4 !== 3 && v > 0), `${label}: the untiled frame must not be empty`)
                     // Readback rows run top first on both backends, and tile

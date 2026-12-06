@@ -271,5 +271,7 @@ export default new Effect({
     "openCategories": [
         "general",
         "animation"
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "folds input coordinates radially across the full frame"
 })

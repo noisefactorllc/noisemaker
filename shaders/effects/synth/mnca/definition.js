@@ -397,5 +397,7 @@ export default new Effect({
             "slot": 6,
             "components": "zw"
         }
-    }
+    },
+    "tiling": "none",
+    "tilingReason": "reads previous-frame cellular automata state (global_mnca_state)"
 })

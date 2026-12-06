@@ -121,5 +121,6 @@ export default new Effect({
         }
     },
     "outputTex3d": "inputTex3d",
-    "outputGeo": "screenGeoBuffer"
+    "outputGeo": "screenGeoBuffer",
+    "tiling": "exact"
 })

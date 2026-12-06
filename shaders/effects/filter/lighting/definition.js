@@ -185,5 +185,7 @@ export default new Effect({
             }
         }
     ],
-    "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.lighting(normalStrength: 2)\n.write(o0)"
+    "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.lighting(normalStrength: 2)\n.write(o0)",
+    "tiling": "none",
+    "tilingReason": "applies resolution-proportional refraction and reflection UV offsets"
 })

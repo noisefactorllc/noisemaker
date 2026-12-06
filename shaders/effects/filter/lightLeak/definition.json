@@ -75,5 +75,7 @@
                 "fragColor": "outputTex"
             }
         }
-    }
+    },
+    "tiling": "overlap",
+    "samplingRadius": 2
 }

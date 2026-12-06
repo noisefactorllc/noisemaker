@@ -46,5 +46,7 @@ export default new Effect({
                 "fragColor": "outputTex"
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "reads shared cross-frame loop accumulator state (global_accum)"
 })

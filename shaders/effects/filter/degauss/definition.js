@@ -110,5 +110,9 @@ export default new Effect({
             "components": "zw"
         }
     },
-    "defaultProgram": "search filter, synth\n\ntestPattern()\n.degauss()\n.write(o0)"
+    "defaultProgram": "search filter, synth\n\ntestPattern()\n.degauss()\n.write(o0)",
+    "tiling": "overlap",
+    "samplingRadius": {
+        "px": 256
+    }
 })

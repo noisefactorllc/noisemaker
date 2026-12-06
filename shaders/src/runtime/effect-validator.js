@@ -18,6 +18,7 @@ import { VALID_TAGS } from './tags.js'
 import { stdEnums } from '../lang/std_enums.js'
 import { FEATURES } from '../stability.js'
 import { DISCRETE_INT_LIMIT, isValidDiscreteIntBound } from '../lang/discrete-int.js'
+import { validateTilingDeclaration } from '../portable/tiling-spec.js'
 import {
     GLOBAL_TYPES, UI_CONTROLS, UI_KEYS, ENABLED_BY_OPS, GLOBAL_SPEC_KEYS, PASS_KEYS,
     SAMPLER_TYPES, TEXTURE_SPEC_KEYS, TEXTURE_FILTERS, CONDITION_CONTAINER_KEYS,
@@ -1240,6 +1241,11 @@ export function validateEffectDefinition(def) {
                 }
             }
         }
+    }
+
+    // --- tiling declaration & state/history consistency ---
+    for (const d of validateTilingDeclaration(source)) {
+        errors.push(d.message)
     }
 
     // --- top-level unknown-field diagnosis (plain definition objects only) ---

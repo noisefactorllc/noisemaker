@@ -139,5 +139,7 @@ export default new Effect({
         "general",
         "sharpen",
         "blur"
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "reads previous-frame feedback state (selfTex)"
 })

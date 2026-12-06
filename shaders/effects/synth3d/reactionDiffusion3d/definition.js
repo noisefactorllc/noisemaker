@@ -227,5 +227,7 @@ export default new Effect({
         }
     },
     "outputTex3d": "global_rd_state",
-    "outputGeo": "geoBuffer"
+    "outputGeo": "geoBuffer",
+    "tiling": "none",
+    "tilingReason": "reads previous-frame 3D reaction-diffusion state (global_rd_state)"
 })

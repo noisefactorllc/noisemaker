@@ -90,5 +90,22 @@ export default new Effect({
             "height": "input",
             "format": "rgba8unorm"
         }
+    },
+    "tiling": "overlap",
+    "samplingRadius": {
+        "sum": [
+            {
+                "param": "smoothness",
+                "scale": 0.15,
+                "add": 1,
+                "min": 1,
+                "max": 16
+            },
+            {
+                "param": "distortion",
+                "scale": 0.02,
+                "add": 1
+            }
+        ]
     }
 })

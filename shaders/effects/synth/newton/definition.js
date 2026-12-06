@@ -352,5 +352,6 @@ export default new Effect({
     "openCategories": [
         "fractal",
         "animation"
-    ]
+    ],
+    "tiling": "exact"
 })

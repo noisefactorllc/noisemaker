@@ -133,7 +133,8 @@ const capabilities = composeCatalogCapabilities({
                 }
             }
         }
-    ]
+    ],
+    "tiling": "exact"
 })
 
 class StrayHair extends Effect {

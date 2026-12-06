@@ -5,6 +5,7 @@
 // that seeds its procedural pattern from raw pos.xy instead of pos.xy+tileOffset
 // shifts the entire pattern, so the interior comparison fails decisively.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
@@ -118,11 +119,13 @@ async function install(preferWebGPU, width, height) {
     await page.setContent(`<!doctype html>
 <canvas id="canvas" width="${width}" height="${height}"></canvas>
 <script type="module">
-import { CanvasRenderer } from '${baseUrl}/shaders/src/index.js';
+import { CanvasRenderer, computeClampedTileLayout, computeProgramOverlap } from '${baseUrl}/shaders/src/index.js';
 const r = new CanvasRenderer({canvas:document.getElementById('canvas'),width:${width},height:${height},basePath:'${baseUrl}/shaders',preferWebGPU:${preferWebGPU}});
 await r.loadManifest();
-await r.loadEffects(['synth/testPattern','filter/scatter','filter/relief','filter/spinBlur','filter/craquelure','filter/extrude','filter/hatch','filter/lensFlare','filter/oilPaint','filter/patchwork','filter/pondRipples','filter/stamp','filter/stipple','filter/strokes','filter/watercolor','filter/emboss','filter/text','synth/remap']);
-window.renderDsl=async(dsl,region)=>{await r.compile(dsl);if(region)r.setTileRegion(region);else r.clearTileRegion();r.render(0);r.render(0);const q=r.pipeline?.backend?.device?.queue;if(q?.onSubmittedWorkDone)await q.onSubmittedWorkDone();return r.pipeline.backend.getName();};
+await r.loadEffects(['synth/testPattern','synth/noise','filter/blur','mixer/blendMode','filter/scatter','filter/relief','filter/spinBlur','filter/craquelure','filter/extrude','filter/hatch','filter/lensFlare','filter/oilPaint','filter/patchwork','filter/pondRipples','filter/stamp','filter/stipple','filter/strokes','filter/watercolor','filter/emboss','filter/text','synth/remap']);
+window.computeProgramOverlap=(dsl,opts)=>computeProgramOverlap(dsl,opts);
+window.computeClampedTileLayout=computeClampedTileLayout;
+window.renderDsl=async(dsl,region,shaderOverrides)=>{await r.compile(dsl,shaderOverrides?{shaderOverrides}:undefined);if(region)r.setTileRegion(region);else r.clearTileRegion();r.render(0);r.render(0);const q=r.pipeline?.backend?.device?.queue;if(q?.onSubmittedWorkDone)await q.onSubmittedWorkDone();return r.pipeline.backend.getName();};
 window.renderTextDsl=async(dsl,region)=>{
   await r.compile(dsl);
   const pass=r.pipeline?.graph?.passes?.find(p=>p.effectFunc==='text');
@@ -283,6 +286,91 @@ try {
             results.push({ name: 'text', label, max: -1, ok: false })
             console.log(`ERR  ${label.padEnd(7)} ${'text'.padEnd(12)} ${String(err.message || err).slice(0, 90).replace(/\s+/g, ' ')}`)
         }
+    }
+
+    // Declaration-derived overlap, accumulated chain/branch radii, and clamped
+    // full-image stitch equality across tile joins and outer edges on both backends.
+    const OVERLAP_CASES = [
+        {
+            name: 'chain_blur_3_5',
+            expectedOverlap: 8,
+            dsl: 'search synth, filter\nnoise().blur(radiusX: 3, radiusY: 3).blur(radiusX: 5, radiusY: 5).write(o0)\nrender(o0)',
+        },
+        {
+            name: 'branch_blur_3_7_join_2',
+            expectedOverlap: 9,
+            dsl: 'search synth, filter, mixer\nnoise().blur(radiusX: 3, radiusY: 3).blendMode(tex: noise().blur(radiusX: 7, radiusY: 7)).blur(radiusX: 2, radiusY: 2).write(o0)\nrender(o0)',
+        },
+    ]
+    for (const [preferWebGPU, label] of [[false, 'WebGL2'], [true, 'WebGPU']]) {
+        for (const c of OVERLAP_CASES) {
+            try {
+                const full = await install(preferWebGPU, FULL, FULL)
+                const ov = await full.page.evaluate(dsl => window.computeProgramOverlap(dsl, { renderScale: 1 }), c.dsl)
+                assert.equal(ov.canTile, true, `${label}/${c.name}: expected canTile=true`)
+                assert.equal(ov.overlap, c.expectedOverlap, `${label}/${c.name}: expected overlap=${c.expectedOverlap}, got ${ov.overlap}`)
+                assert.equal(await full.page.evaluate(d => window.renderDsl(d), c.dsl), label)
+                const fullImg = await capture(full.page)
+                const layout = await full.page.evaluate(({ f, t, o }) => window.computeClampedTileLayout(f, f, t, t, o),
+                    { f: FULL, t: TILE, o: ov.overlap })
+                await full.page.close()
+
+                const stitched = new PNG({ width: FULL, height: FULL })
+                for (const t of layout) {
+                    const tileInst = await install(preferWebGPU, t.renderWidth, t.renderHeight)
+                    assert.equal(await tileInst.page.evaluate(({ d, region }) => window.renderDsl(d, region), {
+                        d: c.dsl,
+                        region: { offset: [t.offsetX, t.offsetY], fullResolution: [FULL, FULL], renderScale: 1 },
+                    }), label)
+                    const tileImg = await capture(tileInst.page)
+                    await tileInst.page.close()
+                    // Copy bottom-origin region [cropX..cropX+regionWidth, cropY..cropY+regionHeight)
+                    // into top-origin PNG coordinates of the full stitched frame.
+                    const srcTopY = t.renderHeight - t.cropY - t.regionHeight
+                    const dstTopY = FULL - t.regionY - t.regionHeight
+                    PNG.bitblt(tileImg, stitched, t.cropX, srcTopY, t.regionWidth, t.regionHeight, t.regionX, dstTopY)
+                }
+                const { max, worst } = interiorMaxDiff(stitched, fullImg, 0)
+                const ok = max === 0
+                results.push({ name: c.name, label, max, ok })
+                console.log(`${ok ? 'PASS' : 'FAIL'} ${label.padEnd(7)} ${c.name.padEnd(24)} overlap=${ov.overlap} fullStitch maxDiff=${max}${worst ? ` @${worst}` : ''}`)
+            } catch (err) {
+                results.push({ name: c.name, label, max: -1, ok: false })
+                console.log(`ERR  ${label.padEnd(7)} ${c.name.padEnd(24)} ${String(err.message || err).slice(0, 90).replace(/\s+/g, ' ')}`)
+            }
+        }
+    }
+
+    // Required WGSL mutation control: ignoring tileOffset on WGSL must compile cleanly and fail WebGPU comparison.
+    {
+        const wgslPath = path.join(repoRoot, 'shaders/effects/synth/noise/wgsl/noise.wgsl')
+        const wgslSrc = fs.readFileSync(wgslPath, 'utf8')
+        const tileOffsetDecl = /\blet\s+tileOffset\s*=\s*uniforms\.data\[\d+\]\.xy;/
+        assert.match(wgslSrc, tileOffsetDecl, 'synth/noise WGSL must bind tileOffset from uniforms')
+        const mutatedWgsl = wgslSrc.replace(tileOffsetDecl, 'let tileOffset = vec2<f32>(0.0, 0.0);')
+        assert.notEqual(mutatedWgsl, wgslSrc, 'WGSL mutation must alter synth/noise tileOffset value')
+        const mutDsl = 'search synth\nnoise().write(o0)\nrender(o0)'
+        const shaderOverrides = { 0: { noise: { wgsl: mutatedWgsl } } }
+
+        const full = await install(true, FULL, FULL)
+        assert.equal(await full.page.evaluate(({ d, so }) => window.renderDsl(d, null, so), { d: mutDsl, so: shaderOverrides }), 'WebGPU')
+        assert.deepEqual(full.errors, [], `WGSL tileOffset mutation must compile cleanly on full render: ${full.errors.join('; ')}`)
+        const fullImg = await capture(full.page)
+        await full.page.close()
+
+        const tileInst = await install(true, TILE, TILE)
+        assert.equal(await tileInst.page.evaluate(({ d, region, so }) => window.renderDsl(d, region, so), {
+            d: mutDsl,
+            region: { offset: OFFSET, fullResolution: [FULL, FULL], renderScale: 1 },
+            so: shaderOverrides,
+        }), 'WebGPU')
+        assert.deepEqual(tileInst.errors, [], `WGSL tileOffset mutation must compile cleanly on tiled render: ${tileInst.errors.join('; ')}`)
+        const tileImg = await capture(tileInst.page)
+        await tileInst.page.close()
+
+        const { max } = interiorMaxDiff(tileImg, cropFromBottomLeft(fullImg, OFFSET, TILE, TILE), 0)
+        assert.ok(max > 0, `WGSL tileOffset mutation must fail tiled-vs-single check on WebGPU (got maxDiff=${max})`)
+        console.log(`PASS WebGPU  wgsl_tileOffset_mutation compiled and rejected (maxDiff=${max})`)
     }
     const failed = results.filter(r => !r.ok)
     assert.equal(failed.length, 0,

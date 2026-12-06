@@ -124,5 +124,21 @@ export default new Effect({
             "format": "rgba8unorm"
         }
     },
-    "defaultProgram": "search filter, synth\n\npattern(type: stripes, scale: 5, rotation: 88, smoothness: 0.001, bgColor: #808080)\n.smooth(type: blur, radius: 4)\n.write(o0)"
+    "defaultProgram": "search filter, synth\n\npattern(type: stripes, scale: 5, rotation: 88, smoothness: 0.001, bgColor: #808080)\n.smooth(type: blur, radius: 4)\n.write(o0)",
+    "tiling": "overlap",
+    "samplingRadius": {
+        "sum": [
+            {
+                "max": [
+                    {
+                        "param": "radius"
+                    },
+                    {
+                        "param": "searchSteps"
+                    }
+                ]
+            },
+            1
+        ]
+    }
 })

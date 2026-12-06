@@ -171,5 +171,7 @@ export default new Effect({
     "openCategories": [
         "general",
         "adjustments"
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "supports whole-frame rotation, scale, offset, flip, and radial zoom blur resamples"
 })

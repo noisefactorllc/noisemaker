@@ -274,5 +274,6 @@ export default new Effect({
     "openCategories": [
         "general",
         "layer 1"
-    ]
+    ],
+    "tiling": "exact"
 })

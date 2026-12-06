@@ -137,7 +137,9 @@ const capabilities = composeCatalogCapabilities({
                 }
             }
         }
-    ]
+    ],
+    "tiling": "none",
+    "tilingReason": "traces full-frame CPU worm overlays onto a screen-sized canvas without tile coordinates"
 })
 
 class Scratches extends Effect {

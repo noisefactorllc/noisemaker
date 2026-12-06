@@ -83,5 +83,6 @@ export default new Effect({
             }
         }
     ],
-    "defaultProgram": "search filter, synth\n\ntestPattern()\n.scroll(speedX: 1, speedY: 1)\n.write(o0)"
+    "defaultProgram": "search filter, synth\n\ntestPattern()\n.scroll(speedX: 1, speedY: 1)\n.write(o0)",
+    "tiling": "exact"
 })

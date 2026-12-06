@@ -92,5 +92,10 @@ export default new Effect({
             "format": "rgba8unorm"
         }
     },
-    "defaultProgram": "search filter, synth\n\nnoise(scaleX: 20, scaleY: 20, octaves: 4)\n  .unsharpMask()\n  .write(o0)"
+    "defaultProgram": "search filter, synth\n\nnoise(scaleX: 20, scaleY: 20, octaves: 4)\n  .unsharpMask()\n  .write(o0)",
+    "tiling": "overlap",
+    "samplingRadius": {
+        "param": "radius",
+        "max": 32
+    }
 })

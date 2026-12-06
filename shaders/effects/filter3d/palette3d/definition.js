@@ -185,5 +185,6 @@ export default new Effect({
         }
     },
     "outputTex3d": "volumeCache",
-    "outputGeo": "inputGeo"
+    "outputGeo": "inputGeo",
+    "tiling": "exact"
 })

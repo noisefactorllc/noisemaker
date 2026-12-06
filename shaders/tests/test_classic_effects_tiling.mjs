@@ -101,7 +101,9 @@ try {
             await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
             await page.setContent('<link rel="icon" href="data:,">')
             await page.evaluate(async ({ baseUrl, backend, effects, full, region, margin, tile }) => {
-                const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
+                const { CanvasRenderer, computeProgramOverlap, computeClampedTileLayout } = await import(`${baseUrl}/shaders/src/index.js`)
+                window.computeProgramOverlap = computeProgramOverlap
+                window.computeClampedTileLayout = computeClampedTileLayout
                 const make = async size => {
                     const canvas = document.createElement('canvas')
                     canvas.width = size
@@ -212,6 +214,24 @@ try {
                     }
                 }
                 return stitched
+            }
+
+            // Verify tiling declarations and whole-image clamped stitch equality
+            // (including all outer edges) for exact classicNoisedeck/noise, and
+            // none-declaration refusal for classicNoisedeck/effects.
+            {
+                const noiseOverlap = await page.evaluate(dsl => window.computeProgramOverlap(dsl, { renderScale: 1 }), noiseDsl)
+                assert.deepEqual({ canTile: noiseOverlap.canTile, overlap: noiseOverlap.overlap }, { canTile: true, overlap: 0 },
+                    `${backend}: classicNoisedeck/noise must declare exact tiling (overlap 0)`)
+                const effectsOverlap = await page.evaluate(dsl => window.computeProgramOverlap(dsl, { renderScale: 1 }), dslFor('blur', 5))
+                assert.equal(effectsOverlap.canTile, false, `${backend}: classicNoisedeck/effects must declare tiling: "none"`)
+                assert.equal(effectsOverlap.overlap, null)
+                const { reference: noiseRef, tiles: noiseTiles } = await page.evaluate(dsl => window.renderCase(dsl, 1), noiseDsl)
+                const noiseStitched = stitch(noiseTiles)
+                const fullDiff = differences(noiseStitched, noiseRef.data)
+                assert.equal(fullDiff.count, 0,
+                    `${backend} classicNoisedeck/noise full-frame stitch (joins + outer edges) must match byte for byte (${fullDiff.count} differ, max ${fullDiff.max})`)
+                console.log(`PASS ${backend} classicNoisedeck/noise full-frame stitch (overlap=0, joins + outer edges)`)
             }
 
             for (const c of cases) {

@@ -77,5 +77,6 @@ export default new Effect({
             }
         }
     ],
-    "defaultProgram": "search filter, synth\n\nsolid(color: #101820)\n  .spookyTicker()\n  .write(o0)"
+    "defaultProgram": "search filter, synth\n\nsolid(color: #101820)\n  .spookyTicker()\n  .write(o0)",
+    "tiling": "exact"
 })
