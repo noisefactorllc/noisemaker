@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { compareSeamFrames, DEFAULT_FRAMES, DEFAULT_SIZE, measureLoopSeam, SETTLE_RENDERS } from './loop-seam.mjs'
 import { readPortableCatalog, readShaderFiles } from './portable-catalog.mjs'
 import { readW25Waves } from './w25-waves.mjs'
-import { effectiveLoopLevel } from '../../shaders/src/runtime/effect-validator.js'
+import { effectiveLoopLevel } from '../../shaders/src/portable/definition.js'
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -145,7 +145,7 @@ export async function scanCatalogLoopTerms(repoRoot = REPO_ROOT) {
 }
 
 /**
- * Check a program with `loopLevel === 'exact'` on WebGL2 and/or WebGPU via W18's
+ * Check a program with `loopLevel === 'exact'` on WebGL2 and/or WebGPU via
  * loop-seam harness (`scripts/lib/loop-seam.mjs`).
  */
 export async function measureExactLoopSeam(dsl, {
@@ -182,7 +182,7 @@ export async function measureExactLoopSeam(dsl, {
  *   2. Execute one evaluation pass with `time = 0.0` (overriding stepTime and draw time) -> frame F0.
  *   3. Reset simulation state and run the same `warmupSteps` identical steps to reach identical S0.
  *   4. Execute one evaluation pass with `time = 1.0` -> frame F1.
- *   5. Compare F0 and F1 using W18's `compareSeamFrames`.
+ *   5. Compare F0 and F1 using `compareSeamFrames`.
  *
  * For stateless effects, renders directly at `time = 0.0` (F0) and `time = 1.0` (F1).
  */
@@ -191,8 +191,10 @@ export async function measureNoiseLoopSeam(dsl, {
     width = DEFAULT_SIZE.width,
     height = DEFAULT_SIZE.height,
     warmupSteps = 2,
-    stepsPerLoop = DEFAULT_FRAMES,
     maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
+    effects = null,
+    meshInputs = [],
+    shared = null,
 } = {}) {
     const requested = backend === 'both' ? BACKENDS : [backend]
     if (!requested.every((name) => BACKENDS.includes(name))) {
@@ -212,13 +214,19 @@ export async function measureNoiseLoopSeam(dsl, {
     const root = REPO_ROOT
     process.env.SHADE_PROJECT_ROOT ??= root
     process.env.SHADE_EFFECTS_DIR ??= path.join(root, 'shaders/effects')
-    const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-    const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
-    let browser
+    const ownsSession = !shared
+    let releaseServer = null
+    let baseUrl = shared?.baseUrl ?? null
+    let browser = shared?.browser ?? null
     const backends = []
 
     try {
-        browser = await launchShaderTestBrowser()
+        if (ownsSession) {
+            const harness = await import('../../vendor/shade-mcp/harness/index.js')
+            releaseServer = harness.releaseServer
+            baseUrl = await harness.acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+            browser = await launchShaderTestBrowser()
+        }
         const browserBuild = browser.version()
         for (const name of requested) {
             const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
@@ -251,14 +259,14 @@ export async function measureNoiseLoopSeam(dsl, {
             try {
                 await page.goto(`${baseUrl}/shaders/tests/blank.html`)
                 await page.setContent(`<style>body{margin:0;background:#000}canvas{display:block}</style><canvas width="${width}" height="${height}"></canvas>`)
-                const setup = await evaluate(setUpNoiseProbe, { baseUrl, backend: name, width, height, dsl })
+                const setup = await evaluate(setUpNoiseProbe, { baseUrl, backend: name, width, height, dsl, effects, meshInputs })
                 failIfErrors('setup')
 
-                await evaluate(runIsolatedPhase, { phase: 0, warmupSteps, stepsPerLoop })
+                const phase0 = await evaluate(runIsolatedPhase, { phase: 0, warmupSteps })
                 failIfErrors('phase0')
                 const first = await readFrame()
 
-                await evaluate(runIsolatedPhase, { phase: 1, warmupSteps, stepsPerLoop })
+                const phase1 = await evaluate(runIsolatedPhase, { phase: 1, warmupSteps })
                 failIfErrors('phase1')
                 const second = await readFrame()
 
@@ -266,6 +274,8 @@ export async function measureNoiseLoopSeam(dsl, {
                 backends.push({
                     backend: name,
                     hasSimulation: setup.hasSimulation,
+                    stepsPerLoop: phase0.stepsPerLoop,
+                    probeSteps: [phase0.probeSteps, phase1.probeSteps],
                     ...comparison,
                     passed: comparison.pixelsAbove2 <= maxPixelsAbove2,
                     gpu: setup.gpu,
@@ -279,10 +289,12 @@ export async function measureNoiseLoopSeam(dsl, {
             }
         }
     } finally {
-        try {
-            await browser?.close()
-        } finally {
-            await releaseServer()
+        if (ownsSession) {
+            try {
+                await browser?.close()
+            } finally {
+                if (releaseServer) await releaseServer()
+            }
         }
     }
 
@@ -295,7 +307,7 @@ export async function measureNoiseLoopSeam(dsl, {
     }
 }
 
-async function setUpNoiseProbe({ baseUrl, backend, width, height, dsl }) {
+async function setUpNoiseProbe({ baseUrl, backend, width, height, dsl, effects, meshInputs }) {
     const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
     const { ProgramState } = await import(`${baseUrl}/demo/shaders/lib/program-state.js`)
     const { UIController } = await import(`${baseUrl}/demo/shaders/lib/demo-ui.js`)
@@ -323,7 +335,8 @@ async function setUpNoiseProbe({ baseUrl, backend, width, height, dsl }) {
         onError: (error) => errors.push(error.message || String(error)),
     })
     const manifest = await r.loadManifest()
-    await r.loadEffects(Object.keys(manifest))
+    const toLoad = Array.isArray(effects) && effects.length > 0 ? effects : Object.keys(manifest)
+    await r.loadEffects(toLoad)
     const image = new Image()
     image.src = `${baseUrl}/demo/shaders/img/testcard.png`
     await image.decode()
@@ -353,6 +366,12 @@ async function setUpNoiseProbe({ baseUrl, backend, width, height, dsl }) {
         }
     }
     await r.render(0)
+    for (const mesh of meshInputs || []) {
+        const loaded = await r.loadOBJFromURL(`${baseUrl}/${mesh.path}`, mesh.mesh)
+        if (!loaded?.success || !loaded.vertexCount) {
+            throw new Error(`Mesh fixture did not load: ${mesh.path} ${loaded?.error || ''}`)
+        }
+    }
     const uploaded = new Set()
     for (const pass of r.pipeline.graph.passes) {
         if (uploaded.has(pass.stepIndex)) continue
@@ -383,7 +402,7 @@ async function setUpNoiseProbe({ baseUrl, backend, width, height, dsl }) {
     return { gpu, hasSimulation: Boolean(r.pipeline?.hasSimulation), settleRenders: 1 }
 }
 
-async function runIsolatedPhase({ phase, warmupSteps, stepsPerLoop }) {
+async function runIsolatedPhase({ phase, warmupSteps }) {
     const { r, errors, hasSimulation } = window.w25LoopProbe
     const settle = () => new Promise((resolve) => setTimeout(resolve, 10))
     const renderOnce = async (t) => {
@@ -399,18 +418,24 @@ async function runIsolatedPhase({ phase, warmupSteps, stepsPerLoop }) {
     if (!hasSimulation) {
         await renderOnce(phase)
         if (errors.length) throw new Error(errors.join('; '))
-        return
+        return { stepsPerLoop: null, probeSteps: 0 }
+    }
+
+    const clock = r.pipeline.clock
+    const loopSteps = clock.stepsPerLoop
+    if (!Number.isInteger(loopSteps) || loopSteps < 1) {
+        throw new Error(`Invalid clock.stepsPerLoop: ${loopSteps}`)
     }
 
     r.pipeline.resetSimulation()
     for (let step = 0; step < warmupSteps; step++) {
-        await renderOnce(step / stepsPerLoop)
+        await renderOnce(step / loopSteps)
     }
 
     // Override stepTime and executeGraphPass time for this single probe step
     // so phase 0 and phase 1 evaluate from bit-identical state S0 without
     // clock.stepTime wrapping phase 1 back to 0.
-    const clock = r.pipeline.clock
+    const stepsBeforeProbe = clock.stepsSinceStart
     const origStepTime = clock.stepTime.bind(clock)
     const origExec = r.pipeline.executeGraphPass.bind(r.pipeline)
     clock.stepTime = () => phase
@@ -419,12 +444,17 @@ async function runIsolatedPhase({ phase, warmupSteps, stepsPerLoop }) {
         return origExec(pass, phase, written)
     }
     try {
-        await renderOnce(warmupSteps / stepsPerLoop)
+        await renderOnce(warmupSteps / loopSteps)
     } finally {
         clock.stepTime = origStepTime
         r.pipeline.executeGraphPass = origExec
     }
+    const probeSteps = clock.stepsSinceStart - stepsBeforeProbe
+    if (probeSteps !== 1) {
+        throw new Error(`Probe render at phase ${phase} advanced clock.stepsSinceStart by ${probeSteps}, expected 1`)
+    }
     if (errors.length) throw new Error(errors.join('; '))
+    return { stepsPerLoop: loopSteps, probeSteps }
 }
 
 /**
@@ -441,22 +471,105 @@ export async function checkEffectLoop(repoRoot, effectId, {
     warmupLoops = 0,
     warmupSteps = 2,
     maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
+    shared = null,
 } = {}) {
     const defPath = path.join(repoRoot, 'shaders/effects', effectId, 'definition.json')
     const def = fs.existsSync(defPath) ? JSON.parse(fs.readFileSync(defPath, 'utf8')) : {}
     const level = levelOverride ?? effectiveLoopLevel(def)
-    if (!dsl) {
-        const casesPath = path.join(repoRoot, 'shaders/tests/fixtures/portable/render-cases.json')
-        const cases = JSON.parse(fs.readFileSync(casesPath, 'utf8')).cases || {}
-        dsl = cases[effectId]?.dsl || def.defaultProgram
-    }
-    if (!dsl) throw new Error(`No DSL program available for ${effectId}`)
+    const casesPath = path.join(repoRoot, 'shaders/tests/fixtures/portable/render-cases.json')
+    const cases = fs.existsSync(casesPath) ? JSON.parse(fs.readFileSync(casesPath, 'utf8')).cases || {} : {}
+    const renderCase = cases[effectId] || null
+    const resolvedDsl = dsl ?? renderCase?.dsl ?? def.defaultProgram
+    if (!resolvedDsl) throw new Error(`No DSL program available for ${effectId}`)
     if (level === 'exact') {
-        const result = await measureExactLoopSeam(dsl, { backend, width, height, frames, warmupLoops, maxPixelsAbove2 })
+        const result = await measureExactLoopSeam(resolvedDsl, { backend, width, height, frames, warmupLoops, maxPixelsAbove2 })
         return { effectId, level, ...result }
     }
-    const result = await measureNoiseLoopSeam(dsl, { backend, width, height, warmupSteps, stepsPerLoop: frames, maxPixelsAbove2 })
+    const result = await measureNoiseLoopSeam(resolvedDsl, {
+        backend,
+        width,
+        height,
+        warmupSteps,
+        maxPixelsAbove2,
+        effects: dsl ? null : (renderCase?.effects ?? null),
+        meshInputs: dsl ? [] : (renderCase?.meshInputs ?? []),
+        shared,
+    })
     return { effectId, level, ...result }
+}
+
+/**
+ * Run the dual-backend loop check across W25's `looping` scope set (or a named
+ * subset of IDs), reusing one browser and static server for `noise`-level checks.
+ */
+export async function checkCatalogLoops(repoRoot = REPO_ROOT, {
+    ids = null,
+    backend = 'both',
+    width = DEFAULT_SIZE.width,
+    height = DEFAULT_SIZE.height,
+    frames = DEFAULT_FRAMES,
+    warmupLoops = 0,
+    warmupSteps = 2,
+    maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
+    log = () => {},
+} = {}) {
+    const waves = readW25Waves(repoRoot)
+    const targetIds = ids ?? waves?.scopeSets?.looping ?? []
+    const [{ launchShaderTestBrowser }, harness] = await Promise.all([
+        import('./shader-test-browser.mjs'),
+        import('../../vendor/shade-mcp/harness/index.js'),
+    ])
+    process.env.SHADE_PROJECT_ROOT ??= repoRoot
+    process.env.SHADE_EFFECTS_DIR ??= path.join(repoRoot, 'shaders/effects')
+    const baseUrl = await harness.acquireServer(0, repoRoot, process.env.SHADE_EFFECTS_DIR)
+    let browser
+    const results = []
+    const failingIds = []
+
+    try {
+        browser = await launchShaderTestBrowser()
+        const shared = { browser, baseUrl }
+        for (const id of targetIds) {
+            try {
+                const res = await checkEffectLoop(repoRoot, id, {
+                    backend,
+                    width,
+                    height,
+                    frames,
+                    warmupLoops,
+                    warmupSteps,
+                    maxPixelsAbove2,
+                    shared,
+                })
+                results.push(res)
+                if (!res.passed) {
+                    failingIds.push(id)
+                    const summary = res.backends.map((b) => `${b.backend}:px>2=${b.pixelsAbove2},max=${b.maxDifference}`).join(' ')
+                    log(`FAIL ${id} [${res.level}] ${summary}`)
+                } else {
+                    log(`ok ${id} [${res.level}]`)
+                }
+            } catch (error) {
+                const message = error?.message || String(error)
+                results.push({ effectId: id, passed: false, error: message, backends: [] })
+                failingIds.push(id)
+                log(`FAIL ${id} [error] ${message}`)
+            }
+        }
+    } finally {
+        try {
+            await browser?.close()
+        } finally {
+            await harness.releaseServer()
+        }
+    }
+
+    failingIds.sort()
+    return {
+        checked: targetIds.length,
+        failingIds,
+        results,
+    }
 }
 
 export { SETTLE_RENDERS }

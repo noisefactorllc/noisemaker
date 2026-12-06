@@ -2,15 +2,17 @@
 /**
  * W25 loop-level check runner.
  *
- *   node scripts/check-w25-loops.mjs --scan
- *   node scripts/check-w25-loops.mjs --write-expected
+ *   node scripts/check-w25-loops.mjs [--backend webgl2|webgpu|both] [--warmup-steps K]
+ *   node scripts/check-w25-loops.mjs --write-expected [--backend both] [--warmup-steps K]
  *   node scripts/check-w25-loops.mjs --effect <id> [--backend webgl2|webgpu|both] [--level noise|exact] [--frames N] [--warmup-steps K]
+ *   node scripts/check-w25-loops.mjs --scan   (advisory static lint only; does not drive the ratchet)
  */
 import fs from 'node:fs'
 import path from 'node:path'
 
 import {
     REPO_ROOT,
+    checkCatalogLoops,
     checkEffectLoop,
     scanCatalogLoopTerms,
 } from './lib/w25-loop-check.mjs'
@@ -28,27 +30,25 @@ function flagValue(name) {
 
 async function main() {
     const writeExpected = process.argv.includes('--write-expected')
+    const scanOnly = process.argv.includes('--scan')
     const effectId = flagValue('--effect')
+    const backend = flagValue('--backend') ?? 'both'
+    const frames = Number.parseInt(flagValue('--frames') ?? '600', 10)
+    const warmupSteps = Number.parseInt(flagValue('--warmup-steps') ?? '2', 10)
 
-    if (writeExpected) {
+    if (scanOnly) {
         const scan = await scanCatalogLoopTerms(REPO_ROOT)
-        const wavePath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
-        const doc = readW25Waves(REPO_ROOT)
-        doc.expectedFailures = {
-            ...(doc.expectedFailures || {}),
-            looping: scan.failingIds,
+        console.log(`Advisory static scan of ${scan.scanned} looping-scope effects: ${scan.failingIds.length} pattern hits`)
+        for (const id of scan.failingIds) {
+            const first = scan.failures.get(id)[0]
+            console.log(`  ${id}: ${first.file}:${first.line} [${first.rule}]`)
         }
-        fs.writeFileSync(wavePath, `${JSON.stringify(doc, null, 2)}\n`)
-        console.log(`Recorded ${scan.failingIds.length} expectedFailures.looping IDs in ${W25_WAVES_RELATIVE}`)
         return
     }
 
     if (effectId) {
-        const backend = flagValue('--backend') ?? 'both'
         const levelOverride = flagValue('--level')
         const dsl = flagValue('--dsl')
-        const frames = Number.parseInt(flagValue('--frames') ?? '600', 10)
-        const warmupSteps = Number.parseInt(flagValue('--warmup-steps') ?? '2', 10)
         const result = await checkEffectLoop(REPO_ROOT, effectId, {
             dsl: dsl ?? undefined,
             levelOverride: levelOverride ?? null,
@@ -61,18 +61,32 @@ async function main() {
         return
     }
 
-    const scan = await scanCatalogLoopTerms(REPO_ROOT)
+    const run = await checkCatalogLoops(REPO_ROOT, {
+        backend,
+        frames,
+        warmupSteps,
+        log: (line) => console.log(line),
+    })
+
+    if (writeExpected) {
+        const wavePath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
+        const doc = readW25Waves(REPO_ROOT)
+        doc.expectedFailures = {
+            ...(doc.expectedFailures || {}),
+            looping: run.failingIds,
+        }
+        fs.writeFileSync(wavePath, `${JSON.stringify(doc, null, 2)}\n`)
+        console.log(`Recorded ${run.failingIds.length} dual-backend expectedFailures.looping IDs in ${W25_WAVES_RELATIVE}`)
+        return
+    }
+
     const waveFile = readW25Waves(REPO_ROOT)
-    const checkProblems = evaluateCheckResults(waveFile, { looping: scan.failingIds })
+    const checkProblems = evaluateCheckResults(waveFile, { looping: run.failingIds })
     const ratchetProblems = await validateW25Ratchet(REPO_ROOT, {
-        checkFailures: { looping: scan.failingIds },
+        checkFailures: { looping: run.failingIds },
     })
     const problems = [...new Set([...checkProblems, ...ratchetProblems])]
-    console.log(`Scanned ${scan.scanned} looping-scope effects: ${scan.failingIds.length} failing IDs`)
-    for (const id of scan.failingIds) {
-        const first = scan.failures.get(id)[0]
-        console.log(`  ${id}: ${first.file}:${first.line} [${first.rule}]`)
-    }
+    console.log(`Checked ${run.checked} looping-scope effects (${backend}): ${run.failingIds.length} failing IDs`)
     if (problems.length > 0) {
         for (const problem of problems) console.error(`FAILED: ${problem}`)
         process.exit(1)

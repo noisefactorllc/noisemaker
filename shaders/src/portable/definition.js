@@ -26,7 +26,7 @@ import {
     UI_CONTROLS, PASS_KEYS, PASS_TYPES, DRAW_MODES, TEXTURE_SPEC_KEYS, FORMATS,
     TEXTURE_FILTERS, RESERVED_KEYS, IDENTIFIER_PATTERN, INERT_PASS_KEYS, INERT_DIM_SPEC_KEYS, INERT_PIPELINE_INPUTS,
     CAPABILITY_ID_PATTERN, CAPABILITY_KEYS, BINDING_KINDS, PACKAGE_ONLY_KEYS,
-    PIPELINE_INPUTS, PIPELINE_OUTPUTS, FEEDBACK_PREFIX,
+    PIPELINE_INPUTS, PIPELINE_OUTPUTS, FEEDBACK_PREFIX, LOOP_LEVELS, DEFAULT_LOOP_LEVEL,
 } from './grammar.js'
 import { validateDeclaredIncludes } from './includes.js'
 import { validateEffectDefinition } from '../runtime/effect-validator.js'
@@ -495,4 +495,14 @@ export function toPortablePackage(declaration) {
         }
     }
     return pkg
+}
+
+/**
+ * Resolve a definition's loop level. A definition without an explicit loopLevel
+ * defaults to `noise`.
+ * @param {object} [definition]
+ * @returns {'noise'|'exact'}
+ */
+export function effectiveLoopLevel(definition) {
+    return LOOP_LEVELS.includes(definition?.loopLevel) ? definition.loopLevel : DEFAULT_LOOP_LEVEL
 }

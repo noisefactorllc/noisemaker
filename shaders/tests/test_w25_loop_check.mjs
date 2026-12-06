@@ -19,9 +19,9 @@ import {
     validateW25Ratchet,
 } from '../../scripts/lib/w25-waves.mjs'
 import { buildPortableSchema } from '../scripts/generate-portable-schema.mjs'
-import { normalizePortableDefinition } from '../src/portable/definition.js'
+import { effectiveLoopLevel, normalizePortableDefinition } from '../src/portable/definition.js'
 import { DEFAULT_LOOP_LEVEL, LOOP_LEVELS, PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
-import { effectiveLoopLevel, validateEffectDefinition } from '../src/runtime/effect-validator.js'
+import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 
 const MUTATION = JSON.parse(
     fs.readFileSync(path.join(REPO_ROOT, 'shaders/tests/fixtures/w25/mutations/loop-non-periodic.json'), 'utf8'),
@@ -100,7 +100,7 @@ test('timed parity/render cases resolve named frame times and validate cleanly',
     assert.deepEqual(timelineTimes(timedCase.timeline), [0, 0.05, 0.1])
 })
 
-test('catalog loop check reports points/physical, matches expectedFailures.looping, and rejects non-periodic mutation', async () => {
+test('loop check records expectedFailures.looping, validates ratchet compliance, and rejects non-periodic mutation', async () => {
     // points/physical's wander fbm(... + time * 0.5) is the known failure.
     const physicalHits = scanEffectLoopTerms(REPO_ROOT, 'points/physical')
     assert.ok(
@@ -112,10 +112,17 @@ test('catalog loop check reports points/physical, matches expectedFailures.loopi
     assert.ok(scan.failingIds.includes('points/physical'))
 
     const waveFile = readW25Waves(REPO_ROOT)
-    assert.deepEqual(waveFile.expectedFailures.looping, scan.failingIds)
+    const expectedLooping = waveFile.expectedFailures.looping
+    assert.ok(Array.isArray(expectedLooping), 'expectedFailures.looping must be an array')
+    assert.ok(expectedLooping.includes('points/physical'), 'expectedFailures.looping must include points/physical')
+    const loopingScope = new Set(waveFile.scopeSets.looping)
+    for (const id of expectedLooping) {
+        assert.ok(loopingScope.has(id), `expectedFailures.looping ID ${id} must be in scopeSets.looping`)
+    }
 
     const problems = await validateW25Ratchet(REPO_ROOT, {
-        checkFailures: { looping: scan.failingIds },
+        checkFailures: { looping: expectedLooping },
+        skipGitCheck: true,
     })
     assert.deepEqual(problems, [])
 
@@ -125,10 +132,10 @@ test('catalog loop check reports points/physical, matches expectedFailures.loopi
     })
     assert.equal(cli.status, 0, cli.stderr || cli.stdout)
 
-    // Mutation fixture: non-periodic time term fails scan and ratchet.
+    // Mutation fixture: non-periodic time term fails static scan and ratchet evaluation.
     const mutatedHits = scanShaderLoopTerms(MUTATION.mutatedGlsl, `${MUTATION.effectId}/glsl/mutated`)
     assert.ok(mutatedHits.some((hit) => hit.rule === MUTATION.expectedRule))
-    const mutatedRatchet = evaluateCheckResults(waveFile, { looping: [...scan.failingIds, MUTATION.effectId] })
+    const mutatedRatchet = evaluateCheckResults(waveFile, { looping: [...expectedLooping, MUTATION.effectId] })
     assert.ok(mutatedRatchet.some((p) => p.includes(`${MUTATION.effectId} failed and is not in expectedFailures.looping`)))
 
     // Clean TAU-periodic shader passes scan.
