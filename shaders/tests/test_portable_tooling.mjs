@@ -1231,6 +1231,7 @@ test('extractTarArchive handles ustar, PAX long paths, GNU long names, and rejec
         fs.mkdirSync(home)
         const gitEnv = { ...isolatedGitEnv(home), PATH: `${poisonBin}${path.delimiter}${previousPath || ''}` }
         execFileSync('git', ['init', '-q', '--template='], { cwd: repo, env: gitEnv })
+        fs.writeFileSync(path.join(repo, '.gitattributes'), '* -text\n')
         fs.mkdirSync(path.join(repo, 'nested'))
         fs.writeFileSync(path.join(repo, 'nested/sample.txt'), 'archived-ok\n')
         execFileSync('git', ['add', '-A'], { cwd: repo, env: gitEnv })
