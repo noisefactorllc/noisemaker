@@ -280,7 +280,17 @@ const capabilities = composeCatalogCapabilities({
         }
     ],
     "tiling": "none",
-    "tilingReason": "reads shared particle state buffers and scatters point primitives across the full frame"
+    "tilingReason": "reads shared particle state buffers and scatters point primitives across the full frame",
+    "cooperatingGroups": [
+        {
+            "group": "particles",
+            "role": "reader",
+            "resources": {
+                "global_xyz": "read",
+                "global_rgba": "read"
+            }
+        }
+    ]
 })
 
 const effect = new class extends Effect {

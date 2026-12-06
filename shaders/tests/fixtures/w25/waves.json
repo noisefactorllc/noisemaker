@@ -3806,7 +3806,8 @@
     ],
     "particles": [],
     "coordinates": [],
-    "camera": []
+    "camera": [],
+    "starters": []
   },
   "noiseRangeTolerances": {
     "classicNoisedeck/moodscape": {

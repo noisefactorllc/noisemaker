@@ -116,7 +116,7 @@ export const TOP_LEVEL_KEYS = /* @__PURE__ */ Object.freeze([
     'textures', 'textures3d', 'shaders', 'uniformLayout', 'uniformLayouts',
     'paramAliases', 'openCategories', 'defaultProgram', 'hidden', 'deprecatedBy',
     'externalTexture', 'externalMesh', 'builtinMeshes', 'outputTex', 'outputTex3d', 'outputGeo',
-    'outputXyz', 'outputVel', 'outputRgba',
+    'outputXyz', 'outputVel', 'outputRgba', 'cooperatingGroups',
     'tiling', 'tilingReason', 'samplingRadius',
     'state', 'uniforms', 'onInit', 'onUpdate', 'onDestroy', 'asyncInit'
 ])
@@ -166,6 +166,13 @@ export const IDENTIFIER_PATTERN = '^[A-Za-z_][A-Za-z0-9_]*$'
 export const CAPABILITY_ID_PATTERN = '^[a-z][a-z0-9-]*/[a-z][a-z0-9-]*$'
 
 export const CAPABILITY_KEYS = /* @__PURE__ */ Object.freeze(['id', 'version', 'options', 'bindings'])
+
+// Cooperating groups: explicit shared-state scope declarations. An effect
+// shares a global_* texture with another effect only when both declare the
+// same group and resource.
+export const COOPERATING_GROUP_KEYS = /* @__PURE__ */ Object.freeze(['group', 'role', 'resources'])
+export const COOPERATING_GROUP_ROLES = /* @__PURE__ */ Object.freeze(['owner', 'writer', 'reader', 'reader-writer', 'host-filled'])
+export const COOPERATING_RESOURCE_ROLES = /* @__PURE__ */ Object.freeze(['read', 'write', 'read-write', 'host-filled'])
 
 // What a declaration binds: a role to a global (parameters) or to a texture
 // the package declares (textures).

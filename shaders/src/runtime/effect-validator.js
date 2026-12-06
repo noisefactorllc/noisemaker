@@ -29,7 +29,14 @@ import {
     TOP_LEVEL_KEYS as TOP_LEVEL_KEY_LIST,
     PIPELINE_INPUTS as PIPELINE_INPUT_LIST,
     PIPELINE_OUTPUTS as PIPELINE_OUTPUT_LIST,
+    COOPERATING_GROUP_KEYS as COOPERATING_GROUP_KEY_LIST,
+    COOPERATING_GROUP_ROLES,
+    COOPERATING_RESOURCE_ROLES,
+    IDENTIFIER_PATTERN,
 } from '../portable/grammar.js'
+
+const COOPERATING_GROUP_KEYS = new Set(COOPERATING_GROUP_KEY_LIST)
+const IDENTIFIER_RE = new RegExp(IDENTIFIER_PATTERN)
 
 // The declaration grammar is shared with the Portable normalizer, the
 // generated schema and the documentation tests (shaders/src/portable/grammar.js).
@@ -1229,6 +1236,50 @@ export function validateEffectDefinition(def) {
     // --- textures ---
     validateTextureMap(source.textures, errors, 'textures')
     validateTextureMap(source.textures3d, errors, 'textures3d')
+
+    // --- cooperating groups ---
+    if (source.cooperatingGroups !== undefined) {
+        if (!Array.isArray(source.cooperatingGroups) || source.cooperatingGroups.length === 0) {
+            errors.push('"cooperatingGroups" must be a non-empty array')
+        } else {
+            const seenGroups = new Set()
+            for (let i = 0; i < source.cooperatingGroups.length; i++) {
+                const entry = source.cooperatingGroups[i]
+                const label = `cooperatingGroups[${i}]`
+                if (!isObj(entry)) {
+                    errors.push(`${label}: must be an object`)
+                    continue
+                }
+                for (const key of Object.keys(entry)) {
+                    if (!COOPERATING_GROUP_KEYS.has(key)) {
+                        errors.push(`${label}: unknown field '${key}'`)
+                    }
+                }
+                if (typeof entry.group !== 'string' || !IDENTIFIER_RE.test(entry.group)) {
+                    errors.push(`${label}: "group" must be a DSL identifier`)
+                } else if (seenGroups.has(entry.group)) {
+                    errors.push(`${label}: duplicate group '${entry.group}'`)
+                } else {
+                    seenGroups.add(entry.group)
+                }
+                if (!COOPERATING_GROUP_ROLES.includes(entry.role)) {
+                    errors.push(`${label}: "role" must be one of ${COOPERATING_GROUP_ROLES.join(', ')}`)
+                }
+                if (!isObj(entry.resources) || Object.keys(entry.resources).length === 0) {
+                    errors.push(`${label}: "resources" must be a non-empty object`)
+                } else {
+                    for (const [texName, access] of Object.entries(entry.resources)) {
+                        if (!texName.startsWith('global_') || texName.length <= 'global_'.length) {
+                            errors.push(`${label}: resource '${texName}' must be a global_* texture name`)
+                        }
+                        if (!COOPERATING_RESOURCE_ROLES.includes(access)) {
+                            errors.push(`${label}: resource '${texName}' role '${String(access)}' must be one of ${COOPERATING_RESOURCE_ROLES.join(', ')}`)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // --- shaders ---
     if (source.shaders !== undefined) {

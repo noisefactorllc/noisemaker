@@ -182,5 +182,16 @@ export default new Effect({
     "outputVel": "global_vel",
     "outputRgba": "global_rgba",
     "tiling": "none",
-    "tilingReason": "writes shared particle state buffers (global_xyz, global_vel, global_rgba)"
+    "tilingReason": "writes shared particle state buffers (global_xyz, global_vel, global_rgba)",
+    "cooperatingGroups": [
+        {
+            "group": "particles",
+            "role": "owner",
+            "resources": {
+                "global_xyz": "read-write",
+                "global_vel": "read-write",
+                "global_rgba": "read-write"
+            }
+        }
+    ]
 })

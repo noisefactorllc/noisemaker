@@ -184,6 +184,17 @@ export default new Effect({
     "outputRgba": "global_rgba",
     "tiling": "none",
     "tilingReason": "reads and writes shared particle state buffers",
+    "cooperatingGroups": [
+        {
+            "group": "particles",
+            "role": "reader-writer",
+            "resources": {
+                "global_xyz": "read-write",
+                "global_vel": "read-write",
+                "global_rgba": "read-write"
+            }
+        }
+    ],
     "paramAliases": {
         "fieldTex": "heightTex"
     }

@@ -2344,6 +2344,38 @@
           "wgsl"
         ]
       }
+    },
+    {
+      "id": "grammar-cooperating-groups",
+      "kind": "positive",
+      "definition": {
+        "cooperatingGroups": [
+          {
+            "group": "loop",
+            "role": "reader",
+            "resources": {
+              "global_accum": "read"
+            }
+          }
+        ],
+        "passes": {
+          "main": {
+            "program": "main",
+            "inputs": {
+              "accumTex": "global_accum"
+            },
+            "outputs": {
+              "fragColor": "outputTex"
+            }
+          }
+        }
+      },
+      "shaders": {
+        "main": [
+          "glsl",
+          "wgsl"
+        ]
+      }
     }
   ],
   "descriptorFixtures": [

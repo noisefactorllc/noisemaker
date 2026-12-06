@@ -1703,7 +1703,8 @@ export class Pipeline {
     isVolumeSizeUniform(name) {
         return name === 'volumeSize' ||
                name.startsWith('volumeSize_chain_') ||
-               name.startsWith('volumeSize_node_')
+               name.startsWith('volumeSize_node_') ||
+               name.startsWith('volumeSize_id_')
     }
 
     /**

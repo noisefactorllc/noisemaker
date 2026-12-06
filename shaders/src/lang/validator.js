@@ -2494,10 +2494,8 @@ export function validate(ast, options = {}) {
                 }
                 // Use the already-resolved isStarter, not getStarterInfo which uses the bare name
                 const starterHasInput = !!(isStarter && current !== null)
-                const fromInput = starterHasInput ? null : current
-                if (starterHasInput) {
-                    pushDiag('S005', original)
-                }
+                const fromInput = current
+                const authoredInputs = starterHasInput ? [] : null
                 const args = {}
                 // Sidecar map remembering the source form of each arg
                 // (e.g. 'array' when the source was a literal `[…]`).
@@ -2524,6 +2522,10 @@ export function validate(ast, options = {}) {
                     }
                     let node = substitute(binding.node)
                     const argKey = def.name
+                    if (authoredInputs && binding.node !== undefined &&
+                        (def.type === 'surface' || def.type === 'volume' || def.type === 'geometry')) {
+                        authoredInputs.push(def.name)
+                    }
                     if (kw && kw[def.name] !== undefined) seen.add(def.name)
                     if (node?.type === 'Chain' && node.chain.some(entry => entry.type !== 'Call')) {
                         pushDiag('S001', node.chain[0], `Chain for argument '${def.name}' in ${call.name}() may contain only effect calls`)
@@ -3192,6 +3194,10 @@ export function validate(ast, options = {}) {
                 if (randomSources) { step.randomSources = randomSources }
                 if (authoredSeeds.length) { step.authoredSeeds = authoredSeeds }
                 if (inheritedSeeds) { step.inheritedSeeds = inheritedSeeds }
+                if (starterHasInput) {
+                    step.inlineStarter = true
+                    if (authoredInputs.length) { step.authoredInputs = authoredInputs }
+                }
                 // The values a let call compiled to, so a save can tell which
                 // a host has changed in place since. Not enumerable.
                 if (step.letCall) {

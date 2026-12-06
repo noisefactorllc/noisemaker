@@ -1479,7 +1479,7 @@ Common Errors
 ^^^^^^^^^^^^^
 
 
-* **S005 (Illegal chain structure):** Generator functions (like ``noise`` and ``solid``) must appear at the start of a chain. They cannot consume an existing chain output.
+* **S005 (Illegal chain structure):** A non-starter effect cannot begin a chain without an upstream source (use a starter or ``read()`` first), and ``write()``/``write3d()`` require an upstream input. Starters may appear at the start of a chain or inline after another effect, where the received image fills the starter's first unset input of matching kind (or replaces the chain image if none is unset).
 * **S006 (Starter chain missing write):** Generator-driven chains must end with ``.write()`` to produce a reusable surface.
 * **S007 (Deprecated parameter alias):** The parameter has a new name. The previous name still works. Use the current name.
 * **S008 (Deprecated effect):** A newer effect replaces this effect, but the previous effect still works. Use the current name.

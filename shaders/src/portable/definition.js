@@ -26,6 +26,7 @@ import {
     UI_CONTROLS, PASS_KEYS, PASS_TYPES, DRAW_MODES, TEXTURE_SPEC_KEYS, FORMATS,
     TEXTURE_FILTERS, RESERVED_KEYS, IDENTIFIER_PATTERN, INERT_PASS_KEYS, INERT_DIM_SPEC_KEYS, INERT_PIPELINE_INPUTS,
     CAPABILITY_ID_PATTERN, CAPABILITY_KEYS, BINDING_KINDS, PACKAGE_ONLY_KEYS,
+    COOPERATING_GROUP_KEYS, COOPERATING_GROUP_ROLES, COOPERATING_RESOURCE_ROLES,
     PIPELINE_INPUTS, PIPELINE_OUTPUTS, FEEDBACK_PREFIX, LOOP_LEVELS, DEFAULT_LOOP_LEVEL,
 } from './grammar.js'
 import { validateDeclaredIncludes } from './includes.js'
@@ -199,6 +200,45 @@ function checkTextures(textures, field, diagnostics) {
 // The structure of the capability declarations, and that each binding names a
 // global or a texture of the package. Whether a capability accepts the
 // options and bindings is the descriptor's to say (./descriptor.js).
+function checkCooperatingGroups(groups, diagnostics) {
+    if (groups === undefined) return
+    if (!Array.isArray(groups) || groups.length === 0) {
+        diagnostics.push(diagnostic('invalid-value', 'cooperatingGroups', 'cooperatingGroups must be a non-empty array of group declarations'))
+        return
+    }
+    const seenGroups = new Set()
+    groups.forEach((entry, index) => {
+        const path = `cooperatingGroups.${index}`
+        if (!isRecord(entry)) {
+            diagnostics.push(diagnostic('invalid-value', path, `${path} must be an object`))
+            return
+        }
+        unknownFields(entry, COOPERATING_GROUP_KEYS, path, diagnostics, 'a cooperating group declaration')
+        if (typeof entry.group !== 'string' || !IDENTIFIER.test(entry.group)) {
+            diagnostics.push(diagnostic('invalid-value', `${path}.group`, `${path}.group must be a DSL identifier`))
+        } else if (seenGroups.has(entry.group)) {
+            diagnostics.push(diagnostic('duplicate-group', `${path}.group`, `${path}.group declares '${entry.group}' more than once`))
+        } else {
+            seenGroups.add(entry.group)
+        }
+        if (!COOPERATING_GROUP_ROLES.includes(entry.role)) {
+            diagnostics.push(diagnostic('invalid-value', `${path}.role`, `${path}.role must be one of ${COOPERATING_GROUP_ROLES.join(', ')}`))
+        }
+        if (!isRecord(entry.resources) || Object.keys(entry.resources).length === 0) {
+            diagnostics.push(diagnostic('invalid-value', `${path}.resources`, `${path}.resources must be a non-empty object mapping global_* texture names to roles`))
+            return
+        }
+        for (const [texName, access] of Object.entries(entry.resources)) {
+            if (!texName.startsWith('global_') || texName.length <= 'global_'.length) {
+                diagnostics.push(diagnostic('invalid-name', `${path}.resources.${texName}`, `${path}.resources.${texName} must be a global_* texture name`))
+            }
+            if (!COOPERATING_RESOURCE_ROLES.includes(access)) {
+                diagnostics.push(diagnostic('invalid-value', `${path}.resources.${texName}`, `${path}.resources.${texName} must be one of ${COOPERATING_RESOURCE_ROLES.join(', ')}`))
+            }
+        }
+    })
+}
+
 function checkCapabilities(capabilities, declared, diagnostics) {
     if (capabilities === undefined) return
     if (!Array.isArray(capabilities)) {
@@ -436,6 +476,7 @@ export function normalizePortableDefinition(pkg, { loadedShaders = false } = {})
     checkGlobals(declared.globals, diagnostics)
     checkTextures(declared.textures, 'textures', diagnostics)
     checkTextures(declared.textures3d, 'textures3d', diagnostics)
+    checkCooperatingGroups(declared.cooperatingGroups, diagnostics)
     checkCapabilities(declared.capabilities, declared, diagnostics)
     validateDeclaredIncludes(declared.includes, diagnostics)
     const passes = normalizePasses(declared.passes, diagnostics)

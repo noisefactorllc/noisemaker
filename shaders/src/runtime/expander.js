@@ -79,29 +79,65 @@ function resolveGlobalSurfaceRef(name) {
     return name
 }
 
-/** Find globals deliberately shared by different effects in a chain. */
-function collectGlobalTextureUsers(chain) {
-    const users = new Map()
-    const effects = new Set(chain.filter(step => !step.builtin && step.args?._skip !== true)
-        .map(step => getEffect(step.op)).filter(Boolean))
-    for (const effect of effects) {
-        const refs = [
-            ...Object.keys(effect.textures || {}),
-            ...Object.keys(effect.textures3d || {}),
-            ...Object.values(effect.globals || {}).map(spec => spec.default),
-            effect.outputTex, effect.outputTex3d, effect.outputGeo,
-            effect.outputXyz, effect.outputVel, effect.outputRgba
-        ]
-        for (const pass of effect.passes || []) {
-            refs.push(...Object.values(pass.inputs || {}), ...Object.values(pass.outputs || {}))
-        }
-        for (const ref of refs) {
-            if (typeof ref !== 'string' || !ref.startsWith('global_')) continue
-            if (!users.has(ref)) users.set(ref, new Set())
-            users.get(ref).add(effect)
+/**
+ * Look up a declared cooperating-group resource entry on an effect definition.
+ * Effects share a `global_*` texture only when they declare the same group and
+ * resource in `cooperatingGroups`.
+ */
+function findCooperatingGroupResource(effectDef, texName) {
+    const groups = effectDef?.cooperatingGroups
+    if (!Array.isArray(groups)) return null
+    for (const entry of groups) {
+        if (entry?.resources && Object.prototype.hasOwnProperty.call(entry.resources, texName)) {
+            return {
+                group: entry.group,
+                role: entry.role,
+                resourceRole: entry.resources[texName]
+            }
         }
     }
-    return users
+    return null
+}
+
+const GROUP_OWNER_ROLES = new Set(['owner', 'writer', 'host-filled'])
+
+/**
+ * Scan a chain to resolve each non-particle cooperating group's scope ID and
+ * owner metadata. When the group's owner/writer/host-filled member carries an
+ * `_id:`, the group keys its shared state under that element's identity key;
+ * otherwise it keeps the chain scope ID.
+ */
+function collectChainCooperatingGroups(chain, chainScopeId) {
+    const groups = new Map()
+    for (const step of chain) {
+        if (step.builtin || step.args?._skip === true || step.scene) continue
+        const effectDef = getEffect(step.op)
+        if (!effectDef?.cooperatingGroups) continue
+        const identity = typeof step.args?._id === 'string' && !step.idDuplicate ? elementIdentity(step) : null
+        const stateKey = identity !== null ? elementStateKey(identity, step.op) : null
+        for (const entry of effectDef.cooperatingGroups) {
+            if (!entry || entry.group === 'particles') continue
+            const existing = groups.get(entry.group)
+            const isOwner = GROUP_OWNER_ROLES.has(entry.role)
+            if (!existing) {
+                groups.set(entry.group, {
+                    group: entry.group,
+                    scopeId: isOwner && stateKey ? stateKey : chainScopeId,
+                    ownerStep: isOwner ? step.temp : null,
+                    ownerOp: isOwner ? step.op : null,
+                    ownerIdentity: isOwner ? identity : null,
+                    ownerKey: isOwner ? stateKey : null
+                })
+            } else if (isOwner && existing.ownerStep === null) {
+                if (stateKey) existing.scopeId = stateKey
+                existing.ownerStep = step.temp
+                existing.ownerOp = step.op
+                existing.ownerIdentity = identity
+                existing.ownerKey = stateKey
+            }
+        }
+    }
+    return groups
 }
 
 /**
@@ -192,8 +228,10 @@ export function expand(compilationResult, options = {}) {
     const textureSpecs = {} // nodeId_texName -> { width, height, format, is3D?, depth? }
     // id -> { op, key, state: { name: keyed name } } for each element keyed by its `_id:`
     const elementKeys = {}
-    // step index -> { op, state: { name: key } }: each element's own state, keyed or by position
+    // step index -> { op, state: { name: key }, shared?: { name: binding } }:
+    // each element's own state and references to shared cooperating-group owners
     const stepStateKeys = {}
+    const cooperatingBindings = []
     const textureMap = new Map() // logical_id -> virtual_texture_id
     const writtenVolumes = new Map() // exported volume -> source sizing uniform
     const readVolumes = new Map() // reader sizing scope -> volume and preceding writer
@@ -241,9 +279,11 @@ export function expand(compilationResult, options = {}) {
         let lastInlineWriteTarget = null  // Track the last inline write target to avoid redundant final blit
 
         // Track the current particle pipeline scope. When an effect creates particle
-        // textures (has outputXyz), it becomes the scope owner. All global_ particle
-        // textures get suffixed with this ID for isolation between multiple pipelines.
+        // textures (declares `particles` owner / outputXyz), it becomes the scope owner.
+        // Shared particle surfaces (`global_xyz`, `global_vel`, `global_rgba`) suffix
+        // with this ID; behavior and renderer private textures keep their own instance scope.
         let currentParticlePipelineId = null
+        let currentParticleOwner = null
         // Forwarded particle pipeline surfaces set on the owning emitter (render/pointsEmit).
         // Inherited by downstream behaviors unless a behavior explicitly overrides the surface;
         // reset whenever a new emitter starts a particle pipeline so earlier emitters never leak.
@@ -257,8 +297,9 @@ export function expand(compilationResult, options = {}) {
         const pipelineUniforms = {}
         const chainScopeId = `chain_${compilationResult.plans.indexOf(plan)}`
         const volumeSizeParam = `volumeSize_${chainScopeId}`
-        const globalTextureUsers = collectGlobalTextureUsers(plan.chain)
-        const seenEffects = new Set()
+        let currentVolumeSizeParam = volumeSizeParam
+        const chainCooperatingGroups = collectChainCooperatingGroups(plan.chain, chainScopeId)
+        const seenPrivateGlobals = new Map() // private global_* name -> first nodeId that claimed chainScopeId
         const sizeParamOwners = new Map() // chain-scoped sizing param -> first node that sizes from it
 
         for (const step of plan.chain) {
@@ -298,9 +339,10 @@ export function expand(compilationResult, options = {}) {
                 if (currentInput3d) {
                     // Preserve the writer visible at this read. A later filter
                     // may rewrite the same surface without becoming its size owner.
-                    readVolumes.set(volumeSizeParam, { surface: currentInput3d, writer: volume })
+                    currentVolumeSizeParam = volumeSizeParam
+                    readVolumes.set(currentVolumeSizeParam, { surface: currentInput3d, writer: volume })
                     pipelineUniforms.volumeSize = volume?.value ?? 64
-                    pipelineUniforms[volumeSizeParam] = pipelineUniforms.volumeSize
+                    pipelineUniforms[currentVolumeSizeParam] = pipelineUniforms.volumeSize
                 }
                 // Register the read3d output so subsequent steps can find it via step.from
                 const nodeId = `node_${step.temp}`
@@ -367,7 +409,7 @@ export function expand(compilationResult, options = {}) {
                         textureSpecs[targetVol] = { ...textureSpecs[currentInput3d] }
                     }
                     if (pipelineUniforms.volumeSize !== undefined) {
-                        writtenVolumes.set(targetVol, { param: volumeSizeParam, value: pipelineUniforms.volumeSize })
+                        writtenVolumes.set(targetVol, { param: currentVolumeSizeParam, value: pipelineUniforms.volumeSize })
                     }
 
                     // Only add blit if the current input is not already the target
@@ -481,23 +523,74 @@ export function expand(compilationResult, options = {}) {
             const elementState = stateKey ? (elementKeys[identity] = { op: step.op, key: stateKey, state: {} }).state : null
             // Each element's own state names, keyed or by position, for a host
             // that moves an element's state as it names it (stateKeysOf()).
-            const ownState = (stepStateKeys[step.temp] = { op: step.op, state: {} }).state
+            const stepRecord = (stepStateKeys[step.temp] = { op: step.op, state: {} })
+            const ownState = stepRecord.state
             const recordState = (name, keyed, own) => {
                 if (own) ownState[name] = keyed
                 if (elementState && keyed.includes(stateKey)) elementState[name] = keyed
             }
-            // Preserve legacy IDs for the first instance. Repeated private state
-            // gets a node suffix; cooperating effects retain the shared chain scope.
-            const instanceScopeId = stateKey ?? (seenEffects.has(effectDef) ? `${chainScopeId}_${nodeId}` : chainScopeId)
-            seenEffects.add(effectDef)
-            const ownedTextures = new Set([
-                ...Object.keys(effectDef.textures || {}),
-                ...Object.keys(effectDef.textures3d || {}),
-                ...(effectDef.passes || []).flatMap(pass => Object.values(pass.outputs || {}))
-            ])
-            // Read-only globals can be external uploads, whose bindings retain chain IDs.
-            const isPrivateGlobal = texName => ownedTextures.has(texName) && globalTextureUsers.get(texName)?.size === 1
-            const globalScope = texName => isPrivateGlobal(texName) ? instanceScopeId : chainScopeId
+            const recordSharedBinding = (texName, groupMeta, virtualTexId) => {
+                if (!stepRecord.shared) stepRecord.shared = {}
+                if (!stepRecord.shared[texName]) {
+                    const entry = {
+                        step: step.temp,
+                        op: step.op,
+                        identity,
+                        group: groupMeta.group,
+                        role: groupMeta.role,
+                        resource: texName,
+                        resourceRole: groupMeta.resourceRole,
+                        ownerStep: groupMeta.ownerStep ?? null,
+                        ownerOp: groupMeta.ownerOp ?? null,
+                        ownerIdentity: groupMeta.ownerIdentity ?? null,
+                        ownerKey: groupMeta.ownerKey ?? null,
+                        key: virtualTexId
+                    }
+                    stepRecord.shared[texName] = entry
+                    cooperatingBindings.push(entry)
+                }
+            }
+
+            // Check if this effect CREATES particle textures (declares `particles` owner
+            // or declares global_xyz in textures). Only the creator starts a new particle scope.
+            const createsParticleTextures = Boolean(effectDef.textures && effectDef.textures.global_xyz)
+            if (createsParticleTextures) {
+                currentParticlePipelineId = stateId
+                currentParticleOwner = {
+                    ownerStep: step.temp,
+                    ownerOp: step.op,
+                    ownerIdentity: identity,
+                    ownerKey: stateKey
+                }
+                // Reset particle input variables - new pipeline starts fresh
+                currentInputXyz = null
+                currentInputVel = null
+                currentInputRgba = null
+            }
+
+            // Resolve a private global_* texture's scope for this node. Name matching
+            // alone never shares state: the first node to claim a private global_* name
+            // in a chain keeps the legacy chain scope (unless keyed by `_id:`), and any
+            // later node — of the same or another effect — gets its own isolated scope.
+            const nodePrivateScopes = new Map()
+            const privateGlobalScope = (texName) => {
+                if (stateKey) return stateKey
+                if (nodePrivateScopes.has(texName)) return nodePrivateScopes.get(texName)
+                const claimant = seenPrivateGlobals.get(texName)
+                let scope
+                if (claimant === undefined || claimant === nodeId) {
+                    seenPrivateGlobals.set(texName, nodeId)
+                    scope = chainScopeId
+                } else {
+                    scope = `${chainScopeId}_${nodeId}`
+                }
+                nodePrivateScopes.set(texName, scope)
+                return scope
+            }
+
+            const isDeclaredSharedGlobal = (texName) => findCooperatingGroupResource(effectDef, texName) !== null
+            const isPrivateGlobal = (texName) => !isDeclaredSharedGlobal(texName)
+
             // The first node to size private state from a param keeps the legacy
             // chain-scoped name; any other node, of the same or another effect, gets its own.
             const claimSizeParam = (scopedParam, isPrivate) => {
@@ -507,33 +600,101 @@ export function expand(compilationResult, options = {}) {
                     ? `${scopedParam}_${nodeId}` : scopedParam
             }
 
-            // Helper to scope particle textures to current pipeline
-            const scopeParticleTex = (texName) => {
-                if (!currentParticlePipelineId) return texName
-                if (/^global_(xyz|vel|rgba|points_trail|life_data|[a-z]+_base_color)$/.test(texName)) {
-                    return `${texName}_${currentParticlePipelineId}`
+            // Resolve a global_* texture name using explicit cooperatingGroups only.
+            const resolveGlobalTex = (texName) => {
+                const groupDecl = findCooperatingGroupResource(effectDef, texName)
+                if (groupDecl) {
+                    if (groupDecl.group === 'particles') {
+                        const scopeId = currentParticlePipelineId || privateGlobalScope(texName)
+                        const virtualTexId = `${texName}_${scopeId}`
+                        const isOwner = groupDecl.role === 'owner' || Boolean(createsParticleTextures) || !currentParticlePipelineId
+                        recordState(texName, virtualTexId, isOwner)
+                        if (!isOwner && currentParticleOwner) {
+                            recordSharedBinding(texName, { ...groupDecl, ...currentParticleOwner }, virtualTexId)
+                        }
+                        return virtualTexId
+                    }
+                    const groupInfo = chainCooperatingGroups.get(groupDecl.group)
+                    const scopeId = groupInfo?.scopeId ?? chainScopeId
+                    const virtualTexId = `${texName}_${scopeId}`
+                    const isOwner = GROUP_OWNER_ROLES.has(groupDecl.role)
+                    recordState(texName, virtualTexId, isOwner)
+                    if (!isOwner) {
+                        recordSharedBinding(texName, {
+                            ...groupDecl,
+                            ownerStep: groupInfo?.ownerStep ?? null,
+                            ownerOp: groupInfo?.ownerOp ?? null,
+                            ownerIdentity: groupInfo?.ownerIdentity ?? null,
+                            ownerKey: groupInfo?.ownerKey ?? null
+                        }, virtualTexId)
+                    }
+                    return virtualTexId
                 }
-                return texName
+                const virtualTexId = `${texName}_${privateGlobalScope(texName)}`
+                recordState(texName, virtualTexId, true)
+                return virtualTexId
             }
 
-            // Particle scoping takes priority over private state and shared chain state.
             const scopeChainTex = (texName) => {
-                const particleResult = scopeParticleTex(texName)
-                if (particleResult !== texName) return particleResult
                 if (texName.startsWith('global_')) {
-                    return `${texName}_${globalScope(texName)}`
+                    return resolveGlobalTex(texName)
                 }
                 return texName
             }
 
-            // Track scoped params for this node's particle textures
+            // Inline starter input binding (D24 item 7 B): when a starter appears inline
+            // after an upstream step, the received image fills its first unset input of
+            // matching kind (surface / volume / geometry) in definition order without
+            // overriding authored arguments.
+            const inlineBoundInputs = new Map()
+            let inlineBoundVolume = false
+            let inlineBoundGeo = false
+            if (step.inlineStarter && step.from !== null) {
+                const prevNodeId = `node_${step.from}`
+                const upstream2d = textureMap.get(`${prevNodeId}_out`) ?? currentInput
+                const upstream3d = textureMap.get(`${prevNodeId}_out3d`) ?? currentInput3d
+                const upstreamGeo = textureMap.get(`${prevNodeId}_outGeo`) ?? currentInputGeo
+                const authoredSet = new Set(step.authoredInputs || [])
+                let bound2d = false
+                for (const [globalName, def] of Object.entries(effectDef.globals || {})) {
+                    if (!def || authoredSet.has(globalName)) continue
+                    if (def.type === 'surface' && !bound2d && upstream2d) {
+                        inlineBoundInputs.set(globalName, upstream2d)
+                        bound2d = true
+                    } else if (def.type === 'volume' && !inlineBoundVolume && upstream3d) {
+                        inlineBoundInputs.set(globalName, upstream3d)
+                        inlineBoundVolume = true
+                    } else if (def.type === 'geometry' && !inlineBoundGeo && upstreamGeo) {
+                        inlineBoundInputs.set(globalName, upstreamGeo)
+                        inlineBoundGeo = true
+                    }
+                }
+            }
+
+            // Determine whether this step owns its own volumeSize scope (3D producer /
+            // inline 3D starter that is not inheriting an upstream 3D chain).
+            const declaresVolumeSize = Boolean(effectDef.globals?.volumeSize)
+            const inheritsUpstreamVolumeSize = Boolean(
+                declaresVolumeSize &&
+                currentInput3d &&
+                !step.inlineStarter &&
+                pipelineUniforms['volumeSize'] !== undefined
+            )
+            const ownsVolumeSize = Boolean(declaresVolumeSize && !inheritsUpstreamVolumeSize)
+            let stepVolumeSizeParam = currentVolumeSizeParam
+            if (ownsVolumeSize) {
+                if (stateKey) {
+                    stepVolumeSizeParam = `volumeSize_${stateKey}`
+                } else {
+                    stepVolumeSizeParam = claimSizeParam(volumeSizeParam, true)
+                }
+                currentVolumeSizeParam = stepVolumeSizeParam
+            }
+
+            // Track scoped params for this node's textures
             // Maps original param names to scoped names (e.g., 'stateSize' -> 'stateSize_node_1')
             const scopedParamMap = new Map()
 
-            // Check if this effect CREATES particle textures (declares global_xyz in textures).
-            // This distinguishes pointsEmit (creates textures) from middleware like life/flow
-            // (which just pass through via outputXyz). Only the creator starts a new pipeline scope.
-            const createsParticleTextures = effectDef.textures && effectDef.textures.global_xyz
             const resolveSurfaceArg = (arg) => {
                 if (arg == null) return null
                 if (arg.kind === 'temp') return textureMap.get(`node_${arg.index}_out`) ?? null
@@ -550,11 +711,6 @@ export function expand(compilationResult, options = {}) {
                 return null
             }
             if (createsParticleTextures) {
-                currentParticlePipelineId = stateId
-                // Reset particle input variables - new pipeline starts fresh
-                currentInputXyz = null
-                currentInputVel = null
-                currentInputRgba = null
                 // Reset forwarded emitter surfaces and active flags so earlier emitters cannot leak
                 currentParticleHeightTex = null
                 currentParticleDiffuseTex = null
@@ -562,24 +718,23 @@ export function expand(compilationResult, options = {}) {
                 currentParticleDiffuseActive = 0
                 delete pipelineUniforms.fieldActive
                 delete pipelineUniforms.diffuseActive
-                if (step.args) {
-                    if (Object.prototype.hasOwnProperty.call(step.args, 'heightTex')) {
-                        const resolved = resolveSurfaceArg(step.args.heightTex)
-                        if (resolved) {
-                            currentParticleHeightTex = resolved
-                            currentParticleFieldActive = 1
-                        }
-                    }
-                    if (Object.prototype.hasOwnProperty.call(step.args, 'diffuseTex')) {
-                        const resolved = resolveSurfaceArg(step.args.diffuseTex)
-                        if (resolved) {
-                            currentParticleDiffuseTex = resolved
-                            currentParticleDiffuseActive = 1
-                        }
-                    }
+                const heightResolved = inlineBoundInputs.get('heightTex') ??
+                    (step.args && Object.prototype.hasOwnProperty.call(step.args, 'heightTex')
+                        ? resolveSurfaceArg(step.args.heightTex)
+                        : null)
+                if (heightResolved) {
+                    currentParticleHeightTex = heightResolved
+                    currentParticleFieldActive = 1
+                }
+                const diffuseResolved = inlineBoundInputs.get('diffuseTex') ??
+                    (step.args && Object.prototype.hasOwnProperty.call(step.args, 'diffuseTex')
+                        ? resolveSurfaceArg(step.args.diffuseTex)
+                        : null)
+                if (diffuseResolved) {
+                    currentParticleDiffuseTex = diffuseResolved
+                    currentParticleDiffuseActive = 1
                 }
             }
-
             // Compile-time defines: globals declared with `define: 'MACRO_NAME'` become
             // preprocessor #defines (GLSL) / module-scope const (WGSL) instead of runtime
             // uniforms. Their value is baked into the shader source at compile time, and
@@ -647,44 +802,26 @@ export function expand(compilationResult, options = {}) {
             if (effectDef.textures) {
                 for (const [texName, spec] of Object.entries(effectDef.textures)) {
                     let virtualTexId
-                    const isParticleTex = /^global_(xyz|vel|rgba|points_trail|life_data|[a-z]+_base_color)$/.test(texName)
-                    const shouldScopeAsParticle = isParticleTex && currentParticlePipelineId
-                    const shouldScopeAsChain = texName.startsWith('global_') && !isParticleTex
+                    const groupDecl = texName.startsWith('global_') ? findCooperatingGroupResource(effectDef, texName) : null
+                    const isSharedParticleTex = Boolean(groupDecl && groupDecl.group === 'particles')
+                    const shouldScopeAsParticle = isSharedParticleTex && currentParticlePipelineId
+                    const shouldScopeAsChain = texName.startsWith('global_') && !isSharedParticleTex
 
                     if (texName.startsWith('global_')) {
                         virtualTexId = scopeChainTex(texName)
                     } else {
                         // Node-local texture - add node prefix
                         virtualTexId = `${stateId}_${texName}`
+                        recordState(texName, virtualTexId, true)
                     }
-                    // In a particle pipeline its creator owns a particle texture;
-                    // outside one, it is keyed as any other private global.
-                    recordState(texName, virtualTexId, !texName.startsWith('global_') ||
-                        (shouldScopeAsParticle ? Boolean(createsParticleTextures) : isPrivateGlobal(texName)))
 
-                    // When scoping textures to a pipeline or chain, we must also scope
-                    // any param references in width/height. Otherwise all pipelines/chains
-                    // would share the same param lookup (e.g., 'stateSize') and get the same size.
-                    // We scope the param name (e.g., 'stateSize' -> 'stateSize_node_1' or
-                    // 'stateSize' -> 'stateSize_chain_0') so each scope's textures look up their
-                    // own uniform.
-                    //
-                    // For node-local textures that reference stateSize, we also need to scope
-                    // the param when in a particle pipeline, so textures match particle state size.
-                    //
-                    // Even outside particle pipelines, node-local textures that reference a
-                    // sizing param (e.g. noise3d's volumeCache referencing volumeSize) must
-                    // be scoped so two chains with different volumeSize don't collide on a
-                    // single shared lookup key. Within-chain inheritance is preserved because
-                    // pipelineUniforms still propagates the unscoped value through the chain;
-                    // the scoped variant rides along on the same propagation.
                     const dimReferencesParam = (dim) =>
                         typeof dim === 'object' && dim !== null &&
                         (dim.param !== undefined || dim.screenDivide !== undefined)
                     const hasParamRef = dimReferencesParam(spec.width) || dimReferencesParam(spec.height)
                     let resolvedSpec = { ...spec }
                     const shouldScopeParams = shouldScopeAsParticle || shouldScopeAsChain ||
-                        (currentParticlePipelineId && !texName.startsWith('global_')) ||
+                        (currentParticlePipelineId && hasParamRef) ||
                         hasParamRef
                     if (shouldScopeParams) {
                         const scopeSuffix = shouldScopeAsParticle ? currentParticlePipelineId : chainScopeId
@@ -696,20 +833,29 @@ export function expand(compilationResult, options = {}) {
                         const scopeDimSpec = (dimSpec) => {
                             if (typeof dimSpec === 'object' && dimSpec.param !== undefined) {
                                 const originalParam = dimSpec.param
-                                const scopedParam = originalParam === 'volumeSize' ? volumeSizeParam
-                                    : originalParam === 'stateSize' && currentParticlePipelineId && !texName.startsWith('global_')
+                                // A private behavior texture (e.g. global_flow_base_color, global_life_data)
+                                // keeps its own texture ownership while still sizing from the emitter's
+                                // particle stateSize dependency.
+                                const inheritsEmitterStateSize = Boolean(
+                                    originalParam === 'stateSize' &&
+                                    currentParticlePipelineId &&
+                                    !createsParticleTextures
+                                )
+                                const scopedParam = originalParam === 'volumeSize' ? stepVolumeSizeParam
+                                    : inheritsEmitterStateSize
                                         ? `${originalParam}_${currentParticlePipelineId}`
                                         : stateKey && isPrivateTex && !dimSpec.inherit && !shouldScopeAsParticle
                                             ? `${originalParam}_${stateKey}`
                                             : chainSizeParam(`${originalParam}_${scopeSuffix}`, dimSpec.inherit)
-                                const particleScoped = shouldScopeAsParticle ||
-                                    (originalParam === 'stateSize' && currentParticlePipelineId && !texName.startsWith('global_'))
-                                recordState(originalParam, scopedParam, !dimSpec.inherit && originalParam !== 'volumeSize' &&
-                                    (particleScoped ? Boolean(createsParticleTextures) : isPrivateTex))
+                                const particleScoped = shouldScopeAsParticle || inheritsEmitterStateSize
+                                const ownsThisParam = originalParam === 'volumeSize'
+                                    ? ownsVolumeSize
+                                    : (!dimSpec.inherit && (particleScoped ? Boolean(createsParticleTextures) : isPrivateTex))
+                                recordState(originalParam, scopedParam, ownsThisParam)
                                 // Track this mapping so we can copy uniform values later.
                                 // An inherited dimension reads the scope's value and never
                                 // writes this effect's own value over it.
-                                if (!dimSpec.inherit) scopedParamMap.set(originalParam, scopedParam)
+                                if (!dimSpec.inherit && !inheritsEmitterStateSize) scopedParamMap.set(originalParam, scopedParam)
                                 return {
                                     ...dimSpec,
                                     param: scopedParam
@@ -737,7 +883,6 @@ export function expand(compilationResult, options = {}) {
             }
 
             // Collect 3D texture specs from effect definition
-            // Same naming convention: global_ prefix = shared, everything else = node-local
             if (effectDef.textures3d) {
                 for (const [texName, spec] of Object.entries(effectDef.textures3d)) {
                     let virtualTexId
@@ -745,8 +890,8 @@ export function expand(compilationResult, options = {}) {
                         virtualTexId = scopeChainTex(texName)
                     } else {
                         virtualTexId = `${stateId}_${texName}`
+                        recordState(texName, virtualTexId, true)
                     }
-                    recordState(texName, virtualTexId, !texName.startsWith('global_') || isPrivateGlobal(texName))
                     textureSpecs[virtualTexId] = { ...spec, is3D: true }
                 }
             }
@@ -763,6 +908,9 @@ export function expand(compilationResult, options = {}) {
                 currentInput = textureMap.get(`${prevNodeId}_out`)
             }
 
+            // Track uniforms controlled by colorModeUniform so we don't overwrite them
+            const colorModeControlledUniforms = new Set()
+
             // Per-step colorModeUniform overrides (e.g. fieldActive, diffuseActive).
             // Kept per-step for particle-pipeline surfaces so a downstream behavior's own
             // heightTex/diffuseTex override does not leak into later behaviors in the same pipeline.
@@ -773,10 +921,11 @@ export function expand(compilationResult, options = {}) {
                  (globalName === 'diffuseTex' && uniformName === 'diffuseActive'))
 
             // The validator populates step.args with every declared parameter's default.
-            // Distinguish an authored per-behavior surface override (via rawKwargs, an alias
-            // in rawKwargs, or a non-default positional/let value) from an omitted parameter
-            // that should inherit from the owning particle emitter (render/pointsEmit).
+            // Distinguish an authored per-behavior surface override (via inline starter binding,
+            // rawKwargs, an alias in rawKwargs, or a non-default positional/let value) from an
+            // omitted parameter that should inherit from the owning particle emitter (render/pointsEmit).
             const isExplicitSurfaceArg = (paramName) => {
+                if (inlineBoundInputs.has(paramName)) return true
                 if (!step.args || !Object.prototype.hasOwnProperty.call(step.args, paramName)) return false
                 const rawKw = step.rawKwargs
                 if (rawKw && Object.prototype.hasOwnProperty.call(rawKw, paramName)) return true
@@ -810,8 +959,11 @@ export function expand(compilationResult, options = {}) {
             if (effectDef.globals) {
                 for (const [globalName, def] of Object.entries(effectDef.globals)) {
                     if (def.uniform && def.default !== undefined) {
+                        // A 3D starter that owns its own volumeSize starts from its own
+                        // default instead of inheriting a stale upstream volumeSize.
+                        const resetOwnVolumeSize = def.uniform === 'volumeSize' && ownsVolumeSize
                         // Skip if already set from upstream (preserve pipeline inheritance)
-                        if (pipelineUniforms[def.uniform] !== undefined) {
+                        if (!resetOwnVolumeSize && pipelineUniforms[def.uniform] !== undefined) {
                             continue
                         }
                         let val = def.default
@@ -826,7 +978,13 @@ export function expand(compilationResult, options = {}) {
                     // For surface-type globals with colorModeUniform, set colorMode based on default
                     // or inherit forwarded particle-emitter flags when omitted on downstream behaviors.
                     if (def.type === 'surface' && def.colorModeUniform) {
-                        if (shouldInheritParticleSurface(globalName)) {
+                        if (inlineBoundInputs.has(globalName)) {
+                            stepColorModeUniforms[def.colorModeUniform] = 1
+                            if (!isParticleForwardedFlag(globalName, def.colorModeUniform)) {
+                                pipelineUniforms[def.colorModeUniform] = 1
+                            }
+                            colorModeControlledUniforms.add(def.colorModeUniform)
+                        } else if (shouldInheritParticleSurface(globalName)) {
                             if (globalName === 'heightTex' && def.colorModeUniform === 'fieldActive') {
                                 stepColorModeUniforms.fieldActive = currentParticleFieldActive
                             } else if (globalName === 'diffuseTex' && def.colorModeUniform === 'diffuseActive') {
@@ -844,11 +1002,6 @@ export function expand(compilationResult, options = {}) {
                     }
                 }
             }
-
-            // Also process step.args to capture user-specified parameter values
-            // (e.g., noise3d(volumeSize: x32) should set volumeSize=32 in the pipeline)
-            // Track uniforms controlled by colorModeUniform so we don't overwrite them
-            const colorModeControlledUniforms = new Set()
 
             // FIRST PASS: Process surface args to populate colorModeControlledUniforms
             // This must happen before other args are processed to prevent colorMode from
@@ -868,8 +1021,8 @@ export function expand(compilationResult, options = {}) {
                         // Check if this global has a colorModeUniform property
                         const globalDef = effectDef.globals?.[argName]
                         if (globalDef?.colorModeUniform) {
-                            // Set colorMode: 0 if surface is 'none', 1 otherwise
-                            const isNone = arg === 'none' || arg?.name === 'none'
+                            // Set colorMode: 0 if surface is 'none', 1 otherwise (inline-bound inputs are active)
+                            const isNone = !inlineBoundInputs.has(argName) && (arg === 'none' || arg?.name === 'none')
                             const activeVal = isNone ? 0 : 1
                             stepColorModeUniforms[globalDef.colorModeUniform] = activeVal
                             if (!isParticleForwardedFlag(argName, globalDef.colorModeUniform)) {
@@ -907,7 +1060,7 @@ export function expand(compilationResult, options = {}) {
 
                     // If this effect has a 3D input from upstream, inherit volumeSize
                     // rather than using the local arg value
-                    if (uniformName === 'volumeSize' && currentInput3d && pipelineUniforms['volumeSize'] !== undefined) {
+                    if (uniformName === 'volumeSize' && inheritsUpstreamVolumeSize) {
                         continue
                     }
 
@@ -1004,7 +1157,7 @@ export function expand(compilationResult, options = {}) {
                 // _applyToPipeline) check this flag and skip writing volumeSize so
                 // they don't reintroduce a stale local default into the chain-scoped
                 // variant.
-                if (currentInput3d && pipelineUniforms['volumeSize'] !== undefined) {
+                if (inheritsUpstreamVolumeSize) {
                     pass.inheritsVolumeSize = true
                 }
 
@@ -1105,9 +1258,9 @@ export function expand(compilationResult, options = {}) {
                             }
                         }
 
-                        // If this effect has a 3D input from upstream, inherit volumeSize
-                        // rather than using the local arg value
-                        if (uniformName === 'volumeSize' && currentInput3d && pipelineUniforms['volumeSize'] !== undefined) {
+                        // If this effect inherits volumeSize from an upstream 3D chain,
+                        // keep the inherited value rather than overwriting with local args.
+                        if (uniformName === 'volumeSize' && inheritsUpstreamVolumeSize) {
                             continue
                         }
 
@@ -1267,6 +1420,8 @@ export function expand(compilationResult, options = {}) {
                                     effect: effectName
                                 })
                             }
+                        } else if (inlineBoundInputs.has(texRef)) {
+                            pass.inputs[uniformName] = inlineBoundInputs.get(texRef)
                         } else if (shouldInheritParticleSurface(texRef) &&
                                    ((texRef === 'heightTex' && currentParticleHeightTex) ||
                                     (texRef === 'diffuseTex' && currentParticleDiffuseTex))) {
@@ -1448,8 +1603,30 @@ export function expand(compilationResult, options = {}) {
                 if (scopedParamMap.size > 0) {
                     pass.scopedParams = Object.fromEntries(scopedParamMap)
                 }
+                if (inlineBoundInputs.size > 0) {
+                    pass.inlineInputs = Object.fromEntries(inlineBoundInputs)
+                }
 
                 passes.push(pass)
+            }
+
+            // When an inline starter replaces the chain image without consuming or
+            // producing 3D, geometry, or particle channels, clear stale upstream channels.
+            if (step.inlineStarter) {
+                if (!inlineBoundVolume && !effectDef.outputTex3d && !textureMap.get(`${nodeId}_out3d`)) {
+                    currentInput3d = null
+                }
+                if (!inlineBoundGeo && !effectDef.outputGeo) {
+                    currentInputGeo = null
+                }
+                if (!createsParticleTextures && !effectDef.outputXyz && !textureMap.get(`${nodeId}_outXyz`) &&
+                    !findCooperatingGroupResource(effectDef, 'global_xyz')) {
+                    currentInputXyz = null
+                    currentInputVel = null
+                    currentInputRgba = null
+                    currentParticlePipelineId = null
+                    currentParticleOwner = null
+                }
             }
 
             // Update currentInput for the next step in the chain
@@ -1677,5 +1854,15 @@ export function expand(compilationResult, options = {}) {
         renderSurface = null
     }
 
-    return { passes, errors, programs, textureSpecs, renderSurface, mediaSteps, elementKeys, stepStateKeys }
+    return {
+        passes,
+        errors,
+        programs,
+        textureSpecs,
+        renderSurface,
+        mediaSteps,
+        elementKeys,
+        stepStateKeys,
+        cooperatingBindings
+    }
 }

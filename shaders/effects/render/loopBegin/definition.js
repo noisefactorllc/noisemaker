@@ -48,5 +48,14 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "reads shared cross-frame loop accumulator state (global_accum)"
+    "tilingReason": "reads shared cross-frame loop accumulator state (global_accum)",
+    "cooperatingGroups": [
+        {
+            "group": "loop",
+            "role": "reader",
+            "resources": {
+                "global_accum": "read"
+            }
+        }
+    ]
 })

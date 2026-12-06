@@ -732,6 +732,16 @@ const capabilities = composeCatalogCapabilities({
     ],
     "tiling": "none",
     "tilingReason": "reads shared particle state buffers and scatters billboard geometry across the full frame",
+    "cooperatingGroups": [
+        {
+            "group": "particles",
+            "role": "reader",
+            "resources": {
+                "global_xyz": "read",
+                "global_rgba": "read"
+            }
+        }
+    ],
     "paramAliases": {
         "tex": "spriteTex"
     }

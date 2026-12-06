@@ -440,6 +440,19 @@ const AGREEMENT = {
         }
         return pkg
     })(),
+    'a cooperating group declaration': {
+        ...minimal(),
+        cooperatingGroups: [{ group: 'loop', role: 'reader', resources: { global_accum: 'read' } }],
+    },
+    'an empty cooperatingGroups list': { ...minimal(), cooperatingGroups: [] },
+    'a cooperating group with an invalid role': {
+        ...minimal(),
+        cooperatingGroups: [{ group: 'loop', role: 'invalid', resources: { global_accum: 'read' } }],
+    },
+    'a cooperating group with a non-global resource name': {
+        ...minimal(),
+        cooperatingGroups: [{ group: 'loop', role: 'reader', resources: { accum: 'read' } }],
+    },
 }
 
 test('the schema and the normalizer agree', () => {

@@ -193,6 +193,19 @@ export function buildPortableSchema() {
             },
         ],
     }
+    const cooperatingGroup = {
+        ...closedObject(grammar.COOPERATING_GROUP_KEYS, {
+            group: IDENTIFIER,
+            role: { enum: [...grammar.COOPERATING_GROUP_ROLES] },
+            resources: {
+                type: 'object',
+                minProperties: 1,
+                propertyNames: { type: 'string', pattern: '^global_.+$' },
+                additionalProperties: { enum: [...grammar.COOPERATING_RESOURCE_ROLES] },
+            },
+        }),
+        required: ['group', 'role', 'resources'],
+    }
     const topLevel = {
         format: { const: grammar.PORTABLE_FORMAT },
         version: { const: grammar.PORTABLE_VERSION },
@@ -210,6 +223,7 @@ export function buildPortableSchema() {
         hidden: BOOLEAN,
         capabilities: { type: 'array', items: { $ref: '#/$defs/capability' } },
         includes: { type: 'array', items: { type: 'string', pattern: '^shared/.+\\.(?:glsl|wgsl)$' } },
+        cooperatingGroups: { type: 'array', minItems: 1, items: { $ref: '#/$defs/cooperatingGroup' } },
         starter: BOOLEAN,
         outputTex: TEXTURE_NAME,
         outputXyz: TEXTURE_NAME,
@@ -227,7 +241,7 @@ export function buildPortableSchema() {
         ...closedObject(PACKAGE_KEYS, topLevel),
         required: ['format', 'version', 'passes'],
         anyOf: [{ required: ['func'] }, { required: ['name'] }],
-        $defs: { ui, parameter, pass, texture, dimension, capability, radiusExpr },
+        $defs: { ui, parameter, pass, texture, dimension, capability, radiusExpr, cooperatingGroup },
     }
 }
 

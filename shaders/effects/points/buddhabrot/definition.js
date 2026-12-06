@@ -198,5 +198,16 @@ export default new Effect({
     ],
     "defaultProgram": "search points, synth, render\n\nperlin()\n  .pointsEmit(stateSize: 512)\n  .buddhabrot()\n  .pointsRender(intensity: 99)\n  .write(o0)\n\nrender(o0)",
     "tiling": "none",
-    "tilingReason": "reads and writes shared particle state buffers"
+    "tilingReason": "reads and writes shared particle state buffers",
+    "cooperatingGroups": [
+        {
+            "group": "particles",
+            "role": "reader-writer",
+            "resources": {
+                "global_xyz": "read-write",
+                "global_vel": "read-write",
+                "global_rgba": "read-write"
+            }
+        }
+    ]
 })

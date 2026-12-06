@@ -90,6 +90,7 @@ export class Effect {
         if (config.outputXyz) this.outputXyz = config.outputXyz
         if (config.outputVel) this.outputVel = config.outputVel
         if (config.outputRgba) this.outputRgba = config.outputRgba
+        if (config.cooperatingGroups) this.cooperatingGroups = config.cooperatingGroups
         if (config.uniformLayout) this.uniformLayout = config.uniformLayout
         if (config.uniformLayouts) this.uniformLayouts = config.uniformLayouts
         if (config.paramAliases) this.paramAliases = config.paramAliases

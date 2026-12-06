@@ -39,6 +39,16 @@ class MeshLoader extends Effect {
     ]
     "tiling" = "none"
     "tilingReason" = "reads host-filled mesh geometry buffers (global_mesh0_*)"
+    "cooperatingGroups" = [
+        {
+            "group": "mesh",
+            "role": "host-filled",
+            "resources": {
+                "global_mesh0_positions": "host-filled",
+                "global_mesh0_normals": "host-filled"
+            }
+        }
+    ]
 }
 
 export default MeshLoader

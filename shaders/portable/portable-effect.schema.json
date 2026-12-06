@@ -99,6 +99,13 @@
       "type": "string",
       "pattern": "\\S"
     },
+    "cooperatingGroups": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/cooperatingGroup"
+      }
+    },
     "tiling": {
       "enum": [
         "exact",
@@ -761,6 +768,46 @@
             "prod"
           ]
         }
+      ]
+    },
+    "cooperatingGroup": {
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "role": {
+          "enum": [
+            "owner",
+            "writer",
+            "reader",
+            "reader-writer",
+            "host-filled"
+          ]
+        },
+        "resources": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^global_.+$"
+          },
+          "additionalProperties": {
+            "enum": [
+              "read",
+              "write",
+              "read-write",
+              "host-filled"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "group",
+        "role",
+        "resources"
       ]
     }
   }

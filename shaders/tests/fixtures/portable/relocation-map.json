@@ -665,6 +665,10 @@
         "scripts/check-w25-particles.mjs": {
             "role": "portable-package"
         },
+        "scripts/check-w25-starters.mjs": {
+            "role": "generated-module",
+            "note": "loads generated effect definitions to check inline starter compilation and state isolation"
+        },
         "scripts/package-portable.mjs": {
             "role": "portable-package"
         },
@@ -713,6 +717,9 @@
         },
         "scripts/lib/w25-camera.mjs": {
             "role": "portable-package"
+        },
+        "shaders/tests/test_w25_starters.mjs": {
+            "role": "fixture"
         }
     }
 }

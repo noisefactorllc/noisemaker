@@ -329,7 +329,17 @@ const capabilities = composeCatalogCapabilities({
         }
     ],
     "tiling": "none",
-    "tilingReason": "reads shared mesh buffers and rasterizes triangles across the full frame"
+    "tilingReason": "reads shared mesh buffers and rasterizes triangles across the full frame",
+    "cooperatingGroups": [
+        {
+            "group": "mesh",
+            "role": "reader",
+            "resources": {
+                "global_mesh0_positions": "read",
+                "global_mesh0_normals": "read"
+            }
+        }
+    ]
 })
 
 const effect = new class extends Effect {
