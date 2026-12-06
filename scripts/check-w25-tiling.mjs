@@ -387,7 +387,8 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
                 if (backend === 'webgpu') {
                     const wgslPath = path.join(repoRoot, 'shaders/effects/synth/noise/wgsl/noise.wgsl')
                     const wgslSrc = fs.readFileSync(wgslPath, 'utf8')
-                    const mutatedWgsl = wgslSrc.replace(/\btileOffset\b/g, 'vec2<f32>(0.0, 0.0)')
+                    const tileOffsetDecl = /\blet\s+tileOffset\s*=\s*uniforms\.data\[\d+\]\.xy;/
+                    const mutatedWgsl = wgslSrc.replace(tileOffsetDecl, 'let tileOffset = vec2<f32>(0.0, 0.0);')
                     if (mutatedWgsl === wgslSrc) {
                         throw new Error('WGSL tileOffset mutation did not alter synth/noise WGSL source')
                     }
@@ -464,6 +465,9 @@ if (isMain) {
         waves.expectedFailures = { ...(waves.expectedFailures || {}), tiling: report.failingEffects }
         fs.writeFileSync(wavesPath, `${JSON.stringify(waves, null, 2)}\n`)
         console.log(`Wrote expectedFailures.tiling (${report.failingEffects.length} IDs) to ${W25_WAVES_RELATIVE}`)
+        for (const id of report.failingEffects) {
+            console.log(`  - ${id}: ${report.failuresByEffect[id].join('; ')}`)
+        }
         process.exit(0)
     }
 
