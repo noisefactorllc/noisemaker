@@ -28,7 +28,8 @@ import {
 } from '../../scripts/lib/portable-catalog.mjs'
 import { buildManifest } from '../scripts/generate-shader-manifest.mjs'
 import {
-    PINNED_LEGACY_SHADE_PROJECTION_IDS, SHADE_PROJECTION_RELATIVE, isolatedGitEnv, recordConsumers, recordEffects,
+    PINNED_LEGACY_SHADE_PROJECTION_IDS, SHADE_PROJECTION_RELATIVE, exportReferenceSource, extractTarArchive,
+    isolatedGitEnv, recordConsumers, recordEffects,
 } from '../../scripts/audit-portable-migration.mjs'
 import { convertEffects, wrapperDrift } from '../../scripts/migrate-portable-effects.mjs'
 import { toPortablePackage } from '../src/portable/definition.js'
@@ -55,8 +56,7 @@ function legacyEffect(root, id) {
     const archive = spawnSync('git', ['-C', ROOT, 'archive', '--format=tar', BASELINE.sourceSha, `shaders/effects/${id}`], { maxBuffer: 1 << 28 })
     assert.equal(archive.status, 0, `git archive of ${id}: ${archive.stderr}`)
     const extracted = fs.mkdtempSync(path.join(path.dirname(root), 'legacy-'))
-    const tar = spawnSync('tar', ['-x', '-C', extracted], { input: archive.stdout })
-    assert.equal(tar.status, 0, `tar of ${id}: ${tar.stderr}`)
+    extractTarArchive(archive.stdout, extracted)
     return copyEffect(root, id, path.join(extracted, 'shaders/effects', ...id.split('/')))
 }
 
@@ -1150,5 +1150,97 @@ test('provider effect bundles tree-shake unused grammar tables and test-only rec
         for (const table of ['RESOURCE_FORMS', 'PASS_KEYS', 'FORMATS', 'GLOBAL_SPEC_KEYS', 'DECLARATIVE_TOP_LEVEL_KEYS']) {
             assert.doesNotMatch(text, new RegExp(`\\bvar ${table}\\b`), `${id}: drops unused grammar table ${table}`)
         }
+    }
+})
+
+function makeTarEntry({ name, typeFlag = '0', content = Buffer.alloc(0), mode = 0o644, prefix = '' }) {
+    const header = Buffer.alloc(512, 0)
+    const body = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8')
+    header.write(name, 0, 100, 'utf8')
+    header.write(`${mode.toString(8).padStart(7, '0')}\0`, 100, 8, 'ascii')
+    header.write('0000000\0', 108, 8, 'ascii')
+    header.write('0000000\0', 116, 8, 'ascii')
+    header.write(`${body.length.toString(8).padStart(11, '0')}\0`, 124, 12, 'ascii')
+    header.write('00000000000\0', 136, 12, 'ascii')
+    header.fill(0x20, 148, 156)
+    header[156] = typeFlag.charCodeAt(0)
+    header.write('ustar\0', 257, 6, 'ascii')
+    header.write('00', 263, 2, 'ascii')
+    if (prefix) header.write(prefix, 345, 155, 'utf8')
+    let sum = 0
+    for (let i = 0; i < 512; i++) sum += header[i]
+    header.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii')
+    const pad = (512 - (body.length % 512)) % 512
+    return Buffer.concat([header, body, Buffer.alloc(pad, 0)])
+}
+
+function makePaxRecord(key, value) {
+    const tail = ` ${key}=${value}\n`
+    let length = Buffer.byteLength(tail) + 1
+    while (String(length).length + Buffer.byteLength(tail) !== length) {
+        length = String(length).length + Buffer.byteLength(tail)
+    }
+    return Buffer.from(`${length}${tail}`, 'utf8')
+}
+
+test('extractTarArchive handles ustar, PAX long paths, GNU long names, and rejects unsafe archives without system tar', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-tar-'))
+    const previousPath = process.env.PATH
+    try {
+        const longPath = `deep/${'segment-'.repeat(16)}file.txt`
+        const gnuLongPath = `gnu/${'nested-'.repeat(16)}entry.txt`
+        const archive = Buffer.concat([
+            makeTarEntry({ name: 'pax_global_header', typeFlag: 'g', content: makePaxRecord('comment', '0'.repeat(40)) }),
+            makeTarEntry({ name: 'sub/', typeFlag: '5', mode: 0o755 }),
+            makeTarEntry({ name: 'sub/hello.txt', content: 'hello world\n', mode: 0o755 }),
+            makeTarEntry({ name: 'pax', typeFlag: 'x', content: makePaxRecord('path', longPath) }),
+            makeTarEntry({ name: 'truncated', content: 'from-pax' }),
+            makeTarEntry({ name: '././@LongLink', typeFlag: 'L', content: `${gnuLongPath}\0` }),
+            makeTarEntry({ name: 'truncated-gnu', content: 'from-gnu' }),
+            Buffer.alloc(1024, 0),
+        ])
+        const outDir = path.join(root, 'extracted')
+        extractTarArchive(archive, outDir)
+        assert.equal(fs.readFileSync(path.join(outDir, 'sub/hello.txt'), 'utf8'), 'hello world\n')
+        assert.equal(fs.readFileSync(path.join(outDir, ...longPath.split('/')), 'utf8'), 'from-pax')
+        assert.equal(fs.readFileSync(path.join(outDir, ...gnuLongPath.split('/')), 'utf8'), 'from-gnu')
+        if (process.platform !== 'win32') {
+            assert.notEqual(fs.statSync(path.join(outDir, 'sub/hello.txt')).mode & 0o111, 0)
+        }
+
+        for (const [label, badArchive, pattern] of [
+            ['traversal', Buffer.concat([makeTarEntry({ name: '../escape.txt', content: 'x' }), Buffer.alloc(1024, 0)]), /escapes destination/],
+            ['absolute', Buffer.concat([makeTarEntry({ name: '/abs.txt', content: 'x' }), Buffer.alloc(1024, 0)]), /must be relative/],
+            ['drive', Buffer.concat([makeTarEntry({ name: 'C:/drive.txt', content: 'x' }), Buffer.alloc(1024, 0)]), /must be relative/],
+            ['symlink', Buffer.concat([makeTarEntry({ name: 'link', typeFlag: '2' }), Buffer.alloc(1024, 0)]), /Unsupported tar entry type/],
+        ]) {
+            assert.throws(() => extractTarArchive(badArchive, path.join(root, `bad-${label}`)), pattern, label)
+        }
+        const corrupt = Buffer.from(makeTarEntry({ name: 'ok.txt', content: 'abc' }))
+        corrupt[0] ^= 0xff
+        assert.throws(() => extractTarArchive(corrupt, path.join(root, 'bad-sum')), /Invalid tar header checksum/)
+
+        // Verify exportReferenceSource does not invoke any system tar binary on PATH.
+        const poisonBin = path.join(root, 'poison-bin')
+        fs.mkdirSync(poisonBin)
+        fs.writeFileSync(path.join(poisonBin, 'tar'), '#!/bin/sh\necho poisoned-tar >&2\nexit 99\n', { mode: 0o755 })
+        fs.writeFileSync(path.join(poisonBin, 'tar.cmd'), '@echo poisoned-tar 1>&2\r\n@exit /b 99\r\n')
+        const repo = path.join(root, 'repo')
+        const home = path.join(root, 'home')
+        fs.mkdirSync(repo)
+        fs.mkdirSync(home)
+        const gitEnv = { ...isolatedGitEnv(home), PATH: `${poisonBin}${path.delimiter}${previousPath || ''}` }
+        execFileSync('git', ['init', '-q', '--template='], { cwd: repo, env: gitEnv })
+        fs.mkdirSync(path.join(repo, 'nested'))
+        fs.writeFileSync(path.join(repo, 'nested/sample.txt'), 'archived-ok\n')
+        execFileSync('git', ['add', '-A'], { cwd: repo, env: gitEnv })
+        execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'init'], { cwd: repo, env: gitEnv })
+        const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, env: gitEnv, encoding: 'utf8' }).trim()
+        process.env.PATH = `${poisonBin}${path.delimiter}${previousPath || ''}`
+        const exported = exportReferenceSource(repo, sha, path.join(root, 'exported'))
+        assert.equal(fs.readFileSync(path.join(exported, 'nested/sample.txt'), 'utf8'), 'archived-ok\n')
+    } finally {
+        process.env.PATH = previousPath
+        fs.rmSync(root, { recursive: true, force: true })
     }
 })

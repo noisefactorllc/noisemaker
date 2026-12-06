@@ -260,6 +260,129 @@ export async function loadShadeProjections(repo, ids) {
     return projections
 }
 
+function parseTarOctal(buffer, start, end) {
+    if ((buffer[start] & 0x80) !== 0) {
+        let value = 0
+        for (let i = start + 1; i < end; i++) value = (value * 256) + buffer[i]
+        return value
+    }
+    const text = buffer.subarray(start, end).toString('ascii').replace(/\0.*$/, '').trim()
+    if (!text) return 0
+    if (!/^[0-7]+$/.test(text)) throw new Error(`Invalid tar octal field: ${JSON.stringify(text)}`)
+    return parseInt(text, 8)
+}
+
+function parsePaxRecords(payload) {
+    const records = {}
+    let offset = 0
+    while (offset < payload.length) {
+        const space = payload.indexOf(0x20, offset)
+        if (space === -1) throw new Error('Invalid PAX record: missing length separator')
+        const length = Number.parseInt(payload.subarray(offset, space).toString('ascii'), 10)
+        if (!Number.isInteger(length) || length <= 0 || offset + length > payload.length) {
+            throw new Error(`Invalid PAX record length: ${length}`)
+        }
+        const record = payload.subarray(space + 1, offset + length).toString('utf8')
+        if (!record.endsWith('\n')) throw new Error('Invalid PAX record: missing trailing newline')
+        const eq = record.indexOf('=')
+        if (eq === -1) throw new Error('Invalid PAX record: missing key/value separator')
+        records[record.slice(0, eq)] = record.slice(eq + 1, -1)
+        offset += length
+    }
+    return records
+}
+
+function resolveTarEntryPath(root, entryPath) {
+    if (!entryPath || entryPath.includes('\0')) throw new Error(`Invalid tar entry path: ${JSON.stringify(entryPath)}`)
+    if (/^[A-Za-z]:/.test(entryPath) || entryPath.startsWith('/') || entryPath.startsWith('\\')) {
+        throw new Error(`Tar entry path must be relative: ${entryPath}`)
+    }
+    const rawSegments = entryPath.split(/[\\/]+/).filter(segment => segment.length > 0 && segment !== '.')
+    for (const segment of rawSegments) {
+        if (segment === '..') throw new Error(`Tar entry path escapes destination: ${entryPath}`)
+    }
+    if (!rawSegments.length) return null
+    const target = path.resolve(root, ...rawSegments)
+    if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
+        throw new Error(`Tar entry path escapes destination: ${entryPath}`)
+    }
+    return target
+}
+
+/**
+ * Extract a POSIX ustar/PAX tar archive buffer (as emitted by `git archive
+ * --format=tar`) into `destDir` without spawning an external `tar` binary.
+ */
+export function extractTarArchive(archive, destDir) {
+    const buffer = Buffer.isBuffer(archive)
+        ? archive
+        : Buffer.from(archive.buffer, archive.byteOffset, archive.byteLength)
+    const root = path.resolve(destDir)
+    fs.mkdirSync(root, { recursive: true })
+    let offset = 0
+    let entryPax = null
+    let gnuLongName = null
+    while (offset < buffer.length) {
+        if (offset + 512 > buffer.length) throw new Error('Truncated tar header')
+        const header = buffer.subarray(offset, offset + 512)
+        if (header.every(byte => byte === 0)) break
+        const expectedChecksum = parseTarOctal(header, 148, 156)
+        let computedChecksum = 0
+        for (let i = 0; i < 512; i++) {
+            computedChecksum += (i >= 148 && i < 156) ? 0x20 : header[i]
+        }
+        if (computedChecksum !== expectedChecksum) {
+            throw new Error(`Invalid tar header checksum at offset ${offset}`)
+        }
+        const rawName = header.subarray(0, 100).toString('utf8').replace(/\0.*$/, '')
+        const rawPrefix = header.subarray(345, 500).toString('utf8').replace(/\0.*$/, '')
+        const mode = parseTarOctal(header, 100, 108)
+        const headerSize = parseTarOctal(header, 124, 136)
+        const typeFlag = String.fromCharCode(header[156])
+        const effectiveSize = (typeFlag !== 'x' && typeFlag !== 'g' && typeFlag !== 'L' && entryPax?.size !== undefined)
+            ? Number.parseInt(entryPax.size, 10)
+            : headerSize
+        if (!Number.isSafeInteger(effectiveSize) || effectiveSize < 0) {
+            throw new Error(`Invalid tar entry size at offset ${offset}`)
+        }
+        const dataStart = offset + 512
+        const dataEnd = dataStart + effectiveSize
+        const nextOffset = dataStart + Math.ceil(effectiveSize / 512) * 512
+        if (dataEnd > buffer.length) throw new Error(`Truncated tar entry payload at offset ${offset}`)
+        const payload = buffer.subarray(dataStart, dataEnd)
+        offset = nextOffset
+        if (typeFlag === 'g') {
+            parsePaxRecords(payload)
+            continue
+        }
+        if (typeFlag === 'x') {
+            entryPax = { ...(entryPax ?? {}), ...parsePaxRecords(payload) }
+            continue
+        }
+        if (typeFlag === 'L') {
+            gnuLongName = payload.toString('utf8').replace(/\0.*$/, '')
+            continue
+        }
+        const entryPath = entryPax?.path ?? gnuLongName ?? (rawPrefix ? `${rawPrefix}/${rawName}` : rawName)
+        entryPax = null
+        gnuLongName = null
+        const target = resolveTarEntryPath(root, entryPath)
+        if (!target) continue
+        if (typeFlag === '5') {
+            fs.mkdirSync(target, { recursive: true })
+        } else if (typeFlag === '0' || typeFlag === '\0') {
+            fs.mkdirSync(path.dirname(target), { recursive: true })
+            fs.writeFileSync(target, payload)
+            if (process.platform !== 'win32' && (mode & 0o111) !== 0) {
+                fs.chmodSync(target, mode & 0o777)
+            }
+        } else {
+            throw new Error(`Unsupported tar entry type ${JSON.stringify(typeFlag)} for ${entryPath}`)
+        }
+    }
+    return root
+}
+
 /**
  * The test reference's source: the baseline's `sourceSha`, exported with
  * `git archive` into `dir`, which must not exist yet. It is never a stored
@@ -270,7 +393,7 @@ export function exportReferenceSource(repo, sha, dir) {
     if (fs.existsSync(dir)) throw new Error(`${dir} already exists`)
     fs.mkdirSync(dir, { recursive: true })
     const archive = execFileSync('git', ['-C', repo, 'archive', '--format=tar', sha], { maxBuffer: 1024 * 1024 * 1024 })
-    execFileSync('tar', ['-x', '-C', dir], { input: archive })
+    extractTarArchive(archive, dir)
     return dir
 }
 
@@ -717,8 +840,7 @@ export async function runtimeMetadata(repo, commit, ids) {
             const tree = path.join(scratch, side)
             fs.mkdirSync(tree)
             const archive = run(repo, ['archive', '--format=tar', 'HEAD', '--', ...ENGINE_TREE_PATHS])
-            const extract = spawnSync('tar', ['-x', '-C', tree], { input: archive })
-            if (extract.status !== 0) throw new Error(`tar failed: ${extract.stderr}`)
+            extractTarArchive(archive, tree)
             // The catalog lists an effect's files from the git index.
             run(tree, ['init', '-q', '--template='])
             run(tree, ['add', '-A', '-f'])

@@ -14,6 +14,7 @@ import { acquireServer, releaseServer } from '../vendor/shade-mcp/harness/index.
 import { measureRendererCpu } from '../shaders/tests/portable-performance-cpu.mjs'
 import { collectPerformanceCase, PERFORMANCE_POLICY } from '../shaders/tests/portable-performance.mjs'
 import { verifyPerformanceArtifacts, performanceTransfer } from '../shaders/tests/portable-performance-artifacts.mjs'
+import { extractTarArchive } from './audit-portable-migration.mjs'
 
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
 const helpers = ['shaders/tests/blank.html', 'shaders/tests/portable-performance-case.js',
@@ -67,8 +68,8 @@ export async function recordPerformanceReference(repo, { output, bundles, effect
     for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, abort)
     try {
         fs.mkdirSync(reference)
-        execFileSync('git', ['archive', '--format=tar', '--output', path.join(temporary, 'source.tar'), source], { cwd: repo })
-        execFileSync('tar', ['-xf', path.join(temporary, 'source.tar'), '-C', reference])
+        const archive = execFileSync('git', ['archive', '--format=tar', source], { cwd: repo, maxBuffer: 1024 * 1024 * 1024 })
+        extractTarArchive(archive, reference)
         baseUrl = await acquireServer(0, repo, path.join(repo, 'shaders/effects'))
         browser = await launchShaderTestBrowser()
         report.browser = browser.version()

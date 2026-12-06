@@ -763,7 +763,9 @@ test('pins() check mode rejects failures, missing/duplicate/conflicting/unexpect
                 "process.kill(process.pid, 'SIGTERM')",
             ].join('\n'),
             expectedRendered: ids,
-            expectedPatterns: [/the pin tool exited on signal SIGTERM/],
+            expectedPatterns: [process.platform === 'win32'
+                ? /the pin tool exited with status 1/
+                : /the pin tool exited on signal SIGTERM/],
         },
     ]
 
