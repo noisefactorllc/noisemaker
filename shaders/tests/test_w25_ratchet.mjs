@@ -666,6 +666,16 @@ test('mutation fixture 5: dependent awaiting replacement grades unchanged produc
         // Restore parity-case.json and verify tampered awaiting dependency fails closed.
         writeJson(flyCasePath, stampedBoundaryCase)
         rehashAttestation('synth3d/flythrough3d')
+        // A failing git diff against an unresolvable boundary SHA must fail closed (never treat empty stdout as clean).
+        const badDiffResult = await verifyDependentAwaitingReplacement(dir, 'synth3d/flythrough3d', flyCase, {
+            cache: { boundaryResult: { ok: true, boundary: '0000000000000000000000000000000000000000' } },
+        })
+        assert.equal(badDiffResult.ok, false, 'non-zero git diff exit must fail closed')
+        assert.ok(
+            badDiffResult.errors.some((e) => /git diff 00000000\.\.HEAD failed/.test(e)),
+            badDiffResult.errors.join('; '),
+        )
+
         fs.appendFileSync(litGlsl, '\n// unattested renderer edit\n')
         const staleDepResult = await verifyDependentAwaitingReplacement(dir, 'synth3d/flythrough3d', flyCase)
         assert.equal(staleDepResult.ok, false, 'stale awaiting dependency attestation must fail dependent check')

@@ -804,11 +804,21 @@ test('revision 5 migrates meshRender values, orthographic height, bindings, and 
     )
     assert.equal(migrate(nestedRot.source).source, nestedRot.source)
 
-    // Coexists cleanly with an orthographic landscape renderer (height stays 2, viewScale goes into zoom).
+    // Coexists cleanly with an orthographic landscape renderer (height stays 2, viewScale goes into zoom,
+    // and mesh composes 10 units in front of the existing on-axis camera).
     const withOrtho = migrate('search synth, synth3d, render\nheightmap3d(heightTex: solid()).renderLandscape3d(viewMode: ortho).write(o1)\nmeshLoader().meshRender(viewScale: 1.5).write(o0)\nrender(o0)')
     assert.equal(lineWith(withOrtho.source, 'camera('), CAMERA)
-    assert.match(lineWith(withOrtho.source, 'meshRender'), /zoom: 1\.5\)/)
+    assert.match(lineWith(withOrtho.source, 'meshRender'), /translation: vec3\(0, 0, -8\), zoom: 1\.5\)/)
+    assert.ok(withOrtho.report.some(e => e.renderer === 'render/meshRender' && e.input === 'translation' && e.value === 'vec3(0, 0, -8)'))
     assert.equal(migrate(withOrtho.source).source, withOrtho.source)
+
+    // Existing on-axis camera from pointsRender(viewMode: ortho) + meshRender(offsetZ: 3, viewScale: 2)
+    // composes the mesh 10 units in front of the camera (z = -8) instead of clipping behind it, and reports the conversion.
+    const behindOnAxis = migrate('search synth, points, render\nsolid().pointsEmit().pointsRender(viewMode: ortho).write(o0)\nmeshLoader().meshRender(offsetZ: 3, viewScale: 2).write(o1)\nrender(o1)')
+    assert.equal(lineWith(behindOnAxis.source, 'camera('), CAMERA)
+    assert.match(lineWith(behindOnAxis.source, 'meshRender'), /offset: vec3\(0, 0, 3\), rotation: vec3\(0, 0, 0\), translation: vec3\(0, 0, -8\), zoom: 2\)/)
+    assert.ok(behindOnAxis.report.some(e => e.renderer === 'render/meshRender' && e.input === 'translation' && e.value === 'vec3(0, 0, -8)'))
+    assert.equal(migrate(behindOnAxis.source).source, behindOnAxis.source)
 
     // Shaders 1 pragma skips revision 5 cleanly.
     const legacy = 'search render\nshaders 1\nmeshLoader().meshRender(rotateX: 40).write(o0)\nrender(o0)'

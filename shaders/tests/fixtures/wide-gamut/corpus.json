@@ -5537,7 +5537,7 @@
     {
       "id": "parity/render/renderLit3d",
       "case": "shaders/effects/render/renderLit3d/parity-case.json",
-      "caseSha256": "9f68ce1b1a8ac9bda4a2581c9d8e09440c0718e07638d32f5223a62bb21e7139",
+      "caseSha256": "5d178659a5d786d796d0aa652e9b3113154979770a8cbaa95fac3074965fb8b0",
       "comparison": [
         "surface-pin"
       ],
@@ -30137,8 +30137,7 @@
           ]
         },
         "proves": "the fix for issue #303 still holds"
-      },
-      "caseSha256": "f2b1c3f2bab9b29ae993972475257f4921421357514338e0106e8fb01e4b4c2e"
+      }
     },
     {
       "id": "test/issue-304",
@@ -30164,8 +30163,7 @@
           ]
         },
         "proves": "the fix for issue #304 still holds"
-      },
-      "caseSha256": "a0dd68414b88355fa49e12658ebcf6b8472b41c1eb6d5341d1888a903d2aae55"
+      }
     },
     {
       "id": "test/issue-308",
@@ -30191,8 +30189,7 @@
           ]
         },
         "proves": "the fix for issue #308 still holds"
-      },
-      "caseSha256": "f183bf6b90fa3e49588608a31b49adc68db933f38a01c2cce7ff81aae45df638"
+      }
     },
     {
       "id": "test/issue-309",
@@ -30219,8 +30216,7 @@
           ]
         },
         "proves": "the fix for issue #309 still holds"
-      },
-      "caseSha256": "d8f0fe745a9c325611d4c3307b21c76eacf93abba141032b2b3513b7dc1a1298"
+      }
     },
     {
       "id": "test/issue-313",
@@ -30246,8 +30242,7 @@
           ]
         },
         "proves": "the fix for issue #313 still holds"
-      },
-      "caseSha256": "5fb2c5abc717765a1bef02e8256d3c91cb2a85340e2bacfa65d5b9e1141dc6ea"
+      }
     },
     {
       "id": "test/issue-322",
@@ -30273,8 +30268,7 @@
           ]
         },
         "proves": "the fix for issue #322 still holds"
-      },
-      "caseSha256": "08be305c607e957f9f2fd9376d6f03f671a5c04fd0df8768cd6cde94703e8d5b"
+      }
     },
     {
       "id": "test/subchain-argument-baseline",
@@ -30302,8 +30296,7 @@
           ]
         },
         "proves": "the migrated programs keep their recorded compile results and render hashes"
-      },
-      "caseSha256": "3dc007fd6d574f1106140885d3c7ee321b7874dd7f13c848d13508c66f064b14"
+      }
     },
     {
       "id": "test/landscape-legacy-hashes",
@@ -30331,8 +30324,7 @@
           ]
         },
         "proves": "the migrated programs keep their recorded compile results and render hashes"
-      },
-      "caseSha256": "197c7289ef35a845288d5ed140d8b74e68ff1b08578f62d7f4e6da21789b333b"
+      }
     },
     {
       "id": "test/points-render-legacy-hashes",
@@ -30360,8 +30352,7 @@
           ]
         },
         "proves": "the migrated programs keep their recorded compile results and render hashes"
-      },
-      "caseSha256": "c14a071501ac1b417ec77af02f9962c99b9c0c24bd0bdb0518d33be06fa582e4"
+      }
     }
   ],
   "excluded": [

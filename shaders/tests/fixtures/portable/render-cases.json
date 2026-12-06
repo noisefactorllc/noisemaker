@@ -10233,7 +10233,7 @@
         "synth3d/noise3d",
         "render/renderLit3d"
       ],
-      "dsl": "search synth3d, render\nmigration 5\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise3d(volumeSize: x32).renderLit3d(specularIntensity: 2, shininess: 64, rotation: vec3(8.110048, 0, 0), translation: vec3(0, 0, -1.535357), zoom: 1.154701, lightDirection: vec3(0.408248, 0.288978, 0.865924)).write(o0)\nrender(o0)",
+      "dsl": "search synth3d, render\n\nnoise3d(volumeSize: x32).renderLit3d(specularIntensity: 2, shininess: 64).write(o0)\nrender(o0)",
       "surface": "o0",
       "resolution": [
         64,

@@ -42,16 +42,6 @@
       "program": "search synth, synth3d, render\nheightmap3d(heightTex: testPattern(pattern: gradient), tex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).renderLandscape3d(filtering: isosurface, viewMode: perspective, rotateX: 0.62, rotateY: 0.5, posY: 12).write(o0)\nrender(o0)"
     },
     {
-      "file": "shaders/effects/render/renderLit3d/definition.json",
-      "pointer": "/defaultProgram",
-      "program": "search synth3d, filter3d, render\n\nnoise3d()\n.renderLit3d(specularIntensity: 2, shininess: 64)\n.write(o0)"
-    },
-    {
-      "file": "shaders/effects/render/renderLit3d/parity-case.json",
-      "pointer": "/dsl",
-      "program": "search synth3d, render\n\nnoise3d(volumeSize: x32).renderLit3d(specularIntensity: 2, shininess: 64).write(o0)\nrender(o0)"
-    },
-    {
       "file": "shaders/effects/synth3d/heightmap3d/parity-case.json",
       "pointer": "/dsl",
       "program": "search synth, synth3d, render\nheightmap3d(heightTex: testPattern(pattern: gradient), tex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).renderLandscape3d(panY: -0.1, zoom: 1.1).write(o0)\nrender(o0)"
@@ -95,11 +85,6 @@
       "file": "shaders/tests/fixtures/portable/render-cases.json",
       "pointer": "/cases/render~1renderLandscape3d/dsl",
       "program": "search synth, synth3d, render\nheightmap3d(heightTex: testPattern(pattern: gradient), tex: testPattern(pattern: colorBars), volumeSize: x32, heightScale: 0.6, baseHeight: 0.1).renderLandscape3d(filtering: isosurface, viewMode: perspective, rotateX: 0.62, rotateY: 0.5, posY: 12).write(o0)\nrender(o0)"
-    },
-    {
-      "file": "shaders/tests/fixtures/portable/render-cases.json",
-      "pointer": "/cases/render~1renderLit3d/dsl",
-      "program": "search synth3d, render\n\nnoise3d(volumeSize: x32).renderLit3d(specularIntensity: 2, shininess: 64).write(o0)\nrender(o0)"
     },
     {
       "file": "shaders/tests/fixtures/portable/render-cases.json",

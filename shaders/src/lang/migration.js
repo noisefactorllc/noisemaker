@@ -1884,7 +1884,7 @@ function readTopLevelCamera(cameraStatements, src, letValue) {
 }
 
 /**
- * The camera rules for render/meshRender and render/renderLit3d (revision 3).
+ * The camera rules for render/meshRender and render/renderLit3d (revision 5).
  *
  * - render/renderLit3d: converts literal `cameraPosition` to a rigid model
  *   transform (`rotation`, `translation`) and image `zoom` against the program
@@ -2375,7 +2375,8 @@ export function migrateMeshAndLitCamera(text) {
             newCameraStatement = `camera(pos: ${arrayText(MESH_MIGRATED_CAMERA.pos)}, target: ${arrayText(MESH_MIGRATED_CAMERA.target)}, up: ${arrayText(MESH_MIGRATED_CAMERA.up)}, fov: ${MESH_MIGRATED_CAMERA.fov}, height: ${formatNumber(camHeight)})`
         }
 
-        const composeWithCamera = topCam && (!isIdentityBasis(camBasis) || Math.abs(camPos[0]) > 1e-6 || Math.abs(camPos[1]) > 1e-6)
+        const composeWithCamera = Boolean(topCam)
+        const isOnAxisCamera = topCam && isIdentityBasis(camBasis) && Math.abs(camPos[0]) <= 1e-6 && Math.abs(camPos[1]) <= 1e-6
 
         for (const r of meshRenderers) {
             const w = { remove: new Set(), add: [], set: new Map() }
@@ -2427,13 +2428,24 @@ export function migrateMeshAndLitCamera(text) {
                 const boundRot = ['rotateX', 'rotateY', 'rotateZ'].filter(name => isBound(input(r, name)))
                 const boundPos = ['posX', 'posY'].filter(name => isBound(input(r, name)))
                 if (boundRot.length || boundPos.length) {
-                    if (boundRot.length) {
-                        report.push(entry(5, r, 'rotation', boundRot.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
-                            'The renderer keeps its own bindings, and its framing follows the program camera.'))
-                    }
-                    if (boundPos.length) {
-                        report.push(entry(5, r, 'translation', boundPos.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
-                            'The renderer keeps its own bindings, and its framing follows the program camera.'))
+                    if (isOnAxisCamera) {
+                        let z = camPos[2] - 10
+                        if (z < MESH_RANGE.translation.min || z > MESH_RANGE.translation.max) {
+                            report.push(entry(6, r, 'translation', z, 'The composed translation is outside ±100 world units, so it is clamped.'))
+                            z = Math.min(MESH_RANGE.translation.max, Math.max(MESH_RANGE.translation.min, z))
+                        }
+                        translation[2] = formatNumber(z)
+                        report.push(entry(7, r, 'translation', `vec3(${translation.join(', ')})`,
+                            'render/meshRender is composed 10 units in front of the existing program camera to preserve 1.x orthographic framing and depth range.'))
+                    } else {
+                        if (boundRot.length) {
+                            report.push(entry(5, r, 'rotation', boundRot.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
+                                'The renderer keeps its own bindings, and its framing follows the program camera.'))
+                        }
+                        if (boundPos.length) {
+                            report.push(entry(5, r, 'translation', boundPos.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
+                                'The renderer keeps its own bindings, and its framing follows the program camera.'))
+                        }
                     }
                 } else {
                     const R = rotationMatrix(rotation.map(Number))
@@ -2448,6 +2460,8 @@ export function migrateMeshAndLitCamera(text) {
                         }
                         return formatNumber(v)
                     })
+                    report.push(entry(7, r, 'translation', `vec3(${translation.join(', ')})`,
+                        'render/meshRender is composed 10 units in front of the existing program camera to preserve 1.x orthographic framing and depth range.'))
                 }
             }
 

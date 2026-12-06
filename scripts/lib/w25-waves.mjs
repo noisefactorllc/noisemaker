@@ -1069,21 +1069,42 @@ function verifyNonAwaitingUnchangedSinceBoundary(repoRoot, effectId, boundarySha
     }
     const errors = []
     const trackedPaths = [`shaders/effects/${effectId}/`, ...effectSharedShaderFiles(repoRoot, effectId)]
-    const committed = runGit(
+    const committedRes = runGit(
         repoRoot,
         ['diff', '--name-only', `${boundarySha}..HEAD`, '--', ...trackedPaths],
         { allowFailure: true },
-    ).stdout.trim().split('\n').filter(Boolean)
-    const working = runGit(
+    )
+    if (committedRes.status !== 0) {
+        errors.push(`non-awaiting effect ${effectId}: git diff ${boundarySha.slice(0, 8)}..HEAD failed: ${(committedRes.stderr || '').trim()}`)
+        const failed = { ok: false, errors }
+        cache?.nonAwaitingChecks?.set(effectId, failed)
+        return failed
+    }
+    const workingRes = runGit(
         repoRoot,
         ['diff', '--name-only', boundarySha, '--', ...trackedPaths],
         { allowFailure: true },
-    ).stdout.trim().split('\n').filter(Boolean)
-    const untracked = runGit(
+    )
+    if (workingRes.status !== 0) {
+        errors.push(`non-awaiting effect ${effectId}: git diff ${boundarySha.slice(0, 8)} failed: ${(workingRes.stderr || '').trim()}`)
+        const failed = { ok: false, errors }
+        cache?.nonAwaitingChecks?.set(effectId, failed)
+        return failed
+    }
+    const untrackedRes = runGit(
         repoRoot,
         ['ls-files', '--others', '--exclude-standard', '--', ...trackedPaths],
         { allowFailure: true },
-    ).stdout.trim().split('\n').filter(Boolean)
+    )
+    if (untrackedRes.status !== 0) {
+        errors.push(`non-awaiting effect ${effectId}: git ls-files failed: ${(untrackedRes.stderr || '').trim()}`)
+        const failed = { ok: false, errors }
+        cache?.nonAwaitingChecks?.set(effectId, failed)
+        return failed
+    }
+    const committed = committedRes.stdout.trim().split('\n').filter(Boolean)
+    const working = workingRes.stdout.trim().split('\n').filter(Boolean)
+    const untracked = untrackedRes.stdout.trim().split('\n').filter(Boolean)
 
     if (untracked.length > 0) {
         errors.push(

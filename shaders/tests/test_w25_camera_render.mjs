@@ -347,6 +347,20 @@ try {
             assert.equal(migrated.changed, true, 'legacy meshRender program must migrate')
             const legacyRefDsl = legacySrc.replace('search render', 'search render, user').replace('.meshRender(', '.legacyMeshRef(')
 
+            // Coexisting on-axis camera from pointsRender(viewMode: ortho) + meshRender(offsetZ: 3, viewScale: 2)
+            // composes the mesh 10 units in front of the existing camera instead of clipping behind it.
+            const coexistingSrc = [
+                'search synth, points, render',
+                'solid().pointsEmit().pointsRender(viewMode: ortho).write(o0)',
+                'meshLoader().meshRender(offsetZ: 3, viewScale: 2).write(o1)',
+                'render(o1)',
+            ].join('\n')
+            const coexistingMigrated = migrate(coexistingSrc)
+            assert.equal(coexistingMigrated.changed, true, 'coexisting meshRender program must migrate')
+            const coexistingLegacyRefDsl = coexistingSrc
+                .replace('search synth, points, render', 'search synth, points, render, user')
+                .replace('.meshRender(', '.legacyMeshRef(')
+
             const page = await browser.newPage({ viewport: { width, height } })
             const part3Errors = []
             page.on('pageerror', e => part3Errors.push(`pageerror: ${e.message}`))
@@ -357,7 +371,7 @@ try {
             try {
                 await page.goto(`${baseUrl}/shaders/tests/blank.html`)
                 await page.setContent(`<canvas width="${width}" height="${height}"></canvas>`)
-                const stats = await page.evaluate(async ({ baseUrl, backend, width, height, legacyMeshRef, migratedDsl, legacyRefDsl }) => {
+                const stats = await page.evaluate(async ({ baseUrl, backend, width, height, legacyMeshRef, migratedDsl, legacyRefDsl, coexistingMigratedDsl, coexistingLegacyRefDsl }) => {
                     const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/renderer/canvas.js`)
                     const r = new CanvasRenderer({
                         canvas: document.querySelector('canvas'),
@@ -366,10 +380,10 @@ try {
                         preferWebGPU: backend === 'webgpu',
                     })
                     await r.loadManifest()
-                    await r.loadEffects(['render/meshLoader', 'render/meshRender'])
+                    await r.loadEffects(['synth/solid', 'render/pointsEmit', 'render/pointsRender', 'render/meshLoader', 'render/meshRender'])
                     await r.registerPortableEffect(legacyMeshRef)
 
-                    async function renderRead(dsl, cam = null) {
+                    async function renderRead(dsl, cam = null, surface = 'o0') {
                         const compiled = await r.compile(dsl)
                         if (compiled === false) throw new Error(`Failed to compile DSL:\n${dsl}`)
                         r.stop()
@@ -381,7 +395,7 @@ try {
                         if (!ok) throw new Error('Failed to load cube.obj')
                         await r.render(0)
                         await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
-                        return await r.pipeline.backend.readPixels(r.pipeline.surfaces.get('o0').read)
+                        return await r.pipeline.backend.readPixels(r.pipeline.surfaces.get(surface).read)
                     }
 
                     const a = await renderRead(migratedDsl)
@@ -404,6 +418,15 @@ try {
                         }
                     }
 
+                    const ca = await renderRead(coexistingMigratedDsl, null, 'o1')
+                    const cb = await renderRead(coexistingLegacyRefDsl, null, 'o1')
+                    let coexistingDiffPixels = 0, coexistingMaxDiff = 0
+                    for (let i = 0; i < ca.data.length; i += 4) {
+                        const d = Math.max(Math.abs(ca.data[i] - cb.data[i]), Math.abs(ca.data[i + 1] - cb.data[i + 1]), Math.abs(ca.data[i + 2] - cb.data[i + 2]))
+                        if (d > 0) coexistingDiffPixels++
+                        if (d > coexistingMaxDiff) coexistingMaxDiff = d
+                    }
+
                     // Camera-tracked viewDir check: on a flat face with pure specular lighting,
                     // normal and lightDirection are constant across cameras, so brightness only
                     // changes when vViewDir tracks the program camera's rotation.
@@ -418,10 +441,12 @@ try {
                         litA, litB,
                         centroidA: [ax / litA, ay / litA],
                         centroidB: [bx / litB, by / litB],
+                        coexistingDiffPixels,
+                        coexistingMaxDiff,
                         frontMaxR: maxCh(frontSpec),
                         obliqueMaxR: maxCh(obliqueSpec),
                     }
-                }, { baseUrl, backend, width, height, legacyMeshRef, migratedDsl: migrated.source, legacyRefDsl })
+                }, { baseUrl, backend, width, height, legacyMeshRef, migratedDsl: migrated.source, legacyRefDsl, coexistingMigratedDsl: coexistingMigrated.source, coexistingLegacyRefDsl })
 
                 assert.equal(stats.actual, backend)
                 assert.deepEqual(part3Errors, [], `${backend} meshRender migration proof: browser errors`)
@@ -429,11 +454,12 @@ try {
                 assert.ok(stats.litA > 1000 && stats.litB > 1000, `${backend} meshRender migration fixture must render visible mesh`)
                 assert.ok(centroidGap < 0.5, `${backend} meshRender c(x)=-x migration centroid gap ${centroidGap.toFixed(3)} px >= 0.5 px`)
                 assert.ok(stats.meanDiff < 1.5, `${backend} meshRender c(x)=-x migration mean RGB diff ${stats.meanDiff.toFixed(3)} >= 1.5`)
+                assert.equal(stats.coexistingDiffPixels, 0, `${backend} coexisting on-axis camera meshRender migration must match 1.x byte-for-byte (maxDiff ${stats.coexistingMaxDiff})`)
                 assert.ok(
                     stats.obliqueMaxR > stats.frontMaxR + 20,
                     `${backend} meshRender viewDir must track camera (front max ${stats.frontMaxR} vs tilted max ${stats.obliqueMaxR})`,
                 )
-                console.log(`PASS ${backend} meshRender c(x)=-x migration proof (meanDiff ${stats.meanDiff.toFixed(3)}, centroidGap ${centroidGap.toFixed(3)} px, viewDir specular ${stats.frontMaxR} -> ${stats.obliqueMaxR})`)
+                console.log(`PASS ${backend} meshRender c(x)=-x migration proof (meanDiff ${stats.meanDiff.toFixed(3)}, centroidGap ${centroidGap.toFixed(3)} px, coexistingDiffPixels ${stats.coexistingDiffPixels}, viewDir specular ${stats.frontMaxR} -> ${stats.obliqueMaxR})`)
             } finally {
                 await page.close()
             }

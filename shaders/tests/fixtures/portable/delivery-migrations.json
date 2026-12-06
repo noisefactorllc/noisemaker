@@ -16,7 +16,6 @@
     "render/pointsBillboardRender",
     "render/pointsRender",
     "render/renderLandscape3d",
-    "render/renderLit3d",
     "synth3d/heightmap3d"
   ],
   "requiredCapability": {

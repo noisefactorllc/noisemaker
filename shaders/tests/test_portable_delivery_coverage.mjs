@@ -12,7 +12,7 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
     const cases = JSON.parse(fs.readFileSync(new URL('./fixtures/portable/render-cases.json', import.meta.url), 'utf8')).cases
     const { caseFor, targetFor, movedIds, referenceIds, optionsFor, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
     assert.deepEqual(policy.historicalCaseIds, ['points/heightGrid', 'render/meshRender', 'render/pointsBillboardRender',
-        'render/pointsRender', 'render/renderLandscape3d', 'render/renderLit3d', 'synth3d/heightmap3d'])
+        'render/pointsRender', 'render/renderLandscape3d', 'synth3d/heightmap3d'])
     assert.deepEqual(movedIds, {
         'filter/cellRefract': 'classicNoisedeck/cellRefract', 'filter/kaleido': 'classicNoisedeck/kaleido',
         'filter/refract': 'classicNoisedeck/refract', 'mixer/coalesce': 'classicNoisedeck/coalesce',
