@@ -2456,7 +2456,7 @@ export function migrateMeshAndLitCamera(text) {
         }
     }
 
-    // Remap or copy shared lets by W19 Section 8.3.
+    // Remap or copy shared lets by the program-camera migration rules.
     const letNames = new Set(idents.map(n => n.name).concat(lets.map(l => l.name)))
     for (const t of src.tokens) if (t.type === 'IDENT') letNames.add(t.lexeme)
     for (const [bound, uses] of letUses) {

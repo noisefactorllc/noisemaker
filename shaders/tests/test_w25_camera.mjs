@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * CPU-only unit tests for the program-camera check: verifies all five camera
- * renderers declare noisemaker/program-camera@1, expose W19's camera inputs in
- * W19's units with vector3 controls, read VIEW_GLOBALS in both GLSL and WGSL,
- * reject an own-camera mutation fixture, keep cameraPosition non-aliased, and
- * integrate with waves.json expectedFailures.camera.
+ * renderers declare noisemaker/program-camera@1, expose the program-camera
+ * inputs in world/degree units with vector3 controls, read VIEW_GLOBALS in both
+ * GLSL and WGSL, reject an own-camera mutation fixture, keep cameraPosition
+ * non-aliased, and integrate with waves.json expectedFailures.camera.
  *
  *   node --test shaders/tests/test_w25_camera.mjs
  */
@@ -24,7 +24,7 @@ import { CAMERA_RENDERER_IDS, readW25Waves } from '../../scripts/lib/w25-waves.m
 import { resolveParamAliases } from '../src/lang/paramAliases.js'
 import { migrate } from '../src/lang/migration.js'
 
-test('all five catalog camera renderers satisfy the W19 program camera contract', () => {
+test('all five catalog camera renderers satisfy the program camera contract', () => {
     assert.deepEqual(Object.keys(CAMERA_RENDERER_SPECS).sort(), [...CAMERA_RENDERER_IDS].sort())
     const audit = auditCameraCatalog(REPO_ROOT)
     assert.equal(audit.ok, true, `camera catalog audit failed: ${JSON.stringify(Object.fromEntries(audit.results))}`)
