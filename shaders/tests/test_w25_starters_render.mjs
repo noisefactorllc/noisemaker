@@ -78,9 +78,10 @@ window.renderFrames = async (count) => {
     }
 };
 window.keyOf = (id, name) => renderer.keyOf(id, name);
-window.readSurfaceStats = async (surfaceId) => {
+window.readTextureStats = async (textureId) => {
     const pipeline = renderer.pipeline;
-    const pixels = await pipeline.backend.readPixels(surfaceId);
+    await pipeline.backend.waitForIdle?.();
+    const pixels = await pipeline.backend.readPixels(textureId);
     if (!pixels?.data) return null;
     const data = pixels.data;
     const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
@@ -99,6 +100,13 @@ window.readSurfaceStats = async (surfaceId) => {
     }
     return { width: pixels.width, height: pixels.height, bytes: bytes.length, hash, nonzero, distinctColors: distinct.size };
 };
+window.readSurfaceStats = async (surfaceId) => {
+    const pipeline = renderer.pipeline;
+    const targetId = surfaceId.startsWith('global_')
+        ? (pipeline.surfaces.get(surfaceId.slice('global_'.length))?.read ?? surfaceId)
+        : surfaceId;
+    return window.readTextureStats(targetId);
+};
 window.readState = async (key) => {
     const pipeline = renderer.pipeline;
     const ids = key.startsWith('global_')
@@ -109,7 +117,7 @@ window.readState = async (key) => {
         : [key];
     const digests = [];
     for (const id of ids) {
-        const stats = await window.readSurfaceStats(id);
+        const stats = await window.readTextureStats(id);
         if (!stats) return null;
         digests.push(stats);
     }
@@ -128,15 +136,19 @@ async function runBackend(browser, baseUrl, { preferWebGPU, expectedName }) {
     const page = await browser.newPage({ viewport: { width: SIZE, height: SIZE } })
     page.setDefaultTimeout(60000)
     const pageErrors = []
+    const consoleErrors = []
     page.on('pageerror', (error) => pageErrors.push(error.message))
+    page.on('console', (message) => {
+        if (message.type() === 'error') consoleErrors.push(message.text())
+    })
     try {
         await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
         await installHarness(page, baseUrl, preferWebGPU)
 
         // 1. Keyed mesh cooperating group renders the uploaded cube on both backends,
         //    and continues rendering after an edit inserts an earlier chain.
-        const meshBase = 'search render\nmeshLoader(_id: "ml").meshRender(_id: "mr", offsetX: 0.4, offsetY: -0.3, offsetZ: 0.5, rotateX: 40, rotateY: 30).write(o0)\nrender(o0)'
-        const meshEdit = 'search synth, render\nnoise().write(o1)\nmeshLoader(_id: "ml").meshRender(_id: "mr", offsetX: 0.4, offsetY: -0.3, offsetZ: 0.5, rotateX: 40, rotateY: 30).write(o0)\nrender(o0)'
+        const meshBase = 'search render\nmeshLoader(_id: "ml").meshRender(_id: "mr", rotateX: 40, rotateY: 30).write(o0)\nrender(o0)'
+        const meshEdit = 'search synth, render\nnoise().write(o1)\nmeshLoader(_id: "ml").meshRender(_id: "mr", rotateX: 40, rotateY: 30).write(o0)\nrender(o0)'
 
         await compile(page, meshBase, expectedName)
         const loaded = await page.evaluate(() => window.loadCube())
@@ -172,15 +184,22 @@ async function runBackend(browser, baseUrl, { preferWebGPU, expectedName }) {
         console.log(`${expectedName}: inline starter state survived edit (${caKey})`)
 
         // 3. Particle cooperating group live state survives across an edit inserting an earlier chain.
-        const particleBase = 'search synth, points, render\nsolid(color: #44aa88).pointsEmit(_id: "em", stateSize: x64).flow(_id: "fl").pointsRender(_id: "pr").write(o0)\nrender(o0)'
-        const particleEdit = 'search synth, points, render\nnoise().write(o1)\nsolid(color: #44aa88).pointsEmit(_id: "em", stateSize: x64).flow(_id: "fl").pointsRender(_id: "pr").write(o0)\nrender(o0)'
+        //    Passing diffuseTex enables flow's private baseColorTex so emitter, behavior, and renderer
+        //    private state are all populated and verified across the edit.
+        const particleBase = 'search synth, points, render\nsolid(color: #ff2200).write(o2)\nsolid(color: #44aa88).pointsEmit(_id: "em", stateSize: x64).flow(_id: "fl", diffuseTex: read(o2)).pointsRender(_id: "pr").write(o0)\nrender(o0)'
+        const particleEdit = 'search synth, points, render\nnoise().write(o1)\nsolid(color: #ff2200).write(o2)\nsolid(color: #44aa88).pointsEmit(_id: "em", stateSize: x64).flow(_id: "fl", diffuseTex: read(o2)).pointsRender(_id: "pr").write(o0)\nrender(o0)'
         await compile(page, particleBase, expectedName)
         await page.evaluate(() => window.renderFrames(6))
         const pKeys = await page.evaluate(() => [
             window.keyOf('em', 'global_xyz'),
             window.keyOf('fl', 'global_flow_base_color'),
+            window.keyOf('pr', 'global_points_trail'),
         ])
-        assert.deepEqual(pKeys, ['global_xyz_id_em@render.pointsEmit', 'global_flow_base_color_id_fl@points.flow'])
+        assert.deepEqual(pKeys, [
+            'global_xyz_id_em@render.pointsEmit',
+            'global_flow_base_color_id_fl@points.flow',
+            'global_points_trail_id_pr@render.pointsRender',
+        ])
         const pBefore = await page.evaluate(async (ks) => Promise.all(ks.map((k) => window.readState(k))), pKeys)
         for (const [idx, d] of pBefore.entries()) {
             assert.ok(d && d.every((x) => x.nonzero > 0), `${expectedName}: ${pKeys[idx]} holds live state before edit`)
@@ -191,17 +210,17 @@ async function runBackend(browser, baseUrl, { preferWebGPU, expectedName }) {
         console.log(`${expectedName}: particle cooperating group state survived edit (${pKeys.join(', ')})`)
 
         assert.deepEqual(pageErrors, [], `${expectedName}: unexpected page errors`)
+        assert.deepEqual(consoleErrors, [], `${expectedName}: unexpected console errors`)
         assert.deepEqual(await page.evaluate(() => window.renderErrors), [], `${expectedName}: unexpected render errors`)
     } finally {
         await page.close()
     }
 }
 
-const { port } = await acquireServer()
-const baseUrl = `http://127.0.0.1:${port}`
+const baseUrl = await acquireServer(0, repoRoot, effectsDir)
 let browser
 try {
-    browser = await launchShaderTestBrowser({ webgpu: requestedBackends.includes('webgpu') })
+    browser = await launchShaderTestBrowser()
     for (const backend of requestedBackends) {
         await runBackend(browser, baseUrl, {
             preferWebGPU: backend === 'webgpu',
