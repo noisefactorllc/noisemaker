@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
-  "effect": "classicNoisedeck/coalesce",
-  "sourceHash": "0b44a1e61df932d758d7d3397cd7c7ff2dc19f692fa7c838383be6831c4a9591",
-  "caseHash": "89af3d63b0044275d10a2e4d595a01f1d824e961f04050886b54b58cb2c89120",
+  "effect": "mixer/coalesce",
+  "sourceHash": "1397cd758f2e7ce9ec20c25ada781271173df90b87b2d608d5d0212e80536d5c",
+  "caseHash": "f441e1e3ca6cc99f0c483dd0e2286b82cd5f4cea34a76b8500b416db6470752d",
   "resolution": [
     64,
     64

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
-  "effect": "classicNoisedeck/composite",
-  "sourceHash": "10ac25224cc036de35962445c55647650fb1251015bcfe082ea4afb73d17b75e",
-  "caseHash": "33680cb0794abaad4bcc6406a48c9ca4121ca52f8d1a008f28b9c0077df83f83",
+  "effect": "mixer/composite",
+  "sourceHash": "f16e3f4b371eb94e3001bd1228bda1c7eb2bd34d85ce7e763043a9afcf1dc7db",
+  "caseHash": "a2247de6a3964c13ee4b4899a231d91190f89298bdaee81c16e299f4da8fcb6f",
   "resolution": [
     64,
     64

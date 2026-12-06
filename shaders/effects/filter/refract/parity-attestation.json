@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
-  "effect": "classicNoisedeck/refract",
-  "sourceHash": "c687a0f6afcb01c0c5973870e6d5fd72a16cc985645873133c8fccd87cda1b6c",
-  "caseHash": "a8bbb5315b23d0114a11082d6214374c792685b5e51e5282d2f9a7dd16fb5ff8",
+  "effect": "filter/refract",
+  "sourceHash": "3fc70890d3fcdcb21b6f77ee46454e404632750b0f9f6d335dac6281637629f1",
+  "caseHash": "d63d7249992bc22062f0ebdc6c245fe4df04fab27463c67fcdd824296a51498f",
   "resolution": [
     64,
     64
