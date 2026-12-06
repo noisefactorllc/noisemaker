@@ -390,7 +390,9 @@ test('awaiting replacement check runs attestation and ratchet checks and reports
     assert.equal(valid.ok, true, valid.errors.join('; '))
 
     // Unexpected Section 5 check failure for awaiting effect fails replacement check.
+    const emptyExpectedWaves = { ...readW25Waves(REPO_ROOT), expectedFailures: {} }
     const failedCheck = await verifyAwaitingReplacement(REPO_ROOT, 'synth/noise', {
+        waveFile: emptyExpectedWaves,
         checkFailures: { noiseRange: ['synth/noise'] },
     })
     assert.equal(failedCheck.ok, false)

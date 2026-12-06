@@ -8,15 +8,18 @@ import { test } from 'node:test'
 
 import {
     REPO_ROOT,
+    collectRequiredCatalogEffects,
     computeReferenceTolerance,
     decodeFloat16,
     decodeRawTextureValues,
     encodeFloat16,
     evaluateNoiseRangeGrid,
     measureChannelPercentiles,
+    parseStepPlaceholderBindings,
     percentile,
     readNoiseRangeCases,
     renderNoiseCaseDsl,
+    resolveActiveTolerances,
 } from '../../scripts/lib/w25-noise-range.mjs'
 import {
     BASELINE_RELATIVE,
@@ -249,5 +252,71 @@ test('noiseRangeTolerances ratchet fails when any recorded tolerance widens and 
         }
     } finally {
         fs.rmSync(dir, { recursive: true, force: true })
+    }
+})
+
+test('missing recorded tolerance fails closed when table exists and git failure fails closed', async () => {
+    const measured = { r: { p005Spread: 0.01, p995Spread: 0.01 } }
+    const missingAllowed = resolveActiveTolerances('synth/noise', 'webgl2', {
+        recordedTolerances: null,
+        measuredTolerances: measured,
+        requireRecordedTolerance: false,
+    })
+    assert.equal(missingAllowed.ok, true)
+    assert.deepEqual(missingAllowed.tolerances, measured)
+
+    const missingRequired = resolveActiveTolerances('synth/newEffect', 'webgl2', {
+        recordedTolerances: null,
+        measuredTolerances: measured,
+        requireRecordedTolerance: true,
+    })
+    assert.equal(missingRequired.ok, false)
+    assert.equal(missingRequired.violation.kind, 'missing-tolerance')
+    assert.match(missingRequired.violation.message, /missing recorded noiseRangeTolerances for synth\/newEffect \(webgl2\)/)
+
+    const doc = readNoiseRangeCases(REPO_ROOT)
+    for (const [id, spec] of Object.entries(doc.cases)) {
+        const bindings = parseStepPlaceholderBindings(spec.dslTemplate)
+        assert.ok(Array.isArray(bindings) && bindings.length >= 2, `${id}: expected placeholder bindings`)
+    }
+    const reverbBindings = parseStepPlaceholderBindings(doc.cases['filter/reverb'].dslTemplate)
+    assert.deepEqual(reverbBindings, [
+        { stepKey: 'step_0', paramName: 'seed', placeholder: 'seed' },
+        { stepKey: 'step_1', paramName: 'iterations', placeholder: 'octaves' },
+        { stepKey: 'step_1', paramName: 'ridges', placeholder: 'ridges' },
+    ])
+    const requiredEffects = collectRequiredCatalogEffects(Object.keys(doc.cases), doc)
+    assert.ok(requiredEffects.includes('synth/noise'))
+    assert.ok(requiredEffects.includes('render/render3d'))
+    assert.ok(requiredEffects.includes('synth3d/noise3d'))
+
+    const brokenDir = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-noise-tol-gitfail-'))
+    try {
+        git(brokenDir, ['init', '-b', '2.x'])
+        git(brokenDir, ['config', 'user.name', 'Test Author'])
+        git(brokenDir, ['config', 'user.email', 'test@example.com'])
+        const baseWave = {
+            schemaVersion: 1,
+            through: null,
+            waves: { A: ['synth/noise'], B: [], C: [], D: [], E: [] },
+            awaiting: [],
+            expectedFailures: { noiseRange: [] },
+            noiseRangeTolerances: MUTATION.toleranceGrowthFixture.boundary,
+        }
+        writeJson(path.join(brokenDir, W25_WAVES_RELATIVE), baseWave)
+        writeJson(path.join(brokenDir, BASELINE_RELATIVE), { explainedDifferences: [] })
+        git(brokenDir, ['add', '.'])
+        git(brokenDir, ['commit', '-m', 'Initial commit'])
+        const headSha = git(brokenDir, ['rev-parse', 'HEAD'])
+        const objPath = path.join(brokenDir, '.git/objects', headSha.slice(0, 2), headSha.slice(2))
+        fs.chmodSync(objPath, 0o644)
+        fs.writeFileSync(objPath, 'corrupt')
+        const problems = await validateW25Ratchet(brokenDir, { skipScopeCheck: true })
+        assert.ok(
+            problems.some((p) => /git rev-list exited/.test(p)),
+            `expected fail-closed git rev-list error, got: ${problems.join('; ')}`,
+        )
+    } finally {
+        fs.rmSync(brokenDir, { recursive: true, force: true })
     }
 })

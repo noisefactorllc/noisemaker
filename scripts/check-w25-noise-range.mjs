@@ -34,12 +34,20 @@ async function main() {
     const casesDoc = readNoiseRangeCases(REPO_ROOT)
     const waveFile = readW25Waves(REPO_ROOT)
 
+    const hasRecordedTable = Boolean(
+        waveFile?.noiseRangeTolerances &&
+        typeof waveFile.noiseRangeTolerances === 'object' &&
+        Object.keys(waveFile.noiseRangeTolerances).length > 0,
+    )
+    const requireRecordedTolerance = !recordTolerances && hasRecordedTable
+
     if (single) {
         const res = await measureEffectNoiseRange(single, {
             repoRoot: REPO_ROOT,
             backend,
             casesDoc,
             recordedTolerances: recordTolerances ? null : waveFile.noiseRangeTolerances?.[single],
+            requireRecordedTolerance,
         })
         console.log(JSON.stringify(res, null, 2))
         if (!res.passed) process.exit(1)
@@ -53,6 +61,7 @@ async function main() {
         backend,
         casesDoc,
         recordedTolerancesMap: recordTolerances ? null : waveFile.noiseRangeTolerances,
+        requireRecordedTolerance,
         log: (line) => console.log(line),
     })
 

@@ -777,68 +777,72 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, {
                 ['rev-list', '--reverse', '--first-parent', 'HEAD', '--', waveRelativePath],
                 { allowFailure: true },
             )
-            const allWaveCommits = allWaveRevOut.status === 0
-                ? allWaveRevOut.stdout.trim().split('\n').filter(Boolean)
-                : []
-            const headWaveDoc = allWaveCommits.length > 0
-                ? readJsonAtCommit(repoRoot, allWaveCommits[allWaveCommits.length - 1], waveRelativePath)
-                : null
-            const workingMatchesHead = headWaveDoc !== null && isDeepStrictEqual(waveFile, headWaveDoc)
-            const priorWaveCommits = workingMatchesHead
-                ? allWaveCommits.slice(0, -1)
-                : allWaveCommits
+            if (allWaveRevOut.status !== 0) {
+                problems.push(
+                    `W25 ratchet tolerance history check failed: git rev-list exited ${allWaveRevOut.status} for ${waveRelativePath}`,
+                )
+            } else {
+                const allWaveCommits = allWaveRevOut.stdout.trim().split('\n').filter(Boolean)
+                const headWaveDoc = allWaveCommits.length > 0
+                    ? readJsonAtCommit(repoRoot, allWaveCommits[allWaveCommits.length - 1], waveRelativePath)
+                    : null
+                const workingMatchesHead = headWaveDoc !== null && isDeepStrictEqual(waveFile, headWaveDoc)
+                const priorWaveCommits = workingMatchesHead
+                    ? allWaveCommits.slice(0, -1)
+                    : allWaveCommits
 
-            const tightestTolerances = {}
-            const refByKey = new Map()
-            for (const sha of priorWaveCommits) {
-                const doc = readJsonAtCommit(repoRoot, sha, waveRelativePath)
-                const tol = doc?.noiseRangeTolerances
-                if (!tol || typeof tol !== 'object' || Array.isArray(tol)) continue
-                const label = `commit ${sha.slice(0, 8)}`
-                for (const [effectId, backends] of Object.entries(tol)) {
-                    if (!backends || typeof backends !== 'object') continue
-                    if (!tightestTolerances[effectId]) {
-                        tightestTolerances[effectId] = {}
-                        refByKey.set(effectId, label)
-                    }
-                    for (const [backend, channels] of Object.entries(backends)) {
-                        if (!channels || typeof channels !== 'object') continue
-                        if (!tightestTolerances[effectId][backend]) {
-                            tightestTolerances[effectId][backend] = {}
-                            refByKey.set(`${effectId}.${backend}`, label)
+                const tightestTolerances = {}
+                const refByKey = new Map()
+                for (const sha of priorWaveCommits) {
+                    const doc = readJsonAtCommit(repoRoot, sha, waveRelativePath)
+                    const tol = doc?.noiseRangeTolerances
+                    if (!tol || typeof tol !== 'object' || Array.isArray(tol)) continue
+                    const label = `commit ${sha.slice(0, 8)}`
+                    for (const [effectId, backends] of Object.entries(tol)) {
+                        if (!backends || typeof backends !== 'object') continue
+                        if (!tightestTolerances[effectId]) {
+                            tightestTolerances[effectId] = {}
+                            refByKey.set(effectId, label)
                         }
-                        for (const [ch, metrics] of Object.entries(channels)) {
-                            if (!metrics || typeof metrics !== 'object') continue
-                            if (!tightestTolerances[effectId][backend][ch]) {
-                                tightestTolerances[effectId][backend][ch] = {}
-                                refByKey.set(`${effectId}.${backend}.${ch}`, label)
+                        for (const [backend, channels] of Object.entries(backends)) {
+                            if (!channels || typeof channels !== 'object') continue
+                            if (!tightestTolerances[effectId][backend]) {
+                                tightestTolerances[effectId][backend] = {}
+                                refByKey.set(`${effectId}.${backend}`, label)
                             }
-                            for (const metric of ['p005Spread', 'p995Spread']) {
-                                const val = metrics?.[metric]
-                                if (typeof val !== 'number' || !Number.isFinite(val)) continue
-                                const prev = tightestTolerances[effectId][backend][ch][metric]
-                                if (prev === undefined || val < prev) {
-                                    tightestTolerances[effectId][backend][ch][metric] = val
-                                    refByKey.set(`${effectId}.${backend}.${ch}.${metric}`, label)
+                            for (const [ch, metrics] of Object.entries(channels)) {
+                                if (!metrics || typeof metrics !== 'object') continue
+                                if (!tightestTolerances[effectId][backend][ch]) {
+                                    tightestTolerances[effectId][backend][ch] = {}
+                                    refByKey.set(`${effectId}.${backend}.${ch}`, label)
+                                }
+                                for (const metric of ['p005Spread', 'p995Spread']) {
+                                    const val = metrics?.[metric]
+                                    if (typeof val !== 'number' || !Number.isFinite(val)) continue
+                                    const prev = tightestTolerances[effectId][backend][ch][metric]
+                                    if (prev === undefined || val < prev) {
+                                        tightestTolerances[effectId][backend][ch][metric] = val
+                                        refByKey.set(`${effectId}.${backend}.${ch}.${metric}`, label)
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            if (Object.keys(tightestTolerances).length > 0 || waveFile.noiseRangeTolerances !== undefined) {
-                const activeScopeIds = Array.isArray(waveFile.scopeSets?.noiseRange)
-                    ? new Set(waveFile.scopeSets.noiseRange)
-                    : null
-                problems.push(
-                    ...validateNoiseRangeTolerances(
-                        waveFile.noiseRangeTolerances,
-                        tightestTolerances,
-                        referenceBoundary ? `boundary ${referenceBoundary.slice(0, 8)}` : 'history',
-                        { activeScopeIds, refByKey },
-                    ),
-                )
+                if (Object.keys(tightestTolerances).length > 0 || waveFile.noiseRangeTolerances !== undefined) {
+                    const activeScopeIds = Array.isArray(waveFile.scopeSets?.noiseRange)
+                        ? new Set(waveFile.scopeSets.noiseRange)
+                        : null
+                    problems.push(
+                        ...validateNoiseRangeTolerances(
+                            waveFile.noiseRangeTolerances,
+                            tightestTolerances,
+                            referenceBoundary ? `boundary ${referenceBoundary.slice(0, 8)}` : 'history',
+                            { activeScopeIds, refByKey },
+                        ),
+                    )
+                }
             }
 
             // 3. Awaiting-set provenance: every awaiting ID must have a changed file in

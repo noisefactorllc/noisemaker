@@ -671,6 +671,9 @@
         "shaders/tests/test_w25_dropdowns.mjs": {
             "role": "fixture"
         },
+        "shaders/tests/test_w25_noise_range.mjs": {
+            "role": "portable-package"
+        },
         "shaders/tests/test_w25_ratchet.mjs": {
             "role": "fixture"
         },

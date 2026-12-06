@@ -237,6 +237,158 @@ export function readNoiseRangeCases(repoRoot = REPO_ROOT) {
 }
 
 /**
+ * Resolve active tolerances for an effect/backend. When `requireRecordedTolerance`
+ * is true (the tolerance table already exists), a missing record fails closed
+ * instead of silently falling back to the current run's measured spread.
+ */
+export function resolveActiveTolerances(effectId, backendName, {
+    recordedTolerances = null,
+    measuredTolerances = null,
+    requireRecordedTolerance = false,
+} = {}) {
+    const recorded = recordedTolerances?.[backendName] ?? null
+    if (recorded) {
+        return { ok: true, tolerances: recorded, violation: null }
+    }
+    if (requireRecordedTolerance) {
+        return {
+            ok: false,
+            tolerances: null,
+            violation: {
+                kind: 'missing-tolerance',
+                effectId,
+                backend: backendName,
+                message: `missing recorded noiseRangeTolerances for ${effectId} (${backendName})`,
+            },
+        }
+    }
+    return { ok: true, tolerances: measuredTolerances, violation: null }
+}
+
+/**
+ * Parse `{seed}`, `{octaves}`, `{ridges}` placeholder bindings from a chain DSL
+ * template into `{ stepKey, paramName, placeholder }` entries. Returns null if
+ * the template cannot be mapped cleanly onto step calls (caller falls back to
+ * recompiling per setting).
+ */
+export function parseStepPlaceholderBindings(dslTemplate) {
+    if (typeof dslTemplate !== 'string' || !dslTemplate.includes('{')) return null
+    const lines = dslTemplate.split('\n').map((l) => l.trim()).filter(Boolean)
+    const chainLine = lines.find((l) => l.includes('.write('))
+    if (!chainLine) return null
+    const withoutWrite = chainLine.replace(/\.write\([^)]*\)\s*$/, '')
+    // Split chained calls at `).` boundaries outside parentheses.
+    const calls = []
+    let depth = 0
+    let start = 0
+    for (let i = 0; i < withoutWrite.length; i++) {
+        const ch = withoutWrite[i]
+        if (ch === '(') depth++
+        else if (ch === ')') depth--
+        else if (ch === '.' && depth === 0) {
+            calls.push(withoutWrite.slice(start, i))
+            start = i + 1
+        }
+    }
+    calls.push(withoutWrite.slice(start))
+
+    const bindings = []
+    const phRe = /(\w+)\s*:\s*\{(seed|octaves|ridges)\}/g
+    for (let stepIdx = 0; stepIdx < calls.length; stepIdx++) {
+        const call = calls[stepIdx]
+        let match
+        phRe.lastIndex = 0
+        while ((match = phRe.exec(call)) !== null) {
+            bindings.push({
+                stepKey: `step_${stepIdx}`,
+                paramName: match[1],
+                placeholder: match[2],
+            })
+        }
+    }
+    // Confirm every `{seed|octaves|ridges}` placeholder in the template was mapped.
+    const totalPlaceholders = (dslTemplate.match(/\{(seed|octaves|ridges)\}/g) || []).length
+    return bindings.length === totalPlaceholders ? bindings : null
+}
+
+/**
+ * Collect the exact catalog effect IDs referenced by a set of noise-range cases
+ * so a backend page loads only those effects rather than the entire catalog.
+ */
+export function collectRequiredCatalogEffects(effectIds, doc) {
+    const needed = new Set()
+    for (const id of effectIds) {
+        if (!id.startsWith('user/')) needed.add(id)
+        const spec = doc?.cases?.[id]
+        if (!spec?.dslTemplate) continue
+        const searchMatch = /^search\s+([^\n]+)/m.exec(spec.dslTemplate)
+        const namespaces = searchMatch
+            ? searchMatch[1].split(',').map((s) => s.trim()).filter(Boolean)
+            : []
+        const chainLine = spec.dslTemplate.split('\n').map((l) => l.trim()).find((l) => l.includes('.write('))
+        if (!chainLine) continue
+        const callNames = [...chainLine.matchAll(/(?:^|\.)([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)]
+            .map((m) => m[1])
+            .filter((name) => name !== 'write' && name !== 'read' && name !== 'read3d')
+        for (const callName of callNames) {
+            for (const ns of namespaces) {
+                if (ns !== 'user') needed.add(`${ns}/${callName}`)
+            }
+        }
+    }
+    return [...needed].sort()
+}
+
+async function openNoiseRangeBackendPage({
+    browser,
+    baseUrl,
+    backend,
+    width,
+    height,
+    effectIdsToLoad,
+    packageOverrides,
+    isReadbackPerformanceWarning,
+    withPageDeadline,
+}) {
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
+    const errors = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('console', (message) => {
+        if (isReadbackPerformanceWarning(message.type(), message.text())) return
+        if (['warning', 'error'].includes(message.type())) errors.push(message.text())
+    })
+    page.on('response', (response) => {
+        if (response.status() >= 400) errors.push(`HTTP ${response.status()} ${new URL(response.url()).pathname}`)
+    })
+    await page.route('**/*', (route) => (
+        new URL(route.request().url()).origin === new URL(baseUrl).origin
+            ? route.continue()
+            : route.abort()
+    ))
+    const failIfErrors = (stage) => {
+        if (errors.length) {
+            const msg = errors.join('; ')
+            errors.length = 0
+            throw new Error(`${stage}: ${msg}`)
+        }
+    }
+    const evaluate = (fn, arg) => withPageDeadline(page, () => page.evaluate(fn, arg), EVALUATE_DEADLINE_MS)
+
+    await page.goto(`${baseUrl}/shaders/tests/blank.html`)
+    await page.setContent(`<canvas width="${width}" height="${height}"></canvas>`)
+    await evaluate(setUpNoiseRangePage, {
+        baseUrl,
+        backend,
+        width,
+        height,
+        effectIdsToLoad,
+        packageOverrides,
+    })
+    failIfErrors(`setup(${backend})`)
+    return { page, evaluate, failIfErrors, width, height }
+}
+
+/**
  * Measure an effect's noise dynamic range across its fixed seed and (ridge, octave)
  * grid on WebGL2 and/or WebGPU using private raw-float texture readback.
  */
@@ -245,6 +397,7 @@ export async function measureEffectNoiseRange(effectId, {
     backend = 'both',
     casesDoc = null,
     recordedTolerances = null,
+    requireRecordedTolerance = false,
     dslBuilder = null,
     measureTargetOverride = null,
     packageOverrides = null,
@@ -266,6 +419,23 @@ export async function measureEffectNoiseRange(effectId, {
     const octavesList = caseSpec?.octaves ?? [1, 2, 4]
     const ridgesList = caseSpec?.ridges ?? [false]
     const measureTarget = measureTargetOverride ?? caseSpec?.measureTarget ?? 'o0'
+
+    const template = caseSpec?.dslTemplate
+        ?? (dslBuilder ? dslBuilder({ seed: '{seed}', octaves: '{octaves}', ridges: '{ridges}' }) : null)
+    const placeholderBindings = parseStepPlaceholderBindings(template)
+
+    // Precompute every unique (ridges, octaves, seed) setting + its fallback DSL.
+    const settings = []
+    for (const ridges of ridgesList) {
+        for (const octaves of octavesList) {
+            for (const seed of seeds) {
+                const dsl = dslBuilder
+                    ? dslBuilder({ seed, octaves, ridges })
+                    : renderNoiseCaseDsl(caseSpec, { seed, octaves, ridges })
+                settings.push({ seed, octaves, ridges, dsl })
+            }
+        }
+    }
 
     const [
         { launchShaderTestBrowser },
@@ -292,89 +462,74 @@ export async function measureEffectNoiseRange(effectId, {
             baseUrl = await harness.acquireServer(0, repoRoot, process.env.SHADE_EFFECTS_DIR)
             browser = await launchShaderTestBrowser()
         }
+        const effectIdsToLoad = collectRequiredCatalogEffects([effectId], doc)
         for (const name of requested) {
-            const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
-            const errors = []
-            page.on('pageerror', (error) => errors.push(error.message))
-            page.on('console', (message) => {
-                if (isReadbackPerformanceWarning(message.type(), message.text())) return
-                if (['warning', 'error'].includes(message.type())) errors.push(message.text())
+            const sharedPage = shared?.pages?.[name] ?? null
+            const ownsPage = !sharedPage
+            const pageCtx = sharedPage ?? await openNoiseRangeBackendPage({
+                browser,
+                baseUrl,
+                backend: name,
+                width,
+                height,
+                effectIdsToLoad,
+                packageOverrides,
+                isReadbackPerformanceWarning,
+                withPageDeadline,
             })
-            page.on('response', (response) => {
-                if (response.status() >= 400) errors.push(`HTTP ${response.status()} ${new URL(response.url()).pathname}`)
-            })
-            await page.route('**/*', (route) => (
-                new URL(route.request().url()).origin === new URL(baseUrl).origin
-                    ? route.continue()
-                    : route.abort()
-            ))
-            const failIfErrors = (stage) => {
-                if (errors.length) throw new Error(`${stage}: ${errors.join('; ')}`)
-            }
-            const evaluate = (fn, arg) => withPageDeadline(page, () => page.evaluate(fn, arg), EVALUATE_DEADLINE_MS)
 
             try {
-                await page.goto(`${baseUrl}/shaders/tests/blank.html`)
-                await page.setContent(`<canvas width="${width}" height="${height}"></canvas>`)
-                await evaluate(setUpNoiseRangePage, {
-                    baseUrl,
-                    backend: name,
+                if (sharedPage && Array.isArray(packageOverrides) && packageOverrides.length > 0) {
+                    await pageCtx.evaluate(registerNoiseRangePackagesInPage, { packageOverrides })
+                    pageCtx.failIfErrors(`registerPackages(${effectId},${name})`)
+                }
+                const batch = await pageCtx.evaluate(runEffectGridInPage, {
+                    effectId,
+                    measureTarget,
                     width,
                     height,
-                    packageOverrides,
+                    time,
+                    channels,
+                    low: doc.percentiles.low,
+                    high: doc.percentiles.high,
+                    placeholderBindings,
+                    settings,
                 })
-                failIfErrors('setup')
+                pageCtx.failIfErrors(`renderGrid(${effectId},${name})`)
 
-                const captureCache = new Map()
-                const captureSetting = async ({ seed, octaves, ridges }) => {
-                    const key = `${seed}:${octaves}:${ridges}`
-                    if (captureCache.has(key)) return captureCache.get(key)
-                    const dsl = dslBuilder
-                        ? dslBuilder({ seed, octaves, ridges })
-                        : renderNoiseCaseDsl(caseSpec, { seed, octaves, ridges })
-                    const raw = await evaluate(renderAndReadRawTexture, {
-                        dsl,
-                        time,
-                        effectId,
-                        measureTarget,
-                    })
-                    failIfErrors(`render(${seed},${octaves},${ridges})`)
-                    const bytes = Uint8Array.from(raw.bytes)
-                    const floats = decodeRawTextureValues(bytes, raw.format)
-                    const captured = {
-                        width: raw.width,
-                        height: raw.height,
-                        format: raw.format,
-                        percentiles: measureChannelPercentiles(floats, {
-                            channels,
-                            low: doc.percentiles.low,
-                            high: doc.percentiles.high,
-                        }),
-                    }
-                    captureCache.set(key, captured)
-                    return captured
+                const sampleMeta = batch.sampleMeta
+                const byKey = new Map()
+                for (const item of batch.results) {
+                    byKey.set(`${item.seed}:${item.octaves}:${item.ridges}`, item.percentiles)
                 }
 
                 // Reference measurements: no ridges (ridgesList[0]), 1 octave (octavesList[0]), across all seeds.
-                const refSeeds = []
-                let sampleMeta = null
-                for (const seed of seeds) {
-                    const m = await captureSetting({ seed, octaves: octavesList[0], ridges: ridgesList[0] })
-                    sampleMeta ??= { width: m.width, height: m.height, format: m.format }
-                    refSeeds.push(m.percentiles)
-                }
+                const refSeeds = seeds.map((seed) => byKey.get(`${seed}:${octavesList[0]}:${ridgesList[0]}`))
                 const { reference, tolerances: measuredTolerances } = computeReferenceTolerance(refSeeds, channels)
-                const activeTolerances = recordedTolerances?.[name] ?? measuredTolerances
+                const resolvedTol = resolveActiveTolerances(effectId, name, {
+                    recordedTolerances,
+                    measuredTolerances,
+                    requireRecordedTolerance,
+                })
+                if (!resolvedTol.ok) {
+                    backends.push({
+                        backend: name,
+                        passed: false,
+                        sampleMeta,
+                        reference,
+                        measuredTolerances,
+                        activeTolerances: null,
+                        violations: [resolvedTol.violation],
+                    })
+                    continue
+                }
+                const activeTolerances = resolvedTol.tolerances
 
                 // Sweep every (ridges, octaves) setting averaged across the seed set.
                 const gridMeasurements = []
                 for (const ridges of ridgesList) {
                     for (const octaves of octavesList) {
-                        const seedCaps = []
-                        for (const seed of seeds) {
-                            const m = await captureSetting({ seed, octaves, ridges })
-                            seedCaps.push(m.percentiles)
-                        }
+                        const seedCaps = seeds.map((seed) => byKey.get(`${seed}:${octaves}:${ridges}`))
                         const avg = {}
                         for (const channel of channels) {
                             const n = seedCaps.length
@@ -405,7 +560,7 @@ export async function measureEffectNoiseRange(effectId, {
                     violations: verdict.violations,
                 })
             } finally {
-                await page.close()
+                if (ownsPage) await pageCtx.page.close()
             }
         }
     } finally {
@@ -428,7 +583,8 @@ export async function measureEffectNoiseRange(effectId, {
 
 /**
  * Measure noise dynamic range across a list of effects (default: all 10
- * noise-range scope effects) reusing a single browser and static server.
+ * noise-range scope effects) reusing a single browser, static server, and
+ * one page per backend.
  */
 export async function measureCatalogNoiseRange({
     repoRoot = REPO_ROOT,
@@ -436,30 +592,59 @@ export async function measureCatalogNoiseRange({
     backend = 'both',
     casesDoc = null,
     recordedTolerancesMap = null,
+    requireRecordedTolerance = false,
     log = () => {},
 } = {}) {
     const doc = casesDoc ?? readNoiseRangeCases(repoRoot)
     const targets = ids ?? Object.keys(doc.cases).sort()
-    const [{ launchShaderTestBrowser }, harness] = await Promise.all([
+    const requested = backend === 'both' ? BACKENDS : [backend]
+    if (!requested.every((b) => BACKENDS.includes(b))) {
+        throw new Error(`backend must be webgl2, webgpu or both, not ${backend}`)
+    }
+    const [width, height] = doc.resolution
+    const [
+        { launchShaderTestBrowser },
+        { isReadbackPerformanceWarning },
+        { withPageDeadline },
+        harness,
+    ] = await Promise.all([
         import('./shader-test-browser.mjs'),
+        import('./shader-parity-attestation.mjs'),
+        import('./agreement-browser.mjs'),
         import('../../vendor/shade-mcp/harness/index.js'),
     ])
     process.env.SHADE_PROJECT_ROOT ??= repoRoot
     process.env.SHADE_EFFECTS_DIR ??= path.join(repoRoot, 'shaders/effects')
     const baseUrl = await harness.acquireServer(0, repoRoot, process.env.SHADE_EFFECTS_DIR)
     let browser
+    const pages = {}
     const results = []
     const failingIds = []
 
     try {
         browser = await launchShaderTestBrowser()
-        const shared = { browser, baseUrl }
+        const effectIdsToLoad = collectRequiredCatalogEffects(targets, doc)
+        for (const name of requested) {
+            pages[name] = await openNoiseRangeBackendPage({
+                browser,
+                baseUrl,
+                backend: name,
+                width,
+                height,
+                effectIdsToLoad,
+                packageOverrides: null,
+                isReadbackPerformanceWarning,
+                withPageDeadline,
+            })
+        }
+        const shared = { browser, baseUrl, pages }
         for (const id of targets) {
             const res = await measureEffectNoiseRange(id, {
                 repoRoot,
                 backend,
                 casesDoc: doc,
                 recordedTolerances: recordedTolerancesMap?.[id] ?? null,
+                requireRecordedTolerance,
                 shared,
             })
             results.push(res)
@@ -473,6 +658,9 @@ export async function measureCatalogNoiseRange({
             }
         }
     } finally {
+        for (const ctx of Object.values(pages)) {
+            try { await ctx.page.close() } catch {}
+        }
         try {
             await browser?.close()
         } finally {
@@ -484,8 +672,8 @@ export async function measureCatalogNoiseRange({
     return { targets, failingIds, results }
 }
 
-async function setUpNoiseRangePage({ baseUrl, backend, width, height, packageOverrides }) {
-    const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
+async function setUpNoiseRangePage({ baseUrl, backend, width, height, effectIdsToLoad, packageOverrides }) {
+    const { CanvasRenderer, getEffect } = await import(`${baseUrl}/shaders/src/index.js`)
     const errors = []
     const r = new CanvasRenderer({
         canvas: document.querySelector('canvas'),
@@ -496,114 +684,304 @@ async function setUpNoiseRangePage({ baseUrl, backend, width, height, packageOve
         onError: (error) => errors.push(error.message || String(error)),
     })
     const manifest = await r.loadManifest()
-    await r.loadEffects(Object.keys(manifest))
+    const validIds = Array.isArray(effectIdsToLoad) && effectIdsToLoad.length > 0
+        ? effectIdsToLoad.filter((id) => Object.prototype.hasOwnProperty.call(manifest, id))
+        : Object.keys(manifest)
+    if (validIds.length > 0) {
+        await r.loadEffects(validIds)
+    }
     if (Array.isArray(packageOverrides)) {
         for (const pkg of packageOverrides) {
             await r.registerPortableEffect(pkg)
         }
     }
-    window.w25NoiseRange = { r, errors, backend }
+    window.w25NoiseRange = { r, getEffect, errors, backend, registeredFuncs: new Set((packageOverrides || []).map((p) => p.func)) }
 }
 
-async function renderAndReadRawTexture({ dsl, time, effectId, measureTarget }) {
-    const { r, errors, backend } = window.w25NoiseRange
+async function registerNoiseRangePackagesInPage({ packageOverrides }) {
+    const state = window.w25NoiseRange
+    for (const pkg of packageOverrides || []) {
+        if (pkg?.func && state.registeredFuncs.has(pkg.func)) continue
+        await state.r.registerPortableEffect(pkg)
+        if (pkg?.func) state.registeredFuncs.add(pkg.func)
+    }
+}
+
+async function runEffectGridInPage({
+    effectId,
+    measureTarget,
+    width,
+    height,
+    time,
+    channels,
+    low,
+    high,
+    placeholderBindings,
+    settings,
+}) {
+    const { r, getEffect, errors, backend } = window.w25NoiseRange
     errors.length = 0
-    try {
-        await r.compile(dsl)
-    } catch (error) {
-        const detail = error?.message || error?.diagnostics?.map((d) => d.message).join('; ') || JSON.stringify(error)
-        throw new Error(`compile failed: ${detail}`)
-    }
-    r.stop()
-    if (errors.length) throw new Error(errors.join('; '))
-    const actual = r.pipeline.backend.getName().toLowerCase()
-    if (actual !== backend) throw new Error(`${backend} unavailable: got ${actual}`)
-    await r.render(time)
-    await r.pipeline.backend.waitForIdle?.()
-    if (errors.length) throw new Error(errors.join('; '))
 
-    const p = r.pipeline
-    const b = p.backend
-    let textureId
-    if (measureTarget === 'o0') {
-        textureId = p.surfaces.get('o0')?.read
-    } else {
-        const targetKey = effectId.replace('/', '.')
-        const pass = p.graph.passes.find((candidate) => candidate.effectKey === targetKey)
-        if (!pass) throw new Error(`pass not found for ${targetKey}`)
-        const outputName = Object.values(pass.outputs || {}).find((name) => name === measureTarget || name.endsWith(`_${measureTarget}`))
-        if (!outputName) throw new Error(`measureTarget '${measureTarget}' output not found on pass for ${targetKey}`)
-        textureId = p.surfaces.get(outputName)?.read ?? outputName
+    const canvas = document.querySelector('canvas')
+    if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width
+        canvas.height = height
+        r.resize?.(width, height)
     }
-    const tex = b.textures.get(textureId)
-    if (!tex) throw new Error(`texture ${textureId} not found`)
 
-    if (b.gl) {
-        const gl = b.gl
-        const oldFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING)
-        const fbo = gl.createFramebuffer()
-        try {
-            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
-            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex.handle, 0)
-            const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
-            if (status !== gl.FRAMEBUFFER_COMPLETE) {
-                throw new Error(`framebuffer incomplete for ${textureId}: 0x${status.toString(16)}`)
+    const channelIndex = { r: 0, g: 1, b: 2, a: 3 }
+    const decodeF16 = (bits) => {
+        const sign = (bits & 0x8000) ? -1 : 1
+        const exp = (bits >> 10) & 0x1f
+        const frac = bits & 0x03ff
+        if (exp === 0) return frac === 0 ? sign * 0 : sign * Math.pow(2, -14) * (frac / 1024)
+        if (exp === 0x1f) return frac === 0 ? sign * Infinity : Number.NaN
+        return sign * Math.pow(2, exp - 15) * (1 + frac / 1024)
+    }
+    const computePercentilesFromFloats = (floats, pixelCount) => {
+        const out = {}
+        const scratch = new Float64Array(pixelCount)
+        for (const ch of channels) {
+            const off = channelIndex[ch]
+            for (let i = 0; i < pixelCount; i++) {
+                const v = floats[i * 4 + off]
+                if (!Number.isFinite(v)) throw new Error(`Non-finite sample ${v} on channel ${ch}`)
+                scratch[i] = v
             }
-            const formatName = String(tex.format || '').toLowerCase()
-            if (formatName === 'rgba8' || formatName === 'rgba8unorm') {
-                const pixels = new Uint8Array(tex.width * tex.height * 4)
-                gl.readPixels(0, 0, tex.width, tex.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-                return {
-                    width: tex.width,
-                    height: tex.height,
-                    format: 'rgba8',
-                    bytes: Array.from(pixels),
-                }
+            scratch.sort()
+            const at = (p) => {
+                const idx = p * (pixelCount - 1)
+                const lo = Math.floor(idx)
+                const hi = Math.ceil(idx)
+                return lo === hi ? scratch[lo] : scratch[lo] * (1 - (idx - lo)) + scratch[hi] * (idx - lo)
             }
-            const floats = new Float32Array(tex.width * tex.height * 4)
-            gl.readPixels(0, 0, tex.width, tex.height, gl.RGBA, gl.FLOAT, floats)
-            return {
-                width: tex.width,
-                height: tex.height,
-                format: 'rgba32f',
-                bytes: Array.from(new Uint8Array(floats.buffer)),
-            }
-        } finally {
-            gl.bindFramebuffer(gl.FRAMEBUFFER, oldFbo)
-            gl.deleteFramebuffer(fbo)
+            const p005 = at(low)
+            const p995 = at(high)
+            out[ch] = { p005, p995, span: p995 - p005 }
         }
+        return out
     }
 
-    const gpuFormat = String(tex.gpuFormat || tex.format || 'rgba16float').toLowerCase()
-    const bytesPerPixel = gpuFormat.includes('32') ? 16 : (gpuFormat.includes('16') ? 8 : 4)
-    const rowBytes = tex.width * bytesPerPixel
-    const stride = Math.ceil(rowBytes / 256) * 256
-    const buffer = b.device.createBuffer({
-        size: stride * tex.height,
-        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
-    })
-    try {
+    let glFbo = null
+    let glBuf = null
+    let glBufSize = 0
+    let gpuBuf = null
+    let gpuBufSize = 0
+    let decodedBuf = null
+    let decodedSize = 0
+
+    const ensureDecoded = (n) => {
+        if (!decodedBuf || decodedSize !== n) {
+            decodedBuf = new Float64Array(n)
+            decodedSize = n
+        }
+        return decodedBuf
+    }
+
+    const readTexturePercentiles = async () => {
+        const p = r.pipeline
+        const b = p.backend
+        let textureId
+        if (measureTarget === 'o0') {
+            textureId = p.surfaces.get('o0')?.read
+        } else {
+            const targetKey = effectId.replace('/', '.')
+            const pass = p.graph.passes.find((candidate) => candidate.effectKey === targetKey)
+            if (!pass) throw new Error(`pass not found for ${targetKey}`)
+            const outputName = Object.values(pass.outputs || {}).find((name) => name === measureTarget || name.endsWith(`_${measureTarget}`))
+            if (!outputName) throw new Error(`measureTarget '${measureTarget}' output not found on pass for ${targetKey}`)
+            textureId = p.surfaces.get(outputName)?.read ?? outputName
+        }
+        const tex = b.textures.get(textureId)
+        if (!tex) throw new Error(`texture ${textureId} not found`)
+
+        const pixelCount = tex.width * tex.height
+        const elemCount = pixelCount * 4
+        const floats = ensureDecoded(elemCount)
+
+        if (b.gl) {
+            const gl = b.gl
+            const oldFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING)
+            if (!glFbo) glFbo = gl.createFramebuffer()
+            try {
+                gl.bindFramebuffer(gl.FRAMEBUFFER, glFbo)
+                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex.handle, 0)
+                const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
+                if (status !== gl.FRAMEBUFFER_COMPLETE) {
+                    throw new Error(`framebuffer incomplete for ${textureId}: 0x${status.toString(16)}`)
+                }
+                const formatName = String(tex.format || '').toLowerCase()
+                if (formatName === 'rgba8' || formatName === 'rgba8unorm') {
+                    const pixels = new Uint8Array(elemCount)
+                    gl.readPixels(0, 0, tex.width, tex.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+                    for (let i = 0; i < elemCount; i++) floats[i] = pixels[i] / 255
+                    return {
+                        meta: { width: tex.width, height: tex.height, format: 'rgba8' },
+                        percentiles: computePercentilesFromFloats(floats, pixelCount),
+                    }
+                }
+                if (!glBuf || glBufSize !== elemCount) {
+                    glBuf = new Float32Array(elemCount)
+                    glBufSize = elemCount
+                }
+                gl.readPixels(0, 0, tex.width, tex.height, gl.RGBA, gl.FLOAT, glBuf)
+                for (let i = 0; i < elemCount; i++) floats[i] = glBuf[i]
+                return {
+                    meta: { width: tex.width, height: tex.height, format: 'rgba32f' },
+                    percentiles: computePercentilesFromFloats(floats, pixelCount),
+                }
+            } finally {
+                gl.bindFramebuffer(gl.FRAMEBUFFER, oldFbo)
+            }
+        }
+
+        const gpuFormat = String(tex.gpuFormat || tex.format || 'rgba16float').toLowerCase()
+        const bytesPerPixel = gpuFormat.includes('32') ? 16 : (gpuFormat.includes('16') ? 8 : 4)
+        const rowBytes = tex.width * bytesPerPixel
+        const stride = Math.ceil(rowBytes / 256) * 256
+        const bufSize = stride * tex.height
+        if (!gpuBuf || gpuBufSize !== bufSize) {
+            if (gpuBuf) gpuBuf.destroy()
+            gpuBuf = b.device.createBuffer({
+                size: bufSize,
+                usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+            })
+            gpuBufSize = bufSize
+        }
         const encoder = b.device.createCommandEncoder()
         encoder.copyTextureToBuffer(
             { texture: tex.handle },
-            { buffer, bytesPerRow: stride },
+            { buffer: gpuBuf, bytesPerRow: stride },
             { width: tex.width, height: tex.height },
         )
         b.queue.submit([encoder.finish()])
-        await buffer.mapAsync(GPUMapMode.READ)
-        const raw = new Uint8Array(buffer.getMappedRange())
-        const packed = new Uint8Array(rowBytes * tex.height)
-        for (let y = 0; y < tex.height; y++) {
-            packed.set(raw.subarray(y * stride, y * stride + rowBytes), y * rowBytes)
+        await gpuBuf.mapAsync(GPUMapMode.READ)
+        try {
+            const raw = new Uint8Array(gpuBuf.getMappedRange())
+            const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
+            if (bytesPerPixel === 16) {
+                for (let y = 0; y < tex.height; y++) {
+                    const rowBase = y * stride
+                    const outBase = y * tex.width * 4
+                    for (let x = 0; x < tex.width * 4; x++) {
+                        floats[outBase + x] = dv.getFloat32(rowBase + x * 4, true)
+                    }
+                }
+            } else if (bytesPerPixel === 8) {
+                for (let y = 0; y < tex.height; y++) {
+                    const rowBase = y * stride
+                    const outBase = y * tex.width * 4
+                    for (let x = 0; x < tex.width * 4; x++) {
+                        floats[outBase + x] = decodeF16(dv.getUint16(rowBase + x * 2, true))
+                    }
+                }
+            } else {
+                for (let y = 0; y < tex.height; y++) {
+                    const rowBase = y * stride
+                    const outBase = y * tex.width * 4
+                    for (let x = 0; x < tex.width * 4; x++) {
+                        floats[outBase + x] = raw[rowBase + x] / 255
+                    }
+                }
+            }
+            return {
+                meta: { width: tex.width, height: tex.height, format: gpuFormat },
+                percentiles: computePercentilesFromFloats(floats, pixelCount),
+            }
+        } finally {
+            gpuBuf.unmap()
         }
-        return {
-            width: tex.width,
-            height: tex.height,
-            format: gpuFormat,
-            bytes: Array.from(packed),
+    }
+
+    const compileDsl = async (dsl) => {
+        try {
+            await r.compile(dsl)
+        } catch (error) {
+            const detail = error?.message || error?.diagnostics?.map((d) => d.message).join('; ') || JSON.stringify(error)
+            throw new Error(`compile failed: ${detail}`)
+        }
+        r.stop()
+        if (errors.length) throw new Error(errors.join('; '))
+        const actual = r.pipeline.backend.getName().toLowerCase()
+        if (actual !== backend) throw new Error(`${backend} unavailable: got ${actual}`)
+    }
+
+    // Determine which placeholder bindings are compile-time defines vs live uniforms
+    // by compiling settings[0] once and inspecting the compiled graph's effect globals.
+    const results = []
+    let sampleMeta = null
+    let definePlaceholders = null
+    let uniformBindings = null
+    let lastCompileKey = null
+
+    try {
+        for (let i = 0; i < settings.length; i++) {
+            const item = settings[i]
+            if (i === 0) {
+                await compileDsl(item.dsl)
+                if (Array.isArray(placeholderBindings) && placeholderBindings.length > 0) {
+                    const stepEffects = new Map()
+                    for (const pass of r.pipeline.graph.passes || []) {
+                        if (pass?.stepIndex !== undefined && pass.effectKey) {
+                            stepEffects.set(`step_${pass.stepIndex}`, getEffect(pass.effectKey))
+                        }
+                    }
+                    const defSet = new Set()
+                    const uList = []
+                    let canOptimize = true
+                    for (const binding of placeholderBindings) {
+                        const eff = stepEffects.get(binding.stepKey)
+                        const spec = eff?.globals?.[binding.paramName]
+                        if (!spec) {
+                            canOptimize = false
+                            break
+                        }
+                        if (spec.define) defSet.add(binding.placeholder)
+                        else uList.push(binding)
+                    }
+                    if (canOptimize) {
+                        definePlaceholders = [...defSet].sort()
+                        uniformBindings = uList
+                        lastCompileKey = definePlaceholders.map((p) => String(item[p])).join(':')
+                    }
+                }
+            } else if (definePlaceholders !== null) {
+                const compileKey = definePlaceholders.map((p) => String(item[p])).join(':')
+                if (compileKey !== lastCompileKey) {
+                    await compileDsl(item.dsl)
+                    lastCompileKey = compileKey
+                } else {
+                    const stepValues = {}
+                    for (const b of uniformBindings) {
+                        stepValues[b.stepKey] ??= {}
+                        stepValues[b.stepKey][b.paramName] = item[b.placeholder]
+                    }
+                    r.applyStepParameterValues(stepValues)
+                }
+            } else {
+                await compileDsl(item.dsl)
+            }
+
+            await r.render(time)
+            await r.pipeline.backend.waitForIdle?.()
+            if (errors.length) throw new Error(errors.join('; '))
+            const read = await readTexturePercentiles()
+            sampleMeta ??= read.meta
+            results.push({
+                seed: item.seed,
+                octaves: item.octaves,
+                ridges: item.ridges,
+                percentiles: read.percentiles,
+            })
         }
     } finally {
-        try { buffer.unmap() } catch {}
-        buffer.destroy()
+        if (glFbo && r.pipeline?.backend?.gl) {
+            r.pipeline.backend.gl.deleteFramebuffer(glFbo)
+        }
+        if (gpuBuf) {
+            try { gpuBuf.destroy() } catch {}
+        }
     }
+
+    return { sampleMeta, results }
 }
