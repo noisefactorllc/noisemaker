@@ -222,9 +222,9 @@ test('Shade keeps the recorded legacy projection and reads the full native decla
             continue
         }
 
-        // Catalog-only aliases and engine tiling declarations are resolved by
-        // the engine. Shade exposes the declaration with parameter names and
-        // its reader's default bindings.
+        // Catalog-only aliases and engine tiling/cooperating-group declarations
+        // are resolved by the engine. Shade exposes the declaration with
+        // parameter names and its reader's default bindings.
         const {
             globals = {},
             passes,
@@ -232,6 +232,7 @@ test('Shade keeps the recorded legacy projection and reads the full native decla
             tiling: _tiling,
             tilingReason: _tilingReason,
             samplingRadius: _samplingRadius,
+            cooperatingGroups: _cooperatingGroups,
             ...fields
         } = baseline.metadata[id].definition
         const expectedGlobals = Object.fromEntries(Object.entries(globals).map(([name, spec]) =>
