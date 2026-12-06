@@ -706,6 +706,9 @@
         },
         "shaders/tests/test_w25_input_textures.mjs": {
             "role": "fixture"
+        },
+        "scripts/lib/w25-camera.mjs": {
+            "role": "portable-package"
         }
     }
 }

@@ -3802,9 +3802,8 @@
       "classicNoisedeck/shapes3d"
     ],
     "particles": [],
-    "coordinates": [
-      "render/meshRender"
-    ]
+    "coordinates": [],
+    "camera": []
   },
   "noiseRangeTolerances": {
     "classicNoisedeck/moodscape": {

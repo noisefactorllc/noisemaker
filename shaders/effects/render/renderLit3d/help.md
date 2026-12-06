@@ -1,6 +1,8 @@
 # renderLit3d
 
-Universal 3D volume raymarcher with advanced lighting controls
+Universal 3D volume raymarcher with advanced lighting controls, viewed in perspective through the program camera.
+
+The volume occupies the unit cube from -1 to 1 on each axis in model space. `orbitSpeed` spins the volume about its local Y axis, `rotation` turns the model about X, then Y, then Z in degrees, and `translation` places it in world space. `zoom` scales the projected image about its centre against the program camera's field of view.
 
 ## Parameters
 
@@ -11,7 +13,9 @@ Universal 3D volume raymarcher with advanced lighting controls
 | threshold | float | 0.5 | 0-1 | Surface threshold |
 | invert | boolean | false | - | Invert threshold |
 | orbitSpeed | int | 1 | -5 to 5 | Volume rotation speed |
-| cameraPosition | vec3 | 0,0.1425,1.0 | -1 to 1 | Camera position (scaled 3.5x, 0,0,0 = center) |
+| rotation | vec3 | 8.110048, 0, 0 | 0-360 | Right-handed model rotation about X, then Y, then Z (degrees) |
+| translation | vec3 | 0, 0, 1.464643 | -100 to 100 | Model translation in world units |
+| zoom | float | 1.154701 | 0.01-100 | Scales the projected image about its centre |
 | bgColor | color | 0,0,0 | - | Background color |
 | bgAlpha | float | 1 | 0-1 | Background alpha |
 
@@ -19,7 +23,7 @@ Universal 3D volume raymarcher with advanced lighting controls
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
-| lightDirection | vec3 | 0.5,0.5,1.0 | - | Direction of the light source |
+| lightDirection | vec3 | 0.408248, 0.288978, 0.865924 | - | Direction of the light source in world space |
 | diffuseColor | color | 1.0,1.0,1.0 | - | Color of diffuse lighting |
 | diffuseIntensity | float | 0.7 | 0-2 | Intensity of diffuse lighting |
 | specularColor | color | 1.0,1.0,1.0 | - | Color of specular highlights |
@@ -31,7 +35,7 @@ Universal 3D volume raymarcher with advanced lighting controls
 
 ## Notes
 
-This effect extends `render3d` with full lighting controls, allowing you to fine-tune:
+This effect extends `render3d` with full lighting controls and renders through the program camera, allowing you to fine-tune:
 
 - **Diffuse lighting**: Lambertian shading based on surface normal and light direction
 - **Specular lighting**: Blinn-Phong highlights for shiny surfaces

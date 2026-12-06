@@ -62,7 +62,7 @@ export function prepareDeliveryCases(root, cases) {
         assert.deepEqual(frozen.timeline, cases[id].timeline, `${id}: moved timeline changed`)
     }
     assert.deepEqual(policy.requiredCapability, { capability: 'noisemaker/program-camera', version: 1 })
-    assert.deepEqual(policy.renderers, ['render/pointsBillboardRender', 'render/pointsRender', 'render/renderLandscape3d'])
+    assert.deepEqual(policy.renderers, ['render/meshRender', 'render/pointsBillboardRender', 'render/pointsRender', 'render/renderLandscape3d', 'render/renderLit3d'])
     for (const id of policy.renderers) {
         const definition = JSON.parse(fs.readFileSync(path.join(root, 'shaders/effects', id, 'definition.json'), 'utf8'))
         assert.ok(definition.capabilities?.some(entry => entry.id === policy.requiredCapability.capability &&

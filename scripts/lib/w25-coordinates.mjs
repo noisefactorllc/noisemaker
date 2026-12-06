@@ -853,7 +853,7 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, { size = 
                 name: 'front view places +X right and +Y up',
                 kind: 'mesh3d-front',
                 mesh: 'share/meshes/cube.obj',
-                dsl: `search render\nmeshLoader().meshRender(scale: 0.3, offsetX: 0.45, offsetY: 0.45, offsetZ: 0, rotateX: 0, rotateY: 0, rotateZ: 0, bgColor: #000000, meshColor: #ffffff, ambientColor: #ffffff).write(o0)\nrender(o0)`,
+                dsl: `search render\ncamera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\nmeshLoader().meshRender(scale: 0.3, offset: vec3(0.45, 0.45, 0), rotation: vec3(0, 0, 0), bgColor: #000000, meshColor: #ffffff, ambientColor: #ffffff).write(o0)\nrender(o0)`,
                 effects: ['render/meshLoader', 'render/meshRender'],
             })
             addCase({
@@ -861,7 +861,7 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, { size = 
                 name: 'seen from above places +X right and -Z at screen top',
                 kind: 'mesh3d-above',
                 mesh: 'share/meshes/cube.obj',
-                dsl: `search render\nmeshLoader().meshRender(scale: 0.3, offsetX: 0.45, offsetY: 0, offsetZ: -0.45, rotateX: 90, rotateY: 0, rotateZ: 0, bgColor: #000000, meshColor: #ffffff, ambientColor: #ffffff).write(o0)\nrender(o0)`,
+                dsl: `search render\ncamera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\nmeshLoader().meshRender(scale: 0.3, offset: vec3(0.45, 0, -0.45), rotation: vec3(90, 0, 0), bgColor: #000000, meshColor: #ffffff, ambientColor: #ffffff).write(o0)\nrender(o0)`,
                 effects: ['render/meshLoader', 'render/meshRender'],
             })
             continue
@@ -880,8 +880,8 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, { size = 
         }
 
         if (id === 'filter3d/palette3d') {
-            const refAbove = `${VOLUME_PREFIX}\nheightmap3d(heightTex: solid(color: #ffffff), colorTex: ${SRC}, volumeSize: x64, heightScale: 1).renderLit3d(cameraPosition: [0, 1, 0]).write(o0)\nrender(o0)`
-            const baseAbove = `${VOLUME_PREFIX}\nheightmap3d(heightTex: solid(color: #ffffff), colorTex: ${SRC}, volumeSize: x64, heightScale: 1).palette3d().renderLit3d(cameraPosition: [0, 1, 0]).write(o0)\nrender(o0)`
+            const refAbove = `${VOLUME_PREFIX}\nheightmap3d(heightTex: solid(color: #ffffff), colorTex: ${SRC}, volumeSize: x64, heightScale: 1).renderLit3d(rotation: vec3(90, 0, 0), translation: vec3(0, 0, 1.5), orbitSpeed: 0).write(o0)\nrender(o0)`
+            const baseAbove = `${VOLUME_PREFIX}\nheightmap3d(heightTex: solid(color: #ffffff), colorTex: ${SRC}, volumeSize: x64, heightScale: 1).palette3d().renderLit3d(rotation: vec3(90, 0, 0), translation: vec3(0, 0, 1.5), orbitSpeed: 0).write(o0)\nrender(o0)`
             addCase({
                 id,
                 name: 'seen from above keeps renderLit3d volume geometry upright',
@@ -912,7 +912,7 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, { size = 
                 name: 'seen from above places image right (+X) right and top (-Z) top',
                 kind: 'cube-above',
                 image: 'cube',
-                dsl: `${VOLUME_PREFIX}\nheightmap3d(heightTex: solid(color: #ffffff), colorTex: ${SRC}, volumeSize: x64, heightScale: 1).renderLit3d(cameraPosition: [0, 1, 0]).write(o0)\nrender(o0)`,
+                dsl: `${VOLUME_PREFIX}\nheightmap3d(heightTex: solid(color: #ffffff), colorTex: ${SRC}, volumeSize: x64, heightScale: 1).renderLit3d(rotation: vec3(90, 0, 0), translation: vec3(0, 0, 1.5), orbitSpeed: 0).write(o0)\nrender(o0)`,
                 effects: ['render/renderLit3d', 'synth3d/heightmap3d', 'synth/solid', 'synth/media'],
             })
             continue

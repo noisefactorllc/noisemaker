@@ -116,6 +116,34 @@ export const ISOMETRIC_ZOOM = 2 / (1.6329931619 * 1.08 * 2)
 /** The camera that every migrated program without a scene declares, apart from its fov. */
 export const MIGRATED_CAMERA = Object.freeze({ pos: Object.freeze([0, 0, 2]), target: Object.freeze([0, 0, 0]), up: Object.freeze([0, 1, 0]), height: 2 })
 
+/** The orthographic camera that a migrated meshRender-only program declares, apart from its height. */
+export const MESH_MIGRATED_CAMERA = Object.freeze({ pos: Object.freeze([0, 0, 10]), target: Object.freeze([0, 0, 0]), up: Object.freeze([0, 1, 0]), fov: 60, height: 2 })
+
+const MESH_LEGACY = Object.freeze({
+    offsetX: { default: 0, min: -5, max: 5 },
+    offsetY: { default: 0, min: -5, max: 5 },
+    offsetZ: { default: 0, min: -5, max: 5 },
+    rotateX: { default: 0, min: -180, max: 180 },
+    rotateY: { default: 0, min: -180, max: 180 },
+    rotateZ: { default: 0, min: -180, max: 180 },
+    posX: { default: 0, min: -10, max: 10 },
+    posY: { default: 0, min: -10, max: 10 },
+    viewScale: { default: 1, min: 0.1, max: 10 }
+})
+
+const MESH_RANGE = Object.freeze({
+    offset: { min: -5, max: 5 },
+    rotation: { min: -180, max: 180 },
+    translation: { min: -100, max: 100 },
+    zoom: { min: 0.01, max: 100 }
+})
+
+const MESH_LEGACY_INPUTS = ['offsetX', 'offsetY', 'offsetZ', 'rotateX', 'rotateY', 'rotateZ', 'posX', 'posY', 'viewScale']
+const LIT3D_LEGACY = Object.freeze({
+    cameraPosition: Object.freeze({ default: Object.freeze([0, 0.1425, 1]), min: -1, max: 1, scale: 3.5 }),
+    lightDirection: Object.freeze({ default: Object.freeze([0.5, 0.5, 1]) })
+})
+
 // ------------------------------------------------------------------ the rules
 
 /**
@@ -127,7 +155,8 @@ const RULES = Object.freeze({
     camera: (text) => migrateCamera(text),
     moveEffects: (text, context) => migrateMoveEffects(text, context),
     discreteInts: (text) => migrateDiscreteInts(text),
-    inputTextures: (text, context) => migrateInputTextures(text, context)
+    inputTextures: (text, context) => migrateInputTextures(text, context),
+    meshAndLitCamera: (text) => migrateMeshAndLitCamera(text)
 })
 
 // ------------------------------------------------------------------ migrate
@@ -173,6 +202,9 @@ export function migrate(source, options = {}) {
         text = result.source
         if (result.pragma) {
             return { source: text, report, revision: { from, to: from }, changed: text !== source }
+        }
+        if (result.failed) {
+            return { source, report, revision: { from, to: from }, changed: false }
         }
     }
     text = writeMigrationDirective(text, current)
@@ -1766,6 +1798,719 @@ function migrateInputTextures(text, { entries = MIGRATION_ENTRIES, revision } = 
             })
         }
     })
+
+    return { source: applyEdits(parseable, edits, text, header), report }
+}
+
+function signedEulerDegrees(m) {
+    return eulerDegrees(m).map(d => {
+        const s = d > 180 ? d - 360 : d
+        return Math.abs(s) < 1e-9 ? 0 : s
+    })
+}
+
+function isIdentityBasis(basis) {
+    for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 3; c++) {
+            if (Math.abs(basis[r][c] - (r === c ? 1 : 0)) > 1e-6) return false
+        }
+    }
+    return true
+}
+
+function lit3dViewBasis(ro) {
+    const d = Math.hypot(ro[0], ro[1], ro[2])
+    const forward = [-ro[0] / d, -ro[1] / d, -ro[2] / d]
+    let worldUp = [0, 1, 0]
+    if (Math.abs(forward[1]) > 0.999) {
+        worldUp = [0, 0, Math.sign(forward[1])]
+    }
+    const right = normalize(cross(forward, worldUp))
+    const up = cross(right, forward)
+    const back = [-forward[0], -forward[1], -forward[2]]
+    return { d, basis: [right, up, back] }
+}
+
+function readTopLevelCamera(cameraStatements, src, letValue) {
+    if (!cameraStatements.length) return null
+    const node = cameraStatements[0]?.chain?.[0] ?? null
+    if (!node || node.type !== 'Call' || node.name !== 'camera') return null
+    const kw = node.kwargs ?? {}
+    const nodeIndex = src.indexAt(node.loc)
+    const nodeSpan = nodeIndex === undefined ? null : src.args(nodeIndex)
+    const items = new Map((nodeSpan?.items ?? []).filter(i => i.name).map(i => [i.name, i]))
+    let unreadable = !nodeSpan || nodeSpan.items.some(i => !i.name) ? 'camera' : null
+    const valueOf = name => {
+        const v = kw[name]
+        return v?.type === 'Ident' ? letValue(v.name, items.get(name)?.value) : v
+    }
+    const number = p => p?.type === 'Number' ? p.value : p?.type === 'Unary' && p.arg?.type === 'Number' ? -p.arg.value : NaN
+    const vec = (name, fallback) => {
+        if (kw[name] === undefined) return fallback
+        const v = valueOf(name)
+        const parts = v?.type === 'ArrayLiteral' ? v.elements : v?.type === 'Call' && v.name === 'vec3' ? v.args : null
+        const values = parts?.length === 3 ? parts.map(number) : null
+        if (!values || values.some(Number.isNaN)) {
+            unreadable ??= name
+            return fallback
+        }
+        return values
+    }
+    const pos = vec('pos', [0, 0, 5])
+    const target = vec('target', [0, 0, 0])
+    const up = vec('up', [0, 1, 0])
+    let fov = 60
+    let fovBound = false
+    if (kw.fov !== undefined) {
+        const fv = valueOf('fov')
+        const n = number(fv)
+        if (!Number.isNaN(n)) fov = n
+        else if (fv && DESCRIPTORS.has(fv.type)) fovBound = true
+        else unreadable ??= 'fov'
+    }
+    let height = 2
+    if (kw.height !== undefined) {
+        height = number(valueOf('height'))
+        if (Number.isNaN(height)) unreadable ??= 'height'
+    }
+    if (unreadable) {
+        const item = items.get(unreadable)
+        return { node, unreadable, text: item ? src.valueText(item) : undefined }
+    }
+    const m = viewMatrix(new Float64Array(16), { pos, target, up })
+    const axes = [[m[0], m[4], m[8]], [m[1], m[5], m[9]], [m[2], m[6], m[10]]]
+    const basis = [0, 1, 2].map(row => [axes[0][row], axes[1][row], axes[2][row]])
+    return { node, pos, target, up, fov, fovBound, height, basis, items }
+}
+
+/**
+ * The camera rules for render/meshRender and render/renderLit3d (revision 3).
+ *
+ * - render/renderLit3d: converts literal `cameraPosition` to a rigid model
+ *   transform (`rotation`, `translation`) and image `zoom` against the program
+ *   camera, rotates `lightDirection` with the same model rotation, and keeps
+ *   `orbitSpeed`. A bound or origin-interior `cameraPosition` fails under M3,
+ *   preserving the original program and naming the conversion.
+ * - render/meshRender: consolidates `offsetX/Y/Z` -> `offset`, `rotateX/Y/Z`
+ *   (negated from 1.x's transposed matrices into right-handed degrees) ->
+ *   `rotation`, `posX/Y` -> `translation`, and `viewScale` -> orthographic
+ *   camera `height` (for mesh-only programs with literal `viewScale`) and
+ *   `zoom`. Conflicts with any perspective renderer in the program fail under
+ *   M3, preserving the original program and naming the conflicting renderer.
+ *
+ * @param {string} text
+ * @returns {{source: string, report: object[], failed?: boolean}}
+ */
+export function migrateMeshAndLitCamera(text) {
+    const header = readHeader(text)
+    const parseable = parseableText(text, header)
+    let ast
+    try {
+        ast = parse(lex(parseable))
+    } catch {
+        return { source: text, report: [] }
+    }
+    const src = new Source(parseable)
+    const report = []
+    const edits = []
+
+    const meshCalls = []
+    const litCalls = []
+    const other3dCalls = []
+    const scenes = []
+    const idents = []
+    const letDefs = []
+    walk(ast, node => {
+        if (node.type === 'Call' && node.name === 'meshRender') meshCalls.push(node)
+        else if (node.type === 'Call' && node.name === 'renderLit3d') litCalls.push(node)
+        else if (node.type === 'Call' && RENDERERS[node.name]) other3dCalls.push(node)
+        else if (node.type === 'Call' && node.name === 'scene') scenes.push(node)
+        else if (node.type === 'Ident') idents.push(node)
+        else if (node.type === 'VarAssign') letDefs.push(node)
+    })
+
+    if (!meshCalls.length && !litCalls.length) {
+        return { source: text, report }
+    }
+
+    const cameraStatements = ast.cameraStatements ?? []
+
+    // Build the same lexical let scope as migrateCamera.
+    const pairs = bracePairs(src.tokens)
+    const blockOf = i => {
+        let inner = null
+        for (const pair of pairs) if (pair.open < i && i < pair.close && (!inner || pair.open > inner.open)) inner = pair
+        return inner
+    }
+    const topLevel = new Set(ast.vars ?? [])
+    const unpaired = [...letDefs]
+    const lets = []
+    src.tokens.forEach((t, index) => {
+        if (t.type !== 'LET') return
+        const nameIndex = src.next(index)
+        const name = src.tokens[nameIndex]?.lexeme
+        const exprIndex = src.next(src.next(nameIndex))
+        const block = blockOf(index)
+        const partName = block && previousSignificant(src.tokens, block.open, true)
+        const partBody = Boolean(block) && src.tokens[previousSignificant(src.tokens, partName, true)]?.lexeme === 'part'
+        const last = expressionLast(src, exprIndex, partBody)
+        const within = d => {
+            const at = src.indexAt(d.expr?.loc)
+            return at !== undefined && at >= exprIndex && at <= last
+        }
+        const candidates = unpaired.filter(d => d.name === name && topLevel.has(d) === (block === null))
+        const def = candidates.find(within) ?? candidates.find(d => !d.expr?.loc)
+        if (!def) return
+        unpaired.splice(unpaired.indexOf(def), 1)
+        lets.push({ def, name, index, exprIndex, last, start: src.start(index), end: src.end(last), block })
+    })
+    const before = (l, offset) => l.start < offset && !(offset >= src.start(l.exprIndex) && offset < l.end)
+    const letFor = (name, offset, inBlock) => {
+        const named = lets.filter(l => l.name === name)
+        if (!named.length) return null
+        if (inBlock) return named.length === 1 && before(named[0], offset) ? named[0] : AMBIGUOUS
+        const visible = named.filter(l => before(l, offset))
+        if (visible.some(l => l.block)) return AMBIGUOUS
+        return visible.length ? visible[visible.length - 1] : null
+    }
+    const letAtToken = (name, at) => letFor(name, src.start(at), blockOf(at) !== null)
+
+    const readValue = (node, at, seen = new Set(), inline = false) => {
+        if (!node) return null
+        if (node.type === 'Number') return { kind: 'number', value: node.value, lets: [] }
+        if (node.type === 'Unary' && node.arg?.type === 'Number') return { kind: 'number', value: -node.arg.value, lets: [] }
+        if (node.type === 'Ident') {
+            const l = letAtToken(node.name, at)
+            if (!l || l === AMBIGUOUS || seen.has(l)) return null
+            const value = readValue(l.def.expr, l.exprIndex, new Set([...seen, l]))
+            if (!value) return null
+            if (inline && value.kind === 'descriptor' && value.lets.some(k => letAtToken(k.name, at) !== k)) return null
+            return { ...value, via: l, lets: [l, ...value.lets] }
+        }
+        if (!DESCRIPTORS.has(node.type)) return null
+        const span = src.args(at)
+        if (!span || span.items.some(item => !item.name)) return null
+        const typeItem = span.items.find(item => item.name === 'type')
+        if (typeItem && node.oscType?.type === 'Ident' && letAtToken(node.oscType.name, typeItem.value) !== null) return null
+        if (node.oscType && !['Ident', 'Member', 'Number'].includes(node.oscType.type)) return null
+        const fields = {}
+        const read = []
+        for (const field of ['min', 'max', 'speed', 'offset', 'seed']) {
+            const item = span.items.find(i => i.name === field)
+            if (!item) continue
+            const value = readValue(node[field], item.value, seen, field === 'min' || field === 'max')
+            if (!value) return null
+            fields[field] = value
+            read.push(...value.lets)
+        }
+        return { kind: 'descriptor', node, index: at, span, fields, lets: read }
+    }
+
+    const input = (r, name) => {
+        const item = r.items.get(name)
+        const node = r.call.kwargs?.[name]
+        if (!item || !node) return { kind: 'default', name }
+        const base = { name, item, node }
+        if (node.type === 'Number') return { ...base, kind: 'literal', value: node.value }
+        if (node.type === 'Ident' || node.type === 'Member') {
+            const bound = node.type === 'Ident' ? letAtToken(node.name, item.value) : null
+            if (bound === AMBIGUOUS) return { ...base, kind: 'other' }
+            if (bound) {
+                const expr = bound.def.expr
+                if (expr?.type === 'Number') return { ...base, kind: 'literal', value: expr.value }
+                if (expr?.type === 'Unary' && expr.arg?.type === 'Number') return { ...base, kind: 'literal', value: -expr.arg.value }
+                const value = DESCRIPTORS.has(expr?.type) ? readValue(expr, bound.exprIndex, new Set([bound])) : null
+                return value ? { ...base, kind: 'let', let: bound, value } : { ...base, kind: 'other' }
+            }
+            const enumName = node.type === 'Ident' ? node.name : node.path[node.path.length - 1]
+            return { ...base, kind: 'enum', value: enumName }
+        }
+        if (DESCRIPTORS.has(node.type)) {
+            const value = readValue(node, item.value)
+            return value ? { ...base, kind: 'descriptor', value } : { ...base, kind: 'other' }
+        }
+        if (node.type === 'Unary' && node.arg?.type === 'Number') return { ...base, kind: 'literal', value: -node.arg.value }
+        return { ...base, kind: 'other' }
+    }
+    const isBound = i => i.kind === 'descriptor' || i.kind === 'let'
+    const valueOf = (i, spec) => {
+        if (i.kind === 'default') return spec.default
+        if (i.kind !== 'literal') return null
+        return spec.min === undefined ? i.value : Math.min(spec.max, Math.max(spec.min, i.value))
+    }
+
+    const resolveLiteralNumber = (node, at, seen = new Set()) => {
+        if (!node) return null
+        if (node.type === 'Number') return node.value
+        if (node.type === 'Unary' && node.arg?.type === 'Number') return -node.arg.value
+        if (node.type === 'Ident' && at !== undefined) {
+            const l = letAtToken(node.name, at)
+            if (!l || l === AMBIGUOUS || seen.has(l)) return null
+            return resolveLiteralNumber(l.def.expr, l.exprIndex, new Set([...seen, l]))
+        }
+        return null
+    }
+
+    const resolveLiteralVec3 = (node, at, seen = new Set()) => {
+        if (!node) return null
+        if (node.type === 'Ident' && at !== undefined) {
+            const l = letAtToken(node.name, at)
+            if (!l || l === AMBIGUOUS || seen.has(l)) return null
+            return resolveLiteralVec3(l.def.expr, l.exprIndex, new Set([...seen, l]))
+        }
+        const parts = node.type === 'ArrayLiteral' ? node.elements
+            : node.type === 'Call' && node.name === 'vec3' ? node.args : null
+        if (!parts || parts.length !== 3) return null
+        const values = []
+        for (const p of parts) {
+            const pAt = src.indexAt(p.loc) ?? at
+            const n = resolveLiteralNumber(p, pAt, seen)
+            if (n === null) return null
+            values.push(n)
+        }
+        return values
+    }
+
+    const failM3 = (rendererId, line, inputName, value, conversion, note) => ({
+        source: text,
+        failed: true,
+        report: [...report, { kind: 'failed', renderer: rendererId, line, input: inputName, value, conversion, note }]
+    })
+
+    // Partition meshRender and renderLit3d calls into unmigrated vs already-migrated.
+    const meshRenderers = []
+    for (const call of meshCalls) {
+        const index = src.indexAt(call.loc)
+        if (index === undefined) continue
+        const span = src.args(index)
+        if (!span) continue
+        const items = new Map(span.items.filter(i => i.name).map(i => [i.name, i]))
+        const hasNew = ['offset', 'rotation', 'translation', 'zoom'].some(k => items.has(k))
+        const hasLegacy = MESH_LEGACY_INPUTS.some(k => items.has(k))
+        if (hasNew && !hasLegacy) {
+            report.push({ kind: 'skipped', renderer: 'render/meshRender', line: call.loc.line, note: 'The renderer already takes the program camera transform inputs, so the rule leaves it as written.' })
+            continue
+        }
+        const positional = span.items.filter(i => !i.name).length
+        if (positional > 1) {
+            return failM3('render/meshRender', call.loc.line, 'positional', String(positional),
+                'meshRender positional camera/transform argument',
+                'A meshRender camera or transform input is written positionally, so migration cannot rewrite it safely; the original program is preserved.')
+        }
+        meshRenderers.push({ call, span, index, start: src.start(index), line: call.loc.line, items, id: 'render/meshRender', kind: 'mesh' })
+    }
+    meshRenderers.sort((a, b) => a.start - b.start)
+
+    const litRenderers = []
+    for (const call of litCalls) {
+        const index = src.indexAt(call.loc)
+        if (index === undefined) continue
+        const span = src.args(index)
+        if (!span) continue
+        const items = new Map(span.items.filter(i => i.name).map(i => [i.name, i]))
+        const hasNew = ['rotation', 'translation', 'zoom'].some(k => items.has(k))
+        const hasLegacy = items.has('cameraPosition')
+        if (hasNew && !hasLegacy) {
+            report.push({ kind: 'skipped', renderer: 'render/renderLit3d', line: call.loc.line, note: 'The renderer already takes the program camera transform inputs, so the rule leaves it as written.' })
+            continue
+        }
+        const positional = span.items.filter(i => !i.name).length
+        if (positional > 5) {
+            return failM3('render/renderLit3d', call.loc.line, 'cameraPosition', String(positional),
+                'cameraPosition -> rigid model transform and image zoom',
+                'render/renderLit3d cameraPosition is written positionally, so migration cannot convert it safely; the original program is preserved.')
+        }
+        litRenderers.push({ call, span, index, start: src.start(index), line: call.loc.line, items, id: 'render/renderLit3d', kind: 'lit3d' })
+    }
+    litRenderers.sort((a, b) => a.start - b.start)
+
+    if (!meshRenderers.length && !litRenderers.length) {
+        return { source: text, report }
+    }
+
+    // M3 Preflight 1: If any meshRender is migrated, check the WHOLE program
+    // (including branches, parts, scenes, renderLit3d, landscape, particles)
+    // for any renderer that needs perspective.
+    if (meshRenderers.length > 0) {
+        let perspectiveConflict = null
+        if (scenes.length > 0) {
+            perspectiveConflict = { id: 'scene', line: scenes[0].loc?.line ?? 1 }
+        } else if (litCalls.length > 0) {
+            perspectiveConflict = { id: 'render/renderLit3d', line: litCalls[0].loc?.line ?? 1 }
+        } else {
+            for (const call of other3dCalls) {
+                const index = src.indexAt(call.loc)
+                if (index === undefined) continue
+                const span = src.args(index)
+                if (!span) continue
+                const items = new Map(span.items.filter(i => i.name).map(i => [i.name, i]))
+                const meta = RENDERERS[call.name]
+                const r = { call, span, items, ...meta }
+                const vm = input(r, 'viewMode')
+                let needsPerspective = false
+                if (meta.kind === 'landscape') {
+                    needsPerspective = (vm.kind === 'enum' && vm.value === 'perspective') ||
+                        (vm.kind === 'literal' && vm.value === 2)
+                } else {
+                    if ((vm.kind === 'enum' && vm.value === 'perspective') ||
+                        (vm.kind === 'literal' && Math.round(vm.value) === 2)) {
+                        needsPerspective = true
+                    } else if (isBound(vm)) {
+                        const [lo, hi] = intervalOf(vm.value)
+                        const reach = [LEGACY.pointsViewMode.min + lo * 2, LEGACY.pointsViewMode.min + hi * 2]
+                        needsPerspective = reach[1] >= 1.5 && reach[0] < 2.5
+                    }
+                }
+                if (needsPerspective) {
+                    perspectiveConflict = { id: meta.id, line: call.loc?.line ?? 1 }
+                    break
+                }
+            }
+        }
+        if (perspectiveConflict) {
+            return failM3(
+                'render/meshRender',
+                meshRenderers[0].line,
+                'projection',
+                perspectiveConflict.id,
+                'meshRender orthographic program camera vs perspective renderer',
+                `render/meshRender projects orthographically and conflicts with perspective renderer ${perspectiveConflict.id} on line ${perspectiveConflict.line}; the original program is preserved.`
+            )
+        }
+    }
+
+    // M3 Preflight 2: Validate every renderLit3d cameraPosition directly from
+    // the raw parsed AST before any conversion.
+    for (const r of litRenderers) {
+        const item = r.items.get('cameraPosition')
+        const node = r.call.kwargs?.cameraPosition
+        let camPos = [...LIT3D_LEGACY.cameraPosition.default]
+        if (item && node) {
+            const literal = resolveLiteralVec3(node, item.value)
+            if (!literal) {
+                return failM3(
+                    'render/renderLit3d',
+                    r.line,
+                    'cameraPosition',
+                    src.valueText(item),
+                    'cameraPosition -> rigid model transform and image zoom',
+                    'A binding or non-literal cameraPosition on render/renderLit3d cannot migrate into a rigid model transform and image zoom; the original program is preserved.'
+                )
+            }
+            camPos = literal
+        }
+        const ro = camPos.map(v => v * LIT3D_LEGACY.cameraPosition.scale)
+        const dist = Math.hypot(ro[0], ro[1], ro[2])
+        if (dist < 0.001) {
+            return failM3(
+                'render/renderLit3d',
+                r.line,
+                'cameraPosition',
+                item ? src.valueText(item) : '[0, 0, 0]',
+                'cameraPosition -> rigid model transform and image zoom',
+                'render/renderLit3d cameraPosition is at the volume origin (|cameraPosition * 3.5| < 0.001) and has no rigid exterior view; the original program is preserved.'
+            )
+        }
+        r.ro = ro
+        r.view = lit3dViewBasis(ro)
+    }
+
+    // M3 Preflight 3: Validate all meshRender legacy inputs are readable
+    // literals or bindings before writing any edit.
+    for (const r of meshRenderers) {
+        for (const name of MESH_LEGACY_INPUTS) {
+            const i = input(r, name)
+            if (i.kind === 'other' || i.kind === 'enum') {
+                return failM3(
+                    'render/meshRender',
+                    r.line,
+                    name,
+                    src.valueText(r.items.get(name)),
+                    `meshRender ${name} conversion`,
+                    `render/meshRender input '${name}' cannot be read as a literal or supported binding; the original program is preserved.`
+                )
+            }
+        }
+    }
+
+    // Read existing scene camera or top-level camera statement if present.
+    const letExprAt = (name, at) => {
+        const l = at === undefined ? AMBIGUOUS : letAtToken(name, at)
+        return l && l !== AMBIGUOUS ? l.def.expr : null
+    }
+    const scene = sceneCamera(scenes, src, report, edits, letExprAt)
+    if (scene?.unreadable) {
+        const first = litRenderers[0] ?? meshRenderers[0]
+        return failM3(first.id, first.line, scene.unreadable, scene.text,
+            'program camera composition',
+            "The migration cannot read the scene's camera, so the original program is preserved.")
+    }
+    const topCam = !scene ? readTopLevelCamera(cameraStatements, src, letExprAt) : null
+    if (topCam?.unreadable) {
+        const first = litRenderers[0] ?? meshRenderers[0]
+        return failM3(first.id, first.line, topCam.unreadable, topCam.text,
+            'program camera composition',
+            'The migration cannot read the program camera statement, so the original program is preserved.')
+    }
+    if (topCam?.fovBound && litRenderers.length > 0) {
+        const fovItem = topCam.items.get('fov')
+        const fovVal = fovItem ? readValue(topCam.node.kwargs.fov, fovItem.value) : null
+        if (!fovVal) {
+            return failM3(litRenderers[0].id, litRenderers[0].line, 'fov', fovItem ? src.valueText(fovItem) : undefined,
+                'renderLit3d zoom against bound camera fov',
+                'The migration cannot read the bound camera fov at time 0, so the original program is preserved.')
+        }
+        const u0 = unitAtTimeZero(configOf(fovVal))
+        topCam.fov = RANGE.fov.min + u0 * (RANGE.fov.max - RANGE.fov.min)
+        for (const r of litRenderers) {
+            report.push(entry(3, r, 'fov', topCam.fov, 'render/renderLit3d zoom is folded against the program camera fov at time 0.'))
+        }
+    }
+
+    // Bindings remapping table (shared across meshRender inputs).
+    const letUses = new Map()
+    const bindingText = (i, remap, target, suffix, r) => {
+        if (i.kind === 'descriptor') return remapText(src, i.value, remap, target, r, report)
+        const use = { input: i, remap, target, suffix, renderer: r }
+        const list = letUses.get(i.let) ?? []
+        list.push(use)
+        letUses.set(i.let, list)
+        return use
+    }
+
+    const removedNodes = new Set()
+    let newCameraStatement = null
+
+    // Convert render/renderLit3d calls.
+    if (litRenderers.length > 0) {
+        const cam = scene
+            ? { pos: scene.pos, basis: scene.basis, fov: scene.fov }
+            : topCam
+                ? { pos: topCam.pos, basis: topCam.basis, fov: topCam.fov }
+                : { pos: [...MIGRATED_CAMERA.pos], basis: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], fov: 60 }
+
+        if (!scene && !topCam) {
+            newCameraStatement = `camera(pos: ${arrayText(MIGRATED_CAMERA.pos)}, target: ${arrayText(MIGRATED_CAMERA.target)}, up: ${arrayText(MIGRATED_CAMERA.up)}, fov: 60, height: ${MIGRATED_CAMERA.height})`
+        }
+
+        const rawZoom = 2 * Math.tan(cam.fov * Math.PI / 360)
+        for (const r of litRenderers) {
+            const w = { remove: new Set(), add: [], set: new Map() }
+            if (r.items.has('cameraPosition')) w.remove.add('cameraPosition')
+            if (r.items.has('lightDirection')) w.remove.add('lightDirection')
+
+            const composed = matmul3(cam.basis, r.view.basis)
+            const rotation = eulerDegrees(composed).map(formatNumber)
+            const moved = apply3(cam.basis, [0, 0, -r.view.d]).map((v, k) => v + cam.pos[k])
+            const translation = moved.map(v => {
+                if (v < RANGE.translation.min || v > RANGE.translation.max) {
+                    report.push(entry(6, r, 'translation', v, 'The migrated translation is outside ±100 world units, so it is clamped.'))
+                    return formatNumber(Math.min(RANGE.translation.max, Math.max(RANGE.translation.min, v)))
+                }
+                return formatNumber(v)
+            })
+            let zoomNum = rawZoom
+            if (zoomNum < RANGE.zoom.min || zoomNum > RANGE.zoom.max) {
+                report.push(entry(6, r, 'zoom', zoomNum, 'The migrated zoom is outside 0.01 to 100, so it is clamped.'))
+                zoomNum = Math.min(RANGE.zoom.max, Math.max(RANGE.zoom.min, zoomNum))
+            }
+
+            // Light direction rotates by the same model rotation so shading keeps
+            // its exact relationship to the volume.
+            const lightItem = r.items.get('lightDirection')
+            const lightNode = r.call.kwargs?.lightDirection
+            const rawLight = lightItem && lightNode
+                ? resolveLiteralVec3(lightNode, lightItem.value)
+                : [...LIT3D_LEGACY.lightDirection.default]
+            let lightText
+            if (rawLight) {
+                const f32 = Math.fround
+                const sq = f32(f32(f32(rawLight[0]) * f32(rawLight[0])) + f32(f32(rawLight[1]) * f32(rawLight[1])) + f32(f32(rawLight[2]) * f32(rawLight[2])))
+                const dir = sq <= f32(1e-6) ? [0, 1, 0] : normalize(rawLight)
+                lightText = vec3Text(apply3(composed, dir).map(formatNumber))
+            } else {
+                report.push({ kind: 'unsupported', renderer: r.id, line: r.line, input: 'lightDirection', note: 'The light direction is not a literal, so it is written unchanged.' })
+                lightText = src.valueText(lightItem)
+            }
+
+            w.add.push(
+                ['rotation', rotation],
+                ['translation', translation],
+                ['zoom', formatNumber(zoomNum)],
+                ['lightDirection', lightText]
+            )
+            r.write = w
+        }
+    }
+
+    // Convert render/meshRender calls.
+    if (meshRenderers.length > 0) {
+        const isMeshOnly = other3dCalls.length === 0 && !topCam && !scene && litCalls.length === 0
+        const firstMesh = meshRenderers[0]
+        const firstVs = input(firstMesh, 'viewScale')
+        let camHeight
+        let camPos
+        let camBasis
+        let firstMeshUsesCameraHeight = false
+
+        if (isMeshOnly) {
+            if (!isBound(firstVs)) {
+                const v0 = valueOf(firstVs, MESH_LEGACY.viewScale)
+                camHeight = 2 / v0
+                firstMeshUsesCameraHeight = true
+            } else {
+                camHeight = MESH_MIGRATED_CAMERA.height
+            }
+            camPos = [...MESH_MIGRATED_CAMERA.pos]
+            camBasis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+            newCameraStatement = `camera(pos: ${arrayText(MESH_MIGRATED_CAMERA.pos)}, target: ${arrayText(MESH_MIGRATED_CAMERA.target)}, up: ${arrayText(MESH_MIGRATED_CAMERA.up)}, fov: ${MESH_MIGRATED_CAMERA.fov}, height: ${formatNumber(camHeight)})`
+        } else if (topCam) {
+            camHeight = topCam.height
+            camPos = topCam.pos
+            camBasis = topCam.basis
+        } else {
+            camHeight = MESH_MIGRATED_CAMERA.height
+            camPos = [...MESH_MIGRATED_CAMERA.pos]
+            camBasis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+            newCameraStatement = `camera(pos: ${arrayText(MESH_MIGRATED_CAMERA.pos)}, target: ${arrayText(MESH_MIGRATED_CAMERA.target)}, up: ${arrayText(MESH_MIGRATED_CAMERA.up)}, fov: ${MESH_MIGRATED_CAMERA.fov}, height: ${formatNumber(camHeight)})`
+        }
+
+        const composeWithCamera = topCam && (!isIdentityBasis(camBasis) || Math.abs(camPos[0]) > 1e-6 || Math.abs(camPos[1]) > 1e-6)
+
+        for (const r of meshRenderers) {
+            const w = { remove: new Set(), add: [], set: new Map() }
+            for (const name of MESH_LEGACY_INPUTS) {
+                if (r.items.has(name)) w.remove.add(name)
+                if (r.call.kwargs?.[name]) removedNodes.add(r.call.kwargs[name])
+            }
+
+            const offset = ['offsetX', 'offsetY', 'offsetZ'].map(name => {
+                const i = input(r, name)
+                if (!isBound(i)) return formatNumber(valueOf(i, MESH_LEGACY[name]))
+                return bindingText(i, remapOf(1, 0, MESH_LEGACY[name], MESH_RANGE.offset), 'offset', 'Offset', r)
+            })
+
+            let rotation = ['rotateX', 'rotateY', 'rotateZ'].map(name => {
+                const i = input(r, name)
+                if (!isBound(i)) return formatNumber(-valueOf(i, MESH_LEGACY[name]))
+                return bindingText(i, remapOf(-1, 0, MESH_LEGACY[name], MESH_RANGE.rotation), 'rotation', 'Rotation', r)
+            })
+
+            let translation = [
+                ...['posX', 'posY'].map(name => {
+                    const i = input(r, name)
+                    if (!isBound(i)) return formatNumber(valueOf(i, MESH_LEGACY[name]))
+                    return bindingText(i, remapOf(1, 0, MESH_LEGACY[name], MESH_RANGE.translation), 'translation', 'Translation', r)
+                }),
+                '0'
+            ]
+
+            let zoom
+            if (firstMeshUsesCameraHeight && r === firstMesh) {
+                zoom = '1'
+            } else {
+                const vs = input(r, 'viewScale')
+                const fold = camHeight / 2
+                if (!isBound(vs)) {
+                    let k = valueOf(vs, MESH_LEGACY.viewScale) * fold
+                    if (k < MESH_RANGE.zoom.min || k > MESH_RANGE.zoom.max) {
+                        report.push(entry(6, r, 'zoom', k, 'The folded zoom is outside 0.01 to 100, so it is clamped.'))
+                        k = Math.min(MESH_RANGE.zoom.max, Math.max(MESH_RANGE.zoom.min, k))
+                    }
+                    zoom = formatNumber(k)
+                } else {
+                    zoom = bindingText(vs, remapOf(fold, 0, MESH_LEGACY.viewScale, MESH_RANGE.zoom), 'zoom', 'Zoom', r)
+                }
+            }
+
+            if (composeWithCamera) {
+                const boundRot = ['rotateX', 'rotateY', 'rotateZ'].filter(name => isBound(input(r, name)))
+                const boundPos = ['posX', 'posY'].filter(name => isBound(input(r, name)))
+                if (boundRot.length || boundPos.length) {
+                    if (boundRot.length) {
+                        report.push(entry(5, r, 'rotation', boundRot.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
+                            'The renderer keeps its own bindings, and its framing follows the program camera.'))
+                    }
+                    if (boundPos.length) {
+                        report.push(entry(5, r, 'translation', boundPos.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
+                            'The renderer keeps its own bindings, and its framing follows the program camera.'))
+                    }
+                } else {
+                    const R = rotationMatrix(rotation.map(Number))
+                    const composed = matmul3(camBasis, R)
+                    const t = translation.map(Number)
+                    const moved = apply3(camBasis, [t[0], t[1], t[2] - 10]).map((v, k) => v + camPos[k])
+                    rotation = signedEulerDegrees(composed).map(formatNumber)
+                    translation = moved.map(v => {
+                        if (v < MESH_RANGE.translation.min || v > MESH_RANGE.translation.max) {
+                            report.push(entry(6, r, 'translation', v, 'The composed translation is outside ±100 world units, so it is clamped.'))
+                            return formatNumber(Math.min(MESH_RANGE.translation.max, Math.max(MESH_RANGE.translation.min, v)))
+                        }
+                        return formatNumber(v)
+                    })
+                }
+            }
+
+            w.add.push(['offset', offset], ['rotation', rotation], ['translation', translation], ['zoom', zoom])
+            r.write = w
+        }
+    }
+
+    // Remap or copy shared lets by W19 Section 8.3.
+    const letNames = new Set(idents.map(n => n.name).concat(lets.map(l => l.name)))
+    for (const t of src.tokens) if (t.type === 'IDENT') letNames.add(t.lexeme)
+    for (const [bound, uses] of letUses) {
+        const descriptorIndex = bound.exprIndex
+        const original = src.slice(descriptorIndex, bound.last)
+        const groups = new Map()
+        for (const use of uses) {
+            const textOf = remapText(src, use.input.value, use.remap, use.target, use.renderer, report)
+            const list = groups.get(textOf) ?? []
+            list.push(use)
+            groups.set(textOf, list)
+        }
+        const convertedIdents = new Set(uses.map(u => u.input.node))
+        const readAsWritten = idents.some(n => n.name === bound.name && !convertedIdents.has(n) && !removedNodes.has(n))
+        const inPlace = !readAsWritten && groups.size === 1
+        for (const [textOf, list] of groups) {
+            if (textOf === original) {
+                for (const use of list) use.name = bound.name
+                continue
+            }
+            if (inPlace) {
+                edits.push({ start: src.start(descriptorIndex), end: bound.end, text: textOf })
+                for (const use of list) use.name = bound.name
+                continue
+            }
+            let name = `${bound.name}${list[0].suffix}`
+            for (let n = 2; letNames.has(name); n++) name = `${bound.name}${list[0].suffix}${n}`
+            letNames.add(name)
+            const lineStart = parseable.lastIndexOf('\n', bound.start) + 1
+            const indent = parseable.slice(lineStart, bound.start)
+            edits.push({ start: bound.end, end: bound.end, text: `\n${indent}let ${name} = ${textOf}` })
+            for (const use of list) use.name = name
+        }
+    }
+    const resolve = v => typeof v === 'string' ? v : v.name
+
+    for (const r of [...litRenderers, ...meshRenderers]) {
+        const w = r.write
+        const add = w.add.map(([name, value]) => [name, Array.isArray(value) ? vec3Text(value.map(resolve)) : resolve(value)])
+        const rewritten = rebuildArgs(src, r.span, { remove: w.remove, set: w.set, add })
+        edits.push({ start: src.start(r.span.open), end: src.end(r.span.close), text: rewritten })
+    }
+
+    if (newCameraStatement) {
+        const anchor = header.last >= 0 ? header.tokens[header.last] : null
+        const at = anchor ? lineEndAfter(parseable, anchor.position.end) : 0
+        edits.push({
+            start: at === -1 ? parseable.length : at,
+            end: at === -1 ? parseable.length : at,
+            text: at === -1 ? `\n${newCameraStatement}\n` : `${newCameraStatement}\n`
+        })
+    } else if (cameraStatements.length && !scene) {
+        report.push({ kind: 'skipped', note: 'The program already declares its camera, so no camera statement is written.' })
+    }
 
     return { source: applyEdits(parseable, edits, text, header), report }
 }

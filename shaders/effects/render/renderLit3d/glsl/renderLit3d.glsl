@@ -20,7 +20,13 @@ uniform int invert;
 uniform int volumeSize;
 uniform int shape;
 uniform int orbitSpeed;
-uniform vec3 cameraPosition;
+uniform vec3 rotation;
+uniform vec3 translation;
+uniform float zoom;
+// Program camera view globals (VIEW_GLOBALS)
+uniform mat4 viewMatrix;
+uniform vec3 viewPosition;
+uniform float viewTanHalfFov;
 uniform vec3 bgColor;
 uniform float bgAlpha;
 uniform sampler2D volumeCache;
@@ -329,6 +335,66 @@ vec3 shade(vec3 p, vec3 n, vec3 rd, vec3 worldLightDir) {
     return applyLighting(baseColor, n, rd, worldLightDir);
 }
 
+// Prevent FMA contraction and algebraic reassociation across backends.
+float pin(float x) {
+    float bound = 1e30 * resolution.x;
+    return min(max(x, -bound), bound);
+}
+
+vec3 pin3(vec3 v) {
+    vec3 bound = vec3(1e30 * resolution.x);
+    return min(max(v, -bound), bound);
+}
+
+// Sine and cosine of an angle in degrees, matching across GLSL and WGSL.
+vec2 sinCosDegrees(float degrees) {
+    float q = floor(pin(degrees * 0.011111111111111112) + 0.5);
+    float x = pin(pin(degrees - pin(q * 90.0)) * 0.017453292519943295);
+    float z = pin(x * x);
+    float p = pin(pin(-1.9515295891e-4 * z) + 8.3321608736e-3);
+    p = pin(pin(p * z) - 1.6666654611e-1);
+    float s = pin(pin(p * pin(z * x)) + x);
+    p = pin(pin(2.443315711809948e-5 * z) - 1.388731625493765e-3);
+    p = pin(pin(p * z) + 4.166664568298827e-2);
+    float c = pin(pin(pin(p * pin(z * z)) - pin(0.5 * z)) + 1.0);
+    int quarter = int(q) - 4 * int(floor(q * 0.25));
+    if (quarter == 1) return vec2(c, -s);
+    if (quarter == 2) return vec2(-s, -c);
+    if (quarter == 3) return vec2(-c, s);
+    return vec2(s, c);
+}
+
+// Rigid model rotation about X, then Y, then Z (R = Rz * Ry * Rx), in degrees.
+vec3 forwardRotation(vec3 p) {
+    vec2 ax = sinCosDegrees(rotation.x);
+    vec2 ay = sinCosDegrees(rotation.y);
+    vec2 az = sinCosDegrees(rotation.z);
+    vec3 s = vec3(ax.x, ay.x, az.x);
+    vec3 c = vec3(ax.y, ay.y, az.y);
+    p = pin3(vec3(p.x, pin(p.y * c.x) - pin(p.z * s.x), pin(p.y * s.x) + pin(p.z * c.x)));
+    p = pin3(vec3(pin(p.x * c.y) + pin(p.z * s.y), p.y, pin(p.z * c.y) - pin(p.x * s.y)));
+    return pin3(vec3(pin(p.x * c.z) - pin(p.y * s.z), pin(p.x * s.z) + pin(p.y * c.z), p.z));
+}
+
+vec3 inverseRotation(vec3 p) {
+    vec2 ax = sinCosDegrees(rotation.x);
+    vec2 ay = sinCosDegrees(rotation.y);
+    vec2 az = sinCosDegrees(rotation.z);
+    vec3 s = vec3(ax.x, ay.x, az.x);
+    vec3 c = vec3(ax.y, ay.y, az.y);
+    p = pin3(vec3(pin(p.x * c.z) + pin(p.y * s.z), pin(p.y * c.z) - pin(p.x * s.z), p.z));
+    p = pin3(vec3(pin(p.x * c.y) - pin(p.z * s.y), p.y, pin(p.x * s.y) + pin(p.z * c.y)));
+    return pin3(vec3(p.x, pin(p.y * c.x) + pin(p.z * s.x), pin(p.z * c.x) - pin(p.y * s.x)));
+}
+
+// A view-space direction in world space: the transpose of the view matrix's rotation.
+vec3 viewToWorld(vec3 v) {
+    return pin3(vec3(
+        pin(pin(viewMatrix[0][0] * v.x) + pin(viewMatrix[0][1] * v.y)) + pin(viewMatrix[0][2] * v.z),
+        pin(pin(viewMatrix[1][0] * v.x) + pin(viewMatrix[1][1] * v.y)) + pin(viewMatrix[1][2] * v.z),
+        pin(pin(viewMatrix[2][0] * v.x) + pin(viewMatrix[2][1] * v.y)) + pin(viewMatrix[2][2] * v.z)));
+}
+
 void main() {
     vec2 fullRes = fullResolution.x > 0.0 ? fullResolution : resolution;
     if (fullRes.x < 1.0) fullRes = vec2(1024.0, 1024.0);
@@ -336,33 +402,23 @@ void main() {
     // Use global pixel coord so each tile casts the correct view ray
     vec2 globalCoord = gl_FragCoord.xy + tileOffset;
     vec2 uv = (globalCoord - 0.5 * fullRes) / fullRes.y;
-    
-    // Camera setup - fixed position, volume rotates
-    // Scale camera position from the -1 to 1 UI range to world coords
-    vec3 ro = cameraPosition * 3.5;
-    
-    // Camera looks at origin; handle case when at origin
-    vec3 forward;
-    if (length(ro) < 0.001) {
-        forward = vec3(0.0, 0.0, -1.0);  // Default: look into volume
-    } else {
-        forward = normalize(-ro);  // Look toward origin
-    }
-    vec3 worldUp = vec3(0.0, 1.0, 0.0);
-    // Looking straight down, screen up is -Z, as it is just short of straight
-    // down, so a top-down view shows the volume's far side at the top.
-    if (abs(dot(forward, worldUp)) > 0.999) {
-        worldUp = vec3(0.0, 0.0, sign(forward.y));
-    }
-    // (right, up, -forward) is right-handed, so the volume is never mirrored.
-    vec3 right = normalize(cross(forward, worldUp));
-    vec3 up = cross(right, forward);
-    
-    vec3 rd = normalize(forward + uv.x * right + uv.y * up);
-    
-    // Light direction is fixed in world space (not view space)
-    vec3 worldLightDir = normalize(lightDirection);
-    
+
+    // Perspective ray from the program camera, scaled by image zoom
+    float scale = max(zoom, 0.0001);
+    vec2 framed = uv / scale;
+    vec3 viewRay = vec3(framed * (2.0 * viewTanHalfFov), -1.0);
+    vec3 worldRay = normalize(viewToWorld(viewRay));
+    vec3 worldOrigin = viewPosition;
+
+    // Transform world ray into the model's frame (before orbit)
+    vec3 ro = inverseRotation(worldOrigin - translation);
+    vec3 rd = inverseRotation(worldRay);
+
+    // Light direction is in world space
+    vec3 worldLightDir = dot(lightDirection, lightDirection) > 0.000001
+        ? normalize(lightDirection)
+        : vec3(0.0, 1.0, 0.0);
+
     // Rotate ray into volume space. The angle is negated so the volume spins
     // on screen in the same direction as in earlier releases.
     float angle = -time * TAU * float(orbitSpeed);
@@ -371,12 +427,12 @@ void main() {
     // Rotation around Y axis
     vec3 roVol = vec3(ro.x * c + ro.z * s, ro.y, -ro.x * s + ro.z * c);
     vec3 rdVol = vec3(rd.x * c + rd.z * s, rd.y, -rd.x * s + rd.z * c);
-    
+
     vec3 color;
     vec3 normal = vec3(0.0, 0.0, 1.0);
     float depth = 1.0;
     float alpha = 1.0;
-    
+
     IsoHit hit = raymarch(roVol, rdVol);
     if (hit.hit) {
         if (hit.atBoundary) {
@@ -384,19 +440,20 @@ void main() {
         } else {
             normal = calcNormal(hit.pos);
         }
-        // Rotate normal back to world space
-        normal = vec3(normal.x * c - normal.z * s, normal.y, normal.x * s + normal.z * c);
-        // Use world-space rd for consistent lighting (normal is in world space)
-        color = shade(hit.pos, normal, rd, worldLightDir);
+        // Rotate normal from volume space to model space, then to world space
+        vec3 modelNormal = vec3(normal.x * c - normal.z * s, normal.y, normal.x * s + normal.z * c);
+        normal = forwardRotation(modelNormal);
+        // Shade in world space against the program camera's ray and world light
+        color = shade(hit.pos, normal, worldRay, worldLightDir);
         depth = hit.dist / MAX_DIST;
     } else {
         color = bgColor;
         alpha = bgAlpha;
     }
-    
+
     // Gamma correction
     color = pow(color, vec3(1.0 / 2.2));
-    
+
     fragColor = vec4(color, alpha);
     geoOut = vec4(normal * 0.5 + 0.5, depth);
 }

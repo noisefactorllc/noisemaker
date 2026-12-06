@@ -7,7 +7,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 
 import { compareCatalog, pins } from '../../scripts/audit-portable-migration.mjs'
-import { computeParitySourceHash, paritySourceFiles } from '../../scripts/lib/shader-parity.mjs'
+import { computeFileHash, computeParitySourceHash, paritySourceFiles } from '../../scripts/lib/shader-parity.mjs'
 import {
     BASELINE_RELATIVE,
     CLASSIC_NOISEDECK_COURSES,
@@ -24,6 +24,7 @@ import {
     readsTimeUniform,
     validateW25Ratchet,
     verifyAwaitingReplacement,
+    verifyDependentAwaitingReplacement,
 } from '../../scripts/lib/w25-waves.mjs'
 import { checkW25WavesFile } from '../scripts/generate-w25-waves.mjs'
 
@@ -484,4 +485,195 @@ test('awaiting replacement check runs attestation and ratchet checks and reports
         awaitingChecks: { 'synth/noise': { ok: false, errors: ['attestation mismatch'] } },
     })
     assert.ok(failCompare.some((p) => /synth\/noise: awaiting replacement failed: attestation mismatch/.test(p)))
+})
+
+test('mutation fixture 5: dependent awaiting replacement grades unchanged producers and fails closed if a dependent producer changes', async () => {
+    const dir = initTempGitRepo('w25-dependent-awaiting-')
+    try {
+        const realRoot = fs.realpathSync(REPO_ROOT)
+        const copyEffectWithSources = (id) => {
+            const srcDir = path.join(realRoot, 'shaders/effects', id)
+            const dstDir = path.join(dir, 'shaders/effects', id)
+            fs.cpSync(srcDir, dstDir, { recursive: true })
+            const parityCase = JSON.parse(fs.readFileSync(path.join(srcDir, 'parity-case.json'), 'utf8'))
+            for (const absFile of paritySourceFiles(realRoot, parityCase)) {
+                const rel = path.relative(realRoot, absFile)
+                const dst = path.join(dir, rel)
+                if (!fs.existsSync(dst)) {
+                    fs.mkdirSync(path.dirname(dst), { recursive: true })
+                    fs.copyFileSync(absFile, dst)
+                }
+            }
+            return parityCase
+        }
+        const rehashAttestation = (id) => {
+            const effectDir = path.join(dir, 'shaders/effects', id)
+            const casePath = path.join(effectDir, 'parity-case.json')
+            const attPath = path.join(effectDir, 'parity-attestation.json')
+            const parityCase = JSON.parse(fs.readFileSync(casePath, 'utf8'))
+            const att = JSON.parse(fs.readFileSync(attPath, 'utf8'))
+            att.sourceHash = computeParitySourceHash(dir, parityCase)
+            att.caseHash = computeFileHash(casePath)
+            writeJson(attPath, att)
+        }
+
+        copyEffectWithSources('synth3d/flythrough3d')
+        copyEffectWithSources('synth3d/noise3d')
+        copyEffectWithSources('render/renderLit3d')
+
+        const renderCases = JSON.parse(
+            fs.readFileSync(path.join(realRoot, 'shaders/tests/fixtures/portable/render-cases.json'), 'utf8'),
+        ).cases
+        const flyCase = structuredClone(renderCases['synth3d/flythrough3d'])
+        const noise3dCase = structuredClone(renderCases['synth3d/noise3d'])
+        const litCase = structuredClone(renderCases['render/renderLit3d'])
+        assert.ok(flyCase.effects.includes('render/renderLit3d'))
+
+        const realBaseline = JSON.parse(fs.readFileSync(path.join(realRoot, BASELINE_RELATIVE), 'utf8'))
+        const fixtureIds = ['render/renderLit3d', 'synth3d/flythrough3d', 'synth3d/noise3d']
+        writeJson(path.join(dir, BASELINE_RELATIVE), {
+            effectIds: fixtureIds,
+            exportKinds: realBaseline.exportKinds.filter(([id]) => fixtureIds.includes(id)),
+            metadata: Object.fromEntries(fixtureIds.map((id) => [id, realBaseline.metadata[id]])),
+        })
+        writeJson(path.join(dir, 'shaders/tests/fixtures/portable/render-cases.json'), {
+            cases: {
+                'render/renderLit3d': litCase,
+                'synth3d/flythrough3d': flyCase,
+                'synth3d/noise3d': noise3dCase,
+            },
+        })
+
+        const boundaryWaves = structuredClone(readW25Waves(REPO_ROOT))
+        boundaryWaves.through = null
+        boundaryWaves.awaiting = []
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), boundaryWaves)
+        git(dir, ['add', '.'])
+        rehashAttestation('synth3d/flythrough3d')
+        rehashAttestation('render/renderLit3d')
+        git(dir, ['add', '.'])
+        git(dir, ['commit', '-m', 'Boundary commit with unchanged dependent producer'])
+
+        // Modify only the awaiting renderer (render/renderLit3d), refresh parity attestations, and add it to awaiting.
+        const litGlsl = path.join(dir, 'shaders/effects/render/renderLit3d/glsl/renderLit3d.glsl')
+        fs.appendFileSync(litGlsl, '\n// camera migration change\n')
+        rehashAttestation('render/renderLit3d')
+        rehashAttestation('synth3d/flythrough3d')
+        const postWaves = structuredClone(boundaryWaves)
+        postWaves.awaiting = ['render/renderLit3d']
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), postWaves)
+        git(dir, ['add', '.'])
+        git(dir, ['commit', '-m', 'Update awaiting renderer while leaving dependent producer unchanged'])
+
+        // 1. Unchanged dependent producer passes via dependent awaiting replacement (never skipped).
+        const directPass = await verifyDependentAwaitingReplacement(dir, 'synth3d/flythrough3d', flyCase)
+        assert.equal(directPass.ok, true, directPass.errors.join('; '))
+        assert.deepEqual(directPass.awaitingDeps, ['render/renderLit3d'])
+
+        const passLogs = []
+        const pinPass = await pins(dir, {
+            mode: 'check',
+            listed: ['synth3d/flythrough3d'],
+            log: (line) => passLogs.push(line),
+        })
+        assert.deepEqual(pinPass.problems, [])
+        assert.deepEqual(pinPass.rendered, [])
+        assert.deepEqual(pinPass.awaitingReplaced ?? [], [])
+        assert.deepEqual(pinPass.dependentReplaced, ['synth3d/flythrough3d'])
+        assert.ok(passLogs.includes('ok synth3d/flythrough3d (dependent awaiting replacement: render/renderLit3d)'))
+
+        // 2. Mutation: modifying the dependent producer's own shader MUST fail closed,
+        //    even if its parity attestation is refreshed.
+        const flyGlsl = path.join(dir, 'shaders/effects/synth3d/flythrough3d/glsl/precompute.glsl')
+        const origFlyGlsl = fs.readFileSync(flyGlsl, 'utf8')
+        fs.writeFileSync(flyGlsl, `${origFlyGlsl}\n// unauthorized producer edit\n`)
+        rehashAttestation('synth3d/flythrough3d')
+
+        const mutatedShader = await verifyDependentAwaitingReplacement(dir, 'synth3d/flythrough3d', flyCase)
+        assert.equal(mutatedShader.ok, false, 'mutating dependent producer shader must fail closed')
+        assert.ok(
+            mutatedShader.errors.some((e) => /non-awaiting effect synth3d\/flythrough3d modified shaders\/effects\/synth3d\/flythrough3d\/glsl\/precompute\.glsl/.test(e)),
+            mutatedShader.errors.join('; '),
+        )
+
+        const failLogs = []
+        const pinFail = await pins(dir, {
+            mode: 'check',
+            listed: ['synth3d/flythrough3d'],
+            log: (line) => failLogs.push(line),
+        })
+        assert.deepEqual(pinFail.rendered, [])
+        assert.deepEqual(pinFail.dependentReplaced ?? [], [])
+        assert.ok(pinFail.problems.some((p) => /synth3d\/flythrough3d: dependent awaiting replacement failed/.test(p)))
+        assert.ok(failLogs.includes('FAILED synth3d/flythrough3d'))
+
+        // Restore producer shader and verify non-declarative definition.json mutation fails closed.
+        fs.writeFileSync(flyGlsl, origFlyGlsl)
+        rehashAttestation('synth3d/flythrough3d')
+        const flyDefPath = path.join(dir, 'shaders/effects/synth3d/flythrough3d/definition.json')
+        const origFlyDef = fs.readFileSync(flyDefPath, 'utf8')
+        const mutatedDef = JSON.parse(origFlyDef)
+        mutatedDef.description = 'tampered description'
+        writeJson(flyDefPath, mutatedDef)
+        rehashAttestation('synth3d/flythrough3d')
+
+        const mutatedDefResult = await verifyDependentAwaitingReplacement(dir, 'synth3d/flythrough3d', flyCase)
+        assert.equal(mutatedDefResult.ok, false, 'mutating non-declarative definition.json field must fail closed')
+        assert.ok(
+            mutatedDefResult.errors.some((e) => /non-awaiting effect synth3d\/flythrough3d modified shaders\/effects\/synth3d\/flythrough3d\/definition\.json beyond declarative metadata/.test(e)),
+            mutatedDefResult.errors.join('; '),
+        )
+
+        // Restore producer definition.json and verify parity-case.json closed exemption:
+        // (a) migration-header-only change with byte-identical program passes;
+        // (b) migration-header change plus any other edit to the program fails closed.
+        fs.writeFileSync(flyDefPath, origFlyDef)
+        rehashAttestation('synth3d/flythrough3d')
+        const flyCasePath = path.join(dir, 'shaders/effects/synth3d/flythrough3d/parity-case.json')
+        const origFlyCaseText = fs.readFileSync(flyCasePath, 'utf8')
+        const stampedBoundaryCase = JSON.parse(origFlyCaseText)
+        const [firstLine, ...restLines] = stampedBoundaryCase.dsl.split('\n')
+        stampedBoundaryCase.dsl = [firstLine, 'migration 1', ...restLines].join('\n')
+        writeJson(flyCasePath, stampedBoundaryCase)
+        rehashAttestation('synth3d/flythrough3d')
+        const stampBoundaryWaves = structuredClone(boundaryWaves)
+        stampBoundaryWaves.through = 'F'
+        stampBoundaryWaves.awaiting = ['render/renderLit3d']
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), stampBoundaryWaves)
+        git(dir, ['add', '.'])
+        git(dir, ['commit', '-m', 'Second boundary commit with migration 1 parity-case.json'])
+
+        // (a) Changing only `migration 1` -> `migration 5` passes.
+        const headerOnlyCase = structuredClone(stampedBoundaryCase)
+        headerOnlyCase.dsl = headerOnlyCase.dsl.replace('migration 1', 'migration 5')
+        writeJson(flyCasePath, headerOnlyCase)
+        rehashAttestation('synth3d/flythrough3d')
+        const headerOnlyResult = await verifyDependentAwaitingReplacement(dir, 'synth3d/flythrough3d', flyCase)
+        assert.equal(headerOnlyResult.ok, true, headerOnlyResult.errors.join('; '))
+
+        // (b) Changing `migration 1` -> `migration 5` PLUS any other edit to the program fails closed.
+        const headerPlusEditCase = structuredClone(headerOnlyCase)
+        headerPlusEditCase.dsl = `${headerPlusEditCase.dsl} `
+        writeJson(flyCasePath, headerPlusEditCase)
+        rehashAttestation('synth3d/flythrough3d')
+        const headerPlusEditResult = await verifyDependentAwaitingReplacement(dir, 'synth3d/flythrough3d', flyCase)
+        assert.equal(headerPlusEditResult.ok, false, 'migration header change plus any program edit must fail closed')
+        assert.ok(
+            headerPlusEditResult.errors.some((e) => /non-awaiting effect synth3d\/flythrough3d modified shaders\/effects\/synth3d\/flythrough3d\/parity-case\.json beyond migration header/.test(e)),
+            headerPlusEditResult.errors.join('; '),
+        )
+
+        // Restore parity-case.json and verify tampered awaiting dependency fails closed.
+        writeJson(flyCasePath, stampedBoundaryCase)
+        rehashAttestation('synth3d/flythrough3d')
+        fs.appendFileSync(litGlsl, '\n// unattested renderer edit\n')
+        const staleDepResult = await verifyDependentAwaitingReplacement(dir, 'synth3d/flythrough3d', flyCase)
+        assert.equal(staleDepResult.ok, false, 'stale awaiting dependency attestation must fail dependent check')
+        assert.ok(
+            staleDepResult.errors.some((e) => /awaiting dependency render\/renderLit3d/.test(e)),
+            staleDepResult.errors.join('; '),
+        )
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true })
+    }
 })

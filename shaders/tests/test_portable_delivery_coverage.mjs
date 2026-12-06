@@ -11,8 +11,8 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
     const root = fileURLToPath(new URL('../../', import.meta.url))
     const cases = JSON.parse(fs.readFileSync(new URL('./fixtures/portable/render-cases.json', import.meta.url), 'utf8')).cases
     const { caseFor, targetFor, movedIds, referenceIds, optionsFor, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
-    assert.deepEqual(policy.historicalCaseIds, ['points/heightGrid', 'render/pointsBillboardRender',
-        'render/pointsRender', 'render/renderLandscape3d', 'synth3d/heightmap3d'])
+    assert.deepEqual(policy.historicalCaseIds, ['points/heightGrid', 'render/meshRender', 'render/pointsBillboardRender',
+        'render/pointsRender', 'render/renderLandscape3d', 'render/renderLit3d', 'synth3d/heightmap3d'])
     assert.deepEqual(movedIds, {
         'filter/cellRefract': 'classicNoisedeck/cellRefract', 'filter/kaleido': 'classicNoisedeck/kaleido',
         'filter/refract': 'classicNoisedeck/refract', 'mixer/coalesce': 'classicNoisedeck/coalesce',
@@ -21,8 +21,9 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
     assert.deepEqual(Object.keys(cases).map(id => targetFor('1.x', id)).sort(), [...referenceIds].sort())
     assert.deepEqual(Object.keys(requiredRefusals), ['points/attractor', 'points/buddhabrot', 'points/dla',
         'points/flock', 'points/flow', 'points/heightGrid', 'points/hydraulic', 'points/lenia', 'points/life',
-        'points/physarum', 'points/physical', 'render/pointsBillboardRender', 'render/pointsEmit',
-        'render/pointsRender', 'render/renderLandscape3d', 'synth3d/heightmap3d'])
+        'points/physarum', 'points/physical', 'render/meshRender', 'render/pointsBillboardRender', 'render/pointsEmit',
+        'render/pointsRender', 'render/renderLandscape3d', 'render/renderLit3d', 'synth3d/flythrough3d',
+        'synth3d/fractal3d', 'synth3d/heightmap3d'])
     for (const id of Object.keys(cases)) {
         assert.equal(caseFor('2.x', id), cases[id])
         assert.equal(targetFor('2.x', id), id)

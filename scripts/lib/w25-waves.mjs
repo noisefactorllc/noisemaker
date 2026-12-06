@@ -4,7 +4,13 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
-import { readPortableCatalog, readShaderFiles } from './portable-catalog.mjs'
+import {
+    baselineExportShapes,
+    generateWrapper,
+    readDefinitionJson,
+    readPortableCatalog,
+    readShaderFiles,
+} from './portable-catalog.mjs'
 import { stdEnums } from '../../shaders/src/lang/std_enums.js'
 import {
     computeFileHash,
@@ -892,6 +898,7 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, {
     waveRelativePath = W25_WAVES_RELATIVE,
     waveFile: waveFileOverride = null,
     checkFailures = {},
+    allowFinishedWave = false,
 } = {}) {
     const errors = []
     const dir = effectDirectory(repoRoot, effectId)
@@ -942,10 +949,12 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, {
 
     const waveFile = waveFileOverride ?? readW25Waves(repoRoot, waveRelativePath)
     if (waveFile) {
-        const finished = finishedWavesFor(waveFile.through)
-        const finishedIds = new Set(finished.flatMap((wave) => waveFile.waves?.[wave] || []))
-        if (finishedIds.has(effectId)) {
-            errors.push(`${effectId} belongs to a finished wave (through=${waveFile.through}) and cannot use awaiting replacement`)
+        if (!allowFinishedWave) {
+            const finished = finishedWavesFor(waveFile.through)
+            const finishedIds = new Set(finished.flatMap((wave) => waveFile.waves?.[wave] || []))
+            if (finishedIds.has(effectId)) {
+                errors.push(`${effectId} belongs to a finished wave (through=${waveFile.through}) and cannot use awaiting replacement`)
+            }
         }
         const filteredFailures = {}
         for (const [checkName, failingIds] of Object.entries(checkFailures || {})) {
@@ -955,6 +964,293 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, {
     }
 
     return { ok: errors.length === 0, errors }
+}
+
+const DECLARATIVE_BOUNDARY_DEF_KEYS = new Set(['tiling', 'tilingReason', 'samplingRadius'])
+const DECLARATIVE_BOUNDARY_GLOBAL_KEYS = new Set(['displayOrder'])
+
+function parityCaseDiffersOnlyByMigrationHeader(oldCase, newCase) {
+    if (!oldCase || !newCase || typeof oldCase !== 'object' || typeof newCase !== 'object') return false
+    if (typeof oldCase.dsl !== 'string' || typeof newCase.dsl !== 'string') return false
+    const oldLines = oldCase.dsl.split('\n')
+    const newLines = newCase.dsl.split('\n')
+    if (oldLines.length !== newLines.length) return false
+    let headerDiffs = 0
+    for (let i = 0; i < oldLines.length; i += 1) {
+        if (oldLines[i] === newLines[i]) continue
+        if (/^migration [0-9]+$/.test(oldLines[i]) && /^migration [0-9]+$/.test(newLines[i])) {
+            headerDiffs += 1
+            continue
+        }
+        return false
+    }
+    if (headerDiffs !== 1) return false
+    const oldRest = { ...oldCase }
+    const newRest = { ...newCase }
+    delete oldRest.dsl
+    delete newRest.dsl
+    return isDeepStrictEqual(oldRest, newRest)
+}
+
+function stripDeclarativeBoundaryDefFields(def) {
+    if (!def || typeof def !== 'object' || Array.isArray(def)) return def
+    const copy = {}
+    for (const [key, value] of Object.entries(def)) {
+        if (DECLARATIVE_BOUNDARY_DEF_KEYS.has(key)) continue
+        if (key === 'globals' && value && typeof value === 'object' && !Array.isArray(value)) {
+            const globalsCopy = {}
+            for (const [param, spec] of Object.entries(value)) {
+                if (spec && typeof spec === 'object' && !Array.isArray(spec)) {
+                    const specCopy = {}
+                    for (const [field, fieldVal] of Object.entries(spec)) {
+                        if (DECLARATIVE_BOUNDARY_GLOBAL_KEYS.has(field)) continue
+                        specCopy[field] = fieldVal
+                    }
+                    globalsCopy[param] = specCopy
+                } else {
+                    globalsCopy[param] = spec
+                }
+            }
+            copy.globals = globalsCopy
+        } else {
+            copy[key] = value
+        }
+    }
+    return copy
+}
+
+function resolveBoundaryForInvariance(repoRoot, waveRelativePath, cache) {
+    if (cache && Object.prototype.hasOwnProperty.call(cache, 'boundaryResult')) {
+        return cache.boundaryResult
+    }
+    let result
+    const gitDirResult = runGit(repoRoot, ['rev-parse', '--git-dir'], { allowFailure: true })
+    if (gitDirResult.status !== 0) {
+        result = { ok: false, error: 'dependent awaiting replacement requires a git repository' }
+    } else {
+        const isShallow = runGit(repoRoot, ['rev-parse', '--is-shallow-repository'], { allowFailure: true }).stdout.trim()
+        if (isShallow === 'true') {
+            result = { ok: false, error: 'dependent awaiting replacement cannot run on a shallow clone; full history is required' }
+        } else {
+            const boundary = findLastBoundaryCommit(repoRoot, waveRelativePath, 'HEAD')
+            if (!boundary) {
+                result = { ok: false, error: 'dependent awaiting replacement found no boundary commit ("through") in git history' }
+            } else {
+                result = { ok: true, boundary }
+            }
+        }
+    }
+    if (cache) cache.boundaryResult = result
+    return result
+}
+
+function loadExportShapesCached(repoRoot, baselineRelativePath, cache) {
+    if (cache && Object.prototype.hasOwnProperty.call(cache, 'exportShapes')) {
+        return cache.exportShapes
+    }
+    const baselinePath = path.join(repoRoot, baselineRelativePath)
+    let shapes = null
+    if (fs.existsSync(baselinePath)) {
+        const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
+        if (Array.isArray(baseline.exportKinds)) {
+            shapes = baselineExportShapes(baselinePath).shapes
+        }
+    }
+    if (cache) cache.exportShapes = shapes
+    return shapes
+}
+
+function verifyNonAwaitingUnchangedSinceBoundary(repoRoot, effectId, boundarySha, {
+    baselineRelativePath = BASELINE_RELATIVE,
+    cache = null,
+} = {}) {
+    if (cache?.nonAwaitingChecks?.has(effectId)) {
+        return cache.nonAwaitingChecks.get(effectId)
+    }
+    const errors = []
+    const trackedPaths = [`shaders/effects/${effectId}/`, ...effectSharedShaderFiles(repoRoot, effectId)]
+    const committed = runGit(
+        repoRoot,
+        ['diff', '--name-only', `${boundarySha}..HEAD`, '--', ...trackedPaths],
+        { allowFailure: true },
+    ).stdout.trim().split('\n').filter(Boolean)
+    const working = runGit(
+        repoRoot,
+        ['diff', '--name-only', boundarySha, '--', ...trackedPaths],
+        { allowFailure: true },
+    ).stdout.trim().split('\n').filter(Boolean)
+    const untracked = runGit(
+        repoRoot,
+        ['ls-files', '--others', '--exclude-standard', '--', ...trackedPaths],
+        { allowFailure: true },
+    ).stdout.trim().split('\n').filter(Boolean)
+
+    if (untracked.length > 0) {
+        errors.push(
+            `non-awaiting effect ${effectId} has untracked file(s) since boundary ${boundarySha.slice(0, 8)}: ${untracked.join(', ')}`,
+        )
+    }
+
+    const changedFiles = sortedUnique([...committed, ...working])
+    const prefix = `shaders/effects/${effectId}/`
+    let attestationChanged = false
+
+    for (const relPath of changedFiles) {
+        if (!relPath.startsWith(prefix)) {
+            errors.push(
+                `non-awaiting effect ${effectId} has changed shared shader include ${relPath} since boundary ${boundarySha.slice(0, 8)}`,
+            )
+            continue
+        }
+        const sub = relPath.slice(prefix.length)
+        const fullPath = path.join(repoRoot, relPath)
+        if (sub === 'definition.json') {
+            const oldDef = readJsonAtCommit(repoRoot, boundarySha, relPath)
+            if (!oldDef || !fs.existsSync(fullPath)) {
+                errors.push(`non-awaiting effect ${effectId} modified ${relPath} since boundary ${boundarySha.slice(0, 8)}`)
+                continue
+            }
+            let newDef
+            try {
+                newDef = JSON.parse(fs.readFileSync(fullPath, 'utf8'))
+            } catch {
+                errors.push(`non-awaiting effect ${effectId} has invalid JSON in ${relPath}`)
+                continue
+            }
+            if (!isDeepStrictEqual(stripDeclarativeBoundaryDefFields(oldDef), stripDeclarativeBoundaryDefFields(newDef))) {
+                errors.push(
+                    `non-awaiting effect ${effectId} modified ${relPath} beyond declarative metadata since boundary ${boundarySha.slice(0, 8)}`,
+                )
+            }
+        } else if (sub === 'definition.js') {
+            const shapes = loadExportShapesCached(repoRoot, baselineRelativePath, cache)
+            const shape = shapes?.get(effectId)
+            const dir = effectDirectory(repoRoot, effectId)
+            if (!shape || !fs.existsSync(path.join(dir, 'definition.json')) || !fs.existsSync(fullPath)) {
+                errors.push(`non-awaiting effect ${effectId} modified ${relPath} since boundary ${boundarySha.slice(0, 8)}`)
+                continue
+            }
+            const read = readDefinitionJson(dir, { catalog: true })
+            if (read.diagnostics.length > 0) {
+                errors.push(`non-awaiting effect ${effectId} failed definition.json validation for ${relPath}`)
+                continue
+            }
+            const expected = generateWrapper({ definition: read.definition, ...shape })
+            const actual = fs.readFileSync(fullPath, 'utf8').replace(/\r\n/g, '\n')
+            if (actual !== expected) {
+                errors.push(
+                    `non-awaiting effect ${effectId} modified ${relPath} beyond generated wrapper since boundary ${boundarySha.slice(0, 8)}`,
+                )
+            }
+        } else if (sub === 'parity-case.json') {
+            const oldCase = readJsonAtCommit(repoRoot, boundarySha, relPath)
+            if (!oldCase || !fs.existsSync(fullPath)) {
+                errors.push(`non-awaiting effect ${effectId} modified ${relPath} since boundary ${boundarySha.slice(0, 8)}`)
+                continue
+            }
+            let newCase
+            try {
+                newCase = JSON.parse(fs.readFileSync(fullPath, 'utf8'))
+            } catch {
+                errors.push(`non-awaiting effect ${effectId} has invalid JSON in ${relPath}`)
+                continue
+            }
+            if (!parityCaseDiffersOnlyByMigrationHeader(oldCase, newCase)) {
+                errors.push(
+                    `non-awaiting effect ${effectId} modified ${relPath} beyond migration header since boundary ${boundarySha.slice(0, 8)}`,
+                )
+            }
+        } else if (sub === 'parity-attestation.json') {
+            attestationChanged = true
+        } else {
+            errors.push(`non-awaiting effect ${effectId} modified ${relPath} since boundary ${boundarySha.slice(0, 8)}`)
+        }
+    }
+
+    const result = { ok: errors.length === 0, errors, changedFiles, attestationChanged }
+    if (cache?.nonAwaitingChecks) cache.nonAwaitingChecks.set(effectId, result)
+    return result
+}
+
+/**
+ * Replacement verification for a non-awaiting effect whose render case runs
+ * through one or more awaiting effects. Verifies every awaiting dependency's
+ * replacement check, verifies the target effect's own parity attestation and
+ * ratchet compliance, and enforces the inverted boundary invariance check on
+ * every non-awaiting effect in the render case (failing closed on any shader,
+ * shared include, asset, or non-declarative definition change since the last
+ * boundary commit). Reports explicit pass or fail; never skips.
+ */
+export async function verifyDependentAwaitingReplacement(repoRoot, effectId, renderCase, {
+    waveRelativePath = W25_WAVES_RELATIVE,
+    waveFile: waveFileOverride = null,
+    checkFailures = {},
+    baselineRelativePath = BASELINE_RELATIVE,
+    cache = null,
+} = {}) {
+    const errors = []
+    const waveFile = waveFileOverride ?? readW25Waves(repoRoot, waveRelativePath)
+    const awaiting = new Set(Array.isArray(waveFile?.awaiting) ? waveFile.awaiting : [])
+    const caseEffects = sortedUnique([
+        effectId,
+        ...(Array.isArray(renderCase?.effects) ? renderCase.effects : []),
+    ])
+    const awaitingDeps = caseEffects.filter((id) => id !== effectId && awaiting.has(id))
+    if (awaitingDeps.length === 0) {
+        return {
+            ok: false,
+            errors: [`${effectId}: render case does not depend on any awaiting effect`],
+            awaitingDeps,
+        }
+    }
+
+    const boundaryCheck = resolveBoundaryForInvariance(repoRoot, waveRelativePath, cache)
+    if (!boundaryCheck.ok) {
+        return { ok: false, errors: [boundaryCheck.error], awaitingDeps }
+    }
+
+    const checkReplacement = async (id, allowFinishedWave) => {
+        const key = `${id}:${allowFinishedWave ? '1' : '0'}`
+        if (cache?.awaitingResults?.has(key)) return cache.awaitingResults.get(key)
+        const result = await verifyAwaitingReplacement(repoRoot, id, {
+            waveRelativePath,
+            waveFile,
+            checkFailures,
+            allowFinishedWave,
+        })
+        if (cache?.awaitingResults) cache.awaitingResults.set(key, result)
+        return result
+    }
+
+    for (const dep of awaitingDeps) {
+        const depResult = await checkReplacement(dep, false)
+        if (!depResult.ok) {
+            errors.push(`awaiting dependency ${dep}: ${depResult.errors.join('; ')}`)
+        }
+    }
+
+    const selfResult = await checkReplacement(effectId, true)
+    if (!selfResult.ok) {
+        errors.push(...selfResult.errors)
+    }
+
+    for (const nid of caseEffects) {
+        if (awaiting.has(nid)) continue
+        const invariance = verifyNonAwaitingUnchangedSinceBoundary(repoRoot, nid, boundaryCheck.boundary, {
+            baselineRelativePath,
+            cache,
+        })
+        if (!invariance.ok) {
+            errors.push(...invariance.errors)
+        } else if (nid !== effectId && invariance.attestationChanged) {
+            const depSelfResult = await checkReplacement(nid, true)
+            if (!depSelfResult.ok) {
+                errors.push(`non-awaiting case effect ${nid}: ${depSelfResult.errors.join('; ')}`)
+            }
+        }
+    }
+
+    return { ok: errors.length === 0, errors, awaitingDeps }
 }
 
 /**

@@ -214,7 +214,7 @@ render(o0)`,
     // Volume renderers: front and directly above.
     ...[['render/render3d', 'render3d()', 'from the front'],
         ['render/renderLit3d', 'renderLit3d()', 'from the front'],
-        ['render/renderLit3d', 'renderLit3d(cameraPosition: [0, 1, 0])', 'from directly above']].map(([effect, call, view]) => ({
+        ['render/renderLit3d', 'renderLit3d(rotation: vec3(90, 0, 0), translation: vec3(0, 0, 1.5), orbitSpeed: 0)', 'from directly above']].map(([effect, call, view]) => ({
         name: `${effect} shows the volume as authored ${view}`,
         effects: [effect, 'synth3d/heightmap3d', 'synth/solid', 'synth/media'],
         media: 'cube',

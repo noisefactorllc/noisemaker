@@ -20,7 +20,7 @@
 // Run: node --test shaders/tests/test_portable_capabilities.mjs
 import assert from 'node:assert/strict'
 
-for (const name of ['pointsRender', 'pointsBillboardRender', 'renderLandscape3d']) {
+for (const name of ['meshRender', 'pointsRender', 'pointsBillboardRender', 'renderLandscape3d', 'renderLit3d']) {
     test(`program-camera capability: ${name} refuses a core without camera globals`, async () => {
         const { default: effect } = await import(`../effects/render/${name}/definition.js`)
         assert.throws(() => effect.onUpdate({ time: 0, delta: 0, uniforms: { resolution: [96, 80], aspect: 1.2 } }), error => {

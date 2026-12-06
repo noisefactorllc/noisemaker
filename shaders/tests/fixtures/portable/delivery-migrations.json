@@ -12,9 +12,11 @@
   ],
   "historicalCaseIds": [
     "points/heightGrid",
+    "render/meshRender",
     "render/pointsBillboardRender",
     "render/pointsRender",
     "render/renderLandscape3d",
+    "render/renderLit3d",
     "synth3d/heightmap3d"
   ],
   "requiredCapability": {
@@ -22,9 +24,11 @@
     "version": 1
   },
   "renderers": [
+    "render/meshRender",
     "render/pointsBillboardRender",
     "render/pointsRender",
-    "render/renderLandscape3d"
+    "render/renderLandscape3d",
+    "render/renderLit3d"
   ],
   "requiredRefusalCaseIds": [
     "points/attractor",
@@ -38,10 +42,14 @@
     "points/life",
     "points/physarum",
     "points/physical",
+    "render/meshRender",
     "render/pointsBillboardRender",
     "render/pointsEmit",
     "render/pointsRender",
     "render/renderLandscape3d",
+    "render/renderLit3d",
+    "synth3d/flythrough3d",
+    "synth3d/fractal3d",
     "synth3d/heightmap3d"
   ]
 }

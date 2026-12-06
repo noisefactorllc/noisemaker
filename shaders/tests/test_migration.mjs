@@ -21,6 +21,7 @@ const FIXTURES = JSON.parse(fs.readFileSync(new URL('./fixtures/migration/camera
 const PRAGMAS = JSON.parse(fs.readFileSync(new URL('./fixtures/migration/pragma.json', import.meta.url), 'utf8'))
 const H = 'search synth, render, synth3d\n'
 const CAMERA = 'camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)'
+const MESH_CAMERA = 'camera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)'
 
 // A number as the migration writes it: six decimals, no trailing zeros.
 const six = v => String(Number(v.toFixed(6)))
@@ -135,7 +136,7 @@ test('only the rules after a program\'s revision run, and the directive takes th
 })
 
 test('MIGRATION_REVISION is the highest entry revision, the entries are frozen, and both entry points export the module', () => {
-    assert.equal(MIGRATION_REVISION, 4)
+    assert.equal(MIGRATION_REVISION, 5)
     assert.equal(Math.max(...MIGRATION_ENTRIES.map(e => e.revision)), MIGRATION_REVISION)
     assert.ok(Object.isFrozen(MIGRATION_ENTRIES) && MIGRATION_ENTRIES.every(Object.isFrozen))
     for (const index of [langIndex, engineIndex]) {
@@ -685,4 +686,153 @@ test('revision 2 rewrites nested calls, let bindings, subchains, and parts witho
     )
     assert.doesNotThrow(() => parse(lex(nested.source)))
     assert.equal(migrate(nested.source).source, nested.source)
+})
+
+test('revision 5 migrates renderLit3d cameraPosition to rigid model transform, zoom, and rotated lightDirection, keeping orbitSpeed', () => {
+    const defaults = migrate('search synth3d, render\nnoise3d().renderLit3d(orbitSpeed: -2).write(o0)\nrender(o0)')
+    assert.equal(defaults.changed, true)
+    assert.deepEqual(defaults.revision, { from: 0, to: MIGRATION_REVISION })
+    assert.equal(lineWith(defaults.source, 'camera('), CAMERA)
+    assert.equal(
+        lineWith(defaults.source, 'renderLit3d'),
+        'noise3d().renderLit3d(orbitSpeed: -2, rotation: vec3(8.110048, 0, 0), translation: vec3(0, 0, -1.535357), zoom: 1.154701, lightDirection: vec3(0.408248, 0.288978, 0.865924)).write(o0)'
+    )
+    assert.equal(migrate(defaults.source).source, defaults.source)
+    assert.equal(migrate(defaults.source).changed, false)
+
+    // Explicit cameraPosition + pole guards (directly above and below) + custom lightDirection.
+    const above = migrate('search synth3d, render\nnoise3d().renderLit3d(cameraPosition: [0, 1, 0], lightDirection: [0.5, 0.5, 1], orbitSpeed: 0).write(o0)\nrender(o0)')
+    assert.equal(
+        lineWith(above.source, 'renderLit3d'),
+        'noise3d().renderLit3d(rotation: vec3(90, 0, 0), translation: vec3(0, 0, -1.5), zoom: 1.154701, lightDirection: vec3(0.408248, -0.816497, 0.408248), orbitSpeed: 0).write(o0)'
+    )
+    assert.equal(migrate(above.source).source, above.source)
+
+    const below = migrate('search synth3d, render\nnoise3d().renderLit3d(cameraPosition: vec3(0, -1, 0)).write(o0)\nrender(o0)')
+    assert.match(lineWith(below.source, 'renderLit3d'), /rotation: vec3\(270, 0, 0\), translation: vec3\(0, 0, -1\.5\), zoom: 1\.154701/)
+    assert.equal(migrate(below.source).source, below.source)
+
+    // Composes with a scene's camera without writing a second camera() statement.
+    const withScene = migrate('search synth, synth3d, render\nscene(camera(pos: [0, 0, 4], target: [0, 0, 0], up: [0, 1, 0], fov: 90), mesh("box")).write(o1)\nnoise3d().renderLit3d(cameraPosition: [0, 0, 1]).write(o0)\nrender(o0)')
+    assert.equal(lineWith(withScene.source, 'camera(pos: [0, 0, 2]'), undefined)
+    assert.equal(
+        lineWith(withScene.source, 'renderLit3d'),
+        'noise3d().renderLit3d(rotation: vec3(0, 0, 0), translation: vec3(0, 0, 0.5), zoom: 2, lightDirection: vec3(0.408248, 0.408248, 0.816497)).write(o0)'
+    )
+    assert.equal(migrate(withScene.source).source, withScene.source)
+
+    // Shares the program camera written by revision 1 for a perspective pointsRender.
+    const withPoints = migrate('search synth, synth3d, render\nsolid().pointsRender(viewMode: perspective, fieldOfView: 90).write(o1)\nnoise3d().renderLit3d(cameraPosition: [0, 0, 1]).write(o0)\nrender(o0)')
+    assert.equal(lineWith(withPoints.source, 'camera('), CAMERA.replace('fov: 60', 'fov: 90'))
+    assert.equal(
+        lineWith(withPoints.source, 'renderLit3d'),
+        'noise3d().renderLit3d(rotation: vec3(0, 0, 0), translation: vec3(0, 0, -1.5), zoom: 2, lightDirection: vec3(0.408248, 0.408248, 0.816497)).write(o0)'
+    )
+    assert.equal(migrate(withPoints.source).source, withPoints.source)
+})
+
+test('revision 5 fails renderLit3d migration under M3 for bound or origin-interior cameraPosition and preserves the original program', () => {
+    const casesToFail = [
+        ['direct osc component', 'search synth3d, render\nnoise3d().renderLit3d(cameraPosition: vec3(osc(), 0.1425, 1)).write(o0)\nrender(o0)'],
+        ['let-bound osc component', 'search synth3d, render\nlet sweep = osc(min: 0.2, max: 0.8)\nnoise3d().renderLit3d(cameraPosition: vec3(sweep, 0.1425, 1)).write(o0)\nrender(o0)'],
+        ['midi component', 'search synth3d, render\nnoise3d().renderLit3d(cameraPosition: vec3(0, midi(channel: 1), 1)).write(o0)\nrender(o0)'],
+        ['audio component', 'search synth3d, render\nnoise3d().renderLit3d(cameraPosition: vec3(0, 0.1425, audio(band: audioBand.low))).write(o0)\nrender(o0)'],
+        ['origin interior position', 'search synth3d, render\nnoise3d().renderLit3d(cameraPosition: [0, 0, 0]).write(o0)\nrender(o0)'],
+        ['combined with earlier revision rules', 'search synth, classicNoisedeck, synth3d, render\nnoise().kaleido().write(o1)\nnoise3d().renderLit3d(cameraPosition: vec3(osc(), 0.1425, 1)).write(o0)\nrender(o0)']
+    ]
+    for (const [label, src] of casesToFail) {
+        const res = migrate(src)
+        assert.equal(res.source, src, `${label}: original program must be preserved byte-for-byte`)
+        assert.equal(res.changed, false, `${label}: changed must be false`)
+        assert.deepEqual(res.revision, { from: 0, to: 0 }, `${label}: revision must not advance`)
+        const failed = res.report.find(e => e.kind === 'failed')
+        assert.ok(failed, `${label}: report must include an M3 failure entry`)
+        assert.equal(failed.renderer, 'render/renderLit3d', `${label}: failure names render/renderLit3d`)
+        assert.equal(failed.input, 'cameraPosition', `${label}: failure names cameraPosition`)
+        assert.match(failed.conversion, /cameraPosition/, `${label}: failure names the conversion`)
+    }
+})
+
+test('revision 5 migrates meshRender values, orthographic height, bindings, and shared lets', () => {
+    const basic = migrate('search render\nmeshLoader().meshRender(offsetX: 0.4, offsetY: -0.3, offsetZ: 0.5, rotateX: 40, rotateY: -30, rotateZ: 15, posX: 1.5, posY: -0.75, viewScale: 2).write(o0)\nrender(o0)')
+    assert.equal(basic.changed, true)
+    assert.deepEqual(basic.revision, { from: 0, to: MIGRATION_REVISION })
+    assert.equal(lineWith(basic.source, 'camera('), MESH_CAMERA.replace('height: 2', 'height: 1'))
+    assert.equal(
+        lineWith(basic.source, 'meshRender'),
+        'meshLoader().meshRender(offset: vec3(0.4, -0.3, 0.5), rotation: vec3(-40, 30, -15), translation: vec3(1.5, -0.75, 0), zoom: 1).write(o0)'
+    )
+    assert.equal(migrate(basic.source).source, basic.source)
+    assert.equal(migrate(basic.source).changed, false)
+
+    // Two meshRender calls in one mesh-only program: first sets camera height, second folds zoom.
+    const twoMesh = migrate('search render\nmeshLoader().meshRender(viewScale: 2).write(o0)\nmeshLoader().meshRender(viewScale: 0.5).write(o1)\nrender(o0)')
+    assert.equal(lineWith(twoMesh.source, 'camera('), MESH_CAMERA.replace('height: 2', 'height: 1'))
+    const meshLines = twoMesh.source.split('\n').filter(l => l.includes('meshRender'))
+    assert.match(meshLines[0], /zoom: 1\)/)
+    assert.match(meshLines[1], /zoom: 0\.25\)/)
+    assert.equal(migrate(twoMesh.source).source, twoMesh.source)
+
+    // Per-axis bindings: offset identity, rotation c(x)=-x (min'=1-min, max'=1-max), posX [-10,10]->[-100,100], viewScale -> zoom.
+    const bound = migrate(
+        'search render\n' +
+        'let shared = osc(type: oscKind.saw, min: 0.2, max: 0.4)\n' +
+        'meshLoader().meshRender(offsetX: osc(min: 0.1, max: 0.9), rotateX: shared, posX: shared, viewScale: osc(min: 0.1, max: 0.5)).write(o0)\n' +
+        'render(o0)'
+    )
+    assert.equal(lineWith(bound.source, 'camera('), MESH_CAMERA)
+    assert.match(bound.source, /let sharedRotation = osc\(type: oscKind\.saw, min: 0\.8, max: 0\.6\)/)
+    const posMin = formatEndpoint(remapped(1, 0, [-10, 10], [-100, 100])(0.2))
+    const posMax = formatEndpoint(remapped(1, 0, [-10, 10], [-100, 100])(0.4))
+    assert.match(bound.source, new RegExp(`let sharedTranslation = osc\\(type: oscKind\\.saw, min: ${posMin.replace('.', '\\.')}, max: ${posMax.replace('.', '\\.')}\\)`))
+    assert.match(lineWith(bound.source, 'meshRender'), /offset: vec3\(osc\(min: 0\.1, max: 0\.9\), 0, 0\)/)
+    assert.match(lineWith(bound.source, 'meshRender'), /rotation: vec3\(sharedRotation, 0, 0\)/)
+    assert.match(lineWith(bound.source, 'meshRender'), /translation: vec3\(sharedTranslation, 0, 0\)/)
+    const vsMin = formatEndpoint(remapped(1, 0, [0.1, 10], [0.01, 100])(0.1))
+    const vsMax = formatEndpoint(remapped(1, 0, [0.1, 10], [0.01, 100])(0.5))
+    assert.match(lineWith(bound.source, 'meshRender'), new RegExp(`zoom: osc\\(min: ${vsMin.replace('.', '\\.')}, max: ${vsMax.replace('.', '\\.')}\\)`))
+    assert.equal(migrate(bound.source).source, bound.source)
+
+    // Nested binding on rotateY remaps recursively.
+    const nestedRot = migrate('search render\nmeshLoader().meshRender(rotateY: osc(min: osc(min: 0.1, max: 0.3), max: 0.8)).write(o0)\nrender(o0)')
+    const rotMinA = formatEndpoint(remapped(-1, 0, [-180, 180], [-180, 180])(0.1))
+    const rotMaxA = formatEndpoint(remapped(-1, 0, [-180, 180], [-180, 180])(0.3))
+    const rotMaxB = formatEndpoint(remapped(-1, 0, [-180, 180], [-180, 180])(0.8))
+    assert.ok(
+        lineWith(nestedRot.source, 'meshRender').includes(`rotation: vec3(0, osc(min: osc(min: ${rotMinA}, max: ${rotMaxA}), max: ${rotMaxB}), 0)`),
+        nestedRot.source
+    )
+    assert.equal(migrate(nestedRot.source).source, nestedRot.source)
+
+    // Coexists cleanly with an orthographic landscape renderer (height stays 2, viewScale goes into zoom).
+    const withOrtho = migrate('search synth, synth3d, render\nheightmap3d(heightTex: solid()).renderLandscape3d(viewMode: ortho).write(o1)\nmeshLoader().meshRender(viewScale: 1.5).write(o0)\nrender(o0)')
+    assert.equal(lineWith(withOrtho.source, 'camera('), CAMERA)
+    assert.match(lineWith(withOrtho.source, 'meshRender'), /zoom: 1\.5\)/)
+    assert.equal(migrate(withOrtho.source).source, withOrtho.source)
+
+    // Shaders 1 pragma skips revision 5 cleanly.
+    const legacy = 'search render\nshaders 1\nmeshLoader().meshRender(rotateX: 40).write(o0)\nrender(o0)'
+    assert.equal(migrate(legacy).source, legacy)
+    assert.equal(migrate(legacy).changed, false)
+})
+
+test('revision 5 fails meshRender migration under M3 when another renderer in the program needs perspective', () => {
+    const conflicts = [
+        ['scene()', 'search synth, render\nscene(mesh("box")).write(o1)\nmeshLoader().meshRender(rotateX: 20).write(o0)\nrender(o0)', 'scene'],
+        ['renderLit3d', 'search synth3d, render\nnoise3d().renderLit3d().write(o1)\nmeshLoader().meshRender(rotateX: 20).write(o0)\nrender(o0)', 'render/renderLit3d'],
+        ['perspective renderLandscape3d', 'search synth, synth3d, render\nheightmap3d(heightTex: solid()).renderLandscape3d(viewMode: perspective).write(o1)\nmeshLoader().meshRender(rotateX: 20).write(o0)\nrender(o0)', 'render/renderLandscape3d'],
+        ['perspective pointsRender', 'search synth, render\nsolid().pointsRender(viewMode: perspective).write(o1)\nmeshLoader().meshRender(rotateX: 20).write(o0)\nrender(o0)', 'render/pointsRender'],
+        ['bound pointsBillboardRender reaching perspective', 'search synth, render\nsolid().pointsBillboardRender(viewMode: osc(min: 0.5, max: 1)).write(o1)\nmeshLoader().meshRender(rotateX: 20).write(o0)\nrender(o0)', 'render/pointsBillboardRender'],
+        ['perspective renderer inside a part body', 'search synth3d, render\npart p {\n  .renderLit3d()\n}\nmeshLoader().meshRender(rotateX: 20).write(o0)\nrender(o0)', 'render/renderLit3d']
+    ]
+    for (const [label, src, expectedConflict] of conflicts) {
+        const res = migrate(src)
+        assert.equal(res.source, src, `${label}: original program must be preserved byte-for-byte`)
+        assert.equal(res.changed, false, `${label}: changed must be false`)
+        assert.deepEqual(res.revision, { from: 0, to: 0 }, `${label}: revision must not advance`)
+        const failed = res.report.find(e => e.kind === 'failed')
+        assert.ok(failed, `${label}: report must include an M3 failure entry`)
+        assert.equal(failed.renderer, 'render/meshRender', `${label}: failure names render/meshRender`)
+        assert.equal(failed.value, expectedConflict, `${label}: failure names ${expectedConflict}`)
+    }
 })

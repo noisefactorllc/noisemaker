@@ -202,9 +202,11 @@ test('each catalog effect that converts reads the same from its version 2 JSON a
         'filter/fibers': 'methods',
         'filter/scratches': 'methods',
         'filter/strayHair': 'methods',
+        'render/meshRender': 'methods',
         'render/pointsBillboardRender': 'methods',
         'render/pointsRender': 'methods',
         'render/renderLandscape3d': 'methods',
+        'render/renderLit3d': 'methods',
         'synth/media': 'methods',
     })
 })

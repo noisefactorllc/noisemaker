@@ -55,3 +55,23 @@ test('the engine corpus programs project within half a pixel of 1.x', () => {
     }
     assert.ok(programs > 0 && checked > 0, `${programs} programs, ${checked} points`)
 })
+
+test('render/meshRender and render/renderLit3d migration rules project within half a pixel of 1.x', () => {
+    const cases = [
+        ['meshRender defaults', 'search render\nmeshLoader().meshRender().write(o0)\nrender(o0)'],
+        ['meshRender non-zero offset, rotation, translation, viewScale', 'search render\nmeshLoader().meshRender(scale: 1.2, offsetX: 0.35, offsetY: -0.25, offsetZ: 0.4, rotateX: 35, rotateY: -50, rotateZ: 22, posX: 0.6, posY: -0.4, viewScale: 1.75).write(o0)\nrender(o0)'],
+        ['meshRender two chains different viewScale', 'search render\nmeshLoader().meshRender(rotateX: 25, viewScale: 2).write(o0)\nmeshLoader().meshRender(rotateY: -40, posX: 0.5, viewScale: 0.6).write(o1)\nrender(o0)'],
+        ['meshRender bound offset, rotation, translation, viewScale', 'search render\nlet s = osc(type: oscKind.saw, min: 0.47, max: 0.53)\nmeshLoader().meshRender(offsetX: osc(min: 0.45, max: 0.55), rotateX: s, rotateY: osc(min: 0.1, max: 0.9), rotateZ: 15, posX: s, posY: osc(min: 0.48, max: 0.52), viewScale: osc(min: 0.05, max: 0.2)).write(o0)\nrender(o0)'],
+        ['meshRender with ortho landscape', 'search synth, synth3d, render\nheightmap3d(heightTex: solid()).renderLandscape3d(viewMode: ortho).write(o1)\nmeshLoader().meshRender(rotateX: 20, rotateY: 30, posY: 0.25, viewScale: 1.4).write(o0)\nrender(o0)'],
+        ['renderLit3d defaults', 'search synth3d, render\nnoise3d().renderLit3d().write(o0)\nrender(o0)'],
+        ['renderLit3d arbitrary cameraPosition and lightDirection', 'search synth3d, render\nnoise3d().renderLit3d(cameraPosition: [0.45, -0.3, 0.8], lightDirection: [-0.4, 0.8, 0.3], orbitSpeed: 2).write(o0)\nrender(o0)'],
+        ['renderLit3d top-down pole guard', 'search synth3d, render\nnoise3d().renderLit3d(cameraPosition: [0, 1, 0], lightDirection: [0.5, 0.5, 1]).write(o0)\nrender(o0)'],
+        ['renderLit3d bottom-up pole guard', 'search synth3d, render\nnoise3d().renderLit3d(cameraPosition: [0, -1, 0], lightDirection: [0.2, -0.7, 0.5]).write(o0)\nrender(o0)'],
+        ['renderLit3d with scene camera', 'search synth, synth3d, render\nscene(camera(pos: [1.5, 1, 3.5], target: [0.1, -0.2, 0], up: [0, 1, 0], fov: 72), mesh("box")).write(o1)\nnoise3d().renderLit3d(cameraPosition: [0.3, 0.4, 0.9], lightDirection: [0.5, 0.5, 1]).write(o0)\nrender(o0)'],
+        ['renderLit3d with perspective pointsRender', 'search synth, synth3d, render\nsolid().pointsRender(viewMode: perspective, fieldOfView: 85).write(o1)\nnoise3d().renderLit3d(cameraPosition: [-0.25, 0.5, 0.75]).write(o0)\nrender(o0)'],
+    ]
+    for (const [name, dsl] of cases) {
+        const checked = proveProgram(name, dsl)
+        assert.ok(checked > 0, `${name}: checked points > 0`)
+    }
+})

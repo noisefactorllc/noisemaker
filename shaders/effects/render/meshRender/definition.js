@@ -1,7 +1,12 @@
 // Generated from definition.json by scripts/migrate-portable-effects.mjs. Do not edit.
 import { Effect } from '../../../src/runtime/effect.js'
+import { composeCatalogCapabilities } from '../../../src/portable/instantiate.js'
+import { defaultCapabilityRegistry } from '../../../src/portable/capabilities.js'
+import { programCameraProvider } from '../../../src/portable/providers/program-camera.js'
 
-export default new Effect({
+if (!defaultCapabilityRegistry.get(programCameraProvider.id, programCameraProvider.version)) defaultCapabilityRegistry.register(programCameraProvider)
+
+const capabilities = composeCatalogCapabilities({
     "name": "Mesh Render",
     "namespace": "render",
     "func": "meshRender",
@@ -25,118 +30,68 @@ export default new Effect({
                 "category": "mesh"
             }
         },
-        "offsetX": {
-            "type": "float",
-            "default": 0,
+        "offset": {
+            "type": "vec3",
+            "default": [
+                0,
+                0,
+                0
+            ],
             "min": -5,
             "max": 5,
+            "step": 0.01,
             "randChance": 0,
-            "uniform": "offsetX",
+            "uniform": "meshOffset",
             "ui": {
-                "label": "mesh offset x",
-                "control": "slider",
+                "label": "mesh offset",
+                "control": "vector3",
                 "category": "mesh"
             }
         },
-        "offsetY": {
-            "type": "float",
-            "default": 0,
-            "min": -5,
-            "max": 5,
+        "rotation": {
+            "type": "vec3",
+            "default": [
+                0,
+                0,
+                0
+            ],
+            "min": -180,
+            "max": 180,
+            "step": 0.1,
+            "uniform": "rotation",
+            "ui": {
+                "label": "rotation",
+                "control": "vector3",
+                "category": "view"
+            }
+        },
+        "translation": {
+            "type": "vec3",
+            "default": [
+                0,
+                0,
+                0
+            ],
+            "min": -100,
+            "max": 100,
+            "step": 0.01,
             "randChance": 0,
-            "uniform": "offsetY",
+            "uniform": "translation",
             "ui": {
-                "label": "mesh offset y",
-                "control": "slider",
-                "category": "mesh"
-            }
-        },
-        "offsetZ": {
-            "type": "float",
-            "default": 0,
-            "min": -5,
-            "max": 5,
-            "randChance": 0,
-            "uniform": "offsetZ",
-            "ui": {
-                "label": "mesh offset z",
-                "control": "slider",
-                "category": "mesh"
-            }
-        },
-        "rotateX": {
-            "type": "float",
-            "default": 0,
-            "min": -180,
-            "max": 180,
-            "step": 1,
-            "uniform": "rotateX",
-            "ui": {
-                "label": "rotate x",
-                "control": "slider",
+                "label": "translation",
+                "control": "vector3",
                 "category": "view"
             }
         },
-        "rotateY": {
-            "type": "float",
-            "default": 0,
-            "min": -180,
-            "max": 180,
-            "step": 1,
-            "uniform": "rotateY",
-            "ui": {
-                "label": "rotate y",
-                "control": "slider",
-                "category": "view"
-            }
-        },
-        "rotateZ": {
-            "type": "float",
-            "default": 0,
-            "min": -180,
-            "max": 180,
-            "step": 1,
-            "uniform": "rotateZ",
-            "ui": {
-                "label": "rotate z",
-                "control": "slider",
-                "category": "view"
-            }
-        },
-        "viewScale": {
+        "zoom": {
             "type": "float",
             "default": 1,
-            "min": 0.1,
-            "max": 10,
-            "uniform": "viewScale",
+            "min": 0.01,
+            "max": 100,
+            "step": 0.01,
+            "uniform": "zoom",
             "ui": {
                 "label": "zoom",
-                "control": "slider",
-                "category": "view"
-            }
-        },
-        "posX": {
-            "type": "float",
-            "default": 0,
-            "min": -10,
-            "max": 10,
-            "randChance": 0,
-            "uniform": "posX",
-            "ui": {
-                "label": "position x",
-                "control": "slider",
-                "category": "view"
-            }
-        },
-        "posY": {
-            "type": "float",
-            "default": 0,
-            "min": -10,
-            "max": 10,
-            "randChance": 0,
-            "uniform": "posY",
-            "ui": {
-                "label": "position y",
                 "control": "slider",
                 "category": "view"
             }
@@ -344,15 +299,10 @@ export default new Effect({
             },
             "uniforms": {
                 "meshScale": "meshScale",
-                "meshOffsetX": "offsetX",
-                "meshOffsetY": "offsetY",
-                "meshOffsetZ": "offsetZ",
-                "rotateX": "rotateX",
-                "rotateY": "rotateY",
-                "rotateZ": "rotateZ",
-                "viewScale": "viewScale",
-                "posX": "posX",
-                "posY": "posY",
+                "meshOffset": "meshOffset",
+                "rotation": "rotation",
+                "translation": "translation",
+                "zoom": "zoom",
                 "lightDirection": "lightDirection",
                 "diffuseColor": "diffuseColor",
                 "diffuseIntensity": "diffuseIntensity",
@@ -371,7 +321,27 @@ export default new Effect({
         }
     ],
     "textures": {},
-    "defaultProgram": "search render\n\nmeshLoader()\n  .meshRender(rotateX: 20, rotateY: -30, offsetX: 0.35, offsetY: 0.2, specularIntensity: 0.5, shininess: 16)\n  .write(o0)",
+    "defaultProgram": "search render\nmigration 5\ncamera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nmeshLoader()\n  .meshRender(offset: vec3(0.35, 0.2, 0), rotation: vec3(-20, 30, 0), translation: vec3(0, 0, 0), zoom: 1, specularIntensity: 0.5, shininess: 16)\n  .write(o0)",
+    "capabilities": [
+        {
+            "id": "noisemaker/program-camera",
+            "version": 1
+        }
+    ],
     "tiling": "none",
     "tilingReason": "reads shared mesh buffers and rasterizes triangles across the full frame"
 })
+
+const effect = new class extends Effect {
+    constructor() {
+        super()
+        Object.assign(this, structuredClone(capabilities.fields))
+        capabilities.attach(this)
+    }
+
+    onUpdate(...args) {
+        return capabilities.hooks.onUpdate.apply(this, args)
+    }
+}()
+
+export default effect

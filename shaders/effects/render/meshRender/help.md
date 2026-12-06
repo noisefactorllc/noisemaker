@@ -2,12 +2,12 @@
 
 **Note:** Mesh rendering is a proof of concept. The mesh loader currently only supports OBJ format.
 
-Renders the triangle mesh that the host uploaded to the `mesh0` mesh surface textures, using the triangles draw mode.
+Renders the triangle mesh that the host uploaded to the `mesh0` mesh surface textures, using the triangles draw mode, viewed orthographically through the program camera.
 
 ## Usage
 
 ```
-meshLoader().meshRender(scale: 1.5, offsetY: -0.5).write(o0)
+meshLoader().meshRender(scale: 1.5, offset: vec3(0, -0.5, 0)).write(o0)
 ```
 
 ## Parameters
@@ -16,24 +16,19 @@ meshLoader().meshRender(scale: 1.5, offsetY: -0.5).write(o0)
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | scale | float | 1.0 | Mesh scale factor |
-| offsetX | float | 0.0 | Mesh X translation |
-| offsetY | float | 0.0 | Mesh Y translation |
-| offsetZ | float | 0.0 | Mesh Z translation |
+| offset | vec3 | 0, 0, 0 | Pre-rotation mesh offset in model space |
 
 ### View
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| rotateX | float | 0.0 | Rotation around X axis (degrees) |
-| rotateY | float | 0.0 | Rotation around Y axis (degrees) |
-| rotateZ | float | 0.0 | Rotation around Z axis (degrees) |
-| viewScale | float | 1.0 | Zoom/scale factor |
-| posX | float | 0.0 | Camera X position |
-| posY | float | 0.0 | Camera Y position |
+| rotation | vec3 | 0, 0, 0 | Right-handed object rotation about X, then Y, then Z (degrees) |
+| translation | vec3 | 0, 0, 0 | Post-rotation world translation |
+| zoom | float | 1.0 | Orthographic image scale about its centre |
 
 ### Lighting
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| lightDirection | vec3 | 0.5,0.7,0.5 | Light direction |
+| lightDirection | vec3 | 0.5, 0.7, 0.5 | Light direction in world space |
 | diffuseColor | color | [1.0, 1.0, 1.0] | Diffuse color |
 | diffuseIntensity | float | 0.7 | Diffuse intensity (0.0-2.0) |
 | specularColor | color | [1.0, 1.0, 1.0] | Specular color |
@@ -53,8 +48,11 @@ meshLoader().meshRender(scale: 1.5, offsetY: -0.5).write(o0)
 
 ## Draw Mode
 
-Uses `drawMode: "triangles"` - vertices are read from mesh textures via `texelFetch` 
+Uses `drawMode: "triangles"` - vertices are read from mesh textures via `texelFetch`
 in the vertex shader, similar to how `drawMode: "points"` works for particle systems.
+Projection reads the program camera (`viewMatrix`, `projectionMatrix`, `viewOrthoHeight`,
+`viewNear`, `viewFar`, `viewTanHalfFov`, `aspect`) and fragment lighting tracks the
+program camera's view direction.
 
 ## Pipeline Integration
 
@@ -64,7 +62,7 @@ meshRender draws the mesh in `mesh0`, which the host uploads with `loadOBJFromUR
 
 ```
 // Load and render with transform
-meshLoader().meshRender(scale: 0.5, rotateY: 30).write(o0)
+meshLoader().meshRender(scale: 0.5, rotation: vec3(0, 30, 0)).write(o0)
 ```
 
 Can also be chained with filters:

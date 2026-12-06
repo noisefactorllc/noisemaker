@@ -8,41 +8,34 @@
  * Lighting: diffuse, specular, ambient, rim
  */
 
-// Uniforms struct with explicit padding to match std140 layout
-// Field names MUST match definition.js uniform names exactly
+// Uniforms struct matching definition.json uniform names and VIEW_GLOBALS
 struct Uniforms {
-    // Built-in globals - vec2f has 8-byte align
-    resolution: vec2f,    // offset 0, size 8
-    time: f32,            // offset 8, size 4
-    threshold: f32,       // offset 12, size 4
-    // i32 scalars can be packed sequentially (4-byte align each)
-    volumeSize: i32,      // offset 16, size 4
-    invert: i32,          // offset 20, size 4  
-    shape: i32,           // offset 24, size 4
-    orbitSpeed: i32,      // offset 28, size 4
-    // vec3f has 16-byte align, so cameraPosition starts at offset 32
-    cameraPosition: vec3f,   // offset 32, size 12
-    // bgAlpha can fit after cameraPosition
-    bgAlpha: f32,         // offset 44, size 4
-    // Next vec3f must align to 16 bytes -> offset 48
-    bgColor: vec3f,       // offset 48, size 12
-    diffuseIntensity: f32,   // offset 60, size 4
-    // Next vec3f must align to 16 bytes -> offset 64
-    lightDirection: vec3f,   // offset 64, size 12
-    specularIntensity: f32,  // offset 76, size 4
-    // Next vec3f must align to 16 bytes -> offset 80
-    diffuseColor: vec3f,     // offset 80, size 12
-    shininess: f32,          // offset 92, size 4
-    // Next vec3f must align to 16 bytes -> offset 96
-    specularColor: vec3f,    // offset 96, size 12
-    rimIntensity: f32,       // offset 108, size 4
-    // Next vec3f must align to 16 bytes -> offset 112
-    ambientColor: vec3f,     // offset 112, size 12
-    rimPower: f32,           // offset 124, size 4
-    // Next vec2f aligns to 8 bytes -> offset 128
-    tileOffset: vec2f,       // offset 128, size 8
-    fullResolution: vec2f,   // offset 136, size 8
-    // Struct size: 144 bytes (16-byte aligned)
+    resolution: vec2f,
+    tileOffset: vec2f,
+    fullResolution: vec2f,
+    time: f32,
+    threshold: f32,
+    volumeSize: i32,
+    invert: i32,
+    shape: i32,
+    orbitSpeed: i32,
+    rotation: vec3f,
+    zoom: f32,
+    translation: vec3f,
+    bgAlpha: f32,
+    bgColor: vec3f,
+    diffuseIntensity: f32,
+    lightDirection: vec3f,
+    specularIntensity: f32,
+    diffuseColor: vec3f,
+    shininess: f32,
+    specularColor: vec3f,
+    rimIntensity: f32,
+    ambientColor: vec3f,
+    rimPower: f32,
+    viewPosition: vec3f,
+    viewTanHalfFov: f32,
+    viewMatrix: mat4x4f,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -362,6 +355,67 @@ fn shade(p: vec3f, n: vec3f, rd: vec3f, worldLightDir: vec3f) -> vec3f {
     return applyLighting(baseColor, n, rd, worldLightDir);
 }
 
+// Prevent FMA contraction and algebraic reassociation across backends.
+fn pin(x: f32) -> f32 {
+    let bound = 1e30 * u.resolution.x;
+    return min(max(x, -bound), bound);
+}
+
+fn pin3(v: vec3f) -> vec3f {
+    let bound = vec3f(1e30 * u.resolution.x);
+    return min(max(v, -bound), bound);
+}
+
+// Sine and cosine of an angle in degrees, matching across GLSL and WGSL.
+fn sinCosDegrees(degrees: f32) -> vec2f {
+    let q = floor(pin(degrees * 0.011111111111111112) + 0.5);
+    let x = pin(pin(degrees - pin(q * 90.0)) * 0.017453292519943295);
+    let z = pin(x * x);
+    var p = pin(pin(-1.9515295891e-4 * z) + 8.3321608736e-3);
+    p = pin(pin(p * z) - 1.6666654611e-1);
+    let s = pin(pin(p * pin(z * x)) + x);
+    p = pin(pin(2.443315711809948e-5 * z) - 1.388731625493765e-3);
+    p = pin(pin(p * z) + 4.166664568298827e-2);
+    let c = pin(pin(pin(p * pin(z * z)) - pin(0.5 * z)) + 1.0);
+    let quarter = i32(q) - 4 * i32(floor(q * 0.25));
+    if (quarter == 1) { return vec2f(c, -s); }
+    if (quarter == 2) { return vec2f(-s, -c); }
+    if (quarter == 3) { return vec2f(-c, s); }
+    return vec2f(s, c);
+}
+
+// Rigid model rotation about X, then Y, then Z (R = Rz * Ry * Rx), in degrees.
+fn forwardRotation(input: vec3f) -> vec3f {
+    let ax = sinCosDegrees(u.rotation.x);
+    let ay = sinCosDegrees(u.rotation.y);
+    let az = sinCosDegrees(u.rotation.z);
+    let s = vec3f(ax.x, ay.x, az.x);
+    let c = vec3f(ax.y, ay.y, az.y);
+    var p = pin3(vec3f(input.x, pin(input.y * c.x) - pin(input.z * s.x), pin(input.y * s.x) + pin(input.z * c.x)));
+    p = pin3(vec3f(pin(p.x * c.y) + pin(p.z * s.y), p.y, pin(p.z * c.y) - pin(p.x * s.y)));
+    return pin3(vec3f(pin(p.x * c.z) - pin(p.y * s.z), pin(p.x * s.z) + pin(p.y * c.z), p.z));
+}
+
+fn inverseRotation(input: vec3f) -> vec3f {
+    let ax = sinCosDegrees(u.rotation.x);
+    let ay = sinCosDegrees(u.rotation.y);
+    let az = sinCosDegrees(u.rotation.z);
+    let s = vec3f(ax.x, ay.x, az.x);
+    let c = vec3f(ax.y, ay.y, az.y);
+    var p = pin3(vec3f(pin(input.x * c.z) + pin(input.y * s.z), pin(input.y * c.z) - pin(input.x * s.z), input.z));
+    p = pin3(vec3f(pin(p.x * c.y) - pin(p.z * s.y), p.y, pin(p.x * s.y) + pin(p.z * c.y)));
+    return pin3(vec3f(p.x, pin(p.y * c.x) + pin(p.z * s.x), pin(p.z * c.x) - pin(p.y * s.x)));
+}
+
+// A view-space direction in world space: the transpose of the view matrix's rotation.
+fn viewToWorld(v: vec3f) -> vec3f {
+    let m = u.viewMatrix;
+    return pin3(vec3f(
+        pin(pin(m[0][0] * v.x) + pin(m[0][1] * v.y)) + pin(m[0][2] * v.z),
+        pin(pin(m[1][0] * v.x) + pin(m[1][1] * v.y)) + pin(m[1][2] * v.z),
+        pin(pin(m[2][0] * v.x) + pin(m[2][1] * v.y)) + pin(m[2][2] * v.z)));
+}
+
 @fragment
 fn fragmentMain(input: VertexOutput) -> FragmentOutput {
     var fullRes = select(u.resolution, u.fullResolution, u.fullResolution.x > 0.0);
@@ -371,33 +425,24 @@ fn fragmentMain(input: VertexOutput) -> FragmentOutput {
 
     let fragCoord = input.position.xy;
     let uv = ((fragCoord + u.tileOffset) - 0.5 * fullRes) / fullRes.y;
-    
-    // Camera setup - fixed position, volume rotates
-    // Scale camera position from the -1 to 1 UI range to world coords
-    let ro = u.cameraPosition * 3.5;
-    
-    // Camera looks at origin; handle case when at origin
-    var forward: vec3f;
-    if (length(ro) < 0.001) {
-        forward = vec3f(0.0, 0.0, -1.0);  // Default: look into volume
-    } else {
-        forward = normalize(-ro);  // Look toward origin
+
+    // Perspective ray from the program camera, scaled by image zoom
+    let scale = max(u.zoom, 0.0001);
+    let framed = uv / scale;
+    let viewRay = vec3f(framed * (2.0 * u.viewTanHalfFov), -1.0);
+    let worldRay = normalize(viewToWorld(viewRay));
+    let worldOrigin = u.viewPosition;
+
+    // Transform world ray into the model's frame (before orbit)
+    let ro = inverseRotation(worldOrigin - u.translation);
+    let rd = inverseRotation(worldRay);
+
+    // Light direction is in world space
+    var worldLightDir = vec3f(0.0, 1.0, 0.0);
+    if (dot(u.lightDirection, u.lightDirection) > 0.000001) {
+        worldLightDir = normalize(u.lightDirection);
     }
-    var worldUp = vec3f(0.0, 1.0, 0.0);
-    // Looking straight down, screen up is -Z, as it is just short of straight
-    // down, so a top-down view shows the volume's far side at the top.
-    if (abs(dot(forward, worldUp)) > 0.999) {
-        worldUp = vec3f(0.0, 0.0, sign(forward.y));
-    }
-    // (right, up, -forward) is right-handed, so the volume is never mirrored.
-    let right = normalize(cross(forward, worldUp));
-    let up = cross(right, forward);
-    
-    let rd = normalize(forward + uv.x * right + uv.y * up);
-    
-    // Light direction is fixed in world space (not view space)
-    let worldLightDir = normalize(u.lightDirection);
-    
+
     // Rotate ray into volume space. The angle is negated so the volume spins
     // on screen in the same direction as in earlier releases.
     let angle = -u.time * TAU * f32(u.orbitSpeed);
@@ -406,12 +451,12 @@ fn fragmentMain(input: VertexOutput) -> FragmentOutput {
     // Rotation around Y axis
     let roVol = vec3f(ro.x * c + ro.z * s, ro.y, -ro.x * s + ro.z * c);
     let rdVol = vec3f(rd.x * c + rd.z * s, rd.y, -rd.x * s + rd.z * c);
-    
+
     var color: vec3f;
     var normal = vec3f(0.0, 0.0, 1.0);
     var depth = 1.0;
     var alpha = 1.0;
-    
+
     let hit = raymarch(roVol, rdVol);
     if (hit.hit) {
         if (hit.atBoundary) {
@@ -419,19 +464,20 @@ fn fragmentMain(input: VertexOutput) -> FragmentOutput {
         } else {
             normal = calcNormal(hit.pos);
         }
-        // Rotate normal back to world space
-        normal = vec3f(normal.x * c - normal.z * s, normal.y, normal.x * s + normal.z * c);
-        // Use world-space rd for consistent lighting (normal is in world space)
-        color = shade(hit.pos, normal, rd, worldLightDir);
+        // Rotate normal from volume space to model space, then to world space
+        let modelNormal = vec3f(normal.x * c - normal.z * s, normal.y, normal.x * s + normal.z * c);
+        normal = forwardRotation(modelNormal);
+        // Shade in world space against the program camera's ray and world light
+        color = shade(hit.pos, normal, worldRay, worldLightDir);
         depth = hit.dist / MAX_DIST;
     } else {
         color = u.bgColor;
         alpha = u.bgAlpha;
     }
-    
+
     // Gamma correction
     color = pow(color, vec3f(1.0 / 2.2));
-    
+
     var output: FragmentOutput;
     output.color = vec4f(color, alpha);
     output.geo = vec4f(normal * 0.5 + 0.5, depth);

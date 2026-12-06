@@ -58,7 +58,26 @@ const CURRENT = {
     fov: { min: CAMERA_FIELDS.fov.range[0], max: CAMERA_FIELDS.fov.range[1] },
     height: { min: CAMERA_FIELDS.height.range[0], max: CAMERA_FIELDS.height.range[1] }
 }
-const RENDERERS = new Set(['renderLandscape3d', 'pointsRender', 'pointsBillboardRender'])
+const MESH_LEGACY = {
+    scale: { default: 1, min: 0.01, max: 10 },
+    offsetX: { default: 0, min: -5, max: 5 },
+    offsetY: { default: 0, min: -5, max: 5 },
+    offsetZ: { default: 0, min: -5, max: 5 },
+    rotateX: { default: 0, min: -180, max: 180 },
+    rotateY: { default: 0, min: -180, max: 180 },
+    rotateZ: { default: 0, min: -180, max: 180 },
+    posX: { default: 0, min: -10, max: 10 },
+    posY: { default: 0, min: -10, max: 10 },
+    viewScale: { default: 1, min: 0.1, max: 10 }
+}
+const MESH_CURRENT = {
+    scale: MESH_LEGACY.scale,
+    offset: { min: -5, max: 5 },
+    rotation: { min: -180, max: 180 },
+    translation: { min: -100, max: 100 },
+    zoom: { min: 0.01, max: 100 }
+}
+const RENDERERS = new Set(['renderLandscape3d', 'pointsRender', 'pointsBillboardRender', 'meshRender', 'renderLit3d'])
 const MODES = ['flat', 'ortho', 'perspective']
 
 // ---------------------------------------------------------------- programs
@@ -129,6 +148,8 @@ function vec3At(node, spec, lets, s) {
 }
 
 export function modeOf(call, kind) {
+    if (kind === 'mesh') return 'ortho'
+    if (kind === 'lit3d') return 'perspective'
     const node = call.kwargs?.viewMode
     if (!node) return kind === 'landscape' ? 'ortho' : 'flat'
     if (node.type === 'Ident' || node.type === 'Member') return node.type === 'Ident' ? node.name : node.path.at(-1)
@@ -136,32 +157,56 @@ export function modeOf(call, kind) {
     return null
 }
 
-export const kindOf = name => name === 'renderLandscape3d' ? 'landscape' : name === 'pointsRender' ? 'points' : 'billboard'
+export const kindOf = name => name === 'renderLandscape3d' ? 'landscape'
+    : name === 'pointsRender' ? 'points'
+        : name === 'pointsBillboardRender' ? 'billboard'
+            : name === 'meshRender' ? 'mesh'
+                : 'lit3d'
 
 export function legacyValues(call, lets, s) {
+    const kind = kindOf(call.name)
+    if (kind === 'mesh') {
+        const v = { mode: 'ortho' }
+        for (const [name, spec] of Object.entries(MESH_LEGACY)) v[name] = floatAt(call.kwargs?.[name], spec, lets, s)
+        return v
+    }
+    if (kind === 'lit3d') {
+        const camNode = resolved(call.kwargs?.cameraPosition, lets)
+        const cam = camNode ? vec3At(camNode, { min: -1, max: 1 }, lets, s) : [0, 0.1425, 1]
+        const lightNode = resolved(call.kwargs?.lightDirection, lets)
+        const lightDirection = lightNode ? vec3At(lightNode, {}, lets, s) : [0.5, 0.5, 1]
+        return { mode: 'perspective', cameraPosition: cam, lightDirection }
+    }
     const v = {}
     for (const [name, spec] of Object.entries(LEGACY)) v[name] = floatAt(call.kwargs?.[name], spec, lets, s)
     const light = resolved(call.kwargs?.lightDirection, lets)
     v.lightDirection = light ? vec3At(light, {}, lets, s) : [-0.4, 0.85, 0.6]
-    v.mode = modeOf(call, kindOf(call.name))
+    v.mode = modeOf(call, kind)
     return v
 }
 
 export function currentValues(call, camera, lets, s) {
     const kw = call.kwargs ?? {}
+    const kind = kindOf(call.name)
     for (const name of ['rotation', 'translation', 'zoom']) assert.ok(kw[name], `${call.name} writes ${name}`)
     const v = {
-        rotation: vec3At(kw.rotation, CURRENT.rotation, lets, s),
+        rotation: vec3At(kw.rotation, kind === 'mesh' ? MESH_CURRENT.rotation : CURRENT.rotation, lets, s),
         translation: vec3At(kw.translation, CURRENT.translation, lets, s),
         zoom: floatAt(kw.zoom, CURRENT.zoom, lets, s),
-        mode: modeOf(call, kindOf(call.name))
+        mode: modeOf(call, kind)
     }
-    for (const name of ['panX', 'panY', 'aperture']) v[name] = floatAt(kw[name], { default: 0, ...CURRENT[name] }, lets, s)
-    for (const name of ['focalDistance', 'sizeDistance', 'brightnessDistance']) {
-        if (kindOf(call.name) === 'billboard') assert.ok(kw[name], `${call.name} writes ${name}`)
-        v[name] = kw[name] ? floatAt(kw[name], CURRENT[name], lets, s) : 0
+    if (kind === 'mesh') {
+        assert.ok(kw.offset, 'meshRender writes offset')
+        v.offset = vec3At(kw.offset, MESH_CURRENT.offset, lets, s)
+        v.scale = floatAt(kw.scale, MESH_CURRENT.scale, lets, s)
+    } else {
+        for (const name of ['panX', 'panY', 'aperture']) v[name] = floatAt(kw[name], { default: 0, ...CURRENT[name] }, lets, s)
+        for (const name of ['focalDistance', 'sizeDistance', 'brightnessDistance']) {
+            if (kind === 'billboard') assert.ok(kw[name], `${call.name} writes ${name}`)
+            v[name] = kw[name] ? floatAt(kw[name], CURRENT[name], lets, s) : 0
+        }
+        if (kind === 'landscape' || kind === 'lit3d') v.lightDirection = vec3At(kw.lightDirection, {}, lets, s)
     }
-    if (kindOf(call.name) === 'landscape') v.lightDirection = vec3At(kw.lightDirection, {}, lets, s)
     const ckw = camera?.kwargs ?? {}
     const vector = (name) => ckw[name] ? vec3At(ckw[name], {}, lets, s) : [...CAMERA_FIELDS[name].default]
     v.camera = {
@@ -248,6 +293,52 @@ export function legacyLandscape(w, v, out) {
     return { pixel: [uv[0] * out.height + out.width / 2, uv[1] * out.height + out.height / 2] }
 }
 
+// 1.x meshRender vertex shader: scale + pre-rotation offset, then 1.x's
+// column-major-transposed rotationZ * rotationY * rotationX (which equals
+// right-handed Rz(-rz) * Ry(-ry) * Rx(-rx)), then posX/posY, then ortho viewScale.
+export function legacyMesh(p, v, out) {
+    const deg = Math.PI / 180
+    let q = [p[0] * v.scale + v.offsetX, p[1] * v.scale + v.offsetY, p[2] * v.scale + v.offsetZ]
+    q = legacyRotate(q, { rotateX: -v.rotateX * deg, rotateY: -v.rotateY * deg, rotateZ: -v.rotateZ * deg })
+    q = [q[0] + v.posX, q[1] + v.posY, q[2]]
+    const aspect = out.width / out.height
+    const ndc = [q[0] * v.viewScale / aspect, q[1] * v.viewScale]
+    return { pixel: toPixels(ndc, out) }
+}
+
+// 1.x renderLit3d ray setup: camera at ro = cameraPosition * 3.5 looking at
+// origin with vertical half-height 0.5 at distance 1.
+export function legacyLit3d(p, v, out) {
+    const ro = v.cameraPosition.map(c => c * 3.5)
+    const d = Math.hypot(...ro)
+    if (d < 0.001) return null
+    const forward = ro.map(c => -c / d)
+    const worldUp = Math.abs(forward[1]) > 0.999 ? [0, 0, Math.sign(forward[1])] : [0, 1, 0]
+    const right = normalize(cross(forward, worldUp))
+    const up = cross(right, forward)
+    const rel = [p[0] - ro[0], p[1] - ro[1], p[2] - ro[2]]
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    const depth = dot(rel, forward)
+    if (depth <= 0.01) return null
+    const uv = [dot(rel, right) / depth, dot(rel, up) / depth]
+    return { pixel: [uv[0] * out.height + out.width / 2, uv[1] * out.height + out.height / 2] }
+}
+
+export function legacyLit3dLightInView(v) {
+    const ro = v.cameraPosition.map(c => c * 3.5)
+    const d = Math.hypot(...ro)
+    const forward = ro.map(c => -c / d)
+    const worldUp = Math.abs(forward[1]) > 0.999 ? [0, 0, Math.sign(forward[1])] : [0, 1, 0]
+    const right = normalize(cross(forward, worldUp))
+    const up = cross(right, forward)
+    const back = forward.map(c => -c)
+    const f = Math.fround
+    const L = v.lightDirection.map(f)
+    const squared = f(f(f(L[0] * L[0]) + f(L[1] * L[1])) + f(L[2] * L[2]))
+    const light = squared > f(0.000001) ? normalize(v.lightDirection) : [0, 1, 0]
+    return [right, up, back].map(axis => axis[0] * light[0] + axis[1] * light[1] + axis[2] * light[2])
+}
+
 // The landscape shader's light: normalized, or (0, 1, 0) for a vector whose
 // squared length is at most 1e-6 in binary32. In perspective it lights in the
 // view frame; in the isometric view, in the content frame, viewed along
@@ -315,6 +406,33 @@ export function currentLandscape(w, v, out) {
     return { pixel: [uv[0] * out.height + out.width / 2, uv[1] * out.height + out.height / 2] }
 }
 
+export function currentMesh(p, v, out) {
+    const pre = [p[0] * v.scale + v.offset[0], p[1] * v.scale + v.offset[1], p[2] * v.scale + v.offset[2]]
+    const deg = Math.PI / 180
+    const rot = legacyRotate(pre, { rotateX: v.rotation[0] * deg, rotateY: v.rotation[1] * deg, rotateZ: v.rotation[2] * deg })
+    const world = [rot[0] + v.translation[0], rot[1] + v.translation[1], rot[2] + v.translation[2]]
+    const view = transformPoint(viewMatrix(new Float32Array(16), v.camera), [...world, 1]).slice(0, 3)
+    const ndc = projectView(view, v, out, 'orthographic')
+    return { pixel: toPixels(ndc, out) }
+}
+
+export function currentLit3d(p, v, out) {
+    const deg = Math.PI / 180
+    const rot = legacyRotate(p, { rotateX: v.rotation[0] * deg, rotateY: v.rotation[1] * deg, rotateZ: v.rotation[2] * deg })
+    const world = [rot[0] + v.translation[0], rot[1] + v.translation[1], rot[2] + v.translation[2]]
+    const view = transformPoint(viewMatrix(new Float32Array(16), v.camera), [...world, 1]).slice(0, 3)
+    if (-view[2] <= 0.01) return null
+    const ndc = projectView(view, v, out, 'perspective')
+    const aspect = out.width / out.height
+    const uv = [ndc[0] * aspect / 2, ndc[1] / 2]
+    return { pixel: [uv[0] * out.height + out.width / 2, uv[1] * out.height + out.height / 2] }
+}
+
+export const MESH_POINTS = []
+for (const x of [-0.5, 0, 0.5]) for (const y of [-0.5, 0, 0.5]) for (const z of [-0.5, 0, 0.5]) MESH_POINTS.push([x, y, z])
+export const LIT3D_POINTS = []
+for (const x of [-0.8, 0, 0.8]) for (const y of [-0.8, 0, 0.8]) for (const z of [-0.8, 0, 0.8]) LIT3D_POINTS.push([x, y, z])
+
 // The written light in the camera's view frame.
 export function currentLightInView(v) {
     const view = viewMatrix(new Float32Array(16), v.camera)
@@ -361,15 +479,25 @@ export function proveProgram(name, src) {
             const v1 = legacyValues(old, before.lets, s)
             const v2 = currentValues(now, after.camera, after.lets, s)
             const where = `${name}, ${old.name} on line ${old.loc.line}, sample ${s}`
-            if (kind === 'landscape') {
-                const a = legacyLightInView(v1)
+            if (kind === 'landscape' || kind === 'lit3d') {
+                const a = kind === 'landscape' ? legacyLightInView(v1) : legacyLit3dLightInView(v1)
                 const b = currentLightInView(v2)
                 for (let c = 0; c < 3; c++) assert.ok(Math.abs(a[c] - b[c]) < 2e-5, `${where}: light ${a} against ${b}`)
             }
+            const pts = kind === 'landscape' ? VOLUME
+                : kind === 'mesh' ? MESH_POINTS
+                    : kind === 'lit3d' ? LIT3D_POINTS
+                        : [...ATTRACTOR, ...PLANE]
             for (const out of outputs) {
-                for (const p of kind === 'landscape' ? VOLUME : [...ATTRACTOR, ...PLANE]) {
-                    const a = kind === 'landscape' ? legacyLandscape(p, v1, out) : legacyParticle(p, v1, out, kind === 'billboard')
-                    const b = kind === 'landscape' ? currentLandscape(p, v2, out) : currentParticle(p, v2, out, kind === 'billboard')
+                for (const p of pts) {
+                    const a = kind === 'landscape' ? legacyLandscape(p, v1, out)
+                        : kind === 'mesh' ? legacyMesh(p, v1, out)
+                            : kind === 'lit3d' ? legacyLit3d(p, v1, out)
+                                : legacyParticle(p, v1, out, kind === 'billboard')
+                    const b = kind === 'landscape' ? currentLandscape(p, v2, out)
+                        : kind === 'mesh' ? currentMesh(p, v2, out)
+                            : kind === 'lit3d' ? currentLit3d(p, v2, out)
+                                : currentParticle(p, v2, out, kind === 'billboard')
                     const at = `${where}, ${out.width}x${out.height}, point ${p}`
                     assert.equal(b === null, a === null, `${at}: culled in one and not the other`)
                     if (!a || !nearOutput(a.pixel, out)) continue
