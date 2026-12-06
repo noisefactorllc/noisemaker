@@ -1666,6 +1666,43 @@
       }
     },
     {
+      "id": "grammar-surface-unset",
+      "kind": "positive",
+      "definition": {
+        "namespace": "user",
+        "globals": {
+          "blendTex": {
+            "type": "surface",
+            "default": "none",
+            "unset": "black",
+            "ui": {
+              "label": "blend image",
+              "control": "surface",
+              "category": "input"
+            }
+          }
+        },
+        "passes": {
+          "main": {
+            "program": "main",
+            "inputs": {
+              "inputTex": "inputTex",
+              "blendTex": "blendTex"
+            },
+            "outputs": {
+              "fragColor": "outputTex"
+            }
+          }
+        }
+      },
+      "shaders": {
+        "main": [
+          "glsl",
+          "wgsl"
+        ]
+      }
+    },
+    {
       "id": "grammar-globals-and-ui",
       "kind": "positive",
       "definition": {
