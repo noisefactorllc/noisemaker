@@ -517,7 +517,9 @@ test('the test reference is the baseline\'s source, exported with git archive an
             .split('\n').map(line => line.match(/^shaders\/effects\/([^/]+\/[^/]+)\/definition\.js$/)?.[1]).filter(Boolean).sort()
         const exported = ids.filter(id => fs.existsSync(path.join(dir, 'shaders/effects', id, 'definition.js')))
         assert.deepEqual(exported, ids)
-        assert.deepEqual(ids, baseline.effectIds)
+        const added = new Set(baseline.explainedDifferences.filter(entry => entry.change === 'added').map(entry => entry.effectId))
+        const removed = new Set(baseline.explainedDifferences.filter(entry => entry.change === 'removed').map(entry => entry.effectId))
+        assert.deepEqual([...new Set([...ids.filter(id => !removed.has(id)), ...added])].sort(), baseline.effectIds)
         assert.throws(() => exportReferenceSource(REPO_ROOT, baseline.sourceSha, dir), /already exists/)
     } finally {
         fs.rmSync(path.dirname(dir), { recursive: true, force: true })
