@@ -103,7 +103,7 @@ test('life keeps each agent birth color in a pipeline-sized memory and takes an 
     assert.ok(basePass, 'life: baseColor pass exists')
     assert.equal(basePass.inputs.inputTex, 'node_1_out')
     assert.equal(basePass.inputs.baseColorTex, basePass.outputs.fragColor)
-    assert.match(basePass.outputs.fragColor, /^global_life_base_color_(node|chain)_\d+$/)
+    assert.match(basePass.outputs.fragColor, /^global_life_base_color_chain_\d+$/)
     assert.equal(agent.inputs.baseColorTex, basePass.outputs.fragColor)
     assert.equal(agent.inputs.inputTex, undefined)
     assert.equal(agent.uniforms.diffuseActive, 0)
