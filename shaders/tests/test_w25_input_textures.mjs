@@ -120,7 +120,7 @@ test('Portable v2 schema and validator accept valid unset/surface-control declar
 })
 
 test('packagePortable strips catalog-only paramAliases while loadPortablePackage still rejects paramAliases', async () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'f7-pkg-'))
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'input-tex-pkg-'))
     try {
         const zipPath = path.join(tmp, 'blendMode.zip')
         const effectDir = path.join(REPO_ROOT, 'shaders/effects/mixer/blendMode')
