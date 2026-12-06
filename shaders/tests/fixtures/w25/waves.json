@@ -3746,6 +3746,25 @@
       "synth/perlin",
       "synth3d/noise3d"
     ],
+    "looping": [
+      "classicNoisedeck/glitch",
+      "filter/crt",
+      "filter/degauss",
+      "filter/dither",
+      "filter/osd",
+      "filter/snow",
+      "filter3d/flow3d",
+      "points/attractor",
+      "points/buddhabrot",
+      "points/flock",
+      "points/life",
+      "points/physarum",
+      "points/physical",
+      "render/pointsEmit",
+      "synth/bitwise",
+      "synth/newton",
+      "synth/subdivide"
+    ],
     "tiling": [
       "filter/clouds",
       "filter/directionalBlur",

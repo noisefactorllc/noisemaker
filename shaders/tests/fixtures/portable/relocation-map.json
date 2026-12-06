@@ -665,6 +665,13 @@
             "role": "generated-module",
             "note": "loads generated effect definitions when running awaiting-set parity attestation replacement checks"
         },
+        "scripts/lib/w25-loop-check.mjs": {
+            "role": "portable-package",
+            "note": "reads loopLevel from an effect's Portable definition.json when checking its loop contract"
+        },
+        "shaders/tests/test_w25_loop_check.mjs": {
+            "role": "fixture"
+        },
         "shaders/tests/test_w25_discrete_ints.mjs": {
             "role": "fixture"
         },

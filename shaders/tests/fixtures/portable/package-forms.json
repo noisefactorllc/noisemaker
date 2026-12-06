@@ -1714,6 +1714,7 @@
           "util"
         ],
         "includes": [],
+        "loopLevel": "exact",
         "openCategories": [
           "general",
           "advanced"

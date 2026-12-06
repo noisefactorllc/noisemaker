@@ -201,6 +201,7 @@ export function buildPortableSchema() {
         func: IDENTIFIER,
         description: STRING,
         tags: { type: 'array', items: STRING },
+        loopLevel: { enum: [...grammar.LOOP_LEVELS] },
         globals: { type: 'object', propertyNames: { pattern: grammar.IDENTIFIER_PATTERN }, additionalProperties: { $ref: '#/$defs/parameter' } },
         passes: { type: 'object', minProperties: 1, propertyNames: { pattern: grammar.IDENTIFIER_PATTERN }, additionalProperties: { $ref: '#/$defs/pass' } },
         textures: NAME_MAP({ $ref: '#/$defs/texture' }),

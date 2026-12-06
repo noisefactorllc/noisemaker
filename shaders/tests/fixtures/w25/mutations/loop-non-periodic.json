@@ -1,0 +1,7 @@
+{
+  "description": "Mutation fixture: adding a non-1-periodic linear time term inside fbm fails the W25 loop check and ratchet",
+  "effectId": "synth/noise",
+  "mutatedGlsl": "uniform float time;\nvoid main() {\n  float angle = fbm(vec2(0.5, 0.5) + time * 0.5) * 6.283185;\n}\n",
+  "cleanGlsl": "uniform float time;\nvoid main() {\n  float angle = fbm(vec2(cos(time * TAU), sin(time * TAU)));\n}\n",
+  "expectedRule": "linear-time-in-noise-or-hash"
+}

@@ -96,6 +96,10 @@ export const DRAW_MODES = /* @__PURE__ */ Object.freeze(['points', 'triangles', 
 
 export const PASS_TYPES = /* @__PURE__ */ Object.freeze(['render', 'compute'])
 
+export const LOOP_LEVELS = /* @__PURE__ */ Object.freeze(['noise', 'exact'])
+
+export const DEFAULT_LOOP_LEVEL = 'noise'
+
 export const LAYOUT_ENTRY_KEYS = /* @__PURE__ */ Object.freeze(['name', 'slot', 'components'])
 
 export const BYTE_LAYOUT_KEYS = /* @__PURE__ */ Object.freeze(['name', 'offset', 'size', 'type'])
@@ -108,7 +112,7 @@ export const DIM_SPEC_KEYS = /* @__PURE__ */ (() => Object.freeze(['param', 'pow
 export const TILING_MODES = /* @__PURE__ */ Object.freeze(['exact', 'overlap', 'none'])
 
 export const TOP_LEVEL_KEYS = /* @__PURE__ */ Object.freeze([
-    'name', 'namespace', 'func', 'description', 'feature', 'tags', 'globals', 'passes',
+    'name', 'namespace', 'func', 'description', 'feature', 'tags', 'loopLevel', 'globals', 'passes',
     'textures', 'textures3d', 'shaders', 'uniformLayout', 'uniformLayouts',
     'paramAliases', 'openCategories', 'defaultProgram', 'hidden', 'deprecatedBy',
     'externalTexture', 'externalMesh', 'builtinMeshes', 'outputTex', 'outputTex3d', 'outputGeo',

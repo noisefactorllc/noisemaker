@@ -22,7 +22,7 @@ import { validateTilingDeclaration } from '../portable/tiling-spec.js'
 import {
     GLOBAL_TYPES, INPUT_TEXTURE_TYPES, UNSET_BEHAVIORS, UI_CONTROLS, UI_KEYS, ENABLED_BY_OPS, GLOBAL_SPEC_KEYS, PASS_KEYS,
     SAMPLER_TYPES, TEXTURE_SPEC_KEYS, TEXTURE_FILTERS, CONDITION_CONTAINER_KEYS,
-    DIM_KEYWORDS, FORMATS, DRAW_MODES, PASS_TYPES, FEEDBACK_PREFIX,
+    DIM_KEYWORDS, FORMATS, DRAW_MODES, PASS_TYPES, LOOP_LEVELS, DEFAULT_LOOP_LEVEL, FEEDBACK_PREFIX,
     LAYOUT_ENTRY_KEYS as LAYOUT_ENTRY_KEY_LIST,
     BYTE_LAYOUT_KEYS as BYTE_LAYOUT_KEY_LIST,
     DIM_SPEC_KEYS as DIM_SPEC_KEY_LIST,
@@ -1174,6 +1174,9 @@ export function validateEffectDefinition(def) {
     if (source.defaultProgram !== undefined && typeof source.defaultProgram !== 'string') {
         errors.push('"defaultProgram" must be a string')
     }
+    if (source.loopLevel !== undefined && !LOOP_LEVELS.includes(source.loopLevel)) {
+        errors.push(`"loopLevel" must be one of: ${LOOP_LEVELS.join(', ')}`)
+    }
     if (source.hidden !== undefined && typeof source.hidden !== 'boolean') {
         errors.push('"hidden" must be a boolean')
     }
@@ -1284,4 +1287,14 @@ export function validateEffectDefinition(def) {
     }
 
     return errors
+}
+
+/**
+ * Resolve a definition's loop level. A definition without an explicit loopLevel
+ * defaults to `noise`.
+ * @param {object} [definition]
+ * @returns {'noise'|'exact'}
+ */
+export function effectiveLoopLevel(definition) {
+    return LOOP_LEVELS.includes(definition?.loopLevel) ? definition.loopLevel : DEFAULT_LOOP_LEVEL
 }

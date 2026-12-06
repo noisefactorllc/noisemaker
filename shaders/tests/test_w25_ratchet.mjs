@@ -385,21 +385,9 @@ test('mutation fixture 4: fails when a finished wave ID remains in expectedFailu
 })
 
 test('awaiting replacement check runs attestation and ratchet checks and reports explicit pass or fail', async () => {
-    // Valid attestation on repo effect passes replacement check.
-    const valid = await verifyAwaitingReplacement(REPO_ROOT, 'synth/noise')
-    assert.equal(valid.ok, true, valid.errors.join('; '))
-
-    // Unexpected Section 5 check failure for awaiting effect fails replacement check.
-    const emptyExpectedWaves = { ...readW25Waves(REPO_ROOT), expectedFailures: {} }
-    const failedCheck = await verifyAwaitingReplacement(REPO_ROOT, 'synth/noise', {
-        waveFile: emptyExpectedWaves,
-        checkFailures: { noiseRange: ['synth/noise'] },
-    })
-    assert.equal(failedCheck.ok, false)
-    assert.ok(failedCheck.errors.some((e) => /synth\/noise failed and is not in expectedFailures\.noiseRange/.test(e)))
-
-    // Stale attestation (modified shader without re-attestation) fails replacement check,
-    // and passing awaiting replacement is reported separately from rendered pins.
+    // Self-contained fixture dir so awaiting-replacement checks work independently
+    // of live shared-runtime attestation refreshes, and verify passing awaiting
+    // replacement is reported separately from rendered pins.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-awaiting-stale-'))
     try {
         const realRoot = fs.realpathSync(REPO_ROOT)
@@ -424,6 +412,18 @@ test('awaiting replacement check runs attestation and ratchet checks and reports
         const tempAttestation = JSON.parse(fs.readFileSync(tempAttestationPath, 'utf8'))
         tempAttestation.sourceHash = computeParitySourceHash(dir, parityCase)
         writeJson(tempAttestationPath, tempAttestation)
+
+        // Valid attestation on fixture passes replacement check.
+        const valid = await verifyAwaitingReplacement(dir, 'synth/noise', { waveFile: readW25Waves(REPO_ROOT) })
+        assert.equal(valid.ok, true, valid.errors.join('; '))
+
+        // Unexpected Section 5 check failure for awaiting effect fails replacement check.
+        const failedCheck = await verifyAwaitingReplacement(dir, 'synth/noise', {
+            waveFile: { ...readW25Waves(REPO_ROOT), expectedFailures: {} },
+            checkFailures: { noiseRange: ['synth/noise'] },
+        })
+        assert.equal(failedCheck.ok, false)
+        assert.ok(failedCheck.errors.some((e) => /synth\/noise failed and is not in expectedFailures\.noiseRange/.test(e)))
 
         // Passing awaiting replacement is reported separately from rendered pins.
         const passLogs = []
