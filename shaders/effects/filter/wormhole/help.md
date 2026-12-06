@@ -12,7 +12,7 @@ Each pixel is scattered to a new position based on its OKLab luminance. The disp
 |-----------|------|---------|-------|-------------|
 | kink | float | 1 | 0-5 | Displacement curve intensity |
 | stride | float | 1 | 0-2 | Scatter distance |
-| rotation | float | 0 | -180-180 | Displacement angle offset |
+| rotation | int | 0 | -180-180 | Displacement angle offset |
 | wrap | int | repeat | mirror/repeat/clamp | Out-of-bounds handling |
 | alpha | float | 1 | 0-1 | Blend with original |
 

@@ -98,7 +98,7 @@ export default new Effect({
             }
         },
         "searchRadius": {
-            "type": "float",
+            "type": "int",
             "default": 25,
             "uniform": "searchRadius",
             "min": 5,

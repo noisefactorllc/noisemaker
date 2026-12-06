@@ -49,7 +49,7 @@
             }
         },
         "stride": {
-            "type": "float",
+            "type": "int",
             "default": 15,
             "uniform": "stride",
             "min": 1,
@@ -62,7 +62,7 @@
             }
         },
         "inputWeight": {
-            "type": "float",
+            "type": "int",
             "default": 15,
             "uniform": "inputWeight",
             "min": 0,

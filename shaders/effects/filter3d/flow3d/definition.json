@@ -44,7 +44,7 @@
             }
         },
         "density": {
-            "type": "float",
+            "type": "int",
             "default": 20,
             "uniform": "density",
             "min": 1,
@@ -92,7 +92,7 @@
             }
         },
         "intensity": {
-            "type": "float",
+            "type": "int",
             "default": 90,
             "uniform": "intensity",
             "min": 0,
@@ -104,7 +104,7 @@
             }
         },
         "inputIntensity": {
-            "type": "float",
+            "type": "int",
             "default": 50,
             "uniform": "inputIntensity",
             "min": 0,
@@ -116,7 +116,7 @@
             }
         },
         "lifetime": {
-            "type": "float",
+            "type": "int",
             "default": 30,
             "uniform": "lifetime",
             "min": 0,

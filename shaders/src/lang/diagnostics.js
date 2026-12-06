@@ -35,6 +35,7 @@ const diagnostics = {
   S013: { stage: 'semantic', severity: 'error', message: 'Random call not allowed here' },
   S014: { stage: 'semantic', severity: 'warning', message: 'Key name taken by an _id' },
   S015: { stage: 'semantic', severity: 'info', message: 'Scene reads the previous frame of a surface' },
+  S016: { stage: 'semantic', severity: 'error', message: 'Invalid integer parameter value' },
   R001: { stage: 'runtime', severity: 'error', message: 'Runtime error' }
 }
 

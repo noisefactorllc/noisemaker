@@ -58,7 +58,7 @@
             }
         },
         "perceptionRadius": {
-            "type": "float",
+            "type": "int",
             "default": 50,
             "uniform": "perceptionRadius",
             "min": 10,
@@ -71,7 +71,7 @@
             }
         },
         "separationRadius": {
-            "type": "float",
+            "type": "int",
             "default": 25,
             "uniform": "separationRadius",
             "min": 5,
@@ -124,7 +124,7 @@
             }
         },
         "wallMargin": {
-            "type": "float",
+            "type": "int",
             "default": 50,
             "uniform": "wallMargin",
             "min": 10,

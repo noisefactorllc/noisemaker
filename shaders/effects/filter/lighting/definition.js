@@ -80,7 +80,7 @@ export default new Effect({
             }
         },
         "shininess": {
-            "type": "float",
+            "type": "int",
             "default": 64,
             "uniform": "shininess",
             "min": 8,

@@ -135,7 +135,7 @@ test('only the rules after a program\'s revision run, and the directive takes th
 })
 
 test('MIGRATION_REVISION is the highest entry revision, the entries are frozen, and both entry points export the module', () => {
-    assert.equal(MIGRATION_REVISION, 2)
+    assert.equal(MIGRATION_REVISION, 3)
     assert.equal(Math.max(...MIGRATION_ENTRIES.map(e => e.revision)), MIGRATION_REVISION)
     assert.ok(Object.isFrozen(MIGRATION_ENTRIES) && MIGRATION_ENTRIES.every(Object.isFrozen))
     for (const index of [langIndex, engineIndex]) {
@@ -589,10 +589,10 @@ test('revision 2 moves each of the five classicNoisedeck effects without changin
         const bare = `search synth, classicNoisedeck\nnoise(seed: 1).${call}.write(o0)\nrender(o0)`
         const bareResult = migrate(bare)
         assert.equal(bareResult.changed, true, `${leaf}: bare search call migrates`)
-        assert.deepEqual(bareResult.revision, { from: 0, to: 2 }, leaf)
+        assert.deepEqual(bareResult.revision, { from: 0, to: MIGRATION_REVISION }, leaf)
         assert.equal(
             bareResult.source,
-            `search synth, classicNoisedeck\nmigration 2\nnoise(seed: 1).from(${toNs}, ${call}).write(o0)\nrender(o0)`,
+            `search synth, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nnoise(seed: 1).from(${toNs}, ${call}).write(o0)\nrender(o0)`,
             `${leaf}: bare call wraps in from(${toNs}, ...) and keeps search untouched`
         )
         assert.deepEqual(
@@ -607,14 +607,14 @@ test('revision 2 moves each of the five classicNoisedeck effects without changin
         const explicitResult = migrate(explicit)
         assert.equal(
             explicitResult.source,
-            `search synth\nmigration 2\nnoise(seed: 1).from(${toNs}, ${call}).write(o0)\nrender(o0)`,
+            `search synth\nmigration ${MIGRATION_REVISION}\nnoise(seed: 1).from(${toNs}, ${call}).write(o0)\nrender(o0)`,
             `${leaf}: explicit from(classicNoisedeck, ...) rewrites namespace in place`
         )
 
         const fromRev1 = `search synth, classicNoisedeck\nmigration 1\nnoise(seed: 1).${call}.write(o0)\nrender(o0)`
         const rev1Result = migrate(fromRev1)
-        assert.deepEqual(rev1Result.revision, { from: 1, to: 2 }, `${leaf}: runs on migration 1 program`)
-        assert.equal(rev1Result.source, bareResult.source, `${leaf}: migration 1 upgrades to identical revision 2 text`)
+        assert.deepEqual(rev1Result.revision, { from: 1, to: MIGRATION_REVISION }, `${leaf}: runs on migration 1 program`)
+        assert.equal(rev1Result.source, bareResult.source, `${leaf}: migration 1 upgrades to identical current-revision text`)
 
         const legacyPragma = `search synth, classicNoisedeck\nshaders 1\nnoise(seed: 1).${call}.write(o0)\nrender(o0)`
         const legacyResult = migrate(legacyPragma)
@@ -628,14 +628,14 @@ test('revision 2 preserves namespace priority, custom namespaces, and local shad
     const priority = migrate('search classicNoisedeck, synth\nnoise(seed: 1).kaleido(seed: 2).write(o0)\nrender(o0)')
     assert.equal(
         priority.source,
-        'search classicNoisedeck, synth\nmigration 2\nnoise(seed: 1).from(filter, kaleido(seed: 2)).write(o0)\nrender(o0)'
+        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\nnoise(seed: 1).from(filter, kaleido(seed: 2)).write(o0)\nrender(o0)`
     )
 
     // When the target namespace is already in search with no custom namespace before it, no wrapper is needed.
     const alreadyInSearch = migrate('search synth, classicNoisedeck, filter\nnoise().kaleido().write(o0)\nrender(o0)')
     assert.equal(
         alreadyInSearch.source,
-        'search synth, classicNoisedeck, filter\nmigration 2\nnoise().kaleido().write(o0)\nrender(o0)'
+        `search synth, classicNoisedeck, filter\nmigration ${MIGRATION_REVISION}\nnoise().kaleido().write(o0)\nrender(o0)`
     )
     assert.deepEqual(alreadyInSearch.report, [])
 
@@ -643,14 +643,14 @@ test('revision 2 preserves namespace priority, custom namespaces, and local shad
     const customBetween = migrate('search classicNoisedeck, user, filter\nnoise().kaleido().write(o0)\nrender(o0)')
     assert.equal(
         customBetween.source,
-        'search classicNoisedeck, user, filter\nmigration 2\nnoise().from(filter, kaleido()).write(o0)\nrender(o0)'
+        `search classicNoisedeck, user, filter\nmigration ${MIGRATION_REVISION}\nnoise().from(filter, kaleido()).write(o0)\nrender(o0)`
     )
 
     // A custom namespace before classicNoisedeck may define the same leaf: append the core namespace after classicNoisedeck.
     const customBefore = migrate('search user, classicNoisedeck\nnoise().kaleido().write(o0)\nrender(o0)')
     assert.equal(
         customBefore.source,
-        'search user, classicNoisedeck, filter\nmigration 2\nnoise().kaleido().write(o0)\nrender(o0)'
+        `search user, classicNoisedeck, filter\nmigration ${MIGRATION_REVISION}\nnoise().kaleido().write(o0)\nrender(o0)`
     )
 
     // Negative controls: calls not targeting classicNoisedeck must not be rewritten.
@@ -677,7 +677,7 @@ test('revision 2 rewrites nested calls, let bindings, subchains, and parts witho
     assert.equal(
         nested.source,
         'search synth, classicNoisedeck\n' +
-        'migration 2\n' +
+        `migration ${MIGRATION_REVISION}\n` +
         'let k = from(filter, kaleido(seed: 2))\n' +
         'part p {\n  .from(filter, cellRefract())\n}\n' +
         'noise(seed: 1).from(mixer, coalesce(tex: noise(seed: 2).from(filter, refract(amount: 20)))).use(p).k().write(o0)\n' +

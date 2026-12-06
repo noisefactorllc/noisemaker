@@ -4433,7 +4433,7 @@
       },
       "radius": {
         "name": "radius",
-        "type": "float",
+        "type": "int",
         "uniform": "radius",
         "default": 32,
         "min": 1,
@@ -4518,7 +4518,7 @@
     "globals": {
       "radiusX": {
         "name": "radiusX",
-        "type": "float",
+        "type": "int",
         "uniform": "radiusX",
         "default": 5,
         "min": 0,
@@ -4531,7 +4531,7 @@
       },
       "radiusY": {
         "name": "radiusY",
-        "type": "float",
+        "type": "int",
         "uniform": "radiusY",
         "default": 5,
         "min": 0,
@@ -8285,7 +8285,7 @@
       },
       "offset": {
         "name": "offset",
-        "type": "float",
+        "type": "int",
         "uniform": "offset",
         "default": 0,
         "min": 0,
@@ -8985,7 +8985,7 @@
       },
       "shininess": {
         "name": "shininess",
-        "type": "float",
+        "type": "int",
         "uniform": "shininess",
         "default": 64,
         "min": 8,
@@ -10099,7 +10099,7 @@
       },
       "offset": {
         "name": "offset",
-        "type": "float",
+        "type": "int",
         "uniform": "offset",
         "default": 0,
         "min": 0,
@@ -10470,7 +10470,7 @@
     "globals": {
       "angled": {
         "name": "angled",
-        "type": "float",
+        "type": "int",
         "uniform": "angled",
         "default": 0,
         "min": -180,
@@ -12107,7 +12107,7 @@
       },
       "repeat": {
         "name": "repeat",
-        "type": "float",
+        "type": "int",
         "uniform": "repeat",
         "default": 2,
         "min": 1,
@@ -13947,12 +13947,12 @@
       },
       "repeat": {
         "name": "repeat",
-        "type": "float",
+        "type": "int",
         "uniform": "repeat",
         "default": 1,
         "min": 0,
         "max": 10,
-        "step": 0.01,
+        "step": 1,
         "ui": {
           "label": "repeat",
           "control": "slider",
@@ -14221,12 +14221,12 @@
       },
       "repeat": {
         "name": "repeat",
-        "type": "float",
+        "type": "int",
         "uniform": "repeat",
         "default": 1,
         "min": 0,
         "max": 10,
-        "step": 0.01,
+        "step": 1,
         "ui": {
           "label": "repeat",
           "control": "slider",
@@ -14358,7 +14358,7 @@
       },
       "rotation": {
         "name": "rotation",
-        "type": "float",
+        "type": "int",
         "uniform": "rotation",
         "default": 0,
         "min": -180,
@@ -14691,7 +14691,7 @@
       },
       "angle": {
         "name": "angle",
-        "type": "float",
+        "type": "int",
         "uniform": "angle",
         "default": 0,
         "min": 0,
@@ -14704,7 +14704,7 @@
       },
       "repeat": {
         "name": "repeat",
-        "type": "float",
+        "type": "int",
         "uniform": "repeat",
         "default": 2,
         "min": 1,
@@ -15609,7 +15609,7 @@
       },
       "rotation": {
         "name": "rotation",
-        "type": "float",
+        "type": "int",
         "uniform": "rotation",
         "default": 0,
         "min": -180,
@@ -15766,7 +15766,7 @@
       },
       "density": {
         "name": "density",
-        "type": "float",
+        "type": "int",
         "uniform": "density",
         "default": 20,
         "min": 1,
@@ -15818,7 +15818,7 @@
       },
       "intensity": {
         "name": "intensity",
-        "type": "float",
+        "type": "int",
         "uniform": "intensity",
         "default": 90,
         "min": 0,
@@ -15831,7 +15831,7 @@
       },
       "inputIntensity": {
         "name": "inputIntensity",
-        "type": "float",
+        "type": "int",
         "uniform": "inputIntensity",
         "default": 50,
         "min": 0,
@@ -15844,7 +15844,7 @@
       },
       "lifetime": {
         "name": "lifetime",
-        "type": "float",
+        "type": "int",
         "uniform": "lifetime",
         "default": 30,
         "min": 0,
@@ -15972,7 +15972,7 @@
       },
       "offset": {
         "name": "offset",
-        "type": "float",
+        "type": "int",
         "uniform": "offset",
         "default": 0,
         "min": 0,
@@ -18230,7 +18230,7 @@
       },
       "stride": {
         "name": "stride",
-        "type": "float",
+        "type": "int",
         "uniform": "stride",
         "default": 15,
         "min": 1,
@@ -18244,7 +18244,7 @@
       },
       "inputWeight": {
         "name": "inputWeight",
-        "type": "float",
+        "type": "int",
         "uniform": "inputWeight",
         "default": 15,
         "min": 0,
@@ -18442,7 +18442,7 @@
       },
       "perceptionRadius": {
         "name": "perceptionRadius",
-        "type": "float",
+        "type": "int",
         "uniform": "perceptionRadius",
         "default": 50,
         "min": 10,
@@ -18456,7 +18456,7 @@
       },
       "separationRadius": {
         "name": "separationRadius",
-        "type": "float",
+        "type": "int",
         "uniform": "separationRadius",
         "default": 25,
         "min": 5,
@@ -18513,7 +18513,7 @@
       },
       "wallMargin": {
         "name": "wallMargin",
-        "type": "float",
+        "type": "int",
         "uniform": "wallMargin",
         "default": 50,
         "min": 10,
@@ -18632,7 +18632,7 @@
       },
       "stride": {
         "name": "stride",
-        "type": "float",
+        "type": "int",
         "uniform": "stride",
         "default": 10,
         "min": 1,
@@ -18685,7 +18685,7 @@
       },
       "inputWeight": {
         "name": "inputWeight",
-        "type": "float",
+        "type": "int",
         "uniform": "inputWeight",
         "default": 100,
         "min": 0,
@@ -18761,7 +18761,7 @@
         "uniform": "diffuseTex"
       },
       "gridScale": {
-        "type": "float",
+        "type": "int",
         "default": 80,
         "min": 1,
         "max": 400,
@@ -18842,7 +18842,7 @@
       "terrain"
     ],
     "textures": {},
-    "defaultProgram": "search synth, points, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)",
+    "defaultProgram": "search synth, points, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)",
     "format": "json"
   },
   "points/hydraulic": {
@@ -18876,7 +18876,7 @@
       },
       "stride": {
         "name": "stride",
-        "type": "float",
+        "type": "int",
         "uniform": "stride",
         "default": 10,
         "min": 1,
@@ -18912,7 +18912,7 @@
       },
       "inputWeight": {
         "name": "inputWeight",
-        "type": "float",
+        "type": "int",
         "uniform": "inputWeight",
         "default": 100,
         "min": 0,
@@ -19063,7 +19063,7 @@
       },
       "searchRadius": {
         "name": "searchRadius",
-        "type": "float",
+        "type": "int",
         "uniform": "searchRadius",
         "default": 25,
         "min": 5,
@@ -19294,7 +19294,7 @@
       },
       "matrixSeed": {
         "name": "matrixSeed",
-        "type": "float",
+        "type": "int",
         "uniform": "matrixSeed",
         "default": 42,
         "min": 0,
@@ -19457,7 +19457,7 @@
       },
       "inputWeight": {
         "name": "inputWeight",
-        "type": "float",
+        "type": "int",
         "uniform": "inputWeight",
         "default": 0,
         "min": 0,
@@ -20047,7 +20047,7 @@
       },
       "shininess": {
         "name": "shininess",
-        "type": "float",
+        "type": "int",
         "uniform": "shininess",
         "default": 32,
         "min": 1,
@@ -22807,7 +22807,7 @@
         "format": "rgba16f"
       }
     },
-    "defaultProgram": "search synth, synth3d, render\nmigration 2\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
+    "defaultProgram": "search synth, synth3d, render\nmigration 3\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), tex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
     "outputTex3d": "inputTex3d",
     "outputGeo": "screenGeoBuffer",
     "format": "json"
@@ -23008,7 +23008,7 @@
       },
       "shininess": {
         "name": "shininess",
-        "type": "float",
+        "type": "int",
         "uniform": "shininess",
         "default": 32,
         "min": 1,
@@ -25298,7 +25298,7 @@
       },
       "repeat1": {
         "name": "repeat1",
-        "type": "float",
+        "type": "int",
         "uniform": "repeat1",
         "default": 5,
         "min": 0,
@@ -25339,7 +25339,7 @@
       },
       "repeat2": {
         "name": "repeat2",
-        "type": "float",
+        "type": "int",
         "uniform": "repeat2",
         "default": 8,
         "min": 0,
@@ -25380,9 +25380,9 @@
       },
       "repeat3": {
         "name": "repeat3",
-        "type": "float",
+        "type": "int",
         "uniform": "repeat3",
-        "default": 1.5,
+        "default": 2,
         "min": 0,
         "max": 5,
         "ui": {
@@ -26221,7 +26221,7 @@
       },
       "rotation": {
         "name": "rotation",
-        "type": "float",
+        "type": "int",
         "uniform": "rotation",
         "default": 0,
         "min": -180,

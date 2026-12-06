@@ -1,0 +1,218 @@
+#!/usr/bin/env node
+/**
+ * Discrete-parameter integer check for the Portable effect catalog.
+ *
+ * Verifies that every approved discrete parameter is declared as `type: "int"`
+ * (never `float`) and that every `type: "int"` global across the catalog has
+ * finite integer `default`, `min`, `max`, and positive integer `step` strictly
+ * inside the exact f32 integer range (`|x| < 2^24`).
+ *
+ *   node scripts/check-w25-discrete-ints.mjs
+ *   node scripts/check-w25-discrete-ints.mjs --fixture <path>
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { readPortableCatalog } from './lib/portable-catalog.mjs'
+import { REPO_ROOT } from './lib/w25-waves.mjs'
+import { DISCRETE_INT_LIMIT, isValidDiscreteIntBound } from '../shaders/src/lang/discrete-int.js'
+
+export const APPROVED_DISCRETE_INT_PARAMS = Object.freeze([
+    Object.freeze({ effectId: 'filter/bloom', param: 'radius' }),
+    Object.freeze({ effectId: 'filter/blur', param: 'radiusX' }),
+    Object.freeze({ effectId: 'filter/blur', param: 'radiusY' }),
+    Object.freeze({ effectId: 'filter/historicPalette', param: 'offset' }),
+    Object.freeze({ effectId: 'filter/lighting', param: 'shininess' }),
+    Object.freeze({ effectId: 'filter/palette', param: 'offset' }),
+    Object.freeze({ effectId: 'filter/pixelSort', param: 'angled' }),
+    Object.freeze({ effectId: 'filter/seamless', param: 'repeat' }),
+    Object.freeze({ effectId: 'filter/tetraColorArray', param: 'repeat' }),
+    Object.freeze({ effectId: 'filter/tetraCosine', param: 'repeat' }),
+    Object.freeze({ effectId: 'filter/text', param: 'rotation' }),
+    Object.freeze({ effectId: 'filter/tile', param: 'angle' }),
+    Object.freeze({ effectId: 'filter/tile', param: 'repeat' }),
+    Object.freeze({ effectId: 'filter/wormhole', param: 'rotation' }),
+    Object.freeze({ effectId: 'filter3d/flow3d', param: 'density' }),
+    Object.freeze({ effectId: 'filter3d/flow3d', param: 'inputIntensity' }),
+    Object.freeze({ effectId: 'filter3d/flow3d', param: 'intensity' }),
+    Object.freeze({ effectId: 'filter3d/flow3d', param: 'lifetime' }),
+    Object.freeze({ effectId: 'filter3d/palette3d', param: 'offset' }),
+    Object.freeze({ effectId: 'points/dla', param: 'inputWeight' }),
+    Object.freeze({ effectId: 'points/dla', param: 'stride' }),
+    Object.freeze({ effectId: 'points/flock', param: 'perceptionRadius' }),
+    Object.freeze({ effectId: 'points/flock', param: 'separationRadius' }),
+    Object.freeze({ effectId: 'points/flock', param: 'wallMargin' }),
+    Object.freeze({ effectId: 'points/flow', param: 'inputWeight' }),
+    Object.freeze({ effectId: 'points/flow', param: 'stride' }),
+    Object.freeze({ effectId: 'points/heightGrid', param: 'gridScale' }),
+    Object.freeze({ effectId: 'points/hydraulic', param: 'inputWeight' }),
+    Object.freeze({ effectId: 'points/hydraulic', param: 'stride' }),
+    Object.freeze({ effectId: 'points/lenia', param: 'searchRadius' }),
+    Object.freeze({ effectId: 'points/life', param: 'matrixSeed' }),
+    Object.freeze({ effectId: 'points/physarum', param: 'inputWeight' }),
+    Object.freeze({ effectId: 'render/meshRender', param: 'shininess' }),
+    Object.freeze({ effectId: 'render/renderLit3d', param: 'shininess' }),
+    Object.freeze({ effectId: 'synth/modPattern', param: 'repeat1' }),
+    Object.freeze({ effectId: 'synth/modPattern', param: 'repeat2' }),
+    Object.freeze({ effectId: 'synth/modPattern', param: 'repeat3' }),
+    Object.freeze({ effectId: 'synth/osc2d', param: 'rotation' }),
+])
+
+/**
+ * Audit a single effect's globals for discrete-int metadata compliance.
+ *
+ * @param {string} effectId
+ * @param {object} definition
+ * @param {{ requiredIntParams?: string[] }} [options]
+ * @returns {{ effectId: string, intParams: string[], violations: Array<{ effectId: string, param: string, reason: string }> }}
+ */
+export function auditEffectDiscreteInts(effectId, definition, { requiredIntParams = [] } = {}) {
+    const globals = definition?.globals || {}
+    const intParams = []
+    const violations = []
+
+    for (const requiredParam of requiredIntParams) {
+        const spec = globals[requiredParam]
+        if (!spec || typeof spec !== 'object') {
+            violations.push({
+                effectId,
+                param: requiredParam,
+                reason: `approved discrete parameter '${requiredParam}' is missing from globals`,
+            })
+        } else if (spec.type !== 'int') {
+            violations.push({
+                effectId,
+                param: requiredParam,
+                reason: `approved discrete parameter '${requiredParam}' has type '${spec.type}' instead of 'int'`,
+            })
+        }
+    }
+
+    for (const [param, spec] of Object.entries(globals)) {
+        if (!spec || typeof spec !== 'object' || spec.type !== 'int') continue
+        intParams.push(param)
+        if (spec.default !== undefined && !isValidDiscreteIntBound(spec.default)) {
+            violations.push({
+                effectId,
+                param,
+                reason: `int parameter '${param}' default ${spec.default} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
+            })
+        }
+        for (const bound of ['min', 'max']) {
+            if (spec[bound] !== undefined && !isValidDiscreteIntBound(spec[bound])) {
+                violations.push({
+                    effectId,
+                    param,
+                    reason: `int parameter '${param}' ${bound} ${spec[bound]} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
+                })
+            }
+        }
+        if (spec.step !== undefined && (!isValidDiscreteIntBound(spec.step) || spec.step <= 0)) {
+            violations.push({
+                effectId,
+                param,
+                reason: `int parameter '${param}' step ${spec.step} is not a positive integer with x < ${DISCRETE_INT_LIMIT}`,
+            })
+        }
+    }
+
+    return { effectId, intParams, violations }
+}
+
+/**
+ * Check all effects in the Portable catalog against the discrete-int rules.
+ *
+ * @param {string} [repoRoot]
+ * @param {{ approvedParams?: ReadonlyArray<{ effectId: string, param: string }> }} [options]
+ */
+export async function checkW25DiscreteInts(repoRoot = REPO_ROOT, { approvedParams = APPROVED_DISCRETE_INT_PARAMS } = {}) {
+    const catalog = await readPortableCatalog({ root: repoRoot })
+    const requiredByEffect = new Map()
+    for (const entry of approvedParams) {
+        if (!requiredByEffect.has(entry.effectId)) requiredByEffect.set(entry.effectId, [])
+        requiredByEffect.get(entry.effectId).push(entry.param)
+    }
+
+    const violations = []
+    let intParamCount = 0
+    const seenEffects = new Set()
+
+    for (const effect of catalog) {
+        seenEffects.add(effect.effectId)
+        const audit = auditEffectDiscreteInts(effect.effectId, effect.definition, {
+            requiredIntParams: requiredByEffect.get(effect.effectId) || [],
+        })
+        intParamCount += audit.intParams.length
+        violations.push(...audit.violations)
+    }
+
+    for (const entry of approvedParams) {
+        if (!seenEffects.has(entry.effectId)) {
+            violations.push({
+                effectId: entry.effectId,
+                param: entry.param,
+                reason: `approved discrete-int effect '${entry.effectId}' was not found in the catalog`,
+            })
+        }
+    }
+
+    return {
+        ok: violations.length === 0,
+        effectCount: catalog.length,
+        intParamCount,
+        approvedCount: approvedParams.length,
+        violations,
+    }
+}
+
+function parseArgs(argv) {
+    const args = { fixture: null }
+    for (let i = 0; i < argv.length; i++) {
+        if (argv[i] === '--fixture') {
+            args.fixture = argv[++i] || null
+        } else {
+            throw new Error(`Unknown argument: ${argv[i]}`)
+        }
+    }
+    return args
+}
+
+async function main() {
+    const args = parseArgs(process.argv.slice(2))
+    if (args.fixture) {
+        const fixturePath = path.resolve(args.fixture)
+        const def = JSON.parse(fs.readFileSync(fixturePath, 'utf8'))
+        const effectId = def.namespace && def.func ? `${def.namespace}/${def.func}` : path.basename(fixturePath)
+        const requiredIntParams = APPROVED_DISCRETE_INT_PARAMS
+            .filter((entry) => entry.effectId === effectId)
+            .map((entry) => entry.param)
+        const audit = auditEffectDiscreteInts(effectId, def, { requiredIntParams })
+        if (audit.violations.length > 0) {
+            for (const v of audit.violations) {
+                console.error(`FAIL ${v.effectId}.${v.param}: ${v.reason}`)
+            }
+            process.exit(1)
+        }
+        console.log(`PASS: fixture ${effectId} (${audit.intParams.length} int parameters)`)
+        return
+    }
+
+    const result = await checkW25DiscreteInts(REPO_ROOT)
+    if (!result.ok) {
+        for (const v of result.violations) {
+            console.error(`FAIL ${v.effectId}.${v.param}: ${v.reason}`)
+        }
+        process.exit(1)
+    }
+    console.log(
+        `PASS: checked ${result.intParamCount} int parameters across ${result.effectCount} effects (${result.approvedCount} approved discrete parameters verified)`
+    )
+}
+
+if (fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(path.resolve(process.argv[1]))) {
+    main().catch((err) => {
+        console.error(err?.stack || err)
+        process.exit(1)
+    })
+}

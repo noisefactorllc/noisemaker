@@ -12,7 +12,7 @@ Agents flow downhill following the steepest descent of the input texture brightn
 |-----------|------|---------|-------|-------------|
 | heightTex | surface | none | - | Height field; defaults to the chained input |
 | diffuseTex | surface | none | - | Particle color map; none preserves the existing particle color |
-| stride | float | 10 | 1-1000 | Stride |
+| stride | int | 10 | 1-1000 | Stride |
 | quantize | boolean | false | - | Quantize |
 | inverse | boolean | false | - | Inverse |
-| inputWeight | float | 100 | 0-100 | Input weight |
+| inputWeight | int | 100 | 0-100 | Input weight |

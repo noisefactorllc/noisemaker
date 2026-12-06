@@ -66,7 +66,7 @@ export default new Effect({
             }
         },
         "angle": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "min": 0,
             "max": 360,
@@ -79,7 +79,7 @@ export default new Effect({
             }
         },
         "repeat": {
-            "type": "float",
+            "type": "int",
             "default": 2,
             "min": 1,
             "max": 10,

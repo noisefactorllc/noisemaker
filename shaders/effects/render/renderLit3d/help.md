@@ -24,7 +24,7 @@ Universal 3D volume raymarcher with advanced lighting controls
 | diffuseIntensity | float | 0.7 | 0-2 | Intensity of diffuse lighting |
 | specularColor | color | 1.0,1.0,1.0 | - | Color of specular highlights |
 | specularIntensity | float | 0.3 | 0-2 | Intensity of specular highlights |
-| shininess | float | 32 | 1-256 | Specular shininess (higher = tighter highlights) |
+| shininess | int | 32 | 1-256 | Specular shininess (higher = tighter highlights) |
 | ambientColor | color | 0.1,0.1,0.1 | - | Ambient light color |
 | rimIntensity | float | 0.15 | 0-1 | Intensity of rim/fresnel lighting |
 | rimPower | float | 3.0 | 0.5-8 | Rim lighting falloff power |

@@ -18,6 +18,7 @@ import { SRGB, configureWebGL2Canvas, configureWebGPUCanvas } from './color-outp
 import { SimulationClock } from './simulation-clock.js'
 import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 import { capabilityUseOf } from '../portable/capabilities.js'
+import { coerceDiscreteInt } from '../lang/discrete-int.js'
 
 // A uniform scoped to one element by its `_id:` (expander elementStateKey()).
 const ELEMENT_SCOPED = new RegExp(`_id_${ELEMENT_IDENTITY}@[^@]+$`)
@@ -3979,7 +3980,14 @@ export class Pipeline {
         // evaluation uses the same absolute time, so seeking and export remain
         // independent of frame order.
         const resolved = evaluateAutomation(value, time, paramSpec, this.externalState)
-        return paramSpec?.type === 'int' ? Math.round(resolved) : resolved
+        if (paramSpec?.type === 'int') {
+            const coerced = coerceDiscreteInt(resolved, { min: paramSpec.min, max: paramSpec.max })
+            if (!coerced.ok) {
+                throw new RangeError(`Automation value for integer parameter must be finite and within |round(value)| < 2^24 (got ${resolved})`)
+            }
+            return coerced.value
+        }
+        return resolved
     }
 
     /**

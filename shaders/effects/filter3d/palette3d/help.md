@@ -13,6 +13,6 @@ preserved — only its color changes.
 | volumeSize | int | x64 | x16/x32/x64/x128 | Volume size (inherited from upstream) |
 | index | member | palette.brushedMetal | - | Palette |
 | rotation | int | none | none/fwd/back | Rotation |
-| offset | float | 0 | 0-100 | Offset |
+| offset | int | 0 | 0-100 | Offset |
 | repeat | int | 1 | 1-10 | Repeat |
 | alpha | float | 1 | 0-1 | Alpha |

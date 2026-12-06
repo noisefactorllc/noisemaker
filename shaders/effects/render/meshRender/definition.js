@@ -210,7 +210,7 @@ export default new Effect({
             }
         },
         "shininess": {
-            "type": "float",
+            "type": "int",
             "default": 32,
             "min": 1,
             "max": 256,

@@ -33,6 +33,7 @@ import { resolveSoftwareRendering } from './software-rendering.js'
 import { registerEffect, getEffect, unregisterEffect } from '../runtime/registry.js'
 import { Effect } from '../runtime/effect.js'
 import { mergeIntoEnums } from '../lang/enums.js'
+import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from '../lang/discrete-int.js'
 import { stdEnums } from '../lang/std_enums.js'
 import { MidiState, AudioState, MidiInputManager, AudioInputManager, ExternalInputManager } from '../runtime/external-input.js'
 import { expandPalette } from '../runtime/palette-expansion.js'
@@ -3665,12 +3666,26 @@ export class CanvasRenderer {
             case 'boolean':
             case 'button':
                 return !!value
-            case 'int':
+            case 'int': {
                 // Handle boolean values (from checkbox controls) by converting to 0/1
+                let raw
                 if (typeof value === 'boolean') {
-                    return value ? 1 : 0
+                    raw = value ? 1 : 0
+                } else if (typeof value === 'number') {
+                    raw = value
+                } else if (typeof value === 'string' && value.trim() !== '') {
+                    raw = Number(value)
+                } else {
+                    raw = NaN
                 }
-                return typeof value === 'number' ? Math.round(value) : parseInt(value, 10)
+                const coerced = coerceDiscreteInt(raw, { min: spec.min, max: spec.max })
+                if (!coerced.ok) {
+                    throw new RangeError(
+                        `Integer parameter must be a finite number with |round(value)| < ${DISCRETE_INT_LIMIT} (got ${value})`
+                    )
+                }
+                return coerced.value
+            }
             case 'float':
                 return typeof value === 'number' ? value : parseFloat(value)
             case 'color':

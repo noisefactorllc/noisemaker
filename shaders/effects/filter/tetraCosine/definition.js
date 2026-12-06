@@ -194,7 +194,7 @@ export default new Effect({
             }
         },
         "repeat": {
-            "type": "float",
+            "type": "int",
             "default": 1,
             "uniform": "repeat",
             "min": 0,
@@ -206,7 +206,7 @@ export default new Effect({
                 4,
                 5
             ],
-            "step": 0.01,
+            "step": 1,
             "ui": {
                 "label": "repeat",
                 "control": "slider",

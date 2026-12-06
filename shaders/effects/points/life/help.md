@@ -20,6 +20,6 @@ Each particle has a type, and type pairs have randomly generated attraction/repu
 | maxSpeed | float | 0.003 | 0.0005-0.01 | Max speed |
 | friction | float | 0.1 | 0-1 | Friction |
 | boundaryMode | int | wrap | wrap/bounce | Boundary |
-| matrixSeed | float | 42 | 0-1000 | Matrix seed |
+| matrixSeed | int | 42 | 0-1000 | Matrix seed |
 | symmetricForces | boolean | false | - | Symmetric |
 | useTypeColor | boolean | false | - | Show types |

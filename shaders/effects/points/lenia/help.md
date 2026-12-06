@@ -19,7 +19,7 @@ Based on [Particle Lenia](https://google-research.github.io/self-organising-syst
 | sigmaG | float | 0.15 | 0.01-0.5 | Growth σ |
 | repulsion | float | 0.5 | 0-5 | Repulsion |
 | dt | float | 0.25 | 0.01-0.5 | Time step |
-| searchRadius | float | 25 | 5-40 | Search radius |
+| searchRadius | int | 25 | 5-40 | Search radius |
 | depositAmount | float | 3.6 | 0.1-5 | Deposit |
 
 ## Notes

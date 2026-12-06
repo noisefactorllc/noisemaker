@@ -81,7 +81,7 @@ export default new Effect({
             }
         },
         "offset": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "uniform": "offset",
             "min": 0,

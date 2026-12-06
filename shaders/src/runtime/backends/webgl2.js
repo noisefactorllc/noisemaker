@@ -2930,7 +2930,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 break
             case gl.INT:
             case gl.BOOL:
-                gl.uniform1i(loc, typeof value === 'boolean' ? (value ? 1 : 0) : value)
+                gl.uniform1i(loc, typeof value === 'boolean' ? (value ? 1 : 0) : Math.round(value))
                 break
             case gl.FLOAT_VEC2: {
                 const v2 = Array.isArray(value) || (typedVectors && ArrayBuffer.isView(value))

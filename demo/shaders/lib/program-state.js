@@ -14,6 +14,7 @@ import { extractEffectsFromDsl } from './dsl-utils.js'
 import { compile, unparse, formatValue } from '../../../shaders/src/lang/index.js'
 import { bindingOf, compiledRecompileKey, pinParameter, setProgramSeed, unpinParameter } from '../../../shaders/src/lang/seeding.js'
 import { getEffect, isStarterEffect } from '../../../shaders/src/renderer/canvas.js'
+import { coerceDiscreteInt } from '../../../shaders/src/lang/discrete-int.js'
 
 /** An oscillator, MIDI or audio descriptor, or its parser node. */
 function isAutomationDescriptor(value) {
@@ -1489,12 +1490,24 @@ export class ProgramState extends Emitter {
                 if (spec.max !== undefined) value = Math.min(spec.max, value)
                 return value
 
-            case 'int':
-                value = parseInt(value, 10)
-                if (isNaN(value)) value = spec.default ?? 0
-                if (spec.min !== undefined) value = Math.max(spec.min, value)
-                if (spec.max !== undefined) value = Math.min(spec.max, value)
-                return value
+            case 'int': {
+                let raw
+                if (typeof value === 'boolean') {
+                    raw = value ? 1 : 0
+                } else if (typeof value === 'number') {
+                    raw = value
+                } else if (typeof value === 'string' && value.trim() !== '') {
+                    raw = Number(value)
+                } else {
+                    raw = NaN
+                }
+                const coerced = coerceDiscreteInt(raw, { min: spec.min, max: spec.max })
+                if (!coerced.ok) {
+                    const fallback = coerceDiscreteInt(spec.default ?? 0, { min: spec.min, max: spec.max })
+                    return fallback.ok ? fallback.value : 0
+                }
+                return coerced.value
+            }
 
             case 'boolean':
                 return Boolean(value)

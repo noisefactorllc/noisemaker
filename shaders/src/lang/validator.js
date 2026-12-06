@@ -11,6 +11,7 @@ import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
 import { argValueKey } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName } from './migration-entries.js'
+import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
 /**
  * STRICT ALLOWLIST FOR STRING PARAMETERS
@@ -2936,16 +2937,39 @@ export function validate(ast, options = {}) {
                             continue
                         }
                         let value
-                        if (node && (node.type === 'Number' || node.type === 'Boolean')) {
-                            value = node.type === 'Boolean' ? (node.value ? 1 : 0) : node.value
-                            const clamped = clamp(value, def.min, def.max)
-                            if (clamped !== value) {
-                                pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${value}, clamped to ${clamped})`)
+                        const coerceIntArg = (raw) => {
+                            const coerced = coerceDiscreteInt(raw, { min: def.min, max: def.max })
+                            if (!coerced.ok) {
+                                const detail = coerced.reason === 'non-finite'
+                                    ? `Integer parameter '${def.name}' in ${call.name}() requires a finite number (got ${raw})`
+                                    : `Integer parameter '${def.name}' in ${call.name}() must round to an exact integer within |value| < ${DISCRETE_INT_LIMIT} (got ${raw})`
+                                pushDiag('S016', node, detail)
+                                return { ok: false, value: def.default }
                             }
-                            value = clamped
-                            // Preserve variable reference marker for unparser round-trip
-                            if (node._varRef) {
-                                value = { _varRef: node._varRef, value }
+                            if (coerced.outOfRange) {
+                                pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${coerced.rounded}, clamped to ${coerced.value})`)
+                            }
+                            return { ok: true, value: coerced.value }
+                        }
+                        if (node && (node.type === 'Number' || node.type === 'Boolean')) {
+                            const raw = node.type === 'Boolean' ? (node.value ? 1 : 0) : node.value
+                            if (def.type === 'int') {
+                                const coerced = coerceIntArg(raw)
+                                value = coerced.value
+                                if (coerced.ok && node._varRef) {
+                                    value = { _varRef: node._varRef, value }
+                                }
+                            } else {
+                                value = raw
+                                const clamped = clamp(value, def.min, def.max)
+                                if (clamped !== value) {
+                                    pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${value}, clamped to ${clamped})`)
+                                }
+                                value = clamped
+                                // Preserve variable reference marker for unparser round-trip
+                                if (node._varRef) {
+                                    value = { _varRef: node._varRef, value }
+                                }
                             }
                         } else if (node && node.type === 'Func') {
                             try {
@@ -2965,15 +2989,23 @@ export function validate(ast, options = {}) {
                         } else if (node && node.type === 'Member') {
                             const cur = resolveEnum(node.path)
                             if (typeof cur === 'number') {
-                                value = clamp(cur, def.min, def.max)
-                                if (value !== cur) {
-                                    pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${cur}, clamped to ${value})`)
+                                if (def.type === 'int') {
+                                    value = coerceIntArg(cur).value
+                                } else {
+                                    value = clamp(cur, def.min, def.max)
+                                    if (value !== cur) {
+                                        pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${cur}, clamped to ${value})`)
+                                    }
                                 }
                             } else if (typeof cur === 'boolean') {
                                 const num = cur ? 1 : 0
-                                value = clamp(num, def.min, def.max)
-                                if (value !== num) {
-                                    pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${num}, clamped to ${value})`)
+                                if (def.type === 'int') {
+                                    value = coerceIntArg(num).value
+                                } else {
+                                    value = clamp(num, def.min, def.max)
+                                    if (value !== num) {
+                                        pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${num}, clamped to ${value})`)
+                                    }
                                 }
                             } else {
                                 pushDiag('S001', node, `Cannot resolve enum value for '${def.name}': '${node?.path?.join('.') || node?.name || 'unknown'}'`)
@@ -2988,9 +3020,9 @@ export function validate(ast, options = {}) {
                             const path = prefix ? prefix.concat([node.name]) : [node.name]
                             const resolved = resolveEnum(path)
                             if (typeof resolved === 'number') {
-                                value = clamp(resolved, def.min, def.max)
+                                value = def.type === 'int' ? coerceIntArg(resolved).value : clamp(resolved, def.min, def.max)
                             } else if (resolved && resolved.type === 'Number') {
-                                value = clamp(resolved.value, def.min, def.max)
+                                value = def.type === 'int' ? coerceIntArg(resolved.value).value : clamp(resolved.value, def.min, def.max)
                             } else {
                                 pushDiag('S003', node)
                                 value = def.default
@@ -2999,7 +3031,7 @@ export function validate(ast, options = {}) {
                             // Try to resolve bare identifier against inline choices
                             const choiceVal = def.choices[node.name]
                             if (typeof choiceVal === 'number') {
-                                value = clamp(choiceVal, def.min, def.max)
+                                value = def.type === 'int' ? coerceIntArg(choiceVal).value : clamp(choiceVal, def.min, def.max)
                             } else {
                                 pushDiag('S003', node)
                                 value = def.default

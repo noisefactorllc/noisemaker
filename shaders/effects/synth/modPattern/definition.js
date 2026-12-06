@@ -41,7 +41,7 @@ export default new Effect({
             }
         },
         "repeat1": {
-            "type": "float",
+            "type": "int",
             "default": 5,
             "min": 0,
             "max": 20,
@@ -50,7 +50,8 @@ export default new Effect({
             "ui": {
                 "label": "repeat1",
                 "category": "layer 1"
-            }
+            },
+            "step": 1
         },
         "shape2": {
             "type": "int",
@@ -81,7 +82,7 @@ export default new Effect({
             }
         },
         "repeat2": {
-            "type": "float",
+            "type": "int",
             "default": 8,
             "min": 0,
             "max": 10,
@@ -90,7 +91,8 @@ export default new Effect({
             "ui": {
                 "label": "repeat2",
                 "category": "layer 2"
-            }
+            },
+            "step": 1
         },
         "shape3": {
             "type": "int",
@@ -121,8 +123,8 @@ export default new Effect({
             }
         },
         "repeat3": {
-            "type": "float",
-            "default": 1.5,
+            "type": "int",
+            "default": 2,
             "min": 0,
             "max": 5,
             "randMax": 3,
@@ -130,7 +132,8 @@ export default new Effect({
             "ui": {
                 "label": "repeat3",
                 "category": "layer 3"
-            }
+            },
+            "step": 1
         },
         "blend": {
             "type": "int",

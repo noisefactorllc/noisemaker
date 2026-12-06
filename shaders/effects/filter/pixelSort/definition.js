@@ -12,7 +12,7 @@ export default new Effect({
     ],
     "globals": {
         "angled": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "uniform": "angled",
             "min": -180,

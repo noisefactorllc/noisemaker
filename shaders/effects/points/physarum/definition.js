@@ -81,7 +81,7 @@ export default new Effect({
             }
         },
         "inputWeight": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "uniform": "inputWeight",
             "min": 0,

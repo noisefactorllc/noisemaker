@@ -35,7 +35,7 @@ export default new Effect({
             }
         },
         "rotation": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "uniform": "rotation",
             "min": -180,

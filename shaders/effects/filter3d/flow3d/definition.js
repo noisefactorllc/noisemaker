@@ -45,7 +45,7 @@ export default new Effect({
             }
         },
         "density": {
-            "type": "float",
+            "type": "int",
             "default": 20,
             "uniform": "density",
             "min": 1,
@@ -93,7 +93,7 @@ export default new Effect({
             }
         },
         "intensity": {
-            "type": "float",
+            "type": "int",
             "default": 90,
             "uniform": "intensity",
             "min": 0,
@@ -105,7 +105,7 @@ export default new Effect({
             }
         },
         "inputIntensity": {
-            "type": "float",
+            "type": "int",
             "default": 50,
             "uniform": "inputIntensity",
             "min": 0,
@@ -117,7 +117,7 @@ export default new Effect({
             }
         },
         "lifetime": {
-            "type": "float",
+            "type": "int",
             "default": 30,
             "uniform": "lifetime",
             "min": 0,

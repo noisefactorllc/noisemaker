@@ -17,6 +17,7 @@ import { Effect } from './effect.js'
 import { VALID_TAGS } from './tags.js'
 import { stdEnums } from '../lang/std_enums.js'
 import { FEATURES } from '../stability.js'
+import { DISCRETE_INT_LIMIT, isValidDiscreteIntBound } from '../lang/discrete-int.js'
 import {
     GLOBAL_TYPES, UI_CONTROLS, UI_KEYS, ENABLED_BY_OPS, GLOBAL_SPEC_KEYS, PASS_KEYS,
     SAMPLER_TYPES, TEXTURE_SPEC_KEYS, TEXTURE_FILTERS, CONDITION_CONTAINER_KEYS,
@@ -433,7 +434,9 @@ function validateDefault(spec, errors, label) {
             if (!isFiniteNumber(value)) errors.push(`${label}: "default" must be a finite number`)
             break
         case 'int':
-            if (!isFiniteNumber(value) || !Number.isInteger(value)) errors.push(`${label}: "default" must be a finite integer`)
+            if (!isValidDiscreteIntBound(value)) {
+                errors.push(`${label}: "default" must be a finite integer with |value| < ${DISCRETE_INT_LIMIT}`)
+            }
             break
         case 'boolean':
             if (typeof value !== 'boolean') errors.push(`${label}: "default" must be a boolean`)
@@ -510,6 +513,9 @@ function validateRangeBounds(spec, errors, label) {
         const value = spec[field]
         if (value === undefined) continue
         if (isFiniteNumber(value)) {
+            if (type === 'int' && !isValidDiscreteIntBound(value)) {
+                errors.push(`${label}: "${field}" must be a finite integer with |value| < ${DISCRETE_INT_LIMIT} for type 'int'`)
+            }
             boundValues[field] = [value]
         } else if (Array.isArray(value) && value.length === dims && value.every(isFiniteNumber)) {
             boundValues[field] = value
@@ -679,6 +685,11 @@ function validateGlobals(globals, errors, context) {
         for (const field of ['step', 'zero', 'randMin', 'randMax', 'randChance']) {
             if (spec[field] !== undefined && !isFiniteNumber(spec[field])) {
                 errors.push(`${label}: "${field}" must be a finite number`)
+            }
+        }
+        if (spec.type === 'int' && spec.step !== undefined && isFiniteNumber(spec.step)) {
+            if (!isValidDiscreteIntBound(spec.step) || spec.step <= 0) {
+                errors.push(`${label}: "step" must be a positive integer with value < ${DISCRETE_INT_LIMIT} for type 'int'`)
             }
         }
         if (spec.inheritsSeed !== undefined && spec.inheritsSeed !== true) {

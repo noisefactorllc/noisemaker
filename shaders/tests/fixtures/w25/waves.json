@@ -143,6 +143,7 @@
         "classicNoisedeck/splat",
         "filter/adjust",
         "filter/bloom",
+        "filter/blur",
         "filter/bulge",
         "filter/celShading",
         "filter/cellRefract",
@@ -172,6 +173,7 @@
         "filter/lensFlare",
         "filter/lensWarp",
         "filter/lightLeak",
+        "filter/lighting",
         "filter/lowPoly",
         "filter/median",
         "filter/morphology",
@@ -212,6 +214,7 @@
         "filter/strokes",
         "filter/tetraColorArray",
         "filter/tetraCosine",
+        "filter/text",
         "filter/texture",
         "filter/tile",
         "filter/tint",
@@ -246,6 +249,9 @@
         "points/dla",
         "points/flock",
         "points/flow",
+        "points/heightGrid",
+        "points/hydraulic",
+        "points/lenia",
         "points/life",
         "points/physarum",
         "points/physical",
@@ -730,7 +736,19 @@
         },
         {
           "effectId": "filter/bloom",
+          "param": "radius"
+        },
+        {
+          "effectId": "filter/bloom",
           "param": "taps"
+        },
+        {
+          "effectId": "filter/blur",
+          "param": "radiusX"
+        },
+        {
+          "effectId": "filter/blur",
+          "param": "radiusY"
         },
         {
           "effectId": "filter/bulge",
@@ -922,6 +940,10 @@
         },
         {
           "effectId": "filter/historicPalette",
+          "param": "offset"
+        },
+        {
+          "effectId": "filter/historicPalette",
           "param": "repeat"
         },
         {
@@ -959,6 +981,10 @@
         {
           "effectId": "filter/lightLeak",
           "param": "seed"
+        },
+        {
+          "effectId": "filter/lighting",
+          "param": "shininess"
         },
         {
           "effectId": "filter/lowPoly",
@@ -1046,11 +1072,19 @@
         },
         {
           "effectId": "filter/palette",
+          "param": "offset"
+        },
+        {
+          "effectId": "filter/palette",
           "param": "repeat"
         },
         {
           "effectId": "filter/pinch",
           "param": "wrap"
+        },
+        {
+          "effectId": "filter/pixelSort",
+          "param": "angled"
         },
         {
           "effectId": "filter/pixelSort",
@@ -1157,6 +1191,10 @@
           "param": "curve"
         },
         {
+          "effectId": "filter/seamless",
+          "param": "repeat"
+        },
+        {
           "effectId": "filter/sine",
           "param": "colorMode"
         },
@@ -1225,6 +1263,10 @@
           "param": "positionMode"
         },
         {
+          "effectId": "filter/tetraColorArray",
+          "param": "repeat"
+        },
+        {
           "effectId": "filter/tetraCosine",
           "param": "colorMode"
         },
@@ -1241,8 +1283,24 @@
           "param": "freqR"
         },
         {
+          "effectId": "filter/tetraCosine",
+          "param": "repeat"
+        },
+        {
+          "effectId": "filter/text",
+          "param": "rotation"
+        },
+        {
           "effectId": "filter/texture",
           "param": "mode"
+        },
+        {
+          "effectId": "filter/tile",
+          "param": "angle"
+        },
+        {
+          "effectId": "filter/tile",
+          "param": "repeat"
         },
         {
           "effectId": "filter/tile",
@@ -1302,6 +1360,10 @@
         },
         {
           "effectId": "filter/wormhole",
+          "param": "rotation"
+        },
+        {
+          "effectId": "filter/wormhole",
           "param": "wrap"
         },
         {
@@ -1310,7 +1372,27 @@
         },
         {
           "effectId": "filter3d/flow3d",
+          "param": "density"
+        },
+        {
+          "effectId": "filter3d/flow3d",
+          "param": "inputIntensity"
+        },
+        {
+          "effectId": "filter3d/flow3d",
+          "param": "intensity"
+        },
+        {
+          "effectId": "filter3d/flow3d",
+          "param": "lifetime"
+        },
+        {
+          "effectId": "filter3d/flow3d",
           "param": "volumeSize"
+        },
+        {
+          "effectId": "filter3d/palette3d",
+          "param": "offset"
         },
         {
           "effectId": "filter3d/palette3d",
@@ -1474,11 +1556,31 @@
         },
         {
           "effectId": "points/dla",
+          "param": "inputWeight"
+        },
+        {
+          "effectId": "points/dla",
           "param": "stateSize"
+        },
+        {
+          "effectId": "points/dla",
+          "param": "stride"
         },
         {
           "effectId": "points/flock",
           "param": "boundaryMode"
+        },
+        {
+          "effectId": "points/flock",
+          "param": "perceptionRadius"
+        },
+        {
+          "effectId": "points/flock",
+          "param": "separationRadius"
+        },
+        {
+          "effectId": "points/flock",
+          "param": "wallMargin"
         },
         {
           "effectId": "points/flow",
@@ -1486,11 +1588,39 @@
         },
         {
           "effectId": "points/flow",
+          "param": "inputWeight"
+        },
+        {
+          "effectId": "points/flow",
           "param": "stateSize"
+        },
+        {
+          "effectId": "points/flow",
+          "param": "stride"
+        },
+        {
+          "effectId": "points/heightGrid",
+          "param": "gridScale"
+        },
+        {
+          "effectId": "points/hydraulic",
+          "param": "inputWeight"
+        },
+        {
+          "effectId": "points/hydraulic",
+          "param": "stride"
+        },
+        {
+          "effectId": "points/lenia",
+          "param": "searchRadius"
         },
         {
           "effectId": "points/life",
           "param": "boundaryMode"
+        },
+        {
+          "effectId": "points/life",
+          "param": "matrixSeed"
         },
         {
           "effectId": "points/life",
@@ -1501,8 +1631,16 @@
           "param": "typeCount"
         },
         {
+          "effectId": "points/physarum",
+          "param": "inputWeight"
+        },
+        {
           "effectId": "points/physical",
           "param": "stateSize"
+        },
+        {
+          "effectId": "render/meshRender",
+          "param": "shininess"
         },
         {
           "effectId": "render/meshRender",
@@ -1587,6 +1725,10 @@
         {
           "effectId": "render/renderLit3d",
           "param": "shape"
+        },
+        {
+          "effectId": "render/renderLit3d",
+          "param": "shininess"
         },
         {
           "effectId": "render/renderLit3d",
@@ -1802,6 +1944,18 @@
         },
         {
           "effectId": "synth/modPattern",
+          "param": "repeat1"
+        },
+        {
+          "effectId": "synth/modPattern",
+          "param": "repeat2"
+        },
+        {
+          "effectId": "synth/modPattern",
+          "param": "repeat3"
+        },
+        {
+          "effectId": "synth/modPattern",
           "param": "shape1"
         },
         {
@@ -1875,6 +2029,10 @@
         {
           "effectId": "synth/osc2d",
           "param": "freq"
+        },
+        {
+          "effectId": "synth/osc2d",
+          "param": "rotation"
         },
         {
           "effectId": "synth/osc2d",
@@ -3422,6 +3580,8 @@
     ]
   },
   "awaiting": [
+    "filter/bloom",
+    "filter/blur",
     "filter/cellRefract",
     "filter/dither",
     "filter/edge",
@@ -3430,20 +3590,41 @@
     "filter/grade",
     "filter/historicPalette",
     "filter/kaleido",
+    "filter/lighting",
     "filter/palette",
+    "filter/pixelSort",
     "filter/refract",
+    "filter/seamless",
+    "filter/tetraColorArray",
+    "filter/tetraCosine",
+    "filter/text",
     "filter/texture",
+    "filter/tile",
+    "filter/wormhole",
+    "filter3d/flow3d",
     "filter3d/palette3d",
     "mixer/blendMode",
     "mixer/centerMask",
     "mixer/coalesce",
     "mixer/composite",
     "mixer/patternMix",
+    "points/dla",
+    "points/flock",
+    "points/flow",
+    "points/heightGrid",
+    "points/hydraulic",
+    "points/lenia",
+    "points/life",
+    "points/physarum",
+    "render/meshRender",
+    "render/renderLit3d",
     "synth/cellularAutomata",
     "synth/julia",
     "synth/mandelbrot",
     "synth/media",
+    "synth/modPattern",
     "synth/noise",
+    "synth/osc2d",
     "synth/pattern",
     "synth/shape",
     "synth3d/cellularAutomata3d",

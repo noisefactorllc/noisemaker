@@ -10,7 +10,7 @@
     ],
     "globals": {
         "radiusX": {
-            "type": "float",
+            "type": "int",
             "default": 5,
             "uniform": "radiusX",
             "min": 0,
@@ -23,7 +23,7 @@
             }
         },
         "radiusY": {
-            "type": "float",
+            "type": "int",
             "default": 5,
             "uniform": "radiusY",
             "min": 0,

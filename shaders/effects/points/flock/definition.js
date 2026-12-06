@@ -59,7 +59,7 @@ export default new Effect({
             }
         },
         "perceptionRadius": {
-            "type": "float",
+            "type": "int",
             "default": 50,
             "uniform": "perceptionRadius",
             "min": 10,
@@ -72,7 +72,7 @@ export default new Effect({
             }
         },
         "separationRadius": {
-            "type": "float",
+            "type": "int",
             "default": 25,
             "uniform": "separationRadius",
             "min": 5,
@@ -125,7 +125,7 @@ export default new Effect({
             }
         },
         "wallMargin": {
-            "type": "float",
+            "type": "int",
             "default": 50,
             "uniform": "wallMargin",
             "min": 10,

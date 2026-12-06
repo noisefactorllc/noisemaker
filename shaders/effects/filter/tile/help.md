@@ -14,8 +14,8 @@ Selects a region of the input and folds it using mirror or rotational symmetry. 
 | scale | float | 1.0 | 0.1-4.0 | Scale of source sampling region |
 | offsetX | float | 0 | -1 to 1 | Pan source region horizontally |
 | offsetY | float | 0 | -1 to 1 | Pan source region vertically |
-| angle | float | 0 | 0-360 | Rotate the entire tiled output |
-| repeat | float | 2 | 1-10 | Number of tile repetitions to display |
+| angle | int | 0 | 0-360 | Rotate the entire tiled output |
+| repeat | int | 2 | 1-10 | Number of tile repetitions to display |
 | aspectLens | boolean | true | on/off | Correct tiles to square aspect ratio |
 
 ## Notes

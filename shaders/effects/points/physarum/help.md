@@ -16,7 +16,7 @@ Agents sense pheromone trails using forward sensors and steer towards higher con
 | turnSpeed | float | 1 | 0-3.14159 | Turn speed |
 | sensorAngle | float | 1.26 | 0.1-1.5 | Sensor angle |
 | sensorDistance | float | 0.03 | 0.002-0.1 | Sensor distance |
-| inputWeight | float | 0 | 0-100 | Input weight |
+| inputWeight | int | 0 | 0-100 | Input weight |
 | deposit | float | 0.5 | 0-1 | Deposit |
 | decay | float | 0.1 | 0-1 | Decay |
 | resetState | boolean | false | - | State |

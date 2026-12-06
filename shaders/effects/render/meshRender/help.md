@@ -38,7 +38,7 @@ meshLoader().meshRender(scale: 1.5, offsetY: -0.5).write(o0)
 | diffuseIntensity | float | 0.7 | Diffuse intensity (0.0-2.0) |
 | specularColor | color | [1.0, 1.0, 1.0] | Specular color |
 | specularIntensity | float | 0.3 | Specular intensity (0.0-2.0) |
-| shininess | float | 32.0 | Specular exponent (1.0-256.0) |
+| shininess | int | 32 | Specular exponent (1.0-256.0) |
 | ambientColor | color | [0.1, 0.1, 0.1] | Ambient color |
 | rimIntensity | float | 0.15 | Rim light intensity (0.0-1.0) |
 | rimPower | float | 3.0 | Rim light falloff exponent (0.5-8.0) |

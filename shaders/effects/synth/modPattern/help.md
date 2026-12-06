@@ -23,21 +23,21 @@ scales and blend modes to produce complex moiré and interference patterns.
 |-----------|------|---------|-------|-------------|
 | shape1 | int | plus | plus/square/diamond | Shape type |
 | scale1 | float | 18.0 | 0.1-20 | Scale/frequency of the first layer |
-| repeat1 | float | 5.0 | 0-20 | Repetition multiplier for interference patterns |
+| repeat1 | int | 5 | 0-20 | Repetition multiplier for interference patterns |
 
 ### Layer 2
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
 | shape2 | int | square | plus/square/diamond | Shape type |
 | scale2 | float | 8.0 | 0.1-10 | Scale/frequency of the second layer |
-| repeat2 | float | 8.0 | 0-10 | Repetition multiplier for interference patterns |
+| repeat2 | int | 8 | 0-10 | Repetition multiplier for interference patterns |
 
 ### Layer 3
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
 | shape3 | int | diamond | plus/square/diamond | Shape type |
 | scale3 | float | 1.5 | 0.1-20 | Scale/frequency of the third layer |
-| repeat3 | float | 1.5 | 0-5 | Repetition multiplier for interference patterns |
+| repeat3 | int | 2 | 0-5 | Repetition multiplier for interference patterns |
 
 ## Animation Modes
 
@@ -66,7 +66,7 @@ render(o0)
 ### With color palette
 
 ```
-modPattern(scale1: 6.0, repeat1: 10.0)
+modPattern(scale1: 6.0, repeat1: 10)
   .palette(index: vaporwave)
   .write(o0)
 

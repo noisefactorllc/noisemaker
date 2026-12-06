@@ -133,7 +133,7 @@ export default new Effect({
             }
         },
         "matrixSeed": {
-            "type": "float",
+            "type": "int",
             "default": 42,
             "uniform": "matrixSeed",
             "inheritsSeed": true,

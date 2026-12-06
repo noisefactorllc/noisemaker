@@ -48,7 +48,7 @@ export default new Effect({
             }
         },
         "radius": {
-            "type": "float",
+            "type": "int",
             "default": 32,
             "uniform": "radius",
             "min": 1,

@@ -11,7 +11,7 @@ export default new Effect({
     ],
     "globals": {
         "radiusX": {
-            "type": "float",
+            "type": "int",
             "default": 5,
             "uniform": "radiusX",
             "min": 0,
@@ -24,7 +24,7 @@ export default new Effect({
             }
         },
         "radiusY": {
-            "type": "float",
+            "type": "int",
             "default": 5,
             "uniform": "radiusY",
             "min": 0,

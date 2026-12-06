@@ -50,7 +50,7 @@ export default new Effect({
             }
         },
         "stride": {
-            "type": "float",
+            "type": "int",
             "default": 15,
             "uniform": "stride",
             "min": 1,
@@ -63,7 +63,7 @@ export default new Effect({
             }
         },
         "inputWeight": {
-            "type": "float",
+            "type": "int",
             "default": 15,
             "uniform": "inputWeight",
             "min": 0,

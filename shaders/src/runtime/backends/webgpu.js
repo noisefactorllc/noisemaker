@@ -2096,7 +2096,7 @@ export class WebGPUBackend extends Backend {
             const value = uniforms[entry.name]
             if (value === undefined || value === null) continue
             if (entry.kind === 'i32') {
-                view.setInt32(entry.offset, typeof value === 'boolean' ? (value ? 1 : 0) : (value | 0), true)
+                view.setInt32(entry.offset, typeof value === 'boolean' ? (value ? 1 : 0) : Math.round(value), true)
             } else if (entry.kind === 'f32') {
                 view.setFloat32(entry.offset, +value, true)
             } else {

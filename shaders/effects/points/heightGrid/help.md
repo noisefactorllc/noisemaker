@@ -6,7 +6,7 @@ Arrange every slot allocated by `pointsEmit()` in an XZ grid and set its Y eleva
 |-----------|------|---------|-------|-------------|
 | heightTex | surface | inputTex | - | Height source; defaults to the incoming 2D surface |
 | diffuseTex | surface | inputTex | - | Particle color and alpha source; defaults to the incoming 2D surface |
-| gridScale | float | 80 | 1-400 | Width of the grid in world units; the depth is this width times the frame's height over its width |
+| gridScale | int | 80 | 1-400 | Width of the grid in world units; the depth is this width times the frame's height over its width |
 | heightScale | float | 20 | -100-100 | Elevation for white; negative values invert the relief |
 | heightOffset | float | 0 | -100-100 | Elevation for black in world units |
 

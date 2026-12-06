@@ -394,7 +394,7 @@
             }
         },
         "repeat": {
-            "type": "float",
+            "type": "int",
             "default": 1,
             "uniform": "repeat",
             "min": 0,
@@ -406,7 +406,7 @@
                 4,
                 5
             ],
-            "step": 0.01,
+            "step": 1,
             "ui": {
                 "label": "repeat",
                 "control": "slider",

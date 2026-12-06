@@ -74,7 +74,7 @@ class Text extends Effect {
             }
         },
         "rotation": {
-            "type": "float",
+            "type": "int",
             "default": 0,
             "min": -180,
             "max": 180,

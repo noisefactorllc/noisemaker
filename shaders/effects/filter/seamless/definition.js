@@ -25,7 +25,7 @@ export default new Effect({
             }
         },
         "repeat": {
-            "type": "float",
+            "type": "int",
             "default": 2,
             "min": 1,
             "max": 10,

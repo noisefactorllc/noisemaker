@@ -933,11 +933,12 @@ export function expand(compilationResult, options = {}) {
                         const uniformName = def.uniform || argName
                         if ((def.type === 'float' || def.type === 'int') && !def.choices) {
                             pass.uniformSpecs[uniformName] = {
+                                type: def.type,
                                 min: def.min ?? 0,
                                 max: def.max ?? 100
                             }
-                        } else if (def.type === 'int' && def.choices && conditionalUniforms.has(uniformName)) {
-                            // A conditional selector must use the same integer in
+                        } else if (def.type === 'int' && def.choices) {
+                            // Integer selectors must resolve to whole numbers in
                             // every shader pass and in CPU-side pass selection.
                             pass.uniformSpecs[uniformName] = { type: 'int' }
                             if (Number.isFinite(def.min) && Number.isFinite(def.max)) {

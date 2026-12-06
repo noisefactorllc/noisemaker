@@ -32,6 +32,7 @@ import { parse } from './parser.js'
 import { evaluateOscillator } from '../runtime/pipeline.js'
 import { viewMatrix } from '../scene/camera-contract.js'
 import { MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName, revisionOf } from './migration-entries.js'
+import { coerceDiscreteInt } from './discrete-int.js'
 
 export { MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName }
 
@@ -123,7 +124,8 @@ export const MIGRATED_CAMERA = Object.freeze({ pos: Object.freeze([0, 0, 2]), ta
  */
 const RULES = Object.freeze({
     camera: (text) => migrateCamera(text),
-    moveEffects: (text, context) => migrateMoveEffects(text, context)
+    moveEffects: (text, context) => migrateMoveEffects(text, context),
+    discreteInts: (text) => migrateDiscreteInts(text)
 })
 
 // ------------------------------------------------------------------ migrate
@@ -1309,6 +1311,203 @@ function migrateMoveEffects(text, { entries = MIGRATION_ENTRIES, revision } = {}
         const at = src.end(header.search.last)
         edits.push({ start: at, end: at, text: `, ${appendNamespaces.join(', ')}` })
     }
+
+    return { source: applyEdits(parseable, edits, text, header), report }
+}
+
+// Discrete parameters converted from float to int at migration revision 3.
+const DISCRETE_INT_TARGETS = Object.freeze({
+    bloom: Object.freeze({ ns: 'filter', effect: 'filter.bloom', params: Object.freeze([Object.freeze({ param: 'radius', positionalIndex: 3, min: 1, max: 128 })]) }),
+    blur: Object.freeze({
+        ns: 'filter',
+        effect: 'filter.blur',
+        params: Object.freeze([
+            Object.freeze({ param: 'radiusX', positionalIndex: 0, min: 0, max: 50 }),
+            Object.freeze({ param: 'radiusY', positionalIndex: 1, min: 0, max: 50 })
+        ])
+    }),
+    historicPalette: Object.freeze({ ns: 'filter', effect: 'filter.historicPalette', params: Object.freeze([Object.freeze({ param: 'offset', positionalIndex: 2, min: 0, max: 100 })]) }),
+    lighting: Object.freeze({ ns: 'filter', effect: 'filter.lighting', params: Object.freeze([Object.freeze({ param: 'shininess', positionalIndex: 5, min: 8, max: 256 })]) }),
+    palette: Object.freeze({ ns: 'filter', effect: 'filter.palette', params: Object.freeze([Object.freeze({ param: 'offset', positionalIndex: 2, min: 0, max: 100 })]) }),
+    pixelSort: Object.freeze({ ns: 'filter', effect: 'filter.pixelSort', params: Object.freeze([Object.freeze({ param: 'angled', positionalIndex: 0, min: -180, max: 180 })]) }),
+    seamless: Object.freeze({ ns: 'filter', effect: 'filter.seamless', params: Object.freeze([Object.freeze({ param: 'repeat', positionalIndex: 1, min: 1, max: 10 })]) }),
+    tetraColorArray: Object.freeze({ ns: 'filter', effect: 'filter.tetraColorArray', params: Object.freeze([Object.freeze({ param: 'repeat', positionalIndex: 20, min: 0, max: 10 })]) }),
+    tetraCosine: Object.freeze({ ns: 'filter', effect: 'filter.tetraCosine', params: Object.freeze([Object.freeze({ param: 'repeat', positionalIndex: 14, min: 0, max: 10 })]) }),
+    text: Object.freeze({ ns: 'filter', effect: 'filter.text', params: Object.freeze([Object.freeze({ param: 'rotation', positionalIndex: 5, min: -180, max: 180 })]) }),
+    tile: Object.freeze({
+        ns: 'filter',
+        effect: 'filter.tile',
+        params: Object.freeze([
+            Object.freeze({ param: 'angle', positionalIndex: 4, min: 0, max: 360 }),
+            Object.freeze({ param: 'repeat', positionalIndex: 5, min: 1, max: 10 })
+        ])
+    }),
+    wormhole: Object.freeze({ ns: 'filter', effect: 'filter.wormhole', params: Object.freeze([Object.freeze({ param: 'rotation', positionalIndex: 2, min: -180, max: 180 })]) }),
+    flow3d: Object.freeze({
+        ns: 'filter3d',
+        effect: 'filter3d.flow3d',
+        params: Object.freeze([
+            Object.freeze({ param: 'density', positionalIndex: 2, min: 1, max: 100 }),
+            Object.freeze({ param: 'intensity', positionalIndex: 6, min: 0, max: 100 }),
+            Object.freeze({ param: 'inputIntensity', positionalIndex: 7, min: 0, max: 100 }),
+            Object.freeze({ param: 'lifetime', positionalIndex: 8, min: 0, max: 60 })
+        ])
+    }),
+    palette3d: Object.freeze({ ns: 'filter3d', effect: 'filter3d.palette3d', params: Object.freeze([Object.freeze({ param: 'offset', positionalIndex: 3, min: 0, max: 100 })]) }),
+    dla: Object.freeze({
+        ns: 'points',
+        effect: 'points.dla',
+        params: Object.freeze([
+            Object.freeze({ param: 'stride', positionalIndex: 4, min: 1, max: 50 }),
+            Object.freeze({ param: 'inputWeight', positionalIndex: 5, min: 0, max: 100 })
+        ])
+    }),
+    flock: Object.freeze({
+        ns: 'points',
+        effect: 'points.flock',
+        params: Object.freeze([
+            Object.freeze({ param: 'perceptionRadius', positionalIndex: 4, min: 10, max: 200 }),
+            Object.freeze({ param: 'separationRadius', positionalIndex: 5, min: 5, max: 100 }),
+            Object.freeze({ param: 'wallMargin', positionalIndex: 9, min: 10, max: 200 })
+        ])
+    }),
+    flow: Object.freeze({
+        ns: 'points',
+        effect: 'points.flow',
+        params: Object.freeze([
+            Object.freeze({ param: 'stride', positionalIndex: 4, min: 1, max: 1000 }),
+            Object.freeze({ param: 'inputWeight', positionalIndex: 8, min: 0, max: 100 })
+        ])
+    }),
+    heightGrid: Object.freeze({ ns: 'points', effect: 'points.heightGrid', params: Object.freeze([Object.freeze({ param: 'gridScale', positionalIndex: 2, min: 1, max: 400 })]) }),
+    hydraulic: Object.freeze({
+        ns: 'points',
+        effect: 'points.hydraulic',
+        params: Object.freeze([
+            Object.freeze({ param: 'stride', positionalIndex: 2, min: 1, max: 1000 }),
+            Object.freeze({ param: 'inputWeight', positionalIndex: 5, min: 0, max: 100 })
+        ])
+    }),
+    lenia: Object.freeze({ ns: 'points', effect: 'points.lenia', params: Object.freeze([Object.freeze({ param: 'searchRadius', positionalIndex: 7, min: 5, max: 40 })]) }),
+    life: Object.freeze({ ns: 'points', effect: 'points.life', params: Object.freeze([Object.freeze({ param: 'matrixSeed', positionalIndex: 10, min: 0, max: 1000 })]) }),
+    physarum: Object.freeze({ ns: 'points', effect: 'points.physarum', params: Object.freeze([Object.freeze({ param: 'inputWeight', positionalIndex: 6, min: 0, max: 100 })]) }),
+    meshRender: Object.freeze({ ns: 'render', effect: 'render.meshRender', params: Object.freeze([Object.freeze({ param: 'shininess', positionalIndex: 15, min: 1, max: 256 })]) }),
+    renderLit3d: Object.freeze({ ns: 'render', effect: 'render.renderLit3d', params: Object.freeze([Object.freeze({ param: 'shininess', positionalIndex: 13, min: 1, max: 256 })]) }),
+    modPattern: Object.freeze({
+        ns: 'synth',
+        effect: 'synth.modPattern',
+        params: Object.freeze([
+            Object.freeze({ param: 'repeat1', positionalIndex: 2, min: 0, max: 20 }),
+            Object.freeze({ param: 'repeat2', positionalIndex: 5, min: 0, max: 10 }),
+            Object.freeze({ param: 'repeat3', positionalIndex: 8, min: 0, max: 5 })
+        ])
+    }),
+    osc2d: Object.freeze({ ns: 'synth', effect: 'synth.osc2d', params: Object.freeze([Object.freeze({ param: 'rotation', positionalIndex: 3, min: -180, max: 180 })]) })
+})
+
+function isPlainNumberSpan(tokens, startIndex, endIndex) {
+    let seenNumber = false
+    for (let i = startIndex; i <= endIndex; i++) {
+        const tok = tokens[i]
+        if (!tok || tok.type === 'COMMENT') continue
+        if (!seenNumber && (tok.type === 'PLUS' || tok.type === 'MINUS')) continue
+        if (!seenNumber && tok.type === 'NUMBER') {
+            seenNumber = true
+            continue
+        }
+        return false
+    }
+    return seenNumber
+}
+
+/**
+ * Rewrite saved float literals on parameters promoted from `float` to `int`
+ * at revision 3 using the same binary64 Math.round + range clamp + +0 rule as
+ * the validator. Non-literal expressions (rand, pick, osc, midi, audio, vars)
+ * and non-representable numbers (|round(x)| >= 2^24) are left untouched.
+ */
+function migrateDiscreteInts(text) {
+    const header = readHeader(text)
+    const parseable = parseableText(text, header)
+    let ast
+    try {
+        ast = parse(lex(parseable))
+    } catch {
+        return { source: text, report: [] }
+    }
+
+    const src = new Source(parseable)
+    const searchOrder = ast.namespace?.searchOrder ?? []
+    const edits = []
+    const report = []
+
+    walkWithLets(ast, (node, lets) => {
+        if (node.type !== 'Call') return
+        const target = DISCRETE_INT_TARGETS[node.name]
+        if (!target) return
+
+        const callIndex = src.indexAt(node.loc)
+        if (callIndex === undefined) return
+        const span = src.args(callIndex)
+        if (!span) return
+
+        if (node.namespace?.fromOverride) {
+            if (node.namespace.name !== target.ns) return
+        } else {
+            const prevTok = previousSignificant(src.tokens, callIndex)
+            const isChainHead = prevTok?.type !== 'DOT'
+            if (isChainHead && lets.has(node.name)) return
+            if (!searchOrder.includes(target.ns)) return
+        }
+
+        let posIndex = 0
+        for (const item of span.items) {
+            let paramSpec = null
+            let astArg = null
+            if (item.name) {
+                paramSpec = target.params.find((p) => p.param === item.name) || null
+                if (!paramSpec) continue
+                astArg = node.kwargs?.[paramSpec.param]
+            } else {
+                const currentPos = posIndex++
+                paramSpec = target.params.find((p) => p.positionalIndex === currentPos) || null
+                if (!paramSpec) continue
+                astArg = node.args?.[currentPos]
+            }
+
+            if (!astArg || astArg.type !== 'Number') continue
+            if (!isPlainNumberSpan(src.tokens, item.value, item.last)) continue
+
+            const raw = astArg.value
+            const coerced = coerceDiscreteInt(raw, { min: paramSpec.min, max: paramSpec.max })
+            if (!coerced.ok) {
+                report.push({
+                    kind: 'discreteInt',
+                    line: node.loc.line,
+                    effect: target.effect,
+                    param: paramSpec.param,
+                    value: raw,
+                    note: `${target.effect}.${paramSpec.param} value ${raw} cannot be represented as an exact integer and was left unchanged.`
+                })
+                continue
+            }
+
+            const replacement = String(coerced.value)
+            const currentText = src.slice(item.value, item.last)
+            if (currentText === replacement) continue
+
+            edits.push({ start: src.start(item.value), end: src.end(item.last), text: replacement })
+            report.push({
+                kind: 'discreteInt',
+                line: node.loc.line,
+                effect: target.effect,
+                param: paramSpec.param,
+                from: raw,
+                to: coerced.value,
+                note: `Migrated ${target.effect}.${paramSpec.param} from ${raw} to ${coerced.value}.`
+            })
+        }
+    })
 
     return { source: applyEdits(parseable, edits, text, header), report }
 }
