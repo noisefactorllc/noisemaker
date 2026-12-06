@@ -1317,35 +1317,108 @@ function migrateMoveEffects(text, { entries = MIGRATION_ENTRIES, revision } = {}
 
 // Discrete parameters converted from float to int at migration revision 3.
 const DISCRETE_INT_TARGETS = Object.freeze({
-    bloom: Object.freeze({ ns: 'filter', effect: 'filter.bloom', params: Object.freeze([Object.freeze({ param: 'radius', positionalIndex: 3, min: 1, max: 128 })]) }),
+    bloom: Object.freeze({
+        ns: 'filter',
+        effect: 'filter.bloom',
+        argNames: Object.freeze(['threshold', 'softKnee', 'intensity', 'radius', 'taps', 'tint']),
+        params: Object.freeze([
+            Object.freeze({ param: 'radius', positionalIndex: 3, min: 1, max: 128 })
+        ])
+    }),
     blur: Object.freeze({
         ns: 'filter',
         effect: 'filter.blur',
+        argNames: Object.freeze(['radiusX', 'radiusY']),
         params: Object.freeze([
             Object.freeze({ param: 'radiusX', positionalIndex: 0, min: 0, max: 50 }),
             Object.freeze({ param: 'radiusY', positionalIndex: 1, min: 0, max: 50 })
         ])
     }),
-    historicPalette: Object.freeze({ ns: 'filter', effect: 'filter.historicPalette', params: Object.freeze([Object.freeze({ param: 'offset', positionalIndex: 2, min: 0, max: 100 })]) }),
-    lighting: Object.freeze({ ns: 'filter', effect: 'filter.lighting', params: Object.freeze([Object.freeze({ param: 'shininess', positionalIndex: 5, min: 8, max: 256 })]) }),
-    palette: Object.freeze({ ns: 'filter', effect: 'filter.palette', params: Object.freeze([Object.freeze({ param: 'offset', positionalIndex: 2, min: 0, max: 100 })]) }),
-    pixelSort: Object.freeze({ ns: 'filter', effect: 'filter.pixelSort', params: Object.freeze([Object.freeze({ param: 'angled', positionalIndex: 0, min: -180, max: 180 })]) }),
-    seamless: Object.freeze({ ns: 'filter', effect: 'filter.seamless', params: Object.freeze([Object.freeze({ param: 'repeat', positionalIndex: 1, min: 1, max: 10 })]) }),
-    tetraColorArray: Object.freeze({ ns: 'filter', effect: 'filter.tetraColorArray', params: Object.freeze([Object.freeze({ param: 'repeat', positionalIndex: 20, min: 0, max: 10 })]) }),
-    tetraCosine: Object.freeze({ ns: 'filter', effect: 'filter.tetraCosine', params: Object.freeze([Object.freeze({ param: 'repeat', positionalIndex: 14, min: 0, max: 10 })]) }),
-    text: Object.freeze({ ns: 'filter', effect: 'filter.text', params: Object.freeze([Object.freeze({ param: 'rotation', positionalIndex: 5, min: -180, max: 180 })]) }),
+    historicPalette: Object.freeze({
+        ns: 'filter',
+        effect: 'filter.historicPalette',
+        argNames: Object.freeze(['index', 'rotation', 'offset', 'repeat', 'alpha', 'smoothness']),
+        params: Object.freeze([
+            Object.freeze({ param: 'offset', positionalIndex: 2, min: 0, max: 100 })
+        ])
+    }),
+    lighting: Object.freeze({
+        ns: 'filter',
+        effect: 'filter.lighting',
+        argNames: Object.freeze(['normalStrength', 'smoothing', 'diffuseColor', 'specularColor', 'specularIntensity', 'shininess', 'ambientColor', 'lightDirection', 'reflection', 'refraction', 'aberration', 'heightMap']),
+        params: Object.freeze([
+            Object.freeze({ param: 'shininess', positionalIndex: 5, min: 8, max: 256 })
+        ])
+    }),
+    palette: Object.freeze({
+        ns: 'filter',
+        effect: 'filter.palette',
+        argNames: Object.freeze(['index', 'rotation', 'offset', 'repeat', 'alpha']),
+        params: Object.freeze([
+            Object.freeze({ param: 'offset', positionalIndex: 2, min: 0, max: 100 })
+        ])
+    }),
+    pixelSort: Object.freeze({
+        ns: 'filter',
+        effect: 'filter.pixelSort',
+        argNames: Object.freeze(['angled', 'darkest', 'wrap', 'alpha']),
+        params: Object.freeze([
+            Object.freeze({ param: 'angled', positionalIndex: 0, min: -180, max: 180 })
+        ])
+    }),
+    seamless: Object.freeze({
+        ns: 'filter',
+        effect: 'filter.seamless',
+        argNames: Object.freeze(['blend', 'repeat', 'curve']),
+        params: Object.freeze([
+            Object.freeze({ param: 'repeat', positionalIndex: 1, min: 1, max: 10 })
+        ])
+    }),
+    tetraColorArray: Object.freeze({
+        ns: 'filter',
+        effect: 'filter.tetraColorArray',
+        argNames: Object.freeze(['colorMode', 'colorCount', 'positionMode', 'color0', 'color1', 'color2', 'color3', 'color4', 'color5', 'color6', 'color7', 'pos0', 'pos1', 'pos2', 'pos3', 'pos4', 'pos5', 'pos6', 'pos7', 'rotation', 'repeat', 'offset', 'alpha', 'smoothness']),
+        params: Object.freeze([
+            Object.freeze({ param: 'repeat', positionalIndex: 20, min: 0, max: 10 })
+        ])
+    }),
+    tetraCosine: Object.freeze({
+        ns: 'filter',
+        effect: 'filter.tetraCosine',
+        argNames: Object.freeze(['colorMode', 'offsetR', 'offsetG', 'offsetB', 'ampR', 'ampG', 'ampB', 'freqR', 'freqG', 'freqB', 'phaseR', 'phaseG', 'phaseB', 'rotation', 'repeat', 'offset', 'alpha']),
+        params: Object.freeze([
+            Object.freeze({ param: 'repeat', positionalIndex: 14, min: 0, max: 10 })
+        ])
+    }),
+    text: Object.freeze({
+        ns: 'filter',
+        effect: 'filter.text',
+        argNames: Object.freeze(['text', 'font', 'size', 'posX', 'posY', 'rotation', 'color', 'matteColor', 'matteOpacity', 'justify', 'style']),
+        params: Object.freeze([
+            Object.freeze({ param: 'rotation', positionalIndex: 5, min: -180, max: 180 })
+        ])
+    }),
     tile: Object.freeze({
         ns: 'filter',
         effect: 'filter.tile',
+        argNames: Object.freeze(['symmetry', 'scale', 'offsetX', 'offsetY', 'angle', 'repeat', 'aspectLens']),
         params: Object.freeze([
             Object.freeze({ param: 'angle', positionalIndex: 4, min: 0, max: 360 }),
             Object.freeze({ param: 'repeat', positionalIndex: 5, min: 1, max: 10 })
         ])
     }),
-    wormhole: Object.freeze({ ns: 'filter', effect: 'filter.wormhole', params: Object.freeze([Object.freeze({ param: 'rotation', positionalIndex: 2, min: -180, max: 180 })]) }),
+    wormhole: Object.freeze({
+        ns: 'filter',
+        effect: 'filter.wormhole',
+        argNames: Object.freeze(['kink', 'stride', 'rotation', 'wrap', 'alpha']),
+        params: Object.freeze([
+            Object.freeze({ param: 'rotation', positionalIndex: 2, min: -180, max: 180 })
+        ])
+    }),
     flow3d: Object.freeze({
         ns: 'filter3d',
         effect: 'filter3d.flow3d',
+        argNames: Object.freeze(['volumeSize', 'behavior', 'density', 'stride', 'strideDeviation', 'kink', 'intensity', 'inputIntensity', 'lifetime']),
         params: Object.freeze([
             Object.freeze({ param: 'density', positionalIndex: 2, min: 1, max: 100 }),
             Object.freeze({ param: 'intensity', positionalIndex: 6, min: 0, max: 100 }),
@@ -1353,10 +1426,19 @@ const DISCRETE_INT_TARGETS = Object.freeze({
             Object.freeze({ param: 'lifetime', positionalIndex: 8, min: 0, max: 60 })
         ])
     }),
-    palette3d: Object.freeze({ ns: 'filter3d', effect: 'filter3d.palette3d', params: Object.freeze([Object.freeze({ param: 'offset', positionalIndex: 3, min: 0, max: 100 })]) }),
+    palette3d: Object.freeze({
+        ns: 'filter3d',
+        effect: 'filter3d.palette3d',
+        argNames: Object.freeze(['volumeSize', 'index', 'rotation', 'offset', 'repeat', 'alpha']),
+        params: Object.freeze([
+            Object.freeze({ param: 'offset', positionalIndex: 3, min: 0, max: 100 })
+        ])
+    }),
     dla: Object.freeze({
         ns: 'points',
         effect: 'points.dla',
+        argNames: Object.freeze(['heightTex', 'diffuseTex', 'stateSize', 'anchorDensity', 'stride', 'inputWeight', 'decay', 'deposit', 'attrition', 'matteOpacity']),
+        aliases: Object.freeze({'fieldTex':'heightTex'}),
         params: Object.freeze([
             Object.freeze({ param: 'stride', positionalIndex: 4, min: 1, max: 50 }),
             Object.freeze({ param: 'inputWeight', positionalIndex: 5, min: 0, max: 100 })
@@ -1365,6 +1447,7 @@ const DISCRETE_INT_TARGETS = Object.freeze({
     flock: Object.freeze({
         ns: 'points',
         effect: 'points.flock',
+        argNames: Object.freeze(['diffuseTex', 'separation', 'alignment', 'cohesion', 'perceptionRadius', 'separationRadius', 'maxSpeed', 'maxForce', 'boundaryMode', 'wallMargin', 'noiseWeight']),
         params: Object.freeze([
             Object.freeze({ param: 'perceptionRadius', positionalIndex: 4, min: 10, max: 200 }),
             Object.freeze({ param: 'separationRadius', positionalIndex: 5, min: 5, max: 100 }),
@@ -1374,35 +1457,89 @@ const DISCRETE_INT_TARGETS = Object.freeze({
     flow: Object.freeze({
         ns: 'points',
         effect: 'points.flow',
+        argNames: Object.freeze(['heightTex', 'diffuseTex', 'stateSize', 'behavior', 'stride', 'strideDeviation', 'kink', 'quantize', 'inputWeight']),
+        aliases: Object.freeze({'fieldTex':'heightTex'}),
         params: Object.freeze([
             Object.freeze({ param: 'stride', positionalIndex: 4, min: 1, max: 1000 }),
             Object.freeze({ param: 'inputWeight', positionalIndex: 8, min: 0, max: 100 })
         ])
     }),
-    heightGrid: Object.freeze({ ns: 'points', effect: 'points.heightGrid', params: Object.freeze([Object.freeze({ param: 'gridScale', positionalIndex: 2, min: 1, max: 400 })]) }),
+    heightGrid: Object.freeze({
+        ns: 'points',
+        effect: 'points.heightGrid',
+        argNames: Object.freeze(['heightTex', 'diffuseTex', 'gridScale', 'heightScale', 'heightOffset']),
+        params: Object.freeze([
+            Object.freeze({ param: 'gridScale', positionalIndex: 2, min: 1, max: 400 })
+        ])
+    }),
     hydraulic: Object.freeze({
         ns: 'points',
         effect: 'points.hydraulic',
+        argNames: Object.freeze(['heightTex', 'diffuseTex', 'stride', 'quantize', 'inverse', 'inputWeight']),
         params: Object.freeze([
             Object.freeze({ param: 'stride', positionalIndex: 2, min: 1, max: 1000 }),
             Object.freeze({ param: 'inputWeight', positionalIndex: 5, min: 0, max: 100 })
         ])
     }),
-    lenia: Object.freeze({ ns: 'points', effect: 'points.lenia', params: Object.freeze([Object.freeze({ param: 'searchRadius', positionalIndex: 7, min: 5, max: 40 })]) }),
-    life: Object.freeze({ ns: 'points', effect: 'points.life', params: Object.freeze([Object.freeze({ param: 'matrixSeed', positionalIndex: 10, min: 0, max: 1000 })]) }),
-    physarum: Object.freeze({ ns: 'points', effect: 'points.physarum', params: Object.freeze([Object.freeze({ param: 'inputWeight', positionalIndex: 6, min: 0, max: 100 })]) }),
-    meshRender: Object.freeze({ ns: 'render', effect: 'render.meshRender', params: Object.freeze([Object.freeze({ param: 'shininess', positionalIndex: 15, min: 1, max: 256 })]) }),
-    renderLit3d: Object.freeze({ ns: 'render', effect: 'render.renderLit3d', params: Object.freeze([Object.freeze({ param: 'shininess', positionalIndex: 13, min: 1, max: 256 })]) }),
+    lenia: Object.freeze({
+        ns: 'points',
+        effect: 'points.lenia',
+        argNames: Object.freeze(['diffuseTex', 'muK', 'sigmaK', 'muG', 'sigmaG', 'repulsion', 'dt', 'searchRadius', 'depositAmount']),
+        params: Object.freeze([
+            Object.freeze({ param: 'searchRadius', positionalIndex: 7, min: 5, max: 40 })
+        ])
+    }),
+    life: Object.freeze({
+        ns: 'points',
+        effect: 'points.life',
+        argNames: Object.freeze(['diffuseTex', 'stateSize', 'typeCount', 'attractionScale', 'repulsionScale', 'minRadius', 'maxRadius', 'maxSpeed', 'friction', 'boundaryMode', 'matrixSeed', 'symmetricForces', 'useTypeColor']),
+        params: Object.freeze([
+            Object.freeze({ param: 'matrixSeed', positionalIndex: 10, min: 0, max: 1000 })
+        ])
+    }),
+    physarum: Object.freeze({
+        ns: 'points',
+        effect: 'points.physarum',
+        argNames: Object.freeze(['heightTex', 'diffuseTex', 'moveSpeed', 'turnSpeed', 'sensorAngle', 'sensorDistance', 'inputWeight', 'deposit', 'decay', 'resetState']),
+        aliases: Object.freeze({'fieldTex':'heightTex'}),
+        params: Object.freeze([
+            Object.freeze({ param: 'inputWeight', positionalIndex: 6, min: 0, max: 100 })
+        ])
+    }),
+    meshRender: Object.freeze({
+        ns: 'render',
+        effect: 'render.meshRender',
+        argNames: Object.freeze(['scale', 'offsetX', 'offsetY', 'offsetZ', 'rotateX', 'rotateY', 'rotateZ', 'viewScale', 'posX', 'posY', 'lightDirection', 'diffuseColor', 'diffuseIntensity', 'specularColor', 'specularIntensity', 'shininess', 'ambientColor', 'rimIntensity', 'rimPower', 'meshColor', 'bgColor', 'bgAlpha', 'wireframe']),
+        params: Object.freeze([
+            Object.freeze({ param: 'shininess', positionalIndex: 15, min: 1, max: 256 })
+        ])
+    }),
+    renderLit3d: Object.freeze({
+        ns: 'render',
+        effect: 'render.renderLit3d',
+        argNames: Object.freeze(['volumeSize', 'shape', 'threshold', 'invert', 'orbitSpeed', 'cameraPosition', 'bgColor', 'bgAlpha', 'lightDirection', 'diffuseColor', 'diffuseIntensity', 'specularColor', 'specularIntensity', 'shininess', 'rimIntensity', 'rimPower', 'ambientColor']),
+        params: Object.freeze([
+            Object.freeze({ param: 'shininess', positionalIndex: 13, min: 1, max: 256 })
+        ])
+    }),
     modPattern: Object.freeze({
         ns: 'synth',
         effect: 'synth.modPattern',
+        argNames: Object.freeze(['shape1', 'scale1', 'repeat1', 'shape2', 'scale2', 'repeat2', 'shape3', 'scale3', 'repeat3', 'blend', 'smoothing', 'animMode', 'speed']),
         params: Object.freeze([
             Object.freeze({ param: 'repeat1', positionalIndex: 2, min: 0, max: 20 }),
             Object.freeze({ param: 'repeat2', positionalIndex: 5, min: 0, max: 10 }),
             Object.freeze({ param: 'repeat3', positionalIndex: 8, min: 0, max: 5 })
         ])
     }),
-    osc2d: Object.freeze({ ns: 'synth', effect: 'synth.osc2d', params: Object.freeze([Object.freeze({ param: 'rotation', positionalIndex: 3, min: -180, max: 180 })]) })
+    osc2d: Object.freeze({
+        ns: 'synth',
+        effect: 'synth.osc2d',
+        argNames: Object.freeze(['oscType', 'freq', 'speed', 'rotation', 'seed']),
+        params: Object.freeze([
+            Object.freeze({ param: 'rotation', positionalIndex: 3, min: -180, max: 180 })
+        ])
+    })
 })
 
 function isPlainNumberSpan(tokens, startIndex, endIndex) {
@@ -1460,20 +1597,32 @@ function migrateDiscreteInts(text) {
             if (!searchOrder.includes(target.ns)) return
         }
 
+        // Mirror validator.js bindArguments: collect keyword-filled canonical slots first,
+        // then consume positional arguments in source order against unfilled slots.
+        const kwSlots = new Set()
+        const aliasMap = target.aliases || null
+        for (const item of span.items) {
+            if (!item.name) continue
+            const canonical = (aliasMap && aliasMap[item.name]) || item.name
+            kwSlots.add(canonical)
+        }
+        const unfilledSlots = target.argNames.filter((name) => !kwSlots.has(name))
+
         let posIndex = 0
         for (const item of span.items) {
-            let paramSpec = null
+            let paramName = null
             let astArg = null
             if (item.name) {
-                paramSpec = target.params.find((p) => p.param === item.name) || null
-                if (!paramSpec) continue
-                astArg = node.kwargs?.[paramSpec.param]
+                paramName = (aliasMap && aliasMap[item.name]) || item.name
+                astArg = node.kwargs?.[item.name] ?? node.kwargs?.[paramName]
             } else {
                 const currentPos = posIndex++
-                paramSpec = target.params.find((p) => p.positionalIndex === currentPos) || null
-                if (!paramSpec) continue
+                paramName = unfilledSlots[currentPos] ?? null
                 astArg = node.args?.[currentPos]
             }
+            if (!paramName) continue
+            const paramSpec = target.params.find((p) => p.param === paramName) || null
+            if (!paramSpec) continue
 
             if (!astArg || astArg.type !== 'Number') continue
             if (!isPlainNumberSpan(src.tokens, item.value, item.last)) continue

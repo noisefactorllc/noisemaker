@@ -26,6 +26,7 @@ import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import solidEffect from '../effects/synth/solid/definition.js'
 import seamlessEffect from '../effects/filter/seamless/definition.js'
 import tileEffect from '../effects/filter/tile/definition.js'
+import tetraCosineEffect from '../effects/filter/tetraCosine/definition.js'
 import lifeEffect from '../effects/points/life/definition.js'
 import pointsRenderEffect from '../effects/render/pointsRender/definition.js'
 import {
@@ -42,6 +43,7 @@ async function registerCatalogFixtureEffects() {
         ['synth/solid', solidEffect],
         ['filter/seamless', seamlessEffect],
         ['filter/tile', tileEffect],
+        ['filter/tetraCosine', tetraCosineEffect],
         ['points/life', lifeEffect],
         ['render/pointsRender', pointsRenderEffect],
     ]) {
@@ -414,6 +416,53 @@ test('migration revision 3 rewrites saved float literals on discrete int paramet
     const legRes = migrate(legacy)
     assert.equal(legRes.changed, false)
     assert.equal(legRes.source, legacy)
+})
+
+test('migration revision 3 binds mixed keyword and positional calls identically to the validator', () => {
+    // 1. Leading keyword shifts subsequent positionals into unfilled slots:
+    // tile args: [symmetry, scale, offsetX, offsetY, angle, repeat, aspectLens]
+    // symmetry: 0 fills slot 0 -> positionals fill scale(0), offsetX(0), offsetY(0), angle(10.4 -> 10), repeat(3.6 -> 4)
+    const tileMixed = migrate('search synth, filter\nsolid().tile(symmetry: 0, 0, 0, 0, 10.4, 3.6).write(o0)\nrender(o0)')
+    assert.match(tileMixed.source, /tile\(symmetry: 0, 0, 0, 0, 10, 4\)/)
+    const tileCompiled = compile(tileMixed.source)
+    assert.deepEqual(tileCompiled.diagnostics.filter((d) => d.severity === 'error'), [])
+    const tileStep = tileCompiled.plans[0].chain[1]
+    assert.equal(tileStep.args.angle, 10)
+    assert.equal(tileStep.args.repeat, 4)
+
+    // 2. Trailing keyword also claims its slot before positionals are bound:
+    const tileTrailing = migrate('search synth, filter\nsolid().tile(0, 0, 0, 10.4, 3.6, symmetry: 0).write(o0)\nrender(o0)')
+    assert.match(tileTrailing.source, /tile\(0, 0, 0, 10, 4, symmetry: 0\)/)
+
+    // 3. Leading keyword on tetraCosine must NOT round continuous offset (0.75) while rounding repeat if fractional:
+    // tetraCosine args: [colorMode, offsetR..offsetB, ampR..ampB, freqR..freqB, phaseR..phaseB, rotation, repeat, offset, alpha]
+    const tetraMixed = migrate(
+        'search synth, filter\n' +
+        'solid().tetraCosine(colorMode: 0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 1, 1, 0, 0.33, 0.67, 0, 1, 0.75).write(o0)\n' +
+        'render(o0)'
+    )
+    assert.match(tetraMixed.source, /tetraCosine\(colorMode: 0, 0\.5, 0\.5, 0\.5, 0\.5, 0\.5, 0\.5, 1, 1, 1, 0, 0\.33, 0\.67, 0, 1, 0\.75\)/)
+    const tetraCompiled = compile(tetraMixed.source)
+    assert.deepEqual(tetraCompiled.diagnostics, [])
+    assert.equal(tetraCompiled.plans[0].chain[1].args.offset, 0.75)
+
+    // 4. Same mixed tetraCosine with fractional repeat (2.6) rounds repeat to 3 and keeps offset 0.75:
+    const tetraMixedFrac = migrate(
+        'search synth, filter\n' +
+        'solid().tetraCosine(colorMode: 0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 1, 1, 0, 0.33, 0.67, 0, 2.6, 0.75).write(o0)\n' +
+        'render(o0)'
+    )
+    assert.match(tetraMixedFrac.source, /tetraCosine\(colorMode: 0, 0\.5, 0\.5, 0\.5, 0\.5, 0\.5, 0\.5, 1, 1, 1, 0, 0\.33, 0\.67, 0, 3, 0\.75\)/)
+
+    // 5. Element identity _id: does not consume a positional parameter slot:
+    // seamless args: [blendWidth, repeat, aspectLens]
+    const idMixed = migrate('search synth, filter\nsolid().seamless(_id: "s1", 0.25, 2.6).write(o0)\nrender(o0)')
+    assert.match(idMixed.source, /seamless\(_id: "s1", 0\.25, 3\)/)
+
+    // 6. Aliased keyword (points/flow fieldTex -> heightTex at slot 0) fills slot 0 so positionals shift cleanly:
+    // flow args: [heightTex, behavior, speed, behaviorScale, stride, ... , inputWeight]
+    const flowMixed = migrate('search synth, points, render\nsolid().write(o1)\npointsEmit().flow(fieldTex: read(o1), 0, 50, 1, 12.6, 0.5, 0.5, 0.2, 40.4).pointsRender().write(o0)\nrender(o0)')
+    assert.match(flowMixed.source, /flow\(fieldTex: read\(o1\), 0, 50, 1, 13, 0\.5, 0\.5, 0\.2, 40\)/)
 })
 
 test('catalog discrete-int check passes on live catalog and fails on mutation fixture', async () => {
