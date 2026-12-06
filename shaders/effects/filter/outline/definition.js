@@ -92,10 +92,6 @@ export default new Effect({
             "format": "rgba16f"
         }
     },
-    "tiling": "overlap",
-    "samplingRadius": {
-        "param": "thickness",
-        "renderScale": true,
-        "min": 1
-    }
+    "tiling": "none",
+    "tilingReason": "wraps Sobel border samples modulo full frame width and height via wrapCoord to the opposite edge (outlineSobel.glsl:17-25,65-66)"
 })

@@ -127,10 +127,5 @@ export default new Effect({
         }
     },
     "tiling": "overlap",
-    "samplingRadius": {
-        "param": "length",
-        "scale": 0.28,
-        "add": 3,
-        "max": 28
-    }
+    "samplingRadius": 24
 })

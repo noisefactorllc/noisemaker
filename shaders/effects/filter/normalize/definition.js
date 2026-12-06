@@ -71,5 +71,6 @@ export default new Effect({
         }
     },
     "defaultProgram": "search filter, synth\n\npattern(type: dots, smoothness: 0.2, fgColor: #c08060, bgColor: #304050)\n  .normalize()\n  .write(o0)",
-    "tiling": "exact"
+    "tiling": "none",
+    "tilingReason": "runs global min/max reduction passes (reduce1, reduce2, stats) across the full input frame"
 })

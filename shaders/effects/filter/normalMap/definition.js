@@ -22,6 +22,6 @@ export default new Effect({
             }
         }
     ],
-    "tiling": "overlap",
-    "samplingRadius": 1
+    "tiling": "none",
+    "tilingReason": "wraps Sobel border samples modulo full frame width and height via wrap_coord to the opposite edge (normalMap.glsl:141-142)"
 })

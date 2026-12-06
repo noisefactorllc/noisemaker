@@ -84,5 +84,6 @@ export default new Effect({
             }
         }
     ],
-    "tiling": "exact"
+    "tiling": "none",
+    "tilingReason": "remaps UV coordinates across the full frame via fract(st) at default x=3, y=3 (repeat.glsl:27,36)"
 })

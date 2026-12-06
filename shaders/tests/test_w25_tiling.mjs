@@ -34,10 +34,15 @@ const FIXTURE_EFFECTS = [
     'filter/kaleido',
     'filter/reindex',
     'filter/repeat',
+    'filter/grade',
+    'filter/strokes',
+    'filter/normalMap',
+    'filter/outline',
     'filter/degauss',
     'filter/normalize',
     'filter/fibers',
     'mixer/blendMode',
+    'mixer/distortion',
     'synth3d/noise3d',
     'render/renderLit3d',
 ]
@@ -364,18 +369,20 @@ test('computeProgramOverlap handles chains, branches, multipass effects, renderS
     assert.ok(readBeforeWrite.blockers.some(b => /before it is written/.test(b.reason)))
 
     // tiling: "none" effects (stateful, global-state reduction, whole-image remap, CPU overlay) all block tiling with reasons
-    for (const call of ['feedback()', 'kaleido()', 'reindex()', 'fibers()']) {
+    for (const call of ['feedback()', 'kaleido()', 'reindex()', 'fibers()', 'repeat()', 'normalize()', 'normalMap()', 'outline()']) {
         const res = computeProgramOverlap(`search synth, filter\nnoise().${call}.write(o0)\nrender(o0)`)
         assert.equal(res.canTile, false, `${call} must block tiling`)
         assert.equal(res.overlap, null)
         assert.ok(res.blockers.length > 0 && res.blockers[0].reason.length > 0)
     }
 
-    // GLSL tileOffset effects declared by GLSL capability: repeat() is exact, degauss() is overlap 256
-    const repeatRes = computeProgramOverlap('search synth, filter\nnoise().repeat().write(o0)\nrender(o0)')
-    assert.deepEqual({ canTile: repeatRes.canTile, overlap: repeatRes.overlap }, { canTile: true, overlap: 0 })
+    // GLSL tileOffset effects declared by GLSL capability: grade() is exact, degauss() is overlap 256, strokes() is overlap 24
+    const gradeRes = computeProgramOverlap('search synth, filter\nnoise().grade().write(o0)\nrender(o0)')
+    assert.deepEqual({ canTile: gradeRes.canTile, overlap: gradeRes.overlap }, { canTile: true, overlap: 0 })
     const degaussRes = computeProgramOverlap('search synth, filter\nnoise().degauss().write(o0)\nrender(o0)')
     assert.deepEqual({ canTile: degaussRes.canTile, overlap: degaussRes.overlap }, { canTile: true, overlap: 256 })
+    const strokesRes = computeProgramOverlap('search synth, filter\nnoise().strokes().write(o0)\nrender(o0)')
+    assert.deepEqual({ canTile: strokesRes.canTile, overlap: strokesRes.overlap }, { canTile: true, overlap: 24 })
 
     // Automated parameter takes worst-case bound
     const oscRadius = evaluateSamplingRadius(
