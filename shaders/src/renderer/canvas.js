@@ -3279,7 +3279,7 @@ export class CanvasRenderer {
                 legacyShadersOrigin: this._legacyShadersOrigin,
                 legacyShadersProvider: this._legacyShadersProvider,
             })
-            edition = createLegacyEdition(version, source, this._enums)
+            edition = createLegacyEdition(version, source, stdEnums)
             this._legacyEditions.set(version, edition)
         }
         if (!edition.manifest) {

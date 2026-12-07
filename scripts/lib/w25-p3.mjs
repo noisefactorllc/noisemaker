@@ -59,6 +59,67 @@ export function injectShadersPragma(dsl, version = '1') {
     return injected
 }
 
+const VALID_BACKENDS = new Set(['webgl2', 'webgpu'])
+const UNIFORM_ALLOWED_KEYS = new Set(['id', 'reason', 'backend'])
+
+/**
+ * Validate `uniformAllowedIds` entries. Every entry must be an object with a
+ * non-empty `id`, a non-empty `reason` explaining the measured reference frame,
+ * and an optional `backend` (`'webgl2'` or `'webgpu'`) scoping the allowance
+ * to a single backend. Bare string entries and empty reasons are refused.
+ */
+export function parseUniformAllowedEntries(rawEntries = []) {
+    if (!Array.isArray(rawEntries)) {
+        throw new Error('uniformAllowedIds must be an array')
+    }
+    const entries = []
+    const lookup = new Map()
+    for (const entry of rawEntries) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+            throw new Error(`uniformAllowedIds entry must be an object with id and reason (got ${JSON.stringify(entry)})`)
+        }
+        for (const key of Object.keys(entry)) {
+            if (!UNIFORM_ALLOWED_KEYS.has(key)) {
+                throw new Error(`Unknown key "${key}" in uniformAllowedIds entry for ${entry.id ?? '<missing id>'}`)
+            }
+        }
+        if (typeof entry.id !== 'string' || entry.id.trim().length === 0) {
+            throw new Error('uniformAllowedIds entry requires a non-empty string id')
+        }
+        if (typeof entry.reason !== 'string' || entry.reason.trim().length === 0) {
+            throw new Error(`uniformAllowedIds entry for ${entry.id} requires a non-empty reason`)
+        }
+        if (entry.backend !== undefined && !VALID_BACKENDS.has(entry.backend)) {
+            throw new Error(`uniformAllowedIds entry for ${entry.id} has invalid backend "${entry.backend}" (expected "webgl2" or "webgpu")`)
+        }
+        const key = `${entry.id}::${entry.backend ?? '*'}`
+        if (lookup.has(key)) {
+            throw new Error(`Duplicate uniformAllowedIds entry for ${entry.id} (${entry.backend ?? 'all backends'})`)
+        }
+        const normalized = {
+            id: entry.id,
+            reason: entry.reason,
+            ...(entry.backend ? { backend: entry.backend } : {}),
+        }
+        entries.push(normalized)
+        lookup.set(key, normalized)
+    }
+    return { entries, lookup }
+}
+
+/**
+ * Whether `caseId` is explicitly allowed to match a uniform 1.x reference frame
+ * on `backend` (`'webgl2'` or `'webgpu'`). Per-backend entries match only their
+ * declared backend.
+ */
+export function isUniformAllowed(p3, caseId, backend = null) {
+    const lookup = p3?.uniformAllowedLookup
+    if (!(lookup instanceof Map)) return false
+    if (lookup.has(`${caseId}::*`)) return true
+    if (backend && lookup.has(`${caseId}::${backend}`)) return true
+    return false
+}
+
 /**
  * Read `shaders/tests/fixtures/w25/p3-cases.json` and expand the full P3 case
  * list: all original 1.x regression corpus records (without `gamut`) with `shaders 1`,
@@ -133,16 +194,35 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
         webgl2Only: entry.backends?.length === 1 && entry.backends[0] === 'webgl2',
     }))
 
+    const { entries: uniformAllowedEntries, lookup: uniformAllowedLookup } = parseUniformAllowedEntries(config.uniformAllowedIds || [])
+    const corpusIds = new Set(corpusCases.map((c) => c.id))
+    const pushSubsetIds = config.pushSubsetIds || []
+    if (!Array.isArray(pushSubsetIds) || pushSubsetIds.length === 0) {
+        throw new Error('p3-cases.json must declare a non-empty pushSubsetIds array')
+    }
+    const pushSubsetSet = new Set()
+    for (const id of pushSubsetIds) {
+        if (typeof id !== 'string' || !corpusIds.has(id)) {
+            throw new Error(`Unknown pushSubsetIds entry "${id}" in ${manifestRel}`)
+        }
+        if (pushSubsetSet.has(id)) {
+            throw new Error(`Duplicate pushSubsetIds entry "${id}" in ${manifestRel}`)
+        }
+        pushSubsetSet.add(id)
+    }
+
     return {
         config,
         corpusCases,
         pinnedCases,
         gamutCase: config.gamutCase,
         acceptedDifferences: new Map((config.acceptedDifferences || []).map((d) => [d.id, d])),
-        uniformAllowedIds: new Set((config.uniformAllowedIds || []).map((entry) => (typeof entry === 'string' ? entry : entry.id))),
-        uniformAllowedReasons: new Map((config.uniformAllowedIds || [])
-            .filter((entry) => entry && typeof entry === 'object' && typeof entry.id === 'string')
-            .map((entry) => [entry.id, entry.reason || ''])),
+        uniformAllowedEntries,
+        uniformAllowedLookup,
+        uniformAllowedIds: new Set(uniformAllowedEntries.filter((e) => !e.backend).map((e) => e.id)),
+        uniformAllowedReasons: new Map(uniformAllowedEntries.map((e) => [e.backend ? `${e.id}:${e.backend}` : e.id, e.reason])),
+        pushSubsetIds: [...pushSubsetIds],
+        pushSubsetSet,
     }
 }
 

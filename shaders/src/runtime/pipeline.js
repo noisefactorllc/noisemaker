@@ -714,7 +714,8 @@ export class Pipeline {
         this._writeSurfaceKeys = []
         // Pre-allocated pass proxy for oscillator resolution (avoids per-frame object spread)
         this._oscillatorPassProxy = {
-            uniforms: {}
+            uniforms: {},
+            uniformSpecs: null
         }
         this._resolvedUniforms = {}  // Reused for oscillator resolution
         // Track render passes per frame
@@ -1172,14 +1173,13 @@ export class Pipeline {
         return false
     }
 
-    /**
-     * Production lifecycle hooks.
-     * Called after texture allocation, on resize, and on hot recompile (the
-     * same sites as initAsyncEffects()). Rebuilds the managed-effect map from
-     * the current graph and calls onInit() once per effect instance per
-     * pipeline lifetime — effects are registry singletons shared by nodes,
-     * and recompiles must not re-run onInit.
-     */
+    _getEffect(key, graph = this.graph) {
+        if (graph?.effectRegistry instanceof Map) {
+            return graph.effectRegistry.get(key)
+        }
+        return getEffect(key)
+    }
+
     /**
      * Run the onInit of every effect of `graph` that this pipeline has not
      * initialized yet, and change nothing else. A recompile calls it before it
@@ -1188,13 +1188,6 @@ export class Pipeline {
      * as they were. An effect whose onInit ran is not initialized again.
      * @param {object} graph - The candidate graph
      */
-    _getEffect(key, graph = this.graph) {
-        if (graph?.effectRegistry instanceof Map) {
-            return graph.effectRegistry.get(key)
-        }
-        return getEffect(key)
-    }
-
     runPendingLifecycleInits(graph) {
         const seen = new Set()
         for (const pass of graph?.passes ?? []) {
@@ -1208,6 +1201,14 @@ export class Pipeline {
         }
     }
 
+    /**
+     * Production lifecycle hooks.
+     * Called after texture allocation, on resize, and on hot recompile (the
+     * same sites as initAsyncEffects()). Rebuilds the managed-effect map from
+     * the current graph and calls onInit() once per effect instance per
+     * pipeline lifetime — effects are registry singletons shared by nodes,
+     * and recompiles must not re-run onInit.
+     */
     initLifecycleEffects() {
         if (!this.graph || !this.graph.passes) return
 
@@ -3989,7 +3990,10 @@ export class Pipeline {
         // evaluation uses the same absolute time, so seeking and export remain
         // independent of frame order.
         const resolved = evaluateAutomation(value, time, paramSpec, this.externalState)
-        if (!isLegacy1xEdition(this.graph) && paramSpec?.type === 'int') {
+        if (paramSpec?.type === 'int') {
+            if (isLegacy1xEdition(this.graph)) {
+                return paramSpec.hasChoices ? Math.round(resolved) : resolved
+            }
             const coerced = coerceDiscreteInt(resolved, { min: paramSpec.min, max: paramSpec.max })
             if (!coerced.ok) {
                 throw new RangeError(`Automation value for integer parameter must be finite and within |round(value)| < 2^24 (got ${resolved})`)
@@ -4051,6 +4055,7 @@ export class Pipeline {
         proxy.storageTextures = pass.storageTextures
         proxy.samplerTypes = pass.samplerTypes
         proxy.entryPoint = pass.entryPoint
+        proxy.uniformSpecs = pass.uniformSpecs
 
         // Swap uniform references (avoid copying values)
         const proxyUniforms = proxy.uniforms

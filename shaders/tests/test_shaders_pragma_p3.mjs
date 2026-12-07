@@ -8,7 +8,9 @@ import {
     REPO_ROOT,
     compareExactRgbaFrames,
     injectShadersPragma,
+    isUniformAllowed,
     loadP3Cases,
+    parseUniformAllowedEntries,
     resolveLineRelease,
 } from '../../scripts/lib/w25-p3.mjs'
 import {
@@ -219,4 +221,84 @@ test('loadP3Cases keeps pre-rename 1.x original DSLs for all 17 renamed parity c
     assert.ok(remapCase, 'missing P3 case parity/synth/remap')
     assert.match(remapCase.originalDsl, /\bzone0_tex:/, 'parity/synth/remap must retain 1.x zone0_tex:')
     assert.doesNotMatch(remapCase.originalDsl, /\bzone0Tex:/, 'parity/synth/remap must not pass 2.x zone0Tex: to 1.x')
+})
+
+test('uniformAllowedIds enforces per-backend scope for classic/edgy-fractal and rejects bare strings or missing reasons', () => {
+    const p3 = loadP3Cases(REPO_ROOT)
+
+    // Both-backend uniform 1.x references are admitted on both WebGL2 and WebGPU with non-empty reasons.
+    for (const id of ['classic/eyewiggle', 'classic/wily-refraction', 'curated/kllh1a']) {
+        assert.equal(isUniformAllowed(p3, id, 'webgl2'), true, `${id} webgl2`)
+        assert.equal(isUniformAllowed(p3, id, 'webgpu'), true, `${id} webgpu`)
+        assert.ok(p3.uniformAllowedReasons.get(id)?.length > 0, `${id} reason`)
+    }
+
+    // classic/edgy-fractal is allowed ONLY on WebGPU; WebGL2 stays strict.
+    assert.equal(isUniformAllowed(p3, 'classic/edgy-fractal', 'webgpu'), true)
+    assert.equal(isUniformAllowed(p3, 'classic/edgy-fractal', 'webgl2'), false)
+    assert.ok(p3.uniformAllowedReasons.get('classic/edgy-fractal:webgpu')?.length > 0)
+
+    const blackUniform = new Uint8Array([0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255])
+    const webgpuCmp = compareExactRgbaFrames(blackUniform, new Uint8Array(blackUniform), {
+        width: 2,
+        height: 2,
+        caseId: 'classic/edgy-fractal',
+        allowUniform: isUniformAllowed(p3, 'classic/edgy-fractal', 'webgpu'),
+    })
+    assert.equal(webgpuCmp.passed, true)
+    assert.equal(webgpuCmp.uniformRejected, false)
+
+    const webgl2Cmp = compareExactRgbaFrames(blackUniform, new Uint8Array(blackUniform), {
+        width: 2,
+        height: 2,
+        caseId: 'classic/edgy-fractal',
+        allowUniform: isUniformAllowed(p3, 'classic/edgy-fractal', 'webgl2'),
+    })
+    assert.equal(webgl2Cmp.passed, false)
+    assert.equal(webgl2Cmp.uniformRejected, true)
+
+    // Validation rejects bare strings, missing/empty reasons, unknown keys, bad backends, and duplicates.
+    assert.throws(() => parseUniformAllowedEntries(['classic/eyewiggle']), /must be an object/)
+    assert.throws(() => parseUniformAllowedEntries([{ id: 'classic/eyewiggle' }]), /non-empty reason/)
+    assert.throws(() => parseUniformAllowedEntries([{ id: 'classic/eyewiggle', reason: '   ' }]), /non-empty reason/)
+    assert.throws(() => parseUniformAllowedEntries([{ id: 'classic/eyewiggle', reason: 'ok', backend: 'metal' }]), /invalid backend/)
+    assert.throws(() => parseUniformAllowedEntries([{ id: 'classic/eyewiggle', reason: 'ok', extra: true }]), /Unknown key/)
+    assert.throws(() => parseUniformAllowedEntries([
+        { id: 'classic/edgy-fractal', backend: 'webgpu', reason: 'a' },
+        { id: 'classic/edgy-fractal', backend: 'webgpu', reason: 'b' },
+    ]), /Duplicate/)
+})
+
+test('pushSubsetIds is bounded and covers all affected cases and every pragma-isolated behavior', () => {
+    const p3 = loadP3Cases(REPO_ROOT)
+    const subsetCases = p3.corpusCases.filter((c) => p3.pushSubsetSet.has(c.id))
+    assert.equal(subsetCases.length, p3.pushSubsetIds.length)
+
+    const totalPairs = subsetCases.reduce((n, c) => n + c.backends.length, 0) +
+        p3.pinnedCases.reduce((n, c) => n + c.backends.length, 0)
+    assert.ok(totalPairs >= 40 && totalPairs <= 100, `expected bounded push subset pairs (40..100), got ${totalPairs}`)
+
+    const groups = new Set(subsetCases.map((c) => c.group))
+    assert.deepEqual([...groups].sort(), ['basics', 'classic', 'curated', 'parity'])
+
+    for (const requiredId of [
+        'curated/ayzavq',
+        'curated/lcu5gq',
+        'classic/eyewiggle',
+        'classic/wily-refraction',
+        'curated/kllh1a',
+        'classic/edgy-fractal',
+        'curated/7invow',
+        'parity/render/meshRender',
+        'parity/render/renderLit3d',
+        'parity/render/pointsRender',
+        'parity/render/pointsBillboardRender',
+        'parity/render/renderLandscape3d',
+        'parity/synth/reactionDiffusion',
+        'parity/points/life',
+        'parity/mixer/blendMode',
+        'parity/synth/remap',
+    ]) {
+        assert.ok(p3.pushSubsetSet.has(requiredId), `pushSubsetIds must include ${requiredId}`)
+    }
 })

@@ -19,7 +19,8 @@ Grammar
    HeaderDirective::= ShadersDirective | GamutDirective | SeedDirective | MigrationDirective   // Each at most once, in any order
    SearchDirective::= 'search' Namespace ( ',' Namespace )*
    Namespace      ::= Ident | Keyword
-   ShadersDirective ::= 'shaders' '1' ( '.' NonNegativeInt ( '.' NonNegativeInt )? )?
+   ShadersDirective ::= 'shaders' '1' ( '.' ShadersVersionPart ( '.' ShadersVersionPart )? )?
+   ShadersVersionPart ::= '0' | NonZeroDigit Digit*
    SeedDirective  ::= 'seed' Digit+
    GamutDirective ::= 'gamut' 'p3'
    MigrationDirective ::= 'migration' Digit+
@@ -82,6 +83,7 @@ Grammar
    Number         ::= Digit+ ( '.' Digit+ )? | '.' Digit+
    String         ::= '"' ( '\' AnyChar | [^"\\\n] )* '"' | "'" ( '\' AnyChar | [^'\\\n] )* "'" | '"""' .* '"""'
    Digit          ::= '0'…'9'
+   NonZeroDigit   ::= '1'…'9'
    OutputDigit    ::= '0'…'7'
    Letter         ::= 'A'…'Z' | 'a'…'z'
    Boolean        ::= 'true' | 'false'

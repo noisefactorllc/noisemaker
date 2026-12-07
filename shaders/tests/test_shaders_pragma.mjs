@@ -577,5 +577,115 @@ test('shaders 1 loads from(namespace, call(...)) targets and shares legacy parti
     assert.equal(renderInXyz, emitXyz, '1.x renderer must read the same global_xyz as pointsEmit without cooperatingGroups')
 })
 
+test('legacy 1.x WebGL2 truncates non-choice int uniforms like ToInt32 while WebGPU, choices ints, and 2.x keep Math.round', async () => {
+    const { Pipeline } = await import('../src/runtime/pipeline.js')
+    const { WebGL2Backend } = await import('../src/runtime/backends/webgl2.js')
+    const { WebGPUBackend } = await import('../src/runtime/backends/webgpu.js')
+
+    const uploadedWebGL2 = (shadersVersion, value, spec) => {
+        const calls = []
+        const fakeGl = {
+            FLOAT: 0x1406,
+            INT: 0x1404,
+            BOOL: 0x8B56,
+            FLOAT_VEC2: 0x8B50,
+            FLOAT_VEC3: 0x8B51,
+            FLOAT_VEC4: 0x8B52,
+            uniform1i: (loc, v) => calls.push({ loc, v }),
+        }
+        const backend = Object.create(WebGL2Backend.prototype)
+        backend.gl = fakeGl
+        const program = { uniforms: { speed: { location: 'loc_speed', type: fakeGl.INT } } }
+        const pass = {
+            id: 'pass0',
+            program: 'warp',
+            uniforms: { speed: value },
+            uniformSpecs: { speed: spec },
+        }
+        const pipeline = new Pipeline({ shaders: shadersVersion, passes: [pass], textures: new Map() }, backend)
+        const resolvedPass = pipeline.resolvePassUniforms(pass, 0)
+        backend.bindUniforms(resolvedPass, program, { graph: pipeline.graph, globalUniforms: {} })
+        assert.equal(calls.length, 1)
+        return calls[0].v
+    }
+
+    const uploadedWebGPU = (shadersVersion, value, spec) => {
+        const backend = Object.create(WebGPUBackend.prototype)
+        backend._byteLayoutBuffer = new ArrayBuffer(64)
+        backend._byteLayoutView = new DataView(backend._byteLayoutBuffer)
+        backend._byteLayoutBytes = new Uint8Array(backend._byteLayoutBuffer)
+        const pass = {
+            id: 'pass0',
+            program: 'warp',
+            uniforms: { speed: value },
+            uniformSpecs: { speed: spec },
+        }
+        const pipeline = new Pipeline({ shaders: shadersVersion, passes: [pass], textures: new Map() }, backend)
+        const resolvedPass = pipeline.resolvePassUniforms(pass, 0)
+        const bytes = backend.packUniformsWithByteLayout(resolvedPass.uniforms, [
+            { name: 'speed', offset: 0, type: 'int', components: 1, size: 4 },
+        ])
+        return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getInt32(0, true)
+    }
+
+    const nonChoiceSpec = { type: 'int', min: -10, max: 10 }
+    const choiceSpec = { type: 'int', hasChoices: true, min: -10, max: 10 }
+    const scaledAudio = (targetVal, spec) => {
+        const norm = (targetVal - spec.min) / (spec.max - spec.min)
+        return { type: 'Audio', band: 0, min: norm, max: norm }
+    }
+
+    const matrix = [
+        // [input, 1.x WebGL2 non-choice, 1.x WebGPU non-choice, 2.x WebGL2, 2.x WebGPU, 1.x WebGL2 choices]
+        [2.5, 2, 3, 3, 3, 3],
+        [1.5, 1, 2, 2, 2, 2],
+        [-1.5, -1, -1, -1, -1, -1],
+        [5.0, 5, 5, 5, 5, 5],
+        [-2.7, -2, -3, -3, -3, -3],
+    ]
+
+    for (const [val, exp1xGl, exp1xGpu, exp2xGl, exp2xGpu, exp1xChoicesGl] of matrix) {
+        // Direct float uniform values
+        assert.equal(uploadedWebGL2('1', val, nonChoiceSpec), exp1xGl, `1.x WebGL2 static non-choice ${val}`)
+        assert.equal(uploadedWebGPU('1', val, nonChoiceSpec), exp1xGpu, `1.x WebGPU static non-choice ${val}`)
+        assert.equal(uploadedWebGL2(null, val, nonChoiceSpec), exp2xGl, `2.x WebGL2 static non-choice ${val}`)
+        assert.equal(uploadedWebGPU(null, val, nonChoiceSpec), exp2xGpu, `2.x WebGPU static non-choice ${val}`)
+        assert.equal(uploadedWebGL2('1', val, choiceSpec), exp1xChoicesGl, `1.x WebGL2 static choices ${val}`)
+        assert.equal(uploadedWebGPU('1', val, choiceSpec), exp1xChoicesGl, `1.x WebGPU static choices ${val}`)
+
+        // Automated values via Pipeline.resolvePassUniforms (exercises _oscillatorPassProxy.uniformSpecs too)
+        const autoNonChoice = scaledAudio(val, nonChoiceSpec)
+        const autoChoice = scaledAudio(val, choiceSpec)
+        assert.equal(uploadedWebGL2('1', autoNonChoice, nonChoiceSpec), exp1xGl, `1.x WebGL2 automated non-choice ${val}`)
+        assert.equal(uploadedWebGPU('1', autoNonChoice, nonChoiceSpec), exp1xGpu, `1.x WebGPU automated non-choice ${val}`)
+        assert.equal(uploadedWebGL2(null, autoNonChoice, nonChoiceSpec), exp2xGl, `2.x WebGL2 automated non-choice ${val}`)
+        assert.equal(uploadedWebGPU(null, autoNonChoice, nonChoiceSpec), exp2xGpu, `2.x WebGPU automated non-choice ${val}`)
+        assert.equal(uploadedWebGL2('1', autoChoice, choiceSpec), exp1xChoicesGl, `1.x WebGL2 automated choices ${val}`)
+        assert.equal(uploadedWebGPU('1', autoChoice, choiceSpec), exp1xChoicesGl, `1.x WebGPU automated choices ${val}`)
+    }
+
+    // Exact filter/warp.speed [0, 5] audio automation cases matching curated/ayzavq (0.5 -> 2.5) and curated/lcu5gq (0.3 -> 1.5).
+    const warpSpeedSpec = { type: 'int', min: 0, max: 5 }
+    assert.equal(uploadedWebGL2('1', { type: 'Audio', band: 1, min: 0.5, max: 1.7 }, warpSpeedSpec), 2)
+    assert.equal(uploadedWebGPU('1', { type: 'Audio', band: 1, min: 0.5, max: 1.7 }, warpSpeedSpec), 3)
+    assert.equal(uploadedWebGL2('1', { type: 'Audio', band: 0, min: 0.3, max: 2.2 }, warpSpeedSpec), 1)
+    assert.equal(uploadedWebGPU('1', { type: 'Audio', band: 0, min: 0.3, max: 2.2 }, warpSpeedSpec), 2)
+})
+
+test('legacy 1.x edition enum store starts from standard language enums without 2.x effect choices', async () => {
+    const renderer = new CanvasRenderer({
+        legacyShadersProvider: {
+            '1': { manifest: {}, loadEffect: async () => null },
+        },
+    })
+    renderer._enums = {
+        oscKind: { sine: { type: 'Number', value: 0 } },
+        synth: { twoXOnlyEffect: { mode: { exclusive2x: { type: 'Number', value: 99 } } } },
+    }
+    const edition = await renderer._ensureLegacyEditionForDsl('1', 'search synth\nshaders 1\nrender(o0)')
+    assert.ok(edition.enumStore.frozen.oscKind, 'standard language enums must remain available in 1.x edition')
+    assert.equal(edition.enumStore.frozen.synth?.twoXOnlyEffect, undefined, '2.x effect choices must not leak into 1.x edition enum store')
+})
+
 // Keep import referenced even if no test adds a global effect directly.
 assert.equal(typeof registerEffect, 'function')

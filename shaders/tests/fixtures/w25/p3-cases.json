@@ -81,7 +81,65 @@
       "webgpu"
     ]
   },
-  "uniformAllowedIds": [],
+  "uniformAllowedIds": [
+    {
+      "id": "classic/eyewiggle",
+      "reason": "1.x reference renders uniform RGBA (127,127,127,255) on both WebGL2 and WebGPU; 2.x matches at epsilon 0."
+    },
+    {
+      "id": "classic/wily-refraction",
+      "reason": "1.x reference renders uniform RGBA (0,25,0,255) on both WebGL2 and WebGPU; 2.x matches at epsilon 0."
+    },
+    {
+      "id": "curated/kllh1a",
+      "reason": "1.x reference renders uniform RGBA (255,255,0,255) on both WebGL2 and WebGPU; 2.x matches at epsilon 0."
+    },
+    {
+      "id": "classic/edgy-fractal",
+      "backend": "webgpu",
+      "reason": "1.x WebGPU reference renders uniform RGBA (0,0,0,255) and 2.x matches at epsilon 0; WebGL2 renders non-uniform and stays strict."
+    }
+  ],
+  "pushSubsetIds": [
+    "curated/ayzavq",
+    "curated/lcu5gq",
+    "classic/eyewiggle",
+    "classic/wily-refraction",
+    "curated/kllh1a",
+    "classic/edgy-fractal",
+    "parity/filter/warp",
+    "curated/i7rwcw",
+    "parity/synth/reactionDiffusion",
+    "parity/synth/navierStokes",
+    "parity/points/physarum",
+    "parity/render/meshRender",
+    "parity/render/renderLit3d",
+    "parity/render/pointsRender",
+    "parity/render/pointsBillboardRender",
+    "parity/render/renderLandscape3d",
+    "parity/points/life",
+    "parity/points/heightGrid",
+    "parity/points/flow",
+    "parity/mixer/blendMode",
+    "parity/filter/adjust",
+    "parity/mixer/alphaMask",
+    "parity/synth/remap",
+    "parity/classicNoisedeck/effects",
+    "parity/classicNoisedeck/cellRefract",
+    "classic/cga-cybergrid",
+    "parity/synth/noise",
+    "parity/synth/perlin",
+    "parity/render/render3d",
+    "parity/render/renderCubemap3d",
+    "parity/filter/normalMap",
+    "parity/filter/polar",
+    "parity/synth/media",
+    "curated/7invow",
+    "curated/b5obsa",
+    "curated/9tnqbw",
+    "basics/noise",
+    "basics/noise-3d"
+  ],
   "acceptedDifferences": [],
   "originalDslOverrides": {
     "shaders/effects/filter/adjust/parity-case.json": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(tex: solid(color: #808080), maskMode: true).adjust(brightness: 1.2, contrast: 0.35, saturation: 0.8).write(o0)\nrender(o0)",

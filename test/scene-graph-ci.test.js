@@ -119,7 +119,7 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   assert.doesNotMatch(text, /STATIC_SITE_RELEASE_WORKFLOW|EXPORT_KIT_RELEASE_WORKFLOW|QUEUE_REPOSITORY|-f site=|\/dispatches\b/,
     'shaders-2x.yml dispatches no site, docs, export-kit or downstream release')
   const prerelease = jobBlock(text, 'prerelease')
-  assert.match(prerelease, /\n {4}needs: \[bundle, gpu-bundles, docs\]\n/, 'no prerelease without both bundle checks')
+  assert.match(prerelease, /\n {4}needs: \[bundle, gpu-bundles, gpu-pragma-p3, docs\]\n/, 'no prerelease without bundle and full pragma parity checks')
   // The bundle contract on the dist/ the bundle job builds, and its render
   // from the artifact on each GPU backend.
   assert.match(jobBlock(text, 'bundle'), /\n {6}run: node --test shaders\/tests\/test_portable_bundle_compat\.mjs\n/)
@@ -171,8 +171,17 @@ test('shaders-2x.yml keeps every main shader test across its CPU and GPU jobs', 
   }
   assert.match(jobBlock(line, 'gpu'), /\n {6}group: noisemaker-gpu\n/)
   const pragmaStep = jobBlock(line, 'gpu').match(/\n {4}- name: Verify 1\.x shaders pragma parity on both GPU backends\n([\s\S]*?)(?=\n {4}- name:|$)/)?.[1] ?? ''
-  assert.match(pragmaStep, /^ {6}run: npm run test:shaders:pragma:gpu$/m)
+  assert.match(pragmaStep, /^ {6}run: npm run test:shaders:pragma:gpu:push$/m)
   assert.doesNotMatch(pragmaStep, /^ {6}(if|continue-on-error):/m)
+  const pragmaFull = jobBlock(line, 'gpu-pragma-p3')
+  assert.match(pragmaFull, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/)
+  assert.match(pragmaFull, /\n {6}group: noisemaker-gpu\n/)
+  assert.match(pragmaFull, /\n {6}labels: \[noisemaker-gpu\]\n/)
+  assert.match(pragmaFull, /\n {4}timeout-minutes: 90\n/)
+  assert.match(pragmaFull, /persist-credentials: false/)
+  assert.match(pragmaFull, /run: npm ci --ignore-scripts/)
+  assert.match(pragmaFull, /^ {6}run: npm run test:shaders:pragma:gpu$/m)
+  assert.doesNotMatch(pragmaFull.replace(/^[\s\S]*?\n {4}steps:\n/, ''), /^ {6}(if|continue-on-error):/m)
 })
 
 test('Linux runs the shared GPU contracts while device-specific pins stay on the existing runner', () => {

@@ -15,6 +15,7 @@
  *
  * Usage:
  *   node shaders/tests/test_shaders_pragma_p3_render.mjs
+ *       [--subset full|push]
  *       [--backend webgl2|webgpu|both]
  *       [--group parity|basics|classic|curated|pinned|gamut]
  *       [--only <caseId>]
@@ -33,6 +34,7 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 import {
     REPO_ROOT,
     compareExactRgbaFrames,
+    isUniformAllowed,
     loadP3Cases,
     resolveLineRelease,
 } from '../../scripts/lib/w25-p3.mjs'
@@ -42,6 +44,10 @@ function flagValue(name) {
     return idx >= 0 ? process.argv[idx + 1] : null
 }
 
+const subsetFlag = flagValue('--subset') ?? 'full'
+if (subsetFlag !== 'full' && subsetFlag !== 'push') {
+    throw new Error(`Invalid --subset value "${subsetFlag}": expected "full" or "push"`)
+}
 const backendFlag = flagValue('--backend') ?? 'both'
 const allowedBackends = new Set(backendFlag === 'both' ? ['webgl2', 'webgpu'] : [backendFlag])
 const groupFilter = flagValue('--group')
@@ -69,7 +75,10 @@ console.log('P3 pinned releases:', JSON.stringify(
     Object.fromEntries(Object.entries(releases).map(([k, v]) => [k, { version: v.resolvedVersion, gitHash: v.gitHash }])),
 ))
 
-let selectedCases = [...p3.corpusCases, ...p3.pinnedCases]
+const baseCorpusCases = subsetFlag === 'push'
+    ? p3.corpusCases.filter((c) => p3.pushSubsetSet.has(c.id))
+    : p3.corpusCases
+let selectedCases = [...baseCorpusCases, ...p3.pinnedCases]
 if (groupFilter && groupFilter !== 'gamut') {
     selectedCases = selectedCases.filter((c) => c.group === groupFilter)
 } else if (groupFilter === 'gamut') {
@@ -311,7 +320,7 @@ try {
                     height: caseSpec.resolution[1],
                     caseId: caseSpec.id,
                     acceptedDifferences: p3.acceptedDifferences,
-                    allowUniform: p3.uniformAllowedIds.has(caseSpec.id) || caseSpec.allowUniform === true,
+                    allowUniform: isUniformAllowed(p3, caseSpec.id, backend) || caseSpec.allowUniform === true,
                 })
                 results.push({
                     id: caseSpec.id,
@@ -345,10 +354,12 @@ try {
         }
     }
 
+    let gamutExecuted = 0
     if (runGamutCheck) {
         const g = p3.gamutCase
         const rel = releases[g.pragmaVersion]
         for (const backend of g.backends.filter((b) => allowedBackends.has(b))) {
+            gamutExecuted++
             try {
                 const readOne = async (dsl) => {
                     const page = await browser.newPage({ viewport: { width: g.resolution[0], height: g.resolution[1] }, deviceScaleFactor: 1 })
@@ -385,13 +396,17 @@ try {
     }
 
     if (outPath) {
-        fs.writeFileSync(outPath, `${JSON.stringify({ releases, results, failures }, null, 2)}\n`)
+        fs.writeFileSync(outPath, `${JSON.stringify({ subset: subsetFlag, releases, results, failures }, null, 2)}\n`)
     }
     if (failures.length > 0) {
         console.error(`P3 FAILED (${failures.length} failures)`)
         process.exit(1)
     }
-    console.log(`P3 PASS: ${results.length} case-backend pairs verified at epsilon 0`)
+    if (results.length === 0 && gamutExecuted === 0) {
+        console.error('P3 FAILED: selection matched 0 case-backend pairs')
+        process.exit(1)
+    }
+    console.log(`P3 PASS (${subsetFlag}): ${results.length} case-backend pairs verified at epsilon 0${gamutExecuted ? `, ${gamutExecuted} gamut checks` : ''}`)
 } finally {
     try {
         await browser?.close()

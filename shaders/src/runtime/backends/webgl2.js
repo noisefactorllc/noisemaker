@@ -13,6 +13,7 @@ import { injectVertexClipGLSL } from '../../scene/camera-contract.js'
 import { WebGL2FrameExportAdapter } from './webgl2-frame-export.js'
 import { DISPLAY_P3, SRGB, configureWebGL2Canvas, gamutQuery, refuseScreenOutput } from '../color-output.js'
 import { DISPLAY_P3_GLSL, MEDIA_DISPLAY_P3_GLSL, decodesInDisplayP3, decodePhotoRgba8, rgba8UploadBytes } from '../display-p3-conversion.js'
+import { isLegacy1xEdition } from '../shaders-pragma.js'
 
 import { DIAGNOSTIC_CODES, DiagnosticCollector, ShaderDiagnostic, parseGLSLInfoLog } from './diagnostics.js'
 
@@ -2768,6 +2769,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const programUniforms = program.uniforms
         // A scene pass gives a typed array for a vector uniform (see _setUniform).
         const typedVectors = state.scenePasses === true
+        // Under the legacy 1.x edition on WebGL2, non-choice int uniforms keep
+        // 1.x WebIDL ToInt32 truncation instead of Math.round; choices ints and
+        // 2.x programs keep Math.round.
+        const legacy1x = isLegacy1xEdition(state?.graph)
 
         // Bind pass uniforms first (from DSL/effect defaults, includes resolved oscillators)
         if (pass.uniforms) {
@@ -2776,7 +2781,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 if (!uniform) continue
                 const value = pass.uniforms[name]
                 if (value === undefined || value === null) continue
-                this._setUniform(gl, uniform, value, typedVectors)
+                const truncateInt = legacy1x && !pass.uniformSpecs?.[name]?.hasChoices
+                this._setUniform(gl, uniform, value, typedVectors, truncateInt)
             }
         }
 
@@ -2790,7 +2796,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 if (!uniform) continue
                 const value = state.globalUniforms[name]
                 if (value === undefined || value === null) continue
-                this._setUniform(gl, uniform, value, typedVectors)
+                this._setUniform(gl, uniform, value, typedVectors, legacy1x)
             }
         }
     }
@@ -2920,7 +2926,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
      * only when `typedVectors` is set, which it is for a scene pass. For a pass
      * of an effect definition it is one value, the stable behaviour.
      */
-    _setUniform(gl, uniform, value, typedVectors = false) {
+    _setUniform(gl, uniform, value, typedVectors = false, truncateInt = false) {
         const loc = uniform.location
         switch (uniform.type) {
             case gl.FLOAT:
@@ -2931,6 +2937,13 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 }
                 break
             case gl.INT:
+                gl.uniform1i(
+                    loc,
+                    typeof value === 'boolean'
+                        ? (value ? 1 : 0)
+                        : (truncateInt ? (value | 0) : Math.round(value))
+                )
+                break
             case gl.BOOL:
                 gl.uniform1i(loc, typeof value === 'boolean' ? (value ? 1 : 0) : Math.round(value))
                 break

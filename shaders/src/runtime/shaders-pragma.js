@@ -15,7 +15,8 @@ import { withOpsMap, registerOp } from '../lang/ops.js'
 import { withParamAliasRegistry, registerParamAliases } from '../lang/paramAliases.js'
 import { withEffectAliasRegistry, registerEffectAlias } from '../lang/effectAliases.js'
 import { isStarterOp, withStarterOps, registerStarterOps } from '../lang/validator.js'
-import stdEnums, { createIsolatedEnumStore, mergeIntoIsolatedEnumStore, withEnumsStore } from '../lang/enums.js'
+import globalEnums, { createIsolatedEnumStore, mergeIntoIsolatedEnumStore, withEnumsStore } from '../lang/enums.js'
+import { stdEnums as baseStdEnums } from '../lang/std_enums.js'
 import { withEffectsMap, registerEffect } from './registry.js'
 import { Effect } from './effect.js'
 
@@ -123,7 +124,7 @@ export function extractShadersPragma(dsl) {
  * `paramAliases`, `effectAliases`, `starterOps`, `enums`, `loadedEffects`,
  * `loadingPromises`) is completely separate from 2.x's global registries.
  */
-export function createLegacyEdition(version, source, baseEnums = stdEnums) {
+export function createLegacyEdition(version, source, baseEnums = baseStdEnums) {
     return {
         version,
         source,
@@ -207,13 +208,15 @@ export function withLegacyEdition(edition, fn, { userEffects = null } = {}) {
     const addedUserKeys = []
     const addedUserOps = []
     const addedUserStarters = []
-    const prevUserEnum = Object.prototype.hasOwnProperty.call(edition.enumStore, 'user')
-        ? edition.enumStore.user
+    const prevMutableUser = Object.prototype.hasOwnProperty.call(edition.enumStore.mutable, 'user')
+        ? edition.enumStore.mutable.user
         : undefined
+    const prevFrozenEnums = edition.enumStore.frozen
     let touchedUserEnum = false
     if (userEffects instanceof Map) {
-        if (stdEnums.user && !Object.prototype.hasOwnProperty.call(edition.enumStore, 'user')) {
-            edition.enumStore.user = stdEnums.user
+        if (globalEnums?.user && !Object.prototype.hasOwnProperty.call(edition.enumStore.mutable, 'user')) {
+            edition.enumStore.mutable.user = globalEnums.user
+            edition.enumStore.frozen = { ...prevFrozenEnums, user: globalEnums.user }
             touchedUserEnum = true
         }
         for (const [id, effect] of userEffects) {
@@ -290,8 +293,9 @@ export function withLegacyEdition(edition, fn, { userEffects = null } = {}) {
         for (const key of addedUserOps) delete edition.ops[key]
         for (const key of addedUserStarters) edition.starterOps.delete(key)
         if (touchedUserEnum) {
-            if (prevUserEnum === undefined) delete edition.enumStore.user
-            else edition.enumStore.user = prevUserEnum
+            if (prevMutableUser === undefined) delete edition.enumStore.mutable.user
+            else edition.enumStore.mutable.user = prevMutableUser
+            edition.enumStore.frozen = prevFrozenEnums
         }
     }
 }

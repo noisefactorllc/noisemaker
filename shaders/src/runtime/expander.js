@@ -1046,7 +1046,7 @@ export function expand(compilationResult, options = {}) {
                         } else if (def.type === 'int' && def.choices) {
                             // Integer selectors must resolve to whole numbers in
                             // every shader pass and in CPU-side pass selection.
-                            pass.uniformSpecs[uniformName] = { type: 'int' }
+                            pass.uniformSpecs[uniformName] = { type: 'int', hasChoices: true }
                             if (Number.isFinite(def.min) && Number.isFinite(def.max)) {
                                 pass.uniformSpecs[uniformName].min = def.min
                                 pass.uniformSpecs[uniformName].max = def.max
@@ -1136,9 +1136,10 @@ export function expand(compilationResult, options = {}) {
                             // component ranges, so its bound components scale
                             // as they do under the parameter's own name.
                             const globalDef = effectDef.globals?.[globalRef]
-                            const range = globalDef?.type === 'vec3' &&
-                                pass.uniformSpecs?.[globalDef.uniform || globalRef]
-                            if (range) pass.uniformSpecs[uniformName] = range
+                            const existingSpec = pass.uniformSpecs?.[globalDef?.uniform || globalRef]
+                            if (existingSpec && (globalDef?.type === 'vec3' || (globalDef?.type === 'int' && !pass.uniformSpecs[uniformName]))) {
+                                pass.uniformSpecs[uniformName] = existingSpec
+                            }
                         }
                         // Look up the value from pipelineUniforms (includes defaults and DSL args)
                         if (pipelineUniforms[uniformName] !== undefined) {
