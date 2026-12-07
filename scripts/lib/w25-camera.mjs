@@ -517,6 +517,16 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
             },
         },
         textures: {},
+        cooperatingGroups: [
+            {
+                group: 'mesh',
+                role: 'reader',
+                resources: {
+                    global_mesh0_positions: 'read',
+                    global_mesh0_normals: 'read',
+                },
+            },
+        ],
         shaders: {
             clear: { glsl: clearGlsl, wgsl: clearWgsl },
             render: { vertex: vertGlsl, fragment: fragGlsl, wgsl },
