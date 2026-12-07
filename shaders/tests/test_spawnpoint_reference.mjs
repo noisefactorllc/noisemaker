@@ -18,12 +18,12 @@ const EXPECTED_REFERENCES = [
     {
         backend: 'WebGPU',
         filename: 'spawnpoint-webgpu-3600f.png',
-        sha256: '8d501204f6ada9094cc3b19205adee98e685d8df7e719b60fb63768046a581ba'
+        sha256: '70631d171a2ed23858e80759d0f1fad33094f11456d97e5be0771cf4bceca1b9'
     },
     {
         backend: 'WebGL2',
         filename: 'spawnpoint-webgl2-3600f.png',
-        sha256: '56d576f4da3d62b61d125d3f417a6bcb0f7f528f18b3af6c4426b2220ce1615d'
+        sha256: '7a053b22a6e523dd21ee4bc0e22b97f35777b4e18f7f905b26309f6cfb5240d7'
     }
 ]
 
