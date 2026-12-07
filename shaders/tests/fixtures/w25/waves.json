@@ -3787,7 +3787,6 @@
       "filter/clouds",
       "filter/directionalBlur",
       "filter/glowingEdge",
-      "filter/grade",
       "filter/pixels",
       "filter/sharpen",
       "filter/sobel",
