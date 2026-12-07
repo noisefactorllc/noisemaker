@@ -302,7 +302,7 @@ fn main(@builtin(position) position: vec4f) -> Outputs {
 
     // Output updated state
     return Outputs(
-        vec4f(pos, 0.0, 1.0),
+        vec4f(pos, 0.0, alive),
         vec4f(velocity, age, seed),
         outColor,
         vec4f(typeId, mass, 0.0, 1.0)

@@ -126,6 +126,36 @@ try {
             assert.equal(redAgents(toggled[2]), 0, `${backend}: ${effect} keeps no diffuse color after none`)
         }
 
+        // Colliding inputTex and diffuseTex color: when a living agent carries a
+        // diffuse color that matches inputTex at its position, baseColor() must keep
+        // the agent's original birth color instead of mistaking it for a respawn.
+        // Conversely, an actual respawn while diffuseTex is active must record the
+        // new birth color and restore it when diffuseTex returns to none.
+        const collideProgram = (effect, inputColor, diffuse, emitExtra = '') =>
+            `search synth, render, points\nsolid(color: #ff0000).write(o1)\nsolid(color: ${inputColor}).pointsEmit(stateSize: x64, layout: grid, attrition: 0${emitExtra}).${effect}(diffuseTex: ${diffuse}).write(o0)\nrender(o0)`
+        const greenAgents = colors => colors.filter((v, i) => i % 4 === 0 && v === 0 && colors[i + 1] === 255 && colors[i + 2] === 0).length
+        const blueAgents = colors => colors.filter((v, i) => i % 4 === 0 && v === 0 && colors[i + 1] === 0 && colors[i + 2] === 255).length
+        for (const effect of ['flow', 'hydraulic', 'dla', 'physarum', 'life', 'flock', 'physical', 'lenia']) {
+            const p1 = collideProgram(effect, '#00ff00', 'none')
+            const p2None = collideProgram(effect, '#ff0000', 'none')
+            const p2Diffuse = collideProgram(effect, '#ff0000', 'read(o1)')
+            const control = await page.evaluate(({ phases, effect }) => window.phases(phases, effect),
+                { phases: [[p1, 5], [p2None, 5], [p2None, 5]], effect })
+            const toggled = await page.evaluate(({ phases, effect }) => window.phases(phases, effect),
+                { phases: [[p1, 5], [p2Diffuse, 5], [p2None, 5]], effect })
+            assert.notDeepEqual(toggled[1], control[1], `${backend}: ${effect} colliding diffuse recolors agents`)
+            assert.deepEqual(toggled[2], control[2], `${backend}: ${effect} colliding diffuse preserves every living agent's birth color`)
+            assert.ok(greenAgents(toggled[2]) > 0, `${backend}: ${effect} keeps green birth color after colliding #ff0000 diffuse`)
+
+            const p2Respawn = collideProgram(effect, '#0000ff', 'read(o1)', ', resetState: true')
+            const p3AfterRespawn = collideProgram(effect, '#0000ff', 'none')
+            const respawned = await page.evaluate(({ phases, effect }) => window.phases(phases, effect),
+                { phases: [[p1, 3], [p2Respawn, 2], [p3AfterRespawn, 3]], effect })
+            assert.ok(redAgents(respawned[1]) > 0, `${backend}: ${effect} shows diffuse color while active during respawn`)
+            assert.ok(blueAgents(respawned[2]) > 0, `${backend}: ${effect} restores new respawn birth color after diffuse returns to none`)
+            assert.equal(greenAgents(respawned[2]), 0, `${backend}: ${effect} drops pre-respawn birth color after respawn during diffuse`)
+        }
+
         await read(dsl({ effect: 'flow', render: true }), 'flow', 'outRGBA')
         const defaultPixels = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
         await read(dsl({ effect: 'flow', params: 'diffuseTex: read(o1)', render: true }), 'flow', 'outRGBA')

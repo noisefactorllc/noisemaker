@@ -15,7 +15,6 @@ uniform float deviation;
 uniform float wander;
 
 // Input state from pipeline (from pointsEmit)
-uniform sampler2D inputTex; // Pipeline passthrough (for chainability)
 uniform sampler2D xyzTex;   // [x, y, z, alive]
 uniform sampler2D velTex;   // [vx, vy, vz, seed]
 uniform sampler2D rgbaTex;  // [r, g, b, a]
@@ -37,21 +36,14 @@ vec4 selectedDiffuse(vec2 uv) {
 uniform sampler2D baseColorTex;  // Agent color kept while a diffuse map is active
 layout(location = 3) out vec4 outBaseColor;
 
-// Color render/pointsEmit gives an agent spawned at pos.
-vec4 spawnColor(vec2 pos) {
-    ivec2 dims = textureSize(inputTex, 0);
-    vec4 sampled = texelFetch(inputTex, ivec2(pos * vec2(dims)), 0);
-    return sampled.a > 0.0 ? sampled : vec4(1.0);
-}
-
 // The agent's color without a diffuse map. baseColorTex keeps it (alpha > 0)
-// while a diffuse map is active and is cleared otherwise, so this is rgba
-// unless the agent still carries a diffuse color and has not respawned.
-vec4 baseColor(ivec2 coord, vec4 rgba, vec2 pos) {
+// while a diffuse map is active and is cleared otherwise. pointsEmit marks a
+// freshly spawned agent with xyz.w > 1.5 so respawns take the new birth color
+// without comparing rgba against inputTex.
+vec4 baseColor(ivec2 coord, vec4 rgba, float alive) {
+    if (alive > 1.5) return rgba;
     vec4 kept = texelFetch(baseColorTex, coord, 0);
-    if (kept.a == 0.0) return rgba;
-    vec4 spawnDelta = abs(round(rgba * 255.0) - round(clamp(spawnColor(pos), 0.0, 1.0) * 255.0));
-    return all(lessThanEqual(spawnDelta, vec4(1.0))) ? rgba : kept;
+    return kept.a == 0.0 ? rgba : kept;
 }
 
 vec4 keptBaseColor(vec4 base) {
@@ -104,7 +96,7 @@ void main() {
     vec4 xyz = texelFetch(xyzTex, coord, 0);
     vec4 vel = texelFetch(velTex, coord, 0);
     vec4 rgba = texelFetch(rgbaTex, coord, 0);
-    vec4 base = baseColor(coord, rgba, xyz.xy);
+    vec4 base = baseColor(coord, rgba, xyz.w);
     
     // Extract components
     float px = xyz.x;  // Position in normalized coords [0,1]
@@ -172,7 +164,7 @@ void main() {
         outRGBA = rgba;
         outBaseColor = keptBaseColor(base);
     } else {
-        outXYZ = vec4(px, py, pz, 1.0);
+        outXYZ = vec4(px, py, pz, alive);
         outVel = vec4(vx, vy, vz, seed_f);
         outRGBA = diffuseActive > 0.5 ? selectedDiffuse(outXYZ.xy) : base;
         outBaseColor = keptBaseColor(base);

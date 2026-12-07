@@ -295,7 +295,7 @@ void main() {
     age += 0.016;
     
     // Output updated state
-    outXYZ = vec4(pos, 0.0, 1.0);
+    outXYZ = vec4(pos, 0.0, alive);
     outVel = vec4(velocity, age, seed);
     
     if (diffuseActive > 0.5) {

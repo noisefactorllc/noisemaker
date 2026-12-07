@@ -130,12 +130,13 @@ fn main(@builtin(position) coord: vec4<f32>) -> Outputs {
         // vel.w = strideRand [-0.5,0.5] for stride variation
         let rotRand = hash(agentSeed + 100u);
         let strideRand = hash(agentSeed + 101u) - 0.5;
+        // w = 2.0 signals alive and freshly spawned this frame; cleared to 1.0 next frame
         return Outputs(
-            vec4<f32>(newPos, 1.0),
+            vec4<f32>(newPos, 2.0),
             vec4<f32>(0.0, 0.0, rotRand, strideRand),
             newCol
         );
     } else {
-        return Outputs(pPos, pVel, pCol);
+        return Outputs(vec4<f32>(pPos.xyz, 1.0), pVel, pCol);
     }
 }

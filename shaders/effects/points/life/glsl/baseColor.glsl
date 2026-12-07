@@ -7,24 +7,17 @@ precision highp int;
 uniform sampler2D xyzTex;
 uniform sampler2D rgbaTex;
 uniform sampler2D baseColorTex;
-uniform sampler2D inputTex;
 
 out vec4 fragColor;
 
-// Color render/pointsEmit gives an agent spawned at pos.
-vec4 spawnColor(vec2 pos) {
-    ivec2 dims = textureSize(inputTex, 0);
-    vec4 sampled = texelFetch(inputTex, ivec2(pos * vec2(dims)), 0);
-    return sampled.a > 0.0 ? sampled : vec4(1.0);
-}
-
 // The agent's color without an override. baseColorTex keeps it (alpha > 0)
-// across frames while alive and updates when an agent respawns at pos.
-vec4 baseColor(ivec2 coord, vec4 rgba, vec2 pos) {
+// across frames while alive. pointsEmit marks a freshly spawned agent with
+// xyz.w > 1.5 so respawns take the new birth color without comparing rgba
+// against inputTex.
+vec4 baseColor(ivec2 coord, vec4 rgba, float alive) {
+    if (alive > 1.5) return rgba;
     vec4 kept = texelFetch(baseColorTex, coord, 0);
-    if (kept.a == 0.0) return rgba;
-    vec4 spawnDelta = abs(round(rgba * 255.0) - round(clamp(spawnColor(pos), 0.0, 1.0) * 255.0));
-    return all(lessThanEqual(spawnDelta, vec4(1.0))) ? rgba : kept;
+    return kept.a == 0.0 ? rgba : kept;
 }
 
 void main() {
@@ -35,6 +28,6 @@ void main() {
         return;
     }
     vec4 rgba = texelFetch(rgbaTex, coord, 0);
-    vec4 base = baseColor(coord, rgba, xyz.xy);
+    vec4 base = baseColor(coord, rgba, xyz.w);
     fragColor = vec4(base.rgb, max(base.a, 1.0 / 255.0));
 }

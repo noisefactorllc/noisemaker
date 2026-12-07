@@ -135,11 +135,12 @@ void main() {
         // vel.w = strideRand [-0.5,0.5] for stride variation
         float rotRand = hash(agentSeed + 100u);
         float strideRand = hash(agentSeed + 101u) - 0.5;
-        outXYZ = vec4(newPos, 1.0);
+        // w = 2.0 signals alive and freshly spawned this frame; cleared to 1.0 next frame
+        outXYZ = vec4(newPos, 2.0);
         outVel = vec4(0.0, 0.0, rotRand, strideRand);
         outRGBA = newCol;
     } else {
-        outXYZ = pPos;
+        outXYZ = vec4(pPos.xyz, 1.0);
         outVel = pVel;
         outRGBA = pCol;
     }
