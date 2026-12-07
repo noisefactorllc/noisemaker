@@ -1,9 +1,9 @@
 Engine demos: the shader demo and the Classic Composer
 ======================================================
 
-`Open the shader demo <https://noisemaker.app/demo/shaders/>`_ | `Open the Classic Composer <https://noisemaker.app/demo/js/>`_
+`Open the shader demo <https://noisemaker.graphics/demo/shaders/>`_ | `Open the Classic Composer <https://noisemaker.graphics/demo/js/>`_
 
-noisemaker.app has two engine demos.
+noisemaker.graphics has two engine demos.
 They use different engines and different program formats:
 
 * The **shader demo** is an effect browser and DSL editor. It compiles DSL programs and renders them on the GPU.
@@ -67,10 +67,10 @@ Sources
 
 D2 and D3 point to noisemaker revision ``0f62657``.
 
-.. [D1] `Noisemaker demo index <https://demos.noisemaker.app/>`_.
+.. [D1] `Noisemaker demo index <https://demos.noisemaker.graphics/>`_.
 
 .. [D2] `Shader demo UI controller (demo-ui.js) <https://github.com/noisefactorllc/noisemaker/blob/0f626573624721a60d0fe7813f8e79ce4d463112/demo/shaders/lib/demo-ui.js>`_.
 
 .. [D3] `Classic Composer page (index.html) <https://github.com/noisefactorllc/noisemaker/blob/0f626573624721a60d0fe7813f8e79ce4d463112/demo/js/index.html>`_.
 
-.. [D4] `Live shader demo page <https://noisemaker.app/demo/shaders/>`_.
+.. [D4] `Live shader demo page <https://noisemaker.graphics/demo/shaders/>`_.

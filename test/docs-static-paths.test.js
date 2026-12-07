@@ -1,7 +1,7 @@
 /**
  * Docs static-asset path contract.
  *
- * docs.noisemaker.app is built with `sphinx-build -b dirhtml`, so every
+ * docs.noisemaker.graphics is built with `sphinx-build -b dirhtml`, so every
  * page except index lands one directory deep: composer-api.rst is served
  * as /composer-api/, not /composer-api.html.
  *

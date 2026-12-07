@@ -55,7 +55,7 @@ Runs on push/PR to ``main`` when ``shaders/``, ``scripts/``, ``demo/``, or relat
   6. Atomically updates the rolling ``/MAJOR/`` and ``/MAJOR.MINOR/`` symlinks to the new patch directory.
   7. Creates the ``vMAJOR.MINOR.PATCH`` annotated tag.
   8. Pushes the tag to this repository.
-- **Demo site deploy**: each qualifying push also builds and syncs the noisemaker.app demo site, which is separate from the shader CDN.
+- **Demo site deploy**: each qualifying push also builds and syncs the noisemaker.graphics demo site, which is separate from the shader CDN.
 
 There is no manual tagging step. There is no ``-SNAPSHOT`` release. Every commit that touches shader code produces a concrete, immutable patch release and a new ``v*`` tag.
 

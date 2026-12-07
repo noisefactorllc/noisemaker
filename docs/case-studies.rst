@@ -28,7 +28,7 @@ The HD4 page shows the start sequence in ``ChannelRenderer.compile()`` and the m
 Example apps
 ------------
 
-These are the six example apps on `demos.noisemaker.app <https://demos.noisemaker.app/>`_.
+These are the six example apps on `demos.noisemaker.graphics <https://demos.noisemaker.graphics/>`_.
 
 .. toctree::
    :maxdepth: 1

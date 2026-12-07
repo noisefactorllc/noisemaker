@@ -1,6 +1,6 @@
 name: Site
 
-# The site release workflow is the sole authority for noisemaker.app
+# The site release workflow is the sole authority for noisemaker.graphics
 # deploys. This workflow just fires its workflow_dispatch; the release
 # clones this repo at the pushed SHA, runs
 # `npm run bundle:site`, writes deployment-meta.json, and rsyncs
@@ -61,7 +61,7 @@ jobs:
         owner: noisefactorllc
         repositories: ${{ secrets.RELEASE_REPOSITORY }}
 
-    - name: Dispatch the site release for noisemaker.app
+    - name: Dispatch the site release for noisemaker.graphics
       env:
         GH_TOKEN: ${{ steps.app-token.outputs.token }}
         RELEASE_REPOSITORY: ${{ secrets.RELEASE_REPOSITORY }}

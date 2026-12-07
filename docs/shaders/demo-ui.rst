@@ -3,7 +3,7 @@ Demo UI
 
 The Noisemaker Shader Demo lets you explore GPU shader effects in the browser. It renders in real time with live parameter controls and a DSL code editor. It supports both WebGL 2 and WebGPU backends.
 
-View the hosted demo at https://noisemaker.app/demo/shaders/
+View the hosted demo at https://noisemaker.graphics/demo/shaders/
 
 What the Demo Does
 ------------------

@@ -147,7 +147,7 @@ Built-in effects in this repository declare the same Portable version 2
 ``definition.json`` format (instantiated by generated ``definition.js``
 modules), using host capabilities (:ref:`portable-capabilities`) where
 lifecycle behavior is needed. The
-`effect definition spec <https://docs.noisemaker.app/shaders/effects/>`_
+`effect definition spec <https://docs.noisemaker.graphics/shaders/effects/>`_
 is the reference, and the directories under ``shaders/portable/examples/``
 and ``shaders/effects/`` provide worked examples.
 
@@ -242,13 +242,13 @@ Give your model the context pack
 
 Machine-readable references ship with the project:
 
-- `llms.txt <https://noisemaker.app/llms.txt>`_ — the short public map:
+- `llms.txt <https://noisemaker.graphics/llms.txt>`_ — the short public map:
   what Noisemaker is, where the specs live, and the agent tooling.
-- `llms-full.txt <https://noisemaker.app/llms-full.txt>`_ — the full
+- `llms-full.txt <https://noisemaker.graphics/llms-full.txt>`_ — the full
   development contract for agents working in the codebase.
-- The `language spec <https://docs.noisemaker.app/shaders/language/>`_,
-  `pipeline spec <https://docs.noisemaker.app/shaders/pipeline/>`_, and
-  `effect definition spec <https://docs.noisemaker.app/shaders/effects/>`_.
+- The `language spec <https://docs.noisemaker.graphics/shaders/language/>`_,
+  `pipeline spec <https://docs.noisemaker.graphics/shaders/pipeline/>`_, and
+  `effect definition spec <https://docs.noisemaker.graphics/shaders/effects/>`_.
 - The Portable Effects Format specification, :ref:`portable-format`: version 2
   schema (``shaders/portable/portable-effect.schema.json``), shader
   requirements, parameters, capabilities, and worked examples under
@@ -270,6 +270,6 @@ Models can combine named effects from the library:
 - Julia or mandelbrot provides a fractal zoom.
 - Cellular automata and particle simulations produce organic growth.
 
-Browse the `effect library <https://noisemaker.app/demo/shaders/>`_ to see
+Browse the `effect library <https://noisemaker.graphics/demo/shaders/>`_ to see
 what the names mean. Ask your model to combine them. If a composition needs
 an effect that does not exist, write that effect.
