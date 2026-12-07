@@ -414,6 +414,19 @@
         "render/renderLit3d.translation",
         "render/renderLit3d.zoom"
       ]
+    },
+    {
+      "effectId": "synth/noise",
+      "commit": "55b9bf0811e1f8007eddaab9889976ddd61d1151",
+      "reason": "Merge classicNoisedeck/noise color modes into synth/noise: add hsv, oklab, and srgb colorMode choices plus hueRange and hueRotation parameters.",
+      "removed": [],
+      "added": [
+        "synth/noise.colorMode.hsv",
+        "synth/noise.colorMode.oklab",
+        "synth/noise.colorMode.srgb",
+        "synth/noise.hueRange",
+        "synth/noise.hueRotation"
+      ]
     }
   ]
 }
