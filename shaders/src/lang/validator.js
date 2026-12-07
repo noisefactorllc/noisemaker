@@ -1097,6 +1097,7 @@ export function validate(ast, options = {}) {
 
     const reportedAutomationCycles = new Set()
 
+    const isLegacy1x = typeof ast.shaders?.value === 'string' && /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/.test(ast.shaders.value)
     // Whether the program names scene() anywhere, as a call or as the value
     // of a `let`. Only such a program resolves the elements of its array
     // literals; in every other program substitute() leaves an array literal
@@ -2494,8 +2495,11 @@ export function validate(ast, options = {}) {
                 }
                 // Use the already-resolved isStarter, not getStarterInfo which uses the bare name
                 const starterHasInput = !!(isStarter && current !== null)
-                const fromInput = current
-                const authoredInputs = starterHasInput ? [] : null
+                if (starterHasInput && isLegacy1x) {
+                    pushDiag('S005', original)
+                }
+                const fromInput = starterHasInput && isLegacy1x ? null : current
+                const authoredInputs = starterHasInput && !isLegacy1x ? [] : null
                 const args = {}
                 // Sidecar map remembering the source form of each arg
                 // (e.g. 'array' when the source was a literal `[…]`).
@@ -3194,7 +3198,7 @@ export function validate(ast, options = {}) {
                 if (randomSources) { step.randomSources = randomSources }
                 if (authoredSeeds.length) { step.authoredSeeds = authoredSeeds }
                 if (inheritedSeeds) { step.inheritedSeeds = inheritedSeeds }
-                if (starterHasInput) {
+                if (starterHasInput && !isLegacy1x) {
                     step.inlineStarter = true
                     if (authoredInputs.length) { step.authoredInputs = authoredInputs }
                 }

@@ -80,6 +80,35 @@ function resolveGlobalSurfaceRef(name) {
 }
 
 /**
+ * Find globals deliberately shared by different effects in a chain.
+ * Used only under `shaders 1*` legacy editions, whose 1.x definitions predate
+ * explicit `cooperatingGroups` declarations.
+ */
+function collectGlobalTextureUsers(chain) {
+    const users = new Map()
+    const effects = new Set(chain.filter(step => !step.builtin && step.args?._skip !== true)
+        .map(step => getEffect(step.op)).filter(Boolean))
+    for (const effect of effects) {
+        const refs = [
+            ...Object.keys(effect.textures || {}),
+            ...Object.keys(effect.textures3d || {}),
+            ...Object.values(effect.globals || {}).map(spec => spec.default),
+            effect.outputTex, effect.outputTex3d, effect.outputGeo,
+            effect.outputXyz, effect.outputVel, effect.outputRgba
+        ]
+        for (const pass of effect.passes || []) {
+            refs.push(...Object.values(pass.inputs || {}), ...Object.values(pass.outputs || {}))
+        }
+        for (const ref of refs) {
+            if (typeof ref !== 'string' || !ref.startsWith('global_')) continue
+            if (!users.has(ref)) users.set(ref, new Set())
+            users.get(ref).add(effect)
+        }
+    }
+    return users
+}
+
+/**
  * Look up a declared cooperating-group resource entry on an effect definition.
  * Effects share a `global_*` texture only when they declare the same group and
  * resource in `cooperatingGroups`.
@@ -298,7 +327,9 @@ export function expand(compilationResult, options = {}) {
         const chainScopeId = `chain_${compilationResult.plans.indexOf(plan)}`
         const volumeSizeParam = `volumeSize_${chainScopeId}`
         let currentVolumeSizeParam = volumeSizeParam
-        const chainCooperatingGroups = collectChainCooperatingGroups(plan.chain, chainScopeId)
+        const chainCooperatingGroups = legacy1x ? new Map() : collectChainCooperatingGroups(plan.chain, chainScopeId)
+        const globalTextureUsers = legacy1x ? collectGlobalTextureUsers(plan.chain) : null
+        const seenEffects = legacy1x ? new Set() : null
         const seenPrivateGlobals = new Map() // private global_* name -> first nodeId that claimed chainScopeId
         const sizeParamOwners = new Map() // chain-scoped sizing param -> first node that sizes from it
 
@@ -588,8 +619,24 @@ export function expand(compilationResult, options = {}) {
                 return scope
             }
 
+            // Under shaders 1* legacy editions, definitions predate explicit cooperatingGroups;
+            // keep 1.x shared-global and particle-pipeline texture scoping intact.
+            const legacyInstanceScopeId = legacy1x
+                ? (stateKey ?? (seenEffects.has(effectDef) ? `${chainScopeId}_${nodeId}` : chainScopeId))
+                : null
+            if (legacy1x) seenEffects.add(effectDef)
+            const legacyOwnedTextures = legacy1x
+                ? new Set([
+                    ...Object.keys(effectDef.textures || {}),
+                    ...Object.keys(effectDef.textures3d || {}),
+                    ...(effectDef.passes || []).flatMap(pass => Object.values(pass.outputs || {}))
+                ])
+                : null
+
             const isDeclaredSharedGlobal = (texName) => findCooperatingGroupResource(effectDef, texName) !== null
-            const isPrivateGlobal = (texName) => !isDeclaredSharedGlobal(texName)
+            const isPrivateGlobal = (texName) => legacy1x
+                ? (legacyOwnedTextures.has(texName) && globalTextureUsers.get(texName)?.size === 1)
+                : !isDeclaredSharedGlobal(texName)
 
             // The first node to size private state from a param keeps the legacy
             // chain-scoped name; any other node, of the same or another effect, gets its own.
@@ -600,8 +647,17 @@ export function expand(compilationResult, options = {}) {
                     ? `${scopedParam}_${nodeId}` : scopedParam
             }
 
-            // Resolve a global_* texture name using explicit cooperatingGroups only.
+            // Resolve a global_* texture name using explicit cooperatingGroups on 2.x,
+            // or 1.x shared-global + particle-pipeline scoping under `shaders 1*`.
             const resolveGlobalTex = (texName) => {
+                if (legacy1x) {
+                    if (currentParticlePipelineId &&
+                        /^global_(xyz|vel|rgba|points_trail|life_data|[a-z]+_base_color)$/.test(texName)) {
+                        return `${texName}_${currentParticlePipelineId}`
+                    }
+                    const scope = isPrivateGlobal(texName) ? legacyInstanceScopeId : chainScopeId
+                    return `${texName}_${scope}`
+                }
                 const groupDecl = findCooperatingGroupResource(effectDef, texName)
                 if (groupDecl) {
                     if (groupDecl.group === 'particles') {
@@ -649,7 +705,7 @@ export function expand(compilationResult, options = {}) {
             const inlineBoundInputs = new Map()
             let inlineBoundVolume = false
             let inlineBoundGeo = false
-            if (step.inlineStarter && step.from !== null) {
+            if (!legacy1x && step.inlineStarter && step.from !== null) {
                 const prevNodeId = `node_${step.from}`
                 const upstream2d = textureMap.get(`${prevNodeId}_out`) ?? currentInput
                 const upstream3d = textureMap.get(`${prevNodeId}_out3d`) ?? currentInput3d

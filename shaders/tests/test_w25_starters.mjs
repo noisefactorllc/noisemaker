@@ -526,3 +526,62 @@ test('inline starter particle-surface seam forwards emitter inline inputs and is
     assert.equal(diffFlow.uniforms.fieldActive, 1)
     assert.equal(diffFlow.uniforms.diffuseActive, 1)
 })
+
+test('shaders 1 legacy edition preserves 1.x global texture sharing without cooperatingGroups and keeps S005 on inline starters', async () => {
+    const renderer = new CanvasRenderer({ canvas: null, width: 64, height: 64 })
+    const noopGlsl = '#version 300 es\nprecision highp float;\nuniform sampler2D inputTex;\nout vec4 fragColor;\nvoid main(){ fragColor = texelFetch(inputTex, ivec2(0), 0); }\n'
+    const noopWgsl = '@group(0) @binding(0) var inputTex: texture_2d<f32>;\n@fragment fn main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> { return textureLoad(inputTex, vec2<i32>(0), 0); }\n'
+    await renderer.registerPortableEffect({
+        format: 'noisemaker-portable-effect',
+        version: 2,
+        name: 'LegacyLoopWriter',
+        namespace: 'user',
+        func: 'legacyLoopWriter',
+        textures: { global_legacy_loop: { width: '100%', height: '100%', format: 'rgba16f' } },
+        globals: {},
+        passes: {
+            main: {
+                program: 'main',
+                inputs: { inputTex: 'inputTex', loopTex: 'global_legacy_loop' },
+                outputs: { fragColor: 'outputTex' },
+            },
+        },
+        shaders: { main: { glsl: noopGlsl, wgsl: noopWgsl } },
+    })
+    await renderer.registerPortableEffect({
+        format: 'noisemaker-portable-effect',
+        version: 2,
+        name: 'LegacyLoopReader',
+        namespace: 'user',
+        func: 'legacyLoopReader',
+        globals: {},
+        passes: {
+            main: {
+                program: 'main',
+                inputs: { inputTex: 'inputTex' },
+                outputs: { fragColor: 'global_legacy_loop' },
+            },
+        },
+        shaders: { main: { glsl: noopGlsl, wgsl: noopWgsl } },
+    })
+
+    // On 2.x without cooperatingGroups, matching global_* names stay isolated per node.
+    const { graph: g2x } = expandNoErrors(
+        'search synth, user\nsolid().legacyLoopWriter().legacyLoopReader().write(o0)\nrender(o0)'
+    )
+    const w2x = g2x.passes.find(p => p.effectFunc === 'legacyLoopWriter')
+    const r2x = g2x.passes.find(p => p.effectFunc === 'legacyLoopReader')
+    assert.notEqual(w2x.inputs.loopTex, r2x.outputs.fragColor, '2.x isolates undeclared global_* across effects')
+
+    // Under `shaders 1`, 1.x definitions without cooperatingGroups still share the chain global.
+    const { graph: g1x } = expandNoErrors(
+        'search synth, user\nshaders 1\nsolid().legacyLoopWriter().legacyLoopReader().write(o0)\nrender(o0)'
+    )
+    const w1x = g1x.passes.find(p => p.effectFunc === 'legacyLoopWriter')
+    const r1x = g1x.passes.find(p => p.effectFunc === 'legacyLoopReader')
+    assert.equal(w1x.inputs.loopTex, r1x.outputs.fragColor, 'shaders 1 shares undeclared global_* across cooperating 1.x effects')
+
+    // Under `shaders 1`, inline starters still produce S005 (2.x-only relaxation stays off 1.x).
+    const compiled1x = compile('search synth\nshaders 1\nnoise().solid().write(o0)\nrender(o0)')
+    assert.ok(compiled1x.diagnostics.some(d => d.code === 'S005'), 'shaders 1 keeps S005 on inline starters')
+})
