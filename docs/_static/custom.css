@@ -1069,3 +1069,17 @@ body[data-theme="dark"] .scene-viewer-status--error {
     border-radius: 0.25rem;
     padding: 0.125rem 0.25rem;
 }
+
+/* Unstable 2.x branch footer notice (_templates/page.html) */
+.nm-version-footer {
+    background: var(--color-background-secondary);
+    border-left: 4px solid var(--color-background-border);
+    color: var(--color-foreground-secondary);
+    padding: 0.5rem 1rem;
+    margin-bottom: 1.5rem;
+    line-height: 1.5;
+}
+
+.nm-version-footer code {
+    font-size: 0.9em;
+}

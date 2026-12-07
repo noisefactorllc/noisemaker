@@ -195,180 +195,20 @@
     }
 
     /**
-     * Get helper functions for DSL generation
-     */
-    function getHelpers() {
-        const isStarterEffect = NoisemakerShaders.isStarterEffect;
-        const hasTexSurfaceParam = NoisemakerShaders.hasTexSurfaceParam;
-        const is3dGenerator = NoisemakerShaders.is3dGenerator;
-        const is3dProcessor = NoisemakerShaders.is3dProcessor;
-        
-        const hasExplicitTexParam = NoisemakerShaders.hasExplicitTexParam || function(effect) {
-            if (!effect || !effect.instance || !effect.instance.globals) return false;
-            const texSpec = effect.instance.globals.tex;
-            return texSpec && texSpec.type === 'surface' && texSpec.default !== 'inputTex';
-        };
-        
-        const getVolGeoParams = NoisemakerShaders.getVolGeoParams || function(effect) {
-            if (!effect || !effect.instance || !effect.instance.globals) {
-                return { volParam: null, geoParam: null };
-            }
-            let volParam = null;
-            let geoParam = null;
-            for (const [key, spec] of Object.entries(effect.instance.globals)) {
-                if (spec.type === 'volume' && !volParam) volParam = key;
-                if (spec.type === 'geometry' && !geoParam) geoParam = key;
-            }
-            return { volParam, geoParam };
-        };
-        
-        return { isStarterEffect, hasTexSurfaceParam, is3dGenerator, is3dProcessor, hasExplicitTexParam, getVolGeoParams };
-    }
-
-    /**
-     * Build DSL source for an effect - matches demo/shaders patterns
+     * Build DSL source for an effect using the core bundle's UIController logic
      */
     function buildDslSource(effect) {
         if (!effect || !effect.instance) return '';
-
-        const { isStarterEffect, hasTexSurfaceParam, is3dGenerator, is3dProcessor, hasExplicitTexParam, getVolGeoParams } = getHelpers();
-
-        let searchNs = effect.namespace;
-        if (['filter', 'mixer'].includes(effect.namespace)) {
-            searchNs = `${effect.namespace}, synth`;
-        } else if (effect.namespace === 'points') {
-            searchNs = 'synth, points, render';
-        } else if (effect.namespace === 'render') {
-            searchNs = 'synth, filter, render';
-        }
-        const searchDirective = searchNs ? `search ${searchNs}\n\n` : '';
-        const funcName = effect.instance.func;
-
-        // Special case: pointsEmit and pointsRender must be paired
-        if (funcName === 'pointsEmit' || funcName === 'pointsRender') {
-            return `search points, synth, render\n\nnoise()\n  .pointsEmit()\n  .physical()\n  .pointsRender()\n  .write(o0)\n\nrender(o0)`;
-        }
-
-        // Points namespace behaviors need pointsEmit before and pointsRender after
-        if (effect.namespace === 'points') {
-            const pointsRenderArgs = funcName === 'attractor' ? 'viewMode: ortho' : '';
-            return `search points, synth, render\n\nnoise()\n  .pointsEmit()\n  .${funcName}()\n  .pointsRender(${pointsRenderArgs})\n  .write(o0)\n\nrender(o0)`;
-        }
-
-        const starter = isStarterEffect(effect);
-        const hasTex = hasTexSurfaceParam(effect);
-        const hasExplicitTex = hasExplicitTexParam(effect);
-        const { volParam, geoParam } = getVolGeoParams(effect);
-        const hasVolGeo = volParam && geoParam;
-
-        const noiseCall = 'noise(seed: 1, ridges: true)';
-
-        // 3D volume generators
-        if (is3dGenerator(effect)) {
-            if (hasVolGeo) {
-                return `search synth3d, filter3d, render\n\nnoise3d(volumeSize: x32)\n  .write3d(vol0, geo0)\n\n${funcName}(${volParam}: read3d(vol0, geo0), ${geoParam}: read3d(vol0, geo0))\n  .render3d()\n  .write(o0)\n\nrender(o0)`;
-            }
-            return `search synth3d, filter3d, render\n\n${funcName}()\n  .render3d()\n  .write(o0)\n\nrender(o0)`;
-        }
-
-        // Effects with explicit vol/geo parameters
-        if (hasVolGeo) {
-            return `search synth3d, filter3d, render\n\nnoise3d(volumeSize: x32)\n  .write3d(vol0, geo0)\n\n${funcName}(${volParam}: read3d(vol0, geo0), ${geoParam}: read3d(vol0, geo0))\n  .render3d()\n  .write(o0)\n\nrender(o0)`;
-        }
-
-        // Effects with explicit tex param
-        if (hasExplicitTex) {
-            if (starter) {
-                return `${searchDirective}${noiseCall}\n  .write(o0)\n\n${funcName}(tex: read(o0))\n  .write(o1)\n\nrender(o1)`;
-            } else {
-                return `${searchDirective}${noiseCall}\n  .write(o0)\n\nnoise(seed: 2, ridges: true)\n  .${funcName}(tex: read(o0))\n  .write(o1)\n\nrender(o1)`;
-            }
-        }
-
-        if (starter) {
-            if (hasTex) {
-                const sourceSurface = 'o0';
-                const outputSurface = 'o1';
-                return `${searchDirective}${noiseCall}\n  .write(${sourceSurface})\n\n${funcName}(tex: read(${sourceSurface}))\n  .write(${outputSurface})\n\nrender(${outputSurface})`;
-            }
-            return `${searchDirective}${funcName}()\n  .write(o0)\n\nrender(o0)`;
-        } else if (hasTex) {
-            return `${searchDirective}${noiseCall}\n  .write(o0)\n\nnoise(seed: 2, ridges: true)\n  .${funcName}(tex: read(o0))\n  .write(o1)\n\nrender(o1)`;
-        } else if (is3dProcessor(effect)) {
-            const renderSuffix = funcName === 'render3d' ? '' : '\n  .render3d()';
-            return `search synth3d, filter3d, render\n\nnoise3d(volumeSize: x32)\n  .${funcName}()${renderSuffix}\n  .write(o0)\n\nrender(o0)`;
-        } else {
-            return `${searchDirective}${noiseCall}\n  .${funcName}()\n  .write(o0)\n\nrender(o0)`;
-        }
+        const dslBuilder = Object.create(NoisemakerShaders.UIController.prototype);
+        dslBuilder._parameterValues = {};
+        return dslBuilder.buildDslSource(effect);
     }
 
     /**
      * Extract effect names from DSL for loading dependencies
      */
     function extractEffectNamesFromDsl(dsl, manifest) {
-        const effectsList = [];
-        if (!dsl || typeof dsl !== 'string') return effectsList;
-
-        const lines = dsl.split('\n');
-        let searchNamespaces = [];
-        
-        for (const line of lines) {
-            const trimmed = line.trim();
-            
-            if (trimmed.startsWith('search ')) {
-                searchNamespaces = trimmed.slice(7).split(',').map(s => s.trim());
-                continue;
-            }
-            
-            if (!trimmed || trimmed.startsWith('//')) continue;
-            
-            const callPattern = /\b([a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?)\s*\(/g;
-            let match;
-            
-            while ((match = callPattern.exec(trimmed)) !== null) {
-                const fullName = match[1];
-                let namespace = null;
-                let name = fullName;
-                
-                if (fullName.includes('.')) {
-                    const parts = fullName.split('.');
-                    namespace = parts[0];
-                    name = parts[1];
-                }
-                
-                const builtins = ['src', 'out', 'vec2', 'vec3', 'vec4'];
-                if (builtins.includes(name)) continue;
-                
-                if (!namespace && searchNamespaces.length > 0) {
-                    for (const ns of searchNamespaces) {
-                        const testId = `${ns}/${name}`;
-                        if (manifest[testId]) {
-                            namespace = ns;
-                            break;
-                        }
-                    }
-                }
-                
-                if (!namespace) {
-                    for (const ns of ['classicNoisedeck', 'filter', 'mixer', 'synth', 'sim']) {
-                        const testId = `${ns}/${name}`;
-                        if (manifest[testId]) {
-                            namespace = ns;
-                            break;
-                        }
-                    }
-                }
-                
-                if (namespace) {
-                    const effectId = `${namespace}/${name}`;
-                    if (!effectsList.find(e => e.effectId === effectId)) {
-                        effectsList.push({ effectId, namespace, name });
-                    }
-                }
-            }
-        }
-
-        return effectsList;
+        return NoisemakerShaders.extractEffectNamesFromDsl(dsl, manifest);
     }
 
     /**

@@ -1,0 +1,10 @@
+{% extends "!page.html" %}
+
+{% block footer %}
+{% if version and version.startswith('2.') %}
+<div class="nm-version-footer" role="note">
+  You're looking at Noisemaker's <code>2.x</code> documentation (unstable). For the stable 1.x release, see the <a href="/">1.x documentation</a>.
+</div>
+{% endif %}
+{{ super() }}
+{% endblock footer %}

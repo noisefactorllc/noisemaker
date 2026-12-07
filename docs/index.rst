@@ -78,7 +78,7 @@ Quick Start
 
 .. code-block:: javascript
 
-    const SHADER_CDN = 'https://shaders.noisedeck.app/1'
+    const SHADER_CDN = 'https://shaders.noisedeck.app/2'
 
     const { CanvasRenderer } = await import(`${SHADER_CDN}/noisemaker-shaders-core.esm.min.js`)
 

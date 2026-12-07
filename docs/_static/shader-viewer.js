@@ -319,195 +319,17 @@
             select.appendChild(optgroup);
         });
 
-        // Get helper functions from core bundle
-        const isStarterEffect = NoisemakerShaders.isStarterEffect;
-        const hasTexSurfaceParam = NoisemakerShaders.hasTexSurfaceParam;
-        const is3dGenerator = NoisemakerShaders.is3dGenerator;
-        const is3dProcessor = NoisemakerShaders.is3dProcessor;
-        
-        // These helpers may not be in older bundles, define inline as fallback
-        const hasExplicitTexParam = NoisemakerShaders.hasExplicitTexParam || function(effect) {
-            if (!effect || !effect.instance || !effect.instance.globals) {
-                return false;
-            }
-            const texSpec = effect.instance.globals.tex;
-            return texSpec && texSpec.type === 'surface' && texSpec.default !== 'inputTex';
-        };
-        const getVolGeoParams = NoisemakerShaders.getVolGeoParams || function(effect) {
-            if (!effect || !effect.instance || !effect.instance.globals) {
-                return { volParam: null, geoParam: null };
-            }
-            let volParam = null;
-            let geoParam = null;
-            for (const [key, spec] of Object.entries(effect.instance.globals)) {
-                if (spec.type === 'volume' && !volParam) {
-                    volParam = key;
-                }
-                if (spec.type === 'geometry' && !geoParam) {
-                    geoParam = key;
-                }
-            }
-            return { volParam, geoParam };
-        };
+        // Reuse the core bundle's DSL builder and effect extractor so docs
+        // examples stay aligned with the 2.x demo UI and effect catalog.
+        const dslBuilder = Object.create(NoisemakerShaders.UIController.prototype);
+        dslBuilder._parameterValues = {};
 
-        /**
-         * Extract effect names from DSL - copied exactly from demo-ui.js
-         */
-        function extractEffectNamesFromDsl(dsl, manifest) {
-            const effects = [];
-            if (!dsl || typeof dsl !== 'string') return effects;
-
-            const lines = dsl.split('\n');
-            let searchNamespaces = [];
-            
-            for (const line of lines) {
-                const trimmed = line.trim();
-                
-                if (trimmed.startsWith('search ')) {
-                    searchNamespaces = trimmed.slice(7).split(',').map(s => s.trim());
-                    continue;
-                }
-                
-                if (!trimmed || trimmed.startsWith('//')) continue;
-                
-                const callPattern = /\b([a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?)\s*\(/g;
-                let match;
-                
-                while ((match = callPattern.exec(trimmed)) !== null) {
-                    const fullName = match[1];
-                    let namespace = null;
-                    let name = fullName;
-                    
-                    if (fullName.includes('.')) {
-                        const parts = fullName.split('.');
-                        namespace = parts[0];
-                        name = parts[1];
-                    }
-                    
-                    const builtins = ['src', 'out', 'vec2', 'vec3', 'vec4'];
-                    if (builtins.includes(name)) continue;
-                    
-                    if (!namespace && searchNamespaces.length > 0) {
-                        for (const ns of searchNamespaces) {
-                            const testId = `${ns}/${name}`;
-                            if (manifest[testId]) {
-                                namespace = ns;
-                                break;
-                            }
-                        }
-                    }
-                    
-                    if (!namespace) {
-                        for (const ns of ['classicNoisedeck', 'filter', 'mixer', 'synth', 'sim']) {
-                            const testId = `${ns}/${name}`;
-                            if (manifest[testId]) {
-                                namespace = ns;
-                                break;
-                            }
-                        }
-                    }
-                    
-                    if (namespace) {
-                        const effectId = `${namespace}/${name}`;
-                        if (!effects.find(e => e.effectId === effectId)) {
-                            effects.push({ effectId, namespace, name });
-                        }
-                    }
-                }
-            }
-
-            return effects;
+        function buildDslSource(effect) {
+            return dslBuilder.buildDslSource(effect);
         }
 
-        /**
-         * Build DSL from effect - copied exactly from demo-ui.js buildDslSource()
-         * Simplified to use default values only (no _parameterValues)
-         */
-        function buildDslSource(effect) {
-            if (!effect || !effect.instance) {
-                return '';
-            }
-
-            // Build search directive
-            // Classic namespaces stay in their lane - no cross-namespace search
-            // Points effects need render namespace for pointsEmit/pointsRender
-            let searchNs = effect.namespace;
-            if (['filter', 'mixer'].includes(effect.namespace)) {
-                searchNs = `${effect.namespace}, synth`;
-            } else if (effect.namespace === 'points') {
-                searchNs = 'synth, points, render';
-            } else if (effect.namespace === 'render') {
-                searchNs = 'synth, filter, render';
-            }
-            const searchDirective = searchNs ? `search ${searchNs}\n\n` : '';
-            const funcName = effect.instance.func;
-
-            // Special case: pointsEmit and pointsRender must be paired together
-            if (funcName === 'pointsEmit' || funcName === 'pointsRender') {
-                return `search points, synth, render\n\nnoise()\n  .pointsEmit()\n  .physical()\n  .pointsRender()\n  .write(o0)\n\nrender(o0)`;
-            }
-
-            // Special case: points namespace behaviors need pointsEmit before and pointsRender after
-            if (effect.namespace === 'points') {
-                // Only attractor uses ortho viewMode (3D strange attractors)
-                const pointsRenderArgs = funcName === 'attractor' ? 'viewMode: ortho' : '';
-                return `search points, synth, render\n\nnoise()\n  .pointsEmit()\n  .${funcName}()\n  .pointsRender(${pointsRenderArgs})\n  .write(o0)\n\nrender(o0)`;
-            }
-
-            const starter = isStarterEffect(effect);
-            const hasTex = hasTexSurfaceParam(effect);
-            const hasExplicitTex = hasExplicitTexParam(effect);
-            const { volParam, geoParam } = getVolGeoParams(effect);
-            const hasVolGeo = volParam && geoParam;
-
-            // Standard noise starter call
-            const noiseCall = 'noise(seed: 1, ridges: true)';
-
-            // 3D volume generators
-            if (is3dGenerator(effect)) {
-                // If generator has vol/geo params, generate 3D input for seeding
-                if (hasVolGeo) {
-                    return `search synth3d, filter3d, render\n\nnoise3d(volumeSize: x32)\n  .write3d(vol0, geo0)\n\n${funcName}(${volParam}: read3d(vol0, geo0), ${geoParam}: read3d(vol0, geo0))\n  .render3d()\n  .write(o0)\n\nrender(o0)`;
-                }
-                return `search synth3d, filter3d, render\n\n${funcName}()\n  .render3d()\n  .write(o0)\n\nrender(o0)`;
-            }
-
-            // Effects with explicit vol/geo parameters (not pipeline inputs)
-            // Generate 3D input and pass to vol/geo params
-            if (hasVolGeo) {
-                return `search synth3d, filter3d, render\n\nnoise3d(volumeSize: x32)\n  .write3d(vol0, geo0)\n\n${funcName}(${volParam}: read3d(vol0, geo0), ${geoParam}: read3d(vol0, geo0))\n  .render3d()\n  .write(o0)\n\nrender(o0)`;
-            }
-
-            // Effects with explicit tex param (not inputTex default) - generate input
-            // Starters with explicit tex can stand alone; filters need to chain from input
-            if (hasExplicitTex) {
-                if (starter) {
-                    // Starter with explicit tex param - standalone chain
-                    return `${searchDirective}${noiseCall}\n  .write(o0)\n\n${funcName}(tex: read(o0))\n  .write(o1)\n\nrender(o1)`;
-                } else {
-                    // Filter with explicit tex param - chain from second noise
-                    return `${searchDirective}${noiseCall}\n  .write(o0)\n\nnoise(seed: 2, ridges: true)\n  .${funcName}(tex: read(o0))\n  .write(o1)\n\nrender(o1)`;
-                }
-            }
-
-            if (starter) {
-                if (hasTex) {
-                    // First chain writes to o0, effect reads from o0 and writes to o1
-                    const sourceSurface = 'o0';
-                    const outputSurface = 'o1';
-                    return `${searchDirective}${noiseCall}\n  .write(${sourceSurface})\n\n${funcName}(tex: read(${sourceSurface}))\n  .write(${outputSurface})\n\nrender(${outputSurface})`;
-                }
-                return `${searchDirective}${funcName}()\n  .write(o0)\n\nrender(o0)`;
-            } else if (hasTex) {
-                // First chain writes to o0, second chain writes through effect to o1
-                return `${searchDirective}${noiseCall}\n  .write(o0)\n\nnoise(seed: 2, ridges: true)\n  .${funcName}(tex: read(o0))\n  .write(o1)\n\nrender(o1)`;
-            } else if (is3dProcessor(effect)) {
-                // render3d IS the renderer - don't append another .render3d() call
-                const renderSuffix = funcName === 'render3d' ? '' : '\n  .render3d()';
-                return `search synth3d, filter3d, render\n\nnoise3d(volumeSize: x32)\n  .${funcName}()${renderSuffix}\n  .write(o0)\n\nrender(o0)`;
-            } else {
-                return `${searchDirective}${noiseCall}\n  .${funcName}()\n  .write(o0)\n\nrender(o0)`;
-            }
+        function extractEffectNamesFromDsl(dsl, manifest) {
+            return NoisemakerShaders.extractEffectNamesFromDsl(dsl, manifest);
         }
 
         async function selectEffect(effectPath) {
@@ -535,15 +357,24 @@
                 placeholderEntry.loaded = true;
                 currentEffect = placeholderEntry;
 
+                // Build DSL and discover dependencies so points controls match
+                // the renderer effect used by the program (pointsRender vs
+                // pointsBillboardRender).
+                const dsl = buildDslSource(currentEffect);
+                const effectsInDsl = extractEffectNamesFromDsl(dsl, renderer.manifest);
+
                 // Build controls - for points namespace, show controls for entire chain
                 paramsContainer.innerHTML = '';
                 const allUniforms = {};
                 const allUniformMaps = {};
                 
                 if (namespace === 'points') {
-                    // Load pointsEmit and pointsRender effects
+                    // Load pointsEmit and the active points renderer effect
+                    const pointsRenderId = effectsInDsl.some(e => e.effectId === 'render/pointsBillboardRender')
+                        ? 'render/pointsBillboardRender'
+                        : 'render/pointsRender';
                     const pointsEmitEffect = await renderer.loadEffect('render/pointsEmit');
-                    const pointsRenderEffect = await renderer.loadEffect('render/pointsRender');
+                    const pointsRenderEffect = await renderer.loadEffect(pointsRenderId);
                     
                     // Build controls for pointsEmit
                     const emitSection = document.createElement('div');
@@ -587,12 +418,21 @@
                     Object.assign(allUniforms, behaviorResult.values);
                     Object.assign(allUniformMaps, behaviorResult.uniformMap);
                     
-                    // Build controls for pointsRender
-                    // If behavior effect overrides viewMode, use that as the initial value
+                    // Build controls for points renderer without mutating the
+                    // shared effect definition's default viewMode.
                     const behaviorViewMode = currentEffect.instance.globals?.viewMode;
-                    if (behaviorViewMode && pointsRenderEffect.instance.globals?.viewMode) {
-                        // Override pointsRender's viewMode default with behavior's preference
-                        pointsRenderEffect.instance.globals.viewMode.default = behaviorViewMode.default;
+                    let pointsRenderInstance = pointsRenderEffect.instance;
+                    if (behaviorViewMode && pointsRenderInstance.globals?.viewMode) {
+                        pointsRenderInstance = {
+                            ...pointsRenderInstance,
+                            globals: {
+                                ...pointsRenderInstance.globals,
+                                viewMode: {
+                                    ...pointsRenderInstance.globals.viewMode,
+                                    default: behaviorViewMode.default
+                                }
+                            }
+                        };
                     }
                     
                     const renderSection = document.createElement('div');
@@ -602,7 +442,7 @@
                     renderSection.appendChild(renderHeader);
                     paramsContainer.appendChild(renderSection);
                     
-                    const renderResult = buildControlsForEffect(renderSection, pointsRenderEffect.instance, (newValues, uniformMap) => {
+                    const renderResult = buildControlsForEffect(renderSection, pointsRenderInstance, (newValues, uniformMap) => {
                         Object.assign(allUniforms, newValues);
                         Object.assign(allUniformMaps, uniformMap);
                         if (renderer._pipeline) {
@@ -633,9 +473,6 @@
                 // Dispose old pipeline before building new one - matches demo exactly
                 await renderer.dispose({ loseContext: false, resetCanvas: false });
 
-                // Build and run DSL - matches demo exactly
-                const dsl = buildDslSource(currentEffect);
-
                 // Update DSL overlay - wrap each line in a span for per-line background
                 if (dslOverlay) {
                     const lines = dsl.split('\n').filter(l => l.trim());
@@ -643,7 +480,6 @@
                 }
 
                 // Load any dependencies in the DSL - matches demo exactly
-                const effectsInDsl = extractEffectNamesFromDsl(dsl, renderer.manifest);
                 const effectIdsToLoad = effectsInDsl
                     .map(e => e.effectId)
                     .filter(id => !renderer.loadedEffects.has(id) && renderer.manifest[id]);
