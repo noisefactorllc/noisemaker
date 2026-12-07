@@ -1050,3 +1050,22 @@ body[data-theme="dark"] .scene-viewer-status--error {
         block-size: 340px;
     }
 }
+
+/* Version switcher (version-switcher.js) */
+.nm-version-switcher {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 var(--sidebar-item-spacing-horizontal) var(--sidebar-item-spacing-vertical);
+    font-size: var(--sidebar-item-font-size);
+    color: var(--color-sidebar-caption-text);
+}
+
+.nm-version-switcher select {
+    font: inherit;
+    color: var(--color-foreground-primary);
+    background: var(--color-background-primary);
+    border: 1px solid var(--color-background-border);
+    border-radius: 0.25rem;
+    padding: 0.125rem 0.25rem;
+}

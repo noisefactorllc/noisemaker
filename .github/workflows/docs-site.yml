@@ -1,7 +1,8 @@
 name: Docs site
 
 # The site release workflow is the sole authority for docs.noisemaker.app
-# deploys. This workflow just fires its workflow_dispatch; the release
+# deploys. This workflow just fires its workflow_dispatch. The release
+# publishes main (Noisemaker 1.x) at the site root and 2.x under /2.x/. It
 # clones this repo at the pushed SHA, builds
 # the Noisemaker bundles and the Sphinx HTML, writes
 # deployment-meta.json, and rsyncs docs/_build/html/ to
@@ -19,7 +20,7 @@ on:
       - 'docs/**'
       - '!docs/**/*.md'
   push:
-    branches: [ main ]
+    branches: [ main, 2.x ]
     paths:
       - '.github/workflows/docs-site.yml'
       - '.readthedocs.yaml'
@@ -153,7 +154,7 @@ jobs:
     name: Dispatch the site release
     runs-on: ubuntu-latest
     needs: verify
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.x'
 
     steps:
     - name: Check the release dispatch configuration
@@ -180,6 +181,7 @@ jobs:
 
     - name: Dispatch the site release for docs.noisemaker.app
       env:
+        SITE: ${{ github.ref == 'refs/heads/2.x' && 'noisemaker-docs-2x' || 'noisemaker-docs' }}
         GH_TOKEN: ${{ steps.app-token.outputs.token }}
         RELEASE_REPOSITORY: ${{ secrets.RELEASE_REPOSITORY }}
         STATIC_SITE_RELEASE_WORKFLOW: ${{ secrets.STATIC_SITE_RELEASE_WORKFLOW }}
@@ -187,6 +189,6 @@ jobs:
         gh workflow run "$STATIC_SITE_RELEASE_WORKFLOW" \
           --repo "$GITHUB_REPOSITORY_OWNER/$RELEASE_REPOSITORY" \
           --ref main \
-          -f site=noisemaker-docs \
+          -f site="$SITE" \
           -f sha=${{ github.sha }}
-        echo "Dispatched the site release for noisemaker-docs @ ${{ github.sha }}"
+        echo "Dispatched the site release for $SITE @ ${{ github.sha }}"
