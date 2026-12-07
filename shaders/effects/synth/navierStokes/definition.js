@@ -379,6 +379,10 @@ export default new Effect({
     "defaultProgram": "search synth\n\nnoise(\n  type: hermite,\n  ridges: true,\n  speed: 30,\n  colorMode: mono\n)\n  .write(o0)\n\nnavierStokes(\n  forceTex: read(o0),\n  dyeDecay: 98,\n  inputForce: 0.5,\n  inputIntensity: 10\n)\n  .write(o1)\n\nrender(o1)",
     "tiling": "none",
     "tilingReason": "reads previous-frame fluid simulation state (global_ns_*)",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "paramAliases": {
         "tex": "forceTex"
     }

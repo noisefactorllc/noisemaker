@@ -387,6 +387,7 @@ test('integer-math scan matches expectedFailures.integerMath and rejects fract(s
     assert.deepEqual(scan.failingIds, waves.scopeSets.integerMath.floatHashEffects)
     assert.deepEqual(waves.expectedFailures.integerMath, scan.failingIds)
     assert.equal(scan.failingIds.includes('synth/noise'), false)
+    assert.equal(scan.failingIds.includes('synth/navierStokes'), false)
 
     const ratchet = await validateW25Ratchet(REPO_ROOT, {
         checkFailures: { integerMath: scan.failingIds },

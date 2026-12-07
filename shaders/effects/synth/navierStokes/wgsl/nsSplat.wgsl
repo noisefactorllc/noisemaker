@@ -4,6 +4,8 @@
  * force and dye on subsequent frames. State is rgba16f so velocity is stored unencoded.
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     // data[0] = (resolution.x, resolution.y, _, seed)
     // data[1] = (speed, inputForce, inputDye, resetState)
@@ -17,22 +19,13 @@ struct Uniforms {
 
 const NUM_INIT_VORTICES : i32 = 9;
 
-fn hash11(x: f32) -> f32 {
-    return fract(sin(x * 12.9898) * 43758.5453);
-}
-
-fn hash22(p: vec2<f32>) -> vec2<f32> {
-    let q = vec2<f32>(dot(p, vec2<f32>(127.1, 311.7)), dot(p, vec2<f32>(269.5, 183.3)));
-    return fract(sin(q) * 43758.5453);
-}
-
 fn lum(c: vec3<f32>) -> f32 {
     return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 }
 
 @fragment
 fn main(@builtin(position) pos : vec4<f32>) -> @location(0) vec4<f32> {
-    let seedF = uniforms.data[0].w;
+    let seedI = i32(round(uniforms.data[0].w));
     let speed = uniforms.data[1].x;
     let inputForce = uniforms.data[1].y;
     let inputDye = uniforms.data[1].z;
@@ -51,12 +44,13 @@ fn main(@builtin(position) pos : vec4<f32>) -> @location(0) vec4<f32> {
     if (resetState || bufferEmpty) {
         var vel = vec2<f32>(0.0);
         var dye = 0.0;
+        let seedU = nm_seed_u32(seedI);
         for (var i: i32 = 0; i < NUM_INIT_VORTICES; i = i + 1) {
-            let idf = f32(i);
-            let c = hash22(vec2<f32>(idf * 7.31 + 1.0, seedF * 13.7 + idf));
+            let baseIdx = u32(i) * 4u;
+            let c = vec2<f32>(nm_rand_f32(seedU, baseIdx), nm_rand_f32(seedU, baseIdx + 1u));
             var sign = -1.0;
-            if (hash11(idf * 4.17 + seedF * 5.9) > 0.5) { sign = 1.0; }
-            let radius = 0.10 + 0.06 * hash11(idf * 2.11 + seedF);
+            if (nm_rand_f32(seedU, baseIdx + 2u) > 0.5) { sign = 1.0; }
+            let radius = 0.10 + 0.06 * nm_rand_f32(seedU, baseIdx + 3u);
 
             let d = uv - c;
             let r2 = dot(d, d);

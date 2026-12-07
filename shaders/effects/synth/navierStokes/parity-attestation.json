@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth/navierStokes",
-  "sourceHash": "7d82158d24bd7731fd0fe81c30fa78ab45871b6086dd2935a4ca07f80a39281b",
+  "sourceHash": "f2ef708ff6e31c759dc93bab6156d940ade27bd14d742e4ab02be138979c1689",
   "caseHash": "3c4d315db962f8c0b2373cce250cc747ae032f74faf15061172cac41d453db2c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 232
+      "uniqueColors": 235
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 232
+      "uniqueColors": 235
     }
   },
   "execution": {

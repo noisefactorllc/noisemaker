@@ -53,7 +53,7 @@ fn catmull4v(p0: vec4<f32>, p1: vec4<f32>, p2: vec4<f32>, p3: vec4<f32>, t: f32)
 @fragment
 fn main(@builtin(position) pos : vec4<f32>) -> @location(0) vec4<f32> {
     let resolution = uniforms.data[0].xy;
-    let smoothing = i32(uniforms.data[0].z);
+    let smoothing = i32(round(uniforms.data[0].z));
 
     let texSize = vec2<i32>(textureDimensions(canvasTex, 0));
     let texSizeF = vec2<f32>(texSize);
