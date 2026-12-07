@@ -53,6 +53,7 @@ import {
     treeEffectFileIds,
     treeEffectIds,
 } from '../../scripts/audit-portable-migration.mjs'
+import { readW25AwaitingSet, verifyAwaitingReplacement } from '../../scripts/lib/w25-waves.mjs'
 
 const baseline = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, BASELINE_RELATIVE), 'utf8'))
 const MAIN_COMMIT = 'a'.repeat(40)
@@ -60,6 +61,8 @@ const LINE_COMMIT = 'b'.repeat(40)
 const UNKNOWN_COMMIT = 'c'.repeat(40)
 
 let observed
+let awaiting = new Set()
+let awaitingChecks = {}
 
 // The fixture may include explained 2.x changes after Wave E closes. Resolve
 // their real ancestry without treating a 2.x explanation as a main commit.
@@ -82,6 +85,8 @@ function context(overrides = {}) {
     return {
         mergeBaseIds: baseline.effectIds,
         closed: migrationClosed,
+        awaiting,
+        awaitingChecks,
         commitOn: sha => ({
             main: sha === MAIN_COMMIT || onRealMain.has(sha),
             published: sha === MAIN_COMMIT || sha === baseline.sourceSha || onRealMain.has(sha),
@@ -109,6 +114,11 @@ before(async () => {
     const treeIds = treeEffectIds(REPO_ROOT)
     const { exportKinds, metadata } = await loadCatalog(REPO_ROOT, treeIds)
     observed = { treeIds, manifestIds: manifestEffectIds(REPO_ROOT), exportKinds, metadata }
+    awaiting = readW25AwaitingSet(REPO_ROOT)
+    awaitingChecks = {}
+    for (const id of awaiting) {
+        awaitingChecks[id] = await verifyAwaitingReplacement(REPO_ROOT, id)
+    }
 })
 
 test('the catalog at HEAD is the baseline: IDs, export kinds, metadata and choices, in order', () => {
@@ -118,6 +128,10 @@ test('the catalog at HEAD is the baseline: IDs, export kinds, metadata and choic
     assert.deepEqual(observed.exportKinds, baseline.exportKinds)
     assert.deepEqual(Object.keys(observed.metadata), baseline.effectIds)
     for (const id of baseline.effectIds) {
+        if (awaiting.has(id)) {
+            assert.equal(awaitingChecks[id]?.ok, true, `${id}: awaiting replacement failed: ${(awaitingChecks[id]?.errors || []).join('; ')}`)
+            continue
+        }
         assert.equal(firstDifference(observed.metadata[id], baseline.metadata[id]), null, id)
     }
     // Order and values, as entry lists: an object comparison alone ignores key order.
@@ -309,7 +323,7 @@ test('deleting one ID and inserting another, with the same number of entries, fa
 })
 
 test('changing an enum value fails', () => {
-    const [id, name, entries] = choicesOf(observed.metadata).find(([, , list]) => list.some(([, value]) => typeof value === 'number'))
+    const [id, name, entries] = choicesOf(observed.metadata).find(([effectId, , list]) => !awaiting.has(effectId) && list.some(([, value]) => typeof value === 'number'))
     const mutated = copy()
     const choices = mutated.metadata[id].definition.globals[name].choices
     const [key] = entries.find(([, value]) => typeof value === 'number')
@@ -319,7 +333,7 @@ test('changing an enum value fails', () => {
 })
 
 test('reordering choices fails, with the same keys and values', () => {
-    const [id, name, entries] = choicesOf(observed.metadata).find(([, , list]) => list.length >= 2)
+    const [id, name, entries] = choicesOf(observed.metadata).find(([effectId, , list]) => !awaiting.has(effectId) && list.length >= 2)
     const mutated = copy()
     const global = mutated.metadata[id].definition.globals[name]
     global.choices = Object.fromEntries([...entries].reverse())

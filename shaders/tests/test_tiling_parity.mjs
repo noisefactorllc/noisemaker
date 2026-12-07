@@ -10,6 +10,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
+import { readDefinitionJson } from '../../scripts/lib/portable-catalog.mjs'
 
 // An interrupted run must not leave the browser process tree behind:
 // Playwright's own SIGTERM handler closes its browsers but never exits, and
@@ -343,8 +344,9 @@ try {
 
     // Required WGSL mutation control: ignoring tileOffset on WGSL must compile cleanly and fail WebGPU comparison.
     {
-        const wgslPath = path.join(repoRoot, 'shaders/effects/synth/noise/wgsl/noise.wgsl')
-        const wgslSrc = fs.readFileSync(wgslPath, 'utf8')
+        const loadedNoise = readDefinitionJson(path.join(repoRoot, 'shaders/effects/synth/noise'), { catalog: true })
+        assert.deepEqual(loadedNoise.diagnostics, [], `synth/noise WGSL include expansion failed: ${loadedNoise.diagnostics.map(d => d.message).join('; ')}`)
+        const wgslSrc = loadedNoise.shaders.noise.wgsl
         const tileOffsetDecl = /\blet\s+tileOffset\s*=\s*uniforms\.data\[\d+\]\.xy;/
         assert.match(wgslSrc, tileOffsetDecl, 'synth/noise WGSL must bind tileOffset from uniforms')
         const mutatedWgsl = wgslSrc.replace(tileOffsetDecl, 'let tileOffset = vec2<f32>(0.0, 0.0);')

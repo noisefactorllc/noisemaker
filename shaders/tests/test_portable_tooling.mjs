@@ -186,6 +186,11 @@ test('each catalog effect that converts reads the same from its version 2 JSON a
             }
             const json = toPortablePackage(structuredClone(before))
             if (before.paramAliases !== undefined) json.paramAliases = before.paramAliases
+            const nativeJsonPath = path.join(dir, 'definition.json')
+            if (fs.existsSync(nativeJsonPath)) {
+                const nativeJson = JSON.parse(fs.readFileSync(nativeJsonPath, 'utf8'))
+                if (Array.isArray(nativeJson.includes) && nativeJson.includes.length > 0) json.includes = nativeJson.includes
+            }
             fs.writeFileSync(path.join(out, 'definition.json'), JSON.stringify(json, null, 4))
             const read = readDefinitionJson(out, { catalog: true })
             if (read.diagnostics.length) { refused[id] = 'does not load'; continue }
@@ -869,7 +874,7 @@ test('converting the catalog leaves the manifest, the strings, the effect lists 
     fs.mkdirSync(path.join(ROOT, 'node_modules/.cache'), { recursive: true })
     const root = fs.mkdtempSync(path.join(ROOT, 'node_modules/.cache/portable-catalog-'))
     try {
-        for (const part of ['shaders/effects', 'shaders/src', 'shaders/scripts', 'shaders/tests', 'scripts', 'share', 'vendor']) {
+        for (const part of ['shaders/effects', 'shaders/shared', 'shaders/src', 'shaders/scripts', 'shaders/tests', 'scripts', 'share', 'vendor']) {
             fs.cpSync(path.join(ROOT, part), path.join(root, part), { recursive: true })
         }
         const effectsRoot = path.join(root, 'shaders/effects')

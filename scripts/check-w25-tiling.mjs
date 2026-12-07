@@ -33,6 +33,7 @@ import {
     validateTilingDeclaration,
 } from '../shaders/src/index.js'
 import { mergeIntoEnums } from '../shaders/src/lang/enums.js'
+import { resolvePackageIncludes } from '../shaders/src/portable/includes.js'
 
 const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 
@@ -385,8 +386,26 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
 
                 // Required mutation fixture: ignoring tileOffset on WGSL must fail WebGPU.
                 if (backend === 'webgpu') {
+                    const noiseDefPath = path.join(repoRoot, 'shaders/effects/synth/noise/definition.json')
+                    const noiseDef = JSON.parse(fs.readFileSync(noiseDefPath, 'utf8'))
                     const wgslPath = path.join(repoRoot, 'shaders/effects/synth/noise/wgsl/noise.wgsl')
-                    const wgslSrc = fs.readFileSync(wgslPath, 'utf8')
+                    let wgslSrc = fs.readFileSync(wgslPath, 'utf8')
+                    const declaredIncludes = Array.isArray(noiseDef.includes) ? noiseDef.includes.filter(p => p.endsWith('.wgsl')) : []
+                    if (declaredIncludes.length > 0) {
+                        const fileMap = new Map()
+                        for (const incPath of declaredIncludes) {
+                            fileMap.set(incPath, fs.readFileSync(path.join(repoRoot, 'shaders', incPath)))
+                        }
+                        const resolved = resolvePackageIncludes({
+                            stageEntries: [{ stagePath: 'wgsl/noise.wgsl', language: 'wgsl', source: wgslSrc }],
+                            declaredIncludes,
+                            fileMap,
+                        })
+                        if (resolved.diagnostics.length > 0) {
+                            throw new Error(`WGSL tileOffset mutation include expansion failed: ${resolved.diagnostics.map(d => d.message).join('; ')}`)
+                        }
+                        wgslSrc = resolved.expandedByStagePath.get('wgsl/noise.wgsl')
+                    }
                     const tileOffsetDecl = /\blet\s+tileOffset\s*=\s*uniforms\.data\[\d+\]\.xy;/
                     const mutatedWgsl = wgslSrc.replace(tileOffsetDecl, 'let tileOffset = vec2<f32>(0.0, 0.0);')
                     if (mutatedWgsl === wgslSrc) {

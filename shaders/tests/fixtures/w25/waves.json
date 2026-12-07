@@ -3386,7 +3386,7 @@
   "waves": {
     "A": [
       "filter/feedback",
-      "filter/repeat",
+      "filter/grade",
       "points/physical",
       "synth/navierStokes",
       "synth/noise",
@@ -3419,7 +3419,6 @@
       "filter/fxaa",
       "filter/glowingEdge",
       "filter/glyphMap",
-      "filter/grade",
       "filter/grain",
       "filter/grime",
       "filter/halftone",
@@ -3457,6 +3456,7 @@
       "filter/prismaticAberration",
       "filter/reindex",
       "filter/relief",
+      "filter/repeat",
       "filter/reverb",
       "filter/ridge",
       "filter/rotate",

@@ -169,13 +169,18 @@ async function main() {
         console.log('\nBuilding core runtime...')
         await buildCoreBundle()
 
-        // Copy manifest to dist/shaders/effects/ for bundle mode
+        // Copy manifest to dist/shaders/effects/ for bundle mode, omitting build-time
+        // `includes` because effect mini-bundles already inline expanded shared shaders.
         const manifestSrc = path.join(shadersDir, 'effects', 'manifest.json')
         const manifestDestDir = path.join(distDir, 'effects')
         const manifestDest = path.join(manifestDestDir, 'manifest.json')
         if (fs.existsSync(manifestSrc)) {
             fs.mkdirSync(manifestDestDir, { recursive: true })
-            fs.copyFileSync(manifestSrc, manifestDest)
+            const manifest = JSON.parse(fs.readFileSync(manifestSrc, 'utf8'))
+            for (const entry of Object.values(manifest)) {
+                if (entry && typeof entry === 'object') delete entry.includes
+            }
+            fs.writeFileSync(manifestDest, `${JSON.stringify(manifest, null, 2)}\n`)
             console.log('  ✓ manifest.json copied to dist/shaders/effects/')
         }
 

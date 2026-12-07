@@ -39,7 +39,7 @@ export const CAMERA_RENDERER_IDS = [
 
 export const WAVE_A_IDS = [
     'filter/feedback',
-    'filter/repeat',
+    'filter/grade',
     'points/physical',
     'synth/navierStokes',
     'synth/noise',
