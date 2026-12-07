@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "points/buddhabrot",
-  "sourceHash": "9dced76c89733f283ff1e31f9438c10f12b0c3d3fb528edeb418ccc71a48e6b6",
+  "sourceHash": "035f63a8bf2f9f7ce80a3d1e3809006bd80c089601197bf38a8fbba05bb455f5",
   "caseHash": "ae8e124b86fee60fb8b0e74b8d2787eda05e9c846d0bf555f9fcf8ab3068c3ac",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4095
+      "uniqueColors": 4093
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4095
+      "uniqueColors": 4093
     }
   },
   "execution": {

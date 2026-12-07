@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/cellRefract",
-  "sourceHash": "0e7a02e0fad54098ce80000d9ed15dc079ab832b12f5a177c029c7fed9cabc24",
+  "sourceHash": "d80d044d027a7d7ec2c7880c2df9a926fe53625461b09e8174675d3f98eb43e0",
   "caseHash": "d7c28ab52a31a6475885af93a05835131174ebf91438e8ba6e0131f9480f4af8",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2677
+      "uniqueColors": 2676
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2677
+      "uniqueColors": 2676
     }
   },
   "execution": {

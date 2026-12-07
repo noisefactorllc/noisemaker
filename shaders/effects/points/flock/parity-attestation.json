@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "points/flock",
-  "sourceHash": "17da3faece31eca05b4751d73b50fef723d0716c64582fd05cd9f726dcf712bc",
+  "sourceHash": "7599fd831ee91f06b0fe81d1068c60c89a1ce918dd181fc0b7002280621221ff",
   "caseHash": "d886889efdb3e55d67907f723e8ee2846e7c2a8e039388ecdca7f3164813e074",
   "resolution": [
     64,
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4096,
+      "nonzeroRgbPixels": 4088,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3785
+      "uniqueColors": 3626
     },
     "webgpu": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4096,
+      "nonzeroRgbPixels": 4088,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3785
+      "uniqueColors": 3626
     }
   },
   "execution": {

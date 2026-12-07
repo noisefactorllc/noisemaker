@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "points/lenia",
-  "sourceHash": "879c8a93a82804a9c9bc7f0bb7ed20ba51dcb862212cb57cadfd19143f60de8c",
+  "sourceHash": "5ccf1cf87a05d0112e9968dc6f4943db42dbcfafa773bc45f638d5753bdd8cb9",
   "caseHash": "d5226ec35c0af9acb1436700983b698b774eb88c8f27c6c7b5439e39c4336143",
   "resolution": [
     64,
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4095,
+      "nonzeroRgbPixels": 4083,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3763
+      "uniqueColors": 3642
     },
     "webgpu": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4095,
+      "nonzeroRgbPixels": 4083,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3763
+      "uniqueColors": 3642
     }
   },
   "execution": {

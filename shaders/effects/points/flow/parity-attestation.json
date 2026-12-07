@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "points/flow",
-  "sourceHash": "0f06e097a44758a1dfe6722601275a6618626606cdcc238de255b58ca8606944",
+  "sourceHash": "e5f1565b0d8f213ee1b44875cdad7859b8134a27a0fb654961e108a37e0bc111",
   "caseHash": "1c60c0ac2b3eeb6dc6ce134de23b0eec28df99e37e947a24d6959956012b003b",
   "resolution": [
     64,
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4096,
+      "nonzeroRgbPixels": 4086,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3752
+      "uniqueColors": 3618
     },
     "webgpu": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4096,
+      "nonzeroRgbPixels": 4086,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3752
+      "uniqueColors": 3618
     }
   },
   "execution": {

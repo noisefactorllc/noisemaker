@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/repeat",
-  "sourceHash": "c0e77ee60ec47d1549e77e68169e05f4f6782a18740f61b404d16e36099ce3d8",
+  "sourceHash": "bd53e77b81949ff8a5f91e2e083176c0470cd39a4d0acc98590ca93db968fddd",
   "caseHash": "b6d23b612c4db88de13f632d63850f3dfa6a4f8b9c5020183314cf998d919f09",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4096
+      "uniqueColors": 4093
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4096
+      "uniqueColors": 4093
     }
   },
   "execution": {

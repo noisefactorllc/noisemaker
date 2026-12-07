@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "render/pointsEmit",
-  "sourceHash": "71f3fab47f2cfac991a389ba61385ae32a929872803f180302ecf5a78fa3fb4d",
+  "sourceHash": "d32b3a85752f49d24e989dabbcc0b296a03b352c16fe7a8cedccf831400bd951",
   "caseHash": "ef0356bbbf2083c57a361be75ac710ea350d43655850045794374032913edc7f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4095
+      "uniqueColors": 4093
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4095
+      "uniqueColors": 4093
     }
   },
   "execution": {

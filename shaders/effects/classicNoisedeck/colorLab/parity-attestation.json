@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "classicNoisedeck/colorLab",
-  "sourceHash": "bf9728c3d832489cb6bf88b0d970d5973edfd13667cc949ffcb3a3e3bc4086cd",
+  "sourceHash": "9ff9f25b66a9c408018fdbf0e5b85680662fe4b9748a3bf89a92f6ee1721ee47",
   "caseHash": "d4f9c005bcb2824c11bd86c39fe5fb6011d21289feba1ef41e2b38e1cd361786",
   "resolution": [
     64,
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4096,
+      "nonzeroRgbPixels": 4085,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4082
+      "uniqueColors": 3941
     },
     "webgpu": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4096,
+      "nonzeroRgbPixels": 4085,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4082
+      "uniqueColors": 3941
     }
   },
   "execution": {

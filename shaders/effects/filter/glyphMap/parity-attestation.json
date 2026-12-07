@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/glyphMap",
-  "sourceHash": "5c69d1c107b5824ce4a6048081ffce688bfc3745d04ae21b95dfbb910bc7f685",
+  "sourceHash": "d98e4a8756a9d55661a64b2980ee705654dc1584ff6d08aa97ea38fbb3442559",
   "caseHash": "015c8a0d829f9807ee01a52a51892a8b8ab3cdc2324e8efc239744d37a990b78",
   "resolution": [
     64,
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 1778,
+      "nonzeroRgbPixels": 1566,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 5
+      "uniqueColors": 4
     },
     "webgpu": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 1778,
+      "nonzeroRgbPixels": 1566,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 5
+      "uniqueColors": 4
     }
   },
   "execution": {
