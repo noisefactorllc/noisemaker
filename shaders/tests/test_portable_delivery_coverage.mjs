@@ -11,8 +11,16 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
     const root = fileURLToPath(new URL('../../', import.meta.url))
     const cases = JSON.parse(fs.readFileSync(new URL('./fixtures/portable/render-cases.json', import.meta.url), 'utf8')).cases
     const { caseFor, targetFor, movedIds, retiredIds, referenceIds, optionsFor, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
-    assert.deepEqual(policy.historicalCaseIds, ['points/heightGrid', 'render/meshRender', 'render/pointsBillboardRender',
-        'render/pointsRender', 'render/renderLandscape3d', 'synth3d/heightmap3d'])
+    assert.deepEqual(policy.historicalCaseIds, [
+        'filter/adjust', 'filter/grade', 'filter/invert', 'filter/parallax', 'filter/tint',
+        'mixer/alphaMask', 'mixer/applyMode', 'mixer/blendMode', 'mixer/cellSplit', 'mixer/centerMask',
+        'mixer/distortion', 'mixer/focusBlur', 'mixer/mashup', 'mixer/patternMix', 'mixer/shadow',
+        'mixer/shapeMask', 'mixer/split', 'mixer/thresholdMix', 'mixer/uvRemap',
+        'points/heightGrid', 'render/meshRender', 'render/pointsBillboardRender',
+        'render/pointsRender', 'render/renderLandscape3d',
+        'synth/navierStokes', 'synth/reactionDiffusion', 'synth/remap', 'synth/solid',
+        'synth3d/heightmap3d',
+    ])
     assert.deepEqual(retiredIds, ['classicNoisedeck/noise'])
     assert.deepEqual(movedIds, {
         'filter/cellRefract': 'classicNoisedeck/cellRefract', 'filter/kaleido': 'classicNoisedeck/kaleido',
