@@ -11,7 +11,8 @@ and the lit volume renderer (``render/renderLit3d``) share one program camera
 effect ID moves, canonical input-texture parameter names and unset contracts,
 explicit dropdown display ordering, exact integer coercion for discrete
 parameters, loop-level and tiling declarations, emitter-level particle
-surfaces, and the ``shaders`` pragma for pinning 1.x shader editions. This page
+surfaces, the ``shaders`` pragma for pinning 1.x shader editions, and inline
+starters with per-instance state scopes. This page
 documents how to migrate 1.x programs, scene programs, custom Portable effects,
 and host integrations across every landed break.
 
@@ -926,3 +927,139 @@ A program has at most one ``shaders`` directive, in any order alongside
    gamut p3
    modPattern(repeat1: 3.5).bloom().write(o0)
    render(o0)
+
+.. _shader-migration-inline-starters:
+
+Inline Starters and Per-Instance State Scopes
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+In 1.x, starter effects had to begin a chain (``S005`` rejected a starter
+placed after another effect), and effects with identically named internal
+``global_*`` textures could collide across a program. 2.x permits inline
+starters and isolates every stateful instance's buffers and sizes unless
+effects explicitly declare a cooperating group.
+
+Inline Starters
+~~~~~~~~~~~~~~~
+
+- **Allowed inline in a chain.** ``S005`` no longer rejects a starter after the
+  first position in a chain.
+- **First unset input of matching kind.** The upstream chain's output fills the
+  inline starter's first unset input of matching kind in definition order: a 2D
+  image fills a surface input, a 3D volume fills a ``volume`` input, and the
+  geometry carried by a 3D chain fills a ``geometry`` input.
+- **Authored inputs are never replaced.** Any input passed explicitly in the
+  call stays bound as written, and the upstream image moves to the next unset
+  input of matching kind. A starter with no unset input of that kind replaces
+  the chain's image.
+- **Isolated size parameters.** An inline starter owns its own size parameters:
+  an inline 3D starter's ``volumeSize`` applies only to that starter and does
+  not alter its parent chain's volume dimensions.
+
+**Before (1.x program splitting chains with ``write()`` and ``read()``):**
+
+.. migration-example inline-starters-before migrate-then-compile-2x
+
+.. code-block:: text
+
+   search synth
+   noise().write(o1)
+   cellularAutomata(seedTex: read(o1)).write(o0)
+   render(o0)
+
+**After (2.x inline starter with stable element identity):**
+
+.. migration-example inline-starters-after compile-2x
+
+.. code-block:: text
+
+   search synth
+   migration 5
+   noise().cellularAutomata(_id: "ca").write(o0)
+   render(o0)
+
+Per-Instance State Scopes and ``cooperatingGroups``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- **Per-instance ownership.** Every stateful effect instance owns its internal
+  state textures and size parameters, keyed by the element's ``_id`` and
+  resolved op name (for example ``id_ca@synth.cellularAutomata``). Adding
+  ``_id: "..."`` preserves that owner across live edits such as inserting an
+  earlier chain, inserting an upstream filter, or reordering chains.
+- **No sharing by coincidental name.** Two instances of the same stateful
+  effect, or 2D and 3D effects that internally name a buffer ``global_ca_state``
+  or ``global_rd_state``, keep completely separate state buffers even inside
+  the same chain.
+- **Explicit cooperating groups.** Effects share state across instances only
+  when each participating effect declares a matching entry in
+  ``"cooperatingGroups"`` with ``"group"``, ``"role"`` (``"owner"``,
+  ``"writer"``, ``"reader"``, ``"reader-writer"``, or ``"host-filled"``), and
+  ``"resources"`` mapping each shared ``global_*`` texture name to ``"read"``,
+  ``"write"``, ``"read-write"``, or ``"host-filled"``. Built-in cooperating
+  groups are ``"loop"`` (``render/loopBegin`` and ``render/loopEnd`` sharing
+  ``global_accum``), ``"mesh"`` (``render/meshLoader`` and
+  ``render/meshRender`` sharing ``global_mesh0_positions`` and
+  ``global_mesh0_normals``), and ``"particles"`` (``render/pointsEmit`` as
+  ``owner`` with particle behaviors as ``reader-writer`` and particle renderers
+  as ``reader`` sharing ``global_xyz``, ``global_vel``, and ``global_rgba``,
+  while each behavior and renderer keeps its own private state buffers
+  isolated per instance).
+
+**2D and 3D cellular automata chained together with isolated per-instance state and sizes:**
+
+.. migration-example state-scopes-dsl-after compile-2x
+
+.. code-block:: text
+
+   search synth, synth3d
+   migration 5
+   cellularAutomata(_id: "ca2d").cellularAutomata3d(_id: "ca3d", volumeSize: x32).write3d(vol0, geo0)
+   solid().write(o0)
+   render(o0)
+
+**Before (1.x effect definition relying on an implicit ``global_accum`` name):**
+
+.. migration-example cooperating-groups-def-before portable-v2-cooperating
+
+.. code-block:: json
+
+   {
+     "name": "Example Loop Writer",
+     "namespace": "user",
+     "func": "exampleLoopWriter",
+     "textures": {
+       "global_accum": {
+         "width": "screen",
+         "height": "screen",
+         "format": "rgba16f"
+       }
+     }
+   }
+
+**After (2.x effect definition declaring an explicit ``cooperatingGroups`` entry):**
+
+.. migration-example cooperating-groups-def-after portable-v2-cooperating
+
+.. code-block:: json
+
+   {
+     "name": "Example Loop Writer",
+     "namespace": "user",
+     "func": "exampleLoopWriter",
+     "textures": {
+       "global_accum": {
+         "width": "screen",
+         "height": "screen",
+         "format": "rgba16f"
+       }
+     },
+     "cooperatingGroups": [
+       {
+         "group": "loop",
+         "role": "writer",
+         "resources": {
+           "global_accum": "write"
+         }
+       }
+     ]
+   }

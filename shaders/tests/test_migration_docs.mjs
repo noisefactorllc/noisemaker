@@ -44,6 +44,7 @@ const REQUIRED_ANCHORS = [
     'shader-migration-particles',
     'shader-migration-mesh-lit-camera',
     'shader-migration-shaders-pragma',
+    'shader-migration-inline-starters',
 ]
 
 const VALID_MODES = new Set([
@@ -53,6 +54,7 @@ const VALID_MODES = new Set([
     'portable-v2-global',
     'portable-v2-tiling',
     'portable-v2-loop',
+    'portable-v2-cooperating',
 ])
 
 function extractIndentedBody(lines, startIndex, baseIndent) {
@@ -227,7 +229,26 @@ for (const block of blocks) {
 
     test(`migration example [${id}] (${mode})`, () => {
         if (mode === 'compile-2x') {
-            compileAndExpand(block.body, id)
+            const { graph } = compileAndExpand(block.body, id)
+            if (id === 'inline-starters-after') {
+                const noiseOut = Object.values(graph.passes.find((p) => p.effectFunc === 'noise').outputs)[0]
+                const caPass = graph.passes.find((p) => p.effectFunc === 'cellularAutomata' && p.inputs && 'tex' in p.inputs)
+                assert.ok(caPass, `${id}: expected cellularAutomata pass receiving inline seedTex`)
+                assert.equal(caPass.inputs.tex, noiseOut, `${id}: inline starter must receive upstream noise() output`)
+                assert.equal(caPass.inlineInputs?.seedTex, noiseOut, `${id}: inlineInputs must bind seedTex`)
+                assert.equal(
+                    graph.elementKeys?.ca?.state?.global_ca_state,
+                    'global_ca_state_id_ca@synth.cellularAutomata',
+                    `${id}: expected element-keyed cellularAutomata state buffer`,
+                )
+            }
+            if (id === 'state-scopes-dsl-after') {
+                const ca2dState = graph.elementKeys?.ca2d?.state?.global_ca_state
+                const ca3dState = graph.elementKeys?.ca3d?.state?.global_ca_state
+                assert.equal(ca2dState, 'global_ca_state_id_ca2d@synth.cellularAutomata')
+                assert.equal(ca3dState, 'global_ca_state_id_ca3d@synth3d.cellularAutomata3d')
+                assert.notEqual(ca2dState, ca3dState, `${id}: 2D and 3D cellularAutomata must not share state`)
+            }
             if (id.endsWith('-after') || id === 'particles-dsl-emitter') {
                 const reMigrated = migrate(block.body)
                 assert.equal(
@@ -318,6 +339,22 @@ for (const block of blocks) {
                 expectedLevel,
                 `${id}: effectiveLoopLevel() must return ${expectedLevel}`,
             )
+            return
+        }
+
+        if (mode === 'portable-v2-cooperating') {
+            const partial = JSON.parse(block.body)
+            const def = validatePortableDocExample(partial, id)
+            if (id === 'cooperating-groups-def-before') {
+                assert.equal(def.cooperatingGroups, undefined, `${id}: before example must omit cooperatingGroups`)
+            } else if (id === 'cooperating-groups-def-after') {
+                const liveLoopEnd = readCatalogDefinitionJson('render/loopEnd')
+                assert.deepEqual(
+                    def.cooperatingGroups,
+                    liveLoopEnd.cooperatingGroups,
+                    `${id}: cooperatingGroups must match live render/loopEnd definition`,
+                )
+            }
             return
         }
 
