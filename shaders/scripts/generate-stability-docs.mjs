@@ -37,7 +37,7 @@ export const GRAMMAR_MARKER = '(experimental)'
 export const PROSE_FILE = 'docs/shaders/experimental-features.json'
 export const PAGE_FILE = 'docs/shaders/experimental.rst'
 export const PAGE_LABEL = 'shader-experimental'
-export const PAGE_URL = 'https://docs.noisemaker.app/shaders/experimental/'
+export const PAGE_URL = 'https://docs.noisemaker.graphics/shaders/experimental/'
 export const GRAMMAR_FILE = 'docs/shaders/language.rst'
 export const GUIDE_FILES = Object.freeze(['llms.txt', 'llms-full.txt'])
 

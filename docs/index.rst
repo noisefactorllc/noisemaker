@@ -14,7 +14,7 @@ Noisemaker
    releases
 
 
-**Noisemaker** is a composable shader art engine for web, desktop, and mobile. Visit the `project home <https://noisemaker.app/>`_ to learn more.
+**Noisemaker** is a composable shader art engine for web, desktop, and mobile. Visit the `project home <https://noisemaker.graphics/>`_ to learn more.
 
 .. raw:: html
 

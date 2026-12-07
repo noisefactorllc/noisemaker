@@ -139,7 +139,7 @@ Effects in this repository use the same shape with a JavaScript definition:
 ``definition.js`` exports ``new Effect({...})``. This form adds compile-time
 defines, global enum references, and lifecycle hooks for state that persists
 across frames. The
-`effect definition spec <https://docs.noisemaker.app/shaders/effects/>`_
+`effect definition spec <https://docs.noisemaker.graphics/shaders/effects/>`_
 is the reference for that variant, and the effects under
 ``shaders/effects/`` are two hundred-odd worked examples.
 
@@ -234,13 +234,13 @@ Give your model the context pack
 
 Machine-readable references ship with the project:
 
-- `llms.txt <https://noisemaker.app/llms.txt>`_ — the short public map:
+- `llms.txt <https://noisemaker.graphics/llms.txt>`_ — the short public map:
   what Noisemaker is, where the specs live, and the agent tooling.
-- `llms-full.txt <https://noisemaker.app/llms-full.txt>`_ — the full
+- `llms-full.txt <https://noisemaker.graphics/llms-full.txt>`_ — the full
   development contract for agents working in the codebase.
-- The `language spec <https://docs.noisemaker.app/shaders/language/>`_,
-  `pipeline spec <https://docs.noisemaker.app/shaders/pipeline/>`_, and
-  `effect definition spec <https://docs.noisemaker.app/shaders/effects/>`_.
+- The `language spec <https://docs.noisemaker.graphics/shaders/language/>`_,
+  `pipeline spec <https://docs.noisemaker.graphics/shaders/pipeline/>`_, and
+  `effect definition spec <https://docs.noisemaker.graphics/shaders/effects/>`_.
 - The `Portable Effects specification
   <https://github.com/noisefactorllc/portable>`_ — format, shader
   requirements, parameters, and a starter effect to work from.
@@ -260,6 +260,6 @@ Models can combine named effects from the library:
 - Julia or mandelbrot provides a fractal zoom.
 - Cellular automata and particle simulations produce organic growth.
 
-Browse the `effect library <https://noisemaker.app/demo/shaders/>`_ to see
+Browse the `effect library <https://noisemaker.graphics/demo/shaders/>`_ to see
 what the names mean. Ask your model to combine them. If a composition needs
 an effect that does not exist, write that effect.

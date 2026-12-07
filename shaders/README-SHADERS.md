@@ -2,4 +2,4 @@
 
 The WebGL2 and WebGPU shader engine and effects collection.
 
-Documentation: <https://docs.noisemaker.app/shaders/>
+Documentation: <https://docs.noisemaker.graphics/shaders/>

@@ -230,7 +230,7 @@ jobs:
         owner: noisefactorllc
         repositories: ${{ secrets.RELEASE_REPOSITORY }}
 
-    - name: Dispatch the site release for noisemaker.app
+    - name: Dispatch the site release for noisemaker.graphics
       env:
         GH_TOKEN: ${{ steps.app-token.outputs.token }}
         RELEASE_REPOSITORY: ${{ secrets.RELEASE_REPOSITORY }}

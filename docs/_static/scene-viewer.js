@@ -1,7 +1,7 @@
 /**
  * Embedded Scene Viewer for Scene Graph docs.
  * Uses CanvasRenderer from the shader core bundle to compile and render
- * live scene() DSL programs inline on docs.noisemaker.app.
+ * live scene() DSL programs inline on docs.noisemaker.graphics.
  */
 
 (function() {

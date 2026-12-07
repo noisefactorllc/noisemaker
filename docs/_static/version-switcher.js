@@ -1,7 +1,7 @@
 /**
  * Docs version switcher.
  *
- * docs.noisemaker.app serves the Noisemaker 1.x docs at the site root and the
+ * docs.noisemaker.graphics serves the Noisemaker 1.x docs at the site root and the
  * 2.x docs under /2.x/. This script adds a version select to the sidebar. A
  * change of version opens the same page in the other version. If that page
  * does not exist there, it opens the home page of that version.

@@ -27,7 +27,7 @@ make dirhtml
 ```
 
 Use `dirhtml`, not `html`. The static-site release uses `dirhtml`
-for docs.noisemaker.app. Only this builder reproduces production URLs.
+for docs.noisemaker.graphics. Only this builder reproduces production URLs.
 It serves `composer-api.rst` as `/composer-api/`, not `/composer-api.html`.
 
 The builders resolve relative asset paths differently inside `.. raw:: html`
@@ -172,7 +172,7 @@ class MyClass:
 ## Documentation Publishing
 
 Automation builds and publishes documentation in two places:
-- **Primary URL**: https://docs.noisemaker.app/
+- **Primary URL**: https://docs.noisemaker.graphics/
 - **Parallel ReadTheDocs URL**: https://noisemaker.readthedocs.io/
 - **Primary config**: `.github/workflows/docs-site.yml`
 - **ReadTheDocs config**: `.readthedocs.yaml`

@@ -5,7 +5,7 @@
     "limits": "One `scene()` per program, one `environment()`. Primitives only; no loaded models inside `scene()`. The camera cannot be animated from the DSL; a light's position and direction cannot either. A program re-emitted from its parsed form comes back with the whole `scene()` on one line and its interior comments removed.",
     "page": {
       "label": "shader-scene",
-      "url": "https://docs.noisemaker.app/shaders/scene/"
+      "url": "https://docs.noisemaker.graphics/shaders/scene/"
     }
   },
   "scene.deferred": {
@@ -14,7 +14,7 @@
     "limits": "One `reflector()` per scene. No cast shadows.",
     "page": {
       "label": "shader-deferred-rendering",
-      "url": "https://docs.noisemaker.app/shaders/deferred-rendering/"
+      "url": "https://docs.noisemaker.graphics/shaders/deferred-rendering/"
     }
   },
   "scene.volume": {
@@ -23,7 +23,7 @@
     "limits": "`volume()` samples a fixed 64-cube atlas.",
     "page": {
       "label": "shader-scene-volumes",
-      "url": "https://docs.noisemaker.app/shaders/scene/#shader-scene-volumes"
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-volumes"
     }
   },
   "scene.inputs": {
@@ -32,7 +32,7 @@
     "limits": "Descriptors on `pos`, `scale` and `intensity` produce `0..1`.",
     "page": {
       "label": "shader-scene-animation",
-      "url": "https://docs.noisemaker.app/shaders/scene/#shader-scene-animation"
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-animation"
     }
   },
   "scene.cubemapExport": {
@@ -41,7 +41,7 @@
     "limits": "Faces are never tiled, and a configured reflection probe is captured once for the first face and frozen for the rest. A second export started before the first settles is rejected.",
     "page": {
       "label": "shader-scene-cubemap-export",
-      "url": "https://docs.noisemaker.app/shaders/scene/#shader-scene-cubemap-export"
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-cubemap-export"
     }
   },
   "scene.tiledExport": {
@@ -50,7 +50,7 @@
     "limits": "SSAO can seam within its kernel's projected reach, and local screen-space reflections cannot be tiled at all. The reflection probe is never tiled.",
     "page": {
       "label": "shader-scene-tiled-export",
-      "url": "https://docs.noisemaker.app/shaders/scene/#shader-scene-tiled-export"
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-tiled-export"
     }
   },
   "gltf": {
@@ -59,7 +59,7 @@
     "limits": "Loaded models cannot be placed in a `scene()`.",
     "page": {
       "label": "shader-language-gltf",
-      "url": "https://docs.noisemaker.app/shaders/language/#shader-language-gltf"
+      "url": "https://docs.noisemaker.graphics/shaders/language/#shader-language-gltf"
     }
   },
   "lang.mixedArguments": {
@@ -67,7 +67,7 @@
     "does": "Keywords claim their own parameter slots by name, wherever they appear in the call. The positionals are then bound in source order to the slots no keyword claimed, left to right.",
     "page": {
       "label": "shader-language-mixed-arguments",
-      "url": "https://docs.noisemaker.app/shaders/language/#shader-language-mixed-arguments"
+      "url": "https://docs.noisemaker.graphics/shaders/language/#shader-language-mixed-arguments"
     }
   },
   "lang.objectLiteral": {
@@ -76,7 +76,7 @@
     "limits": "No call takes an object as a value yet.",
     "page": {
       "label": "shader-language-object-literals",
-      "url": "https://docs.noisemaker.app/shaders/language/#shader-language-object-literals"
+      "url": "https://docs.noisemaker.graphics/shaders/language/#shader-language-object-literals"
     }
   }
 }

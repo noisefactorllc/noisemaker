@@ -54,7 +54,7 @@ docs = [
 
 [project.urls]
 Homepage = "https://github.com/noisefactorllc/noisemaker"
-Documentation = "https://docs.noisemaker.app/"
+Documentation = "https://docs.noisemaker.graphics/"
 Repository = "https://github.com/noisefactorllc/noisemaker"
 Issues = "https://github.com/noisefactorllc/noisemaker/issues"
 

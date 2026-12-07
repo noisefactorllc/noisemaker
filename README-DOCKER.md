@@ -85,4 +85,4 @@ docker run noisemaker noisemaker apply --help
 ### See also
 
 - [source](https://github.com/noisefactorllc/noisemaker)
-- [docs](https://docs.noisemaker.app/)
+- [docs](https://docs.noisemaker.graphics/)
