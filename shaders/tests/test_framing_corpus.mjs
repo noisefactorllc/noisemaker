@@ -238,6 +238,13 @@ try {
                         await route.fulfill({ status: 403, body: '1.x reference path not permitted on 2.x leg' })
                         return
                     }
+                } else if (line === '2.x-legacy') {
+                    const isLegacyManifest = rel === 'shaders/effects/manifest.json'
+                    const isLegacyBundle = /^effects\/([^/]+)\/([^/]+)\.js$/.test(rel)
+                    if (!isLegacyManifest && !isLegacyBundle) {
+                        await route.fulfill({ status: 403, body: '1.x reference path not permitted on 2.x-legacy leg' })
+                        return
+                    }
                 } else if (line !== '1.x') {
                     await route.fulfill({ status: 403, body: 'Unexpected framing corpus line' })
                     return
@@ -289,6 +296,9 @@ try {
                 backend,
                 lifecycle,
                 async createCaseRenderer(caseEffects, { substitutedEffects = [], useLegacyShaders = false } = {}) {
+                    if (useLegacyShaders && line !== '2.x-legacy') {
+                        throw new Error(`${line} ${backend}: useLegacyShaders requires dedicated 2.x-legacy page`)
+                    }
                     const canvas = document.createElement('canvas')
                     canvas.width = width
                     canvas.height = height
@@ -460,8 +470,10 @@ try {
             let legacyMinIou = 1
             for (let offset = 0; offset < cases.length; offset += CASES_PER_PAGE) {
                 const chunk = cases.slice(offset, offset + CASES_PER_PAGE)
+                const hasLegacy = chunk.some(entry => entry.dsl1xLegacy)
                 const p1 = await openLinePage('1.x', backend, width, height)
                 const p2 = await openLinePage('2.x', backend, width, height)
+                const p2Legacy = hasLegacy ? await openLinePage('2.x-legacy', backend, width, height) : null
                 try {
                     for (const entry of chunk) {
                         const s1 = await renderCaseMasks(p1.page, entry.dsl1xFraming, entry.effects1x, [], fixture.check.time, fixture.check.frame)
@@ -487,7 +499,7 @@ try {
                         if (entry.dsl1xLegacy) {
                             const s1Legacy = await renderCaseMasks(p1.page, entry.dsl1x, entry.effects1x, [], fixture.check.time, fixture.check.frame)
                             const s2Legacy = await renderCaseMasks(
-                                p2.page,
+                                p2Legacy.page,
                                 entry.dsl1xLegacy,
                                 [],
                                 [],
@@ -520,9 +532,13 @@ try {
                     }
                     assert.deepEqual(p1.errors, [], `${key} 1.x browser errors (cases ${offset}-${offset + chunk.length - 1})`)
                     assert.deepEqual(p2.errors, [], `${key} 2.x browser errors (cases ${offset}-${offset + chunk.length - 1})`)
+                    if (p2Legacy) {
+                        assert.deepEqual(p2Legacy.errors, [], `${key} 2.x-legacy browser errors (cases ${offset}-${offset + chunk.length - 1})`)
+                    }
                 } finally {
                     await p1.page.close()
                     await p2.page.close()
+                    if (p2Legacy) await p2Legacy.page.close()
                 }
             }
             const summary = {

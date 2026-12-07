@@ -921,6 +921,8 @@ test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle, refe
     assert.match(harness, /applyStateSizeInputs\(dsl2xMigrated,\s*entry\.stateSizeInputs/)
     assert.match(harness, /addShaders1Pragma\(/)
     assert.match(harness, /legacyShadersProvider/)
+    assert.match(harness, /openLinePage\('2\.x-legacy'/)
+    assert.match(harness, /1\.x reference path not permitted on 2\.x-legacy leg/)
     assert.match(harness, /migrate\(dsl1xRaw\)\.source/)
     assert.match(harness, /readW25Waves\(root\)/)
     assert.match(harness, /waves\.awaiting/)
