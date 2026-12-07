@@ -2627,6 +2627,966 @@
       "change": "changed",
       "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
       "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "classicNoisedeck/bitEffects",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "classicNoisedeck/caustic",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "classicNoisedeck/cellNoise",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "classicNoisedeck/colorLab",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "classicNoisedeck/effects",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "classicNoisedeck/fractal",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "classicNoisedeck/lensDistortion",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "classicNoisedeck/moodscape",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "classicNoisedeck/noise",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "classicNoisedeck/shapeMixer",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "classicNoisedeck/shapes",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "classicNoisedeck/splat",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/adjust",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/bloom",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/blur",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/bulge",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/celShading",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/cellRefract",
+      "change": "added",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/channel",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/chroma",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/chromaticAberration",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/chrome",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/clouds",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/colorReplace",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/craquelure",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/deriv",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/directionalBlur",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/edge",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/emboss",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/extrude",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/fibers",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/flipMirror",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/fxaa",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/glowingEdge",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/glyphMap",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/grade",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/grime",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/halftone",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/hatch",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/highPass",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/historicPalette",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/invert",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/kaleido",
+      "change": "added",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/lens",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/lensFlare",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/lighting",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/lowPoly",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/median",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/morphology",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/mosaicTiles",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/normalMap",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/normalize",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/octaveWarp",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/oilPaint",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/outline",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/palette",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/parallax",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/patchwork",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/photocopy",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/pinch",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/pixelSort",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/pixels",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/plasticWrap",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/polar",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/pondRipples",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/posterize",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/prismaticAberration",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/refract",
+      "change": "added",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/reindex",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/relief",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/repeat",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/reverb",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/ridge",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/rotate",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/scale",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/scatter",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/scratches",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/seamless",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/sharpen",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/simpleAberration",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/sine",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/skew",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/smooth",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/smoothstep",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/sobel",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/spatter",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/spinBlur",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/spiral",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/stamp",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/step",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/stipple",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/strayHair",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/strokes",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/tetraColorArray",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/tetraCosine",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/text",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/texture",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/threshold",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/tile",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/tint",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/translate",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/tunnel",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/unsharpMask",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/vaseline",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/vignette",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/warp",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/watercolor",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/waves",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/wind",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/wobble",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter/zoomBlur",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "filter3d/palette3d",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/alphaMask",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/applyMode",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/blendMode",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/cellSplit",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/centerMask",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/channelCombine",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/coalesce",
+      "change": "added",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/composite",
+      "change": "added",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/distortion",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/focusBlur",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/mashup",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/patternMix",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/shadow",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/shapeMask",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/split",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/thresholdMix",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "mixer/uvRemap",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "render/meshLoader",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "render/meshRender",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "render/renderCubemap3d",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "render/renderCubemapSurface",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "render/renderLandscape3d",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "render/renderLit3d",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/bitwise",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/cell",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/curl",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/gabor",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/gradient",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/mandala",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/media",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/modPattern",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/noise",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/osc2d",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/pattern",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/perlin",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/polygon",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/remap",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/sacredGeometry",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/scope",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/shape",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/solid",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/spectrum",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth/testPattern",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth3d/cell3d",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth3d/fractal3d",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth3d/heightmap3d",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth3d/noise3d",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
+    },
+    {
+      "effectId": "synth3d/shape3d",
+      "change": "changed",
+      "commit": "bed16552c6847de906a94058b247eca02c261439",
+      "reason": "declare loopLevel exact on periodic stateless effects"
     }
   ],
   "exportKinds": [
@@ -3887,7 +4847,8 @@
           "general",
           "bit mask"
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "classicNoisedeck/caustic": {
@@ -4118,7 +5079,8 @@
             "components": "zw"
           }
         },
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "classicNoisedeck/cellNoise": {
@@ -4632,7 +5594,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "classicNoisedeck/colorLab": {
@@ -5026,7 +5989,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "classicNoisedeck/effects": {
@@ -5259,7 +6223,8 @@
           "adjustments"
         ],
         "tiling": "none",
-        "tilingReason": "supports whole-frame rotation, scale, offset, flip, and radial zoom blur resamples"
+        "tilingReason": "supports whole-frame rotation, scale, offset, flip, and radial zoom blur resamples",
+        "loopLevel": "exact"
       }
     },
     "classicNoisedeck/fractal": {
@@ -5868,7 +6833,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "classicNoisedeck/glitch": {
@@ -6352,7 +7318,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "applies whole-frame radial lens distortion and chromatic aberration"
+        "tilingReason": "applies whole-frame radial lens distortion and chromatic aberration",
+        "loopLevel": "exact"
       }
     },
     "classicNoisedeck/moodscape": {
@@ -6632,7 +7599,8 @@
             "components": "zw"
           }
         },
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "classicNoisedeck/noise": {
@@ -7272,7 +8240,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "classicNoisedeck/noise3d": {
@@ -7899,7 +8868,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "classicNoisedeck/shapes": {
@@ -8436,7 +9406,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "classicNoisedeck/shapes3d": {
@@ -9470,7 +10441,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "displaces input sampling by resolution-proportional UV offsets"
+        "tilingReason": "displaces input sampling by resolution-proportional UV offsets",
+        "loopLevel": "exact"
       }
     },
     "filter/adjust": {
@@ -9635,7 +10607,8 @@
           "brightness / contrast"
         ],
         "defaultProgram": "search filter, synth\n\nperlin(scale: 75, octaves: 2)\n.adjust(mode: hsv, rotation: 120, hueRange: 40)\n.write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/bloom": {
@@ -9845,7 +10818,8 @@
         "samplingRadius": {
           "param": "radius",
           "renderScale": true
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/blur": {
@@ -9990,7 +10964,8 @@
               "renderScale": true
             }
           ]
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/bulge": {
@@ -10128,7 +11103,8 @@
         ],
         "defaultProgram": "search synth, filter\ntestPattern(gridSize: 8)\n.bulge()\n.write(o0)",
         "tiling": "none",
-        "tilingReason": "remaps radial UV coordinates across the full frame"
+        "tilingReason": "remaps radial UV coordinates across the full frame",
+        "loopLevel": "exact"
       }
     },
     "filter/celShading": {
@@ -10391,7 +11367,8 @@
           "param": "edgeWidth",
           "renderScale": true,
           "min": 1
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/cellRefract": {
@@ -10656,7 +11633,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "displaces input sampling by resolution-proportional UV refraction offsets"
+        "tilingReason": "displaces input sampling by resolution-proportional UV refraction offsets",
+        "loopLevel": "exact"
       }
     },
     "filter/channel": {
@@ -10768,7 +11746,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/chroma": {
@@ -10887,7 +11866,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/chromaticAberration": {
@@ -10994,7 +11974,8 @@
         ],
         "defaultProgram": "search synth, filter\nnoise(colorMode: mono, ridges: true)\n.chromaticAberration()\n.write(o0)",
         "tiling": "none",
-        "tilingReason": "displaces red and blue channels by resolution-proportional radial UV offsets"
+        "tilingReason": "displaces red and blue channels by resolution-proportional radial UV offsets",
+        "loopLevel": "exact"
       }
     },
     "filter/chrome": {
@@ -11179,7 +12160,8 @@
               "add": 1
             }
           ]
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/clouds": {
@@ -11303,7 +12285,8 @@
           }
         ],
         "defaultProgram": "search filter, synth\n\nsolid(color: #2d78f0)\n.clouds(scale: 0.55)\n.write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/colorReplace": {
@@ -11473,7 +12456,8 @@
           }
         ],
         "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.colorReplace(targetColor: #000000, replaceColor: #ff0000, sensitivity: 0.4, smoothing: 0.2)\n.write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/convolutionFeedback": {
@@ -12072,7 +13056,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/crt": {
@@ -12466,7 +13451,8 @@
           "param": "amount",
           "renderScale": true,
           "max": 256
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/directionalBlur": {
@@ -12575,7 +13561,8 @@
         "samplingRadius": {
           "param": "distance",
           "scale": 0.6
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/dither": {
@@ -13010,7 +13997,8 @@
           "renderScale": true,
           "min": 1,
           "max": 3
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/emboss": {
@@ -13168,7 +14156,8 @@
               "param": "height"
             }
           ]
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/extrude": {
@@ -13315,7 +14304,8 @@
         "samplingRadius": {
           "param": "size",
           "scale": 7
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/feedback": {
@@ -13778,7 +14768,8 @@
         },
         "defaultProgram": "search filter, synth\n\nsolid(color: #000000)\n.fibers(density: 1)\n.write(o0)",
         "tiling": "none",
-        "tilingReason": "traces full-frame CPU worm overlays onto a screen-sized canvas without tile coordinates"
+        "tilingReason": "traces full-frame CPU worm overlays onto a screen-sized canvas without tile coordinates",
+        "loopLevel": "exact"
       }
     },
     "filter/flipMirror": {
@@ -13897,7 +14888,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "mirrors and flips input coordinates across the full frame"
+        "tilingReason": "mirrors and flips input coordinates across the full frame",
+        "loopLevel": "exact"
       }
     },
     "filter/fxaa": {
@@ -14014,7 +15006,8 @@
         ],
         "defaultProgram": "search filter, synth\n\npattern(type: stripes, scale: 10, rotation: 30, smoothness: 0.001, bgColor: #666666)\n  .fxaa()\n  .write(o0)",
         "tiling": "overlap",
-        "samplingRadius": 1
+        "samplingRadius": 1,
+        "loopLevel": "exact"
       }
     },
     "filter/glowingEdge": {
@@ -14144,7 +15137,8 @@
         "tiling": "overlap",
         "samplingRadius": {
           "param": "width"
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/glyphMap": {
@@ -14266,7 +15260,8 @@
         "samplingRadius": {
           "param": "cellSize",
           "renderScale": true
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/grade": {
@@ -15042,7 +16037,8 @@
             "format": "rgba16f"
           }
         },
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/grain": {
@@ -15259,7 +16255,8 @@
           }
         ],
         "defaultProgram": "search filter, synth\n\nsolid(color: #ffffff)\n .grime(strength: 1)\n.write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/halftone": {
@@ -15522,7 +16519,8 @@
           "param": "frequency",
           "scale": 0.75,
           "add": 2
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/hatch": {
@@ -15720,7 +16718,8 @@
           }
         ],
         "tiling": "overlap",
-        "samplingRadius": 1
+        "samplingRadius": 1,
+        "loopLevel": "exact"
       }
     },
     "filter/highPass": {
@@ -15878,7 +16877,8 @@
         "tiling": "overlap",
         "samplingRadius": {
           "param": "radius"
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/historicPalette": {
@@ -16079,7 +17079,8 @@
           }
         ],
         "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.historicPalette()\n.write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/invert": {
@@ -16173,7 +17174,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/kaleido": {
@@ -16505,7 +17507,8 @@
           "animation"
         ],
         "tiling": "none",
-        "tilingReason": "folds input coordinates radially across the full frame"
+        "tilingReason": "folds input coordinates radially across the full frame",
+        "loopLevel": "exact"
       }
     },
     "filter/lens": {
@@ -16620,7 +17623,8 @@
         ],
         "defaultProgram": "search filter, synth\n\ntestPattern(gridSize: 8)\n.lens(displacement: 0.5)\n.write(o0)",
         "tiling": "none",
-        "tilingReason": "applies whole-frame radial lens distortion and zoom"
+        "tilingReason": "applies whole-frame radial lens distortion and zoom",
+        "loopLevel": "exact"
       }
     },
     "filter/lensFlare": {
@@ -16764,7 +17768,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/lensWarp": {
@@ -17258,7 +18263,8 @@
         },
         "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.lighting(normalStrength: 2)\n.write(o0)",
         "tiling": "none",
-        "tilingReason": "applies resolution-proportional refraction and reflection UV offsets"
+        "tilingReason": "applies resolution-proportional refraction and reflection UV offsets",
+        "loopLevel": "exact"
       }
     },
     "filter/lowPoly": {
@@ -17469,7 +18475,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "samples Voronoi cell centers whose spacing scales with full image resolution"
+        "tilingReason": "samples Voronoi cell centers whose spacing scales with full image resolution",
+        "loopLevel": "exact"
       }
     },
     "filter/median": {
@@ -17578,7 +18585,8 @@
         "tiling": "overlap",
         "samplingRadius": {
           "param": "radius"
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/morphology": {
@@ -17728,7 +18736,8 @@
         "samplingRadius": {
           "param": "radius",
           "max": 32
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/mosaicTiles": {
@@ -17940,7 +18949,8 @@
         "samplingRadius": {
           "param": "tileSize",
           "scale": 2
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/motionBlur": {
@@ -18152,7 +19162,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "wraps Sobel border samples modulo full frame width and height via wrap_coord to the opposite edge (normalMap.glsl:141-142)"
+        "tilingReason": "wraps Sobel border samples modulo full frame width and height via wrap_coord to the opposite edge (normalMap.glsl:141-142)",
+        "loopLevel": "exact"
       }
     },
     "filter/normalize": {
@@ -18309,7 +19320,8 @@
         },
         "defaultProgram": "search filter, synth\n\npattern(type: dots, smoothness: 0.2, fgColor: #c08060, bgColor: #304050)\n  .normalize()\n  .write(o0)",
         "tiling": "none",
-        "tilingReason": "runs global min/max reduction passes (reduce1, reduce2, stats) across the full input frame"
+        "tilingReason": "runs global min/max reduction passes (reduce1, reduce2, stats) across the full input frame",
+        "loopLevel": "exact"
       }
     },
     "filter/octaveWarp": {
@@ -18483,7 +19495,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "warps input coordinates by resolution-proportional multi-octave UV offsets"
+        "tilingReason": "warps input coordinates by resolution-proportional multi-octave UV offsets",
+        "loopLevel": "exact"
       }
     },
     "filter/oilPaint": {
@@ -18680,7 +19693,8 @@
           "add": 1,
           "min": 2,
           "max": 13
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/osd": {
@@ -18988,7 +20002,8 @@
           }
         },
         "tiling": "none",
-        "tilingReason": "wraps Sobel border samples modulo full frame width and height via wrapCoord to the opposite edge (outlineSobel.glsl:17-25,65-66)"
+        "tilingReason": "wraps Sobel border samples modulo full frame width and height via wrapCoord to the opposite edge (outlineSobel.glsl:17-25,65-66)",
+        "loopLevel": "exact"
       }
     },
     "filter/palette": {
@@ -19190,7 +20205,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/parallax": {
@@ -19314,7 +20330,8 @@
         },
         "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.parallax()\n.write(o0)",
         "tiling": "none",
-        "tilingReason": "displaces parallax occlusion samples by resolution-proportional UV shifts"
+        "tilingReason": "displaces parallax occlusion samples by resolution-proportional UV shifts",
+        "loopLevel": "exact"
       }
     },
     "filter/patchwork": {
@@ -19436,7 +20453,8 @@
         "samplingRadius": {
           "param": "squareSize",
           "scale": 1.5
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/photocopy": {
@@ -19627,7 +20645,8 @@
           "add": 0.7676767677,
           "min": 1,
           "max": 24
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/pinch": {
@@ -19764,7 +20783,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "remaps radial UV coordinates across the full frame"
+        "tilingReason": "remaps radial UV coordinates across the full frame",
+        "loopLevel": "exact"
       }
     },
     "filter/pixelSort": {
@@ -20033,7 +21053,8 @@
           }
         },
         "tiling": "none",
-        "tilingReason": "sorts pixels across full rows and columns of the image"
+        "tilingReason": "sorts pixels across full rows and columns of the image",
+        "loopLevel": "exact"
       }
     },
     "filter/pixels": {
@@ -20130,7 +21151,8 @@
         "tiling": "overlap",
         "samplingRadius": {
           "param": "size"
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/plasticWrap": {
@@ -20320,7 +21342,8 @@
           "add": 13,
           "min": 3,
           "max": 13
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/polar": {
@@ -20467,7 +21490,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "transforms between Cartesian and polar coordinates across the full frame"
+        "tilingReason": "transforms between Cartesian and polar coordinates across the full frame",
+        "loopLevel": "exact"
       }
     },
     "filter/pondRipples": {
@@ -20623,7 +21647,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "displaces input coordinates by resolution-proportional radial ripple UV offsets"
+        "tilingReason": "displaces input coordinates by resolution-proportional radial ripple UV offsets",
+        "loopLevel": "exact"
       }
     },
     "filter/posterize": {
@@ -20737,7 +21762,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/prismaticAberration": {
@@ -20886,7 +21912,8 @@
         ],
         "defaultProgram": "search filter, synth\n\nnoise(ridges: true)\n.prismaticAberration(modulate: true)\n.write(o0)",
         "tiling": "none",
-        "tilingReason": "applies whole-frame radial lens and chromatic aberration offsets"
+        "tilingReason": "applies whole-frame radial lens and chromatic aberration offsets",
+        "loopLevel": "exact"
       }
     },
     "filter/refract": {
@@ -21080,7 +22107,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "displaces input sampling by resolution-proportional UV offsets"
+        "tilingReason": "displaces input sampling by resolution-proportional UV offsets",
+        "loopLevel": "exact"
       }
     },
     "filter/reindex": {
@@ -21226,7 +22254,8 @@
           }
         },
         "tiling": "none",
-        "tilingReason": "computes whole-frame luminance statistics in shared global state (global_stats)"
+        "tilingReason": "computes whole-frame luminance statistics in shared global state (global_stats)",
+        "loopLevel": "exact"
       }
     },
     "filter/relief": {
@@ -21472,7 +22501,8 @@
           "add": 1.5,
           "min": 1.5,
           "max": 16
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/repeat": {
@@ -21616,7 +22646,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "remaps UV coordinates across the full frame via fract(st) at default x=3, y=3 (repeat.glsl:27,36)"
+        "tilingReason": "remaps UV coordinates across the full frame via fract(st) at default x=3, y=3 (repeat.glsl:27,36)",
+        "loopLevel": "exact"
       }
     },
     "filter/reverb": {
@@ -21755,7 +22786,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "composites scaled copies of the full input image across the frame"
+        "tilingReason": "composites scaled copies of the full input image across the frame",
+        "loopLevel": "exact"
       }
     },
     "filter/ridge": {
@@ -21851,7 +22883,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/rotate": {
@@ -21974,7 +23007,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "rotates input coordinates across the full frame"
+        "tilingReason": "rotates input coordinates across the full frame",
+        "loopLevel": "exact"
       }
     },
     "filter/scale": {
@@ -22116,7 +23150,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "scales input coordinates around a center across the full frame"
+        "tilingReason": "scales input coordinates around a center across the full frame",
+        "loopLevel": "exact"
       }
     },
     "filter/scanlineError": {
@@ -22431,7 +23466,8 @@
         "samplingRadius": {
           "param": "radius",
           "add": 1
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/scratches": {
@@ -22569,7 +23605,8 @@
         },
         "defaultProgram": "search filter, synth\n\nsolid(color: #2b2b2b)\n.scratches()\n.write(o0)",
         "tiling": "none",
-        "tilingReason": "traces full-frame CPU worm overlays onto a screen-sized canvas without tile coordinates"
+        "tilingReason": "traces full-frame CPU worm overlays onto a screen-sized canvas without tile coordinates",
+        "loopLevel": "exact"
       }
     },
     "filter/scroll": {
@@ -22836,7 +23873,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "blends half-image-offset wrapped samples across the full frame"
+        "tilingReason": "blends half-image-offset wrapped samples across the full frame",
+        "loopLevel": "exact"
       }
     },
     "filter/sharpen": {
@@ -22934,7 +23972,8 @@
         "samplingRadius": {
           "param": "amount",
           "renderScale": true
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/simpleAberration": {
@@ -23032,7 +24071,8 @@
         ],
         "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.simpleAberration()\n.write(o0)",
         "tiling": "none",
-        "tilingReason": "displaces color channels by resolution-proportional UV offsets"
+        "tilingReason": "displaces color channels by resolution-proportional UV offsets",
+        "loopLevel": "exact"
       }
     },
     "filter/sine": {
@@ -23143,7 +24183,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/skew": {
@@ -23263,7 +24304,8 @@
         ],
         "defaultProgram": "search filter, synth\n\ntestPattern()\n.skew(wrap: repeat)\n.write(o0)",
         "tiling": "none",
-        "tilingReason": "shears and rotates input coordinates across the full frame"
+        "tilingReason": "shears and rotates input coordinates across the full frame",
+        "loopLevel": "exact"
       }
     },
     "filter/smooth": {
@@ -23470,7 +24512,8 @@
             },
             1
           ]
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/smoothstep": {
@@ -23580,7 +24623,8 @@
           }
         ],
         "defaultProgram": "search synth, filter\n\ncell()\n  .smoothstep(edge1: 0.51)\n  .write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/snow": {
@@ -23809,7 +24853,8 @@
         "samplingRadius": {
           "param": "amount",
           "renderScale": true
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/spatter": {
@@ -23946,7 +24991,8 @@
           }
         ],
         "defaultProgram": "search filter, synth\n\nsolid(color: #d4d4d4)\n  .spatter(density: 1)\n  .write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/spinBlur": {
@@ -24063,7 +25109,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "blurs along circular arcs whose pixel length scales with distance from image center"
+        "tilingReason": "blurs along circular arcs whose pixel length scales with distance from image center",
+        "loopLevel": "exact"
       }
     },
     "filter/spiral": {
@@ -24213,7 +25260,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "twists input coordinates radially across the full frame"
+        "tilingReason": "twists input coordinates radially across the full frame",
+        "loopLevel": "exact"
       }
     },
     "filter/spookyTicker": {
@@ -24551,7 +25599,8 @@
           "add": 0.5,
           "min": 0.5,
           "max": 20
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/step": {
@@ -24657,7 +25706,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/stipple": {
@@ -24835,7 +25885,8 @@
         "samplingRadius": {
           "param": "cellSize",
           "scale": 2
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/strayHair": {
@@ -24972,7 +26023,8 @@
           }
         },
         "defaultProgram": "search filter, synth\n\nperlin(scale: 100)\n  .strayHair(density: 1, alpha: 1)\n  .write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/strokes": {
@@ -25168,7 +26220,8 @@
           }
         },
         "tiling": "overlap",
-        "samplingRadius": 24
+        "samplingRadius": 24,
+        "loopLevel": "exact"
       }
     },
     "filter/temporalAberration": {
@@ -26109,7 +27162,8 @@
           "mapping"
         ],
         "defaultProgram": "search filter, synth\n\nnoise()\n  .tetraColorArray(smoothness: 0)\n  .write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/tetraCosine": {
@@ -26499,7 +27553,8 @@
           "mapping"
         ],
         "defaultProgram": "search filter, synth\n\nnoise()\n  .tetraCosine()\n  .write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/text": {
@@ -26727,7 +27782,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/texture": {
@@ -26928,7 +27984,8 @@
         ],
         "defaultProgram": "search filter, synth\n\nsolid(color: #d1d1d1)\n  .texture(alpha: 0.75)\n  .write(o0)",
         "tiling": "overlap",
-        "samplingRadius": 1
+        "samplingRadius": 1,
+        "loopLevel": "exact"
       }
     },
     "filter/threshold": {
@@ -27033,7 +28090,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/tile": {
@@ -27207,7 +28265,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "applies whole-frame symmetry, rotation, and scale tiling over the input image"
+        "tilingReason": "applies whole-frame symmetry, rotation, and scale tiling over the input image",
+        "loopLevel": "exact"
       }
     },
     "filter/tint": {
@@ -27328,7 +28387,8 @@
           }
         ],
         "defaultProgram": "search filter, synth\n\nnoise(ridges: true, colorMode: mono)\n.tint(color: #ff0000, alpha: 0.5, mode: overlay)\n.write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/translate": {
@@ -27452,7 +28512,8 @@
           }
         ],
         "defaultProgram": "search filter, synth\n\ntestPattern()\n  .translate(x: 0.05, y: -0.05)\n  .write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/tunnel": {
@@ -27616,7 +28677,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "maps input coordinates through a whole-frame polar tunnel projection"
+        "tilingReason": "maps input coordinates through a whole-frame polar tunnel projection",
+        "loopLevel": "exact"
       }
     },
     "filter/unsharpMask": {
@@ -27790,7 +28852,8 @@
         "samplingRadius": {
           "param": "radius",
           "max": 32
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/vaseline": {
@@ -27890,7 +28953,8 @@
         "samplingRadius": {
           "px": 48,
           "renderScale": true
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/vignette": {
@@ -27995,7 +29059,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "filter/warp": {
@@ -28145,7 +29210,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "warps input coordinates by resolution-proportional noise UV offsets"
+        "tilingReason": "warps input coordinates by resolution-proportional noise UV offsets",
+        "loopLevel": "exact"
       }
     },
     "filter/watercolor": {
@@ -28311,7 +29377,8 @@
           }
         },
         "tiling": "none",
-        "tilingReason": "uses shared global pigment state (global_wc_state)"
+        "tilingReason": "uses shared global pigment state (global_wc_state)",
+        "loopLevel": "exact"
       }
     },
     "filter/waves": {
@@ -28461,7 +29528,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "displaces input coordinates by resolution-proportional sinusoidal UV offsets"
+        "tilingReason": "displaces input coordinates by resolution-proportional sinusoidal UV offsets",
+        "loopLevel": "exact"
       }
     },
     "filter/wind": {
@@ -28598,7 +29666,8 @@
           "param": "strength",
           "scale": 1.52,
           "max": 140
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "filter/wobble": {
@@ -28729,7 +29798,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "displaces input coordinates by resolution-proportional UV offsets"
+        "tilingReason": "displaces input coordinates by resolution-proportional UV offsets",
+        "loopLevel": "exact"
       }
     },
     "filter/wormhole": {
@@ -29031,7 +30101,8 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "samples along radial lines toward the image center across the full frame"
+        "tilingReason": "samples along radial lines toward the image center across the full frame",
+        "loopLevel": "exact"
       }
     },
     "filter3d/flow3d": {
@@ -29699,7 +30770,8 @@
         },
         "outputTex3d": "volumeCache",
         "outputGeo": "inputGeo",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/alphaMask": {
@@ -29839,7 +30911,8 @@
           "tex": "blendTex"
         },
         "defaultProgram": "search mixer, synth\n\npolygon(smooth: 0, bgAlpha: 0)\n  .write(o0)\n\n noise(scaleX: 100, scaleY: 100)\n  .alphaMask(blendTex: read(o0))\n  .write(o1)\n",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/applyMode": {
@@ -29964,7 +31037,8 @@
           "tex": "blendTex"
         },
         "defaultProgram": "search mixer, synth\n\nnoise(seed: 1, ridges: true)\n.write(o0)\n\nperlin()\n.applyMode(blendTex: read(o0))\n.write(o1)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/blendMode": {
@@ -30120,7 +31194,8 @@
           "tex": "blendTex"
         },
         "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin()\n.blendMode(blendTex: read(o0), mode: phoenix)\n.write(o1)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/cellSplit": {
@@ -30290,7 +31365,8 @@
           "tex": "blendTex"
         },
         "defaultProgram": "search mixer, synth\n\nsolid(color: #000000)\n.write(o0)\n\nnoise()\n.cellSplit(invert: sourceB)\n.write(o1)\n",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/centerMask": {
@@ -30473,7 +31549,8 @@
           "tex": "blendTex"
         },
         "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.centerMask(blendTex: read(o0), mix: -75)\n.write(o1)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/channelCombine": {
@@ -30620,7 +31697,8 @@
           }
         ],
         "defaultProgram": "search mixer, synth, filter\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin(colorMode: mono)\n.write(o1)\n\ngradient(type: linear)\n.write(o2)\n\nchannelCombine(rTex: read(o0), gTex: read(o1), bTex: read(o2))\n.write(o3)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/coalesce": {
@@ -30869,7 +31947,8 @@
         "paramAliases": {
           "tex": "blendTex"
         },
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/composite": {
@@ -31049,7 +32128,8 @@
         "paramAliases": {
           "tex": "blendTex"
         },
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/distortion": {
@@ -31244,7 +32324,8 @@
         },
         "defaultProgram": "search mixer, synth\n\ncell()\n.write(o0)\n\nnoise(ridges: true)\n.distortion(displacementTex: read(o0))\n.write(o1)",
         "tiling": "none",
-        "tilingReason": "default refract mode displaces UV coordinates by normal.xy * intensity * 0.0125 (up to 0.625 of the full frame) and wraps across full-frame edges (distortion.glsl:127-128)"
+        "tilingReason": "default refract mode displaces UV coordinates by normal.xy * intensity * 0.0125 (up to 0.625 of the full frame) and wraps across full-frame edges (distortion.glsl:127-128)",
+        "loopLevel": "exact"
       }
     },
     "mixer/focusBlur": {
@@ -31394,7 +32475,8 @@
         "tiling": "overlap",
         "samplingRadius": {
           "param": "sampleBias"
-        }
+        },
+        "loopLevel": "exact"
       }
     },
     "mixer/mashup": {
@@ -31695,7 +32777,8 @@
           "layer7_tex": "layer7Tex"
         },
         "defaultProgram": "search mixer, synth\n\nnoise(\n  type: constant,\n  octaves: 4,\n  ridges: true,\n  loopScale: 100,\n  speed: 100\n)\n  .write(o0)\n\nsolid(color: #006d4c)\n  .write(o1)\n\nperlin(ridges: true)\n  .write(o2)\n\ngradient(\n  type: noiseGradient,\n  color1: #ffffffff,\n  color2: #a9a9a9ff,\n  color3: #515151ff,\n  color4: #000000ff,\n  colorCount: 3\n)\n  .write(o3)\n\nmashup(\n  baseTex: read(o3),\n  layers: 3,\n  smoothness: 0.22,\n  layer0Tex: read(o0),\n  layer1Tex: read(o1),\n  layer2Tex: read(o2)\n)\n  .write(o4)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/patternMix": {
@@ -31883,7 +32966,8 @@
           "tex": "blendTex"
         },
         "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.patternMix(blendTex: read(o0))\n.write(o1)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/shadow": {
@@ -32112,7 +33196,8 @@
         ],
         "defaultProgram": "search mixer, synth\n\nnoise(scaleX: 100, scaleY: 100)\n.write(o0)\n\nnoise(ridges: true, colorMode: mono)\n.shadow(blendTex: read(o0))\n.write(o1)",
         "tiling": "none",
-        "tilingReason": "offsets shadow mask sampling by resolution-proportional UV offsets"
+        "tilingReason": "offsets shadow mask sampling by resolution-proportional UV offsets",
+        "loopLevel": "exact"
       }
     },
     "mixer/shapeMask": {
@@ -32325,7 +33410,8 @@
           "tex": "blendTex"
         },
         "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.shapeMask(blendTex: read(o0))\n.write(o1)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/split": {
@@ -32486,7 +33572,8 @@
           "tex": "blendTex"
         },
         "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(seed: 2, ridges: true)\n.split(blendTex: read(o0), softness: 1)\n.write(o1)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/thresholdMix": {
@@ -32746,7 +33833,8 @@
           "tex": "blendTex"
         },
         "defaultProgram": "search mixer, synth\n\nnoise()\n.write(o0)\n\nsolid(color: #000000)\n.thresholdMix(blendTex: read(o0))\n.write(o1)\n",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "mixer/uvRemap": {
@@ -32911,7 +33999,8 @@
         },
         "defaultProgram": "search mixer, synth\n\npattern()\n.write(o0)\n\nnoise(ridges: true)\n.uvRemap(uvTex: read(o0), scale: 25)\n.write(o1)",
         "tiling": "none",
-        "tilingReason": "remaps arbitrary full-frame UV coordinates from the control texture"
+        "tilingReason": "remaps arbitrary full-frame UV coordinates from the control texture",
+        "loopLevel": "exact"
       }
     },
     "points/attractor": {
@@ -36364,7 +37453,8 @@
               "global_mesh0_normals": "host-filled"
             }
           }
-        ]
+        ],
+        "loopLevel": "exact"
       }
     },
     "render/meshRender": {
@@ -36772,7 +37862,8 @@
               "global_mesh0_normals": "read"
             }
           }
-        ]
+        ],
+        "loopLevel": "exact"
       }
     },
     "render/pointsBillboardRender": {
@@ -39687,7 +40778,8 @@
         },
         "outputTex3d": "inputTex3d",
         "outputGeo": "screenGeoBuffer",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "render/renderCubemapSurface": {
@@ -39864,7 +40956,8 @@
         },
         "outputTex3d": "inputTex3d",
         "outputGeo": "screenGeoBuffer",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "render/renderLandscape3d": {
@@ -40164,7 +41257,8 @@
         "outputTex3d": "inputTex3d",
         "outputGeo": "screenGeoBuffer",
         "defaultProgram": "search synth, synth3d, render\nmigration 5\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), colorTex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "render/renderLit3d": {
@@ -40522,7 +41616,8 @@
         "outputTex3d": "inputTex3d",
         "outputGeo": "screenGeoBuffer",
         "defaultProgram": "search synth3d, filter3d, render\n\nnoise3d()\n.renderLit3d(specularIntensity: 2, shininess: 64)\n.write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/bitwise": {
@@ -40820,7 +41915,8 @@
           "general",
           "color"
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/cell": {
@@ -41034,7 +42130,8 @@
             "components": "zw"
           }
         },
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/cellularAutomata": {
@@ -41590,7 +42687,8 @@
             "components": "zw"
           }
         },
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/gabor": {
@@ -41808,7 +42906,8 @@
             "components": "zw"
           }
         },
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/gradient": {
@@ -42112,7 +43211,8 @@
           "general",
           "color"
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/julia": {
@@ -42897,7 +43997,8 @@
           "general",
           "layers"
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/mandelbrot": {
@@ -43585,7 +44686,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/mnca": {
@@ -44391,7 +45493,8 @@
           "general",
           "layer 1"
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/navierStokes": {
@@ -45341,6 +46444,10 @@
         "glsl": {
           "noise": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": true,
         "tags": [
           "noise"
@@ -45627,7 +46734,8 @@
             "components": "zw"
           }
         },
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/osc2d": {
@@ -45767,7 +46875,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/pattern": {
@@ -46032,7 +47141,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/perlin": {
@@ -46227,7 +47337,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/polygon": {
@@ -46406,7 +47517,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/reactionDiffusion": {
@@ -53083,7 +54195,8 @@
           "general"
         ],
         "defaultProgram": "search synth\n\nnoise(ridges: true).write(o1)\nperlin(scale: 50).write(o2)\n\nremap(bgColor: #336699, bgAlpha: 1, zoneCount: 8, smoothEdge: 0.1,\n  zone0Tex: read(o1), zone0_count: 4, zone0_v0: [0.2, 0.44, 0.04, 0.46], zone0_v1: [0.06, 0.06, 0.22, 0.04],\n  zone1Tex: read(o2), zone1_count: 4, zone1_v0: [0.46, 0.44, 0.28, 0.44], zone1_v1: [0.28, 0.06, 0.46, 0.06],\n  zone2Tex: read(o1), zone2_count: 4, zone2_v0: [0.72, 0.44, 0.52, 0.42], zone2_v1: [0.5, 0.06, 0.7, 0.08],\n  zone3Tex: read(o2), zone3_count: 4, zone3_v0: [0.92, 0.44, 0.76, 0.46], zone3_v1: [0.78, 0.06, 0.94, 0.04],\n  zone4Tex: read(o1), zone4_count: 4, zone4_v0: [0.22, 0.94, 0.04, 0.94], zone4_v1: [0.04, 0.56, 0.22, 0.56],\n  zone5Tex: read(o2), zone5_count: 4, zone5_v0: [0.48, 0.94, 0.28, 0.92], zone5_v1: [0.26, 0.56, 0.46, 0.58],\n  zone6Tex: read(o1), zone6_count: 4, zone6_v0: [0.68, 0.94, 0.52, 0.96], zone6_v1: [0.54, 0.56, 0.7, 0.54],\n  zone7Tex: read(o2), zone7_count: 4, zone7_v0: [0.94, 0.94, 0.76, 0.94], zone7_v1: [0.76, 0.56, 0.94, 0.56]\n).write(o0)\nrender(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/roll": {
@@ -53484,7 +54597,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/scope": {
@@ -53600,7 +54714,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/shape": {
@@ -53959,7 +55074,8 @@
             "components": "zw"
           }
         },
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/solid": {
@@ -54063,7 +55179,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/spectrum": {
@@ -54179,7 +55296,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth/subdivide": {
@@ -54583,7 +55701,8 @@
             }
           }
         ],
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth3d/cell3d": {
@@ -54782,7 +55901,8 @@
         },
         "outputTex3d": "volumeCache",
         "outputGeo": "geoBuffer",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth3d/cellularAutomata3d": {
@@ -55569,7 +56689,8 @@
         },
         "outputTex3d": "volumeCache",
         "outputGeo": "geoBuffer",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth3d/heightmap3d": {
@@ -55761,7 +56882,8 @@
         },
         "defaultProgram": "search synth, synth3d, render\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), colorTex: read(o2)).renderLandscape3d(panY: -0.18).write(o0)\nrender(o0)",
         "tiling": "none",
-        "tilingReason": "samples the full 2D height and color input textures across all 3D volume columns"
+        "tilingReason": "samples the full 2D height and color input textures across all 3D volume columns",
+        "loopLevel": "exact"
       }
     },
     "synth3d/noise3d": {
@@ -55965,7 +57087,8 @@
         },
         "outputTex3d": "volumeCache",
         "outputGeo": "geoBuffer",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     },
     "synth3d/reactionDiffusion3d": {
@@ -56536,7 +57659,8 @@
         "outputTex3d": "volumeCache",
         "outputGeo": "geoBuffer",
         "defaultProgram": "search synth3d, filter3d, render\n\nshape3d(speedA: -2, speedB: 2)\n.render3d(threshold: 0.75)\n.write(o0)",
-        "tiling": "exact"
+        "tiling": "exact",
+        "loopLevel": "exact"
       }
     }
   }
