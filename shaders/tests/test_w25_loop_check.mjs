@@ -101,20 +101,17 @@ test('timed parity/render cases resolve named frame times and validate cleanly',
 })
 
 test('loop check records expectedFailures.looping, validates ratchet compliance, and rejects non-periodic mutation', async () => {
-    // points/physical's wander fbm(... + time * 0.5) is the known failure.
+    // points/physical uses a 1-periodic circular wander and has no linear-time findings.
     const physicalHits = scanEffectLoopTerms(REPO_ROOT, 'points/physical')
-    assert.ok(
-        physicalHits.some((hit) => hit.rule === 'linear-time-in-noise-or-hash' && /fbm\(.*time \* 0\.5/.test(hit.snippet)),
-        `expected points/physical fbm(... + time * 0.5) finding, got: ${JSON.stringify(physicalHits)}`,
-    )
+    assert.deepEqual(physicalHits, [])
 
     const scan = await scanCatalogLoopTerms(REPO_ROOT)
-    assert.ok(scan.failingIds.includes('points/physical'))
+    assert.equal(scan.failingIds.includes('points/physical'), false)
 
     const waveFile = readW25Waves(REPO_ROOT)
     const expectedLooping = waveFile.expectedFailures.looping
     assert.ok(Array.isArray(expectedLooping), 'expectedFailures.looping must be an array')
-    assert.ok(expectedLooping.includes('points/physical'), 'expectedFailures.looping must include points/physical')
+    assert.equal(expectedLooping.includes('points/physical'), false, 'expectedFailures.looping must not include points/physical')
     const loopingScope = new Set(waveFile.scopeSets.looping)
     for (const id of expectedLooping) {
         assert.ok(loopingScope.has(id), `expectedFailures.looping ID ${id} must be in scopeSets.looping`)
