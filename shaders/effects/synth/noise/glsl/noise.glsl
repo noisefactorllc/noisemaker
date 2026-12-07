@@ -9,6 +9,8 @@
 precision highp float;
 precision highp int;
 
+#include "shared/hash.glsl"
+
 // NOISE_TYPE is a compile-time define injected by the runtime (see definition.js
 // `globals.type.define`). Wrapping the variant dispatch in #if blocks instead of a
 // runtime if-else avoids ANGLE→D3D inlining the entire 9-way decision tree into
@@ -44,29 +46,13 @@ out vec4 fragColor;
 
 vec2 globalCoord;
 
-// PCG PRNG - MIT License
-// https://github.com/riccardoscalco/glsl-pcg-prng
-uvec3 pcg(uvec3 v) {
-	v = v * uint(1664525) + uint(1013904223);
-	v.x += v.y * v.z;
-	v.y += v.z * v.x;
-	v.z += v.x * v.y;
-	v ^= v >> uint(16);
-	v.x += v.y * v.z;
-	v.y += v.z * v.x;
-	v.z += v.x * v.y;
-	return v;
-}
-
-vec3 prng (vec3 p) {
-    // Select per component, like the WGSL select(): a software rasterizer
-    // builds each float ternary as a branch, and loops of them build for minutes.
-    p = mix(-p * 2.0 + 1.0, p * 2.0, greaterThanEqual(p, vec3(0.0)));
-    return vec3(pcg(uvec3(p))) / float(uint(0xffffffff));
-}
-
-float random(vec2 st) {
-    return prng(vec3(st, 0.0)).x;
+vec3 prng_i32(ivec3 p) {
+    uvec3 folded = uvec3(
+        p.x >= 0 ? uint(p.x) * 2u : uint(-p.x) * 2u + 1u,
+        p.y >= 0 ? uint(p.y) * 2u : uint(-p.y) * 2u + 1u,
+        p.z >= 0 ? uint(p.z) * 2u : uint(-p.z) * 2u + 1u
+    );
+    return vec3(nm_pcg3d(folded)) / float(0xffffffffu);
 }
 
 float map(float value, float inMin, float inMax, float outMin, float outMax) {
@@ -114,7 +100,7 @@ float constantFromLatticeWithOffset(vec2 lattice, vec2 freq, float s, float blen
     );
 
     uvec3 state = uvec3(xBits, yBits, seedBits) ^ jitter;
-    uvec3 prngState = pcg(state);
+    uvec3 prngState = nm_pcg3d(state);
     float noiseValue = float(prngState.x) / float(0xffffffffu);
 
     return periodicFunction(noiseValue - blend);
@@ -286,7 +272,7 @@ vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
 vec2 mod289(vec2 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
 vec3 permute(vec3 x) { return mod289(((x*34.0)+1.0)*x); }
 
-float simplexValue(vec2 st, vec2 freq, float s, float blend) {
+float simplexRaw(vec2 st, vec2 freq, float s) {
     const vec4 C = vec4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
     vec2 uv = st * freq;
     uv.x += s;
@@ -312,9 +298,11 @@ float simplexValue(vec2 st, vec2 freq, float s, float blend) {
     vec3 g;
     g.x = a0.x * x0.x + h.x * x0.y;
     g.yz = a0.yz * x12.xz + h.yz * x12.yw;
-    float v = 130.0 * dot(m, g);
+    return 130.0 * dot(m, g);
+}
 
-    return periodicFunction(map(v, -1.0, 1.0, 0.0, 1.0) - blend);
+float simplexValue(vec2 st, vec2 freq, float s, float blend) {
+    return periodicFunction(map(simplexRaw(st, freq, s), -1.0, 1.0, 0.0, 1.0) - blend);
 }
 #endif
 
@@ -325,11 +313,12 @@ float sineNoise(vec2 st, vec2 freq, float s, float blend) {
     float a = blend;
     float b = blend;
     float c = 1.0 - blend;
-    vec3 r1 = prng(vec3(s)) * 0.75 + 0.125;
-    vec3 r2 = prng(vec3(s + 10.0)) * 0.75 + 0.125;
+    int si = int(floor(s + 0.5));
+    vec3 r1 = prng_i32(ivec3(si)) * 0.75 + 0.125;
+    vec3 r2 = prng_i32(ivec3(si + 10)) * 0.75 + 0.125;
     float x = sin(r1.x * st.y + sin(r1.y * st.x + a) + sin(r1.z * st.x + b) + c);
     float y = sin(r2.x * st.x + sin(r2.y * st.y + b) + sin(r2.z * st.y + c) + a);
-    return (x + y) * 0.5 + 0.5;
+    return (x + y) * 0.25 + 0.5;
 }
 #endif
 
@@ -435,33 +424,59 @@ vec3 generate_octave(vec2 st, vec2 freq, float s, float blend, float layer) {
     return color;
 }
 
+const float SIMPLEX_INV_NORM[8] = float[8](
+    2.000000000, 1.828766038, 1.797316747, 1.790698427, 1.789268335, 1.788957577, 1.788889967, 1.788875254
+);
+
 vec3 multires(vec2 st, vec2 freq, int oct, float s, float blend) {
     vec3 color = vec3(0.0);
-    float multiplicand = 0.0;
+    float weightNormAcc = 0.0;
+    int octCount = 0;
+    float multiplier = 2.0;
 
     for (int i = 1; i <= oct; i++) {
-        float multiplier = pow(2.0, float(i));
+        float w = 1.0 / multiplier;
         vec2 baseFreq = freq * 0.5 * multiplier;
-        multiplicand += 1.0 / multiplier;
-
-        vec3 layer = generate_octave(st, baseFreq, s + 10.0 * float(i), blend, float(i));
-
-        color.rgb += layer / multiplier;
+#if NOISE_TYPE == 10
+        octCount++;
+        float octSeed = s + 10.0 * float(i);
+        vec3 layer = vec3(
+            simplexRaw(st, baseFreq, octSeed),
+            simplexRaw(st, baseFreq, octSeed + 10.0),
+            simplexRaw(st, baseFreq, octSeed + 20.0)
+        );
+        color += layer * w;
+#else
+        weightNormAcc += w * w;
+        float octSeed = s + 10.0 * float(i);
+        vec3 layer = generate_octave(st, baseFreq, octSeed, blend, float(i));
+        color += (layer - 0.5) * w;
+#endif
+        multiplier *= 2.0;
     }
 
-    color.rgb /= multiplicand;
+#if NOISE_TYPE == 10
+    float invNorm = SIMPLEX_INV_NORM[clamp(octCount, 1, 8) - 1];
+    vec3 raw = color * invNorm;
+    color = vec3(
+        periodicFunction(map(raw.r, -1.0, 1.0, 0.0, 1.0) - blend),
+        periodicFunction(map(raw.g, -1.0, 1.0, 0.0, 1.0) - blend),
+        periodicFunction(map(raw.b, -1.0, 1.0, 0.0, 1.0) - blend)
+    );
+#else
+    float invRms = 1.0 / sqrt(max(weightNormAcc, 1e-12));
+    color = clamp(vec3(0.5) + color * invRms, 0.0, 1.0);
+#endif
     
     // Simplified colorization: mono (0) or rgb (1) only
     if (colorMode == 0) {
         // mono - use blue channel
-        if (ridges) color.b = 1.0 - abs(color.b * 2.0 - 1.0);
+        if (ridges) color.b = 4.0 * color.b * (1.0 - color.b);
         return vec3(color.b);
     } else {
         // rgb
         if (ridges) {
-            color.r = 1.0 - abs(color.r * 2.0 - 1.0);
-            color.g = 1.0 - abs(color.g * 2.0 - 1.0);
-            color.b = 1.0 - abs(color.b * 2.0 - 1.0);
+            color = 4.0 * color * (1.0 - color);
         }
         return color;
     }

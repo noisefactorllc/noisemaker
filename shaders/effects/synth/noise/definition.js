@@ -273,5 +273,9 @@ export default new Effect({
             "components": "zw"
         }
     },
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "tiling": "exact"
 })

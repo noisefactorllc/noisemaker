@@ -3,6 +3,8 @@
  * From nd/noise with colorization simplified to mono and rgb only.
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     data : array<vec4<f32>, 5>,
 };
@@ -39,29 +41,13 @@ fn map(value: f32, inMin: f32, inMax: f32, outMin: f32, outMax: f32) -> f32 {
     return outMin + (outMax - outMin) * (value - inMin) / (inMax - inMin);
 }
 
-fn pcg(v_in: vec3<u32>) -> vec3<u32> {
-    var v = v_in * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
-
-fn prng(p0: vec3<f32>) -> vec3<f32> {
-    var p = p0;
-    p.x = select(-p.x * 2.0 + 1.0, p.x * 2.0, p.x >= 0.0);
-    p.y = select(-p.y * 2.0 + 1.0, p.y * 2.0, p.y >= 0.0);
-    p.z = select(-p.z * 2.0 + 1.0, p.z * 2.0, p.z >= 0.0);
-    let u = pcg(vec3<u32>(p));
-    return vec3<f32>(u) / f32(0xffffffffu);
-}
-
-fn random(st: vec2<f32>) -> f32 {
-    return prng(vec3<f32>(st, 0.0)).x;
+fn prng_i32(p: vec3<i32>) -> vec3<f32> {
+    let folded = vec3<u32>(
+        select(u32(-p.x) * 2u + 1u, u32(p.x) * 2u, p.x >= 0),
+        select(u32(-p.y) * 2u + 1u, u32(p.y) * 2u, p.y >= 0),
+        select(u32(-p.z) * 2u + 1u, u32(p.z) * 2u, p.z >= 0)
+    );
+    return vec3<f32>(nm_pcg3d(folded)) / f32(0xffffffffu);
 }
 
 fn periodicFunction(p: f32) -> f32 {
@@ -138,7 +124,7 @@ fn constantFromLatticeWithOffset(lattice: vec2<f32>, freq: vec2<f32>, s: f32, bl
     );
 
     let state = vec3<u32>(xBits, yBits, seedBits) ^ jitter;
-    let prngState = pcg(state);
+    let prngState = nm_pcg3d(state);
     let noiseValue = f32(prngState.x) / f32(0xffffffffu);
     return periodicFunction(noiseValue - blend);
 }
@@ -248,7 +234,7 @@ fn mod289v3(x: vec3<f32>) -> vec3<f32> { return x - floor(x * (1.0 / 289.0)) * 2
 fn mod289v2(x: vec2<f32>) -> vec2<f32> { return x - floor(x * (1.0 / 289.0)) * 289.0; }
 fn permute(x: vec3<f32>) -> vec3<f32> { return mod289v3(((x*34.0)+1.0)*x); }
 
-fn simplexValue(st: vec2<f32>, freq: vec2<f32>, s: f32, blend: f32) -> f32 {
+fn simplexRaw(st: vec2<f32>, freq: vec2<f32>, s: f32) -> f32 {
     let C = vec4<f32>(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
     var uv = st * freq;
     uv.x += s;
@@ -271,8 +257,11 @@ fn simplexValue(st: vec2<f32>, freq: vec2<f32>, s: f32, blend: f32) -> f32 {
     g.x = a0.x * x0.x + h.x * x0.y;
     g.y = a0.y * x12.x + h.y * x12.y;
     g.z = a0.z * x12.z + h.z * x12.w;
-    let v = 130.0 * dot(m, g);
-    return periodicFunction(map(v, -1.0, 1.0, 0.0, 1.0) - blend);
+    return 130.0 * dot(m, g);
+}
+
+fn simplexValue(st: vec2<f32>, freq: vec2<f32>, s: f32, blend: f32) -> f32 {
+    return periodicFunction(map(simplexRaw(st, freq, s), -1.0, 1.0, 0.0, 1.0) - blend);
 }
 
 fn sineNoise(st: vec2<f32>, freq: vec2<f32>, s: f32, blend: f32) -> f32 {
@@ -281,11 +270,12 @@ fn sineNoise(st: vec2<f32>, freq: vec2<f32>, s: f32, blend: f32) -> f32 {
     let a = blend;
     let b = blend;
     let c = 1.0 - blend;
-    let r1 = prng(vec3<f32>(s, s, s)) * 0.75 + 0.125;
-    let r2 = prng(vec3<f32>(s + 10.0, s + 10.0, s + 10.0)) * 0.75 + 0.125;
+    let si = i32(floor(s + 0.5));
+    let r1 = prng_i32(vec3<i32>(si, si, si)) * 0.75 + 0.125;
+    let r2 = prng_i32(vec3<i32>(si + 10, si + 10, si + 10)) * 0.75 + 0.125;
     let x = sin(r1.x * stt.y + sin(r1.y * stt.x + a) + sin(r1.z * stt.x + b) + c);
     let y = sin(r2.x * stt.x + sin(r2.y * stt.y + b) + sin(r2.z * stt.y + c) + a);
-    return (x + y) * 0.5 + 0.5;
+    return (x + y) * 0.25 + 0.5;
 }
 
 fn value(st: vec2<f32>, freq: vec2<f32>, s: f32, blend: f32) -> f32 {
@@ -319,8 +309,8 @@ fn rings(st: vec2<f32>, freq: f32) -> f32 {
     return cos(dist * PI * freq);
 }
 
-fn diamonds(st: vec2<f32>, freq: f32, pos: vec2<f32>) -> f32 {
-    var stt = pos / resolution.y;
+fn diamonds(st: vec2<f32>, freq: f32, pos: vec2<f32>, fullResY: f32) -> f32 {
+    var stt = pos / fullResY;
     stt -= vec2<f32>(0.5 * aspectRatio, 0.5);
     stt *= freq;
     return (cos(stt.x * PI) + cos(stt.y * PI));
@@ -333,7 +323,7 @@ fn shape(st: vec2<f32>, sides: i32, blend: f32) -> f32 {
     return cos(floor(0.5 + a / r) * r - a) * length(stt) * blend;
 }
 
-fn offset(st: vec2<f32>, freq: vec2<f32>, pos: vec2<f32>) -> f32 {
+fn offset(st: vec2<f32>, freq: vec2<f32>, pos: vec2<f32>, fullResY: f32) -> f32 {
     if (LOOP_OFFSET == 10) { return circles(st, freq.x); }
     if (LOOP_OFFSET == 20) { return shape(st, 3, freq.x * 0.5); }
     if (LOOP_OFFSET == 30) { return (abs(st.x - 0.5 * aspectRatio) + abs(st.y - 0.5)) * freq.x * 0.5; }
@@ -353,7 +343,7 @@ fn offset(st: vec2<f32>, freq: vec2<f32>, pos: vec2<f32>) -> f32 {
         return value(stt, freq, seed + 50.0, 0.0);
     }
     if (LOOP_OFFSET == 400) { return 1.0 - rings(st, freq.x); }
-    if (LOOP_OFFSET == 410) { return 1.0 - diamonds(st, freq.x, pos); }
+    if (LOOP_OFFSET == 410) { return 1.0 - diamonds(st, freq.x, pos, fullResY); }
     return 0.0;
 }
 
@@ -365,35 +355,61 @@ fn generate_octave(st: vec2<f32>, freq: vec2<f32>, s: f32, blend: f32, layer: f3
     return color;
 }
 
+const SIMPLEX_INV_NORM = array<f32, 8>(
+    2.000000000, 1.828766038, 1.797316747, 1.790698427, 1.789268335, 1.788957577, 1.788889967, 1.788875254
+);
+
 fn multires(st_in: vec2<f32>, freq: vec2<f32>, oct: i32, s: f32, blend: f32) -> vec3<f32> {
     let st = st_in;
     var color = vec3<f32>(0.0);
-    var multiplicand = 0.0;
+    var weightNormAcc = 0.0;
+    var octCount: i32 = 0;
+    var multiplier: f32 = 2.0;
 
     for (var i = 1; i <= oct; i++) {
-        let multiplier = pow(2.0, f32(i));
+        let w = 1.0 / multiplier;
         let baseFreq = freq * 0.5 * multiplier;
-        multiplicand += 1.0 / multiplier;
+        let octSeed = s + 10.0 * f32(i);
 
-        let layer = generate_octave(st, baseFreq, s + 10.0 * f32(i), blend, f32(i));
-
-        color = color + layer / multiplier;
+        if (NOISE_TYPE == 10) {
+            octCount = octCount + 1;
+            let layer = vec3<f32>(
+                simplexRaw(st, baseFreq, octSeed),
+                simplexRaw(st, baseFreq, octSeed + 10.0),
+                simplexRaw(st, baseFreq, octSeed + 20.0),
+            );
+            color = color + layer * w;
+        } else {
+            weightNormAcc += w * w;
+            let layer = generate_octave(st, baseFreq, octSeed, blend, f32(i));
+            color = color + (layer - vec3<f32>(0.5)) * w;
+        }
+        multiplier = multiplier * 2.0;
     }
 
-    color = color / multiplicand;
+    if (NOISE_TYPE == 10) {
+        let invNorm = SIMPLEX_INV_NORM[clamp(octCount, 1, 8) - 1];
+        let raw = color * invNorm;
+        color = vec3<f32>(
+            periodicFunction(map(raw.r, -1.0, 1.0, 0.0, 1.0) - blend),
+            periodicFunction(map(raw.g, -1.0, 1.0, 0.0, 1.0) - blend),
+            periodicFunction(map(raw.b, -1.0, 1.0, 0.0, 1.0) - blend),
+        );
+    } else {
+        let invRms = 1.0 / sqrt(max(weightNormAcc, 1e-12));
+        color = clamp(vec3<f32>(0.5) + color * invRms, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
     
     // Simplified colorization: mono (0) or rgb (1) only
     if (colorMode == 0) {
         // mono - use blue channel
         var b = color.b;
-        if (ridges) { b = 1.0 - abs(b * 2.0 - 1.0); }
+        if (ridges) { b = 4.0 * b * (1.0 - b); }
         return vec3<f32>(b);
     } else {
         // rgb
         if (ridges) {
-            color.r = 1.0 - abs(color.r * 2.0 - 1.0);
-            color.g = 1.0 - abs(color.g * 2.0 - 1.0);
-            color.b = 1.0 - abs(color.b * 2.0 - 1.0);
+            color = 4.0 * color * (vec3<f32>(1.0) - color);
         }
         return color;
     }
@@ -407,14 +423,14 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     aspectRatio = uniforms.data[0].w;
     scaleX = uniforms.data[1].x;
     scaleY = uniforms.data[1].y;
-    seed = uniforms.data[1].z;
+    seed = round(uniforms.data[1].z);
     loopScale = uniforms.data[1].w;
     speed = uniforms.data[2].x;
     // uniforms.data[2].y was loopOffset (now compile-time LOOP_OFFSET)
-    octaves = i32(uniforms.data[2].w);
+    octaves = i32(round(uniforms.data[2].w));
     ridges = uniforms.data[3].x > 0.5;
     wrap = uniforms.data[3].y > 0.5;
-    colorMode = i32(uniforms.data[3].z);
+    colorMode = i32(round(uniforms.data[3].z));
 
     var color = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     let tileOffset = uniforms.data[4].xy;
@@ -461,11 +477,12 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         }
     }
 
+    let globalPos = position.xy + tileOffset;
     var t = 1.0;
     if (speed < 0.0) {
-        t = time + offset(st, lf, position.xy);
+        t = time + offset(st, lf, globalPos, fullResolution.y);
     } else {
-        t = time - offset(st, lf, position.xy);
+        t = time - offset(st, lf, globalPos, fullResolution.y);
     }
     let blend = periodicFunction(t) * abs(speed) * 0.01;
 

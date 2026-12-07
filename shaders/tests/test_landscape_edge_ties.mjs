@@ -164,10 +164,19 @@ try {
         const column = (measured.width - 1) / 2
         const rgb = (x, y) => whole.pixel(wholeFrame, x, y).split(',').slice(0, 3).map(Number)
         const rows = Array.from({ length: measured.height }, (_, y) => y)
-        const wallRows = rows.filter(y => {
+        const sameSideWall = y => {
+            if (y < 0 || y >= measured.height) return false
             const left = rgb(column - 1, y), right = rgb(column + 1, y)
             return left[1] >= 128 && right[1] >= 128 && left.every((value, c) => Math.abs(value - right[c]) <= 8)
-        })
+        }
+        const matchesVertically = (y, other) =>
+            rgb(column - 1, y).every((v, c) => Math.abs(v - rgb(column - 1, other)[c]) <= 2) &&
+            rgb(column + 1, y).every((v, c) => Math.abs(v - rgb(column + 1, other)[c]) <= 2)
+        // Interior rows of a continuous vertical wall (matching left/right wall faces above and below),
+        // excluding isolated 1-row interior stair coincidences between distinct exposed faces.
+        const wallRows = rows.filter(y =>
+            sameSideWall(y) && sameSideWall(y - 1) && sameSideWall(y + 1) &&
+            matchesVertically(y, y - 1) && matchesVertically(y, y + 1))
         assert.ok(wallRows.length >= 3, `${backend}: the center column of the measured program must cross a lit wall`)
         const showsWall = y => {
             const left = rgb(column - 1, y), right = rgb(column + 1, y)

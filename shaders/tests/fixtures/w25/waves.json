@@ -349,7 +349,6 @@
         "synth/gradient",
         "synth/mnca",
         "synth/navierStokes",
-        "synth/noise",
         "synth/osc2d",
         "synth/perlin",
         "synth/reactionDiffusion",
@@ -3742,7 +3741,6 @@
       "synth/gradient",
       "synth/mnca",
       "synth/navierStokes",
-      "synth/noise",
       "synth/osc2d",
       "synth/perlin",
       "synth/reactionDiffusion",
@@ -3761,7 +3759,6 @@
       "filter/reverb",
       "synth/curl",
       "synth/gabor",
-      "synth/noise",
       "synth/perlin",
       "synth3d/noise3d"
     ],
