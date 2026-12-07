@@ -9,8 +9,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CAMERA_PARAMETERS, CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, applyReferenceInputs, checkCases, checkFixture, coveragePlan, exemptionsOf, inventoryDigest, legacyCopy, legacyPrograms, proofPlan, proofProblems,
-    referenceInputProblems, renderProblems, renderersOf, sha256, stripDerivedCaseFields } from '../scripts/framing-corpus.mjs'
+import { CAMERA_PARAMETERS, CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, applyReferenceInputs, checkCases, checkFixture, coveragePlan, effectInterfacesMatch, exemptionsOf, inventoryDigest, isCameraOrRendererEffect, legacyCopy, legacyPrograms, proofPlan, proofProblems,
+    referenceInputProblems, renderProblems, renderersOf, resolveAwaitingSubstitutions, sha256, stripDerivedCaseFields } from '../scripts/framing-corpus.mjs'
+import { readW25Waves } from '../../scripts/lib/w25-waves.mjs'
 import { lex } from '../src/lang/lexer.js'
 import { migrate } from '../src/lang/migration.js'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
@@ -761,7 +762,114 @@ test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle, refe
     assert.match(harness, /referenceInputProblems\(/)
     assert.match(harness, /applyReferenceInputs\(dsl1xRaw,\s*entry\.referenceInputs,\s*fixture\.check\)/)
     assert.match(harness, /migrate\(dsl1xRaw\)\.source/)
+    assert.match(harness, /readW25Waves\(root\)/)
+    assert.match(harness, /waves\.awaiting/)
+    assert.match(harness, /effectInterfacesMatch\(/)
+    assert.match(harness, /resolveAwaitingSubstitutions\(/)
+    assert.match(harness, /SUBSTITUTE \$\{entry\.id\}:/)
     assert.doesNotMatch(harness, /pipeline\.reset\?\.\(\)/, 'broken no-op pipeline.reset?.() must be gone')
     assert.doesNotMatch(harness, /globalFrameCount\s*=\s*0/, 'unused globalFrameCount pseudo-reset must be gone')
     assert.doesNotMatch(harness, /pipeline\.frameCount\s*=\s*0/, 'unused pipeline.frameCount pseudo-reset must be gone')
+})
+
+test('awaiting upstream substitution never substitutes a renderer or camera and keeps cases with no awaiting upstream effect fully live', () => {
+    const waves = readW25Waves(root)
+    assert.ok(waves && Array.isArray(waves.awaiting), 'waves.json must list awaiting effects')
+    const cameraEffects = new Set(waves.scopeSets?.camera || [])
+    assert.ok(cameraEffects.has('render/renderLandscape3d'))
+    assert.ok(cameraEffects.has('render/pointsRender'))
+    assert.ok(cameraEffects.has('render/pointsBillboardRender'))
+
+    // Renderers and camera effects can never be substituted, even if forcefully
+    // placed in both `awaiting` and `interfacesMatch`.
+    const forcedRenderers = [
+        ...cameraEffects,
+        'render/render3d',
+        'render/renderCubemap3d',
+        'camera',
+        'camera/orbit',
+    ]
+    const poisonedAwaiting = new Set([...waves.awaiting, ...forcedRenderers])
+    const allMatch = () => true
+    for (const id of forcedRenderers) {
+        assert.equal(isCameraOrRendererEffect(id, cameraEffects), true, `${id} must be protected`)
+    }
+    assert.deepEqual(
+        resolveAwaitingSubstitutions({
+            caseEffects: [...forcedRenderers, 'synth/noise'],
+            awaiting: poisonedAwaiting,
+            cameraEffects,
+            interfacesMatch: allMatch,
+        }),
+        ['synth/noise'],
+        'renderers and camera effects must stay live even when present in awaiting',
+    )
+
+    // A case with no awaiting upstream effects runs fully live (zero substitutions).
+    assert.deepEqual(
+        resolveAwaitingSubstitutions({
+            caseEffects: ['synth/gradient', 'filter/clouds', 'render/renderLandscape3d'],
+            awaiting: new Set(waves.awaiting),
+            cameraEffects,
+            interfacesMatch: allMatch,
+        }),
+        [],
+        'a case with no awaiting upstream effects must run fully live',
+    )
+
+    // An awaiting upstream effect whose interface changed from 1.5.0 is not substituted.
+    const matchingOnlyNoise = new Set(['synth/noise'])
+    assert.deepEqual(
+        resolveAwaitingSubstitutions({
+            caseEffects: ['synth/noise', 'filter/bloom', 'render/pointsEmit', 'render/pointsRender'],
+            awaiting: new Set(waves.awaiting),
+            cameraEffects,
+            interfacesMatch: matchingOnlyNoise,
+        }),
+        ['synth/noise'],
+    )
+    assert.deepEqual(
+        resolveAwaitingSubstitutions({
+            caseEffects: ['filter/bloom', 'render/pointsEmit', 'render/pointsRender'],
+            awaiting: new Set(waves.awaiting),
+            cameraEffects,
+            interfacesMatch: matchingOnlyNoise,
+        }),
+        [],
+    )
+
+    // Interface comparison accepts identical callable/pipeline contracts (ignoring
+    // shader bodies and UI metadata) and rejects global type, surface name,
+    // texture, or pass I/O changes.
+    const baseDef = {
+        func: 'noise',
+        description: '1.5.0',
+        globals: {
+            octaves: { type: 'int', default: 2, min: 1, max: 8, ui: { label: 'Octaves' } },
+            type: { type: 'int', default: 10, choices: { linear: 1, simplex: 10 } },
+        },
+        passes: [{ name: 'render', inputs: {}, outputs: { fragColor: 'outputTex' } }],
+    }
+    assert.equal(
+        effectInterfacesMatch(
+            baseDef,
+            { ...structuredClone(baseDef), description: '2.x', globals: { ...structuredClone(baseDef.globals), octaves: { ...baseDef.globals.octaves, ui: { label: 'Octaves (2.x)' } } } },
+            'noise',
+        ),
+        true,
+    )
+    const intChange = structuredClone(baseDef)
+    intChange.globals.octaves.type = 'float'
+    assert.equal(effectInterfacesMatch(baseDef, intChange, 'noise'), false)
+    const renamedParam = structuredClone(baseDef)
+    delete renamedParam.globals.octaves
+    renamedParam.globals.depth = { type: 'int', default: 2, min: 1, max: 8 }
+    assert.equal(effectInterfacesMatch(baseDef, renamedParam, 'noise'), false)
+    const addedTexture = structuredClone(baseDef)
+    addedTexture.textures = { global_extra: { format: 'rgba8' } }
+    assert.equal(effectInterfacesMatch(baseDef, addedTexture, 'noise'), false)
+    const changedPass = structuredClone(baseDef)
+    changedPass.passes[0].inputs = { heightTex: 'heightTex' }
+    assert.equal(effectInterfacesMatch(baseDef, changedPass, 'noise'), false)
+    assert.equal(effectInterfacesMatch(null, baseDef, 'noise'), false)
 })

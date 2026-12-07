@@ -25,12 +25,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import { lex } from '../src/lang/lexer.js'
 import { parse } from '../src/lang/parser.js'
 import { migrate } from '../src/lang/migration.js'
 import { coerceDiscreteInt } from '../src/lang/discrete-int.js'
 import { evaluateOscillator } from '../src/runtime/pipeline.js'
 import { APPROVED_DISCRETE_INT_PARAMS } from '../../scripts/check-w25-discrete-ints.mjs'
+import { CAMERA_RENDERER_IDS } from '../../scripts/lib/w25-waves.mjs'
 import { ATTRACTOR, PLANE, SAMPLES, VOLUME, kindOf, legacyLandscape, legacyParticle, legacyValues, modeOf, nearOutput, provable, readProgram }
     from '../tests/camera-migration-projection.mjs'
 
@@ -42,6 +44,105 @@ export const CASE_DIR = 'shaders/tests/fixtures/camera/framing-corpus'
 export const LEGACY_DIR = 'shaders/tests/fixtures/camera/framing-corpus-legacy'
 export const legacyCopy = file => `${LEGACY_DIR}/${path.basename(file)}.txt`
 export const RENDERERS = ['renderLandscape3d', 'pointsRender', 'pointsBillboardRender']
+
+const PROTECTED_CAMERA_RENDERER_IDS = Object.freeze(new Set(CAMERA_RENDERER_IDS))
+
+function canonicalizeInterfaceValue(value) {
+    if (Array.isArray(value)) return value.map(canonicalizeInterfaceValue)
+    if (value && typeof value === 'object') {
+        const sorted = {}
+        for (const key of Object.keys(value).sort()) {
+            if (value[key] !== undefined) sorted[key] = canonicalizeInterfaceValue(value[key])
+        }
+        return sorted
+    }
+    return value
+}
+
+function normalizeInterfaceGlobals(globals) {
+    const out = {}
+    for (const key of Object.keys(globals || {}).sort()) {
+        const spec = globals[key]
+        if (!spec || typeof spec !== 'object') continue
+        out[key] = canonicalizeInterfaceValue({
+            type: spec.type ?? null,
+            default: spec.default,
+            min: spec.min,
+            max: spec.max,
+            choices: spec.choices,
+        })
+    }
+    return out
+}
+
+function normalizeInterfacePasses(passes) {
+    return (Array.isArray(passes) ? passes : []).map(pass => canonicalizeInterfaceValue({
+        name: pass?.name ?? null,
+        drawBuffers: pass?.drawBuffers ?? null,
+        inputs: pass?.inputs || {},
+        outputs: pass?.outputs || {},
+    }))
+}
+
+/**
+ * Return true iff `effectId` names a camera or renderer effect, which framing
+ * check (b) must always keep live on the 2.x leg and never substitute.
+ */
+export function isCameraOrRendererEffect(effectId, cameraEffects = null) {
+    if (typeof effectId !== 'string' || !effectId) return true
+    if (PROTECTED_CAMERA_RENDERER_IDS.has(effectId)) return true
+    if (cameraEffects) {
+        for (const id of cameraEffects) {
+            if (id === effectId) return true
+        }
+    }
+    const [ns, rawName] = effectId.includes('/') ? effectId.split('/', 2) : ['', effectId]
+    const base = rawName || effectId
+    if (ns === 'camera' || base === 'camera') return true
+    if (RENDERERS.includes(base)) return true
+    if (ns === 'render' && (base.startsWith('render') || base.endsWith('Render'))) return true
+    return false
+}
+
+/**
+ * Return true iff the 1.5.0 reference definition and live 2.x definition share
+ * the same callable/pipeline interface (func, globals, textures, passes, and
+ * 3D/external flags). Shader bodies and presentation metadata are ignored.
+ */
+export function effectInterfacesMatch(def1x, def2x, fallbackName = '') {
+    if (!def1x || !def2x || typeof def1x !== 'object' || typeof def2x !== 'object') return false
+    const summarize = def => ({
+        func: def.func || fallbackName || null,
+        globals: normalizeInterfaceGlobals(def.globals),
+        textures: canonicalizeInterfaceValue(def.textures || {}),
+        textures3d: canonicalizeInterfaceValue(def.textures3d || {}),
+        passes: normalizeInterfacePasses(def.passes),
+        externalTexture: def.externalTexture ?? null,
+        outputTex3d: Boolean(def.outputTex3d),
+        outputGeo: Boolean(def.outputGeo),
+    })
+    return isDeepStrictEqual(summarize(def1x), summarize(def2x))
+}
+
+/**
+ * Resolve which effects a framing corpus case supplies from the pinned 1.5.0
+ * reference on the 2.x leg. Only non-camera, non-renderer effects present in
+ * `waves.json`'s `awaiting` list whose interface matches 1.5.0's are eligible.
+ */
+export function resolveAwaitingSubstitutions({ caseEffects, awaiting, cameraEffects = null, interfacesMatch }) {
+    const awaitingSet = awaiting instanceof Set ? awaiting : new Set(awaiting || [])
+    const matches = typeof interfacesMatch === 'function'
+        ? interfacesMatch
+        : id => Boolean(interfacesMatch && interfacesMatch.has(id))
+    const substituted = new Set()
+    for (const effectId of caseEffects || []) {
+        if (!awaitingSet.has(effectId)) continue
+        if (isCameraOrRendererEffect(effectId, cameraEffects)) continue
+        if (!matches(effectId)) continue
+        substituted.add(effectId)
+    }
+    return [...substituted].sort()
+}
 
 /** Camera and renderer-framing parameter names that reference-input alignment may never touch. */
 export const CAMERA_PARAMETERS = Object.freeze(new Set([

@@ -32,11 +32,22 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { readDefinitionJson } from '../../scripts/lib/portable-catalog.mjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
+import { readW25Waves } from '../../scripts/lib/w25-waves.mjs'
 import { lex } from '../src/lang/lexer.js'
 import { migrate } from '../src/lang/migration.js'
-import { FIXTURE, applyReferenceInputs, proofProblems, referenceInputProblems, renderProblems } from '../scripts/framing-corpus.mjs'
+import {
+    FIXTURE,
+    applyReferenceInputs,
+    effectInterfacesMatch,
+    isCameraOrRendererEffect,
+    proofProblems,
+    referenceInputProblems,
+    renderProblems,
+    resolveAwaitingSubstitutions,
+} from '../scripts/framing-corpus.mjs'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
 import { CASES_PER_PAGE } from './framing-corpus-lifecycle.mjs'
 import { fetchDeliveryReference } from './portable-delivery-reference.mjs'
@@ -105,8 +116,35 @@ try {
         }
         return byFunc
     }
-    const byFunc1x = funcIndex(JSON.parse(fs.readFileSync(path.join(refDir, 'shaders/effects/manifest.json'), 'utf8')))
+    const manifest1x = JSON.parse(fs.readFileSync(path.join(refDir, 'shaders/effects/manifest.json'), 'utf8'))
+    const byFunc1x = funcIndex(manifest1x)
     const byFunc2x = funcIndex(JSON.parse(fs.readFileSync(path.join(root, 'shaders/effects/manifest.json'), 'utf8')))
+
+    // On the 2.x leg, non-camera upstream effects listed in W25 waves.json
+    // `awaiting` whose interface still matches 1.5.0's are supplied from the
+    // pinned 1.5.0 reference so check (b) measures 2.x camera and renderer
+    // framing on identical upstream scenes. 2.x core, the camera, and every
+    // renderer always stay live.
+    const waves = readW25Waves(root)
+    assert.ok(waves && Array.isArray(waves.awaiting), 'W25 waves fixture must provide an awaiting list')
+    const awaitingEffects = new Set(waves.awaiting)
+    const cameraEffects = new Set(waves.scopeSets?.camera || [])
+    const matchingAwaitingInterfaces = new Set()
+    for (const effectId of awaitingEffects) {
+        if (isCameraOrRendererEffect(effectId, cameraEffects)) continue
+        if (!manifest1x[effectId]) continue
+        const [ns, name] = effectId.split('/')
+        const bundlePath = path.join(refDir, 'effects', ns, `${name}.js`)
+        if (!fs.existsSync(bundlePath)) continue
+        const mod = await import(pathToFileURL(bundlePath).href)
+        const exported = mod.default
+        if (!exported) continue
+        const def1x = typeof exported === 'function' ? new exported() : exported
+        const { definition: def2x, diagnostics } = readDefinitionJson(path.join(root, 'shaders/effects', effectId), { catalog: true })
+        if (diagnostics.length === 0 && effectInterfacesMatch(def1x, def2x, name)) {
+            matchingAwaitingInterfaces.add(effectId)
+        }
+    }
 
     const cases = fixture.cases.map(entry => {
         const dsl1xRaw = fs.readFileSync(path.join(root, entry.file), 'utf8')
@@ -124,16 +162,28 @@ try {
             }
             return [...caseEffects].sort()
         }
+        const effects2x = effectsFor(byFunc2x)
+        const substituted2x = resolveAwaitingSubstitutions({
+            caseEffects: effects2x,
+            awaiting: awaitingEffects,
+            cameraEffects,
+            interfacesMatch: matchingAwaitingInterfaces,
+        })
         return {
             id: entry.ids[0].id,
             exempt: entry.exempt,
             coverage: entry.coverage,
             effects1x: effectsFor(byFunc1x),
-            effects2x: effectsFor(byFunc2x),
+            effects2x,
+            substituted2x,
             dsl1x,
             dsl2x,
         }
     })
+    for (const entry of cases) {
+        const list = entry.substituted2x.length ? entry.substituted2x.join(', ') : 'none (fully live)'
+        console.log(`SUBSTITUTE ${entry.id}: ${list}`)
+    }
 
     process.env.SHADE_PROJECT_ROOT = root
     process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
@@ -154,8 +204,19 @@ try {
         const prefix = '/__framing_ref_1x__/'
         await page.route('**/*', async route => {
             const url = route.request().url()
-            if (line === '1.x' && url.startsWith(`${baseUrl}${prefix}`)) {
+            if (url.startsWith(`${baseUrl}${prefix}`)) {
                 const rel = decodeURIComponent(new URL(url).pathname.slice(prefix.length))
+                if (line === '2.x') {
+                    const match = /^effects\/([^/]+)\/([^/]+)\.js$/.exec(rel)
+                    const requestedId = match ? `${match[1]}/${match[2]}` : null
+                    if (!requestedId || !matchingAwaitingInterfaces.has(requestedId) || isCameraOrRendererEffect(requestedId, cameraEffects)) {
+                        await route.fulfill({ status: 403, body: '1.x reference path not permitted on 2.x leg' })
+                        return
+                    }
+                } else if (line !== '1.x') {
+                    await route.fulfill({ status: 403, body: 'Unexpected framing corpus line' })
+                    return
+                }
                 const full = path.resolve(refDir, rel)
                 if (!full.startsWith(`${refDir}${path.sep}`) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
                     await route.fulfill({ status: 404, body: 'Reference file missing' })
@@ -202,7 +263,7 @@ try {
                 line,
                 backend,
                 lifecycle,
-                async createCaseRenderer(caseEffects) {
+                async createCaseRenderer(caseEffects, substitutedEffects = []) {
                     const canvas = document.createElement('canvas')
                     canvas.width = width
                     canvas.height = height
@@ -217,10 +278,35 @@ try {
                         preferWebGPU: backend === 'webgpu',
                     })
                     await renderer.loadManifest()
-                    const loaded = await renderer.loadEffects(caseEffects)
-                    if (loaded.failed?.length) {
-                        await lifecycle.disposeCaseRenderer(renderer, backend)
-                        throw new Error(`${line} ${backend}: loadEffects failed for ${loaded.failed.map(item => item.effectId).join(', ')}`)
+                    if (line === '2.x' && substitutedEffects.length > 0) {
+                        const subSet = new Set(substitutedEffects)
+                        const liveEffects = caseEffects.filter(id => !subSet.has(id))
+                        const prevUseBundles = renderer._useBundles
+                        const prevBundlePath = renderer._bundlePath
+                        let loadedSub
+                        try {
+                            renderer._useBundles = true
+                            renderer._bundlePath = `${baseUrl}${prefix}effects`
+                            loadedSub = await renderer.loadEffects(substitutedEffects)
+                        } finally {
+                            renderer._useBundles = prevUseBundles
+                            renderer._bundlePath = prevBundlePath
+                        }
+                        if (loadedSub.failed?.length) {
+                            await lifecycle.disposeCaseRenderer(renderer, backend)
+                            throw new Error(`${line} ${backend}: loadEffects (1.5.0 substitution) failed for ${loadedSub.failed.map(item => item.effectId).join(', ')}`)
+                        }
+                        const loadedLive = await renderer.loadEffects(liveEffects)
+                        if (loadedLive.failed?.length) {
+                            await lifecycle.disposeCaseRenderer(renderer, backend)
+                            throw new Error(`${line} ${backend}: loadEffects failed for ${loadedLive.failed.map(item => item.effectId).join(', ')}`)
+                        }
+                    } else {
+                        const loaded = await renderer.loadEffects(caseEffects)
+                        if (loaded.failed?.length) {
+                            await lifecycle.disposeCaseRenderer(renderer, backend)
+                            throw new Error(`${line} ${backend}: loadEffects failed for ${loaded.failed.map(item => item.effectId).join(', ')}`)
+                        }
                     }
                     await Promise.resolve()
                     await Promise.resolve()
@@ -231,11 +317,11 @@ try {
         return { page, errors }
     }
 
-    async function renderCaseMasks(page, dsl, caseEffects, renderTime, expectedFrame) {
-        return page.evaluate(async ({ dsl, caseEffects, renderTime, expectedFrame }) => {
+    async function renderCaseMasks(page, dsl, caseEffects, substitutedEffects, renderTime, expectedFrame) {
+        return page.evaluate(async ({ dsl, caseEffects, substitutedEffects, renderTime, expectedFrame }) => {
             const { line, backend, lifecycle, createCaseRenderer } = window.__framingHost
             let targetSteps = null
-            return lifecycle.runIsolatedCase(() => createCaseRenderer(caseEffects), {
+            return lifecycle.runIsolatedCase(() => createCaseRenderer(caseEffects, substitutedEffects), {
                 dsl,
                 backend,
                 renderTime,
@@ -318,7 +404,7 @@ try {
                     return steps
                 },
             })
-        }, { dsl, caseEffects, renderTime, expectedFrame })
+        }, { dsl, caseEffects, substitutedEffects, renderTime, expectedFrame })
     }
 
     const renderResults = new Map(cases.map(entry => [entry.id, {}]))
@@ -336,8 +422,8 @@ try {
                 const p2 = await openLinePage('2.x', backend, width, height)
                 try {
                     for (const entry of chunk) {
-                        const s1 = await renderCaseMasks(p1.page, entry.dsl1x, entry.effects1x, fixture.check.time, fixture.check.frame)
-                        const s2 = await renderCaseMasks(p2.page, entry.dsl2x, entry.effects2x, fixture.check.time, fixture.check.frame)
+                        const s1 = await renderCaseMasks(p1.page, entry.dsl1x, entry.effects1x, [], fixture.check.time, fixture.check.frame)
+                        const s2 = await renderCaseMasks(p2.page, entry.dsl2x, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame)
                         assert.equal(s1.length, s2.length, `${entry.id} (${key}): 1.x/2.x step count mismatch (${s1.length} vs ${s2.length})`)
                         const stepRows = []
                         for (let i = 0; i < s1.length; i++) {
@@ -381,6 +467,7 @@ try {
             check: fixture.check,
             proofCases: proofResults.size,
             proofPoints: [...proofResults.values()].reduce((sum, n) => sum + n, 0),
+            substitutions: Object.fromEntries(cases.map(entry => [entry.id, entry.substituted2x])),
             summaries,
             problems,
             results: Object.fromEntries(renderResults),
