@@ -53,13 +53,16 @@ test('the GPU job runs the scene suite on every push it runs for', () => {
   assert.doesNotMatch(step, /\bif:/, 'the scene step must not be limited to one branch')
 })
 
-test('the image, docs, downstream, kit and site workflows take pushes from main only', () => {
-  for (const name of ['docker', 'docs-site', 'downstream', 'export-kits', 'site']) {
+test('the image, downstream, kit and site workflows take pushes from main only, and the docs from main and 2.x', () => {
+  for (const name of ['docker', 'downstream', 'export-kits', 'site']) {
     assert.match(pushBlock(workflow(name)), /branches:\s*\[\s*main\s*\]/, `${name} must remain restricted to main`)
   }
+  // The docs site publishes main at its root and 2.x under /2.x/.
+  const docs = (pushBlock(workflow('docs-site')).match(/branches:\s*\[([^\]]*)\]/)?.[1] ?? '').split(',').map(name => name.trim()).sort()
+  assert.deepEqual(docs, ['2.x', 'main'], 'docs-site takes pushes only from main and 2.x')
 })
 
-test('every job that dispatches a release requires main, except the manual prerelease of 2.x', () => {
+test('every job that dispatches a release requires main, except the manual prerelease of 2.x and the 2.x docs', () => {
   const dispatching = []
   for (const file of workflowFiles()) {
     const text = workflowFile(file)
@@ -70,6 +73,11 @@ test('every job that dispatches a release requires main, except the manual prere
       if (file === 'shaders-2x.yml' && job === 'prerelease') {
         assert.match(block, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/, 'the prerelease runs only for a manual dispatch on 2.x')
         assert.doesNotMatch(block, MAIN_ONLY)
+      } else if (file === 'docs-site.yml' && job === 'dispatch-release') {
+        // A 2.x push releases the 2.x docs, which the release puts under /2.x/.
+        assert.match(block, /\n {4}if: github\.ref == 'refs\/heads\/main' \|\| github\.ref == 'refs\/heads\/2\.x'\n/, 'the docs dispatch runs only for main and 2.x')
+        assert.match(block, /SITE: \$\{\{ github\.ref == 'refs\/heads\/2\.x' && 'noisemaker-docs-2x' \|\| 'noisemaker-docs' \}\}/, 'a 2.x push releases only the 2.x docs')
+        assert.doesNotMatch(block, /refs\/heads\/(?!main\b|2\.x\b)/, 'the docs dispatch names no ref but main and 2.x')
       } else {
         assert.match(block, MAIN_ONLY, `${file}/${job} dispatches a release, so it must require main`)
         assert.doesNotMatch(block, /refs\/heads\/(?!main\b)/, `${file}/${job} dispatches a release, so it names no ref but main`)
