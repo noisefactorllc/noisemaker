@@ -3992,7 +3992,7 @@ export class Pipeline {
         const resolved = evaluateAutomation(value, time, paramSpec, this.externalState)
         if (paramSpec?.type === 'int') {
             if (isLegacy1xEdition(this.graph)) {
-                return paramSpec.hasChoices ? Math.round(resolved) : resolved
+                return paramSpec.legacyRound ? Math.round(resolved) : resolved
             }
             const coerced = coerceDiscreteInt(resolved, { min: paramSpec.min, max: paramSpec.max })
             if (!coerced.ok) {

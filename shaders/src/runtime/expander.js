@@ -2,6 +2,7 @@ import { getEffect } from './registry.js'
 import { stdEnums } from '../lang/std_enums.js'
 import { expandPalette } from './palette-expansion.js'
 import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
+import { isLegacy1xEdition } from './shaders-pragma.js'
 
 const SURFACE_REF_PATTERN = /^(?:o|vol|geo|xyz|vel|rgba)[0-7]$/
 const TEXTURE_ARG_KINDS = new Set(['temp', 'output', 'source', 'feedback', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'pipeline'])
@@ -184,6 +185,7 @@ export function elementIdentity(step) {
 
 export function expand(compilationResult, options = {}) {
     const shaderOverrides = options.shaderOverrides || {}
+    const legacy1x = isLegacy1xEdition(compilationResult)
     const passes = []
     const errors = []
     const programs = {}
@@ -1044,12 +1046,20 @@ export function expand(compilationResult, options = {}) {
                                 max: def.max ?? 100
                             }
                         } else if (def.type === 'int' && def.choices) {
-                            // Integer selectors must resolve to whole numbers in
-                            // every shader pass and in CPU-side pass selection.
-                            pass.uniformSpecs[uniformName] = { type: 'int', hasChoices: true }
-                            if (Number.isFinite(def.min) && Number.isFinite(def.max)) {
-                                pass.uniformSpecs[uniformName].min = def.min
-                                pass.uniformSpecs[uniformName].max = def.max
+                            const isConditional = conditionalUniforms.has(uniformName)
+                            if (!legacy1x || isConditional) {
+                                // Integer selectors must resolve to whole numbers in
+                                // every shader pass and in CPU-side pass selection.
+                                // Under 1.x editions, only selectors read by pass
+                                // conditions carry a uniformSpec, matching 1.x behavior.
+                                pass.uniformSpecs[uniformName] = {
+                                    type: 'int',
+                                    ...(isConditional ? { legacyRound: true } : {})
+                                }
+                                if (Number.isFinite(def.min) && Number.isFinite(def.max)) {
+                                    pass.uniformSpecs[uniformName].min = def.min
+                                    pass.uniformSpecs[uniformName].max = def.max
+                                }
                             }
                         } else if (def.type === 'vec3') {
                             // A bound vec3 component selects within its own

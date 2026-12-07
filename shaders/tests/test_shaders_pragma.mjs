@@ -629,14 +629,14 @@ test('legacy 1.x WebGL2 truncates non-choice int uniforms like ToInt32 while Web
     }
 
     const nonChoiceSpec = { type: 'int', min: -10, max: 10 }
-    const choiceSpec = { type: 'int', hasChoices: true, min: -10, max: 10 }
+    const conditionalChoiceSpec = { type: 'int', legacyRound: true, min: -10, max: 10 }
     const scaledAudio = (targetVal, spec) => {
         const norm = (targetVal - spec.min) / (spec.max - spec.min)
         return { type: 'Audio', band: 0, min: norm, max: norm }
     }
 
     const matrix = [
-        // [input, 1.x WebGL2 non-choice, 1.x WebGPU non-choice, 2.x WebGL2, 2.x WebGPU, 1.x WebGL2 choices]
+        // [input, 1.x WebGL2 non-choice/unconditional, 1.x WebGPU, 2.x WebGL2, 2.x WebGPU, 1.x conditional choices]
         [2.5, 2, 3, 3, 3, 3],
         [1.5, 1, 2, 2, 2, 2],
         [-1.5, -1, -1, -1, -1, -1],
@@ -644,24 +644,30 @@ test('legacy 1.x WebGL2 truncates non-choice int uniforms like ToInt32 while Web
         [-2.7, -2, -3, -3, -3, -3],
     ]
 
-    for (const [val, exp1xGl, exp1xGpu, exp2xGl, exp2xGpu, exp1xChoicesGl] of matrix) {
+    for (const [val, exp1xGl, exp1xGpu, exp2xGl, exp2xGpu, exp1xCond] of matrix) {
         // Direct float uniform values
         assert.equal(uploadedWebGL2('1', val, nonChoiceSpec), exp1xGl, `1.x WebGL2 static non-choice ${val}`)
         assert.equal(uploadedWebGPU('1', val, nonChoiceSpec), exp1xGpu, `1.x WebGPU static non-choice ${val}`)
         assert.equal(uploadedWebGL2(null, val, nonChoiceSpec), exp2xGl, `2.x WebGL2 static non-choice ${val}`)
         assert.equal(uploadedWebGPU(null, val, nonChoiceSpec), exp2xGpu, `2.x WebGPU static non-choice ${val}`)
-        assert.equal(uploadedWebGL2('1', val, choiceSpec), exp1xChoicesGl, `1.x WebGL2 static choices ${val}`)
-        assert.equal(uploadedWebGPU('1', val, choiceSpec), exp1xChoicesGl, `1.x WebGPU static choices ${val}`)
+        assert.equal(uploadedWebGL2('1', val, conditionalChoiceSpec), exp1xCond, `1.x WebGL2 static conditional choices ${val}`)
+        assert.equal(uploadedWebGPU('1', val, conditionalChoiceSpec), exp1xCond, `1.x WebGPU static conditional choices ${val}`)
+        // Unconditional choices int has no uniformSpec in 1.x (matches 1.5.47): truncated on WebGL2, rounded on WebGPU.
+        assert.equal(uploadedWebGL2('1', val, undefined), exp1xGl, `1.x WebGL2 static unconditional choices ${val}`)
+        assert.equal(uploadedWebGPU('1', val, undefined), exp1xGpu, `1.x WebGPU static unconditional choices ${val}`)
 
         // Automated values via Pipeline.resolvePassUniforms (exercises _oscillatorPassProxy.uniformSpecs too)
         const autoNonChoice = scaledAudio(val, nonChoiceSpec)
-        const autoChoice = scaledAudio(val, choiceSpec)
+        const autoCondChoice = scaledAudio(val, conditionalChoiceSpec)
+        const rawAuto = { type: 'Audio', band: 0, min: val, max: val }
         assert.equal(uploadedWebGL2('1', autoNonChoice, nonChoiceSpec), exp1xGl, `1.x WebGL2 automated non-choice ${val}`)
         assert.equal(uploadedWebGPU('1', autoNonChoice, nonChoiceSpec), exp1xGpu, `1.x WebGPU automated non-choice ${val}`)
         assert.equal(uploadedWebGL2(null, autoNonChoice, nonChoiceSpec), exp2xGl, `2.x WebGL2 automated non-choice ${val}`)
         assert.equal(uploadedWebGPU(null, autoNonChoice, nonChoiceSpec), exp2xGpu, `2.x WebGPU automated non-choice ${val}`)
-        assert.equal(uploadedWebGL2('1', autoChoice, choiceSpec), exp1xChoicesGl, `1.x WebGL2 automated choices ${val}`)
-        assert.equal(uploadedWebGPU('1', autoChoice, choiceSpec), exp1xChoicesGl, `1.x WebGPU automated choices ${val}`)
+        assert.equal(uploadedWebGL2('1', autoCondChoice, conditionalChoiceSpec), exp1xCond, `1.x WebGL2 automated conditional choices ${val}`)
+        assert.equal(uploadedWebGPU('1', autoCondChoice, conditionalChoiceSpec), exp1xCond, `1.x WebGPU automated conditional choices ${val}`)
+        assert.equal(uploadedWebGL2('1', rawAuto, undefined), exp1xGl, `1.x WebGL2 automated unconditional choices ${val}`)
+        assert.equal(uploadedWebGPU('1', rawAuto, undefined), exp1xGpu, `1.x WebGPU automated unconditional choices ${val}`)
     }
 
     // Exact filter/warp.speed [0, 5] audio automation cases matching curated/ayzavq (0.5 -> 2.5) and curated/lcu5gq (0.3 -> 1.5).
@@ -670,6 +676,40 @@ test('legacy 1.x WebGL2 truncates non-choice int uniforms like ToInt32 while Web
     assert.equal(uploadedWebGPU('1', { type: 'Audio', band: 1, min: 0.5, max: 1.7 }, warpSpeedSpec), 3)
     assert.equal(uploadedWebGL2('1', { type: 'Audio', band: 0, min: 0.3, max: 2.2 }, warpSpeedSpec), 1)
     assert.equal(uploadedWebGPU('1', { type: 'Audio', band: 0, min: 0.3, max: 2.2 }, warpSpeedSpec), 2)
+
+    // Verify expander emits uniformSpecs for conditional choices ints only under shaders 1, and for all choices ints under 2.x.
+    const { withLegacyEdition, createLegacyEdition, registerLegacyEffectInEdition } = await import('../src/runtime/shaders-pragma.js')
+    const choiceTestEffect = new Effect({
+        name: 'ChoiceCondProbe',
+        namespace: 'synth',
+        func: 'choiceCondProbe',
+        starter: true,
+        globals: {
+            condMode: { type: 'int', default: 0, uniform: 'condMode', choices: { off: 0, a: 1, b: 2, c: 3 } },
+            plainMode: { type: 'int', default: 0, uniform: 'plainMode', choices: { zero: 0, one: 1, two: 2, three: 3 } },
+        },
+        passes: [
+            { name: 'p0', program: 'main', outputs: { fragColor: 'outputTex' }, conditions: { runIf: [{ uniform: 'condMode', equals: 1 }] } },
+        ],
+        shaders: {
+            main: {
+                glsl: '#version 300 es\nprecision highp float;\nuniform int condMode;\nuniform int plainMode;\nout vec4 fragColor;\nvoid main(){fragColor=vec4(float(condMode),float(plainMode),0.0,1.0);}',
+                wgsl: '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }',
+            },
+        },
+    })
+    const edition1x = createLegacyEdition('1', { kind: 'host-provider' })
+    registerLegacyEffectInEdition(edition1x, { namespace: 'synth', name: 'choiceCondProbe', instance: choiceTestEffect })
+    const graph1x = withLegacyEdition(edition1x, () => compileGraph('search synth\nshaders 1\nchoiceCondProbe().write(o0)\nrender(o0)'))
+    assert.equal(graph1x.passes[0].uniformSpecs.condMode?.type, 'int')
+    assert.equal(graph1x.passes[0].uniformSpecs.condMode?.legacyRound, true)
+    assert.equal(graph1x.passes[0].uniformSpecs.plainMode, undefined, 'unconditional choices int must have no uniformSpec under shaders 1')
+
+    const edition2x = createLegacyEdition('2', { kind: 'host-provider' })
+    registerLegacyEffectInEdition(edition2x, { namespace: 'synth', name: 'choiceCondProbe', instance: choiceTestEffect })
+    const graph2x = withLegacyEdition(edition2x, () => compileGraph('search synth\nchoiceCondProbe().write(o0)\nrender(o0)'))
+    assert.equal(graph2x.passes[0].uniformSpecs.condMode?.type, 'int')
+    assert.equal(graph2x.passes[0].uniformSpecs.plainMode?.type, 'int')
 })
 
 test('legacy 1.x edition enum store starts from standard language enums without 2.x effect choices', async () => {

@@ -2769,9 +2769,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const programUniforms = program.uniforms
         // A scene pass gives a typed array for a vector uniform (see _setUniform).
         const typedVectors = state.scenePasses === true
-        // Under the legacy 1.x edition on WebGL2, non-choice int uniforms keep
-        // 1.x WebIDL ToInt32 truncation instead of Math.round; choices ints and
-        // 2.x programs keep Math.round.
+        // Under the legacy 1.x edition on WebGL2, non-conditional int uniforms
+        // keep 1.x WebIDL ToInt32 truncation instead of Math.round; conditional
+        // selectors (legacyRound) and 2.x programs keep Math.round.
         const legacy1x = isLegacy1xEdition(state?.graph)
 
         // Bind pass uniforms first (from DSL/effect defaults, includes resolved oscillators)
@@ -2781,7 +2781,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 if (!uniform) continue
                 const value = pass.uniforms[name]
                 if (value === undefined || value === null) continue
-                const truncateInt = legacy1x && !pass.uniformSpecs?.[name]?.hasChoices
+                const truncateInt = legacy1x && !pass.uniformSpecs?.[name]?.legacyRound
                 this._setUniform(gl, uniform, value, typedVectors, truncateInt)
             }
         }
