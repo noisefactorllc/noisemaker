@@ -133,6 +133,7 @@ export default new Effect({
     "defaultProgram": "search mixer, synth\n\ncell()\n.write(o0)\n\nnoise(ridges: true)\n.distortion(displacementTex: read(o0))\n.write(o1)",
     "tiling": "none",
     "tilingReason": "default refract mode displaces UV coordinates by normal.xy * intensity * 0.0125 (up to 0.625 of the full frame) and wraps across full-frame edges (distortion.glsl:127-128)",
+    "loopLevel": "exact",
     "paramAliases": {
         "tex": "displacementTex"
     }

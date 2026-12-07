@@ -40,5 +40,6 @@ export default new Effect({
         "param": "amount",
         "renderScale": true,
         "max": 256
-    }
+    },
+    "loopLevel": "exact"
 })

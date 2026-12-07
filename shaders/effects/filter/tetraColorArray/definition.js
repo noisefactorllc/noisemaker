@@ -571,5 +571,6 @@ export default new Effect({
         "mapping"
     ],
     "defaultProgram": "search filter, synth\n\nnoise()\n  .tetraColorArray(smoothness: 0)\n  .write(o0)",
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 })

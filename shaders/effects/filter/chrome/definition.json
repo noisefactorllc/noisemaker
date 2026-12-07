@@ -103,5 +103,6 @@
                 "add": 1
             }
         ]
-    }
+    },
+    "loopLevel": "exact"
 }

@@ -115,5 +115,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "applies whole-frame symmetry, rotation, and scale tiling over the input image"
+    "tilingReason": "applies whole-frame symmetry, rotation, and scale tiling over the input image",
+    "loopLevel": "exact"
 })

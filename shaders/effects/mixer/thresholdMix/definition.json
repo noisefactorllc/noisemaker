@@ -199,5 +199,6 @@
     "tiling": "exact",
     "paramAliases": {
         "tex": "blendTex"
-    }
+    },
+    "loopLevel": "exact"
 }

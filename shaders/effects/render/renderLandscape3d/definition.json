@@ -238,5 +238,6 @@
             "version": 1
         }
     ],
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 }

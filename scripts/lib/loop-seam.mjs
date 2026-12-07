@@ -124,6 +124,7 @@ function checkOptions({ backend, width, height, frames, warmupLoops }) {
 export async function measureLoopSeam(dsl, {
     backend = 'both', width = DEFAULT_SIZE.width, height = DEFAULT_SIZE.height,
     frames = DEFAULT_FRAMES, warmupLoops = 0, out,
+    effects = null, meshInputs = [], shared = null,
 } = {}) {
     const requested = checkOptions({ backend, width, height, frames, warmupLoops })
     const [{ PNG }, fs, path, { execFileSync }, { fileURLToPath }, { launchShaderTestBrowser }, { isReadbackPerformanceWarning }, { withPageDeadline }] = await Promise.all([
@@ -133,7 +134,6 @@ export async function measureLoopSeam(dsl, {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
     process.env.SHADE_PROJECT_ROOT ??= root
     process.env.SHADE_EFFECTS_DIR ??= path.join(root, 'shaders/effects')
-    const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
     const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
     const run = {
         type: 'run', source: git(['rev-parse', 'HEAD']), dirty: git(['status', '--porcelain']) !== '',
@@ -141,10 +141,17 @@ export async function measureLoopSeam(dsl, {
     }
     const { phase0, phase1 } = seamFrames(frames, warmupLoops)
     const backends = []
-    let browser
-    const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+    const ownsSession = !shared
+    let releaseServer = null
+    let baseUrl = shared?.baseUrl ?? null
+    let browser = shared?.browser ?? null
     try {
-        browser = await launchShaderTestBrowser()
+        if (ownsSession) {
+            const harness = await import('../../vendor/shade-mcp/harness/index.js')
+            releaseServer = harness.releaseServer
+            baseUrl = await harness.acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+            browser = await launchShaderTestBrowser()
+        }
         const browserBuild = browser.version()
         for (const name of requested) {
             const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
@@ -166,7 +173,7 @@ export async function measureLoopSeam(dsl, {
             try {
                 await page.goto(`${baseUrl}/shaders/tests/blank.html`)
                 await page.setContent(`<style>body{margin:0;background:#000}canvas{display:block}</style><canvas width="${width}" height="${height}"></canvas>`)
-                const gpu = await evaluate(setUpProgram, { baseUrl, backend: name, width, height, dsl })
+                const gpu = await evaluate(setUpProgram, { baseUrl, backend: name, width, height, dsl, effects, meshInputs })
                 failIfErrors('setup')
                 await evaluate(renderPhase, { baseUrl, frames, warmupLoops, from: 0, to: phase0 })
                 failIfErrors('render')
@@ -190,14 +197,16 @@ export async function measureLoopSeam(dsl, {
             }
         }
     } finally {
-        try { await browser?.close() } finally { await releaseServer() }
+        if (ownsSession) {
+            try { await browser?.close() } finally { if (releaseServer) await releaseServer() }
+        }
     }
     return { run, backends }
 }
 
 // In the page: compile the program on the requested backend, bind its inputs
 // as the agreement harness does, and settle it. Returns the GPU.
-async function setUpProgram({ baseUrl, backend, width, height, dsl }) {
+async function setUpProgram({ baseUrl, backend, width, height, dsl, effects, meshInputs }) {
     const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
     const { ProgramState } = await import(`${baseUrl}/demo/shaders/lib/program-state.js`)
     const { UIController } = await import(`${baseUrl}/demo/shaders/lib/demo-ui.js`)
@@ -214,7 +223,8 @@ async function setUpProgram({ baseUrl, backend, width, height, dsl }) {
     const r = new CanvasRenderer({ canvas: document.querySelector('canvas'), width, height, basePath: `${baseUrl}/shaders`,
         preferWebGPU: backend === 'webgpu', onError: error => errors.push(error.message || String(error)) })
     const manifest = await r.loadManifest()
-    await r.loadEffects(Object.keys(manifest))
+    const toLoad = Array.isArray(effects) && effects.length > 0 ? effects : Object.keys(manifest)
+    await r.loadEffects(toLoad)
     const image = new Image()
     image.src = `${baseUrl}/demo/shaders/img/testcard.png`
     await image.decode()
@@ -243,6 +253,12 @@ async function setUpProgram({ baseUrl, backend, width, height, dsl }) {
     }
     // The settle render, at time 0, before the inputs are bound.
     await r.render(0)
+    const loadedMeshes = new Set()
+    for (const mesh of meshInputs || []) {
+        const loaded = await r.loadOBJFromURL(`${baseUrl}/${mesh.path}`, mesh.mesh)
+        if (!loaded?.success || !loaded.vertexCount) throw new Error(`Mesh fixture did not load: ${mesh.path} ${loaded?.error || ''}`)
+        loadedMeshes.add(mesh.mesh)
+    }
     const uploaded = new Set()
     for (const pass of r.pipeline.graph.passes) {
         if (uploaded.has(pass.stepIndex)) continue
@@ -267,7 +283,7 @@ async function setUpProgram({ baseUrl, backend, width, height, dsl }) {
             if (!upload?.width) throw new Error(`Input upload failed: ${id}`)
             r.applyStepParameterValues({ [`step_${pass.stepIndex}`]: { imageSize: [upload.width, upload.height] } })
         }
-        if (effect?.externalMesh) {
+        if (effect?.externalMesh && !loadedMeshes.has(effect.externalMesh)) {
             const source = Object.values(effect.builtinMeshes || {})[0]
             if (!source) throw new Error(`No standard mesh for ${pass.effectKey}`)
             const loaded = await r.loadOBJFromURL(`${baseUrl}/${source}`, effect.externalMesh)

@@ -92,5 +92,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "twists input coordinates radially across the full frame"
+    "tilingReason": "twists input coordinates radially across the full frame",
+    "loopLevel": "exact"
 })

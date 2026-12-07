@@ -273,5 +273,6 @@ export default new Effect({
         "animation"
     ],
     "tiling": "none",
-    "tilingReason": "folds input coordinates radially across the full frame"
+    "tilingReason": "folds input coordinates radially across the full frame",
+    "loopLevel": "exact"
 })

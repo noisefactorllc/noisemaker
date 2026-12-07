@@ -23,5 +23,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "wraps Sobel border samples modulo full frame width and height via wrap_coord to the opposite edge (normalMap.glsl:141-142)"
+    "tilingReason": "wraps Sobel border samples modulo full frame width and height via wrap_coord to the opposite edge (normalMap.glsl:141-142)",
+    "loopLevel": "exact"
 })

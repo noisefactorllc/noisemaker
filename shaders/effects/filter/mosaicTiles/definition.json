@@ -150,5 +150,6 @@
     "samplingRadius": {
         "param": "tileSize",
         "scale": 2
-    }
+    },
+    "loopLevel": "exact"
 }

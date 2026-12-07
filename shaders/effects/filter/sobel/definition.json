@@ -50,5 +50,6 @@
     "samplingRadius": {
         "param": "amount",
         "renderScale": true
-    }
+    },
+    "loopLevel": "exact"
 }

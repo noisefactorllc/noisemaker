@@ -46,5 +46,6 @@
     },
     "defaultProgram": "search synth, filter\nnoise(colorMode: mono, ridges: true)\n.chromaticAberration()\n.write(o0)",
     "tiling": "none",
-    "tilingReason": "displaces red and blue channels by resolution-proportional radial UV offsets"
+    "tilingReason": "displaces red and blue channels by resolution-proportional radial UV offsets",
+    "loopLevel": "exact"
 }

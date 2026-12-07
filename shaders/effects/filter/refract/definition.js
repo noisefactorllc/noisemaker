@@ -136,5 +136,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "displaces input sampling by resolution-proportional UV offsets"
+    "tilingReason": "displaces input sampling by resolution-proportional UV offsets",
+    "loopLevel": "exact"
 })

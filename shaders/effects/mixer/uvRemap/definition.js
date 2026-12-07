@@ -103,6 +103,7 @@ export default new Effect({
     "defaultProgram": "search mixer, synth\n\npattern()\n.write(o0)\n\nnoise(ridges: true)\n.uvRemap(uvTex: read(o0), scale: 25)\n.write(o1)",
     "tiling": "none",
     "tilingReason": "remaps arbitrary full-frame UV coordinates from the control texture",
+    "loopLevel": "exact",
     "paramAliases": {
         "tex": "uvTex"
     }

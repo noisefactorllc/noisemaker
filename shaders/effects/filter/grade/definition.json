@@ -666,5 +666,6 @@
             "format": "rgba16f"
         }
     },
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 }

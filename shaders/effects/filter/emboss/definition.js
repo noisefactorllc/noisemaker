@@ -100,5 +100,6 @@ export default new Effect({
                 "param": "height"
             }
         ]
-    }
+    },
+    "loopLevel": "exact"
 })

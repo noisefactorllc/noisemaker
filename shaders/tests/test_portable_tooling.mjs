@@ -405,6 +405,7 @@ test('channelCombine keeps starter: false from either form, without a new key, a
             tiling: _tiling,
             tilingReason: _tilingReason,
             samplingRadius: _samplingRadius,
+            loopLevel: _loopLevel,
             globals: recordedGlobals,
             ...recordedRest
         } = BASELINE.metadata[id].definition

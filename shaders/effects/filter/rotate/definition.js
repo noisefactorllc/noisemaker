@@ -65,5 +65,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "rotates input coordinates across the full frame"
+    "tilingReason": "rotates input coordinates across the full frame",
+    "loopLevel": "exact"
 })

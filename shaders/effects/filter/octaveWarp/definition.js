@@ -116,5 +116,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "warps input coordinates by resolution-proportional multi-octave UV offsets"
+    "tilingReason": "warps input coordinates by resolution-proportional multi-octave UV offsets",
+    "loopLevel": "exact"
 })

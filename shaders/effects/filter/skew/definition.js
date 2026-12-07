@@ -62,5 +62,6 @@ export default new Effect({
     ],
     "defaultProgram": "search filter, synth\n\ntestPattern()\n.skew(wrap: repeat)\n.write(o0)",
     "tiling": "none",
-    "tilingReason": "shears and rotates input coordinates across the full frame"
+    "tilingReason": "shears and rotates input coordinates across the full frame",
+    "loopLevel": "exact"
 })

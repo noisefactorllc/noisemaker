@@ -186,5 +186,6 @@ export default new Effect({
         "renderScale": true,
         "min": 1,
         "max": 3
-    }
+    },
+    "loopLevel": "exact"
 })

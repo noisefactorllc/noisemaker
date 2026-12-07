@@ -36,5 +36,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "samples along radial lines toward the image center across the full frame"
+    "tilingReason": "samples along radial lines toward the image center across the full frame",
+    "loopLevel": "exact"
 })

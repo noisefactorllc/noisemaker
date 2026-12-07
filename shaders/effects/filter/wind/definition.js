@@ -78,5 +78,6 @@ export default new Effect({
         "param": "strength",
         "scale": 1.52,
         "max": 140
-    }
+    },
+    "loopLevel": "exact"
 })

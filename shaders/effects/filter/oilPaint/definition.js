@@ -128,5 +128,6 @@ export default new Effect({
         "add": 1,
         "min": 2,
         "max": 13
-    }
+    },
+    "loopLevel": "exact"
 })

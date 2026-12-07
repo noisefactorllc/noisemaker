@@ -108,6 +108,7 @@ export default new Effect({
     ],
     "defaultProgram": "search mixer, synth\n\nsolid(color: #000000)\n.write(o0)\n\nnoise()\n.cellSplit(invert: sourceB)\n.write(o1)\n",
     "tiling": "exact",
+    "loopLevel": "exact",
     "paramAliases": {
         "tex": "blendTex"
     }

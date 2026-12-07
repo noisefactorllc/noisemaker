@@ -50,5 +50,6 @@ export default new Effect({
     "samplingRadius": {
         "param": "distance",
         "scale": 0.6
-    }
+    },
+    "loopLevel": "exact"
 })

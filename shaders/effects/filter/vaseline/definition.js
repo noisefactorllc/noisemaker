@@ -42,5 +42,6 @@ export default new Effect({
     "samplingRadius": {
         "px": 48,
         "renderScale": true
-    }
+    },
+    "loopLevel": "exact"
 })

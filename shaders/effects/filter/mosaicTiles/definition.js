@@ -152,5 +152,6 @@ export default new Effect({
     "samplingRadius": {
         "param": "tileSize",
         "scale": 2
-    }
+    },
+    "loopLevel": "exact"
 })

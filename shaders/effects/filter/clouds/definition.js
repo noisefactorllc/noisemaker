@@ -66,5 +66,6 @@ export default new Effect({
         }
     ],
     "defaultProgram": "search filter, synth\n\nsolid(color: #2d78f0)\n.clouds(scale: 0.55)\n.write(o0)",
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 })

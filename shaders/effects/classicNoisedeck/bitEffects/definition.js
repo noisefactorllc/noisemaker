@@ -359,5 +359,6 @@ export default new Effect({
         "general",
         "bit mask"
     ],
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 })

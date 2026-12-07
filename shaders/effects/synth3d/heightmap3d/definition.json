@@ -131,5 +131,6 @@
     "tilingReason": "samples the full 2D height and color input textures across all 3D volume columns",
     "paramAliases": {
         "tex": "colorTex"
-    }
+    },
+    "loopLevel": "exact"
 }

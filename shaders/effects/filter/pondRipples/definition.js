@@ -97,5 +97,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "displaces input coordinates by resolution-proportional radial ripple UV offsets"
+    "tilingReason": "displaces input coordinates by resolution-proportional radial ripple UV offsets",
+    "loopLevel": "exact"
 })

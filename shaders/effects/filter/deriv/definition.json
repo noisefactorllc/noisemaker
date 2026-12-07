@@ -38,5 +38,6 @@
         "param": "amount",
         "renderScale": true,
         "max": 256
-    }
+    },
+    "loopLevel": "exact"
 }

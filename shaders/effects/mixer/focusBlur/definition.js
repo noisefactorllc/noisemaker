@@ -88,6 +88,7 @@ export default new Effect({
     "samplingRadius": {
         "param": "sampleBias"
     },
+    "loopLevel": "exact",
     "paramAliases": {
         "tex": "depthTex"
     }

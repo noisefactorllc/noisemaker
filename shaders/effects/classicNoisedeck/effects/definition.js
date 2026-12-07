@@ -173,5 +173,6 @@ export default new Effect({
         "adjustments"
     ],
     "tiling": "none",
-    "tilingReason": "supports whole-frame rotation, scale, offset, flip, and radial zoom blur resamples"
+    "tilingReason": "supports whole-frame rotation, scale, offset, flip, and radial zoom blur resamples",
+    "loopLevel": "exact"
 })

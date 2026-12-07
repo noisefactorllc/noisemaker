@@ -21,6 +21,7 @@ import {
 import { buildPortableSchema } from '../scripts/generate-portable-schema.mjs'
 import { effectiveLoopLevel, normalizePortableDefinition } from '../src/portable/definition.js'
 import { DEFAULT_LOOP_LEVEL, LOOP_LEVELS, PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
+import { Effect } from '../src/runtime/effect.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 
 const MUTATION = JSON.parse(
@@ -77,10 +78,29 @@ test('loopLevel is in Portable v2 schema, defaults to noise, and validates exact
         assert.ok(runtimeErrors.some((e) => /"loopLevel" must be one of: noise, exact/.test(e)))
     }
 
-    // No catalog effect declares loopLevel: exact.
-    const catalog = await readPortableCatalog({ root: REPO_ROOT })
+    // Effect constructor preserves loopLevel for plain-instance definitions.
+    assert.equal(new Effect({ name: 'Exact', namespace: 'user', func: 'exact', loopLevel: 'exact' }).loopLevel, 'exact')
+    assert.equal(new Effect({ name: 'Default', namespace: 'user', func: 'def' }).loopLevel, undefined)
+
+    // Catalog exact declarations cover zero-seam stateless effects only (never stateful or expected-failing effects).
+    const catalog = await readPortableCatalog({ effectsRoot: path.join(REPO_ROOT, 'shaders/effects') })
     const exactCatalog = catalog.filter((entry) => entry.definition.loopLevel === 'exact').map((entry) => entry.effectId)
-    assert.deepEqual(exactCatalog, [])
+    assert.ok(exactCatalog.length > 0, 'periodic zero-seam stateless catalog effects must declare loopLevel: exact')
+    const waveFile = readW25Waves(REPO_ROOT)
+    const expectedLooping = new Set(waveFile.expectedFailures.looping)
+    const STATEFUL_IDS = new Set([
+        'filter/convolutionFeedback', 'filter/feedback', 'filter/motionBlur', 'filter/temporalAberration',
+        'filter3d/flow3d',
+        'points/attractor', 'points/buddhabrot', 'points/dla', 'points/flock', 'points/flow',
+        'points/heightGrid', 'points/hydraulic', 'points/lenia', 'points/life', 'points/physarum', 'points/physical',
+        'render/loopBegin', 'render/loopEnd', 'render/pointsBillboardRender', 'render/pointsEmit', 'render/pointsRender',
+        'synth/cellularAutomata', 'synth/mnca', 'synth/navierStokes', 'synth/reactionDiffusion', 'synth/roll',
+        'synth3d/cellularAutomata3d', 'synth3d/reactionDiffusion3d',
+    ])
+    for (const id of exactCatalog) {
+        assert.equal(STATEFUL_IDS.has(id), false, `${id} is stateful and must keep loopLevel noise`)
+        assert.equal(expectedLooping.has(id), false, `${id} is in expectedFailures.looping and must keep loopLevel noise`)
+    }
 })
 
 test('timed parity/render cases resolve named frame times and validate cleanly', () => {

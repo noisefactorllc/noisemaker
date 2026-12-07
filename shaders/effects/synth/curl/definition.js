@@ -140,5 +140,6 @@ export default new Effect({
             "components": "zw"
         }
     },
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 })

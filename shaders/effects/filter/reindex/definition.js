@@ -70,5 +70,6 @@ export default new Effect({
         }
     },
     "tiling": "none",
-    "tilingReason": "computes whole-frame luminance statistics in shared global state (global_stats)"
+    "tilingReason": "computes whole-frame luminance statistics in shared global state (global_stats)",
+    "loopLevel": "exact"
 })

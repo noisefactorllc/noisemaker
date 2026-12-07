@@ -79,5 +79,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "remaps radial UV coordinates across the full frame"
+    "tilingReason": "remaps radial UV coordinates across the full frame",
+    "loopLevel": "exact"
 })

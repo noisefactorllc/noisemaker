@@ -49,6 +49,7 @@ class MeshLoader extends Effect {
             }
         }
     ]
+    "loopLevel" = "exact"
 }
 
 export default MeshLoader

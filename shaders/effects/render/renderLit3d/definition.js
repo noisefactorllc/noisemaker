@@ -303,7 +303,8 @@ const capabilities = composeCatalogCapabilities({
             "version": 1
         }
     ],
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 })
 
 const effect = new class extends Effect {

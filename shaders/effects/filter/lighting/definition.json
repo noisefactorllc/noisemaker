@@ -190,5 +190,6 @@
     "tilingReason": "applies resolution-proportional refraction and reflection UV offsets",
     "paramAliases": {
         "heightMap": "heightTex"
-    }
+    },
+    "loopLevel": "exact"
 }

@@ -474,6 +474,7 @@ class Shapes extends Effect {
         }
     ]
     "tiling" = "exact"
+    "loopLevel" = "exact"
 }
 
 export default Shapes

@@ -140,5 +140,6 @@ export default new Effect({
     },
     "outputTex3d": "volumeCache",
     "outputGeo": "geoBuffer",
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 })

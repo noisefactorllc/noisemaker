@@ -244,5 +244,6 @@
         "general",
         "color"
     ],
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 }

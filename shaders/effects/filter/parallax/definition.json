@@ -64,5 +64,6 @@
     "tilingReason": "displaces parallax occlusion samples by resolution-proportional UV shifts",
     "paramAliases": {
         "heightMap": "heightTex"
-    }
+    },
+    "loopLevel": "exact"
 }

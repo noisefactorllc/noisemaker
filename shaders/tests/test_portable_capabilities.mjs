@@ -188,14 +188,14 @@ test('a composed catalog effect makes its provider\'s own calls and cancellation
     }
 })
 
-const TILING_META_KEYS = new Set(['tiling', 'tilingReason', 'samplingRadius'])
+const PORTABLE_V2_META_KEYS = new Set(['tiling', 'tilingReason', 'samplingRadius', 'loopLevel'])
 
 test('each worm overlay keeps its class, its methods and its own properties', async () => {
     for (const name of OVERLAYS) {
         const reference = (await importFrom(referenceRoot, `shaders/effects/filter/${name}/definition.js`)).default
         const current = (await importFrom(REPO_ROOT, `shaders/effects/filter/${name}/definition.js`)).default
         assert.equal(current.constructor.name, reference.constructor.name)
-        assert.deepEqual(Object.keys(current).filter(k => !TILING_META_KEYS.has(k)), Object.keys(reference), `${name}: the same own properties`)
+        assert.deepEqual(Object.keys(current).filter(k => !PORTABLE_V2_META_KEYS.has(k)), Object.keys(reference), `${name}: the same own properties`)
         assert.deepEqual(Object.getOwnPropertyNames(Object.getPrototypeOf(current)), Object.getOwnPropertyNames(Object.getPrototypeOf(reference)))
         assert.deepEqual(capabilityUseOf(current), { dependencies: ['seed', 'density'], resources: [] }, `${name}: its scalar dependencies, declared`)
     }
@@ -221,7 +221,7 @@ test('synth/media keeps its state, receiver and returned uniforms', async () => 
         const borrowed = { state: {} }
         Media.prototype.setMediaDimensions.call(borrowed, 3, 4)
         trace.push(['receiver', borrowed.state, Media.prototype.onUpdate.call(borrowed)])
-        return { trace, keys: Object.keys(media).filter(k => !TILING_META_KEYS.has(k)), methods: Object.getOwnPropertyNames(Media.prototype) }
+        return { trace, keys: Object.keys(media).filter(k => !PORTABLE_V2_META_KEYS.has(k)), methods: Object.getOwnPropertyNames(Media.prototype) }
     }
     assert.deepEqual(run(Current), run(Reference))
 })

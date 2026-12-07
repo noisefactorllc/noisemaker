@@ -92,5 +92,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "displaces input coordinates by resolution-proportional sinusoidal UV offsets"
+    "tilingReason": "displaces input coordinates by resolution-proportional sinusoidal UV offsets",
+    "loopLevel": "exact"
 })

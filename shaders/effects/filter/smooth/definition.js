@@ -140,5 +140,6 @@ export default new Effect({
             },
             1
         ]
-    }
+    },
+    "loopLevel": "exact"
 })

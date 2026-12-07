@@ -58,5 +58,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "blurs along circular arcs whose pixel length scales with distance from image center"
+    "tilingReason": "blurs along circular arcs whose pixel length scales with distance from image center",
+    "loopLevel": "exact"
 })

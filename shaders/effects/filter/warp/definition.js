@@ -92,5 +92,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "warps input coordinates by resolution-proportional noise UV offsets"
+    "tilingReason": "warps input coordinates by resolution-proportional noise UV offsets",
+    "loopLevel": "exact"
 })

@@ -86,7 +86,7 @@ async function main() {
         checkFailures: { looping: run.failingIds },
     })
     const problems = [...new Set([...checkProblems, ...ratchetProblems])]
-    console.log(`Checked ${run.checked} looping-scope effects (${backend}): ${run.failingIds.length} failing IDs`)
+    console.log(`Checked ${run.checked} effects (${backend}): ${run.failingIds.length} failing IDs`)
     if (problems.length > 0) {
         for (const problem of problems) console.error(`FAILED: ${problem}`)
         process.exit(1)

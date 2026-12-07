@@ -134,7 +134,8 @@ const capabilities = composeCatalogCapabilities({
         }
     ],
     "tiling": "none",
-    "tilingReason": "traces full-frame CPU worm overlays onto a screen-sized canvas without tile coordinates"
+    "tilingReason": "traces full-frame CPU worm overlays onto a screen-sized canvas without tile coordinates",
+    "loopLevel": "exact"
 })
 
 class Fibers extends Effect {

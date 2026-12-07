@@ -299,5 +299,6 @@
             "components": "zw"
         }
     },
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 }

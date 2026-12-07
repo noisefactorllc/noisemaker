@@ -234,5 +234,6 @@
         "general",
         "layers"
     ],
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 }

@@ -127,5 +127,6 @@ export default new Effect({
         }
     },
     "tiling": "overlap",
-    "samplingRadius": 24
+    "samplingRadius": 24,
+    "loopLevel": "exact"
 })

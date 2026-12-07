@@ -61,6 +61,7 @@ export class Effect {
      * @param {object} [config.builtinMeshes] - Built-in mesh paths by name
      * @param {string[]} [config.openCategories] - Categories to show expanded by default (e.g. ['general', 'julia'])
      * @param {string} [config.defaultProgram] - Optional default DSL program for the demo UI
+     * @param {string} [config.loopLevel] - Loop seam guarantee ('noise' or 'exact')
      * @param {Function} [config.onInit] - Lifecycle hook: called once on init
      * @param {Function} [config.onUpdate] - Lifecycle hook: called every frame
      * @param {Function} [config.onDestroy] - Lifecycle hook: called on destroy
@@ -101,6 +102,7 @@ export class Effect {
         if (config.tiling !== undefined) this.tiling = config.tiling
         if (config.tilingReason !== undefined) this.tilingReason = config.tilingReason
         if (config.samplingRadius !== undefined) this.samplingRadius = config.samplingRadius
+        if (config.loopLevel !== undefined) this.loopLevel = config.loopLevel
         // Whether the effect starts a chain, which the manifest reads when the
         // definition declares it. It is not enumerable, so the effect's own
         // keys, its schema and a clone of it are what they were before the

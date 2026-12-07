@@ -6141,5 +6141,6 @@
         "zone5_tex": "zone5Tex",
         "zone6_tex": "zone6Tex",
         "zone7_tex": "zone7Tex"
-    }
+    },
+    "loopLevel": "exact"
 }

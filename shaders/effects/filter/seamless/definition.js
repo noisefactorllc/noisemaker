@@ -66,5 +66,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "blends half-image-offset wrapped samples across the full frame"
+    "tilingReason": "blends half-image-offset wrapped samples across the full frame",
+    "loopLevel": "exact"
 })

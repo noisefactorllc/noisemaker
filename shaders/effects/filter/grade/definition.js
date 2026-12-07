@@ -673,5 +673,6 @@ export default new Effect({
             "format": "rgba16f"
         }
     },
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 })

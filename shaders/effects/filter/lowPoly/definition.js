@@ -152,5 +152,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "samples Voronoi cell centers whose spacing scales with full image resolution"
+    "tilingReason": "samples Voronoi cell centers whose spacing scales with full image resolution",
+    "loopLevel": "exact"
 })

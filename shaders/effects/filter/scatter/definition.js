@@ -94,5 +94,6 @@ export default new Effect({
     "samplingRadius": {
         "param": "radius",
         "add": 1
-    }
+    },
+    "loopLevel": "exact"
 })

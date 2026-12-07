@@ -241,5 +241,6 @@
         "layer5_tex": "layer5Tex",
         "layer6_tex": "layer6Tex",
         "layer7_tex": "layer7Tex"
-    }
+    },
+    "loopLevel": "exact"
 }

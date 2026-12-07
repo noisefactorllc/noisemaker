@@ -277,5 +277,6 @@ export default new Effect({
         "shared/hash.glsl",
         "shared/hash.wgsl"
     ],
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 })

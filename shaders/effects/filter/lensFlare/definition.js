@@ -85,5 +85,6 @@ export default new Effect({
             }
         }
     ],
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 })

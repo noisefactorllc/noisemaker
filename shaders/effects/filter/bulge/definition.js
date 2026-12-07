@@ -80,5 +80,6 @@ export default new Effect({
     ],
     "defaultProgram": "search synth, filter\ntestPattern(gridSize: 8)\n.bulge()\n.write(o0)",
     "tiling": "none",
-    "tilingReason": "remaps radial UV coordinates across the full frame"
+    "tilingReason": "remaps radial UV coordinates across the full frame",
+    "loopLevel": "exact"
 })

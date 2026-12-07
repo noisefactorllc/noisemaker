@@ -156,8 +156,21 @@ export async function measureExactLoopSeam(dsl, {
     warmupLoops = 0,
     maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
     out,
+    effects = null,
+    meshInputs = [],
+    shared = null,
 } = {}) {
-    const result = await measureLoopSeam(dsl, { backend, width, height, frames, warmupLoops, out })
+    const result = await measureLoopSeam(dsl, {
+        backend,
+        width,
+        height,
+        frames,
+        warmupLoops,
+        out,
+        effects,
+        meshInputs,
+        shared,
+    })
     const backends = result.backends.map((entry) => ({
         ...entry,
         passed: entry.pixelsAbove2 <= maxPixelsAbove2 && entry.irregularSteps.filter((s) => s.frame > 0).length === 0,
@@ -397,6 +410,7 @@ async function setUpNoiseProbe({ baseUrl, backend, width, height, dsl, effects, 
             r.applyStepParameterValues({ [`step_${pass.stepIndex}`]: { imageSize: [upload.width, upload.height] } })
         }
     }
+    await r.pipeline.whenAsyncInitsSettled()
     if (errors.length) throw new Error(errors.join('; '))
     window.w25LoopProbe = { r, errors, hasSimulation: Boolean(r.pipeline?.hasSimulation) }
     return { gpu, hasSimulation: Boolean(r.pipeline?.hasSimulation), settleRenders: 1 }
@@ -482,7 +496,17 @@ export async function checkEffectLoop(repoRoot, effectId, {
     const resolvedDsl = dsl ?? renderCase?.dsl ?? def.defaultProgram
     if (!resolvedDsl) throw new Error(`No DSL program available for ${effectId}`)
     if (level === 'exact') {
-        const result = await measureExactLoopSeam(resolvedDsl, { backend, width, height, frames, warmupLoops, maxPixelsAbove2 })
+        const result = await measureExactLoopSeam(resolvedDsl, {
+            backend,
+            width,
+            height,
+            frames,
+            warmupLoops,
+            maxPixelsAbove2,
+            effects: dsl ? null : (renderCase?.effects ?? null),
+            meshInputs: dsl ? [] : (renderCase?.meshInputs ?? []),
+            shared,
+        })
         return { effectId, level, ...result }
     }
     const result = await measureNoiseLoopSeam(resolvedDsl, {
@@ -499,8 +523,9 @@ export async function checkEffectLoop(repoRoot, effectId, {
 }
 
 /**
- * Run the dual-backend loop check across W25's `looping` scope set (or a named
- * subset of IDs), reusing one browser and static server for `noise`-level checks.
+ * Run the dual-backend loop check across W25's `looping` scope set and every
+ * catalog effect declaring `loopLevel: "exact"` (or a named subset of IDs),
+ * reusing one browser and static server across both `noise` and `exact` checks.
  */
 export async function checkCatalogLoops(repoRoot = REPO_ROOT, {
     ids = null,
@@ -514,7 +539,14 @@ export async function checkCatalogLoops(repoRoot = REPO_ROOT, {
     log = () => {},
 } = {}) {
     const waves = readW25Waves(repoRoot)
-    const targetIds = ids ?? waves?.scopeSets?.looping ?? []
+    let targetIds = ids
+    if (!targetIds) {
+        const catalog = await readPortableCatalog({ effectsRoot: path.join(repoRoot, 'shaders/effects') })
+        const exactIds = catalog
+            .filter((entry) => effectiveLoopLevel(entry.definition) === 'exact')
+            .map((entry) => entry.effectId)
+        targetIds = [...new Set([...(waves?.scopeSets?.looping ?? []), ...exactIds])].sort()
+    }
     const [{ launchShaderTestBrowser }, harness] = await Promise.all([
         import('./shader-test-browser.mjs'),
         import('../../vendor/shade-mcp/harness/index.js'),

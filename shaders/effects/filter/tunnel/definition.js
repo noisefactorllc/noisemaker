@@ -106,5 +106,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "maps input coordinates through a whole-frame polar tunnel projection"
+    "tilingReason": "maps input coordinates through a whole-frame polar tunnel projection",
+    "loopLevel": "exact"
 })

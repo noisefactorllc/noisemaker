@@ -222,5 +222,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "applies whole-frame radial lens distortion and chromatic aberration"
+    "tilingReason": "applies whole-frame radial lens distortion and chromatic aberration",
+    "loopLevel": "exact"
 })

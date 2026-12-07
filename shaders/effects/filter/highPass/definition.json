@@ -77,5 +77,6 @@
     "tiling": "overlap",
     "samplingRadius": {
         "param": "radius"
-    }
+    },
+    "loopLevel": "exact"
 }

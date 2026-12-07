@@ -56,5 +56,6 @@ export default new Effect({
     ],
     "defaultProgram": "search filter, synth\n\ntestPattern(gridSize: 8)\n.lens(displacement: 0.5)\n.write(o0)",
     "tiling": "none",
-    "tilingReason": "applies whole-frame radial lens distortion and zoom"
+    "tilingReason": "applies whole-frame radial lens distortion and zoom",
+    "loopLevel": "exact"
 })

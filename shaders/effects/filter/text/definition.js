@@ -164,6 +164,7 @@ class Text extends Effect {
         }
     ]
     "tiling" = "exact"
+    "loopLevel" = "exact"
 }
 
 export default Text

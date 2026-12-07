@@ -168,5 +168,6 @@
     "tilingReason": "offsets shadow mask sampling by resolution-proportional UV offsets",
     "paramAliases": {
         "tex": "blendTex"
-    }
+    },
+    "loopLevel": "exact"
 }

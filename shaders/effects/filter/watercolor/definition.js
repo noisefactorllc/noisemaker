@@ -88,5 +88,6 @@ export default new Effect({
         }
     },
     "tiling": "none",
-    "tilingReason": "uses shared global pigment state (global_wc_state)"
+    "tilingReason": "uses shared global pigment state (global_wc_state)",
+    "loopLevel": "exact"
 })

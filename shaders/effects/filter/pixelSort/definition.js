@@ -165,5 +165,6 @@ export default new Effect({
         }
     },
     "tiling": "none",
-    "tilingReason": "sorts pixels across full rows and columns of the image"
+    "tilingReason": "sorts pixels across full rows and columns of the image",
+    "loopLevel": "exact"
 })

@@ -168,5 +168,6 @@ export default new Effect({
         "add": 1.5,
         "min": 1.5,
         "max": 16
-    }
+    },
+    "loopLevel": "exact"
 })

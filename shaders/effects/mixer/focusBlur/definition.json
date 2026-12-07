@@ -88,5 +88,6 @@
     },
     "paramAliases": {
         "tex": "depthTex"
-    }
+    },
+    "loopLevel": "exact"
 }

@@ -187,6 +187,7 @@ export default new Effect({
         }
     ],
     "tiling": "exact",
+    "loopLevel": "exact",
     "paramAliases": {
         "tex": "blendTex"
     }

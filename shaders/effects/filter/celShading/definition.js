@@ -186,5 +186,6 @@ export default new Effect({
         "param": "edgeWidth",
         "renderScale": true,
         "min": 1
-    }
+    },
+    "loopLevel": "exact"
 })

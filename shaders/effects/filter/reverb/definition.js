@@ -81,5 +81,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "composites scaled copies of the full input image across the frame"
+    "tilingReason": "composites scaled copies of the full input image across the frame",
+    "loopLevel": "exact"
 })

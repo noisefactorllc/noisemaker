@@ -331,5 +331,6 @@
                 "global_mesh0_normals": "read"
             }
         }
-    ]
+    ],
+    "loopLevel": "exact"
 }

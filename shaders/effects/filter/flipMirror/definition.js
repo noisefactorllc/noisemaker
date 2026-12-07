@@ -61,5 +61,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "mirrors and flips input coordinates across the full frame"
+    "tilingReason": "mirrors and flips input coordinates across the full frame",
+    "loopLevel": "exact"
 })

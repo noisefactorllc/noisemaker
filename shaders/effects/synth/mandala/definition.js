@@ -236,5 +236,6 @@ export default new Effect({
         "general",
         "layers"
     ],
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 })

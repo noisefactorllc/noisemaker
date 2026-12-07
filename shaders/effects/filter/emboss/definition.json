@@ -98,5 +98,6 @@
                 "param": "height"
             }
         ]
-    }
+    },
+    "loopLevel": "exact"
 }

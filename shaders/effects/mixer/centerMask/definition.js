@@ -122,6 +122,7 @@ export default new Effect({
     ],
     "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nnoise(ridges: true)\n.centerMask(blendTex: read(o0), mix: -75)\n.write(o1)",
     "tiling": "exact",
+    "loopLevel": "exact",
     "paramAliases": {
         "tex": "blendTex"
     }

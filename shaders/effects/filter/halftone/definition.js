@@ -203,5 +203,6 @@ export default new Effect({
         "param": "frequency",
         "scale": 0.75,
         "add": 2
-    }
+    },
+    "loopLevel": "exact"
 })

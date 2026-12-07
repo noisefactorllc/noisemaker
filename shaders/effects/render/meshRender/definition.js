@@ -339,7 +339,8 @@ const capabilities = composeCatalogCapabilities({
                 "global_mesh0_normals": "read"
             }
         }
-    ]
+    ],
+    "loopLevel": "exact"
 })
 
 const effect = new class extends Effect {

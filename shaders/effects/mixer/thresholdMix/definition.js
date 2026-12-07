@@ -199,6 +199,7 @@ export default new Effect({
     ],
     "defaultProgram": "search mixer, synth\n\nnoise()\n.write(o0)\n\nsolid(color: #000000)\n.thresholdMix(blendTex: read(o0))\n.write(o1)\n",
     "tiling": "exact",
+    "loopLevel": "exact",
     "paramAliases": {
         "tex": "blendTex"
     }

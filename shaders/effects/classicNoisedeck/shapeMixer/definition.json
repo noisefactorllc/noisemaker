@@ -334,5 +334,6 @@
             }
         }
     },
-    "tiling": "exact"
+    "tiling": "exact",
+    "loopLevel": "exact"
 }

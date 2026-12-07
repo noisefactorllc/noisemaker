@@ -63,5 +63,6 @@ export default new Effect({
     "samplingRadius": {
         "param": "cellSize",
         "renderScale": true
-    }
+    },
+    "loopLevel": "exact"
 })

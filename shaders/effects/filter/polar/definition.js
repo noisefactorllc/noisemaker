@@ -89,5 +89,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "transforms between Cartesian and polar coordinates across the full frame"
+    "tilingReason": "transforms between Cartesian and polar coordinates across the full frame",
+    "loopLevel": "exact"
 })

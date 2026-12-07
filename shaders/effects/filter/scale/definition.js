@@ -84,5 +84,6 @@ export default new Effect({
         }
     ],
     "tiling": "none",
-    "tilingReason": "scales input coordinates around a center across the full frame"
+    "tilingReason": "scales input coordinates around a center across the full frame",
+    "loopLevel": "exact"
 })

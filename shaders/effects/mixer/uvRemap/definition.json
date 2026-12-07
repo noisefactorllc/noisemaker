@@ -103,5 +103,6 @@
     "tilingReason": "remaps arbitrary full-frame UV coordinates from the control texture",
     "paramAliases": {
         "tex": "uvTex"
-    }
+    },
+    "loopLevel": "exact"
 }

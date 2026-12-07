@@ -95,6 +95,7 @@ export default new Effect({
     ],
     "defaultProgram": "search mixer, synth\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin()\n.blendMode(blendTex: read(o0), mode: phoenix)\n.write(o1)",
     "tiling": "exact",
+    "loopLevel": "exact",
     "paramAliases": {
         "tex": "blendTex"
     }
