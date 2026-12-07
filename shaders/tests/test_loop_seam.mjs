@@ -21,6 +21,7 @@ const PROGRAMS = [
     { name: 'a sine osc() of speed 1 has no seam', seam: false, dsl: 'search synth\n\ngradient(rotation: osc(type: oscKind.sine))\n  .write(o0)\n\nrender(o0)\n' },
     { name: 'a sine osc() of speed 0.25 has a seam', seam: true, dsl: 'search synth\n\ngradient(rotation: osc(type: oscKind.sine, speed: 0.25))\n  .write(o0)\n\nrender(o0)\n' },
     { name: 'moving particles have a seam', seam: true, dsl: 'search points, synth, render\n\nperlin()\n  .pointsEmit()\n  .physical()\n  .pointsRender()\n  .write(o0)\n\nrender(o0)\n' },
+    { name: 'filter/kaleido wraps time with no seam', seam: false, dsl: 'search synth, filter\n\nperlin()\n  .kaleido()\n  .write(o0)\n\nrender(o0)\n' },
 ]
 
 for (const backend of backends) {
