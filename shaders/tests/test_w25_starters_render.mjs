@@ -147,8 +147,8 @@ async function runBackend(browser, baseUrl, { preferWebGPU, expectedName }) {
 
         // 1. Keyed mesh cooperating group renders the uploaded cube on both backends,
         //    and continues rendering after an edit inserts an earlier chain.
-        const meshBase = 'search render\nmeshLoader(_id: "ml").meshRender(_id: "mr", rotateX: 40, rotateY: 30).write(o0)\nrender(o0)'
-        const meshEdit = 'search synth, render\nnoise().write(o1)\nmeshLoader(_id: "ml").meshRender(_id: "mr", rotateX: 40, rotateY: 30).write(o0)\nrender(o0)'
+        const meshBase = 'search render\nmeshLoader(_id: "ml").meshRender(_id: "mr", rotation: vec3(-40, -30, 0)).write(o0)\nrender(o0)'
+        const meshEdit = 'search synth, render\nnoise().write(o1)\nmeshLoader(_id: "ml").meshRender(_id: "mr", rotation: vec3(-40, -30, 0)).write(o0)\nrender(o0)'
 
         await compile(page, meshBase, expectedName)
         const loaded = await page.evaluate(() => window.loadCube())
