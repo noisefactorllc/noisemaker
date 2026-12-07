@@ -15,10 +15,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import {
     CanvasRenderer,
+    DEFAULT_SHADERS_CDN_ORIGIN,
     compile,
+    extractShadersPragma,
     isStarterEffect,
     migrate,
+    parseShadersPragma,
     registerStarterOps,
+    resolveShadersPragmaSource,
 } from '../src/index.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
 import { expand } from '../src/runtime/expander.js'
@@ -39,11 +43,13 @@ const REQUIRED_ANCHORS = [
     'shader-migration-loop-tiling',
     'shader-migration-particles',
     'shader-migration-mesh-lit-camera',
+    'shader-migration-shaders-pragma',
 ]
 
 const VALID_MODES = new Set([
     'compile-2x',
     'migrate-then-compile-2x',
+    'shaders-pragma-1x',
     'portable-v2-global',
     'portable-v2-tiling',
     'portable-v2-loop',
@@ -159,8 +165,11 @@ function validatePortableDocExample(overrides, label) {
         ...overrides,
     }
     const normalized = normalizePortableDefinition(raw)
-    const normErrors = (normalized.diagnostics || []).filter((d) => d.severity === 'error')
-    assert.deepEqual(normErrors, [], `${label}: Portable v2 normalization failed: ${JSON.stringify(normErrors)}`)
+    assert.deepEqual(
+        normalized.diagnostics || [],
+        [],
+        `${label}: Portable v2 normalization failed: ${JSON.stringify(normalized.diagnostics)}`,
+    )
     const errors = validateEffectDefinition(normalized.definition)
     assert.deepEqual(errors, [], `${label}: invalid Portable v2 definition: ${errors.join('; ')}`)
     return normalized.definition
@@ -251,6 +260,29 @@ for (const block of blocks) {
             return
         }
 
+        if (mode === 'shaders-pragma-1x') {
+            const version = extractShadersPragma(block.body)
+            assert.ok(version, `${id}: expected a shaders 1.x pragma directive`)
+            const parsed = parseShadersPragma(version)
+            assert.equal(parsed.pathSegment, `/${version}/`, `${id}: unexpected pragma pathSegment`)
+            const resolved = resolveShadersPragmaSource(version)
+            assert.equal(resolved.kind, 'cdn', `${id}: expected default CDN resolution`)
+            assert.equal(
+                resolved.manifestUrl,
+                `${DEFAULT_SHADERS_CDN_ORIGIN}/${version}/effects/manifest.json`,
+                `${id}: unexpected manifestUrl`,
+            )
+            const migrated = migrate(block.body)
+            assert.equal(migrated.changed, false, `${id}: migrate() must leave shaders pragma programs unchanged`)
+            assert.equal(migrated.source, block.body, `${id}: migrate() must preserve pragma program source verbatim`)
+            const { compiled } = compileAndExpand(block.body, id)
+            assert.equal(compiled.shaders, version, `${id}: compiled.shaders must preserve version '${version}'`)
+            if (id === 'shaders-pragma-patch') {
+                assert.equal(compiled.gamut, 'p3', `${id}: expected gamut p3 alongside shaders pragma`)
+            }
+            return
+        }
+
         if (mode === 'portable-v2-global') {
             const globals = JSON.parse(block.body)
             validatePortableDocExample({ globals }, id)
@@ -292,3 +324,17 @@ for (const block of blocks) {
         assert.fail(`Unhandled mode ${mode}`)
     })
 }
+
+test('migration.rst covers all three shaders pragma forms and verifies unpinned before block migrates', () => {
+    const pragmaBlocks = blocks.filter((b) => b.marker?.mode === 'shaders-pragma-1x')
+    const precisions = new Set(pragmaBlocks.map((b) => parseShadersPragma(extractShadersPragma(b.body)).precision))
+    assert.deepEqual(
+        [...precisions].sort(),
+        ['major', 'minor', 'patch'],
+        'shaders pragma section must demonstrate major (1), minor (1.0), and patch (1.0.353) forms',
+    )
+    const beforeBlock = blocksById.get('shaders-pragma-before')
+    assert.ok(beforeBlock, 'missing shaders-pragma-before example')
+    assert.equal(extractShadersPragma(beforeBlock.body), null, 'shaders-pragma-before must not declare a shaders pragma')
+    assert.equal(migrate(beforeBlock.body).changed, true, 'unpinned shaders-pragma-before must migrate for 2.x')
+})

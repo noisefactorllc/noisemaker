@@ -10,9 +10,10 @@ and the lit volume renderer (``render/renderLit3d``) share one program camera
 (:ref:`shader-camera`). Along with the unified camera, 2.x introduces core
 effect ID moves, canonical input-texture parameter names and unset contracts,
 explicit dropdown display ordering, exact integer coercion for discrete
-parameters, loop-level and tiling declarations, and emitter-level particle
-surfaces. This page documents how to migrate 1.x programs, scene programs,
-custom Portable effects, and host integrations across every landed break.
+parameters, loop-level and tiling declarations, emitter-level particle
+surfaces, and the ``shaders`` pragma for pinning 1.x shader editions. This page
+documents how to migrate 1.x programs, scene programs, custom Portable effects,
+and host integrations across every landed break.
 
 1.x Programs
 ------------
@@ -44,9 +45,9 @@ release:
 - **The report** is plain data for the host to show or keep. Each entry names
   the effect, its line and the input. An entry with ``kind: 'case'`` is one of
   the cases below, by its number, with the value the migration wrote.
-- **The 1.x shaders.** A later release adds a pragma that keeps a program on
-  the 1.x shaders, with its 1.x render. The migration already leaves a program
-  that declares it unchanged.
+- **The 1.x shaders.** The ``shaders`` directive keeps a program on the 1.x
+  shaders, with its 1.x render (:ref:`shader-migration-shaders-pragma`).
+  ``migrate()`` leaves a program that declares it unchanged.
 
 What the Migration Writes
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -350,8 +351,9 @@ dropdown parameter with more than 8 selectable choices declares an explicit
 numeric values, or choice key insertion order. Every selectable choice appears
 once in ``displayOrder``, ordered in one of three forms: sorted alphabetically
 after any leading ``none``, ``manual``, or ``input`` sentinel; grouped under
-non-empty section headers ending with ``:``; or an approved semantic-order
-exception (``synth/noise.type``, ``synth/media.position``,
+non-empty section headers ending with ``:`` while preserving the declared
+choice order; or an approved semantic-order exception that preserves the
+declared choice order (``synth/noise.type``, ``synth/media.position``,
 ``synth/media.flip``, and ``filter/flipMirror.mode``). The Portable v2 schema,
 normalizer, effect validator, and dropdown catalog check validate and preserve
 ``displayOrder`` when declared. DSL choice identifiers do not change.
@@ -839,4 +841,88 @@ camera (:ref:`shader-camera`) alongside ``render/renderLandscape3d``,
    migration 5
    camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
    noise3d().renderLit3d(rotation: vec3(14.036243, 0, 0), translation: vec3(0, 0, -1.607717), zoom: 1.154701, lightDirection: vec3(0.408248, 0.19803, 0.891133), orbitSpeed: 0).write(o0)
+   render(o0)
+
+.. _shader-migration-shaders-pragma:
+
+Pinning 1.x Shaders with the ``shaders`` Pragma
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A 1.x program that should keep its 1.x shader catalog and 1.x rendering
+behavior without migrating to 2.x can declare a ``shaders`` header directive
+after ``search`` and before the first statement (see :ref:`shader-language`).
+A program has at most one ``shaders`` directive, in any order alongside
+``gamut``, ``seed``, and ``migration``. Version parts forbid leading zeros.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 24 24 52
+
+   * - Form
+     - Resolution Path
+     - Semantics
+   * - ``shaders 1``
+     - ``/1/``
+     - Floating 1.x line (latest compatible 1.x shader bundle).
+   * - ``shaders 1.0``
+     - ``/1.0/``
+     - Floating 1.0 minor line (latest patch on the 1.0 series).
+   * - ``shaders 1.0.353``
+     - ``/1.0.353/``
+     - Exact pinned 1.x release (immutable shader bundle).
+
+- **Forward migration leaves pragma programs unchanged.** Calling ``migrate()``
+  on a program that carries a ``shaders`` directive returns ``changed: false``
+  and preserves the program text verbatim.
+- **Isolated edition loading.** On the web, the renderer fetches the requested
+  1.x line or release from the shader CDN into an isolated edition store so
+  2.x registries (``effects``, ``ops``, enums, aliases, and starter ops) are
+  never mutated. Offline and bundled hosts can supply 1.x shader bundles
+  directly through ``legacyShadersProvider`` (a function, ``Map``, or plain
+  object keyed by version or ``'*'``).
+- **Wide gamut compatibility.** A program may pair ``shaders`` with
+  ``gamut p3`` to run 1.x shaders with Display P3 presentation.
+
+**Before (unpinned 1.x program, rewritten by ``migrate()`` for 2.x):**
+
+.. migration-example shaders-pragma-before migrate-then-compile-2x
+
+.. code-block:: text
+
+   search synth, filter
+   modPattern(repeat1: 3.5).bloom().write(o0)
+   render(o0)
+
+**After (floating 1.x line — ``migrate()`` leaves the program unchanged):**
+
+.. migration-example shaders-pragma-major shaders-pragma-1x
+
+.. code-block:: text
+
+   search synth, filter
+   shaders 1
+   modPattern(repeat1: 3.5).bloom().write(o0)
+   render(o0)
+
+**After (floating minor line):**
+
+.. migration-example shaders-pragma-minor shaders-pragma-1x
+
+.. code-block:: text
+
+   search synth, filter
+   shaders 1.0
+   modPattern(repeat1: 3.5).bloom().write(o0)
+   render(o0)
+
+**After (exact pinned release with wide gamut):**
+
+.. migration-example shaders-pragma-patch shaders-pragma-1x
+
+.. code-block:: text
+
+   search synth, filter
+   shaders 1.0.353
+   gamut p3
+   modPattern(repeat1: 3.5).bloom().write(o0)
    render(o0)
