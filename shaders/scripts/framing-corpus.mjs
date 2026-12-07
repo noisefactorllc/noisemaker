@@ -294,19 +294,57 @@ export function effectInterfacesMatch(def1x, def2x, fallbackName = '', callConte
 }
 
 /**
+ * Collect every effect ID eligible for 1.5.0 upstream substitution on the 2.x
+ * framing leg from a W25 wave file: `waves.awaiting` together with every effect
+ * listed in `waves.waves` (which persists after a boundary empties `awaiting`).
+ */
+export function w25SubstitutionCandidates(waveFile) {
+    const candidates = new Set()
+    for (const id of waveFile?.awaiting || []) candidates.add(id)
+    if (waveFile?.waves && typeof waveFile.waves === 'object') {
+        for (const ids of Object.values(waveFile.waves)) {
+            if (!Array.isArray(ids)) continue
+            for (const id of ids) candidates.add(id)
+        }
+    }
+    return candidates
+}
+
+/**
  * Resolve which effects a framing corpus case supplies from the pinned 1.5.0
  * reference on the 2.x leg. Only non-camera, non-renderer effects present in
- * `waves.json`'s `awaiting` list whose interface matches 1.5.0's are eligible.
+ * `waves.json`'s `awaiting` or `waves` lists whose interface matches 1.5.0's
+ * are eligible.
  */
-export function resolveAwaitingSubstitutions({ caseEffects, awaiting, cameraEffects = null, interfacesMatch }) {
-    const awaitingSet = awaiting instanceof Set ? awaiting : new Set(awaiting || [])
+export function resolveAwaitingSubstitutions({
+    caseEffects,
+    awaiting = null,
+    waves = null,
+    waveFile = null,
+    cameraEffects = null,
+    interfacesMatch,
+}) {
+    const eligible = new Set()
+    if (waveFile) {
+        for (const id of w25SubstitutionCandidates(waveFile)) eligible.add(id)
+    }
+    if (awaiting) {
+        for (const id of awaiting) eligible.add(id)
+    }
+    if (waves && typeof waves === 'object') {
+        for (const ids of Object.values(waves)) {
+            if (!Array.isArray(ids)) continue
+            for (const id of ids) eligible.add(id)
+        }
+    }
+    const effectiveCameraEffects = cameraEffects ?? waveFile?.scopeSets?.camera ?? null
     const matches = typeof interfacesMatch === 'function'
         ? interfacesMatch
         : id => Boolean(interfacesMatch && interfacesMatch.has(id))
     const substituted = new Set()
     for (const effectId of caseEffects || []) {
-        if (!awaitingSet.has(effectId)) continue
-        if (isCameraOrRendererEffect(effectId, cameraEffects)) continue
+        if (!eligible.has(effectId)) continue
+        if (isCameraOrRendererEffect(effectId, effectiveCameraEffects)) continue
         if (!matches(effectId)) continue
         substituted.add(effectId)
     }

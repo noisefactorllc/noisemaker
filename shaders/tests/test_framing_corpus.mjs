@@ -60,6 +60,7 @@ import {
     renderProblems,
     resolveAwaitingSubstitutions,
     stateSizeInputProblems,
+    w25SubstitutionCandidates,
 } from '../scripts/framing-corpus.mjs'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
 import { CASES_PER_PAGE } from './framing-corpus-lifecycle.mjs'
@@ -139,16 +140,18 @@ try {
     const byFunc2x = funcIndex(JSON.parse(fs.readFileSync(path.join(root, 'shaders/effects/manifest.json'), 'utf8')))
 
     // On the 2.x leg, non-camera upstream effects listed in W25 waves.json
-    // `awaiting` whose interface still matches 1.5.0's are supplied from the
-    // pinned 1.5.0 reference so check (b) measures 2.x camera and renderer
-    // framing on identical upstream scenes. 2.x core, the camera, and every
-    // renderer always stay live.
+    // `awaiting` or `waves` whose interface still matches 1.5.0's are supplied
+    // from the pinned 1.5.0 reference so check (b) measures 2.x camera and
+    // renderer framing on identical upstream scenes even after a boundary
+    // empties `awaiting`. 2.x core, the camera, and every renderer always stay
+    // live.
     const waves = readW25Waves(root)
     assert.ok(waves && Array.isArray(waves.awaiting), 'W25 waves fixture must provide an awaiting list')
-    const awaitingEffects = new Set(waves.awaiting)
+    assert.ok(waves.waves && typeof waves.waves === 'object', 'W25 waves fixture must provide wave lists')
+    const substitutionCandidates = w25SubstitutionCandidates(waves)
     const cameraEffects = new Set(waves.scopeSets?.camera || [])
     const awaitingDefinitions = new Map()
-    for (const effectId of awaitingEffects) {
+    for (const effectId of substitutionCandidates) {
         if (isCameraOrRendererEffect(effectId, cameraEffects)) continue
         if (!manifest1x[effectId]) continue
         const [ns, name] = effectId.split('/')
@@ -191,7 +194,7 @@ try {
         const effects2x = effectsFor(byFunc2x)
         const substituted2x = resolveAwaitingSubstitutions({
             caseEffects: effects2x,
-            awaiting: awaitingEffects,
+            waveFile: waves,
             cameraEffects,
             interfacesMatch: effectId => {
                 const defs = awaitingDefinitions.get(effectId)

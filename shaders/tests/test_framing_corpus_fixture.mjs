@@ -15,8 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CAMERA_PARAMETERS, CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, addShaders1Pragma, applyReferenceInputs, applyStateSizeInputs, checkCases, checkFixture, coveragePlan, effectInterfacesMatch, exemptionsOf, inventoryDigest, isCameraOrRendererEffect, legacyCopy, legacyPrograms, migratedLineOffset, proofPlan, proofProblems,
-    referenceInputProblems, renderProblems, renderersOf, resolveAwaitingSubstitutions, sha256, stateSizeInputProblems, stripDerivedCaseFields } from '../scripts/framing-corpus.mjs'
-import { readW25Waves } from '../../scripts/lib/w25-waves.mjs'
+    referenceInputProblems, renderProblems, renderersOf, resolveAwaitingSubstitutions, sha256, stateSizeInputProblems, stripDerivedCaseFields, w25SubstitutionCandidates } from '../scripts/framing-corpus.mjs'
 import { lex } from '../src/lang/lexer.js'
 import { migrate } from '../src/lang/migration.js'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
@@ -926,6 +925,8 @@ test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle, refe
     assert.match(harness, /migrate\(dsl1xRaw\)\.source/)
     assert.match(harness, /readW25Waves\(root\)/)
     assert.match(harness, /waves\.awaiting/)
+    assert.match(harness, /waves\.waves/)
+    assert.match(harness, /w25SubstitutionCandidates\(/)
     assert.match(harness, /effectInterfacesMatch\(/)
     assert.match(harness, /resolveAwaitingSubstitutions\(/)
     assert.match(harness, /SUBSTITUTE \$\{entry\.id\}:/)
@@ -934,16 +935,34 @@ test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle, refe
     assert.doesNotMatch(harness, /pipeline\.frameCount\s*=\s*0/, 'unused pipeline.frameCount pseudo-reset must be gone')
 })
 
-test('awaiting upstream substitution never substitutes a renderer or camera and keeps cases with no awaiting upstream effect fully live', () => {
-    const waves = readW25Waves(root)
-    assert.ok(waves && Array.isArray(waves.awaiting), 'waves.json must list awaiting effects')
-    const cameraEffects = new Set(waves.scopeSets?.camera || [])
+test('awaiting and wave upstream substitution never substitutes a renderer or camera and keeps cases with no candidate upstream effect fully live', () => {
+    const syntheticWaves = {
+        scopeSets: {
+            camera: [
+                'render/meshRender',
+                'render/pointsBillboardRender',
+                'render/pointsRender',
+                'render/renderLandscape3d',
+                'render/renderLit3d',
+            ],
+        },
+        waves: {
+            A: ['filter/grade', 'synth/noise'],
+            B: ['filter/bloom'],
+        },
+        awaiting: ['filter/adjust', 'synth/noise'],
+    }
+    const cameraEffects = new Set(syntheticWaves.scopeSets.camera)
     assert.ok(cameraEffects.has('render/renderLandscape3d'))
     assert.ok(cameraEffects.has('render/pointsRender'))
     assert.ok(cameraEffects.has('render/pointsBillboardRender'))
+    assert.deepEqual(
+        [...w25SubstitutionCandidates(syntheticWaves)].sort(),
+        ['filter/adjust', 'filter/bloom', 'filter/grade', 'synth/noise'],
+    )
 
     // Renderers and camera effects can never be substituted, even if forcefully
-    // placed in both `awaiting` and `interfacesMatch`.
+    // placed in both `awaiting`/`waves` and `interfacesMatch`.
     const forcedRenderers = [
         ...cameraEffects,
         'render/render3d',
@@ -951,7 +970,11 @@ test('awaiting upstream substitution never substitutes a renderer or camera and 
         'camera',
         'camera/orbit',
     ]
-    const poisonedAwaiting = new Set([...waves.awaiting, ...forcedRenderers])
+    const poisonedWaveFile = {
+        ...syntheticWaves,
+        awaiting: [...syntheticWaves.awaiting, ...forcedRenderers],
+        waves: { ...syntheticWaves.waves, X: [...forcedRenderers] },
+    }
     const allMatch = () => true
     for (const id of forcedRenderers) {
         assert.equal(isCameraOrRendererEffect(id, cameraEffects), true, `${id} must be protected`)
@@ -959,32 +982,49 @@ test('awaiting upstream substitution never substitutes a renderer or camera and 
     assert.deepEqual(
         resolveAwaitingSubstitutions({
             caseEffects: [...forcedRenderers, 'synth/noise'],
-            awaiting: poisonedAwaiting,
+            waveFile: poisonedWaveFile,
             cameraEffects,
             interfacesMatch: allMatch,
         }),
         ['synth/noise'],
-        'renderers and camera effects must stay live even when present in awaiting',
+        'renderers and camera effects must stay live even when present in awaiting or waves',
     )
 
-    // A case with no awaiting upstream effects runs fully live (zero substitutions).
+    // Post-boundary case: awaiting is empty, while waves.A still lists synth/noise.
+    const postBoundaryWaveFile = {
+        scopeSets: syntheticWaves.scopeSets,
+        waves: { A: ['synth/noise'], B: ['filter/bloom'] },
+        awaiting: [],
+    }
+    assert.deepEqual(
+        resolveAwaitingSubstitutions({
+            caseEffects: ['synth/noise', 'synth/gradient', 'render/renderLandscape3d'],
+            waveFile: postBoundaryWaveFile,
+            cameraEffects,
+            interfacesMatch: allMatch,
+        }),
+        ['synth/noise'],
+        'wave-listed upstream effects must continue to substitute after a boundary empties awaiting',
+    )
+
+    // A case with no awaiting or wave-listed upstream effects runs fully live (zero substitutions).
     assert.deepEqual(
         resolveAwaitingSubstitutions({
             caseEffects: ['synth/gradient', 'filter/clouds', 'render/renderLandscape3d'],
-            awaiting: new Set(waves.awaiting),
+            waveFile: syntheticWaves,
             cameraEffects,
             interfacesMatch: allMatch,
         }),
         [],
-        'a case with no awaiting upstream effects must run fully live',
+        'a case with no awaiting or wave upstream effects must run fully live',
     )
 
-    // An awaiting upstream effect whose interface changed from 1.5.0 is not substituted.
+    // An upstream effect whose interface changed from 1.5.0 is not substituted.
     const matchingOnlyNoise = new Set(['synth/noise'])
     assert.deepEqual(
         resolveAwaitingSubstitutions({
             caseEffects: ['synth/noise', 'filter/bloom', 'render/pointsEmit', 'render/pointsRender'],
-            awaiting: new Set(waves.awaiting),
+            waveFile: postBoundaryWaveFile,
             cameraEffects,
             interfacesMatch: matchingOnlyNoise,
         }),
@@ -993,7 +1033,7 @@ test('awaiting upstream substitution never substitutes a renderer or camera and 
     assert.deepEqual(
         resolveAwaitingSubstitutions({
             caseEffects: ['filter/bloom', 'render/pointsEmit', 'render/pointsRender'],
-            awaiting: new Set(waves.awaiting),
+            waveFile: postBoundaryWaveFile,
             cameraEffects,
             interfacesMatch: matchingOnlyNoise,
         }),
