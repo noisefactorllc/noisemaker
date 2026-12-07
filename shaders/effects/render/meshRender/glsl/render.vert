@@ -97,9 +97,8 @@ void main() {
     vec2 ndc = (2.0 * viewPos.xy / (max(viewOrthoHeight, 0.0001) * vec2(aspect, 1.0))) * zoom;
     vec4 tileXY = projectionMatrix * vec4(ndc.x * aspect * viewTanHalfFov, ndc.y * viewTanHalfFov, -1.0, 1.0);
     float zGL = (-2.0 * viewPos.z - (viewFar + viewNear)) / max(viewFar - viewNear, 0.0001);
-    float clipZ = nmClipFromGL(vec4(0.0, 0.0, zGL, 1.0)).z;
 
-    gl_Position = vec4(tileXY.xy, clipZ * tileXY.w, tileXY.w);
+    gl_Position = vec4(tileXY.xy, zGL * tileXY.w, tileXY.w);
     vNormal = worldNormal;
     vUV = vec2(float(x) / float(texWidth), float(y) / float(texSize.y));
     vPosition = worldPos;

@@ -111,7 +111,7 @@ fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     let ndc = (2.0 * viewPos.xy / (max(u.viewOrthoHeight, 0.0001) * vec2<f32>(u.aspect, 1.0))) * u.zoom;
     let tileXY = u.projectionMatrix * vec4<f32>(ndc.x * u.aspect * u.viewTanHalfFov, ndc.y * u.viewTanHalfFov, -1.0, 1.0);
     let zGL = (-2.0 * viewPos.z - (u.viewFar + u.viewNear)) / max(u.viewFar - u.viewNear, 0.0001);
-    let clipZ = nmClipFromGL(vec4<f32>(0.0, 0.0, zGL, 1.0)).z;
+    let clipZ = (zGL + 1.0) * 0.5;
 
     out.position = vec4<f32>(tileXY.xy, clipZ * tileXY.w, tileXY.w);
     out.normal = worldNormal;
