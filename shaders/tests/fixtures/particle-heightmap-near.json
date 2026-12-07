@@ -5,7 +5,7 @@
         {
             "case": "default-landscape",
             "mechanism": "fma-contraction",
-            "cause": "On Windows ANGLE Direct3D11 WebGL2 vs Dawn NVIDIA WebGPU, WebGL2 contracts float32 multiply-add in synth/perlin quintic() and render/pointsBillboardRender rotateXYZ() z-term while WebGPU rounds in two steps. From bit-identical uniforms, 8 float16 height samples and 4530 of 65536 particle cameraDepth values differ by up to 8 float32 ulp, shifting isolated partly transparent sprite edges without altering the landscape.",
+            "cause": "On Windows ANGLE Direct3D11 WebGL2 vs Dawn NVIDIA WebGPU, WebGL2 contracts float32 multiply-add in synth/perlin quintic() and shaders/effects/render/pointsBillboardRender/glsl/deposit.vert rotateXYZ() z-term while WebGPU rounds in two steps. From bit-identical uniforms, 8 float16 height samples and 4530 of 65536 particle cameraDepth values differ by up to 8 float32 ulp, shifting isolated partly transparent sprite edges without altering the landscape.",
             "review": "Side-by-side 256x256 WebGL2/WebGPU review confirmed identical landscape silhouette, color bands, and sprite trails, with 88 differing channels across 59 isolated pixels (0.09% of 65536; 64 channels by 1, 16 by 2, 5 by 3, 1 by 5, 1 by 6, and 1 alpha edge delta of 19 at (47, 149)).",
             "host": {
                 "platform": "win32",
@@ -29,6 +29,180 @@
                 "maxChangedChannels": 104,
                 "maxChangedPixels": 72,
                 "maxChannelDelta": 24
+            }
+        },
+        {
+            "case": "landscape",
+            "mechanism": "fma-contraction",
+            "cause": "Renders perspective billboard sprites through shaders/effects/render/pointsBillboardRender/glsl/deposit.vert rotateXYZ() with non-zero X rotation ([34.377468, 0, 0]); on Windows ANGLE Direct3D11 WebGL2 vs Dawn NVIDIA WebGPU, float32 multiply-add contraction shifts one partly transparent sprite-edge alpha sample by 2/255.",
+            "review": "256x256 WebGL2/WebGPU comparison on Windows NVIDIA showed 1 differing channel in 1 pixel (alpha 60 vs 62 at (194, 82) on a red [255,0,0] sprite edge) across two repeated runs with identical geometry and color.",
+            "host": {
+                "platform": "win32",
+                "webgl2RendererPatterns": [
+                    "nvidia",
+                    "direct3d11|d3d11"
+                ],
+                "webgpuVendor": "nvidia",
+                "requireHardwareWebgpu": true
+            },
+            "measured": {
+                "resolution": [
+                    256,
+                    256
+                ],
+                "changedChannels": 1,
+                "changedPixels": 1,
+                "maxChannelDelta": 2
+            },
+            "bounds": {
+                "maxChangedChannels": 2,
+                "maxChangedPixels": 2,
+                "maxChannelDelta": 3
+            }
+        },
+        {
+            "case": "defocus",
+            "mechanism": "fma-contraction",
+            "cause": "Renders perspective billboard sprites through shaders/effects/render/pointsBillboardRender/glsl/deposit.vert rotateXYZ() with non-zero X rotation ([34.377468, 0, 0]) and aperture defocus; on Windows ANGLE Direct3D11 WebGL2 vs Dawn NVIDIA WebGPU, float32 multiply-add contraction shifts 1 channel in 1 pixel by 1/255.",
+            "review": "256x256 WebGL2/WebGPU comparison on Windows NVIDIA showed 1 differing channel in 1 pixel (max delta 1/255) across two repeated runs, visually identical.",
+            "host": {
+                "platform": "win32",
+                "webgl2RendererPatterns": [
+                    "nvidia",
+                    "direct3d11|d3d11"
+                ],
+                "webgpuVendor": "nvidia",
+                "requireHardwareWebgpu": true
+            },
+            "measured": {
+                "resolution": [
+                    256,
+                    256
+                ],
+                "changedChannels": 1,
+                "changedPixels": 1,
+                "maxChannelDelta": 1
+            },
+            "bounds": {
+                "maxChangedChannels": 2,
+                "maxChangedPixels": 2,
+                "maxChannelDelta": 2
+            }
+        },
+        {
+            "case": "brightness-fade",
+            "mechanism": "fma-contraction",
+            "cause": "Renders perspective billboard sprites through shaders/effects/render/pointsBillboardRender/glsl/deposit.vert rotateXYZ() with non-zero X rotation ([34.377468, 0, 0]) and brightness distance attenuation; on Windows ANGLE Direct3D11 WebGL2 vs Dawn NVIDIA WebGPU, float32 multiply-add contraction shifts 1 channel in 1 pixel by 1/255.",
+            "review": "256x256 WebGL2/WebGPU comparison on Windows NVIDIA showed 1 differing channel in 1 pixel (max delta 1/255) across two repeated runs, visually identical.",
+            "host": {
+                "platform": "win32",
+                "webgl2RendererPatterns": [
+                    "nvidia",
+                    "direct3d11|d3d11"
+                ],
+                "webgpuVendor": "nvidia",
+                "requireHardwareWebgpu": true
+            },
+            "measured": {
+                "resolution": [
+                    256,
+                    256
+                ],
+                "changedChannels": 1,
+                "changedPixels": 1,
+                "maxChannelDelta": 1
+            },
+            "bounds": {
+                "maxChangedChannels": 2,
+                "maxChangedPixels": 2,
+                "maxChannelDelta": 2
+            }
+        },
+        {
+            "case": "rotation-x",
+            "mechanism": "fma-contraction",
+            "cause": "Renders perspective billboard sprites through shaders/effects/render/pointsBillboardRender/glsl/deposit.vert rotateXYZ() with X rotation [57.29578, 0, 0]; on Windows ANGLE Direct3D11 WebGL2 vs Dawn NVIDIA WebGPU, float32 multiply-add contraction shifts 1 channel in 1 pixel by 1/255.",
+            "review": "256x256 WebGL2/WebGPU comparison on Windows NVIDIA showed 1 differing channel in 1 pixel (max delta 1/255) across two repeated runs, visually identical.",
+            "host": {
+                "platform": "win32",
+                "webgl2RendererPatterns": [
+                    "nvidia",
+                    "direct3d11|d3d11"
+                ],
+                "webgpuVendor": "nvidia",
+                "requireHardwareWebgpu": true
+            },
+            "measured": {
+                "resolution": [
+                    256,
+                    256
+                ],
+                "changedChannels": 1,
+                "changedPixels": 1,
+                "maxChannelDelta": 1
+            },
+            "bounds": {
+                "maxChangedChannels": 2,
+                "maxChangedPixels": 2,
+                "maxChannelDelta": 2
+            }
+        },
+        {
+            "case": "translation-x",
+            "mechanism": "fma-contraction",
+            "cause": "Renders perspective billboard sprites through shaders/effects/render/pointsBillboardRender/glsl/deposit.vert rotateXYZ() with non-zero X rotation ([34.377468, 0, 0]) and X translation; on Windows ANGLE Direct3D11 WebGL2 vs Dawn NVIDIA WebGPU, float32 multiply-add contraction shifts 2 isolated channels across 2 pixels by 1/255.",
+            "review": "256x256 WebGL2/WebGPU comparison on Windows NVIDIA showed 2 differing channels in 2 pixels (max delta 1/255) across two repeated runs, visually identical.",
+            "host": {
+                "platform": "win32",
+                "webgl2RendererPatterns": [
+                    "nvidia",
+                    "direct3d11|d3d11"
+                ],
+                "webgpuVendor": "nvidia",
+                "requireHardwareWebgpu": true
+            },
+            "measured": {
+                "resolution": [
+                    256,
+                    256
+                ],
+                "changedChannels": 2,
+                "changedPixels": 2,
+                "maxChannelDelta": 1
+            },
+            "bounds": {
+                "maxChangedChannels": 4,
+                "maxChangedPixels": 4,
+                "maxChannelDelta": 2
+            }
+        },
+        {
+            "case": "translation-y",
+            "mechanism": "fma-contraction",
+            "cause": "Renders perspective billboard sprites through shaders/effects/render/pointsBillboardRender/glsl/deposit.vert rotateXYZ() with non-zero X rotation ([34.377468, 0, 0]) and Y translation; on Windows ANGLE Direct3D11 WebGL2 vs Dawn NVIDIA WebGPU, float32 multiply-add contraction shifts 1 channel in 1 pixel by 2/255.",
+            "review": "256x256 WebGL2/WebGPU comparison on Windows NVIDIA showed 1 differing channel in 1 pixel (max delta 2/255) across two repeated runs, visually identical.",
+            "host": {
+                "platform": "win32",
+                "webgl2RendererPatterns": [
+                    "nvidia",
+                    "direct3d11|d3d11"
+                ],
+                "webgpuVendor": "nvidia",
+                "requireHardwareWebgpu": true
+            },
+            "measured": {
+                "resolution": [
+                    256,
+                    256
+                ],
+                "changedChannels": 1,
+                "changedPixels": 1,
+                "maxChannelDelta": 2
+            },
+            "bounds": {
+                "maxChangedChannels": 2,
+                "maxChangedPixels": 2,
+                "maxChannelDelta": 3
             }
         }
     ]

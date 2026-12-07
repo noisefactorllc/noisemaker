@@ -62,118 +62,182 @@ const WINDOWS_WARP_FALLBACK = {
     },
 }
 
-test('committed particle-heightmap NEAR policy loads, validates, and keys default-landscape to fma-contraction', () => {
+const EXPECTED_CASES = [
+    {
+        name: 'default-landscape',
+        measured: { resolution: [256, 256], changedChannels: 88, changedPixels: 59, maxChannelDelta: 19 },
+        bounds: { maxChangedChannels: 104, maxChangedPixels: 72, maxChannelDelta: 24 },
+        strictMaxChannels: 16,
+        strictMaxDelta: 5,
+    },
+    {
+        name: 'landscape',
+        measured: { resolution: [256, 256], changedChannels: 1, changedPixels: 1, maxChannelDelta: 2 },
+        bounds: { maxChangedChannels: 2, maxChangedPixels: 2, maxChannelDelta: 3 },
+        strictMaxChannels: 0,
+        strictMaxDelta: 0,
+    },
+    {
+        name: 'defocus',
+        measured: { resolution: [256, 256], changedChannels: 1, changedPixels: 1, maxChannelDelta: 1 },
+        bounds: { maxChangedChannels: 2, maxChangedPixels: 2, maxChannelDelta: 2 },
+        strictMaxChannels: 0,
+        strictMaxDelta: 0,
+    },
+    {
+        name: 'brightness-fade',
+        measured: { resolution: [256, 256], changedChannels: 1, changedPixels: 1, maxChannelDelta: 1 },
+        bounds: { maxChangedChannels: 2, maxChangedPixels: 2, maxChannelDelta: 2 },
+        strictMaxChannels: 0,
+        strictMaxDelta: 0,
+    },
+    {
+        name: 'rotation-x',
+        measured: { resolution: [256, 256], changedChannels: 1, changedPixels: 1, maxChannelDelta: 1 },
+        bounds: { maxChangedChannels: 2, maxChangedPixels: 2, maxChannelDelta: 2 },
+        strictMaxChannels: 0,
+        strictMaxDelta: 0,
+    },
+    {
+        name: 'translation-x',
+        measured: { resolution: [256, 256], changedChannels: 2, changedPixels: 2, maxChannelDelta: 1 },
+        bounds: { maxChangedChannels: 4, maxChangedPixels: 4, maxChannelDelta: 2 },
+        strictMaxChannels: 0,
+        strictMaxDelta: 0,
+    },
+    {
+        name: 'translation-y',
+        measured: { resolution: [256, 256], changedChannels: 1, changedPixels: 1, maxChannelDelta: 2 },
+        bounds: { maxChangedChannels: 2, maxChangedPixels: 2, maxChannelDelta: 3 },
+        strictMaxChannels: 0,
+        strictMaxDelta: 0,
+    },
+]
+
+test('committed particle-heightmap NEAR policy loads, validates, and keys all seven deposit.vert rotateXYZ cases to fma-contraction', () => {
     const record = readParticleHeightmapNearPolicy()
     assert.match(record.sha256, /^[0-9a-f]{64}$/)
-    assert.equal(record.policy.entries.length, 1)
-    const entry = record.policy.entries[0]
-    assert.equal(entry.case, 'default-landscape')
-    assert.equal(entry.mechanism, 'fma-contraction')
-    assert.deepEqual(entry.measured, {
-        resolution: [256, 256],
-        changedChannels: 88,
-        changedPixels: 59,
-        maxChannelDelta: 19,
-    })
-    assert.ok(entry.bounds.maxChangedChannels >= entry.measured.changedChannels)
-    assert.ok(entry.bounds.maxChangedPixels >= entry.measured.changedPixels)
-    assert.ok(entry.bounds.maxChannelDelta >= entry.measured.maxChannelDelta)
+    assert.deepEqual(
+        record.policy.entries.map((e) => e.case),
+        EXPECTED_CASES.map((c) => c.name),
+    )
+    for (const expected of EXPECTED_CASES) {
+        const entry = record.policy.entries.find((e) => e.case === expected.name)
+        assert.ok(entry, expected.name)
+        assert.equal(entry.mechanism, 'fma-contraction', expected.name)
+        assert.match(entry.cause, /deposit\.vert\s+rotateXYZ\(\)/, expected.name)
+        assert.deepEqual(entry.measured, expected.measured, expected.name)
+        assert.deepEqual(entry.bounds, expected.bounds, expected.name)
+        assert.ok(entry.bounds.maxChangedChannels >= entry.measured.changedChannels, expected.name)
+        assert.ok(entry.bounds.maxChangedPixels >= entry.measured.changedPixels, expected.name)
+        assert.ok(entry.bounds.maxChannelDelta >= entry.measured.maxChannelDelta, expected.name)
+    }
 })
 
-test('host matching admits only Windows NVIDIA ANGLE D3D11 + hardware WebGPU for default-landscape; other hosts stay strict', () => {
+test('host matching admits only Windows NVIDIA ANGLE D3D11 + hardware WebGPU for policy cases; other cases and other hosts stay strict', () => {
     const record = readParticleHeightmapNearPolicy()
-    const matched = selectParticleHeightmapNearPolicy(record, 'default-landscape', WINDOWS_NVIDIA_D3D11)
-    assert.ok(matched)
-    assert.equal(matched.mechanism, 'fma-contraction')
+    for (const expected of EXPECTED_CASES) {
+        const matched = selectParticleHeightmapNearPolicy(record, expected.name, WINDOWS_NVIDIA_D3D11)
+        assert.ok(matched, expected.name)
+        assert.equal(matched.mechanism, 'fma-contraction', expected.name)
+
+        // Hosts that are exact or within strict limits today do not match and stay strict.
+        for (const [label, host] of [
+            ['macOS Apple M4', MACOS_APPLE_M4],
+            ['Linux NVIDIA Vulkan', LINUX_NVIDIA_VULKAN],
+            ['Windows WARP fallback', WINDOWS_WARP_FALLBACK],
+            ['Windows masked renderer', { ...WINDOWS_NVIDIA_D3D11, webgl2Renderer: '' }],
+            ['Windows missing webgpu info', { ...WINDOWS_NVIDIA_D3D11, webgpu: null }],
+            ['Windows fallback adapter', { ...WINDOWS_NVIDIA_D3D11, webgpu: { ...WINDOWS_NVIDIA_D3D11.webgpu, fallback: true } }],
+            ['null identity', null],
+        ]) {
+            assert.equal(selectParticleHeightmapNearPolicy(record, expected.name, host), null, `${expected.name}/${label}`)
+            assert.equal(matchesNearHost(matched.host, host), false, `${expected.name}/${label}`)
+        }
+    }
 
     // Other cases on Windows NVIDIA stay strict (no NEAR entry).
-    for (const otherCase of ['rotation-y', 'rotation-z', 'landscape', 'isolated-sharp', 'state-red-height']) {
+    for (const otherCase of ['rotation-y', 'rotation-z', 'size-fade', 'wide-fov', 'z-flight', 'isolated-sharp', 'state-red-height']) {
         assert.equal(selectParticleHeightmapNearPolicy(record, otherCase, WINDOWS_NVIDIA_D3D11), null, otherCase)
-    }
-
-    // Hosts that are exact or within strict limits today do not match and stay strict.
-    for (const [label, host] of [
-        ['macOS Apple M4', MACOS_APPLE_M4],
-        ['Linux NVIDIA Vulkan', LINUX_NVIDIA_VULKAN],
-        ['Windows WARP fallback', WINDOWS_WARP_FALLBACK],
-        ['Windows masked renderer', { ...WINDOWS_NVIDIA_D3D11, webgl2Renderer: '' }],
-        ['Windows missing webgpu info', { ...WINDOWS_NVIDIA_D3D11, webgpu: null }],
-        ['Windows fallback adapter', { ...WINDOWS_NVIDIA_D3D11, webgpu: { ...WINDOWS_NVIDIA_D3D11.webgpu, fallback: true } }],
-        ['null identity', null],
-    ]) {
-        assert.equal(selectParticleHeightmapNearPolicy(record, 'default-landscape', host), null, label)
-        assert.equal(matchesNearHost(matched.host, host), false, label)
     }
 })
 
-test('comparison enforces strict limits on non-matching hosts and all three NEAR bounds on Windows NVIDIA', () => {
+test('comparison enforces strict limits on non-matching hosts and per-case three-axis NEAR bounds on Windows NVIDIA', () => {
     const record = readParticleHeightmapNearPolicy()
-    const winEntry = selectParticleHeightmapNearPolicy(record, 'default-landscape', WINDOWS_NVIDIA_D3D11)
-    const macEntry = selectParticleHeightmapNearPolicy(record, 'default-landscape', MACOS_APPLE_M4)
 
-    const measuredWin = { changedChannels: 88, changedPixels: 59, maxChannelDelta: 19, faintEdgeChannels: 0 }
+    for (const expected of EXPECTED_CASES) {
+        const winEntry = selectParticleHeightmapNearPolicy(record, expected.name, WINDOWS_NVIDIA_D3D11)
+        const macEntry = selectParticleHeightmapNearPolicy(record, expected.name, MACOS_APPLE_M4)
+        const measuredWin = {
+            changedChannels: expected.measured.changedChannels,
+            changedPixels: expected.measured.changedPixels,
+            maxChannelDelta: expected.measured.maxChannelDelta,
+            faintEdgeChannels: 0,
+        }
 
-    // Exact and within-strict frames pass everywhere without NEAR.
-    const exactRes = evaluateParticleHeightmapComparison({
-        name: 'default-landscape',
-        metrics: { changedChannels: 0, changedPixels: 0, maxChannelDelta: 0 },
-        strictMaxChannels: 16,
-        strictMaxDelta: 5,
-        nearEntry: winEntry,
-    })
-    assert.equal(exactRes.ok, true)
-    assert.equal(exactRes.mode, 'exact')
-
-    const strictRes = evaluateParticleHeightmapComparison({
-        name: 'default-landscape',
-        metrics: { changedChannels: 16, changedPixels: 12, maxChannelDelta: 5 },
-        strictMaxChannels: 16,
-        strictMaxDelta: 5,
-        nearEntry: macEntry,
-    })
-    assert.equal(strictRes.ok, true)
-    assert.equal(strictRes.mode, 'strict')
-
-    // Measured Windows NVIDIA envelope fails on macOS M4 (strict limit preserved) and passes via NEAR on Windows NVIDIA.
-    const macFail = evaluateParticleHeightmapComparison({
-        name: 'default-landscape',
-        metrics: measuredWin,
-        strictMaxChannels: 16,
-        strictMaxDelta: 5,
-        nearEntry: macEntry,
-    })
-    assert.equal(macFail.ok, false)
-    assert.equal(macFail.mode, 'strict')
-    assert.match(macFail.message, /88 channels in 59 px; max 19/)
-
-    const winPass = evaluateParticleHeightmapComparison({
-        name: 'default-landscape',
-        metrics: measuredWin,
-        strictMaxChannels: 16,
-        strictMaxDelta: 5,
-        nearEntry: winEntry,
-    })
-    assert.equal(winPass.ok, true)
-    assert.equal(winPass.mode, 'near')
-    assert.match(winPass.message, /NEAR \(fma-contraction\)/)
-
-    // Exceeding any single axis (channels, pixels, or max delta) fails on Windows NVIDIA.
-    const { maxChangedChannels, maxChangedPixels, maxChannelDelta } = winEntry.bounds
-    for (const [label, badMetrics] of [
-        ['channels over bound', { changedChannels: maxChangedChannels + 1, changedPixels: 59, maxChannelDelta: 19 }],
-        ['pixels over bound', { changedChannels: maxChangedPixels + 1, changedPixels: maxChangedPixels + 1, maxChannelDelta: 19 }],
-        ['delta over bound', { changedChannels: 88, changedPixels: 59, maxChannelDelta: maxChannelDelta + 1 }],
-    ]) {
-        const res = evaluateParticleHeightmapComparison({
-            name: 'default-landscape',
-            metrics: badMetrics,
-            strictMaxChannels: 16,
-            strictMaxDelta: 5,
+        // Exact frames pass everywhere without NEAR.
+        const exactRes = evaluateParticleHeightmapComparison({
+            name: expected.name,
+            metrics: { changedChannels: 0, changedPixels: 0, maxChannelDelta: 0 },
+            strictMaxChannels: expected.strictMaxChannels,
+            strictMaxDelta: expected.strictMaxDelta,
             nearEntry: winEntry,
         })
-        assert.equal(res.ok, false, label)
-        assert.equal(res.mode, 'near', label)
-        assert.match(res.message, /exceeds NEAR \(fma-contraction\) bounds/, label)
+        assert.equal(exactRes.ok, true, `${expected.name}/exact`)
+        assert.equal(exactRes.mode, 'exact', `${expected.name}/exact`)
+
+        if (expected.strictMaxChannels > 0) {
+            const strictRes = evaluateParticleHeightmapComparison({
+                name: expected.name,
+                metrics: { changedChannels: expected.strictMaxChannels, changedPixels: 12, maxChannelDelta: expected.strictMaxDelta },
+                strictMaxChannels: expected.strictMaxChannels,
+                strictMaxDelta: expected.strictMaxDelta,
+                nearEntry: macEntry,
+            })
+            assert.equal(strictRes.ok, true, `${expected.name}/strict`)
+            assert.equal(strictRes.mode, 'strict', `${expected.name}/strict`)
+        }
+
+        // Measured Windows NVIDIA envelope fails on macOS M4 (strict limit preserved) and passes via NEAR on Windows NVIDIA.
+        const macFail = evaluateParticleHeightmapComparison({
+            name: expected.name,
+            metrics: measuredWin,
+            strictMaxChannels: expected.strictMaxChannels,
+            strictMaxDelta: expected.strictMaxDelta,
+            nearEntry: macEntry,
+        })
+        assert.equal(macFail.ok, false, `${expected.name}/m4-strict`)
+        assert.equal(macFail.mode, 'strict', `${expected.name}/m4-strict`)
+
+        const winPass = evaluateParticleHeightmapComparison({
+            name: expected.name,
+            metrics: measuredWin,
+            strictMaxChannels: expected.strictMaxChannels,
+            strictMaxDelta: expected.strictMaxDelta,
+            nearEntry: winEntry,
+        })
+        assert.equal(winPass.ok, true, `${expected.name}/win-near`)
+        assert.equal(winPass.mode, 'near', `${expected.name}/win-near`)
+        assert.match(winPass.message, /NEAR \(fma-contraction\)/, `${expected.name}/win-near`)
+
+        // Exceeding any single axis (channels, pixels, or max delta) fails on Windows NVIDIA.
+        const { maxChangedChannels, maxChangedPixels, maxChannelDelta } = winEntry.bounds
+        for (const [label, badMetrics] of [
+            ['channels over bound', { changedChannels: maxChangedChannels + 1, changedPixels: expected.measured.changedPixels, maxChannelDelta: expected.measured.maxChannelDelta }],
+            ['pixels over bound', { changedChannels: maxChangedPixels + 1, changedPixels: maxChangedPixels + 1, maxChannelDelta: expected.measured.maxChannelDelta }],
+            ['delta over bound', { changedChannels: expected.measured.changedChannels, changedPixels: expected.measured.changedPixels, maxChannelDelta: maxChannelDelta + 1 }],
+        ]) {
+            const res = evaluateParticleHeightmapComparison({
+                name: expected.name,
+                metrics: badMetrics,
+                strictMaxChannels: expected.strictMaxChannels,
+                strictMaxDelta: expected.strictMaxDelta,
+                nearEntry: winEntry,
+            })
+            assert.equal(res.ok, false, `${expected.name}/${label}`)
+            assert.equal(res.mode, 'near', `${expected.name}/${label}`)
+            assert.match(res.message, /exceeds NEAR \(fma-contraction\) bounds/, `${expected.name}/${label}`)
+        }
     }
 })
 
