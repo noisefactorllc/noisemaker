@@ -32,10 +32,16 @@ test('scene-graph pushes cannot run publication jobs', () => {
   for (const [name, jobs] of [['js', ['build-bundles', 'build-standalone-linux', 'build-standalone-macos', 'build-standalone-windows']], ['shaders', ['bundle', 'deploy-site', 'deploy-shaders']]]) {
     for (const job of jobs) assert.match(jobBlock(workflow(name), job), /github\.ref == 'refs\/heads\/main'/, `${name}/${job} must remain restricted to main`)
   }
-  for (const name of ['docker', 'docs-site', 'downstream', 'export-kits', 'site']) {
+  for (const name of ['docker', 'downstream', 'export-kits', 'site']) {
     const push = pushBlock(workflow(name))
     assert.match(push, /branches:\s*\[\s*main\s*\]/, `${name} must remain restricted to main`)
   }
+  // The docs site publishes each production branch: main at the site root and 2.x under /2.x/.
+  // No other branch, scene-graph included, may reach it.
+  const docsSitePush = pushBlock(workflow('docs-site'))
+  const docsSiteBranches = (docsSitePush.match(/branches:\s*\[([^\]]*)\]/)?.[1] ?? '').split(',').map(name => name.trim()).sort()
+  assert.deepEqual(docsSiteBranches, ['2.x', 'main'], 'docs-site must publish only the production branches, main and 2.x')
+  assert.match(jobBlock(workflow('docs-site'), 'dispatch-release'), /if: github\.ref == 'refs\/heads\/main' \|\| github\.ref == 'refs\/heads\/2\.x'/, 'docs-site dispatches only from a production branch')
   assert.match(jobBlock(workflow('release'), 'verify-source'), /git merge-base --is-ancestor .*origin\/main/)
   for (const job of ['build-js-bundles', 'build-standalone-linux', 'build-standalone-macos', 'build-standalone-windows', 'build-shader-bundle']) {
     assert.match(jobBlock(workflow('release'), job), /needs:.*verify-source/, `release/${job} must require source verification`)
