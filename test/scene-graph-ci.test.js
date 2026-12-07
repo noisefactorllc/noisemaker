@@ -53,9 +53,13 @@ test('scene-graph pushes cannot run publication jobs', () => {
 
 // The release gate: the verify-source step that requires a passed shaders.yml run on main for the release commit.
 // Its own script runs here with stand-ins for git, gh and jq, and a sleep that moves the shell's clock by its argument
-// at once. The gh stand-in answers from a fixture of workflow runs, keeps the runs that the query's event names,
+// at once. The shell's SECONDS is unset before the script runs, so the stand-in sleep is the only clock the gate
+// reads and the number of questions it asks does not depend on how fast the host runs.
+// The gh stand-in answers from a fixture of workflow runs, keeps the runs that the query's event names,
 // and applies the step's own --jq filter. The jq stand-in evaluates the jq programs the gate and the gh stand-in
-// use, so the suite needs no jq binary beyond the dependencies package.json declares.
+// use, so the suite needs no jq binary beyond the dependencies package.json declares. It runs under python3, which
+// starts far faster than node: the gate asks its question 41 times, and a node start per question would make the
+// suite's runtime depend on the host's process-start cost.
 const GATE = 'Require a passed shaders.yml run on main for the release commit'
 const gateStep = () => jobBlock(workflow('release'), 'verify-source')
   .match(new RegExp(`\\n {4}- name: ${GATE.replaceAll('.', '\\.')}\\n([\\s\\S]*?)(?=\\n {4}- |\\n {4}#|$)`))?.[1] ?? ''
@@ -70,54 +74,82 @@ const runGate = (t, fixtures) => {
   const tool = (name, body) => { writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`); chmodSync(join(dir, name), 0o755) }
   tool('git', '[ "$1" = rev-parse ] && [ "$2" = "$GITHUB_SHA^{commit}" ] && { echo "$GITHUB_SHA"; exit 0; }\nexit 2')
   // jq stand-in: evaluates exactly the jq programs the gate script and the gh stand-in
-  // run, and refuses anything else. Node is the suite's only declared runtime.
-  writeFileSync(join(dir, 'jq.mjs'), `\
-import { readFileSync } from 'node:fs'
-const args = process.argv.slice(2)
-const named = {}
-let program = null
-let file = null
-for (let i = 0; i < args.length; i++) {
-  if (args[i] === '--arg') { named[args[i + 1]] = args[i + 2]; i += 2 }
-  else if (program === null) program = args[i]
-  else if (file === null) file = args[i]
-  else { console.error('jq stand-in: unexpected argument'); process.exit(2) }
-}
-const input = JSON.parse(file ? readFileSync(file, 'utf8') : readFileSync(0, 'utf8'))
-const shape = program.replace(/\\s+/g, ' ').trim()
-const out = (() => {
-  switch (shape) {
-    case '.workflow_runs |= map(select($e == "" or .event == $e))': {
-      const event = named.e ?? ''
-      return { ...input, workflow_runs: (input.workflow_runs ?? []).filter(run => event === '' || run.event === event) }
-    }
-    case '[.workflow_runs[] | select(.head_branch == "main") | {status, conclusion}]':
-      return (input.workflow_runs ?? [])
-        .filter(run => run.head_branch === 'main')
-        .map(run => ({ status: run.status ?? null, conclusion: run.conclusion ?? null }))
-    case '[.[] | select(.conclusion == "success")] | length':
-      return input.filter(run => run.conclusion === 'success').length
-    case '[.[] | select(.status != "completed")] | length':
-      return input.filter(run => run.status !== 'completed').length
-    default:
-      console.error('jq stand-in: unsupported program ' + program)
-      process.exit(3)
-  }
-})()
-console.log(JSON.stringify(out, null, 2))
+  // run, and refuses anything else. It runs under python3 so that the gate's 41 questions
+  // stay cheap; the suite needs no jq binary.
+  writeFileSync(join(dir, 'jq'), `#!/usr/bin/env python3
+import json
+import sys
+
+args = sys.argv[1:]
+named = {}
+program = None
+path = None
+index = 0
+while index < len(args):
+    if args[index] == '--arg':
+        named[args[index + 1]] = args[index + 2]
+        index += 3
+        continue
+    if program is None:
+        program = args[index]
+    elif path is None:
+        path = args[index]
+    else:
+        sys.stderr.write('jq stand-in: unexpected argument\\n')
+        sys.exit(2)
+    index += 1
+
+with (open(path) if path else sys.stdin) as handle:
+    data = json.load(handle)
+
+shape = ' '.join(program.split())
+
+FILTER = '.workflow_runs |= map(select($e == "" or .event == $e))'
+
+# The gh stand-in asks for the fixture's event filter and the step's own program in one
+# call: this stand-in applies the filter, then the program that follows it.
+if shape.startswith(FILTER):
+    event = named.get('e', '')
+    data = dict(data, workflow_runs=[run for run in data.get('workflow_runs') or []
+                                     if event == '' or run.get('event') == event])
+    shape = shape[len(FILTER):].lstrip()
+    if shape.startswith('|'):
+        shape = shape[1:].strip()
+
+if shape == '':
+    pass
+elif shape == '[.workflow_runs[] | select(.head_branch == "main") | {status, conclusion}]':
+    data = [{'status': run.get('status'), 'conclusion': run.get('conclusion')}
+            for run in data.get('workflow_runs') or [] if run.get('head_branch') == 'main']
+elif shape == '[.[] | select(.conclusion == "success")] | length':
+    data = len([run for run in data if run.get('conclusion') == 'success'])
+elif shape == '[.[] | select(.status != "completed")] | length':
+    data = len([run for run in data if run.get('status') != 'completed'])
+else:
+    sys.stderr.write('jq stand-in: unsupported program ' + program + '\\n')
+    sys.exit(3)
+
+print(json.dumps(data, indent=2))
 `)
-  tool('jq', 'exec node "$(dirname "$0")/jq.mjs" "$@"')
-  tool('gh', [
-    '[ "$1" = api ] && [ "$3" = --jq ] || exit 2',
-    'echo "$2" >> "$CALLS"',
-    'n=$(wc -l < "$CALLS" | tr -d " ")',
-    'fixture="$FIXTURES/$n.json"; [ -f "$fixture" ] || fixture="$FIXTURES/last.json"',
-    'event=$(printf "%s" "$2" | sed -n "s/.*[?&]event=\\([^&]*\\).*/\\1/p")',
-    'jq --arg e "$event" \'.workflow_runs |= map(select($e == "" or .event == $e))\' "$fixture" | jq "$4"'].join('\n'))
+  chmodSync(join(dir, 'jq'), 0o755)
+  // gh stand-in: shell builtins only, so each question the gate asks costs one jq start.
+  writeFileSync(join(dir, 'gh'), `#!/bin/bash
+[ "$1" = api ] && [ "$3" = --jq ] || exit 2
+echo "$2" >> "$CALLS"
+mapfile -t seen < "$CALLS"
+n=\${#seen[@]}
+fixture="$FIXTURES/$n.json"
+[ -f "$fixture" ] || fixture="$FIXTURES/last.json"
+event=\${2##*event=}
+event=\${event%%&*}
+[ "$event" = "$2" ] && event=""
+jq --arg e "$event" '.workflow_runs |= map(select($e == "" or .event == $e)) | '"$4" "$fixture"
+`)
+  chmodSync(join(dir, 'gh'), 0o755)
   fixtures.forEach((runs, i) => writeFileSync(join(dir, i === fixtures.length - 1 ? 'last.json' : `${i + 1}.json`), JSON.stringify({ workflow_runs: runs })))
   const calls = join(dir, 'calls')
   writeFileSync(calls, '')
-  const result = spawnSync('bash', ['-c', `sleep() { SECONDS=$((SECONDS + $1)); }\n${gateScript()}`], { encoding: 'utf8', timeout: 20000,
+  const result = spawnSync('bash', ['-c', `unset SECONDS; SECONDS=0\nsleep() { SECONDS=$((SECONDS + $1)); }\n${gateScript()}`], { encoding: 'utf8', timeout: 20000,
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FIXTURES: dir, CALLS: calls, GITHUB_REPOSITORY: 'owner/repository', GITHUB_SHA: sha } })
   const why = `${result.stdout}${result.stderr}${result.error ? ` ${result.error.message}` : ''}${result.signal ? ` signal ${result.signal}` : ''}`
   return { ...result, why, sha, calls: readFileSync(calls, 'utf8').split('\n').filter(Boolean) }
