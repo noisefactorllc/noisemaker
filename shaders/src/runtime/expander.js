@@ -895,7 +895,8 @@ export function expand(compilationResult, options = {}) {
                                 const inheritsEmitterStateSize = Boolean(
                                     originalParam === 'stateSize' &&
                                     currentParticlePipelineId &&
-                                    !createsParticleTextures
+                                    !createsParticleTextures &&
+                                    (dimSpec.inherit || !texName.startsWith('global_') || texName === 'global_life_data')
                                 )
                                 const scopedParam = originalParam === 'volumeSize' ? stepVolumeSizeParam
                                     : inheritsEmitterStateSize
@@ -911,7 +912,7 @@ export function expand(compilationResult, options = {}) {
                                 // Track this mapping so we can copy uniform values later.
                                 // An inherited dimension reads the scope's value and never
                                 // writes this effect's own value over it.
-                                if (!dimSpec.inherit && !inheritsEmitterStateSize) scopedParamMap.set(originalParam, scopedParam)
+                                if (!dimSpec.inherit) scopedParamMap.set(originalParam, scopedParam)
                                 return {
                                     ...dimSpec,
                                     param: scopedParam
