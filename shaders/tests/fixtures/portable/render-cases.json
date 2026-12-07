@@ -9772,14 +9772,14 @@
             0.25
           ],
           "zoom": 0.8,
+          "focalDistance": 2,
+          "sizeDistance": 4,
+          "brightnessDistance": 5,
           "pointSize": 2,
           "density": 100,
           "intensity": 0,
           "inputIntensity": 0,
-          "sizeDistance": 4,
-          "brightnessDistance": 5,
-          "aperture": 0.5,
-          "focalDistance": 2
+          "aperture": 0.5
         }
       ],
       "expectedAlpha": {

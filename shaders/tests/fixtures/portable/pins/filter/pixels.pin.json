@@ -16,7 +16,8 @@
           255,
           255
         ],
-        "sha256": "2412b4262665836f918837195a05d389f7455f1b7ca85fee4e3177e8bc3bbff8"
+        "readbackOrder": "top-down",
+        "sha256": "7c0291096f673ced17e5539767a034008ea414d97b3a309daf67bb301a44f70a"
       },
       "webgpu": {
         "surface": "global_o0_write",
@@ -28,7 +29,8 @@
           255,
           255
         ],
-        "sha256": "dda009d8872b7f7f3985d65377acf974347df413a8bae31ff183358c6e66637d"
+        "readbackOrder": "top-down",
+        "sha256": "7c0291096f673ced17e5539767a034008ea414d97b3a309daf67bb301a44f70a"
       }
     }
   }

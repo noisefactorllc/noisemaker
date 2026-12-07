@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "through": null,
+  "through": "F",
   "scopeSets": {
     "noiseRange": [
       "classicNoisedeck/moodscape",
@@ -3522,97 +3522,7 @@
       "filter/strayHair"
     ]
   },
-  "awaiting": [
-    "classicNoisedeck/effects",
-    "classicNoisedeck/glitch",
-    "classicNoisedeck/splat",
-    "filter/adjust",
-    "filter/bloom",
-    "filter/blur",
-    "filter/cellRefract",
-    "filter/dither",
-    "filter/edge",
-    "filter/feedback",
-    "filter/flipMirror",
-    "filter/glyphMap",
-    "filter/grade",
-    "filter/halftone",
-    "filter/historicPalette",
-    "filter/invert",
-    "filter/kaleido",
-    "filter/lighting",
-    "filter/palette",
-    "filter/parallax",
-    "filter/patchwork",
-    "filter/pixelSort",
-    "filter/refract",
-    "filter/rotate",
-    "filter/seamless",
-    "filter/tetraColorArray",
-    "filter/tetraCosine",
-    "filter/text",
-    "filter/texture",
-    "filter/tile",
-    "filter/tint",
-    "filter/wormhole",
-    "filter3d/flow3d",
-    "filter3d/palette3d",
-    "mixer/alphaMask",
-    "mixer/applyMode",
-    "mixer/blendMode",
-    "mixer/cellSplit",
-    "mixer/centerMask",
-    "mixer/channelCombine",
-    "mixer/coalesce",
-    "mixer/composite",
-    "mixer/distortion",
-    "mixer/focusBlur",
-    "mixer/mashup",
-    "mixer/patternMix",
-    "mixer/shadow",
-    "mixer/shapeMask",
-    "mixer/split",
-    "mixer/thresholdMix",
-    "mixer/uvRemap",
-    "points/attractor",
-    "points/buddhabrot",
-    "points/dla",
-    "points/flock",
-    "points/flow",
-    "points/heightGrid",
-    "points/hydraulic",
-    "points/lenia",
-    "points/life",
-    "points/physarum",
-    "points/physical",
-    "render/loopBegin",
-    "render/loopEnd",
-    "render/meshLoader",
-    "render/meshRender",
-    "render/pointsBillboardRender",
-    "render/pointsEmit",
-    "render/pointsRender",
-    "render/renderLandscape3d",
-    "render/renderLit3d",
-    "synth/cellularAutomata",
-    "synth/julia",
-    "synth/mandelbrot",
-    "synth/media",
-    "synth/mnca",
-    "synth/modPattern",
-    "synth/navierStokes",
-    "synth/noise",
-    "synth/osc2d",
-    "synth/pattern",
-    "synth/reactionDiffusion",
-    "synth/remap",
-    "synth/shape",
-    "synth/subdivide",
-    "synth3d/cellularAutomata3d",
-    "synth3d/heightmap3d",
-    "synth3d/reactionDiffusion3d",
-    "synth3d/shape3d"
-  ],
+  "awaiting": [],
   "expectedFailures": {
     "dropdowns": [
       "classicNoisedeck/bitEffects",
@@ -3749,7 +3659,7 @@
           "p995Spread": 0.4525952148437504
         },
         "g": {
-          "p005Spread": 0.000015303194522857666,
+          "p005Spread": 1.5303194522857666e-05,
           "p995Spread": 0.44384765625
         },
         "b": {
@@ -3763,7 +3673,7 @@
           "p995Spread": 0.4525952148437504
         },
         "g": {
-          "p005Spread": 0.000015303194522857666,
+          "p005Spread": 1.5303194522857666e-05,
           "p995Spread": 0.44384765625
         },
         "b": {
@@ -3775,29 +3685,29 @@
     "classicNoisedeck/noise": {
       "webgl2": {
         "r": {
-          "p005Spread": 0.000010614693164825438,
+          "p005Spread": 1.0614693164825438e-05,
           "p995Spread": 0.0107421875
         },
         "g": {
-          "p005Spread": 0.000009064972400665284,
+          "p005Spread": 9.064972400665284e-06,
           "p995Spread": 0.005859375
         },
         "b": {
-          "p005Spread": 0.00004430651664733886,
+          "p005Spread": 4.430651664733886e-05,
           "p995Spread": 0
         }
       },
       "webgpu": {
         "r": {
-          "p005Spread": 0.000010614693164825438,
+          "p005Spread": 1.0614693164825438e-05,
           "p995Spread": 0.0107421875
         },
         "g": {
-          "p005Spread": 0.000009064972400665284,
+          "p005Spread": 9.064972400665284e-06,
           "p995Spread": 0.005859375
         },
         "b": {
-          "p005Spread": 0.00004430651664733886,
+          "p005Spread": 4.430651664733886e-05,
           "p995Spread": 0
         }
       }
@@ -3835,29 +3745,29 @@
     "filter/octaveWarp": {
       "webgl2": {
         "r": {
-          "p005Spread": 0.000014951229095459013,
+          "p005Spread": 1.4951229095459013e-05,
           "p995Spread": 0
         },
         "g": {
-          "p005Spread": 0.000008408129215240482,
+          "p005Spread": 8.408129215240482e-06,
           "p995Spread": 0
         },
         "b": {
-          "p005Spread": 0.000029958486557006843,
+          "p005Spread": 2.9958486557006843e-05,
           "p995Spread": 0
         }
       },
       "webgpu": {
         "r": {
-          "p005Spread": 0.000014951229095459013,
+          "p005Spread": 1.4951229095459013e-05,
           "p995Spread": 0
         },
         "g": {
-          "p005Spread": 0.000008408129215240482,
+          "p005Spread": 8.408129215240482e-06,
           "p995Spread": 0
         },
         "b": {
-          "p005Spread": 0.000029958486557006843,
+          "p005Spread": 2.9958486557006843e-05,
           "p995Spread": 0
         }
       }
@@ -3955,29 +3865,29 @@
     "synth/noise": {
       "webgl2": {
         "r": {
-          "p005Spread": 0.000028276741504669195,
+          "p005Spread": 2.8276741504669195e-05,
           "p995Spread": 0
         },
         "g": {
-          "p005Spread": 0.000033381283283233654,
+          "p005Spread": 3.3381283283233654e-05,
           "p995Spread": 0
         },
         "b": {
-          "p005Spread": 0.00004430651664733886,
+          "p005Spread": 4.430651664733886e-05,
           "p995Spread": 0
         }
       },
       "webgpu": {
         "r": {
-          "p005Spread": 0.000028276741504669195,
+          "p005Spread": 2.8276741504669195e-05,
           "p995Spread": 0
         },
         "g": {
-          "p005Spread": 0.000033381283283233654,
+          "p005Spread": 3.3381283283233654e-05,
           "p995Spread": 0
         },
         "b": {
-          "p005Spread": 0.00004430651664733886,
+          "p005Spread": 4.430651664733886e-05,
           "p995Spread": 0
         }
       }

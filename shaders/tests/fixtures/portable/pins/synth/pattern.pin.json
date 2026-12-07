@@ -16,6 +16,7 @@
           255,
           255
         ],
+        "readbackOrder": "top-down",
         "sha256": "bb46736ae05c7b16ffe6bbcf376ac3e34c879cc07cf2f0edb6bf97c641cbbee7"
       },
       "webgpu": {
@@ -28,6 +29,7 @@
           255,
           255
         ],
+        "readbackOrder": "top-down",
         "sha256": "bb46736ae05c7b16ffe6bbcf376ac3e34c879cc07cf2f0edb6bf97c641cbbee7"
       }
     }
