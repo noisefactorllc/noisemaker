@@ -106,8 +106,9 @@ export function isCameraOrRendererEffect(effectId, cameraEffects = null) {
 
 /**
  * Return true iff the 1.5.0 reference definition and live 2.x definition share
- * the same callable/pipeline interface (func, globals, textures, passes, and
- * 3D/external flags). Shader bodies and presentation metadata are ignored.
+ * the same callable/pipeline interface (func, globals, textures, passes,
+ * cooperatingGroups, and 3D/external flags). Shader bodies and presentation
+ * metadata are ignored.
  */
 export function effectInterfacesMatch(def1x, def2x, fallbackName = '') {
     if (!def1x || !def2x || typeof def1x !== 'object' || typeof def2x !== 'object') return false
@@ -117,6 +118,7 @@ export function effectInterfacesMatch(def1x, def2x, fallbackName = '') {
         textures: canonicalizeInterfaceValue(def.textures || {}),
         textures3d: canonicalizeInterfaceValue(def.textures3d || {}),
         passes: normalizeInterfacePasses(def.passes),
+        cooperatingGroups: canonicalizeInterfaceValue(def.cooperatingGroups || []),
         externalTexture: def.externalTexture ?? null,
         outputTex3d: Boolean(def.outputTex3d),
         outputGeo: Boolean(def.outputGeo),

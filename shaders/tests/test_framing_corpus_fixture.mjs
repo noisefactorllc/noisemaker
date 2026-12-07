@@ -871,5 +871,8 @@ test('awaiting upstream substitution never substitutes a renderer or camera and 
     const changedPass = structuredClone(baseDef)
     changedPass.passes[0].inputs = { heightTex: 'heightTex' }
     assert.equal(effectInterfacesMatch(baseDef, changedPass, 'noise'), false)
+    const addedCooperating = structuredClone(baseDef)
+    addedCooperating.cooperatingGroups = [{ group: 'particles', role: 'reader-writer', resources: { global_xyz: 'read-write' } }]
+    assert.equal(effectInterfacesMatch(baseDef, addedCooperating, 'noise'), false)
     assert.equal(effectInterfacesMatch(null, baseDef, 'noise'), false)
 })
