@@ -2519,6 +2519,114 @@
       "change": "changed",
       "commit": "4f6c314da454d48a4b3ca5ca30f849f3d1ebf847",
       "reason": "Move render/meshRender and render/renderLit3d onto program camera and migrate default programs to migration revision 5."
+    },
+    {
+      "effectId": "points/attractor",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "points/buddhabrot",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "points/dla",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "points/flock",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "points/flow",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "points/heightGrid",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "points/hydraulic",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "points/lenia",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "points/life",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "points/physarum",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "points/physical",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "render/loopBegin",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "render/loopEnd",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "render/meshLoader",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "render/meshRender",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "render/pointsBillboardRender",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "render/pointsEmit",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
+    },
+    {
+      "effectId": "render/pointsRender",
+      "change": "changed",
+      "commit": "cf44ae7d661ce1fb2c328d25ca3d5c52bc3273c6",
+      "reason": "declare cooperating group state ownership"
     }
   ],
   "exportKinds": [
@@ -32991,6 +33099,17 @@
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
         "outputRgba": "global_rgba",
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "reader-writer",
+            "resources": {
+              "global_xyz": "read-write",
+              "global_vel": "read-write",
+              "global_rgba": "read-write"
+            }
+          }
+        ],
         "tiling": "none",
         "tilingReason": "reads and writes shared particle state buffers"
       }
@@ -33262,6 +33381,17 @@
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
         "outputRgba": "global_rgba",
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "reader-writer",
+            "resources": {
+              "global_xyz": "read-write",
+              "global_vel": "read-write",
+              "global_rgba": "read-write"
+            }
+          }
+        ],
         "openCategories": [
           "fractal"
         ],
@@ -33609,6 +33739,17 @@
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
         "outputRgba": "global_rgba",
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "reader-writer",
+            "resources": {
+              "global_xyz": "read-write",
+              "global_vel": "read-write",
+              "global_rgba": "read-write"
+            }
+          }
+        ],
         "paramAliases": {
           "fieldTex": "heightTex"
         },
@@ -33895,6 +34036,17 @@
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
         "outputRgba": "global_rgba",
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "reader-writer",
+            "resources": {
+              "global_xyz": "read-write",
+              "global_vel": "read-write",
+              "global_rgba": "read-write"
+            }
+          }
+        ],
         "tiling": "none",
         "tilingReason": "reads and writes shared particle state buffers"
       }
@@ -34145,6 +34297,17 @@
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
         "outputRgba": "global_rgba",
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "reader-writer",
+            "resources": {
+              "global_xyz": "read-write",
+              "global_vel": "read-write",
+              "global_rgba": "read-write"
+            }
+          }
+        ],
         "paramAliases": {
           "fieldTex": "heightTex"
         },
@@ -34321,6 +34484,17 @@
           }
         ],
         "textures": {},
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "reader-writer",
+            "resources": {
+              "global_xyz": "read-write",
+              "global_vel": "read-write",
+              "global_rgba": "write"
+            }
+          }
+        ],
         "openCategories": [
           "source",
           "terrain"
@@ -34531,6 +34705,17 @@
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
         "outputRgba": "global_rgba",
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "reader-writer",
+            "resources": {
+              "global_xyz": "read-write",
+              "global_vel": "read-write",
+              "global_rgba": "read-write"
+            }
+          }
+        ],
         "tiling": "none",
         "tilingReason": "reads and writes shared particle state buffers"
       }
@@ -34862,6 +35047,17 @@
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
         "outputRgba": "global_rgba",
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "reader-writer",
+            "resources": {
+              "global_xyz": "read-write",
+              "global_vel": "read-write",
+              "global_rgba": "read-write"
+            }
+          }
+        ],
         "tiling": "none",
         "tilingReason": "reads and writes shared particle state buffers and scatters points"
       }
@@ -35224,6 +35420,17 @@
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
         "outputRgba": "global_rgba",
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "reader-writer",
+            "resources": {
+              "global_xyz": "read-write",
+              "global_vel": "read-write",
+              "global_rgba": "read-write"
+            }
+          }
+        ],
         "tiling": "none",
         "tilingReason": "reads and writes shared particle state buffers"
       }
@@ -35559,6 +35766,17 @@
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
         "outputRgba": "global_rgba",
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "reader-writer",
+            "resources": {
+              "global_xyz": "read-write",
+              "global_vel": "read-write",
+              "global_rgba": "read-write"
+            }
+          }
+        ],
         "paramAliases": {
           "fieldTex": "heightTex"
         },
@@ -35796,6 +36014,17 @@
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
         "outputRgba": "global_rgba",
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "reader-writer",
+            "resources": {
+              "global_xyz": "read-write",
+              "global_vel": "read-write",
+              "global_rgba": "read-write"
+            }
+          }
+        ],
         "tiling": "none",
         "tilingReason": "reads and writes shared particle state buffers"
       }
@@ -35903,6 +36132,15 @@
             }
           }
         ],
+        "cooperatingGroups": [
+          {
+            "group": "loop",
+            "role": "reader",
+            "resources": {
+              "global_accum": "read"
+            }
+          }
+        ],
         "tiling": "none",
         "tilingReason": "reads shared cross-frame loop accumulator state (global_accum)"
       }
@@ -35998,6 +36236,15 @@
             },
             "outputs": {
               "fragColor": "outputTex"
+            }
+          }
+        ],
+        "cooperatingGroups": [
+          {
+            "group": "loop",
+            "role": "writer",
+            "resources": {
+              "global_accum": "write"
             }
           }
         ],
@@ -36107,7 +36354,17 @@
           }
         ],
         "tiling": "none",
-        "tilingReason": "reads host-filled mesh geometry buffers (global_mesh0_*)"
+        "tilingReason": "reads host-filled mesh geometry buffers (global_mesh0_*)",
+        "cooperatingGroups": [
+          {
+            "group": "mesh",
+            "role": "host-filled",
+            "resources": {
+              "global_mesh0_positions": "host-filled",
+              "global_mesh0_normals": "host-filled"
+            }
+          }
+        ]
       }
     },
     "render/meshRender": {
@@ -36505,7 +36762,17 @@
         "textures": {},
         "defaultProgram": "search render\nmigration 5\ncamera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nmeshLoader()\n  .meshRender(offset: vec3(0.35, 0.2, 0), rotation: vec3(-20, 30, 0), translation: vec3(0, 0, 0), zoom: 1, specularIntensity: 0.5, shininess: 16)\n  .write(o0)",
         "tiling": "none",
-        "tilingReason": "reads shared mesh buffers and rasterizes triangles across the full frame"
+        "tilingReason": "reads shared mesh buffers and rasterizes triangles across the full frame",
+        "cooperatingGroups": [
+          {
+            "group": "mesh",
+            "role": "reader",
+            "resources": {
+              "global_mesh0_positions": "read",
+              "global_mesh0_normals": "read"
+            }
+          }
+        ]
       }
     },
     "render/pointsBillboardRender": {
@@ -38408,6 +38675,16 @@
         ],
         "tiling": "none",
         "tilingReason": "reads shared particle state buffers and scatters billboard geometry across the full frame",
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "reader",
+            "resources": {
+              "global_xyz": "read",
+              "global_rgba": "read"
+            }
+          }
+        ],
         "paramAliases": {
           "tex": "spriteTex"
         }
@@ -38658,6 +38935,17 @@
         "outputXyz": "global_xyz",
         "outputVel": "global_vel",
         "outputRgba": "global_rgba",
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "owner",
+            "resources": {
+              "global_xyz": "read-write",
+              "global_vel": "read-write",
+              "global_rgba": "read-write"
+            }
+          }
+        ],
         "tiling": "none",
         "tilingReason": "writes shared particle state buffers (global_xyz, global_vel, global_rgba)"
       }
@@ -39035,7 +39323,17 @@
           }
         },
         "tiling": "none",
-        "tilingReason": "reads shared particle state buffers and scatters point primitives across the full frame"
+        "tilingReason": "reads shared particle state buffers and scatters point primitives across the full frame",
+        "cooperatingGroups": [
+          {
+            "group": "particles",
+            "role": "reader",
+            "resources": {
+              "global_xyz": "read",
+              "global_rgba": "read"
+            }
+          }
+        ]
       }
     },
     "render/render3d": {
