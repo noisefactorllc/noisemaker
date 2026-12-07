@@ -3609,6 +3609,7 @@
     "filter/patchwork",
     "filter/pixelSort",
     "filter/refract",
+    "filter/rotate",
     "filter/seamless",
     "filter/tetraColorArray",
     "filter/tetraCosine",

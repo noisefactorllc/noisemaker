@@ -15,10 +15,16 @@ struct Uniforms {
 
 const TAU: f32 = 6.283185307179586;
 
-fn rotate2D(angle: f32) -> mat2x2<f32> {
+fn rotate2D(angle: f32, uv: vec2<f32>) -> vec2<f32> {
     let c = cos(angle);
     let s = sin(angle);
-    return mat2x2<f32>(c, -s, s, c);
+    // Match WebGL2's exact FMA evaluation order of mat2(c, -s, s, c) * uv:
+    // both components fuse the cos*coord product with the +/-sin*coord product
+    // so odd 45-degree diagonals stay bit-identical when |sin| != |cos| by 1 ULP.
+    return vec2<f32>(
+        fma(c, uv.x, s * uv.y),
+        fma(c, uv.y, -s * uv.x),
+    );
 }
 
 @fragment
@@ -37,7 +43,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let center = vec2<f32>(0.5);
     uv -= center;
     uv.x = uv.x * aspect;
-    uv = rotate2D(-angle * TAU / 360.0) * uv;
+    uv = rotate2D(-angle * TAU / 360.0, uv);
     uv.x = uv.x / aspect;
     uv += center;
     

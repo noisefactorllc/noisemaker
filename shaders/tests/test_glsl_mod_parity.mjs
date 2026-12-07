@@ -27,21 +27,11 @@ process.env.SHADE_PROJECT_ROOT = root
 process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
 
 const noise = 'noise(seed: 1, scaleX: 50, scaleY: 50)'
-// On the GPU runner (macOS 26.5, Apple M4), the default rotation (45 degrees)
-// produces an ulp-scale difference in the rotated sampling coordinate near
-// the texture's center column and flips the sampled texel for 7 of 4096
-// pixels — identically in every wrap mode, including clamp. Clamp does not
-// use the wrap fold, so the residual is the shared transform, not the
-// corrected % folds (shaders.yml
-// run 37869031215 measured 7 pixels, maxDiff 133, in all three). Under
-// ANGLE/SwiftShader every case below is byte-exact, and the wrap: repeat
-// case was 71 of 16384 channel values red before the fix. Same operator
-// decision as classicNoisedeck/effects' zoomBlur and bloom tolerances.
-const measuredTolerance = {
-    'rotate wrap repeat (attested case)': { tolerance: { pixels: 7, maxDiff: 133 } },
-    'rotate wrap mirror, rotation 45': { tolerance: { pixels: 7, maxDiff: 133 } },
-    'rotate wrap clamp, rotation 45': { tolerance: { pixels: 7, maxDiff: 133 } },
-}
+// Bit-exact across WebGL2 and WebGPU: filter/rotate's WGSL rotate2D uses
+// explicit fma() matching WebGL2's evaluation order so odd 45-degree diagonals
+// stay byte-identical when |sin| and |cos| differ by 1 ULP, and synth/noise's
+// WGSL computes aspectRatio in-shader (`fullResolution.x / fullResolution.y`)
+// matching noise.glsl so non-square sizes like 121x41 match WebGL2 byte-for-byte.
 const cases = [
     // The attested filter/rotate parity case: the wrap that failed before the
     // fix, at the default rotation.
@@ -137,32 +127,12 @@ for (const [effect, languages] of Object.entries(hueWrapSources)) {
     }
 }
 const strictTolerance = { pixels: 0, maxDiff: 0 }
-function toleranceForCase(id) {
-    return measuredTolerance[id]?.tolerance ?? strictTolerance
-}
-function passesComparison(result, allowed) {
+function passesComparison(result, allowed = strictTolerance) {
     return result.mismatched <= allowed.pixels && result.maxDiff <= allowed.maxDiff && result.colors >= 2
 }
-assert.deepEqual(Object.keys(measuredTolerance), [
-    'rotate wrap repeat (attested case)',
-    'rotate wrap mirror, rotation 45',
-    'rotate wrap clamp, rotation 45',
-])
-assert.deepEqual(cases.filter(c => toleranceForCase(c.id) !== strictTolerance).map(c => c.id),
-    Object.keys(measuredTolerance))
-for (const c of cases) {
-    const allowed = toleranceForCase(c.id)
-    if (measuredTolerance[c.id]) {
-        assert.deepEqual(allowed, { pixels: 7, maxDiff: 133 })
-        assert.equal(passesComparison({ mismatched: 7, maxDiff: 133, colors: 2 }, allowed), true)
-        assert.equal(passesComparison({ mismatched: 8, maxDiff: 133, colors: 2 }, allowed), false)
-        assert.equal(passesComparison({ mismatched: 7, maxDiff: 134, colors: 2 }, allowed), false)
-        assert.equal(passesComparison({ mismatched: 0, maxDiff: 0, colors: 1 }, allowed), false)
-    } else {
-        assert.deepEqual(allowed, strictTolerance)
-        assert.equal(passesComparison({ mismatched: 1, maxDiff: 1, colors: 2 }, allowed), false)
-    }
-}
+assert.equal(passesComparison({ mismatched: 0, maxDiff: 0, colors: 2 }), true)
+assert.equal(passesComparison({ mismatched: 1, maxDiff: 1, colors: 2 }), false)
+assert.equal(passesComparison({ mismatched: 0, maxDiff: 0, colors: 1 }), false)
 
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
@@ -238,14 +208,9 @@ try {
     for (const c of cases) {
         const result = compare(await present(webgl2, c), await present(webgpu, c))
         const summary = `${c.id}: ${result.mismatched}/${result.pixels} pixels differ, maxDiff ${result.maxDiff}`
-        const allowed = toleranceForCase(c.id)
-        if (!passesComparison(result, allowed)) {
+        if (!passesComparison(result, strictTolerance)) {
             failures.push(result.colors < 2 ? `${c.id}: the WebGL2 frame is flat` : summary)
             console.log(`FAIL ${summary}`)
-        } else if (allowed !== strictTolerance) {
-            // Not a parity pass: this case exceeds exact parity and only fits
-            // the measured Metal tolerance, so it gets its own verdict.
-            console.log(`TOLERATED ${summary} (within measured tolerance: ${allowed.pixels} pixels, maxDiff ${allowed.maxDiff}; not exact parity)`)
         } else {
             console.log(`PASS ${summary}`)
         }
@@ -259,11 +224,4 @@ try {
 }
 
 assert.deepEqual(failures, [], `filter/rotate and filter/kaleido WebGPU must match WebGL2:\n${failures.join('\n')}`)
-const tolerated = cases.filter((c) => c.id in measuredTolerance).length
-// Tolerance-widened cases are near results, not passing parity: PASS only
-// describes a fully byte-exact run.
-if (tolerated === 0) {
-    console.log(`PASS filter/rotate wrap and filter/kaleido shadow: ${cases.length} cases byte-exact, on WebGL2 and WebGPU`)
-} else {
-    console.log(`NEAR filter/rotate wrap and filter/kaleido shadow: ${cases.length - tolerated} cases byte-exact, ${tolerated} near (within measured tolerance, not parity), on WebGL2 and WebGPU`)
-}
+console.log(`PASS filter/rotate wrap and filter/kaleido shadow: ${cases.length} cases byte-exact, on WebGL2 and WebGPU`)

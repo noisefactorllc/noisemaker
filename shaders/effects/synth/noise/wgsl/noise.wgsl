@@ -420,7 +420,6 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     // Unpack uniforms
     resolution = uniforms.data[0].xy;
     time = uniforms.data[0].z;
-    aspectRatio = uniforms.data[0].w;
     scaleX = uniforms.data[1].x;
     scaleY = uniforms.data[1].y;
     seed = round(uniforms.data[1].z);
@@ -435,6 +434,10 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     var color = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     let tileOffset = uniforms.data[4].xy;
     let fullResolution = uniforms.data[4].zw;
+    // Compute aspectRatio in-shader to match noise.glsl (`fullResolution.x / fullResolution.y`)
+    // rather than reading CPU-rounded uniforms.data[0].w, keeping non-power-of-two sizes
+    // bit-identical with WebGL2.
+    aspectRatio = fullResolution.x / fullResolution.y;
     var st = (position.xy + tileOffset) / fullResolution.y;
     let centered = st - vec2<f32>(aspectRatio * 0.5, 0.5);
 
