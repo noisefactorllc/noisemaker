@@ -114,10 +114,10 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     // Per-particle deviation (0 = all same speed, 1 = highly varied)
     let deviationMultiplier = 1.0 + (seed_f - 0.5) * u.deviation * 2.0;
     
-    // Smooth wander perturbation using 1-periodic noise field
+    // Smooth wander perturbation using 1-periodic noise field anchored at (0, 0) at time = 0
     let noiseScale = 2.0;  // Adjust for normalized coords
     let wanderPhase = u.time * 6.28318530718;
-    let wanderAngle = fbm(vec2f(px, py) * noiseScale + vec2f(cos(wanderPhase), sin(wanderPhase)) * 0.5) * 6.283185 * 2.0;
+    let wanderAngle = fbm(vec2f(px, py) * noiseScale + vec2f(cos(wanderPhase) - 1.0, sin(wanderPhase)) * 0.5) * 6.283185 * 2.0;
     let wanderStrength = u.wander * 0.002;  // Scaled for normalized coords
     let wanderX = cos(wanderAngle) * wanderStrength;
     let wanderY = sin(wanderAngle) * wanderStrength;

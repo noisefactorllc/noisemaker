@@ -121,10 +121,10 @@ void main() {
     // Per-particle deviation (0 = all same speed, 1 = highly varied)
     float deviationMultiplier = 1.0 + (seed_f - 0.5) * deviation * 2.0;
     
-    // Smooth wander perturbation using 1-periodic noise field
+    // Smooth wander perturbation using 1-periodic noise field anchored at (0, 0) at time = 0
     float noiseScale = 2.0;  // Adjust for normalized coords
     float wanderPhase = time * 6.28318530718;
-    float wanderAngle = fbm(vec2(px, py) * noiseScale + vec2(cos(wanderPhase), sin(wanderPhase)) * 0.5) * 6.283185 * 2.0;
+    float wanderAngle = fbm(vec2(px, py) * noiseScale + vec2(cos(wanderPhase) - 1.0, sin(wanderPhase)) * 0.5) * 6.283185 * 2.0;
     float wanderStrength = wander * 0.002;  // Scaled for normalized coords
     float wanderX = cos(wanderAngle) * wanderStrength;
     float wanderY = sin(wanderAngle) * wanderStrength;
