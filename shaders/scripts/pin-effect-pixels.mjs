@@ -69,50 +69,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { feedMidiInputs, matchesTargetEffectPass, midiNoteOnMessages, timelineTimes, TIMELINE_DEFAULT_LOOP_SECONDS } from '../../scripts/lib/shader-parity-attestation.mjs'
-import { readW25AwaitingSet, verifyAwaitingReplacement } from '../../scripts/lib/w25-waves.mjs'
+import { readW25Waves, verifyAwaitingReplacement, verifyDependentAwaitingReplacement } from '../../scripts/lib/w25-waves.mjs'
 import { MIGRATION_ENTRIES, migrate } from '../src/lang/migration.js'
 import { baselineForGpu, compareFrame, pinCaseErrors, readbackOrder, withGpuBaseline } from './pin-baselines.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..', '..')
-
-// A flag's value, null when the flag is absent. A flag given with no value is
-// a usage error, not an absent flag.
-const missingValues = []
-function flagValue(name) {
-    const index = process.argv.indexOf(name)
-    if (index === -1) return null
-    const value = process.argv[index + 1]
-    if (value === undefined || value.startsWith('--')) {
-        missingValues.push(name)
-        return null
-    }
-    return value
-}
-
-const casePath = flagValue('--case')
-const entry = flagValue('--entry')
-const outPath = flagValue('--out')
-const checkPath = flagValue('--check')
-const allowBlank = process.argv.includes('--allow-blank')
-const bundles = flagValue('--bundles')
-const backendFlag = flagValue('--backend')
-const entries = flagValue('--entries')?.split(',').filter(Boolean) ?? null
-const pinsDir = flagValue('--pins')
-
-const single = entries === null && pinsDir === null && Boolean(outPath || checkPath)
-const batch = entries !== null && pinsDir !== null && !outPath && !checkPath && entry === null
-if (missingValues.length) console.error(`${missingValues.join(', ')}: no value given`)
-if (missingValues.length || (entries !== null && !entries.length) ||
-    !casePath || !(single || batch) || (backendFlag !== null && !['webgl2', 'webgpu'].includes(backendFlag)) ||
-    (outPath && (bundles !== null || backendFlag !== null))) {
-    console.error([
-        'Usage: node shaders/scripts/pin-effect-pixels.mjs --case <case.json> [--entry <id>] (--out <pin.json> | --check <pin.json> [--bundles <dir|url>] [--backend webgl2|webgpu])',
-        '       node shaders/scripts/pin-effect-pixels.mjs --case <cases.json> --entries <id,...> --pins <dir> [--bundles <dir|url>] [--backend webgl2|webgpu]',
-    ].join('\n'))
-    process.exit(2)
-}
-const BACKENDS = backendFlag ? [backendFlag] : ['webgl2', 'webgpu']
 
 const CONTENT_TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.obj': 'text/plain', '.wasm': 'application/wasm' }
 
@@ -144,13 +106,11 @@ function serveCheckoutAndBundles(checkout, bundleRoot) {
  * Where the page loads the engine and the effects from: the source, or the
  * core, manifest and effect bundles of a dist/ directory or published version.
  */
-function bundleSources(base) {
+function bundleSources(base, bundles) {
     const dist = !/^https?:/.test(bundles) && fs.existsSync(path.join(bundles, 'shaders', 'noisemaker-shaders-core.esm.js'))
     const engineBase = dist ? `${base}/shaders` : base
     return { core: `${engineBase}/noisemaker-shaders-core.esm.js`, basePath: engineBase, bundlePath: `${base}/effects` }
 }
-
-const caseFile = JSON.parse(fs.readFileSync(casePath, 'utf8'))
 
 // A package directory as [path, text] entries, for the page to load.
 function packageEntries(directory, prefix = '', entries = []) {
@@ -184,8 +144,51 @@ function migrateHistoricalCase(rawCase) {
         dsl: typeof rawCase.dsl === 'string' ? migrate(rawCase.dsl).source : rawCase.dsl,
     }
 }
+
+/**
+ * Decide whether a catalog entry pin check uses an awaiting-set replacement
+ * check instead of a pixel-pin comparison. Standalone scene pins (`name === null`)
+ * and cases with no awaiting effect in their dependency list always return null
+ * so they remain checked against their pixel pins.
+ */
+export function classifyPinReplacement(name, rawCase, awaitingSet) {
+    if (name === null || !awaitingSet?.size) return null
+    if (awaitingSet.has(name)) return { kind: 'awaiting', awaitingDeps: [] }
+    const migrated = rawCase ? migrateHistoricalCase(rawCase) : null
+    const caseEffects = Array.isArray(migrated?.effects) ? migrated.effects : []
+    const awaitingDeps = [...new Set(caseEffects.filter((dep) => dep !== name && awaitingSet.has(dep)))].sort()
+    if (awaitingDeps.length > 0) return { kind: 'dependent', awaitingDeps, renderCase: migrated }
+    return null
+}
+
+/**
+ * Run the shared awaiting-set or dependent-awaiting replacement check when
+ * `classifyPinReplacement` applies to a catalog entry, or report
+ * `{ replaced: false }` when the entry must be checked against its pixel pin.
+ */
+export async function verifyPinReplacement(repo, name, rawCase, {
+    waveFile = readW25Waves(repo),
+    awaitingSet = new Set(Array.isArray(waveFile?.awaiting) ? waveFile.awaiting : []),
+    cache = null,
+} = {}) {
+    const mode = classifyPinReplacement(name, rawCase, awaitingSet)
+    if (!mode) {
+        return { replaced: false, kind: null, ok: true, errors: [], awaitingDeps: [] }
+    }
+    const replacement = mode.kind === 'awaiting'
+        ? await verifyAwaitingReplacement(repo, name, { waveFile })
+        : await verifyDependentAwaitingReplacement(repo, name, mode.renderCase, { waveFile, cache })
+    return {
+        replaced: true,
+        kind: mode.kind,
+        ok: replacement.ok,
+        errors: replacement.errors,
+        awaitingDeps: mode.awaitingDeps,
+    }
+}
+
 /** A case of the file, checked, with what the page renders it from. */
-function prepareCase(file, name) {
+function prepareCase(file, name, casePath) {
     const rawCase = name === null ? file : file?.cases?.[name]
     if (!rawCase) throw new Error(`${casePath} has no case ${name}`)
     const pinCase = migrateHistoricalCase(rawCase)
@@ -205,7 +208,7 @@ function prepareCase(file, name) {
     return { name, pinCase, timelinePlan, width, height, portablePackages }
 }
 
-async function renderBackend(browser, baseUrl, preferWebGPU, sources, prepared) {
+async function renderBackend(browser, baseUrl, preferWebGPU, sources, prepared, allowBlank) {
     const { pinCase, timelinePlan, width, height, portablePackages } = prepared
     const engine = sources ?? { core: `${baseUrl}/shaders/src/index.js`, basePath: `${baseUrl}/shaders`, bundlePath: null }
     const page = await browser.newPage({ viewport: { width, height } })
@@ -404,133 +407,202 @@ function pinFrame(capture) {
     }
 }
 
-const awaitingSet = readW25AwaitingSet(repoRoot)
-const singleAwaiting = !batch && !outPath && entry !== null && awaitingSet.has(entry)
-if (singleAwaiting) {
-    const replacement = await verifyAwaitingReplacement(repoRoot, entry)
-    if (!replacement.ok) {
-        throw new Error(`AWAITING REPLACEMENT FAILED (${entry}):\n  ${replacement.errors.join('\n  ')}`)
-    }
-    console.log(`Awaiting replacement check passed for ${entry}.`)
-    process.exit(0)
-}
-const batchOnlyAwaiting = batch && entries.length > 0 && entries.every((name) => awaitingSet.has(name))
-if (batchOnlyAwaiting) {
-    const failed = []
-    for (const name of entries) {
-        const replacement = await verifyAwaitingReplacement(repoRoot, name)
-        if (replacement.ok) {
-            console.log(`ok ${name}`)
-        } else {
-            failed.push(name)
-            console.log(`FAILED ${name}: awaiting replacement failed: ${replacement.errors.join('; ')}`)
+async function main() {
+    // A flag's value, null when the flag is absent. A flag given with no value is
+    // a usage error, not an absent flag.
+    const missingValues = []
+    function flagValue(name) {
+        const index = process.argv.indexOf(name)
+        if (index === -1) return null
+        const value = process.argv[index + 1]
+        if (value === undefined || value.startsWith('--')) {
+            missingValues.push(name)
+            return null
         }
-    }
-    console.log(`${entries.length - failed.length} of ${entries.length} checks hold (awaiting replacement)`)
-    if (failed.length) process.exitCode = 1
-    process.exit(process.exitCode ?? 0)
-}
-
-const effectsDir = path.join(repoRoot, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effectsDir
-process.env.SHADE_PROJECT_ROOT = repoRoot
-const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-// A bundle directory is served with the checkout from one origin.
-const bundleServer = bundles !== null && !/^https?:/.test(bundles) ? await serveCheckoutAndBundles(repoRoot, path.resolve(bundles)) : null
-const baseUrl = bundleServer ? bundleServer.url : await acquireServer(undefined, repoRoot, effectsDir)
-let browser
-
-try {
-    browser = await chromium.launch({
-        headless: true,
-        args: [
-            '--enable-unsafe-webgpu',
-            '--enable-features=Vulkan',
-            process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=vulkan',
-        ],
-    })
-    let sources = null
-    if (bundles !== null) {
-        sources = bundleSources(bundleServer ? `${bundleServer.url}${BUNDLE_MOUNT.slice(0, -1)}` : bundles.replace(/\/+$/, ''))
-        console.log(`Rendering from the bundles at ${bundles}`)
-    }
-    // The pin of a case: its frame on each backend this run renders.
-    const renderPin = async prepared => {
-        const captures = {}
-        for (const backend of BACKENDS) captures[backend] = await renderBackend(browser, baseUrl, backend === 'webgpu', sources, prepared)
-        const gpus = [...new Set(Object.values(captures).map(capture => capture.gpu))]
-        assert.equal(gpus.length, 1, 'the two backends report different GPUs')
-        const pin = {
-            case: path.relative(repoRoot, path.resolve(casePath)).split(path.sep).join('/') + (prepared.name === null ? '' : `#${prepared.name}`),
-            resolution: [prepared.width, prepared.height],
-            gpu: gpus[0],
-            ...Object.fromEntries(Object.entries(captures).map(([backend, capture]) => [backend, pinFrame(capture)])),
-        }
-        // Not part of a pin file: the frames read, which a check compares in
-        // the row order of the pinned frames.
-        Object.defineProperty(pin, 'captures', { value: captures })
-        return pin
-    }
-    // The differences of a pin from the baseline of its file for its GPU.
-    const pinChanges = (pin, file) => {
-        const expected = baselineForGpu(JSON.parse(fs.readFileSync(file, 'utf8')), pin.gpu)
-        const failures = []
-        for (const backend of BACKENDS) {
-            const before = expected[backend]
-            // The frame read now, in the row order of the pinned frame. A
-            // changed frame that is the pinned image upside down still fails.
-            const { status, sha256, readOrder, pinnedOrder, rowsReversed } = compareFrame(backend, before, pin.captures[backend])
-            console.log(`  ${backend.padEnd(6)} ${status}  before=${before?.sha256} after=${sha256}` +
-                (readOrder === pinnedOrder ? '' : `  (read ${readOrder}, compared ${pinnedOrder} as pinned)`) +
-                (rowsReversed ? '  ROWS-REVERSED: the pinned image with its rows in reverse order' : ''))
-            if (status === 'CHANGED') failures.push(`${backend}: ${before?.sha256} -> ${sha256}`)
-        }
-        return failures
+        return value
     }
 
-    if (batch) {
-        // Every case in this one browser, each on a page of its own.
+    const casePath = flagValue('--case')
+    const entry = flagValue('--entry')
+    const outPath = flagValue('--out')
+    const checkPath = flagValue('--check')
+    const allowBlank = process.argv.includes('--allow-blank')
+    const bundles = flagValue('--bundles')
+    const backendFlag = flagValue('--backend')
+    const entries = flagValue('--entries')?.split(',').filter(Boolean) ?? null
+    const pinsDir = flagValue('--pins')
+
+    const single = entries === null && pinsDir === null && Boolean(outPath || checkPath)
+    const batch = entries !== null && pinsDir !== null && !outPath && !checkPath && entry === null
+    if (missingValues.length) console.error(`${missingValues.join(', ')}: no value given`)
+    if (missingValues.length || (entries !== null && !entries.length) ||
+        !casePath || !(single || batch) || (backendFlag !== null && !['webgl2', 'webgpu'].includes(backendFlag)) ||
+        (outPath && (bundles !== null || backendFlag !== null))) {
+        console.error([
+            'Usage: node shaders/scripts/pin-effect-pixels.mjs --case <case.json> [--entry <id>] (--out <pin.json> | --check <pin.json> [--bundles <dir|url>] [--backend webgl2|webgpu])',
+            '       node shaders/scripts/pin-effect-pixels.mjs --case <cases.json> --entries <id,...> --pins <dir> [--bundles <dir|url>] [--backend webgl2|webgpu]',
+        ].join('\n'))
+        process.exit(2)
+    }
+    const BACKENDS = backendFlag ? [backendFlag] : ['webgl2', 'webgpu']
+    const caseFile = JSON.parse(fs.readFileSync(casePath, 'utf8'))
+
+    const waveFile = readW25Waves(repoRoot)
+    const awaitingSet = new Set(Array.isArray(waveFile?.awaiting) ? waveFile.awaiting : [])
+    const dependentCache = { awaitingResults: new Map(), nonAwaitingChecks: new Map() }
+
+    if (!batch && !outPath && entry !== null) {
+        const replacement = await verifyPinReplacement(repoRoot, entry, caseFile?.cases?.[entry], {
+            waveFile,
+            awaitingSet,
+            cache: dependentCache,
+        })
+        if (replacement.replaced) {
+            if (!replacement.ok) {
+                const heading = replacement.kind === 'dependent' ? 'DEPENDENT AWAITING REPLACEMENT FAILED' : 'AWAITING REPLACEMENT FAILED'
+                throw new Error(`${heading} (${entry}):\n  ${replacement.errors.join('\n  ')}`)
+            }
+            console.log(replacement.kind === 'dependent'
+                ? `Dependent awaiting replacement check passed for ${entry} (${replacement.awaitingDeps.join(', ')}).`
+                : `Awaiting replacement check passed for ${entry}.`)
+            process.exit(0)
+        }
+    }
+
+    const batchOnlyReplaced = batch && entries.length > 0 && entries.every(
+        (name) => classifyPinReplacement(name, caseFile?.cases?.[name], awaitingSet) !== null
+    )
+    if (batchOnlyReplaced) {
         const failed = []
         for (const name of entries) {
-            try {
-                if (awaitingSet.has(name)) {
-                    const replacement = await verifyAwaitingReplacement(repoRoot, name)
-                    if (!replacement.ok) {
-                        throw new Error(`awaiting replacement failed: ${replacement.errors.join('; ')}`)
-                    }
-                    console.log(`ok ${name}`)
-                    continue
-                }
-                const file = path.join(pinsDir, `${name}.pin.json`)
-                if (!fs.existsSync(file)) throw new Error(`it has no pin (${path.relative(repoRoot, file)})`)
-                const failures = pinChanges(await renderPin(prepareCase(caseFile, name)), file)
-                if (failures.length) throw new Error(`PIXEL PIN FAILED: ${failures.join('; ')}`)
+            const replacement = await verifyPinReplacement(repoRoot, name, caseFile?.cases?.[name], {
+                waveFile,
+                awaitingSet,
+                cache: dependentCache,
+            })
+            if (replacement.ok) {
                 console.log(`ok ${name}`)
-            } catch (error) {
+            } else {
+                const label = replacement.kind === 'dependent' ? 'dependent awaiting replacement failed' : 'awaiting replacement failed'
                 failed.push(name)
-                console.log(`FAILED ${name}: ${error.message.split('\n').join(' | ')}`)
+                console.log(`FAILED ${name}: ${label}: ${replacement.errors.join('; ')}`)
             }
         }
-        console.log(`${entries.length - failed.length} of ${entries.length} pins hold on ${BACKENDS.join(' and ')}`)
+        console.log(`${entries.length - failed.length} of ${entries.length} checks hold (awaiting replacement)`)
         if (failed.length) process.exitCode = 1
-    } else {
-        const pin = await renderPin(prepareCase(caseFile, entry))
-        if (outPath) {
-            const existing = fs.existsSync(outPath) ? JSON.parse(fs.readFileSync(outPath, 'utf8')) : null
-            fs.writeFileSync(outPath, `${JSON.stringify(withGpuBaseline(existing, pin), null, 2)}\n`)
-            console.log(`Wrote ${outPath} for ${pin.gpu}`)
-            console.log(`  webgl2 ${pin.webgl2.sha256}  (${pin.webgl2.nonzeroRgbPixels} lit px, ${pin.webgl2.uniqueColors} colors)`)
-            console.log(`  webgpu ${pin.webgpu.sha256}  (${pin.webgpu.nonzeroRgbPixels} lit px, ${pin.webgpu.uniqueColors} colors)`)
-        } else {
-            const failures = pinChanges(pin, checkPath)
-            if (failures.length > 0) {
-                throw new Error(`PIXEL PIN FAILED:\n  ${failures.join('\n  ')}`)
-            }
-            console.log(BACKENDS.length === 2 ? 'Pixel pin holds on both backends.' : `Pixel pin holds on ${BACKENDS[0]}.`)
-        }
+        process.exit(process.exitCode ?? 0)
     }
-} finally {
-    if (browser) await browser.close()
-    if (bundleServer) await new Promise(resolve => bundleServer.server.close(resolve))
-    else releaseServer()
+
+    const effectsDir = path.join(repoRoot, 'shaders/effects')
+    process.env.SHADE_EFFECTS_DIR = effectsDir
+    process.env.SHADE_PROJECT_ROOT = repoRoot
+    const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
+    // A bundle directory is served with the checkout from one origin.
+    const bundleServer = bundles !== null && !/^https?:/.test(bundles) ? await serveCheckoutAndBundles(repoRoot, path.resolve(bundles)) : null
+    const baseUrl = bundleServer ? bundleServer.url : await acquireServer(undefined, repoRoot, effectsDir)
+    let browser
+
+    try {
+        browser = await chromium.launch({
+            headless: true,
+            args: [
+                '--enable-unsafe-webgpu',
+                '--enable-features=Vulkan',
+                process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=vulkan',
+            ],
+        })
+        let sources = null
+        if (bundles !== null) {
+            sources = bundleSources(bundleServer ? `${bundleServer.url}${BUNDLE_MOUNT.slice(0, -1)}` : bundles.replace(/\/+$/, ''), bundles)
+            console.log(`Rendering from the bundles at ${bundles}`)
+        }
+        // The pin of a case: its frame on each backend this run renders.
+        const renderPin = async prepared => {
+            const captures = {}
+            for (const backend of BACKENDS) captures[backend] = await renderBackend(browser, baseUrl, backend === 'webgpu', sources, prepared, allowBlank)
+            const gpus = [...new Set(Object.values(captures).map(capture => capture.gpu))]
+            assert.equal(gpus.length, 1, 'the two backends report different GPUs')
+            const pin = {
+                case: path.relative(repoRoot, path.resolve(casePath)).split(path.sep).join('/') + (prepared.name === null ? '' : `#${prepared.name}`),
+                resolution: [prepared.width, prepared.height],
+                gpu: gpus[0],
+                ...Object.fromEntries(Object.entries(captures).map(([backend, capture]) => [backend, pinFrame(capture)])),
+            }
+            // Not part of a pin file: the frames read, which a check compares in
+            // the row order of the pinned frames.
+            Object.defineProperty(pin, 'captures', { value: captures })
+            return pin
+        }
+        // The differences of a pin from the baseline of its file for its GPU.
+        const pinChanges = (pin, file) => {
+            const expected = baselineForGpu(JSON.parse(fs.readFileSync(file, 'utf8')), pin.gpu)
+            const failures = []
+            for (const backend of BACKENDS) {
+                const before = expected[backend]
+                // The frame read now, in the row order of the pinned frame. A
+                // changed frame that is the pinned image upside down still fails.
+                const { status, sha256, readOrder, pinnedOrder, rowsReversed } = compareFrame(backend, before, pin.captures[backend])
+                console.log(`  ${backend.padEnd(6)} ${status}  before=${before?.sha256} after=${sha256}` +
+                    (readOrder === pinnedOrder ? '' : `  (read ${readOrder}, compared ${pinnedOrder} as pinned)`) +
+                    (rowsReversed ? '  ROWS-REVERSED: the pinned image with its rows in reverse order' : ''))
+                if (status === 'CHANGED') failures.push(`${backend}: ${before?.sha256} -> ${sha256}`)
+            }
+            return failures
+        }
+
+        if (batch) {
+            // Every case in this one browser, each on a page of its own.
+            const failed = []
+            for (const name of entries) {
+                try {
+                    const replacement = await verifyPinReplacement(repoRoot, name, caseFile?.cases?.[name], {
+                        waveFile,
+                        awaitingSet,
+                        cache: dependentCache,
+                    })
+                    if (replacement.replaced) {
+                        if (!replacement.ok) {
+                            const label = replacement.kind === 'dependent' ? 'dependent awaiting replacement failed' : 'awaiting replacement failed'
+                            throw new Error(`${label}: ${replacement.errors.join('; ')}`)
+                        }
+                        console.log(`ok ${name}`)
+                        continue
+                    }
+                    const file = path.join(pinsDir, `${name}.pin.json`)
+                    if (!fs.existsSync(file)) throw new Error(`it has no pin (${path.relative(repoRoot, file)})`)
+                    const failures = pinChanges(await renderPin(prepareCase(caseFile, name, casePath)), file)
+                    if (failures.length) throw new Error(`PIXEL PIN FAILED: ${failures.join('; ')}`)
+                    console.log(`ok ${name}`)
+                } catch (error) {
+                    failed.push(name)
+                    console.log(`FAILED ${name}: ${error.message.split('\n').join(' | ')}`)
+                }
+            }
+            console.log(`${entries.length - failed.length} of ${entries.length} pins hold on ${BACKENDS.join(' and ')}`)
+            if (failed.length) process.exitCode = 1
+        } else {
+            const pin = await renderPin(prepareCase(caseFile, entry, casePath))
+            if (outPath) {
+                const existing = fs.existsSync(outPath) ? JSON.parse(fs.readFileSync(outPath, 'utf8')) : null
+                fs.writeFileSync(outPath, `${JSON.stringify(withGpuBaseline(existing, pin), null, 2)}\n`)
+                console.log(`Wrote ${outPath} for ${pin.gpu}`)
+                console.log(`  webgl2 ${pin.webgl2.sha256}  (${pin.webgl2.nonzeroRgbPixels} lit px, ${pin.webgl2.uniqueColors} colors)`)
+                console.log(`  webgpu ${pin.webgpu.sha256}  (${pin.webgpu.nonzeroRgbPixels} lit px, ${pin.webgpu.uniqueColors} colors)`)
+            } else {
+                const failures = pinChanges(pin, checkPath)
+                if (failures.length > 0) {
+                    throw new Error(`PIXEL PIN FAILED:\n  ${failures.join('\n  ')}`)
+                }
+                console.log(BACKENDS.length === 2 ? 'Pixel pin holds on both backends.' : `Pixel pin holds on ${BACKENDS[0]}.`)
+            }
+        }
+    } finally {
+        if (browser) await browser.close()
+        if (bundleServer) await new Promise(resolve => bundleServer.server.close(resolve))
+        else releaseServer()
+    }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    await main()
 }

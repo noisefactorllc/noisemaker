@@ -32,6 +32,9 @@ import {
     isolatedGitEnv, recordConsumers, recordEffects,
 } from '../../scripts/audit-portable-migration.mjs'
 import { convertEffects, wrapperDrift } from '../../scripts/migrate-portable-effects.mjs'
+import { computeFileHash, computeParitySourceHash, paritySourceFiles } from '../../scripts/lib/shader-parity-attestation.mjs'
+import { W25_WAVES_RELATIVE, readW25Waves } from '../../scripts/lib/w25-waves.mjs'
+import { classifyPinReplacement, verifyPinReplacement } from '../scripts/pin-effect-pixels.mjs'
 import { toPortablePackage } from '../src/portable/definition.js'
 import { capabilityUseOf } from '../src/portable/capabilities.js'
 import { auditSchemaLoss, definitionSchema, loadCompleteDefinition, loadUpstreamProjection } from './definition-schema.js'
@@ -1244,6 +1247,145 @@ test('extractTarArchive handles ustar, PAX long paths, GNU long names, and rejec
         assert.equal(fs.readFileSync(path.join(exported, 'nested/sample.txt'), 'utf8'), 'archived-ok\n')
     } finally {
         process.env.PATH = previousPath
+        fs.rmSync(root, { recursive: true, force: true })
+    }
+})
+
+test('pin-effect-pixels checks dependent awaiting cases by replacement and keeps independent cases on their pins', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pin-dependent-awaiting-'))
+    const dir = path.join(root, 'repo')
+    const home = path.join(root, 'home')
+    fs.mkdirSync(dir)
+    fs.mkdirSync(home)
+    const gitEnv = isolatedGitEnv(home)
+    const git = (args) => execFileSync('git', ['-C', dir, ...args], { env: gitEnv, encoding: 'utf8' })
+    const writeJson = (filePath, value) => {
+        fs.mkdirSync(path.dirname(filePath), { recursive: true })
+        fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`)
+    }
+    try {
+        git(['init', '-q', '--template='])
+        git(['config', 'user.name', 'Test'])
+        git(['config', 'user.email', 'test@example.com'])
+        fs.writeFileSync(path.join(dir, '.gitattributes'), '* -text\n')
+
+        const copyEffectWithSources = (id) => {
+            const srcDir = path.join(ROOT, 'shaders/effects', id)
+            const dstDir = path.join(dir, 'shaders/effects', id)
+            fs.cpSync(srcDir, dstDir, { recursive: true })
+            const parityCase = JSON.parse(fs.readFileSync(path.join(srcDir, 'parity-case.json'), 'utf8'))
+            for (const absFile of paritySourceFiles(ROOT, parityCase)) {
+                const rel = path.relative(ROOT, absFile)
+                const dst = path.join(dir, rel)
+                if (!fs.existsSync(dst)) {
+                    fs.mkdirSync(path.dirname(dst), { recursive: true })
+                    fs.copyFileSync(absFile, dst)
+                }
+            }
+        }
+        const rehashAttestation = (id) => {
+            const effectDir = path.join(dir, 'shaders/effects', id)
+            const caseFile = path.join(effectDir, 'parity-case.json')
+            const attFile = path.join(effectDir, 'parity-attestation.json')
+            const parityCase = JSON.parse(fs.readFileSync(caseFile, 'utf8'))
+            const att = JSON.parse(fs.readFileSync(attFile, 'utf8'))
+            att.sourceHash = computeParitySourceHash(dir, parityCase)
+            att.caseHash = computeFileHash(caseFile)
+            writeJson(attFile, att)
+        }
+
+        const fixtureIds = ['render/renderLit3d', 'synth3d/flythrough3d', 'synth3d/noise3d', 'synth/solid']
+        for (const id of fixtureIds) copyEffectWithSources(id)
+
+        const allCases = JSON.parse(fs.readFileSync(path.join(ROOT, 'shaders/tests/fixtures/portable/render-cases.json'), 'utf8')).cases
+        const flyCase = structuredClone(allCases['synth3d/flythrough3d'])
+        const litCase = structuredClone(allCases['render/renderLit3d'])
+        const solidCase = structuredClone(allCases['synth/solid'])
+        assert.ok(flyCase.effects.includes('render/renderLit3d'))
+        assert.ok(!solidCase.effects.includes('render/renderLit3d'))
+
+        writeJson(path.join(dir, 'shaders/tests/fixtures/portable/catalog-baseline.json'), {
+            effectIds: fixtureIds,
+            exportKinds: BASELINE.exportKinds.filter(([id]) => fixtureIds.includes(id)),
+            metadata: Object.fromEntries(fixtureIds.map((id) => [id, BASELINE.metadata[id]])),
+        })
+        writeJson(path.join(dir, 'shaders/tests/fixtures/portable/render-cases.json'), {
+            cases: {
+                'render/renderLit3d': litCase,
+                'synth3d/flythrough3d': flyCase,
+                'synth3d/noise3d': structuredClone(allCases['synth3d/noise3d']),
+                'synth/solid': solidCase,
+            },
+        })
+
+        const boundaryWaves = structuredClone(readW25Waves(ROOT))
+        boundaryWaves.through = null
+        boundaryWaves.awaiting = []
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), boundaryWaves)
+        git(['add', '-A'])
+        for (const id of ['render/renderLit3d', 'synth3d/flythrough3d']) rehashAttestation(id)
+        git(['add', '-A'])
+        git(['commit', '-q', '-m', 'Boundary commit'])
+
+        // Modify only render/renderLit3d and record it in awaiting while leaving synth3d/flythrough3d and synth/solid unchanged.
+        const litGlsl = path.join(dir, 'shaders/effects/render/renderLit3d/glsl/renderLit3d.glsl')
+        fs.appendFileSync(litGlsl, '\n// camera migration change\n')
+        for (const id of ['render/renderLit3d', 'synth3d/flythrough3d']) rehashAttestation(id)
+        const postWaves = structuredClone(boundaryWaves)
+        postWaves.awaiting = ['render/renderLit3d']
+        writeJson(path.join(dir, W25_WAVES_RELATIVE), postWaves)
+        git(['add', '-A'])
+        git(['commit', '-q', '-m', 'Mark renderLit3d awaiting'])
+
+        const awaitingSet = new Set(postWaves.awaiting)
+
+        // Dependent case routes to shared verifyDependentAwaitingReplacement and passes when unchanged.
+        assert.equal(classifyPinReplacement('synth3d/flythrough3d', flyCase, awaitingSet)?.kind, 'dependent')
+        const depPass = await verifyPinReplacement(dir, 'synth3d/flythrough3d', flyCase)
+        assert.equal(depPass.replaced, true)
+        assert.equal(depPass.kind, 'dependent')
+        assert.equal(depPass.ok, true, depPass.errors.join('; '))
+        assert.deepEqual(depPass.awaitingDeps, ['render/renderLit3d'])
+
+        // Direct awaiting case routes to shared verifyAwaitingReplacement and passes.
+        const directPass = await verifyPinReplacement(dir, 'render/renderLit3d', litCase)
+        assert.equal(directPass.replaced, true)
+        assert.equal(directPass.kind, 'awaiting')
+        assert.equal(directPass.ok, true, directPass.errors.join('; '))
+
+        // Independent case with no awaiting dependency stays on its pixel pin (never replaced).
+        assert.equal(classifyPinReplacement('synth/solid', solidCase, awaitingSet), null)
+        const independent = await verifyPinReplacement(dir, 'synth/solid', solidCase)
+        assert.equal(independent.replaced, false)
+        assert.equal(independent.kind, null)
+
+        // Standalone scene pin (entry === null) stays on its pixel pin even when its effects include an awaiting effect.
+        assert.equal(classifyPinReplacement(null, flyCase, awaitingSet), null)
+        const scenePin = await verifyPinReplacement(dir, null, flyCase)
+        assert.equal(scenePin.replaced, false)
+
+        // Historical renamed effect dependencies resolve to canonical IDs before matching awaitingSet.
+        const renamedDep = classifyPinReplacement(
+            'synth/solid',
+            { effects: ['synth/solid', 'classicNoisedeck/refract'], dsl: 'search synth, classicNoisedeck\n\nsolid().refract().write(o0)\nrender(o0)' },
+            new Set(['filter/refract']),
+        )
+        assert.equal(renamedDep?.kind, 'dependent')
+        assert.deepEqual(renamedDep?.awaitingDeps, ['filter/refract'])
+
+        // Mutating the dependent producer's own shader must fail closed, even with refreshed attestation.
+        const flyGlsl = path.join(dir, 'shaders/effects/synth3d/flythrough3d/glsl/precompute.glsl')
+        fs.appendFileSync(flyGlsl, '\n// unauthorized producer change\n')
+        rehashAttestation('synth3d/flythrough3d')
+        const depFail = await verifyPinReplacement(dir, 'synth3d/flythrough3d', flyCase)
+        assert.equal(depFail.replaced, true)
+        assert.equal(depFail.kind, 'dependent')
+        assert.equal(depFail.ok, false, 'mutating dependent producer shader must fail closed')
+        assert.ok(
+            depFail.errors.some((e) => /non-awaiting effect synth3d\/flythrough3d modified/.test(e)),
+            depFail.errors.join('; '),
+        )
+    } finally {
         fs.rmSync(root, { recursive: true, force: true })
     }
 })
