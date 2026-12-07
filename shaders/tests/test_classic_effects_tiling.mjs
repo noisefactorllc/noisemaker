@@ -44,7 +44,7 @@ const margin = 16
 const region = 32
 const tile = region + 2 * margin
 const band = 16
-const effects = ['classicNoisedeck/noise', 'classicNoisedeck/effects']
+const effects = ['synth/noise', 'classicNoisedeck/effects']
 const cases = [
     { mode: 'blur', amount: 5 }, { mode: 'derivDivide', amount: 5 },
     { mode: 'edge', amount: 5 }, { mode: 'emboss', amount: 5 },
@@ -58,7 +58,7 @@ const cases = [
 ]
 const renderScaleCases = ['cga', 'subpixel']
 const dslFor = (mode, amount) =>
-    `search classicNoisedeck\n\nnoise(seed: 1).effects(effect: ${mode}, effectAmt: ${amount}).write(o0)\nrender(o0)`
+    `search synth, classicNoisedeck\n\nnoise(seed: 1, colorMode: hsv).effects(effect: ${mode}, effectAmt: ${amount}).write(o0)\nrender(o0)`
 
 function differences(a, b) {
     assert.equal(a.length, b.length, 'frame sizes must match')
@@ -170,7 +170,7 @@ try {
             // [16, 48) hold global bottom-origin [0, 32) with no sampling, so
             // exactly one of the two candidate placements matches the
             // untiled frame's bottom-left 32x32 bit for bit.
-            const noiseDsl = 'search classicNoisedeck\n\nnoise(seed: 1).write(o0)\nrender(o0)'
+            const noiseDsl = 'search synth\n\nnoise(seed: 1, colorMode: hsv).write(o0)\nrender(o0)'
             {
                 const probe = await page.evaluate(dsl => window.orientationProbe(dsl), noiseDsl)
                 let matched = null
@@ -217,12 +217,12 @@ try {
             }
 
             // Verify tiling declarations and whole-image clamped stitch equality
-            // (including all outer edges) for exact classicNoisedeck/noise, and
+            // (including all outer edges) for exact synth/noise, and
             // none-declaration refusal for classicNoisedeck/effects.
             {
                 const noiseOverlap = await page.evaluate(dsl => window.computeProgramOverlap(dsl, { renderScale: 1 }), noiseDsl)
                 assert.deepEqual({ canTile: noiseOverlap.canTile, overlap: noiseOverlap.overlap }, { canTile: true, overlap: 0 },
-                    `${backend}: classicNoisedeck/noise must declare exact tiling (overlap 0)`)
+                    `${backend}: synth/noise must declare exact tiling (overlap 0)`)
                 const effectsOverlap = await page.evaluate(dsl => window.computeProgramOverlap(dsl, { renderScale: 1 }), dslFor('blur', 5))
                 assert.equal(effectsOverlap.canTile, false, `${backend}: classicNoisedeck/effects must declare tiling: "none"`)
                 assert.equal(effectsOverlap.overlap, null)
@@ -230,8 +230,8 @@ try {
                 const noiseStitched = stitch(noiseTiles)
                 const fullDiff = differences(noiseStitched, noiseRef.data)
                 assert.equal(fullDiff.count, 0,
-                    `${backend} classicNoisedeck/noise full-frame stitch (joins + outer edges) must match byte for byte (${fullDiff.count} differ, max ${fullDiff.max})`)
-                console.log(`PASS ${backend} classicNoisedeck/noise full-frame stitch (overlap=0, joins + outer edges)`)
+                    `${backend} synth/noise full-frame stitch (joins + outer edges) must match byte for byte (${fullDiff.count} differ, max ${fullDiff.max})`)
+                console.log(`PASS ${backend} synth/noise full-frame stitch (overlap=0, joins + outer edges)`)
             }
 
             for (const c of cases) {

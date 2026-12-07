@@ -28,7 +28,8 @@ var<private> speed : f32;
 var<private> octaves : i32;
 var<private> ridges : bool;
 var<private> wrap : bool;
-var<private> colorMode : i32;
+var<private> hueRotation : f32;
+var<private> hueRange : f32;
 
 const PI : f32 = 3.14159265359;
 const TAU : f32 = 6.28318530718;
@@ -51,7 +52,7 @@ fn prng_i32(p: vec3<i32>) -> vec3<f32> {
 }
 
 fn periodicFunction(p: f32) -> f32 {
-    return map(cos(p * TAU), -1.0, 1.0, 0.0, 1.0);
+    return cos(p * TAU) * 0.5 + 0.5;
 }
 
 fn blendBicubic(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
@@ -359,6 +360,89 @@ const SIMPLEX_INV_NORM = array<f32, 8>(
     2.000000000, 1.828766038, 1.797316747, 1.790698427, 1.789268335, 1.788957577, 1.788889967, 1.788875254
 );
 
+fn hsv2rgb(hsv: vec3<f32>) -> vec3<f32> {
+    let h = fract(hsv.x);
+    let s = hsv.y;
+    let v = hsv.z;
+
+    let c = v * s;
+    let h6 = h * 6.0;
+    let x = c * (1.0 - abs((h6 - 2.0 * floor(h6 * 0.5)) - 1.0));
+    let m = v - c;
+
+    var rgb = vec3<f32>(0.0);
+    if (h6 < 1.0) {
+        rgb = vec3<f32>(c, x, 0.0);
+    } else if (h6 < 2.0) {
+        rgb = vec3<f32>(x, c, 0.0);
+    } else if (h6 < 3.0) {
+        rgb = vec3<f32>(0.0, c, x);
+    } else if (h6 < 4.0) {
+        rgb = vec3<f32>(0.0, x, c);
+    } else if (h6 < 5.0) {
+        rgb = vec3<f32>(x, 0.0, c);
+    } else {
+        rgb = vec3<f32>(c, 0.0, x);
+    }
+
+    return rgb + vec3<f32>(m);
+}
+
+fn rgb2hsv(rgb: vec3<f32>) -> vec3<f32> {
+    let r = rgb.r;
+    let g = rgb.g;
+    let b = rgb.b;
+
+    let cmax = max(r, max(g, b));
+    let cmin = min(r, min(g, b));
+    let delta = cmax - cmin;
+
+    var h = 0.0;
+    if (delta != 0.0) {
+        if (cmax == r) {
+            let raw = (g - b) / delta;
+            h = (raw - 6.0 * floor(raw / 6.0)) / 6.0;
+        } else if (cmax == g) {
+            h = ((b - r) / delta + 2.0) / 6.0;
+        } else {
+            h = ((r - g) / delta + 4.0) / 6.0;
+        }
+    }
+
+    let s = select(delta / cmax, 0.0, cmax == 0.0);
+    return vec3<f32>(h, s, cmax);
+}
+
+const fwdA = mat3x3<f32>(
+    vec3<f32>(1.0, 1.0, 1.0),
+    vec3<f32>(0.3963377774, -0.1055613458, -0.0894841775),
+    vec3<f32>(0.2158037573, -0.0638541728, -1.2914855480)
+);
+
+const fwdB = mat3x3<f32>(
+    vec3<f32>(4.0767245293, -1.2681437731, -0.0041119885),
+    vec3<f32>(-3.3072168827, 2.6093323231, -0.7034763098),
+    vec3<f32>(0.2307590544, -0.3411344290, 1.7068625689)
+);
+
+fn linear_srgb_from_oklab(c: vec3<f32>) -> vec3<f32> {
+    let lms = fwdA * c;
+    return fwdB * (lms * lms * lms);
+}
+
+fn linearToSrgb(linear: vec3<f32>) -> vec3<f32> {
+    let clamped = clamp(linear, vec3<f32>(0.0), vec3<f32>(1.0));
+    var srgb = vec3<f32>(0.0);
+    for (var i: i32 = 0; i < 3; i = i + 1) {
+        if (clamped[i] <= 0.0031308) {
+            srgb[i] = clamped[i] * 12.92;
+        } else {
+            srgb[i] = 1.055 * pow(clamped[i], 1.0 / 2.4) - 0.055;
+        }
+    }
+    return srgb;
+}
+
 fn multires(st_in: vec2<f32>, freq: vec2<f32>, oct: i32, s: f32, blend: f32) -> vec3<f32> {
     let st = st_in;
     var color = vec3<f32>(0.0);
@@ -400,18 +484,39 @@ fn multires(st_in: vec2<f32>, freq: vec2<f32>, oct: i32, s: f32, blend: f32) -> 
         color = clamp(vec3<f32>(0.5) + color * invRms, vec3<f32>(0.0), vec3<f32>(1.0));
     }
     
-    // Simplified colorization: mono (0) or rgb (1) only
-    if (colorMode == 0) {
+    if (COLOR_MODE == 0) {
         // mono - use blue channel
         var b = color.b;
         if (ridges) { b = 4.0 * b * (1.0 - b); }
         return vec3<f32>(b);
-    } else {
+    } else if (COLOR_MODE == 1) {
         // rgb
         if (ridges) {
             color = 4.0 * color * (vec3<f32>(1.0) - color);
         }
         return color;
+    } else if (COLOR_MODE == 2) {
+        // srgb with hue rotation
+        var hsv = rgb2hsv(color);
+        hsv.x = fract(hsv.x + 1.0 - fract(hueRotation / 360.0));
+        if (ridges) { hsv.z = 4.0 * hsv.z * (1.0 - hsv.z); }
+        return hsv2rgb(hsv);
+    } else if (COLOR_MODE == 3) {
+        // oklab
+        var lab = color;
+        lab.y = lab.y * -0.509 + 0.276;
+        lab.z = lab.z * -0.509 + 0.198;
+        let srgb = linearToSrgb(linear_srgb_from_oklab(lab));
+        var hsv = rgb2hsv(srgb);
+        hsv.x = fract(hsv.x + 1.0 - fract(hueRotation / 360.0));
+        if (ridges) { hsv.z = 4.0 * hsv.z * (1.0 - hsv.z); }
+        return hsv2rgb(hsv);
+    } else {
+        // hsv (COLOR_MODE == 4)
+        var hsv = color;
+        if (ridges) { hsv.z = 4.0 * hsv.z * (1.0 - hsv.z); }
+        hsv.x = hsv.x * hueRange * 0.01 + 1.0 - fract(hueRotation / 360.0);
+        return hsv2rgb(hsv);
     }
 }
 
@@ -429,7 +534,8 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     octaves = i32(round(uniforms.data[2].w));
     ridges = uniforms.data[3].x > 0.5;
     wrap = uniforms.data[3].y > 0.5;
-    colorMode = i32(round(uniforms.data[3].z));
+    hueRotation = uniforms.data[3].z;
+    hueRange = uniforms.data[3].w;
 
     var color = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     let tileOffset = uniforms.data[4].xy;

@@ -1,12 +1,15 @@
 {
   "schemaVersion": 1,
   "surface": "o0",
-  "resolution": [160, 144],
+  "resolution": [
+    160,
+    144
+  ],
   "epsilon": 0,
   "requireColorVariation": true,
   "effects": [
-    "classicNoisedeck/noise",
+    "synth/noise",
     "classicNoisedeck/glitch"
   ],
-  "dsl": "search classicNoisedeck\nnoise(seed: 1).glitch(glitchiness: 40, scanlinesAmt: 50, snowAmt: 30, vignetteAmt: 75).write(o0)\nrender(o0)"
+  "dsl": "search classicNoisedeck\nfrom(synth, noise(seed: 1)).glitch(glitchiness: 40, scanlinesAmt: 50, snowAmt: 30, vignetteAmt: 75).write(o0)\nrender(o0)"
 }

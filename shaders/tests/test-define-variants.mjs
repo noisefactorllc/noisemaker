@@ -65,18 +65,9 @@ const VIEWER_BASE = `${baseUrl}/demo/shaders/`
 // Each entry: { effect: 'namespace.func', variants: [{ param, values }, ...] }
 const SUITES = [
     {
-        effect: 'classicNoisedeck.noise',
-        variants: [
-            { param: 'colorMode', values: [0, 1, 2, 3, 4, 6] },
-            { param: 'refractMode', values: [0, 1, 2] },
-            { param: 'loopOffset', values: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 200, 210, 300, 400, 410] },
-            { param: 'metric', values: [0, 1, 2, 3, 4, 5] },
-            { param: 'type', values: [0, 1, 2, 3, 4, 5, 6, 10, 11] },
-        ],
-    },
-    {
         effect: 'synth.noise',
         variants: [
+            { param: 'colorMode', values: [0, 1, 2, 3, 4] },
             { param: 'loopOffset', values: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 200, 210, 300, 400, 410] },
             { param: 'type', values: [0, 1, 2, 3, 4, 5, 6, 10, 11] },
         ],

@@ -566,7 +566,8 @@ try {
         }
     }
 
-    const problems = renderProblems(fixture.cases, renderResults, fixture.check)
+    const expectedFramingFailures = Array.isArray(waves.expectedFailures?.framing) ? waves.expectedFailures.framing : []
+    const problems = renderProblems(fixture.cases, renderResults, fixture.check, expectedFramingFailures)
     const legacyProblems = renderProblems(
         legacyFixtureCases.map(entry => ({ ...entry, exempt: [] })),
         legacyResults,

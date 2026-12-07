@@ -163,7 +163,7 @@ test('ALIAS_EOL_DATE is 2028-06-01 and primary surface helpers follow role-named
 })
 
 test('migrate() rewrites all 45 renamed input-texture parameters cleanly and idempotently', () => {
-    const renameEntries = MIGRATION_ENTRIES.filter(e => e.kind === 'renameParam')
+    const renameEntries = MIGRATION_ENTRIES.filter(e => e.revision === 4 && e.kind === 'renameParam')
     assert.equal(renameEntries.length, 45)
 
     for (const entry of renameEntries) {

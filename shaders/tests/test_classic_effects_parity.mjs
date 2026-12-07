@@ -36,7 +36,7 @@ const transforms = 'scaleAmt: 150, rotation: 30, offsetX: 20, offsetY: -15'
 // lands any boundary-adjacent pair whose residual divergence is smaller than
 // the bias on the same side of every 8-bit boundary.
 const program = (args, pre = '') =>
-    `search classicNoisedeck\n\nnoise(seed: 1)${pre}.effects(${args}).write(o0)\nrender(o0)`
+    `search synth, classicNoisedeck\n\nnoise(seed: 1, colorMode: hsv)${pre}.effects(${args}).write(o0)\nrender(o0)`
 const cases = [
     { id: 'default parameters', dsl: program('') },
     { id: 'parity-case.json', dsl: program(`effect: shadow, ${transforms}, flip: upToDown`) },
@@ -93,7 +93,7 @@ async function openBackend(backend) {
                 const renderer = new CanvasRenderer({ canvas, width, height,
                     basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
                 await renderer.loadManifest()
-                await renderer.loadEffects(['classicNoisedeck/noise', 'classicNoisedeck/effects'])
+                await renderer.loadEffects(['synth/noise', 'classicNoisedeck/effects'])
                 renderers.set(key, { canvas, renderer })
             }
             const { canvas, renderer } = renderers.get(key)

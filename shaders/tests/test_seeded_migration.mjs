@@ -16,7 +16,7 @@ const { mergeIntoEnums } = await import('../src/lang/enums.js')
 
 const EFFECT_RENAMES = new Map(
     MIGRATION_ENTRIES
-        .filter(entry => entry.kind === 'renameEffect')
+        .filter(entry => (entry.kind === 'renameEffect' || entry.kind === 'mergeEffect') && entry.from !== entry.to)
         .map(entry => [entry.from.replace('.', '/'), entry.to.replace('.', '/')])
 )
 const currentEffectId = id => {

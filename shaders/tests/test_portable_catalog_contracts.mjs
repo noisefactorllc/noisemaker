@@ -11,8 +11,8 @@ const read = file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'))
 const baseline = read('shaders/tests/fixtures/portable/catalog-baseline.json')
 const cases = read('shaders/tests/fixtures/portable/render-cases.json').cases
 const programs = {
-    duplicateSynthFirst: 'search synth, classicNoisedeck\nnoise(seed: 1).write(o1)\nrender(o1)',
-    duplicateClassicFirst: 'search classicNoisedeck, synth\nnoise(seed: 2).write(o1)\nrender(o1)',
+    duplicateSynthFirst: 'search synth3d, classicNoisedeck, render\nnoise3d(seed: 1).render3d().write(o1)\nrender(o1)',
+    duplicateClassicFirst: 'search classicNoisedeck, synth3d\nnoise3d(seed: 2).write(o1)\nrender(o1)',
     repeatedFeedback: 'search synth, filter\nnoise(seed: 1).temporalAberration(_id: "first", redDelay: 1).temporalAberration(_id: "second", redDelay: 3).write(o0)\nrender(o0)',
 }
 
@@ -80,8 +80,8 @@ async function inspect(mode) {
             .map(([name, program]) => [name, Object.fromEntries(Object.entries(program).sort(([a], [b]) => a.localeCompare(b)))]))
         if (id.startsWith('duplicate')) {
             const identities = [...new Set(graph.passes.map(pass => pass.effectKey).filter(Boolean))]
-            const expected = id === 'duplicateSynthFirst' ? 'synth.noise' : 'classicNoisedeck.noise'
-            const other = id === 'duplicateSynthFirst' ? 'classicNoisedeck.noise' : 'synth.noise'
+            const expected = id === 'duplicateSynthFirst' ? 'synth3d.noise3d' : 'classicNoisedeck.noise3d'
+            const other = id === 'duplicateSynthFirst' ? 'classicNoisedeck.noise3d' : 'synth3d.noise3d'
             assert.ok(identities.includes(expected), `${id}: search order must select ${expected}`)
             assert.ok(!identities.includes(other), `${id}: the other namespace must remain distinct`)
             assert.equal(graph.renderSurface, 'o1')

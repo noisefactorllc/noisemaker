@@ -160,9 +160,10 @@ test('wrapOverrideForDefinition picks symbolic clamp or repeat and fails closed 
     )
 })
 
-test('catalog coordinate plan covers all 210 live effects and resolves all 23 mirror-wrap overrides', async () => {
+test('catalog coordinate plan covers all live catalog effects and resolves all mirror-wrap overrides', async () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, MANIFEST_RELATIVE), 'utf8'))
     const plan = await buildCatalogCoordinatePlan(REPO_ROOT)
-    assert.equal(plan.allIds.length, 210)
+    assert.equal(plan.allIds.length, Object.keys(manifest).length)
     const covered = new Set(plan.cases.map(c => c.id))
     assert.deepEqual([...covered].sort(), [...plan.allIds].sort())
     assert.equal(Object.keys(plan.wrapOverrides).length, 23)

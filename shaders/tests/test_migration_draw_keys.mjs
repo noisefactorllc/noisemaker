@@ -9,7 +9,7 @@ import test from 'node:test'
 
 register(new URL('./seeded-draw-log-hooks.mjs', import.meta.url))
 
-const { CanvasRenderer, compile, unparse, migrate, getEffect, registerStarterOps, MIGRATION_ENTRIES } = await import('../src/index.js')
+const { CanvasRenderer, compile, unparse, migrate, getEffect, registerStarterOps, MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName } = await import('../src/index.js')
 const { mergeIntoEnums } = await import('../src/lang/enums.js')
 const { ops, registerOp } = await import('../src/lang/ops.js')
 const { registerParamAliases } = await import('../src/lang/paramAliases.js')
@@ -17,7 +17,7 @@ const { registerParamAliases } = await import('../src/lang/paramAliases.js')
 const renderer = new CanvasRenderer()
 for (const id of [
     'filter/tint', 'synth/noise', 'synth/gradient',
-    'filter/cellRefract', 'filter/kaleido', 'filter/refract',
+    'filter/cellRefract', 'filter/kaleido', 'filter/refract', 'filter/palette',
     'mixer/coalesce', 'mixer/composite',
 ]) {
     const { default: exported } = await import(`../effects/${id}/definition.js`)
@@ -177,4 +177,30 @@ test('all five moved classicNoisedeck effects preserve draw keys, inherited seed
     } finally {
         delete ops['filter.kaleidoNext']
     }
+})
+
+test('revision 6 classic noise merge keeps synth.noise draw keys intact and round-trips migrated chains with refract, kaleido, and palette', () => {
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 6 && e.kind === 'mergeEffect' && e.from === 'classicNoisedeck.noise' && e.to === 'synth.noise'))
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 6 && e.kind === 'renameParam' && e.op === 'classicNoisedeck.noise' && e.from === 'xScale' && e.to === 'scaleX'))
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 6 && e.kind === 'renameParam' && e.op === 'classicNoisedeck.noise' && e.from === 'yScale' && e.to === 'scaleY'))
+    // Two effects merged into synth.noise: synth.noise keeps its own draw keys so existing synth/noise draws do not move.
+    assert.equal(drawKeyEffectName('synth.noise'), 'synth.noise')
+    assert.equal(drawKeyParamName('synth.noise', 'scaleX'), 'scaleX')
+    assert.equal(drawKeyParamName('synth.noise', 'scaleY'), 'scaleY')
+    assert.equal(drawKeyParamName('classicNoisedeck.noise', 'scaleX'), 'xScale')
+    assert.equal(drawKeyParamName('classicNoisedeck.noise', 'scaleY'), 'yScale')
+
+    const src = 'search synth, filter, classicNoisedeck\nseed 7\nfrom(classicNoisedeck, noise(xScale: rand(10, 80), yScale: rand(10, 80), refractAmt: rand(5, 40), kaleido: 6, metric: randInt(0, 5), colorMode: palette, palette: afterimage, _id: "n1")).write(o0)\nrender(o0)'
+    const migrated = migrate(src)
+    assert.equal(migrated.changed, true)
+    const after = drawsOf(migrated.source)
+    assert.ok(after.keys.includes('synth.noise@n1/scaleX'))
+    assert.ok(after.keys.includes('synth.noise@n1/scaleY'))
+    assert.ok(after.keys.includes('classicNoisedeck.refract@refract_1/amount'))
+    assert.ok(after.keys.includes('classicNoisedeck.kaleido@kaleido_1/metric'))
+
+    const saved = unparse(after.compiled, {}, { getEffectDef: getEffect })
+    const reparsed = drawsOf(saved)
+    assert.deepEqual(reparsed.keys, after.keys)
+    assert.deepEqual(reparsed.values, after.values)
 })

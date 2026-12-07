@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -419,9 +420,10 @@ test('computeClampedTileLayout pads interior tile joins and clamps all outer ima
     })
 })
 
-test('catalog static tiling declaration and inference check passes across all 210 effects', async () => {
+test('catalog static tiling declaration and inference check passes across all catalog effects', async () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/manifest.json'), 'utf8'))
     const report = await checkCatalogTilingDeclarations(REPO_ROOT)
-    assert.equal(report.checkedEffects.length, 210)
+    assert.equal(report.checkedEffects.length, Object.keys(manifest).length)
     assert.deepEqual(report.failingDeclarations, [], JSON.stringify(report.declarationFailures, null, 2))
     assert.ok(report.summary.exact.length > 0)
     assert.ok(report.summary.overlap.length > 0)

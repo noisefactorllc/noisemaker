@@ -289,9 +289,20 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
         assert.ok(ids.includes(id), `${id}: moved-effect policy names an unknown ID`)
         assert.ok(!ids.includes(referenceId), `${referenceId}: a moved effect's 1.x ID is also a catalog ID`)
     }
+    const retiredIds = options.retiredReferenceIds ?? report.casePolicy?.retiredReferenceIds ?? []
+    assert.ok(Array.isArray(retiredIds), 'retiredReferenceIds must be an array')
+    assert.equal(new Set(retiredIds).size, retiredIds.length, 'retired 1.x IDs contain duplicates')
+    const movedTargets = new Set(Object.values(movedIds))
+    for (const id of retiredIds) {
+        assert.ok(!ids.includes(id), `${id}: a retired 1.x ID is also a catalog ID`)
+        assert.ok(!movedTargets.has(id), `${id}: a retired 1.x ID is also a moved effect target`)
+    }
     const targetFor = (effectLine, effectId) => effectLine === '1.x' && Object.hasOwn(movedIds, effectId) ? movedIds[effectId] : effectId
-    const lineIds = Object.fromEntries(DELIVERY_LINES.map(line => [line, ids.map(id => targetFor(line, id)).sort()]))
-    assert.equal(new Set(lineIds['1.x']).size, ids.length, 'moved effects share a 1.x ID')
+    const lineIds = {
+        '1.x': [...ids.map(id => targetFor('1.x', id)), ...retiredIds].sort(),
+        '2.x': [...ids].sort(),
+    }
+    assert.equal(new Set(lineIds['1.x']).size, ids.length + retiredIds.length, 'moved effects share a 1.x ID')
     assert.deepEqual(report.expectedEffectIds, expectedIds, 'the report names a different expected ID set')
     assert.deepEqual(report.skipped, [], 'the report contains skipped cases')
     assert.deepEqual(report.failed, [], 'the report contains failed cases')

@@ -36,11 +36,12 @@ release:
   a rule changes, so the rest stays as written, comments included.
 - **The migration directive.** A program without a ``migration`` directive is
   treated as 1.x and migrated on import. ``migrate()`` writes ``migration <N>``
-  after the ``search`` directive (revision 5 covers the unified camera, moved
-  effect IDs, discrete integer rounding, input-texture renames, and
-  ``meshRender`` / ``renderLit3d`` camera migration). A program that carries
+  after the ``search`` directive (revision 6 covers the unified camera, moved
+  effect IDs, discrete integer rounding, input-texture renames,
+  ``meshRender`` / ``renderLit3d`` camera migration, and merging classic
+  ``noise`` into ``synth/noise``). A program that carries
   the current revision comes back unchanged, so migrating a migrated program
-  changes nothing. Every 2.x DSL example below includes ``migration 5`` so a
+  changes nothing. Every 2.x DSL example below includes ``migration 6`` so a
   host that migrates on import leaves it unchanged. A program at a later
   revision than the engine's also comes back unchanged, and the report says so.
 - **The report** is plain data for the host to show or keep. Each entry names
@@ -247,7 +248,7 @@ draws stay unchanged. Hand-written 2.x programs may instead add ``filter`` or
 .. code-block:: text
 
    search synth, classicNoisedeck
-   migration 5
+   migration 6
    noise().from(filter, kaleido(sides: 6)).write(o0)
    render(o0)
 
@@ -300,7 +301,7 @@ unchanged.
 .. code-block:: text
 
    search synth, mixer
-   migration 5
+   migration 6
    noise().write(o1)
    solid(color: #336699).blendMode(blendTex: read(o1)).write(o0)
    render(o0)
@@ -446,7 +447,7 @@ DSL programs keep using the same choice names before and after:
 .. code-block:: text
 
    search synth, filter
-   migration 5
+   migration 6
    noise().dither(palette: pico8).write(o0)
    render(o0)
 
@@ -493,7 +494,7 @@ and clamping rule. Dynamic expressions (``osc()``, ``rand()``, ``pick()``,
 .. code-block:: text
 
    search synth
-   migration 5
+   migration 6
    modPattern(repeat1: 4, repeat2: 2).write(o1)
    osc2d(rotation: 0).write(o0)
    render(o0)
@@ -689,7 +690,7 @@ A program built from ``exact`` and ``overlap`` effects tiles automatically:
 .. code-block:: text
 
    search synth, filter
-   migration 5
+   migration 6
    noise().blur(radiusX: 4, radiusY: 4).write(o0)
    render(o0)
 
@@ -743,7 +744,7 @@ downstream particle behavior and both particle renderers
 .. code-block:: text
 
    search synth, points, render
-   migration 5
+   migration 6
    camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
    perlin().write(o1)
    noise(colorMode: rgb).write(o2)
@@ -757,7 +758,7 @@ downstream particle behavior and both particle renderers
 .. code-block:: text
 
    search synth, points, render
-   migration 5
+   migration 6
    perlin().write(o1)
    noise(colorMode: rgb).write(o2)
    solid().pointsEmit(stateSize: x64, heightTex: read(o1), diffuseTex: read(o2)).flow().pointsRender().write(o0)
@@ -829,7 +830,7 @@ camera (:ref:`shader-camera`) alongside ``render/renderLandscape3d``,
 .. code-block:: text
 
    search render
-   migration 5
+   migration 6
    camera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 1.333333)
    meshLoader().meshRender(offset: vec3(0.35, 0.2, 0), rotation: vec3(-20, 30, 0), translation: vec3(0, 0, 0), zoom: 1).write(o0)
    render(o0)
@@ -839,7 +840,7 @@ camera (:ref:`shader-camera`) alongside ``render/renderLandscape3d``,
 .. code-block:: text
 
    search synth3d, render
-   migration 5
+   migration 6
    camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
    noise3d().renderLit3d(rotation: vec3(14.036243, 0, 0), translation: vec3(0, 0, -1.607717), zoom: 1.154701, lightDirection: vec3(0.408248, 0.19803, 0.891133), orbitSpeed: 0).write(o0)
    render(o0)
@@ -974,7 +975,7 @@ Inline Starters
 .. code-block:: text
 
    search synth
-   migration 5
+   migration 6
    noise().cellularAutomata(_id: "ca").write(o0)
    render(o0)
 
@@ -1012,7 +1013,7 @@ Per-Instance State Scopes and ``cooperatingGroups``
 .. code-block:: text
 
    search synth, synth3d
-   migration 5
+   migration 6
    cellularAutomata(_id: "ca2d").cellularAutomata3d(_id: "ca3d", volumeSize: x32).write3d(vol0, geo0)
    solid().write(o0)
    render(o0)
@@ -1063,3 +1064,73 @@ Per-Instance State Scopes and ``cooperatingGroups``
        }
      ]
    }
+
+.. _shader-migration-classic-noise-merge:
+
+Merging Classic ``noise`` into ``synth/noise``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+In 2.x, ``classicNoisedeck/noise`` leaves the catalog and merges into
+``synth/noise``. ``synth/noise`` gains the ``srgb``, ``oklab``, and ``hsv``
+color modes together with ``hueRotation`` and ``hueRange`` (using a
+compile-time ``COLOR_MODE`` define), while keeping its existing ``mono`` and
+``rgb`` defaults and outputs.
+
+``migrate()`` (revision 6) rewrites calls that resolved to
+``classicNoisedeck/noise`` — whether via ``search`` order or
+``from(classicNoisedeck, noise(…))`` — while leaving calls that already resolve
+to ``synth/noise`` untouched:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 36 64
+
+   * - 1.x ``classicNoisedeck/noise``
+     - 2.x ``synth/noise`` + chain
+   * - ``xScale``, ``yScale``
+     - ``scaleX``, ``scaleY``
+   * - ``speed`` (float)
+     - ``speed`` (integer, rounded by the discrete-integer rule)
+   * - Omitted ``colorMode``
+     - Explicit ``colorMode: hsv`` (preserving classic's default instead of
+       ``synth/noise``'s ``rgb`` default)
+   * - ``colorMode: mono``, ``srgb``, ``oklab``, ``hsv`` (and legacy ``5``)
+     - Same mode on ``synth/noise`` (``linearRgb`` maps to ``rgb``; legacy
+       unlisted ``5`` maps to ``hsv`` with a report note)
+   * - ``refractAmt`` (non-zero or bound)
+     - Chained ``filter/refract``: ``.refract(amount: …)`` (``refractMode`` is
+       dropped)
+   * - ``kaleido`` (> 1 or bound) and ``metric``
+     - Chained ``filter/kaleido``: ``.kaleido(sides: …, metric: …, speed: 0)``
+       (explicit ``speed: 0`` preserves static classic folding)
+   * - ``colorMode: palette`` with ``palette``, ``cyclePalette``,
+       ``rotatePalette``, ``repeatPalette``
+     - ``colorMode: mono`` on ``synth/noise`` followed by chained
+       ``.palette(index: …, rotation: …, offset: …, repeat: …)`` with explicit
+       classic defaults (``index: fiveG``, ``rotation: fwd``) when omitted
+
+Programs with a dynamic ``colorMode`` binding or explicit non-default
+``paletteMode`` / palette-coefficient overrides fail migration without
+modifying the source, keeping the original program intact and naming the
+unsupported input in the report.
+
+**Before (1.x program using ``classicNoisedeck/noise`` with refraction, kaleidoscope, and palette):**
+
+.. migration-example classic-noise-merge-before migrate-then-compile-2x
+
+.. code-block:: text
+
+   search synth, filter, classicNoisedeck
+   from(classicNoisedeck, noise(type: simplex, xScale: 40, yScale: 60, refractAmt: 35, kaleido: 6, metric: hexagon, colorMode: palette, palette: afterimage, rotatePalette: 12.6, repeatPalette: 2)).write(o0)
+   render(o0)
+
+**After (``migrate()`` output in 2.x):**
+
+.. migration-example classic-noise-merge-after compile-2x
+
+.. code-block:: text
+
+   search synth, filter, classicNoisedeck
+   migration 6
+   from(synth, noise(type: simplex, scaleX: 40, scaleY: 60, colorMode: mono)).refract(amount: 35).kaleido(sides: 6, metric: hexagon, speed: 0).palette(index: afterimage, rotation: fwd, offset: 13, repeat: 2).write(o0)
+   render(o0)

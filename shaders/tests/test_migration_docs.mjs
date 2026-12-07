@@ -45,6 +45,7 @@ const REQUIRED_ANCHORS = [
     'shader-migration-mesh-lit-camera',
     'shader-migration-shaders-pragma',
     'shader-migration-inline-starters',
+    'shader-migration-classic-noise-merge',
 ]
 
 const VALID_MODES = new Set([
@@ -186,6 +187,7 @@ const MIGRATED_DSL_PAIRS = new Map([
     ['particles-dsl-before', 'particles-dsl-after'],
     ['mesh-camera-before', 'mesh-camera-after'],
     ['lit3d-camera-before', 'lit3d-camera-after'],
+    ['classic-noise-merge-before', 'classic-noise-merge-after'],
 ])
 
 const CATALOG_GLOBAL_EXAMPLES = new Map([

@@ -34,6 +34,7 @@ import { evaluateOscillator } from '../runtime/pipeline.js'
 import { viewMatrix } from '../scene/camera-contract.js'
 import { MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName, revisionOf } from './migration-entries.js'
 import { coerceDiscreteInt } from './discrete-int.js'
+import { stdEnums } from './std_enums.js'
 
 export { MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName }
 
@@ -156,7 +157,8 @@ const RULES = Object.freeze({
     moveEffects: (text, context) => migrateMoveEffects(text, context),
     discreteInts: (text) => migrateDiscreteInts(text),
     inputTextures: (text, context) => migrateInputTextures(text, context),
-    meshAndLitCamera: (text) => migrateMeshAndLitCamera(text)
+    meshAndLitCamera: (text) => migrateMeshAndLitCamera(text),
+    mergeClassicNoise: (text) => migrateMergeClassicNoise(text)
 })
 
 // ------------------------------------------------------------------ migrate
@@ -2524,6 +2526,490 @@ export function migrateMeshAndLitCamera(text) {
         })
     } else if (cameraStatements.length && !scene) {
         report.push({ kind: 'skipped', note: 'The program already declares its camera, so no camera statement is written.' })
+    }
+
+    return { source: applyEdits(parseable, edits, text, header), report }
+}
+
+// ---------------------------------------------- Revision 6: classic noise merge
+
+const CLASSIC_NOISE_ARG_NAMES = Object.freeze([
+    'type', 'octaves', 'xScale', 'yScale', 'ridges', 'wrap', 'seed',
+    'refractMode', 'refractAmt', 'loopOffset', 'loopScale', 'speed',
+    'kaleido', 'metric', 'colorMode', 'paletteMode', 'hueRotation', 'hueRange',
+    'palette', 'cyclePalette', 'rotatePalette', 'repeatPalette',
+    'paletteOffset', 'paletteAmp', 'paletteFreq', 'palettePhase'
+])
+
+const CLASSIC_NOISE_METRIC_NAMES = Object.freeze({
+    0: 'circle',
+    1: 'diamond',
+    2: 'hexagon',
+    3: 'octagon',
+    4: 'square',
+    5: 'triangle'
+})
+
+const CLASSIC_NOISE_UNSUPPORTED_PALETTE_PARAMS = Object.freeze([
+    'paletteOffset', 'paletteAmp', 'paletteFreq', 'palettePhase'
+])
+
+const CLASSIC_NOISE_PALETTE_PARAMS = new Set([
+    'palette', 'cyclePalette', 'rotatePalette', 'repeatPalette',
+    'paletteMode', 'paletteOffset', 'paletteAmp', 'paletteFreq', 'palettePhase'
+])
+
+const PALETTE_NAME_BY_INDEX = (() => {
+    const map = new Map()
+    for (const [name, entry] of Object.entries(stdEnums.palette ?? {})) {
+        if (entry && typeof entry.value === 'number') map.set(entry.value, name)
+    }
+    return map
+})()
+
+function plainNumberValue(src, astArg, item) {
+    if (!astArg || !item) return null
+    if (!isPlainNumberSpan(src.tokens, item.value, item.last)) return null
+    if (astArg.type === 'Number') return astArg.value
+    if (astArg.type === 'Unary' && astArg.arg?.type === 'Number') {
+        return astArg.op === '-' ? -astArg.arg.value : astArg.arg.value
+    }
+    return null
+}
+
+function enumIdentifierOf(node) {
+    if (!node) return null
+    if (node.type === 'Ident') return node.name
+    if (node.type === 'Member' && Array.isArray(node.path) && node.path.length > 0) {
+        return node.path[node.path.length - 1]
+    }
+    return null
+}
+
+/**
+ * Migrate `classicNoisedeck/noise` calls into `synth/noise` with chained
+ * `filter/refract`, `filter/kaleido` (static `speed: 0`), and `filter/palette`
+ * where those features were used (revision 6).
+ *
+ * - Calls resolving to `synth/noise` (or shadowed by a custom namespace) are
+ *   left untouched.
+ * - Omitted `colorMode` becomes explicit `colorMode: hsv` (classic default) so
+ *   it does not inherit `synth/noise`'s `rgb` default.
+ * - `xScale`/`yScale` become `scaleX`/`scaleY`; fractional numeric `speed`,
+ *   `kaleido`, `rotatePalette`, and `repeatPalette` coerce with the F11 integer
+ *   rule.
+ * - Unsupported dynamic `colorMode` or explicit non-default `paletteMode` /
+ *   palette coefficient overrides fail under M3, preserving the original
+ *   program byte-for-byte.
+ *
+ * @param {string} text
+ * @returns {{source: string, report: object[], failed?: boolean}}
+ */
+function migrateMergeClassicNoise(text) {
+    const header = readHeader(text)
+    const parseable = parseableText(text, header)
+    let ast
+    try {
+        ast = parse(lex(parseable))
+    } catch {
+        return { source: text, report: [] }
+    }
+
+    const src = new Source(parseable)
+    const searchOrder = ast.namespace?.searchOrder ?? []
+    const classicIdx = searchOrder.indexOf('classicNoisedeck')
+    const synthIdx = searchOrder.indexOf('synth')
+    const filterIdx = searchOrder.indexOf('filter')
+    const hasCustomBefore = (idx) => idx !== -1 && searchOrder.slice(0, idx).some(ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
+    const canBareSynth = synthIdx !== -1 && !hasCustomBefore(synthIdx)
+    const canBareFilter = filterIdx !== -1 && !hasCustomBefore(filterIdx)
+
+    const edits = []
+    const report = []
+    const failM3 = (line, inputName, value, conversion, note) => ({
+        source: text,
+        failed: true,
+        report: [...report, { kind: 'failed', effect: 'classicNoisedeck/noise', line, input: inputName, value, conversion, note }]
+    })
+
+    const targets = []
+    walkWithLets(ast, (node, lets) => {
+        if (node.type !== 'Call' || node.name !== 'noise') return
+        const callIndex = src.indexAt(node.loc)
+        if (callIndex === undefined) return
+        const span = src.args(callIndex)
+        if (!span) return
+
+        if (node.namespace?.fromOverride) {
+            if (node.namespace.name !== 'classicNoisedeck') return
+            const nsSpan = fromNamespaceSpan(src.tokens, callIndex)
+            if (!nsSpan) return
+            const fromClose = src.next(span.close)
+            if (src.tokens[fromClose]?.type !== 'RPAREN') return
+            targets.push({ node, callIndex, span, fromOverride: true, nsSpan, fromClose })
+            return
+        }
+
+        const prevTok = previousSignificant(src.tokens, callIndex)
+        const isChainHead = prevTok?.type !== 'DOT'
+        if (isChainHead && lets.has('noise')) return
+        if (classicIdx === -1) return
+        if (synthIdx !== -1 && synthIdx < classicIdx) return
+        if (hasCustomBefore(classicIdx)) return
+
+        targets.push({ node, callIndex, span, fromOverride: false })
+    })
+
+    if (!targets.length) return { source: text, report }
+
+    const formatFilterStep = (name, argsList) => {
+        const callText = `${name}(${argsList.join(', ')})`
+        return canBareFilter ? `.${callText}` : `.from(filter, ${callText})`
+    }
+
+    for (const target of targets) {
+        const { node, callIndex, span, fromOverride, nsSpan, fromClose } = target
+        const line = node.loc?.line ?? 1
+
+        // Bind both keyword and positional arguments to classicNoisedeck/noise's
+        // canonical parameter slots.
+        const kwNames = new Set(span.items.filter(i => i.name).map(i => i.name))
+        const unfilled = CLASSIC_NOISE_ARG_NAMES.filter(name => !kwNames.has(name))
+        const bound = new Map()
+        const itemParamNames = new Map()
+        let posIdx = 0
+        for (const item of span.items) {
+            let paramName
+            let astArg
+            if (item.name) {
+                paramName = item.name
+                astArg = node.kwargs?.[item.name]
+            } else {
+                const idx = posIdx++
+                paramName = unfilled[idx] ?? null
+                astArg = node.args?.[idx]
+            }
+            if (!paramName) {
+                return failM3(line, 'positional', src.valueText(item),
+                    'classicNoisedeck/noise positional argument',
+                    'classicNoisedeck/noise has an unrecognized positional argument; the original program is preserved.')
+            }
+            itemParamNames.set(item, paramName)
+            bound.set(paramName, { item, astArg, valueText: src.valueText(item), positional: !item.name })
+        }
+
+        // Resolve colorMode.
+        const cmEntry = bound.get('colorMode')
+        let resolvedColorMode = 'hsv' // classic default (6)
+        let isPaletteMode = false
+        if (cmEntry) {
+            const num = plainNumberValue(src, cmEntry.astArg, cmEntry.item)
+            const ident = num === null ? enumIdentifierOf(cmEntry.astArg) : null
+            if (num === 0 || ident === 'mono') {
+                resolvedColorMode = 'mono'
+            } else if (num === 1 || ident === 'linearRgb') {
+                resolvedColorMode = 'rgb'
+                report.push({
+                    kind: 'colorMode',
+                    line,
+                    effect: 'classicNoisedeck/noise',
+                    input: 'colorMode',
+                    from: cmEntry.valueText,
+                    to: 'rgb',
+                    note: 'Mapped classicNoisedeck/noise colorMode linearRgb to synth/noise rgb.'
+                })
+            } else if (num === 2 || ident === 'srgb') {
+                resolvedColorMode = 'srgb'
+            } else if (num === 3 || ident === 'oklab') {
+                resolvedColorMode = 'oklab'
+            } else if (num === 4 || ident === 'palette') {
+                resolvedColorMode = 'mono'
+                isPaletteMode = true
+            } else if (num === 5) {
+                resolvedColorMode = 'hsv'
+                report.push({
+                    kind: 'colorMode',
+                    line,
+                    effect: 'classicNoisedeck/noise',
+                    input: 'colorMode',
+                    from: '5',
+                    to: 'hsv',
+                    note: 'Mapped legacy unlisted classicNoisedeck/noise colorMode 5 to synth/noise hsv, matching the classic shader fallback.'
+                })
+            } else if (num === 6 || ident === 'hsv') {
+                resolvedColorMode = 'hsv'
+            } else {
+                return failM3(line, 'colorMode', cmEntry.valueText,
+                    'classicNoisedeck/noise colorMode -> synth/noise colorMode / palette chain',
+                    `classicNoisedeck/noise colorMode '${cmEntry.valueText}' is dynamic or unknown and cannot statically determine whether to chain filter/palette; the original program is preserved.`)
+            }
+        }
+
+        const chainSteps = []
+
+        // 1. Refraction -> .refract(amount: ...)
+        const refractModeEntry = bound.get('refractMode')
+        const refractAmtEntry = bound.get('refractAmt')
+        if (refractAmtEntry) {
+            const amtNum = plainNumberValue(src, refractAmtEntry.astArg, refractAmtEntry.item)
+            if (amtNum === null || amtNum !== 0) {
+                chainSteps.push(formatFilterStep('refract', [`amount: ${refractAmtEntry.valueText}`]))
+                if (refractModeEntry) {
+                    report.push({
+                        kind: 'droppedParam',
+                        line,
+                        effect: 'classicNoisedeck/noise',
+                        input: 'refractMode',
+                        value: refractModeEntry.valueText,
+                        note: 'Dropped classicNoisedeck/noise refractMode when chaining filter/refract.'
+                    })
+                }
+            }
+        }
+
+        // 2. Kaleidoscope -> .kaleido(sides: ..., [metric: ...,] speed: 0)
+        const kaleidoEntry = bound.get('kaleido')
+        const metricEntry = bound.get('metric')
+        if (kaleidoEntry) {
+            const kNum = plainNumberValue(src, kaleidoEntry.astArg, kaleidoEntry.item)
+            if (kNum === null || kNum > 1) {
+                let sidesText = kaleidoEntry.valueText
+                if (kNum !== null) {
+                    const coerced = coerceDiscreteInt(kNum, { min: 2, max: 32 })
+                    if (!coerced.ok) {
+                        return failM3(line, 'kaleido', kaleidoEntry.valueText,
+                            'classicNoisedeck/noise kaleido -> filter/kaleido sides',
+                            `classicNoisedeck/noise kaleido '${kaleidoEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
+                    }
+                    sidesText = String(coerced.value)
+                }
+                const kaleidoArgs = [`sides: ${sidesText}`]
+                if (metricEntry) {
+                    const mNum = plainNumberValue(src, metricEntry.astArg, metricEntry.item)
+                    const mText = mNum !== null && Object.prototype.hasOwnProperty.call(CLASSIC_NOISE_METRIC_NAMES, mNum)
+                        ? CLASSIC_NOISE_METRIC_NAMES[mNum]
+                        : metricEntry.valueText
+                    kaleidoArgs.push(`metric: ${mText}`)
+                }
+                kaleidoArgs.push('speed: 0')
+                chainSteps.push(formatFilterStep('kaleido', kaleidoArgs))
+            }
+        }
+
+        // 3. Palette -> .palette(index: ..., rotation: ..., [offset: ...,] [repeat: ...])
+        if (isPaletteMode) {
+            const paletteModeEntry = bound.get('paletteMode')
+            if (paletteModeEntry) {
+                const pmNum = plainNumberValue(src, paletteModeEntry.astArg, paletteModeEntry.item)
+                if (pmNum !== 3) {
+                    return failM3(line, 'paletteMode', paletteModeEntry.valueText,
+                        'classicNoisedeck/noise paletteMode -> filter/palette',
+                        `classicNoisedeck/noise explicit paletteMode '${paletteModeEntry.valueText}' has no filter/palette equivalent; the original program is preserved.`)
+                }
+            }
+            for (const coeff of CLASSIC_NOISE_UNSUPPORTED_PALETTE_PARAMS) {
+                const cEntry = bound.get(coeff)
+                if (cEntry) {
+                    return failM3(line, coeff, cEntry.valueText,
+                        `classicNoisedeck/noise ${coeff} -> filter/palette`,
+                        `classicNoisedeck/noise explicit ${coeff} has no filter/palette equivalent; the original program is preserved.`)
+                }
+            }
+
+            const paletteArgs = []
+            const palEntry = bound.get('palette')
+            if (!palEntry) {
+                paletteArgs.push('index: fiveG')
+            } else {
+                const pNum = plainNumberValue(src, palEntry.astArg, palEntry.item)
+                if (pNum !== null) {
+                    const pName = PALETTE_NAME_BY_INDEX.get(pNum)
+                    if (!pName) {
+                        return failM3(line, 'palette', palEntry.valueText,
+                            'classicNoisedeck/noise palette -> filter/palette index',
+                            `classicNoisedeck/noise palette index '${palEntry.valueText}' is out of range; the original program is preserved.`)
+                    }
+                    paletteArgs.push(`index: ${pName}`)
+                } else {
+                    paletteArgs.push(`index: ${palEntry.valueText}`)
+                }
+            }
+
+            const cycleEntry = bound.get('cyclePalette')
+            if (!cycleEntry) {
+                paletteArgs.push('rotation: fwd')
+            } else {
+                const cNum = plainNumberValue(src, cycleEntry.astArg, cycleEntry.item)
+                const cIdent = cNum === null ? enumIdentifierOf(cycleEntry.astArg) : null
+                if (cNum === 0 || cIdent === 'off') paletteArgs.push('rotation: none')
+                else if (cNum === 1 || cIdent === 'forward') paletteArgs.push('rotation: fwd')
+                else if (cNum === -1 || cIdent === 'backward') paletteArgs.push('rotation: back')
+                else paletteArgs.push(`rotation: ${cycleEntry.valueText}`)
+            }
+
+            const rotPalEntry = bound.get('rotatePalette')
+            if (rotPalEntry) {
+                const rNum = plainNumberValue(src, rotPalEntry.astArg, rotPalEntry.item)
+                if (rNum !== null) {
+                    const coerced = coerceDiscreteInt(rNum, { min: 0, max: 100 })
+                    if (!coerced.ok) {
+                        return failM3(line, 'rotatePalette', rotPalEntry.valueText,
+                            'classicNoisedeck/noise rotatePalette -> filter/palette offset',
+                            `classicNoisedeck/noise rotatePalette '${rotPalEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
+                    }
+                    paletteArgs.push(`offset: ${coerced.value}`)
+                } else {
+                    paletteArgs.push(`offset: ${rotPalEntry.valueText}`)
+                }
+            }
+
+            const repPalEntry = bound.get('repeatPalette')
+            if (repPalEntry) {
+                const rpNum = plainNumberValue(src, repPalEntry.astArg, repPalEntry.item)
+                if (rpNum !== null) {
+                    const coerced = coerceDiscreteInt(rpNum, { min: 1, max: 10 })
+                    if (!coerced.ok) {
+                        return failM3(line, 'repeatPalette', repPalEntry.valueText,
+                            'classicNoisedeck/noise repeatPalette -> filter/palette repeat',
+                            `classicNoisedeck/noise repeatPalette '${repPalEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
+                    }
+                    paletteArgs.push(`repeat: ${coerced.value}`)
+                } else {
+                    paletteArgs.push(`repeat: ${repPalEntry.valueText}`)
+                }
+            }
+
+            chainSteps.push(formatFilterStep('palette', paletteArgs))
+        }
+
+        // Validate/coerce speed if literal float.
+        let coercedSpeedText = null
+        const speedEntry = bound.get('speed')
+        if (speedEntry) {
+            const sNum = plainNumberValue(src, speedEntry.astArg, speedEntry.item)
+            if (sNum !== null) {
+                const coerced = coerceDiscreteInt(sNum, { min: -100, max: 100 })
+                if (!coerced.ok) {
+                    return failM3(line, 'speed', speedEntry.valueText,
+                        'classicNoisedeck/noise speed -> synth/noise speed (int)',
+                        `classicNoisedeck/noise speed '${speedEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
+                }
+                const nextText = String(coerced.value)
+                if (nextText !== speedEntry.valueText) {
+                    coercedSpeedText = nextText
+                    report.push({
+                        kind: 'discreteInt',
+                        line,
+                        effect: 'synth.noise',
+                        param: 'speed',
+                        from: sNum,
+                        to: coerced.value,
+                        note: `Migrated classicNoisedeck.noise speed from ${sNum} to ${coerced.value}.`
+                    })
+                }
+            }
+        }
+
+        // Rebuild noise(...) argument list preserving original formatting/comments.
+        const droppedParams = new Set([
+            'refractMode', 'refractAmt', 'kaleido', 'metric',
+            ...CLASSIC_NOISE_PALETTE_PARAMS
+        ])
+        const argTexts = []
+        let wroteColorMode = false
+        for (const item of span.items) {
+            const paramName = itemParamNames.get(item)
+            if (droppedParams.has(paramName)) continue
+            const lead = src.leadText(item)
+            if (paramName === 'xScale') {
+                argTexts.push(`${lead}scaleX: ${src.valueText(item)}`)
+                report.push({
+                    kind: 'renameParam',
+                    line,
+                    op: 'classicNoisedeck.noise',
+                    from: 'xScale',
+                    to: 'scaleX',
+                    note: "Renamed 'xScale' to 'scaleX' on classicNoisedeck.noise."
+                })
+            } else if (paramName === 'yScale') {
+                argTexts.push(`${lead}scaleY: ${src.valueText(item)}`)
+                report.push({
+                    kind: 'renameParam',
+                    line,
+                    op: 'classicNoisedeck.noise',
+                    from: 'yScale',
+                    to: 'scaleY',
+                    note: "Renamed 'yScale' to 'scaleY' on classicNoisedeck.noise."
+                })
+            } else if (paramName === 'colorMode') {
+                argTexts.push(`${lead}colorMode: ${resolvedColorMode}`)
+                wroteColorMode = true
+            } else if (paramName === 'speed' && coercedSpeedText !== null) {
+                argTexts.push(`${lead}speed: ${coercedSpeedText}`)
+            } else if (!item.name) {
+                argTexts.push(`${lead}${paramName}: ${src.valueText(item)}`)
+            } else {
+                argTexts.push(src.slice(item.lead, item.last))
+            }
+        }
+        if (!wroteColorMode) {
+            argTexts.push(`colorMode: ${resolvedColorMode}`)
+        }
+
+        const openEnd = src.end(span.open)
+        const closeStart = src.start(span.close)
+        let rebuiltArgs
+        if (argTexts.length === 0) {
+            rebuiltArgs = '()'
+        } else if (span.items.length === 0) {
+            rebuiltArgs = `(${argTexts.join(', ')})`
+        } else {
+            const first = span.items[0]
+            const last = span.items[span.items.length - 1]
+            const prefix = parseable.slice(openEnd, src.start(first.lead))
+            const suffix = parseable.slice(src.end(last.last), closeStart)
+            let separator = ', '
+            if (span.items.length > 1) {
+                const between = parseable.slice(src.end(first.last), src.start(span.items[1].lead))
+                separator = between.trim() === ',' ? between : (prefix.includes('\n') ? `,\n${indentOf(prefix)}` : ', ')
+            } else if (prefix.includes('\n')) {
+                separator = `,\n${indentOf(prefix)}`
+            }
+            rebuiltArgs = `(${prefix}${argTexts.join(separator)}${suffix})`
+        }
+
+        const chainSuffix = chainSteps.join('')
+        if (fromOverride) {
+            const nsBefore = parseable.slice(src.end(nsSpan.nsEnd), src.start(callIndex))
+            const afterNoise = parseable.slice(src.end(span.close), src.end(fromClose))
+            edits.push({
+                start: src.start(nsSpan.nsStart),
+                end: src.end(fromClose),
+                text: `synth${nsBefore}noise${rebuiltArgs}${afterNoise}${chainSuffix}`
+            })
+        } else if (canBareSynth) {
+            edits.push({
+                start: src.start(callIndex),
+                end: src.end(span.close),
+                text: `noise${rebuiltArgs}${chainSuffix}`
+            })
+        } else {
+            edits.push({
+                start: src.start(callIndex),
+                end: src.end(span.close),
+                text: `from(synth, noise${rebuiltArgs})${chainSuffix}`
+            })
+        }
+
+        report.push({
+            kind: 'mergeEffect',
+            line,
+            from: 'classicNoisedeck.noise',
+            to: 'synth.noise',
+            note: chainSteps.length
+                ? `Merged classicNoisedeck.noise into synth.noise with chained ${chainSteps.join('')}.`
+                : 'Merged classicNoisedeck.noise into synth.noise.'
+        })
     }
 
     return { source: applyEdits(parseable, edits, text, header), report }

@@ -1152,4 +1152,25 @@ test('awaiting upstream substitution never substitutes a renderer or camera and 
         }),
         false,
     )
+
+    // expectedFailures.framing ratchet semantics in renderProblems:
+    // a listed case must fail IoU (if it passes, the ratchet fails); unlisted
+    // cases and structural defects always fail; unknown listed IDs fail.
+    const rfCheck = { backends: ['webgl2'], resolutions: [[64, 64]], coverageIntersectionOverUnion: 0.98 }
+    const rfCases = [
+        { ids: [{ id: 'case/a' }], exempt: [], coverage: [{ renderer: 'pointsBillboardRender', line: 1, mode: 'perspective' }] },
+        { ids: [{ id: 'case/b' }], exempt: [], coverage: [{ renderer: 'pointsBillboardRender', line: 1, mode: 'perspective' }] },
+    ]
+    const rfPassing = new Map([
+        ['case/a', { 'webgl2:64x64': [{ renderer: 'pointsBillboardRender', lit1: 100, lit2: 100, inter: 100, uni: 100, iou: 1.0 }] }],
+        ['case/b', { 'webgl2:64x64': [{ renderer: 'pointsBillboardRender', lit1: 100, lit2: 100, inter: 100, uni: 100, iou: 1.0 }] }],
+    ])
+    const rfCaseBLowIou = new Map([
+        ['case/a', { 'webgl2:64x64': [{ renderer: 'pointsBillboardRender', lit1: 100, lit2: 100, inter: 100, uni: 100, iou: 1.0 }] }],
+        ['case/b', { 'webgl2:64x64': [{ renderer: 'pointsBillboardRender', lit1: 100, lit2: 100, inter: 40, uni: 160, iou: 0.25 }] }],
+    ])
+    assert.deepEqual(renderProblems(rfCases, rfCaseBLowIou, rfCheck, ['case/b']), [])
+    assert.ok(renderProblems(rfCases, rfCaseBLowIou, rfCheck, []).some(p => /case\/b/.test(p) && /IoU/.test(p)))
+    assert.ok(renderProblems(rfCases, rfPassing, rfCheck, ['case/b']).some(p => /case\/b/.test(p) && /stale/.test(p)))
+    assert.ok(renderProblems(rfCases, rfPassing, rfCheck, ['case/unknown']).some(p => /case\/unknown/.test(p)))
 })

@@ -1,5 +1,5 @@
 {
-  "case": "shaders/effects/classicNoisedeck/splat/parity-case.json",
+  "case": "shaders/tests/fixtures/wide-gamut/cases/parity/classicNoisedeck-splat.json",
   "resolution": [
     64,
     64

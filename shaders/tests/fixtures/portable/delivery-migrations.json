@@ -19,6 +19,9 @@
     "render/renderLandscape3d",
     "synth3d/heightmap3d"
   ],
+  "retiredReferenceIds": [
+    "classicNoisedeck/noise"
+  ],
   "requiredCapability": {
     "capability": "noisemaker/program-camera",
     "version": 1

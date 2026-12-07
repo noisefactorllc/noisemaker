@@ -136,7 +136,7 @@ test('only the rules after a program\'s revision run, and the directive takes th
 })
 
 test('MIGRATION_REVISION is the highest entry revision, the entries are frozen, and both entry points export the module', () => {
-    assert.equal(MIGRATION_REVISION, 5)
+    assert.equal(MIGRATION_REVISION, 6)
     assert.equal(Math.max(...MIGRATION_ENTRIES.map(e => e.revision)), MIGRATION_REVISION)
     assert.ok(Object.isFrozen(MIGRATION_ENTRIES) && MIGRATION_ENTRIES.every(Object.isFrozen))
     for (const index of [langIndex, engineIndex]) {
@@ -625,11 +625,11 @@ test('revision 2 moves each of the five classicNoisedeck effects without changin
 })
 
 test('revision 2 preserves namespace priority, custom namespaces, and local shadowing', () => {
-    // Remaining classicNoisedeck effects keep their namespace when classicNoisedeck precedes synth.
+    // Classic noise migrates to synth/noise at revision 6 while kaleido moves to filter at revision 2.
     const priority = migrate('search classicNoisedeck, synth\nnoise(seed: 1).kaleido(seed: 2).write(o0)\nrender(o0)')
     assert.equal(
         priority.source,
-        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\nnoise(seed: 1).from(filter, kaleido(seed: 2)).write(o0)\nrender(o0)`
+        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\nnoise(seed: 1, colorMode: hsv).from(filter, kaleido(seed: 2)).write(o0)\nrender(o0)`
     )
 
     // When the target namespace is already in search with no custom namespace before it, no wrapper is needed.
@@ -640,11 +640,11 @@ test('revision 2 preserves namespace priority, custom namespaces, and local shad
     )
     assert.deepEqual(alreadyInSearch.report, [])
 
-    // A custom namespace between classicNoisedeck and filter still requires from(filter, ...).
+    // A custom namespace between classicNoisedeck and filter still requires from(filter, ...), and absent synth wraps noise in from(synth, ...).
     const customBetween = migrate('search classicNoisedeck, user, filter\nnoise().kaleido().write(o0)\nrender(o0)')
     assert.equal(
         customBetween.source,
-        `search classicNoisedeck, user, filter\nmigration ${MIGRATION_REVISION}\nnoise().from(filter, kaleido()).write(o0)\nrender(o0)`
+        `search classicNoisedeck, user, filter\nmigration ${MIGRATION_REVISION}\nfrom(synth, noise(colorMode: hsv)).from(filter, kaleido()).write(o0)\nrender(o0)`
     )
 
     // A custom namespace before classicNoisedeck may define the same leaf: append the core namespace after classicNoisedeck.
@@ -844,5 +844,98 @@ test('revision 5 fails meshRender migration under M3 when another renderer in th
         assert.ok(failed, `${label}: report must include an M3 failure entry`)
         assert.equal(failed.renderer, 'render/meshRender', `${label}: failure names render/meshRender`)
         assert.equal(failed.value, expectedConflict, `${label}: failure names ${expectedConflict}`)
+    }
+})
+
+// ---------------------------------------------- Revision 6: classic noise merge
+
+test('revision 6 merges classicNoisedeck/noise into synth/noise and leaves synth/noise untouched', () => {
+    // Shared name: synth first in search keeps synth/noise untouched.
+    const coreOnly = 'search synth, classicNoisedeck, filter\nnoise(scaleX: 50, scaleY: 50, colorMode: rgb).write(o0)\nrender(o0)'
+    const coreRes = migrate(coreOnly)
+    assert.equal(
+        coreRes.source,
+        `search synth, classicNoisedeck, filter\nmigration ${MIGRATION_REVISION}\nnoise(scaleX: 50, scaleY: 50, colorMode: rgb).write(o0)\nrender(o0)`
+    )
+    assert.deepEqual(coreRes.report, [])
+
+    // Classic first in search: omitted colorMode becomes explicit hsv, xScale/yScale rename, fractional speed rounds.
+    const classicSearch = 'search classicNoisedeck, synth, filter\nnoise(xScale: 40, yScale: 60, speed: 64.75, ridges: true).write(o0)\nrender(o0)'
+    const classicRes = migrate(classicSearch)
+    assert.equal(
+        classicRes.source,
+        `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(scaleX: 40, scaleY: 60, speed: 65, ridges: true, colorMode: hsv).write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(classicRes.source).changed, false)
+    assert.ok(classicRes.report.some(e => e.kind === 'mergeEffect' && e.from === 'classicNoisedeck.noise' && e.to === 'synth.noise'))
+    assert.ok(classicRes.report.some(e => e.kind === 'renameParam' && e.from === 'xScale' && e.to === 'scaleX'))
+    assert.ok(classicRes.report.some(e => e.kind === 'renameParam' && e.from === 'yScale' && e.to === 'scaleY'))
+    assert.ok(classicRes.report.some(e => e.kind === 'discreteInt' && e.param === 'speed' && e.from === 64.75 && e.to === 65))
+
+    // Explicit from(classicNoisedeck, noise(...)) migrates even when synth precedes classicNoisedeck.
+    const explicitFrom = 'search synth, filter, classicNoisedeck\nfrom(classicNoisedeck, noise(xScale: 20, yScale: 30, refractMode: topology, refractAmt: 35, kaleido: 6, metric: 2, colorMode: palette, palette: afterimage, rotatePalette: 12.6, repeatPalette: 3)).write(o0)\nrender(o0)'
+    const fromRes = migrate(explicitFrom)
+    assert.equal(
+        fromRes.source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nfrom(synth, noise(scaleX: 20, scaleY: 30, colorMode: mono)).refract(amount: 35).kaleido(sides: 6, metric: hexagon, speed: 0).palette(index: afterimage, rotation: fwd, offset: 13, repeat: 3).write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(fromRes.source).changed, false)
+
+    // Without synth or filter in search, wraps noise in from(synth, ...) and chained steps in .from(filter, ...).
+    const bareClassic = 'search classicNoisedeck\nnoise(refractAmt: 25, kaleido: 4, colorMode: 4).write(o0)\nrender(o0)'
+    const bareRes = migrate(bareClassic)
+    assert.equal(
+        bareRes.source,
+        `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nfrom(synth, noise(colorMode: mono)).from(filter, refract(amount: 25)).from(filter, kaleido(sides: 4, speed: 0)).from(filter, palette(index: fiveG, rotation: fwd)).write(o0)\nrender(o0)`
+    )
+
+    // Off values (refractAmt: 0, kaleido: 1) emit no chained filters; legacy colorMode: 5 maps to hsv with a report note.
+    const offAndLegacy5 = 'search classicNoisedeck, synth, filter\nnoise(palette: seventiesShirt, refractAmt: 0, kaleido: 1, colorMode: 5).write(o0)\nrender(o0)'
+    const legacy5Res = migrate(offAndLegacy5)
+    assert.equal(
+        legacy5Res.source,
+        `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(colorMode: hsv).write(o0)\nrender(o0)`
+    )
+    assert.ok(legacy5Res.report.some(e => e.kind === 'colorMode' && e.from === '5' && e.to === 'hsv'))
+
+    // Bound refractAmt and bound speed survive migration cleanly.
+    const bound = 'search synth, filter, classicNoisedeck\nlet o = osc(type: oscKind.noise, max: 0.3)\nlet a = audio(band: 1, min: 9.5, max: 32.3)\nfrom(classicNoisedeck, noise(refractAmt: o, speed: a, colorMode: srgb)).write(o0)\nrender(o0)'
+    const boundRes = migrate(bound)
+    assert.equal(
+        boundRes.source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nlet o = osc(type: oscKind.noise, max: 0.3)\nlet a = audio(band: 1, min: 9.5, max: 32.3)\nfrom(synth, noise(speed: a, colorMode: srgb)).refract(amount: o).write(o0)\nrender(o0)`
+    )
+
+    // Repeated classic calls and mixed classic + core noise calls in one program migrate independently.
+    const mixed = 'search synth, filter, classicNoisedeck\nfrom(classicNoisedeck, noise(xScale: 10, yScale: 20)).write(o0)\nnoise(scaleX: 30, scaleY: 40, colorMode: rgb).write(o1)\nfrom(classicNoisedeck, noise(refractAmt: 20, kaleido: 4)).write(o2)\nrender(o0)'
+    const mixedRes = migrate(mixed)
+    assert.equal(
+        mixedRes.source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nfrom(synth, noise(scaleX: 10, scaleY: 20, colorMode: hsv)).write(o0)\nnoise(scaleX: 30, scaleY: 40, colorMode: rgb).write(o1)\nfrom(synth, noise(colorMode: hsv)).refract(amount: 20).kaleido(sides: 4, speed: 0).write(o2)\nrender(o0)`
+    )
+    assert.equal(migrate(mixedRes.source).changed, false)
+
+    // shaders 1 pragma skips revision 6.
+    const pragma1 = 'search classicNoisedeck\nshaders 1\nnoise(xScale: 50).write(o0)\nrender(o0)'
+    assert.equal(migrate(pragma1).changed, false)
+    assert.equal(migrate(pragma1).source, pragma1)
+})
+
+test('revision 6 fails classicNoisedeck/noise migration under M3 for unsupported dynamic colorMode or palette overrides', () => {
+    const unsupported = [
+        ['dynamic colorMode', 'search classicNoisedeck, synth, filter\nnoise(colorMode: pick(mono, palette)).write(o0)\nrender(o0)', 'colorMode'],
+        ['non-default paletteMode', 'search classicNoisedeck, synth, filter\nnoise(colorMode: palette, paletteMode: 1).write(o0)\nrender(o0)', 'paletteMode'],
+        ['explicit paletteOffset', 'search classicNoisedeck, synth, filter\nnoise(colorMode: palette, paletteOffset: [0.5, 0.5, 0.5]).write(o0)\nrender(o0)', 'paletteOffset'],
+        ['out-of-range numeric palette', 'search classicNoisedeck, synth, filter\nnoise(colorMode: 4, palette: 999).write(o0)\nrender(o0)', 'palette']
+    ]
+    for (const [label, src, expectedInput] of unsupported) {
+        const res = migrate(src)
+        assert.equal(res.source, src, `${label}: original program must be preserved`)
+        assert.equal(res.changed, false, `${label}: changed must be false`)
+        assert.deepEqual(res.revision, { from: 0, to: 0 }, `${label}: revision must not advance`)
+        const failed = res.report.find(e => e.kind === 'failed')
+        assert.ok(failed, `${label}: report must include an M3 failure`)
+        assert.equal(failed.effect, 'classicNoisedeck/noise')
+        assert.equal(failed.input, expectedInput)
     }
 })

@@ -194,14 +194,51 @@ export default new Effect({
         "colorMode": {
             "type": "int",
             "default": 1,
-            "uniform": "colorMode",
+            "define": "COLOR_MODE",
             "choices": {
                 "mono": 0,
-                "rgb": 1
+                "rgb": 1,
+                "srgb": 2,
+                "oklab": 3,
+                "hsv": 4
             },
             "ui": {
                 "label": "color mode",
                 "control": "dropdown"
+            }
+        },
+        "hueRotation": {
+            "type": "float",
+            "default": 179,
+            "uniform": "hueRotation",
+            "min": 0,
+            "max": 360,
+            "ui": {
+                "label": "hue rotate",
+                "control": "slider",
+                "enabledBy": {
+                    "param": "colorMode",
+                    "in": [
+                        2,
+                        3,
+                        4
+                    ]
+                }
+            }
+        },
+        "hueRange": {
+            "type": "float",
+            "default": 25,
+            "uniform": "hueRange",
+            "min": 0,
+            "max": 100,
+            "ui": {
+                "label": "hue range",
+                "control": "slider",
+                "enabledBy": {
+                    "param": "colorMode",
+                    "eq": 4
+                }
             }
         }
     },
@@ -260,9 +297,13 @@ export default new Effect({
             "slot": 3,
             "components": "y"
         },
-        "colorMode": {
+        "hueRotation": {
             "slot": 3,
             "components": "z"
+        },
+        "hueRange": {
+            "slot": 3,
+            "components": "w"
         },
         "tileOffset": {
             "slot": 4,

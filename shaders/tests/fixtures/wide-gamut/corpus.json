@@ -326,7 +326,7 @@
     },
     {
       "id": "parity/classicNoisedeck/effects",
-      "case": "shaders/effects/classicNoisedeck/effects/parity-case.json",
+      "case": "shaders/tests/fixtures/wide-gamut/cases/parity/classicNoisedeck-effects.json",
       "caseSha256": "14ad3178524d61f05c0ffc7c8265e166897fd01c054b65dad792baae2b825b90",
       "comparison": [
         "surface-pin"
@@ -411,7 +411,7 @@
     },
     {
       "id": "parity/classicNoisedeck/glitch",
-      "case": "shaders/effects/classicNoisedeck/glitch/parity-case.json",
+      "case": "shaders/tests/fixtures/wide-gamut/cases/parity/classicNoisedeck-glitch.json",
       "caseSha256": "3cff8885d873b41d0c5ba8e753a72cd905c59ffe38ebb1ddd343ccca8ef2aacd",
       "comparison": [
         "surface-pin"
@@ -585,7 +585,7 @@
     },
     {
       "id": "parity/classicNoisedeck/noise",
-      "case": "shaders/effects/classicNoisedeck/noise/parity-case.json",
+      "case": "shaders/tests/fixtures/wide-gamut/cases/parity/classicNoisedeck-noise.json",
       "caseSha256": "1629373831db15fcc74d50d3f37cb46617cc8e28cc85f2fbd4daa202574b8f72",
       "comparison": [
         "surface-pin"
@@ -842,7 +842,7 @@
     },
     {
       "id": "parity/classicNoisedeck/splat",
-      "case": "shaders/effects/classicNoisedeck/splat/parity-case.json",
+      "case": "shaders/tests/fixtures/wide-gamut/cases/parity/classicNoisedeck-splat.json",
       "caseSha256": "3470e55e1ec33309ed8eaceda2f27d84481f4a61c233a72cc96b2632596cbefb",
       "comparison": [
         "surface-pin"
@@ -4858,7 +4858,7 @@
     {
       "id": "parity/points/heightGrid",
       "case": "shaders/effects/points/heightGrid/parity-case.json",
-      "caseSha256": "30caec33e06b9aa772a4e94415f656a7178158523c4e7fc50db85b15f7d5460b",
+      "caseSha256": "b89ba61d803f053da6ffb78bf62320a84a04ae98673d8e705e7de19403ead3a7",
       "comparison": [
         "surface-pin"
       ],
@@ -5189,7 +5189,7 @@
     {
       "id": "parity/render/meshRender",
       "case": "shaders/effects/render/meshRender/parity-case.json",
-      "caseSha256": "f48a66ce0c29f8fb6b420942a4356aae25bc2292c43cdbc64005d385d95000e9",
+      "caseSha256": "3a17585f49aa06eb9c0cbcc65fe6a3bb273a214ed50794986ad33279e7588de3",
       "comparison": [
         "surface-pin"
       ],
@@ -5233,7 +5233,7 @@
     {
       "id": "parity/render/pointsBillboardRender",
       "case": "shaders/effects/render/pointsBillboardRender/parity-case.json",
-      "caseSha256": "d2f7a636cfd77ed214974be5510906b1d87f7e55534bc0a37954b97dcb93b119",
+      "caseSha256": "d24b4b4b737a3fa0b831bfc6e55c5a3533d9b7942e2a2cd3b8e226f45ae57f96",
       "comparison": [
         "surface-pin"
       ],
@@ -5323,7 +5323,7 @@
     {
       "id": "parity/render/pointsRender",
       "case": "shaders/effects/render/pointsRender/parity-case.json",
-      "caseSha256": "dbc240bc795528fad05d0cb64cdc6dd2388b855d920f3201279c63927f12ea82",
+      "caseSha256": "caaddb9f0e91c7b9df3102ac3d7ca3fdf8588843ab351c6e9cd1ca6c843b162d",
       "comparison": [
         "surface-pin"
       ],
@@ -5494,7 +5494,7 @@
     {
       "id": "parity/render/renderLandscape3d",
       "case": "shaders/effects/render/renderLandscape3d/parity-case.json",
-      "caseSha256": "725d68e36840eda64885f15d012898ee0dfaacccfeadef75910da12712327c1a",
+      "caseSha256": "d9fe74bb1682122a407e14ac561f00c0dde99a713d1e732630fb5f23485117d9",
       "comparison": [
         "surface-pin"
       ],
@@ -6790,7 +6790,7 @@
     {
       "id": "parity/synth3d/heightmap3d",
       "case": "shaders/effects/synth3d/heightmap3d/parity-case.json",
-      "caseSha256": "42b42936463b2e86760d5891fd37129ee0669ab6c831e67f99422da22f708d9d",
+      "caseSha256": "1430a1bf81c0462359ad4a19ad1eb8aee5f03f406e76e2f8945edf366e13e26c",
       "comparison": [
         "surface-pin"
       ],
@@ -19621,7 +19621,7 @@
     {
       "id": "curated/0c4dkw",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/0c4dkw.json",
-      "caseSha256": "e1149e46ac1512f937edad9d81bbab9e0297fd51b811043ce3e607393b3e2396",
+      "caseSha256": "17ef1bd787487df182606e82cc02f552bb154887d3b56be840a162f3888d043b",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -19698,7 +19698,7 @@
     {
       "id": "curated/0ilhtg",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/0ilhtg.json",
-      "caseSha256": "5efe0c5bfc00216a6c40c2543165290adf657900a8702df249f9dc7c017aabf0",
+      "caseSha256": "e065bf4461bbedc6b17a73075e496427fd72aee7de6189dc853089da51d39af1",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -19820,7 +19820,7 @@
     {
       "id": "curated/1d6lhg",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/1d6lhg.json",
-      "caseSha256": "8f9d1a17d21ee1da76c420090978c0bbad8f3e7928b52be3cd1106f3267238cc",
+      "caseSha256": "7c6691454c0ba0761473d8dc6cc7fed56117ce40e100b7cf5c34cbfe85d6ae53",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -19891,7 +19891,7 @@
     {
       "id": "curated/1feolq",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/1feolq.json",
-      "caseSha256": "bede83b6fe522e1a0ca8cb2d3779d0db26f74ceb6e081f4bed92cb23607e5094",
+      "caseSha256": "97aad49accdf658a1495f5ba1d651d623ec49bbf0af311671c4e677447416497",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -20410,7 +20410,7 @@
     {
       "id": "curated/6l1kka",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/6l1kka.json",
-      "caseSha256": "8c02c129342dc06aeab31780e37f9b34cf05aa4e625f5ea865defe3b6fbc8af7",
+      "caseSha256": "b44de0775c4a1cac006325105d3c43379e4393ce70a24a6d769a72455ce13ea8",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -21504,7 +21504,7 @@
     {
       "id": "curated/ang8ua",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/ang8ua.json",
-      "caseSha256": "3cccc7867ac80e4e20a1fb2fd0bc93a1fbe1da81b062d0f261c7360218bc6cbc",
+      "caseSha256": "1b1fbfa26ff581aee4c8e7000dc579a197a21277daf8f417db2b1a4b0bef4c78",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -21553,7 +21553,7 @@
     {
       "id": "curated/awb68w",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/awb68w.json",
-      "caseSha256": "f9be88f25ed10fff86e2724812cdbe34164904c36a66f5e3f9b8df0550b53e3c",
+      "caseSha256": "6fac85a41ae03ed9602cd4a158ef2c5128bf8490b0ed77e82b1e7f13319daecb",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -21864,7 +21864,7 @@
     {
       "id": "curated/bcmajw",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/bcmajw.json",
-      "caseSha256": "0eec049fc7f0d0bf427aa08cd9bdc007895e2432e65d7cf7a5cc8fa60e25de9e",
+      "caseSha256": "da9f810686ebc44fab2ed1c2d1bcec58b46669f6bafaa46ce9f40e03908345f1",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -22291,7 +22291,7 @@
     {
       "id": "curated/cixssg",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/cixssg.json",
-      "caseSha256": "8d491cc0de0b84097b30d8ef26692333cb9af566318668ac086177a05f501276",
+      "caseSha256": "0558e7b7d534a28ddd375109f06b97ea16209fd26f1e82838bcc9dbdf166ec3b",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -22470,7 +22470,7 @@
     {
       "id": "curated/ctcojq",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/ctcojq.json",
-      "caseSha256": "26a2e764a62edbd83d3e4063e4f3be7da6a7b0d91cc26f98c14665cd378014dc",
+      "caseSha256": "32ee8e0bb00e53d21d74ee8f4cde94d1ce95e15a05f0fd4b0b915c7f2a6fac55",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -22890,7 +22890,7 @@
     {
       "id": "curated/e0ukeq",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/e0ukeq.json",
-      "caseSha256": "6df17c695c00557d3ef0ebb9383254ed5ad4309d2310d6de82c055399351eaae",
+      "caseSha256": "0d9582c0b59c08f1635e2e318b83904cfca9d0e2699c31acf5cd21aaed3d63ee",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -23681,7 +23681,7 @@
     {
       "id": "curated/hrvwkw",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/hrvwkw.json",
-      "caseSha256": "13b0d63f85f3cd46ae536a3b270a1191520a9c83bd7cbada3bb51cb468e6b3a1",
+      "caseSha256": "d8823b2d149592f0e4fb3e3b3a7c69f9857fa912eff07c6f9b169216bc6496b9",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -23760,7 +23760,7 @@
     {
       "id": "curated/hufdlq",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/hufdlq.json",
-      "caseSha256": "79f023bcc124999a93ad0b6f9c6afd810b65e6ce107f06759ef1bd1711305cca",
+      "caseSha256": "0b9a11fd1c4793329247a6de5259bd6cf42dfc8303e4a2479e3a3f4c3a3dc44d",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -23934,7 +23934,7 @@
     {
       "id": "curated/ifefxg",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/ifefxg.json",
-      "caseSha256": "1c19aa32653f71ca24cf0098a959e7501e922fd56b7a81f2081f845ff2fb48b0",
+      "caseSha256": "c40394252228f06a477330a7e87b3d2d8ca1177aa6853e5d039a154eb6408c01",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -24365,7 +24365,7 @@
     {
       "id": "curated/k3mmgw",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/k3mmgw.json",
-      "caseSha256": "12302d6b52da1f507d4f4e4d5b5c216e2580d134987e13a5bda6374a118a6644",
+      "caseSha256": "45a8d27940c5c2f21a583b6b3196a817bc54bd9203d80fa8db3c5ab69852685a",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -24723,7 +24723,7 @@
     {
       "id": "curated/l2eraa",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/l2eraa.json",
-      "caseSha256": "ac19f00c906ddc5dc00949dcafc09607ef37f7f8f3ef8cee9e76488988b59f7a",
+      "caseSha256": "40e01e9882422bcf6c4fd33eccb936f93301969b23d64f4769d78af2f66c0687",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -24903,7 +24903,7 @@
     {
       "id": "curated/lltbbg",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/lltbbg.json",
-      "caseSha256": "728650eccb44d5eaea69674c91596b55ab1f55a5fb1318adc03f6bde47e90144",
+      "caseSha256": "8f5efc06e145699d765fbe074124826ce6f7d4014782f14f4ee43e2c7505badb",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -25232,7 +25232,7 @@
     {
       "id": "curated/o-ew7q",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/o-ew7q.json",
-      "caseSha256": "8333445ec774c55fe1ba1503ac8adfc1b17ab7882df3461aaeca440d4e6d9d9f",
+      "caseSha256": "ae845f4c424b31fce5f479a65c3244450816bf1f0278ca429856a16079fe978f",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -26080,7 +26080,7 @@
     {
       "id": "curated/pycg",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/pycg.json",
-      "caseSha256": "351c3c46be0b4f0c9b6c09a35cfaa89125dfac7c8237363037075f1cf0cc6959",
+      "caseSha256": "70b8a3f16c8047a22b3326c3d8d59ea817d39f51d40ec35b1f09f8023fcd6b92",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -26143,7 +26143,7 @@
     {
       "id": "curated/qozv9q",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/qozv9q.json",
-      "caseSha256": "d0995802f799106a56103e08e64b6089d771f8174dcc9ee60094da954a447291",
+      "caseSha256": "8663048ef9b5956928332af059c849195821b8b2b3ec8b04cfb7ffe5c4eeaee7",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -26719,7 +26719,7 @@
     {
       "id": "curated/rql4dq",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/rql4dq.json",
-      "caseSha256": "5537c4e8344be25aa6bb7a4e101f1055d4525e7cf3c5469d381e4e16b43344bb",
+      "caseSha256": "ee7a3435718d0c851f039b829cfda5c65ed9893d94d47b6decdc4c9e55ddbce6",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -26791,7 +26791,7 @@
     {
       "id": "curated/rwn-mq",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/rwn-mq.json",
-      "caseSha256": "1de1cc98187a60b1fa64ead43b5437a77aeed8e88173019668acb09000559075",
+      "caseSha256": "e15a8c70cc6dfc75a174ce9460ce7a128fa498a9e2d9f912528cf2a9d823313a",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -27015,7 +27015,7 @@
     {
       "id": "curated/srb57a",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/srb57a.json",
-      "caseSha256": "8f643b18b4e772e7ea1c017976a6d32b59708ff095256a5b36f0b2575c26665a",
+      "caseSha256": "c78bb1cf753e7de15c15c7ae2ec4a2c3566ffce228d47926d16555f9587186de",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -27371,7 +27371,7 @@
     {
       "id": "curated/tlmc4w",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/tlmc4w.json",
-      "caseSha256": "98ed2823c5b091ec8753d91ac3fd77d3813c1edd48a83092020d68e0a53231ca",
+      "caseSha256": "459f5a383dcafe4a493c086fcd1d9c771f6b47ad88068af805539dcfbb981157",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -27989,7 +27989,7 @@
     {
       "id": "curated/v8d3lq",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/v8d3lq.json",
-      "caseSha256": "5cc04f45cb34583bbb993e223caa212201542f6ff3e99b1bd07d24f78547ebbd",
+      "caseSha256": "38a3b39a6b47a022b2ba0bca691c5ec21f6cf74117fbb2372c33691b03225b57",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -28409,7 +28409,7 @@
     {
       "id": "curated/vrdcjg",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/vrdcjg.json",
-      "caseSha256": "6b620a6b8083d6e418729d7a7778ac18bc04a3c48da4fe2f96b12dbb471f954c",
+      "caseSha256": "b09396fa9b4016847bf07f90ecad833028124cc9ba73eeccbc493015957f6c3c",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -28581,7 +28581,7 @@
     {
       "id": "curated/wkijpq",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/wkijpq.json",
-      "caseSha256": "5aec448f1b6bc4454eb927de9c4bfc27ba1698fa069119c3226179a4567aef6c",
+      "caseSha256": "72be1acb9655188c3bee7bc3076526de888637bbc3b255c24e3aee7b0123cee0",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -28753,7 +28753,7 @@
     {
       "id": "curated/wsnqdw",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/wsnqdw.json",
-      "caseSha256": "79b9fb8f3d290b97775e4332c73c70779b16f6b267058edaccfabb4c579048bb",
+      "caseSha256": "75f22fb8f8c3242ba964959cec23f30d6d6371a17e4744ae23eaca525bdb9735",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -29039,7 +29039,7 @@
     {
       "id": "curated/yexlqw",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/yexlqw.json",
-      "caseSha256": "dd314f4bfc0b04de403911fa486a12e22dd0a3570ab6f8c3b515419a173a83c4",
+      "caseSha256": "1315e0bf18cf73a7d793b57e0cf1ba9dd00fe7aefc33bc0da17ab1ba46a583f6",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -29145,7 +29145,7 @@
     {
       "id": "curated/yk_2tw",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/yk_2tw.json",
-      "caseSha256": "ea999836832e882a8c5a677f75bf3ee7b4dc2c9f2e229faa01b0d6ebe41358b9",
+      "caseSha256": "712cd59cee7066960be380b739b5b819ad00b84f242dc60d97ed96b918023ec8",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -29393,7 +29393,7 @@
     {
       "id": "curated/zqwbkq",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/zqwbkq.json",
-      "caseSha256": "4e38f355057a6636b75c5cc9260aca14e29d99a3c049e7dc85182a4b42dabac0",
+      "caseSha256": "973e616e272d02eee8117ffd3e5ca525f2a5c89c30ee3afa540af2a958432132",
       "comparison": [
         "surface-pin",
         "canvas-bytes"
@@ -29466,7 +29466,7 @@
     {
       "id": "curated/zv4u0g",
       "case": "shaders/tests/fixtures/wide-gamut/cases/curated/zv4u0g.json",
-      "caseSha256": "bb32585a9b07cc5cdd595d07c25688d13719efd4cba39aa15dac5f970bd48898",
+      "caseSha256": "9f0f3ced429e70a5d03703534160914d0045a02cf9cc48b7a727c64898690899",
       "comparison": [
         "surface-pin",
         "canvas-bytes"

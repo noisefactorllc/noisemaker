@@ -1592,7 +1592,7 @@ export class UIController {
             searchNs = 'synth, filter, render'
         } else if (effect.namespace === 'points') {
             searchNs = 'synth, points, render'
-        } else if (['filter', 'mixer'].includes(effect.namespace)) {
+        } else if (['filter', 'mixer', 'classicNoisedeck'].includes(effect.namespace)) {
             searchNs = `${effect.namespace}, synth`
         }
         const searchDirective = searchNs ? `search ${searchNs}\n\n` : ''

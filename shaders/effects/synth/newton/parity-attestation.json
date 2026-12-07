@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth/newton",
-  "sourceHash": "5ee9040a82859e07211e897c1f7492bbc4928531dca436d5fcd324a79caa0c3c",
+  "sourceHash": "db7d8fd8ceef7de5921ddfdc5a3ef2a1e4fc3005f4e1608d1c3a1ad74a0a8d5c",
   "caseHash": "f3f3c3813140277015f982dfcdde32efdddb3714f582b7f514aaa8f33f137816",
   "resolution": [
     64,

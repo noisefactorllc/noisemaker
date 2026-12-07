@@ -37,7 +37,7 @@ const glslSources = fs.readdirSync(effectsDir, { withFileTypes: true })
 // The effects whose prng() folds the sign of each component.
 const prngEffects = [
     'classicNoisedeck/caustic', 'classicNoisedeck/cellNoise', 'classicNoisedeck/moodscape',
-    'classicNoisedeck/noise', 'classicNoisedeck/noise3d', 'classicNoisedeck/splat',
+    'classicNoisedeck/noise3d', 'classicNoisedeck/splat',
     'filter/corrupt', 'filter/lensWarp', 'filter/warp', 'mixer/cellSplit',
     'synth/cell', 'synth/gabor', 'synth/gradient', 'synth/noise', 'synth/perlin', 'synth/shape',
 ]
@@ -48,10 +48,10 @@ const CASES = [
         return { label: id, effects: parityCase.effects, dsl: parityCase.dsl }
     }),
     {
-        label: 'puddle (classic sine noise chain)',
-        effects: ['classicNoisedeck/noise', 'filter/adjust', 'filter/celShading', 'filter/palette', 'filter/outline'],
-        dsl: `search synth, filter, classicNoisedeck
-from(classicNoisedeck, noise(type: sine, octaves: 1, xScale: 72.24, yScale: 26.02, seed: 50, speed: 100, colorMode: srgb))
+        label: 'puddle (sine noise chain)',
+        effects: ['synth/noise', 'filter/adjust', 'filter/celShading', 'filter/palette', 'filter/outline'],
+        dsl: `search synth, filter
+noise(type: sine, octaves: 1, scaleX: 72.24, scaleY: 26.02, seed: 50, speed: 100, colorMode: srgb)
   .adjust(hueRange: 200, saturation: 2.62, brightness: 0.66)
   .celShading(levels: 3, gamma: 0.9, antialias: true, edgeWidth: 0, edgeThreshold: 1)
   .palette(index: dealerHat, offset: 29)

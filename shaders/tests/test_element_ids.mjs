@@ -309,7 +309,7 @@ const corpus = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/tests/fix
 const { MIGRATION_ENTRIES, migrate } = await import('../src/lang/migration.js')
 const EFFECT_RENAMES = new Map(
     MIGRATION_ENTRIES
-        .filter(entry => entry.kind === 'renameEffect')
+        .filter(entry => (entry.kind === 'renameEffect' || entry.kind === 'mergeEffect') && entry.from !== entry.to)
         .map(entry => [entry.from.replace('.', '/'), entry.to.replace('.', '/')])
 )
 const currentEffectId = id => {

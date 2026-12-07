@@ -321,7 +321,7 @@ const capabilities = composeCatalogCapabilities({
         }
     ],
     "textures": {},
-    "defaultProgram": "search render\nmigration 5\ncamera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nmeshLoader()\n  .meshRender(offset: vec3(0.35, 0.2, 0), rotation: vec3(-20, 30, 0), translation: vec3(0, 0, 0), zoom: 1, specularIntensity: 0.5, shininess: 16)\n  .write(o0)",
+    "defaultProgram": "search render\nmigration 6\ncamera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nmeshLoader()\n  .meshRender(offset: vec3(0.35, 0.2, 0), rotation: vec3(-20, 30, 0), translation: vec3(0, 0, 0), zoom: 1, specularIntensity: 0.5, shininess: 16)\n  .write(o0)",
     "capabilities": [
         {
             "id": "noisemaker/program-camera",

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "classicNoisedeck/effects",
-  "sourceHash": "db4af3ce7432496c8e60ce61016015a5313b426dfc2b26fd1335e7206b6bc25c",
-  "caseHash": "14ad3178524d61f05c0ffc7c8265e166897fd01c054b65dad792baae2b825b90",
+  "sourceHash": "17b5aecb87aee2e0e98f785d4eb41acb0572ed3de7059076b25e8d91b2b6bf71",
+  "caseHash": "efe11ebeab21e67af2387a92d78fe47c80c832829492df33c561f0cd27586576",
   "resolution": [
     64,
     64
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4086,
+      "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 644
+      "uniqueColors": 736
     },
     "webgpu": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4086,
+      "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 644
+      "uniqueColors": 736
     }
   },
   "execution": {

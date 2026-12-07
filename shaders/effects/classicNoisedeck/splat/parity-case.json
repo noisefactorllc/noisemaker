@@ -1,7 +1,6 @@
 {
     "schemaVersion": 1,
     "effects": [
-        "classicNoisedeck/noise",
         "classicNoisedeck/splat",
         "synth/noise"
     ],

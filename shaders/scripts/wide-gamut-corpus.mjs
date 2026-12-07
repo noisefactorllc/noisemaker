@@ -204,7 +204,7 @@ export const caseBackends = pinCase => pinCase.backends ?? ['webgl2', 'webgpu']
 
 const EFFECT_RENAMES = new Map(
     MIGRATION_ENTRIES
-        .filter((item) => item.kind === 'renameEffect')
+        .filter((item) => (item.kind === 'renameEffect' || item.kind === 'mergeEffect') && item.from !== item.to)
         .map((item) => [item.from.replace('.', '/'), item.to.replace('.', '/')])
 )
 function currentEffectId(id) {
@@ -219,10 +219,17 @@ function currentEffectId(id) {
 function migrateHistoricalCase(rawCase) {
     const effects = Array.isArray(rawCase?.effects) ? rawCase.effects : []
     if (!effects.some((id) => EFFECT_RENAMES.has(id))) return rawCase
+    const dsl = typeof rawCase.dsl === 'string' ? migrate(rawCase.dsl).source : rawCase.dsl
+    const nextEffects = new Set(effects.map(currentEffectId))
+    if (typeof dsl === 'string') {
+        if (/\brefract\s*\(/.test(dsl)) nextEffects.add('filter/refract')
+        if (/\bkaleido\s*\(/.test(dsl)) nextEffects.add('filter/kaleido')
+        if (/\bpalette\s*\(/.test(dsl)) nextEffects.add('filter/palette')
+    }
     return {
         ...rawCase,
-        effects: [...new Set(effects.map(currentEffectId))],
-        dsl: typeof rawCase.dsl === 'string' ? migrate(rawCase.dsl).source : rawCase.dsl,
+        effects: [...nextEffects],
+        dsl,
     }
 }
 

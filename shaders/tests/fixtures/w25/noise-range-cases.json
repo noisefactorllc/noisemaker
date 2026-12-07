@@ -1,10 +1,23 @@
 {
   "schemaVersion": 1,
-  "resolution": [128, 128],
+  "resolution": [
+    128,
+    128
+  ],
   "volumeSize": "x32",
   "time": 0,
-  "seeds": [1, 7, 19, 41, 73],
-  "channels": ["r", "g", "b"],
+  "seeds": [
+    1,
+    7,
+    19,
+    41,
+    73
+  ],
+  "channels": [
+    "r",
+    "g",
+    "b"
+  ],
   "percentiles": {
     "low": 0.005,
     "high": 0.995
@@ -14,91 +27,159 @@
       "measureTarget": "o0",
       "seedParam": "seed",
       "octaveParam": null,
-      "octaves": [1],
+      "octaves": [
+        1
+      ],
       "ridgeParam": "ridges",
-      "ridges": [false, true],
-      "dslTemplate": "search classicNoisedeck\nmigration 5\nmoodscape(seed: {seed}, ridges: {ridges}).write(o0)\nrender(o0)"
-    },
-    "classicNoisedeck/noise": {
-      "measureTarget": "o0",
-      "seedParam": "seed",
-      "octaveParam": "octaves",
-      "octaves": [1, 2, 3, 4, 5, 6, 7, 8],
-      "ridgeParam": "ridges",
-      "ridges": [false, true],
-      "dslTemplate": "search classicNoisedeck\nmigration 5\nnoise(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)"
+      "ridges": [
+        false,
+        true
+      ],
+      "dslTemplate": "search classicNoisedeck\nmigration 6\nmoodscape(seed: {seed}, ridges: {ridges}).write(o0)\nrender(o0)"
     },
     "classicNoisedeck/noise3d": {
       "measureTarget": "o0",
       "seedParam": "seed",
       "octaveParam": null,
-      "octaves": [1],
+      "octaves": [
+        1
+      ],
       "ridgeParam": "ridges",
-      "ridges": [false, true],
-      "dslTemplate": "search classicNoisedeck\nmigration 5\nnoise3d(scale: 60, seed: {seed}, ridges: {ridges}).write(o0)\nrender(o0)"
+      "ridges": [
+        false,
+        true
+      ],
+      "dslTemplate": "search classicNoisedeck\nmigration 6\nnoise3d(scale: 60, seed: {seed}, ridges: {ridges}).write(o0)\nrender(o0)"
     },
     "filter/octaveWarp": {
       "measureTarget": "o0",
       "seedParam": "seed",
       "octaveParam": "octaves",
-      "octaves": [1, 2, 3, 4, 5],
+      "octaves": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
       "ridgeParam": null,
-      "ridges": [false],
-      "dslTemplate": "search synth, filter\nmigration 5\nnoise(seed: 1, octaves: 1, ridges: false).octaveWarp(seed: {seed}, octaves: {octaves}, antialias: false, displacement: 0.05, freq: 2).write(o0)\nrender(o0)"
+      "ridges": [
+        false
+      ],
+      "dslTemplate": "search synth, filter\nmigration 6\nnoise(seed: 1, octaves: 1, ridges: false).octaveWarp(seed: {seed}, octaves: {octaves}, antialias: false, displacement: 0.05, freq: 2).write(o0)\nrender(o0)"
     },
     "filter/reverb": {
       "measureTarget": "o0",
       "seedParam": null,
       "octaveParam": "iterations",
-      "octaves": [1, 2, 3, 4, 5, 6, 7, 8],
+      "octaves": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
       "ridgeParam": "ridges",
-      "ridges": [false, true],
-      "dslTemplate": "search synth, filter\nmigration 5\nnoise(seed: {seed}, scaleX: 50, scaleY: 50, octaves: 1, ridges: false).reverb(iterations: {octaves}, ridges: {ridges}, wrap: clamp).write(o0)\nrender(o0)"
+      "ridges": [
+        false,
+        true
+      ],
+      "dslTemplate": "search synth, filter\nmigration 6\nnoise(seed: {seed}, scaleX: 50, scaleY: 50, octaves: 1, ridges: false).reverb(iterations: {octaves}, ridges: {ridges}, wrap: clamp).write(o0)\nrender(o0)"
     },
     "synth/curl": {
       "measureTarget": "o0",
       "seedParam": "seed",
       "octaveParam": "octaves",
-      "octaves": [1, 2, 3],
+      "octaves": [
+        1,
+        2,
+        3
+      ],
       "ridgeParam": "ridges",
-      "ridges": [false, true],
-      "dslTemplate": "search synth\nmigration 5\ncurl(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)"
+      "ridges": [
+        false,
+        true
+      ],
+      "dslTemplate": "search synth\nmigration 6\ncurl(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)"
     },
     "synth/gabor": {
       "measureTarget": "o0",
       "seedParam": "seed",
       "octaveParam": "octaves",
-      "octaves": [1, 2, 3, 4, 5],
+      "octaves": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
       "ridgeParam": null,
-      "ridges": [false],
-      "dslTemplate": "search synth\nmigration 5\ngabor(seed: {seed}, octaves: {octaves}).write(o0)\nrender(o0)"
+      "ridges": [
+        false
+      ],
+      "dslTemplate": "search synth\nmigration 6\ngabor(seed: {seed}, octaves: {octaves}).write(o0)\nrender(o0)"
     },
     "synth/noise": {
       "measureTarget": "o0",
       "seedParam": "seed",
       "octaveParam": "octaves",
-      "octaves": [1, 2, 3, 4, 5, 6, 7, 8],
+      "octaves": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
       "ridgeParam": "ridges",
-      "ridges": [false, true],
-      "dslTemplate": "search synth\nmigration 5\nnoise(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)"
+      "ridges": [
+        false,
+        true
+      ],
+      "dslTemplate": "search synth\nmigration 6\nnoise(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)"
     },
     "synth/perlin": {
       "measureTarget": "o0",
       "seedParam": "seed",
       "octaveParam": "octaves",
-      "octaves": [1, 2, 3, 4, 5, 6],
+      "octaves": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
       "ridgeParam": "ridges",
-      "ridges": [false, true],
-      "dslTemplate": "search synth\nmigration 5\nperlin(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)"
+      "ridges": [
+        false,
+        true
+      ],
+      "dslTemplate": "search synth\nmigration 6\nperlin(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)"
     },
     "synth3d/noise3d": {
       "measureTarget": "volumeCache",
       "seedParam": "seed",
       "octaveParam": "octaves",
-      "octaves": [1, 2, 3, 4, 5, 6],
+      "octaves": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
       "ridgeParam": "ridges",
-      "ridges": [false, true],
-      "dslTemplate": "search synth3d, render\nmigration 5\nnoise3d(volumeSize: x32, seed: {seed}, octaves: {octaves}, ridges: {ridges}).render3d().write(o0)\nrender(o0)"
+      "ridges": [
+        false,
+        true
+      ],
+      "dslTemplate": "search synth3d, render\nmigration 6\nnoise3d(volumeSize: x32, seed: {seed}, octaves: {octaves}, ridges: {ridges}).render3d().write(o0)\nrender(o0)"
     }
   }
 }

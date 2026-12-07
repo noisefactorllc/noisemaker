@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "classicNoisedeck/glitch",
-  "sourceHash": "f232a8e41265c6f9f634f8e399470f339b8eb59f372909092ab54dcb97a98a74",
-  "caseHash": "3cff8885d873b41d0c5ba8e753a72cd905c59ffe38ebb1ddd343ccca8ef2aacd",
+  "sourceHash": "7b3509e8c6a12bc7c2f274cfe522c3a5a67178e6955567ee15b6af2424dd17ce",
+  "caseHash": "2ffeef361dfeb117132e7904798e7bf2bb7e32bdad0c9c8dea94a2344b828cb8",
   "resolution": [
     160,
     144
@@ -13,14 +13,14 @@
       "height": 144,
       "nonzeroRgbPixels": 23040,
       "nonzeroAlphaPixels": 23040,
-      "uniqueColors": 21253
+      "uniqueColors": 22138
     },
     "webgpu": {
       "width": 160,
       "height": 144,
       "nonzeroRgbPixels": 23040,
       "nonzeroAlphaPixels": 23040,
-      "uniqueColors": 21253
+      "uniqueColors": 22138
     }
   },
   "execution": {

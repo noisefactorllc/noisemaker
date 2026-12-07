@@ -79,10 +79,12 @@ test('W25 wave file matches regenerated 2.x scope sets, classicNoisedeck courses
     for (const id of excluded) {
         assert.equal(waveSet.has(id), false, `excluded classicNoisedeck effect ${id} must not be in any wave`)
     }
+    const catalogSet = new Set(doc.scopeSets.coordinatesAndTiling)
+    const excludedInCatalog = [...excluded].filter((id) => catalogSet.has(id))
     assert.equal(
-        waveSet.size + excluded.size,
+        waveSet.size + excludedInCatalog.length,
         doc.scopeSets.coordinatesAndTiling.length,
-        'waves plus classicNoisedeck exclusions cover the entire catalog',
+        'waves plus remaining classicNoisedeck exclusions cover the entire catalog',
     )
 
     // Mutating a scope set causes validateW25Ratchet to fail (git-independent scope check).

@@ -75,7 +75,12 @@ export const MIGRATION_ENTRIES = Object.freeze([
     Object.freeze({ revision: 4, kind: 'renameParam', op: 'synth3d.heightmap3d', from: 'tex', to: 'colorTex' }),
     Object.freeze({ revision: 4, kind: 'renameParam', op: 'synth3d.reactionDiffusion3d', from: 'source', to: 'seedVol' }),
     Object.freeze({ revision: 4, kind: 'renameParam', op: 'synth3d.reactionDiffusion3d', from: 'geoSource', to: 'seedGeo' }),
-    Object.freeze({ revision: 5, kind: 'rule', name: 'meshAndLitCamera' })
+    Object.freeze({ revision: 5, kind: 'rule', name: 'meshAndLitCamera' }),
+    Object.freeze({ revision: 6, kind: 'rule', name: 'mergeClassicNoise' }),
+    Object.freeze({ revision: 6, kind: 'mergeEffect', from: 'classicNoisedeck.noise', to: 'synth.noise' }),
+    Object.freeze({ revision: 6, kind: 'mergeEffect', from: 'synth.noise', to: 'synth.noise' }),
+    Object.freeze({ revision: 6, kind: 'renameParam', op: 'classicNoisedeck.noise', from: 'xScale', to: 'scaleX' }),
+    Object.freeze({ revision: 6, kind: 'renameParam', op: 'classicNoisedeck.noise', from: 'yScale', to: 'scaleY' })
 ])
 
 /** The current migration revision: the highest revision among the entries. */

@@ -8,11 +8,17 @@ import { execFileSync } from 'node:child_process'
  * Pair each catalog ID that the 1.x delivery lacks with the 1.x ID of the same
  * effect function. Every ID that only one line has must be part of a pair.
  */
-export function pairMovedIds(catalogIds, referenceIds) {
+export function pairMovedIds(catalogIds, referenceIds, retiredIds = []) {
     const catalog = new Set(catalogIds)
     const reference = new Set(referenceIds)
+    assert.equal(new Set(retiredIds).size, retiredIds.length, 'duplicate retired 1.x ID')
+    for (const id of retiredIds) {
+        assert.ok(reference.has(id), `${id}: retired ID is not in the 1.x delivery`)
+        assert.ok(!catalog.has(id), `${id}: retired 1.x ID is still in the 2.x catalog`)
+    }
+    const retired = new Set(retiredIds)
     const added = catalogIds.filter(id => !reference.has(id)).sort()
-    const removed = referenceIds.filter(id => !catalog.has(id)).sort()
+    const removed = referenceIds.filter(id => !catalog.has(id) && !retired.has(id)).sort()
     const name = id => id.split('/')[1]
     const moved = {}
     for (const id of added) {
@@ -49,7 +55,8 @@ export function prepareDeliveryCases(root, cases) {
     // delivery, so its 1.x effects line renders the frozen 1.x case of that ID.
     const baseline = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/catalog-baseline.json'), 'utf8'))
     const referenceIds = [...baseline.referenceEffectIds]
-    const movedIds = pairMovedIds(Object.keys(cases), referenceIds)
+    const retiredIds = [...(policy.retiredReferenceIds ?? [])].sort()
+    const movedIds = pairMovedIds(Object.keys(cases), referenceIds, retiredIds)
     const catalogIdOf = Object.fromEntries(Object.entries(movedIds).map(([id, referenceId]) => [referenceId, id]))
     for (const [id, referenceId] of Object.entries(movedIds)) {
         const frozen = historical[referenceId]
@@ -83,7 +90,7 @@ export function prepareDeliveryCases(root, cases) {
         return effectLine === '1.x' && Object.hasOwn(movedIds, effectId) ? movedIds[effectId] : effectId
     }
     return {
-        policy, caseFor, targetFor, movedIds, referenceIds, requiredRefusals,
+        policy, caseFor, targetFor, movedIds, retiredIds, referenceIds, requiredRefusals,
         optionsFor(coreLine, effectLine, effectId) {
             assert.ok(['1.x', '2.x'].includes(coreLine), 'unknown core delivery')
             const selected = caseFor(effectLine, effectId)

@@ -1040,9 +1040,10 @@ export function coveragePlan(program) {
  * count or renderer mismatch, empty coverage where non-empty is required, asymmetric empty coverage, or IoU
  * below threshold outside named Section 8.4 exemptions (case 1: orthographic particles on non-square outputs).
  */
-export function renderProblems(cases, results, check) {
+export function renderProblems(cases, results, check, expectedFailures = []) {
     const problems = []
     const listed = new Set()
+    const expectedFailureSet = expectedFailures instanceof Set ? expectedFailures : new Set(expectedFailures || [])
     const expectedKeys = []
     for (const backend of check.backends) {
         for (const [width, height] of check.resolutions) expectedKeys.push({ key: `${backend}:${width}x${height}`, backend, width, height })
@@ -1056,14 +1057,16 @@ export function renderProblems(cases, results, check) {
         if (!plan.length) { problems.push(`${id} records no coverage plan`); continue }
         const caseResult = results.get(id)
         if (!caseResult) { problems.push(`${id} has no rendered result`); continue }
+        const structuralProblems = []
+        const iouProblems = []
         for (const key of Object.keys(caseResult)) {
-            if (!expectedKeySet.has(key)) problems.push(`${id}: unexpected render key ${key}`)
+            if (!expectedKeySet.has(key)) structuralProblems.push(`${id}: unexpected render key ${key}`)
         }
         for (const { key, width, height } of expectedKeys) {
             const steps = caseResult[key]
-            if (!Array.isArray(steps)) { problems.push(`${id} (${key}) has no step results`); continue }
+            if (!Array.isArray(steps)) { structuralProblems.push(`${id} (${key}) has no step results`); continue }
             if (steps.length !== plan.length) {
-                problems.push(`${id} (${key}): observed ${steps.length} renderer steps, expected ${plan.length}`)
+                structuralProblems.push(`${id} (${key}): observed ${steps.length} renderer steps, expected ${plan.length}`)
                 continue
             }
             for (let i = 0; i < plan.length; i++) {
@@ -1071,27 +1074,38 @@ export function renderProblems(cases, results, check) {
                 const got = steps[i]
                 const label = `${id} (${key}) step ${i} (${expected.renderer} line ${expected.line})`
                 if (got.renderer !== expected.renderer) {
-                    problems.push(`${label}: observed renderer ${got.renderer}`)
+                    structuralProblems.push(`${label}: observed renderer ${got.renderer}`)
                     continue
                 }
                 if (expected.allowEmpty === 'exact') {
                     if (got.lit1 !== 0 || got.lit2 !== 0) {
-                        problems.push(`${label}: expected empty volume (${expected.reason}), observed lit1=${got.lit1}, lit2=${got.lit2}`)
+                        structuralProblems.push(`${label}: expected empty volume (${expected.reason}), observed lit1=${got.lit1}, lit2=${got.lit2}`)
                     }
                     continue
                 }
                 if (expected.allowEmpty === 'optional' && got.lit1 === 0 && got.lit2 === 0) continue
                 if (!(got.lit1 > 0) || !(got.lit2 > 0)) {
-                    problems.push(`${label}: empty coverage (lit1=${got.lit1}, lit2=${got.lit2})`)
+                    structuralProblems.push(`${label}: empty coverage (lit1=${got.lit1}, lit2=${got.lit2})`)
                     continue
                 }
                 const exemptCase1 = width !== height && expected.mode === 'ortho' &&
                     expected.renderer !== 'renderLandscape3d' && (entry.exempt ?? []).includes(1)
                 if (!exemptCase1 && !(got.iou >= minIou)) {
-                    problems.push(`${label}: IoU ${got.iou.toFixed(6)} is below ${minIou} (lit1=${got.lit1}, lit2=${got.lit2}, inter=${got.inter}, uni=${got.uni})`)
+                    iouProblems.push(`${label}: IoU ${got.iou.toFixed(6)} is below ${minIou} (lit1=${got.lit1}, lit2=${got.lit2}, inter=${got.inter}, uni=${got.uni})`)
                 }
             }
         }
+        problems.push(...structuralProblems)
+        if (expectedFailureSet.has(id)) {
+            if (structuralProblems.length === 0 && iouProblems.length === 0) {
+                problems.push(`${id}: listed in expectedFailures.framing but passed (remove stale entry)`)
+            }
+        } else {
+            problems.push(...iouProblems)
+        }
+    }
+    for (const id of expectedFailureSet) {
+        if (!listed.has(id)) problems.push(`${id}: listed in expectedFailures.framing but is not a listed case`)
     }
     for (const id of results.keys()) if (!listed.has(id)) problems.push(`${id} has a rendered result but is not a listed case`)
     return problems

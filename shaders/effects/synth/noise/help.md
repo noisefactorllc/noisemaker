@@ -20,4 +20,6 @@ Generates procedural value noise with various interpolation algorithms including
 | loopOffset | int | noise | Shapes:/circle/triangle/diamond/square/pentagon/hexagon/heptagon/octagon/nonagon/decagon/hendecagon/dodecagon/Directional:/horizontalScan/verticalScan/Misc:/noise/rings/sine | Loop offset |
 | loopScale | float | 75 | 1-100 | Loop scale |
 | speed | int | 25 | -100-100 | Speed |
-| colorMode | int | rgb | mono/rgb | Color mode |
+| colorMode | int | rgb | mono/rgb/srgb/oklab/hsv | Color mode |
+| hueRotation | float | 179 | 0-360 | Hue rotate |
+| hueRange | float | 25 | 0-100 | Hue range |

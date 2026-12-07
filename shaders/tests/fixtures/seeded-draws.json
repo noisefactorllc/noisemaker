@@ -1623,7 +1623,7 @@
   "programs": [
     {
       "name": "ids-and-clashes",
-      "dsl": "search synth, filter\nmigration 5\nseed 5\nnoise(scaleX: rand(1, 9), _id: \"pond\").tint(alpha: rand(), _id: \"noise_2\").write(o0)\nnoise(scaleX: rand(1, 9)).write(o1)\nnoise(_id: \"pond\").write(o2)\nrender(o0)",
+      "dsl": "search synth, filter\nmigration 6\nseed 5\nnoise(scaleX: rand(1, 9), _id: \"pond\").tint(alpha: rand(), _id: \"noise_2\").write(o0)\nnoise(scaleX: rand(1, 9)).write(o1)\nnoise(_id: \"pond\").write(o2)\nrender(o0)",
       "warnings": [
         "S014",
         "S010"
@@ -1691,7 +1691,7 @@
     },
     {
       "name": "part-uses",
-      "dsl": "search synth, filter\nmigration 5\nseed 5\npart edge {\n  let a = rand(0, 1)\n  .tint(alpha: a)\n}\nnoise().use(edge).write(o0)\nnoise().use(edge).write(o1)\nrender(o0)",
+      "dsl": "search synth, filter\nmigration 6\nseed 5\npart edge {\n  let a = rand(0, 1)\n  .tint(alpha: a)\n}\nnoise().use(edge).write(o0)\nnoise().use(edge).write(o1)\nrender(o0)",
       "warnings": [],
       "draws": [
         {
@@ -1740,7 +1740,7 @@
     },
     {
       "name": "part-use-pick",
-      "dsl": "search synth, filter\nmigration 5\nseed 5\npart a1 {\n  .tint(alpha: rand())\n}\npart a2 {\n  .tint(alpha: 0.5)\n}\nnoise().use(pick(a1, a2)).write(o0)\nrender(o0)",
+      "dsl": "search synth, filter\nmigration 6\nseed 5\npart a1 {\n  .tint(alpha: rand())\n}\npart a2 {\n  .tint(alpha: 0.5)\n}\nnoise().use(pick(a1, a2)).write(o0)\nrender(o0)",
       "warnings": [],
       "draws": [
         {
@@ -1769,7 +1769,7 @@
     },
     {
       "name": "part-use-seed-and-id",
-      "dsl": "search synth, filter\nmigration 5\nseed 5\npart gen {\n  noise(scaleX: rand(1, 9)).write(o0)\n}\nuse(gen, _seed: 9)\nuse(gen, _id: \"g\")\nuse(gen)\nrender(o0)",
+      "dsl": "search synth, filter\nmigration 6\nseed 5\npart gen {\n  noise(scaleX: rand(1, 9)).write(o0)\n}\nuse(gen, _seed: 9)\nuse(gen, _id: \"g\")\nuse(gen)\nrender(o0)",
       "warnings": [],
       "draws": [
         {
@@ -1829,7 +1829,7 @@
     },
     {
       "name": "part-with-maybe",
-      "dsl": "search synth, filter\nmigration 5\nseed 8\npart scene {\n  let s = rand(1, 9)\n  noise(scaleX: s).write(o0)\n  maybe(0.5) {\n    noise(scaleY: s).write(o1)\n  }\n}\nuse(scene)\nuse(scene)\nrender(o0)",
+      "dsl": "search synth, filter\nmigration 6\nseed 8\npart scene {\n  let s = rand(1, 9)\n  noise(scaleX: s).write(o0)\n  maybe(0.5) {\n    noise(scaleY: s).write(o1)\n  }\n}\nuse(scene)\nuse(scene)\nrender(o0)",
       "warnings": [],
       "draws": [
         {
@@ -1896,7 +1896,7 @@
     },
     {
       "name": "nested-use-with-id",
-      "dsl": "search synth, filter\nmigration 5\nseed 5\npart inner {\n  .tint(alpha: rand(0, 1))\n}\npart outer {\n  .use(inner, _id: \"x\")\n}\nnoise().use(outer).write(o0)\nrender(o0)",
+      "dsl": "search synth, filter\nmigration 6\nseed 5\npart inner {\n  .tint(alpha: rand(0, 1))\n}\npart outer {\n  .use(inner, _id: \"x\")\n}\nnoise().use(outer).write(o0)\nrender(o0)",
       "warnings": [],
       "draws": [
         {
@@ -1927,7 +1927,7 @@
     },
     {
       "name": "maybe-in-chain",
-      "dsl": "search synth, filter\nmigration 5\nseed 3\nnoise(scaleX: rand(1, 9)).maybe(0.5) {\n  .tint(alpha: rand())\n}.write(o0)\nmaybe(rand(0.2, 0.8)) {\n  noise(scaleY: rand(1, 9)).write(o1)\n}\nrender(o0)",
+      "dsl": "search synth, filter\nmigration 6\nseed 3\nnoise(scaleX: rand(1, 9)).maybe(0.5) {\n  .tint(alpha: rand())\n}.write(o0)\nmaybe(rand(0.2, 0.8)) {\n  noise(scaleY: rand(1, 9)).write(o1)\n}\nrender(o0)",
       "warnings": [],
       "draws": [
         {
@@ -1989,7 +1989,7 @@
     },
     {
       "name": "if-branches",
-      "dsl": "search synth, filter\nmigration 5\nseed 5\nif (chance(0.5)) {\n  noise(scaleX: rand(1, 9)).write(o0)\n} elif (chance(rand())) {\n  noise(scaleY: rand(1, 9)).write(o0)\n} else {\n  noise().tint(alpha: rand()).write(o0)\n}\nnoise().write(o1)\nrender(o1)",
+      "dsl": "search synth, filter\nmigration 6\nseed 5\nif (chance(0.5)) {\n  noise(scaleX: rand(1, 9)).write(o0)\n} elif (chance(rand())) {\n  noise(scaleY: rand(1, 9)).write(o0)\n} else {\n  noise().tint(alpha: rand()).write(o0)\n}\nnoise().write(o1)\nrender(o1)",
       "warnings": [],
       "draws": [
         {
@@ -2080,7 +2080,7 @@
     },
     {
       "name": "if-nested-in-maybe",
-      "dsl": "search synth\nmigration 5\nseed 5\nmaybe(0.5) {\n  if (chance(0.3)) {\n    if (true) {\n      noise(scaleX: rand(1, 9)).write(o0)\n    }\n  }\n}\nif (randInt(0, 1)) {\n  noise().write(o1)\n}\nrender(o1)",
+      "dsl": "search synth\nmigration 6\nseed 5\nmaybe(0.5) {\n  if (chance(0.3)) {\n    if (true) {\n      noise(scaleX: rand(1, 9)).write(o0)\n    }\n  }\n}\nif (randInt(0, 1)) {\n  noise().write(o1)\n}\nrender(o1)",
       "warnings": [],
       "draws": [
         {
@@ -2125,7 +2125,7 @@
     },
     {
       "name": "if-in-part-instances",
-      "dsl": "search synth\nmigration 5\nseed 5\npart scene {\n  if (chance(0.5)) {\n    noise(scaleX: rand(1, 9)).write(o0)\n  }\n}\nuse(scene)\nuse(scene)\nif (true) {\n  noise().write(o1)\n}\nrender(o1)",
+      "dsl": "search synth\nmigration 6\nseed 5\npart scene {\n  if (chance(0.5)) {\n    noise(scaleX: rand(1, 9)).write(o0)\n  }\n}\nuse(scene)\nuse(scene)\nif (true) {\n  noise().write(o1)\n}\nrender(o1)",
       "warnings": [],
       "draws": [
         {
@@ -2189,7 +2189,7 @@
     },
     {
       "name": "duplicate-id",
-      "dsl": "search synth\nmigration 5\nseed 2\nnoise(scaleX: rand(1, 9), _id: \"a\").write(o0)\nnoise(scaleX: rand(1, 9), _id: \"a\").write(o1)\nrender(o0)",
+      "dsl": "search synth\nmigration 6\nseed 2\nnoise(scaleX: rand(1, 9), _id: \"a\").write(o0)\nnoise(scaleX: rand(1, 9), _id: \"a\").write(o1)\nrender(o0)",
       "warnings": [
         "S010"
       ],
@@ -2234,7 +2234,7 @@
     },
     {
       "name": "inherited-seeds-and-scopes",
-      "dsl": "search synth\nmigration 5\nseed 4\nnoise().write(o0)\nnoise(_seed: 9).write(o1)\nnoise(seed: 3).write(o2)\nnoise(scaleX: rand(1, 9, seed: 12)).write(o3)\nrender(o0)",
+      "dsl": "search synth\nmigration 6\nseed 4\nnoise().write(o0)\nnoise(_seed: 9).write(o1)\nnoise(seed: 3).write(o2)\nnoise(scaleX: rand(1, 9, seed: 12)).write(o3)\nrender(o0)",
       "warnings": [],
       "draws": [
         {

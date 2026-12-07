@@ -10,15 +10,16 @@ const ids = ['filter/example', 'synth/example']
 test('delivery selection preserves frozen 1.x camera programs and current 2.x programs independently of the core', () => {
     const root = fileURLToPath(new URL('../../', import.meta.url))
     const cases = JSON.parse(fs.readFileSync(new URL('./fixtures/portable/render-cases.json', import.meta.url), 'utf8')).cases
-    const { caseFor, targetFor, movedIds, referenceIds, optionsFor, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
+    const { caseFor, targetFor, movedIds, retiredIds, referenceIds, optionsFor, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
     assert.deepEqual(policy.historicalCaseIds, ['points/heightGrid', 'render/meshRender', 'render/pointsBillboardRender',
         'render/pointsRender', 'render/renderLandscape3d', 'synth3d/heightmap3d'])
+    assert.deepEqual(retiredIds, ['classicNoisedeck/noise'])
     assert.deepEqual(movedIds, {
         'filter/cellRefract': 'classicNoisedeck/cellRefract', 'filter/kaleido': 'classicNoisedeck/kaleido',
         'filter/refract': 'classicNoisedeck/refract', 'mixer/coalesce': 'classicNoisedeck/coalesce',
         'mixer/composite': 'classicNoisedeck/composite',
     })
-    assert.deepEqual(Object.keys(cases).map(id => targetFor('1.x', id)).sort(), [...referenceIds].sort())
+    assert.deepEqual([...Object.keys(cases).map(id => targetFor('1.x', id)), ...retiredIds].sort(), [...referenceIds].sort())
     assert.deepEqual(Object.keys(requiredRefusals), ['points/attractor', 'points/buddhabrot', 'points/dla',
         'points/flock', 'points/flow', 'points/heightGrid', 'points/hydraulic', 'points/lenia', 'points/life',
         'points/physarum', 'points/physical', 'render/meshRender', 'render/pointsBillboardRender', 'render/pointsEmit',
@@ -56,6 +57,9 @@ test('moved effects pair one to one with the 1.x ID of the same effect', () => {
     assert.throws(() => pairMovedIds(['filter/new', 'synth/b'], ['synth/b']), /no single 1\.x ID/)
     assert.throws(() => pairMovedIds(['filter/a'], ['classic/a', 'other/a']), /no single 1\.x ID/)
     assert.throws(() => pairMovedIds(['synth/b'], ['classic/gone', 'synth/b']), /without a catalog counterpart/)
+    assert.deepEqual(pairMovedIds(['synth/b'], ['classic/gone', 'synth/b'], ['classic/gone']), {})
+    assert.throws(() => pairMovedIds(['synth/b'], ['synth/b'], ['classic/gone']), /not in the 1\.x delivery/)
+    assert.throws(() => pairMovedIds(['synth/b'], ['synth/b'], ['synth/b']), /still in the 2\.x catalog/)
 })
 function report() {
     const deliveries = Object.fromEntries(['1.x', '2.x'].map((line, index) => [line, {
