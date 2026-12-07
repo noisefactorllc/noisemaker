@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "about": "The framing corpus: every existing 1.x program that draws through render/renderLandscape3d, render/pointsRender or render/pointsBillboardRender, from the sources below at their pinned revisions. shaders/scripts/framing-corpus.mjs writes the cases and the case files; shaders/tests/test_framing_corpus.mjs renders each case in 1.x and, migrated, in 2.x, and checks that the framing is unchanged.",
+  "about": "The framing corpus: every existing 1.x program that draws through render/renderLandscape3d, render/pointsRender or render/pointsBillboardRender, from the sources below at their pinned revisions. shaders/scripts/framing-corpus.mjs writes the cases and the case files; shaders/tests/test_framing_corpus.mjs renders each case in 1.x and, migrated, in 2.x, and checks that the framing is unchanged. Where 1.5.0 suffers split-brain stateSize corruption (downstream particle effects force 256x256 textures while pointsEmit init keeps uniform stateSize = N), stateSizeInputs aligns pointsEmit(stateSize: x256) on both sides of check (b) so 1.5.0 runs with one consistent stateSize and framing is measured on identical scenes, while check (c) renders the original written sizes under shaders 1 against 1.5.0.",
   "reference": {
     "version": "1.5.0",
     "url": "https://shaders.noisedeck.app/1.5.0/",
@@ -819,14 +819,14 @@
           "reason": "align 1.x float literal with 2.x discrete integer rounding on points/life.matrixSeed"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 7,
+          "line": 5,
           "source": "x64",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream life; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+          "reason": "1.5.0 split-brain overwrite: downstream life forces x256 textures while pointsEmit init keeps uniform x64; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x64"
         }
       ]
     },
@@ -895,14 +895,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 7,
+          "line": 5,
           "source": "x2048",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x2048 to x256 via downstream life and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x2048"
+          "reason": "1.5.0 split-brain overwrite: downstream life and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x2048; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x2048"
         }
       ]
     },
@@ -1053,14 +1053,14 @@
           "reason": "align 1.x float literal with 2.x discrete integer rounding on points/life.matrixSeed"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 23,
+          "line": 21,
           "source": "x64",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream life and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+          "reason": "1.5.0 split-brain overwrite: downstream life and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x64; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x64"
         }
       ]
     },
@@ -1228,14 +1228,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 11,
+          "line": 9,
           "source": "x1024",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x1024; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x1024"
         }
       ]
     },
@@ -1286,14 +1286,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 13,
+          "line": 11,
           "source": "x64",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream life and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+          "reason": "1.5.0 split-brain overwrite: downstream life and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x64; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x64"
         }
       ]
     },
@@ -1487,14 +1487,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 39,
+          "line": 37,
           "source": "x64",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x64; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x64"
         }
       ]
     },
@@ -1545,14 +1545,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 33,
+          "line": 31,
           "source": "x512",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x512 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x512"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x512; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x512"
         }
       ]
     },
@@ -1720,14 +1720,14 @@
           "mode": "ortho"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 17,
+          "line": 15,
           "source": "x128",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x128 to x256 via downstream life and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x128"
+          "reason": "1.5.0 split-brain overwrite: downstream life and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x128; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x128"
         }
       ]
     },
@@ -2026,14 +2026,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 15,
+          "line": 13,
           "source": "x1024",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x1024; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x1024"
         }
       ]
     },
@@ -2280,14 +2280,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 7,
+          "line": 5,
           "source": "x2048",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x2048 to x256 via downstream life and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x2048"
+          "reason": "1.5.0 split-brain overwrite: downstream life and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x2048; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x2048"
         }
       ]
     },
@@ -2569,14 +2569,14 @@
           "mode": "perspective"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 17,
+          "line": 15,
           "source": "x128",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x128 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x128"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x128; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x128"
         }
       ]
     },
@@ -2778,14 +2778,14 @@
           "mode": "perspective"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 19,
+          "line": 17,
           "source": "x128",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x128 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x128"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x128; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x128"
         }
       ]
     },
@@ -3046,14 +3046,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 12,
+          "line": 10,
           "source": "x1024",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x1024; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x1024"
         }
       ]
     },
@@ -3113,14 +3113,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 20,
+          "line": 18,
           "source": "x64",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x64; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x64"
         }
       ]
     },
@@ -3223,14 +3223,14 @@
           "mode": "perspective"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 21,
+          "line": 19,
           "source": "x128",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x128 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x128"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x128; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x128"
         }
       ]
     },
@@ -3541,14 +3541,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 20,
+          "line": 18,
           "source": "x64",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x64; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x64"
         }
       ]
     },
@@ -3779,14 +3779,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 21,
+          "line": 19,
           "source": "x64",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x64; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x64"
         }
       ]
     },
@@ -4206,14 +4206,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 7,
+          "line": 5,
           "source": "x1024",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x1024; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x1024"
         }
       ]
     },
@@ -4909,14 +4909,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 12,
+          "line": 10,
           "source": "x1024",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x1024; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x1024"
         }
       ]
     },
@@ -4967,14 +4967,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 12,
+          "line": 10,
           "source": "x1024",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x1024; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x1024"
         }
       ]
     },
@@ -5034,14 +5034,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 12,
+          "line": 10,
           "source": "x1024",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x1024; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x1024"
         }
       ]
     },
@@ -5958,14 +5958,14 @@
           "reason": "pointsRender density is 0"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 5,
+          "line": 3,
           "source": "x64",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream life; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+          "reason": "1.5.0 split-brain overwrite: downstream life forces x256 textures while pointsEmit init keeps uniform x64; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x64"
         }
       ]
     },
@@ -6092,14 +6092,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 19,
+          "line": 17,
           "source": "x64",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x64; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x64"
         }
       ]
     },
@@ -6330,14 +6330,14 @@
           "mode": "flat"
         }
       ],
-      "candidateStateSizeInputs": [
+      "stateSizeInputs": [
         {
           "effect": "render/pointsEmit",
           "param": "stateSize",
-          "line": 20,
+          "line": 18,
           "source": "x64",
           "value": "x256",
-          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+          "reason": "1.5.0 split-brain overwrite: downstream flow and pointsBillboardRender force x256 textures while pointsEmit init keeps uniform x64; write x256 on both sides of check (b) so 1.5.0 runs with one consistent stateSize while check (c) verifies shaders 1 at x64"
         }
       ]
     },

@@ -4,20 +4,21 @@
 // on both WebGL2 and WebGPU, at 1024x1024 and 1920x1080:
 //   (a) the analytic projection check keeps fixed points within 0.5 px and
 //       matches each program's recorded proof plan;
-//   (b) rendering the original 1.x program with the pinned 1.5.0 release from
+//   (b) rendering the 1.x program with the pinned 1.5.0 release from
 //       shaders.noisedeck.app (verified against its recorded SHA256SUMS and core
 //       digest) — with declared `referenceInputs` aligning non-camera discrete
-//       integer parameters on the 1.x side only — and the migrated 2.x program
-//       on the current tree (with declared `candidateStateSizeInputs` aligning
-//       `pointsEmit(stateSize: ...)` to `x256` only on cases where 1.5.0
-//       silently overwrote `stateSize` to 256) covers the same 3D pixels per
-//       renderer call with IoU >= 0.98, requiring non-empty coverage on every
-//       non-empty-planned renderer call;
-//   (c) for every case carrying `candidateStateSizeInputs`, also rendering the
-//       original `stateSize` program under the `shaders 1` legacy edition on
-//       the 2.x runtime (using the same verified pinned 1.5.0 delivery via
-//       `legacyShadersProvider`) matches 1.5.0 coverage with IoU >= 0.98 across
-//       all backends and resolutions.
+//       integer parameters on the 1.x side only, and declared `stateSizeInputs`
+//       aligning `pointsEmit(stateSize: ...)` to `x256` on both 1.x and 2.x
+//       where 1.5.0 otherwise runs split-brain (256x256 textures with uniform
+//       `stateSize = N`) so check (b) measures camera framing on identical
+//       scenes — and the migrated 2.x program on the current tree covers the
+//       same 3D pixels per renderer call with IoU >= 0.98, requiring non-empty
+//       coverage on every non-empty-planned renderer call;
+//   (c) for every case carrying `stateSizeInputs`, also rendering the original
+//       written `stateSize` program on pinned 1.5.0 and under the `shaders 1`
+//       legacy edition on the 2.x runtime (using the same verified pinned 1.5.0
+//       delivery via `legacyShadersProvider`) matches 1.5.0 coverage with
+//       IoU >= 0.98 across all backends and resolutions.
 //
 // Coverage is extracted directly from each 3D renderer's own GPU surface before
 // downstream 2D filters:
@@ -48,15 +49,16 @@ import { migrate } from '../src/lang/migration.js'
 import {
     FIXTURE,
     addShaders1Pragma,
-    applyCandidateStateSizeInputs,
     applyReferenceInputs,
-    candidateStateSizeInputProblems,
+    applyStateSizeInputs,
     effectInterfacesMatch,
     isCameraOrRendererEffect,
+    migratedLineOffset,
     proofProblems,
     referenceInputProblems,
     renderProblems,
     resolveAwaitingSubstitutions,
+    stateSizeInputProblems,
 } from '../scripts/framing-corpus.mjs'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
 import { CASES_PER_PAGE } from './framing-corpus-lifecycle.mjs'
@@ -99,9 +101,9 @@ assert.deepEqual(
     'framing corpus referenceInputs validation failed',
 )
 assert.deepEqual(
-    candidateStateSizeInputProblems(fixture.cases, file => fs.readFileSync(path.join(root, file), 'utf8')),
+    stateSizeInputProblems(fixture.cases, file => fs.readFileSync(path.join(root, file), 'utf8')),
     [],
-    'framing corpus candidateStateSizeInputs validation failed',
+    'framing corpus stateSizeInputs validation failed',
 )
 
 // Fetch and verify the pinned 1.x reference delivery once into a fresh temp directory.
@@ -164,9 +166,12 @@ try {
     const cases = fixture.cases.map(entry => {
         const dsl1xRaw = fs.readFileSync(path.join(root, entry.file), 'utf8')
         const dsl1x = applyReferenceInputs(dsl1xRaw, entry.referenceInputs, fixture.check)
+        const dsl1xFraming = applyStateSizeInputs(dsl1x, entry.stateSizeInputs)
         const dsl2xMigrated = migrate(dsl1xRaw).source
-        const dsl2x = applyCandidateStateSizeInputs(dsl2xMigrated, entry.candidateStateSizeInputs)
-        const dsl1xLegacy = entry.candidateStateSizeInputs?.length ? addShaders1Pragma(dsl1x) : null
+        const dsl2x = applyStateSizeInputs(dsl2xMigrated, entry.stateSizeInputs, {
+            lineOffset: migratedLineOffset(dsl1xRaw, dsl2xMigrated),
+        })
+        const dsl1xLegacy = entry.stateSizeInputs?.length ? addShaders1Pragma(dsl1x) : null
         const effectsFor = byFunc => {
             const caseEffects = new Set()
             for (const source of [dsl1xRaw, dsl2x]) {
@@ -194,6 +199,7 @@ try {
             effects2x,
             substituted2x,
             dsl1x,
+            dsl1xFraming,
             dsl2x,
             dsl1xLegacy,
         }
@@ -202,7 +208,7 @@ try {
         const list = entry.substituted2x.length ? entry.substituted2x.join(', ') : 'none (fully live)'
         console.log(`SUBSTITUTE ${entry.id}: ${list}`)
     }
-    const legacyFixtureCases = fixture.cases.filter(entry => entry.candidateStateSizeInputs?.length)
+    const legacyFixtureCases = fixture.cases.filter(entry => entry.stateSizeInputs?.length)
 
     process.env.SHADE_PROJECT_ROOT = root
     process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
@@ -458,7 +464,7 @@ try {
                 const p2 = await openLinePage('2.x', backend, width, height)
                 try {
                     for (const entry of chunk) {
-                        const s1 = await renderCaseMasks(p1.page, entry.dsl1x, entry.effects1x, [], fixture.check.time, fixture.check.frame)
+                        const s1 = await renderCaseMasks(p1.page, entry.dsl1xFraming, entry.effects1x, [], fixture.check.time, fixture.check.frame)
                         const s2 = await renderCaseMasks(p2.page, entry.dsl2x, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame)
                         assert.equal(s1.length, s2.length, `${entry.id} (${key}): 1.x/2.x step count mismatch (${s1.length} vs ${s2.length})`)
                         const stepRows = []
@@ -479,7 +485,8 @@ try {
                         renderResults.get(entry.id)[key] = stepRows
 
                         if (entry.dsl1xLegacy) {
-                            const sLegacy = await renderCaseMasks(
+                            const s1Legacy = await renderCaseMasks(p1.page, entry.dsl1x, entry.effects1x, [], fixture.check.time, fixture.check.frame)
+                            const s2Legacy = await renderCaseMasks(
                                 p2.page,
                                 entry.dsl1xLegacy,
                                 [],
@@ -489,20 +496,20 @@ try {
                                 { useLegacyShaders: true },
                             )
                             assert.equal(
-                                s1.length,
-                                sLegacy.length,
-                                `${entry.id} (${key}) [shaders 1]: step count mismatch (${s1.length} vs ${sLegacy.length})`,
+                                s1Legacy.length,
+                                s2Legacy.length,
+                                `${entry.id} (${key}) [shaders 1]: step count mismatch (${s1Legacy.length} vs ${s2Legacy.length})`,
                             )
                             const legacyRows = []
-                            for (let i = 0; i < s1.length; i++) {
+                            for (let i = 0; i < s1Legacy.length; i++) {
                                 assert.equal(
-                                    s1[i].renderer,
-                                    sLegacy[i].renderer,
+                                    s1Legacy[i].renderer,
+                                    s2Legacy[i].renderer,
                                     `${entry.id} (${key}) [shaders 1] step ${i}: renderer mismatch`,
                                 )
-                                const { inter, uni, iou } = maskIoU(s1[i].b64, sLegacy[i].b64)
-                                legacyRows.push({ renderer: s1[i].renderer, lit1: s1[i].lit, lit2: sLegacy[i].lit, inter, uni, iou })
-                                if (s1[i].lit > 0 || sLegacy[i].lit > 0) {
+                                const { inter, uni, iou } = maskIoU(s1Legacy[i].b64, s2Legacy[i].b64)
+                                legacyRows.push({ renderer: s1Legacy[i].renderer, lit1: s1Legacy[i].lit, lit2: s2Legacy[i].lit, inter, uni, iou })
+                                if (s1Legacy[i].lit > 0 || s2Legacy[i].lit > 0) {
                                     legacyNonEmptyCompared++
                                     if (iou < legacyMinIou) legacyMinIou = iou
                                 }
