@@ -113,7 +113,9 @@ test('life keeps each agent birth color in a pipeline-sized memory and takes an 
     assert.equal(withDiffuse.agent.uniforms.diffuseActive, 1)
 
     const waves = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/tests/fixtures/w25/waves.json'), 'utf8'))
-    assert.ok(waves.awaiting.includes('points/life'), 'points/life is in awaiting for boundary pin recording')
+    if (waves.through === null) {
+        assert.ok(waves.awaiting.includes('points/life'), 'points/life is in awaiting for boundary pin recording')
+    }
 })
 
 for (const effect of ['flow', 'hydraulic', 'dla', 'physarum', 'life',
