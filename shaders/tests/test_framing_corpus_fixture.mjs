@@ -1037,4 +1037,119 @@ test('awaiting upstream substitution never substitutes a renderer or camera and 
     addedCooperating.cooperatingGroups = [{ group: 'particles', role: 'reader-writer', resources: { global_xyz: 'read-write' } }]
     assert.equal(effectInterfacesMatch(baseDef, addedCooperating, 'noise'), false)
     assert.equal(effectInterfacesMatch(null, baseDef, 'noise'), false)
+
+    // Narrow superset rule: 2.x may add globals and/or new choice values on a
+    // 1.5.0 global when all non-global interface fields and all 1.5.0 global
+    // specs (type, default, min, max, existing choices) stay identical,
+    // and the case's 2.x call uses neither any added global nor any added choice.
+    const base1x = {
+        func: 'noise',
+        globals: {
+            octaves: { type: 'int', default: 2, min: 1, max: 8, uniform: 'octaves' },
+            colorMode: { type: 'int', default: 1, uniform: 'colorMode', choices: { mono: 0, rgb: 1 } },
+        },
+        passes: [{ name: 'render', inputs: {}, outputs: { fragColor: 'outputTex' } }],
+    }
+    const superset2x = structuredClone(base1x)
+    superset2x.globals.colorMode.choices.hsv = 4
+    superset2x.globals.hueRange = { type: 'float', default: 25, min: 0, max: 100, uniform: 'hueRange' }
+
+    // Fail closed: without callContext, a strict superset is rejected.
+    assert.equal(effectInterfacesMatch(base1x, superset2x, 'noise'), false)
+
+    // Accepts a 2.x call that uses only 1.5.0 globals and 1.5.0 choices.
+    assert.equal(
+        effectInterfacesMatch(base1x, superset2x, 'noise', {
+            dsl: 'search synth\nnoise(octaves: 3, colorMode: rgb).write(o0)\nrender(o0)',
+            effectId: 'synth/noise',
+        }),
+        true,
+    )
+    assert.equal(
+        effectInterfacesMatch(base1x, superset2x, 'noise', {
+            dsl: 'search synth\nnoise(octaves: 3, colorMode: 0).write(o0)\nrender(o0)',
+            effectId: 'synth/noise',
+        }),
+        true,
+    )
+
+    // Accepts uniform-vs-define delivery change (shader-internal binding; 1.5.0
+    // substituted bundle uses its own uniform/define mapping) and rejects changed
+    // type/default/min/max, removed global, or removed/changed 1.5.0 choice.
+    const defineDelivery = structuredClone(superset2x)
+    delete defineDelivery.globals.colorMode.uniform
+    defineDelivery.globals.colorMode.define = 'COLOR_MODE'
+    assert.equal(
+        effectInterfacesMatch(base1x, defineDelivery, 'noise', {
+            dsl: 'search synth\nnoise(octaves: 3, colorMode: rgb).write(o0)\nrender(o0)',
+            effectId: 'synth/noise',
+        }),
+        true,
+    )
+    const changedMin = structuredClone(superset2x)
+    changedMin.globals.octaves.min = 2
+    assert.equal(
+        effectInterfacesMatch(base1x, changedMin, 'noise', {
+            dsl: 'search synth\nnoise(octaves: 3).write(o0)\nrender(o0)',
+            effectId: 'synth/noise',
+        }),
+        false,
+    )
+    const removedChoice = structuredClone(superset2x)
+    delete removedChoice.globals.colorMode.choices.mono
+    assert.equal(
+        effectInterfacesMatch(base1x, removedChoice, 'noise', {
+            dsl: 'search synth\nnoise(colorMode: rgb).write(o0)\nrender(o0)',
+            effectId: 'synth/noise',
+        }),
+        false,
+    )
+    const changedChoiceVal = structuredClone(superset2x)
+    changedChoiceVal.globals.colorMode.choices.rgb = 2
+    assert.equal(
+        effectInterfacesMatch(base1x, changedChoiceVal, 'noise', {
+            dsl: 'search synth\nnoise(colorMode: rgb).write(o0)\nrender(o0)',
+            effectId: 'synth/noise',
+        }),
+        false,
+    )
+
+    // Rejects a 2.x call that passes an added global (directly or via let alias).
+    assert.equal(
+        effectInterfacesMatch(base1x, superset2x, 'noise', {
+            dsl: 'search synth\nnoise(octaves: 2, hueRange: 50).write(o0)\nrender(o0)',
+            effectId: 'synth/noise',
+        }),
+        false,
+    )
+    assert.equal(
+        effectInterfacesMatch(base1x, superset2x, 'noise', {
+            dsl: 'search synth\nlet n = noise\nn(hueRange: 50).write(o0)\nrender(o0)',
+            effectId: 'synth/noise',
+        }),
+        false,
+    )
+
+    // Rejects a 2.x call that passes an added choice (identifier, numeric, or let binding).
+    assert.equal(
+        effectInterfacesMatch(base1x, superset2x, 'noise', {
+            dsl: 'search synth\nnoise(colorMode: hsv).write(o0)\nrender(o0)',
+            effectId: 'synth/noise',
+        }),
+        false,
+    )
+    assert.equal(
+        effectInterfacesMatch(base1x, superset2x, 'noise', {
+            dsl: 'search synth\nnoise(colorMode: 4).write(o0)\nrender(o0)',
+            effectId: 'synth/noise',
+        }),
+        false,
+    )
+    assert.equal(
+        effectInterfacesMatch(base1x, superset2x, 'noise', {
+            dsl: 'search synth\nlet cm = 4\nnoise(colorMode: cm).write(o0)\nrender(o0)',
+            effectId: 'synth/noise',
+        }),
+        false,
+    )
 })

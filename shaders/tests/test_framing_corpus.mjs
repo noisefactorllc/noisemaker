@@ -45,6 +45,7 @@ import { readDefinitionJson } from '../../scripts/lib/portable-catalog.mjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { readW25Waves } from '../../scripts/lib/w25-waves.mjs'
 import { lex } from '../src/lang/lexer.js'
+import { parse } from '../src/lang/parser.js'
 import { migrate } from '../src/lang/migration.js'
 import {
     FIXTURE,
@@ -146,23 +147,25 @@ try {
     assert.ok(waves && Array.isArray(waves.awaiting), 'W25 waves fixture must provide an awaiting list')
     const awaitingEffects = new Set(waves.awaiting)
     const cameraEffects = new Set(waves.scopeSets?.camera || [])
-    const matchingAwaitingInterfaces = new Set()
+    const awaitingDefinitions = new Map()
     for (const effectId of awaitingEffects) {
         if (isCameraOrRendererEffect(effectId, cameraEffects)) continue
         if (!manifest1x[effectId]) continue
         const [ns, name] = effectId.split('/')
         const bundlePath = path.join(refDir, 'effects', ns, `${name}.js`)
-        if (!fs.existsSync(bundlePath)) continue
+        const liveEffectDir = path.join(root, 'shaders/effects', effectId)
+        if (!fs.existsSync(bundlePath) || !fs.existsSync(liveEffectDir)) continue
         const mod = await import(pathToFileURL(bundlePath).href)
         const exported = mod.default
         if (!exported) continue
         const def1x = typeof exported === 'function' ? new exported() : exported
-        const { definition: def2x, diagnostics } = readDefinitionJson(path.join(root, 'shaders/effects', effectId), { catalog: true })
-        if (diagnostics.length === 0 && effectInterfacesMatch(def1x, def2x, name)) {
-            matchingAwaitingInterfaces.add(effectId)
+        const { definition: def2x, diagnostics } = readDefinitionJson(liveEffectDir, { catalog: true })
+        if (diagnostics.length === 0) {
+            awaitingDefinitions.set(effectId, { name, def1x, def2x })
         }
     }
 
+    const allowedSubstitutedIds = new Set()
     const cases = fixture.cases.map(entry => {
         const dsl1xRaw = fs.readFileSync(path.join(root, entry.file), 'utf8')
         const dsl1x = applyReferenceInputs(dsl1xRaw, entry.referenceInputs, fixture.check)
@@ -171,6 +174,7 @@ try {
         const dsl2x = applyStateSizeInputs(dsl2xMigrated, entry.stateSizeInputs, {
             lineOffset: migratedLineOffset(dsl1xRaw, dsl2xMigrated),
         })
+        const dsl2xAst = parse(lex(dsl2x))
         const dsl1xLegacy = entry.stateSizeInputs?.length ? addShaders1Pragma(dsl1x) : null
         const effectsFor = byFunc => {
             const caseEffects = new Set()
@@ -189,8 +193,13 @@ try {
             caseEffects: effects2x,
             awaiting: awaitingEffects,
             cameraEffects,
-            interfacesMatch: matchingAwaitingInterfaces,
+            interfacesMatch: effectId => {
+                const defs = awaitingDefinitions.get(effectId)
+                if (!defs) return false
+                return effectInterfacesMatch(defs.def1x, defs.def2x, defs.name, { ast: dsl2xAst, effectId })
+            },
         })
+        for (const id of substituted2x) allowedSubstitutedIds.add(id)
         return {
             id: entry.ids[0].id,
             exempt: entry.exempt,
@@ -234,7 +243,7 @@ try {
                 if (line === '2.x') {
                     const match = /^effects\/([^/]+)\/([^/]+)\.js$/.exec(rel)
                     const requestedId = match ? `${match[1]}/${match[2]}` : null
-                    if (!requestedId || !matchingAwaitingInterfaces.has(requestedId) || isCameraOrRendererEffect(requestedId, cameraEffects)) {
+                    if (!requestedId || !allowedSubstitutedIds.has(requestedId) || isCameraOrRendererEffect(requestedId, cameraEffects)) {
                         await route.fulfill({ status: 403, body: '1.x reference path not permitted on 2.x leg' })
                         return
                     }

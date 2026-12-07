@@ -59,20 +59,13 @@ function canonicalizeInterfaceValue(value) {
     return value
 }
 
-function normalizeInterfaceGlobals(globals) {
-    const out = {}
-    for (const key of Object.keys(globals || {}).sort()) {
-        const spec = globals[key]
-        if (!spec || typeof spec !== 'object') continue
-        out[key] = canonicalizeInterfaceValue({
-            type: spec.type ?? null,
-            default: spec.default,
-            min: spec.min,
-            max: spec.max,
-            choices: spec.choices,
-        })
-    }
-    return out
+function normalizeInterfaceGlobalCore(spec) {
+    return canonicalizeInterfaceValue({
+        type: spec.type ?? null,
+        default: spec.default,
+        min: spec.min,
+        max: spec.max,
+    })
 }
 
 function normalizeInterfacePasses(passes) {
@@ -104,17 +97,12 @@ export function isCameraOrRendererEffect(effectId, cameraEffects = null) {
     return false
 }
 
-/**
- * Return true iff the 1.5.0 reference definition and live 2.x definition share
- * the same callable/pipeline interface (func, globals, textures, passes,
- * cooperatingGroups, and 3D/external flags). Shader bodies and presentation
- * metadata are ignored.
- */
-export function effectInterfacesMatch(def1x, def2x, fallbackName = '') {
-    if (!def1x || !def2x || typeof def1x !== 'object' || typeof def2x !== 'object') return false
-    const summarize = def => ({
+function analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName = '') {
+    if (!def1x || !def2x || typeof def1x !== 'object' || typeof def2x !== 'object') {
+        return { compatible: false }
+    }
+    const summarizeNonGlobals = def => ({
         func: def.func || fallbackName || null,
-        globals: normalizeInterfaceGlobals(def.globals),
         textures: canonicalizeInterfaceValue(def.textures || {}),
         textures3d: canonicalizeInterfaceValue(def.textures3d || {}),
         passes: normalizeInterfacePasses(def.passes),
@@ -123,7 +111,186 @@ export function effectInterfacesMatch(def1x, def2x, fallbackName = '') {
         outputTex3d: Boolean(def.outputTex3d),
         outputGeo: Boolean(def.outputGeo),
     })
-    return isDeepStrictEqual(summarize(def1x), summarize(def2x))
+    if (!isDeepStrictEqual(summarizeNonGlobals(def1x), summarizeNonGlobals(def2x))) {
+        return { compatible: false }
+    }
+    const globals1x = def1x.globals && typeof def1x.globals === 'object' ? def1x.globals : {}
+    const globals2x = def2x.globals && typeof def2x.globals === 'object' ? def2x.globals : {}
+    const keys1x = Object.keys(globals1x).filter(k => globals1x[k] && typeof globals1x[k] === 'object')
+    const keys2x = Object.keys(globals2x).filter(k => globals2x[k] && typeof globals2x[k] === 'object')
+    const keySet1x = new Set(keys1x)
+    const choiceSpecs = new Map()
+
+    for (const key of keys1x) {
+        const spec1 = globals1x[key]
+        const spec2 = globals2x[key]
+        if (!spec2 || typeof spec2 !== 'object') return { compatible: false }
+        if (!isDeepStrictEqual(normalizeInterfaceGlobalCore(spec1), normalizeInterfaceGlobalCore(spec2))) {
+            return { compatible: false }
+        }
+        const choices1 = spec1.choices
+        const choices2 = spec2.choices
+        if (choices1 === undefined) {
+            if (choices2 !== undefined) return { compatible: false }
+            continue
+        }
+        if (!choices1 || typeof choices1 !== 'object' || !choices2 || typeof choices2 !== 'object') {
+            if (!isDeepStrictEqual(canonicalizeInterfaceValue(choices1), canonicalizeInterfaceValue(choices2))) {
+                return { compatible: false }
+            }
+            continue
+        }
+        const allowedKeys = new Set()
+        const allowedValues = new Set()
+        for (const [ck, cv] of Object.entries(choices1)) {
+            if (!Object.prototype.hasOwnProperty.call(choices2, ck)) return { compatible: false }
+            if (!isDeepStrictEqual(canonicalizeInterfaceValue(cv), canonicalizeInterfaceValue(choices2[ck]))) {
+                return { compatible: false }
+            }
+            allowedKeys.add(ck)
+            if (typeof cv === 'number') allowedValues.add(cv)
+        }
+        const addedKeys = new Set()
+        for (const ck of Object.keys(choices2)) {
+            if (!Object.prototype.hasOwnProperty.call(choices1, ck)) addedKeys.add(ck)
+        }
+        if (addedKeys.size > 0) {
+            choiceSpecs.set(key, { allowedKeys, allowedValues, addedKeys })
+        }
+    }
+
+    const addedGlobals = new Set(keys2x.filter(k => !keySet1x.has(k)))
+    return {
+        compatible: true,
+        func: def2x.func || def1x.func || fallbackName || null,
+        globals1xOrder: keys1x,
+        globals2xOrder: keys2x,
+        addedGlobals,
+        choiceSpecs,
+    }
+}
+
+function collectAstBindingsAndCalls(ast) {
+    const vars = new Map()
+    const calls = []
+    const recordVar = (name, expr) => {
+        if (typeof name !== 'string' || !expr) return
+        const list = vars.get(name) || []
+        list.push(expr)
+        vars.set(name, list)
+    }
+    const visit = node => {
+        if (!node || typeof node !== 'object') return
+        if (Array.isArray(node)) {
+            for (const item of node) visit(item)
+            return
+        }
+        if (node.type === 'VarAssign') recordVar(node.name, node.expr)
+        if (node.type === 'Call') calls.push(node)
+        for (const [key, val] of Object.entries(node)) {
+            if (key === 'loc' || key === 'position') continue
+            visit(val)
+        }
+    }
+    visit(ast)
+    return { vars, calls }
+}
+
+function resolveCallTargets(name, vars, seen = new Set()) {
+    const names = new Set()
+    if (typeof name !== 'string' || !name) return names
+    names.add(name)
+    if (seen.has(name)) return names
+    const bound = vars.get(name)
+    if (!bound) return names
+    const nextSeen = new Set(seen)
+    nextSeen.add(name)
+    for (const expr of bound) {
+        if (expr?.type === 'Ident' && typeof expr.name === 'string') {
+            for (const target of resolveCallTargets(expr.name, vars, nextSeen)) names.add(target)
+        } else if (expr?.type === 'Call' && typeof expr.name === 'string') {
+            for (const target of resolveCallTargets(expr.name, vars, nextSeen)) names.add(target)
+        }
+    }
+    return names
+}
+
+function choiceNodeUsesOnly1x(node, spec, vars, seen = new Set()) {
+    if (!node || typeof node !== 'object') return false
+    if (node.type === 'Ident') {
+        if (spec.allowedKeys.has(node.name)) return true
+        if (spec.addedKeys.has(node.name)) return false
+        const bound = vars.get(node.name)
+        if (bound && bound.length > 0 && !seen.has(node.name)) {
+            const nextSeen = new Set(seen)
+            nextSeen.add(node.name)
+            return bound.every(expr => choiceNodeUsesOnly1x(expr, spec, vars, nextSeen))
+        }
+        return false
+    }
+    if (node.type === 'Member' && Array.isArray(node.path) && node.path.length > 0) {
+        const leaf = node.path[node.path.length - 1]
+        return typeof leaf === 'string' && spec.allowedKeys.has(leaf)
+    }
+    if (node.type === 'Number' && typeof node.value === 'number') {
+        return spec.allowedValues.has(node.value)
+    }
+    return false
+}
+
+function callContextFits1xInterface(callContext, compat) {
+    if (compat.addedGlobals.size === 0 && compat.choiceSpecs.size === 0) return true
+    if (callContext === null || callContext === undefined) return false
+    const ast = typeof callContext === 'string'
+        ? parse(lex(callContext))
+        : (callContext?.ast || (typeof callContext?.dsl === 'string' ? parse(lex(callContext.dsl)) : null))
+    if (!ast || typeof ast !== 'object') return false
+    const expectedNs = typeof callContext?.effectId === 'string' && callContext.effectId.includes('/')
+        ? callContext.effectId.split('/', 2)[0]
+        : null
+    const { vars, calls } = collectAstBindingsAndCalls(ast)
+    for (const call of calls) {
+        const targets = resolveCallTargets(call.name, vars)
+        if (!targets.has(compat.func)) continue
+        const callNs = call.namespace?.name || null
+        if (expectedNs && callNs && callNs !== expectedNs) continue
+        const posArgs = Array.isArray(call.args) ? call.args : []
+        for (let i = 0; i < posArgs.length; i++) {
+            const paramName = compat.globals2xOrder[i]
+            if (!paramName || compat.addedGlobals.has(paramName) || compat.globals1xOrder[i] !== paramName) {
+                return false
+            }
+            const choiceSpec = compat.choiceSpecs.get(paramName)
+            if (choiceSpec && !choiceNodeUsesOnly1x(posArgs[i], choiceSpec, vars)) {
+                return false
+            }
+        }
+        const kwargs = call.kwargs && typeof call.kwargs === 'object' ? call.kwargs : {}
+        for (const [key, valNode] of Object.entries(kwargs)) {
+            if (compat.addedGlobals.has(key)) return false
+            const choiceSpec = compat.choiceSpecs.get(key)
+            if (choiceSpec && !choiceNodeUsesOnly1x(valNode, choiceSpec, vars)) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+/**
+ * Return true iff the 1.5.0 reference definition and live 2.x definition share
+ * a compatible callable/pipeline interface for framing-corpus substitution.
+ * Non-global interface fields must match exactly; every 1.5.0 global must keep
+ * an identical normalized spec (`type`, `default`, `min`, `max`, and
+ * every 1.5.0 `choices` entry), while 2.x may add new globals and/or new choice
+ * values. When 2.x is a strict superset of 1.5.0, `callContext` (a 2.x DSL
+ * string or `{ dsl | ast, effectId }`) is required and every call to the effect
+ * must use no added global and no added choice value.
+ */
+export function effectInterfacesMatch(def1x, def2x, fallbackName = '', callContext = null) {
+    const compat = analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName)
+    if (!compat.compatible) return false
+    return callContextFits1xInterface(callContext, compat)
 }
 
 /**
