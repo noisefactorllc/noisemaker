@@ -168,8 +168,8 @@ fn blend_colors(color1_in : vec3<f32>, color2_in : vec3<f32>) -> vec3<f32> {
         let c = step(vec3<f32>(cut), mix(color1, color2, 0.5));
         color2 = mix(color1, color2, c);
         color = mix(color1, color2, mixAmt * 0.01);
-    } else {
-        // psychedelic 2 (blendMode == 15)
+    } else if (blendMode == 15) {
+        // psychedelic 2
         let c1 = smoothstep(color1, vec3<f32>(cut), color2);
         let c2 = smoothstep(color2, vec3<f32>(cut), color1);
         color = mix(c1.brg, c2.gbr, mixAmt * 0.01);
