@@ -1276,6 +1276,7 @@ The ``pointsEmit`` and ``pointsRender`` wrappers manage these surfaces. Behavior
     await canvas.loadEffects(['render/meshLoader', 'render/meshRender'])
     await canvas.compile(`
         search render
+        camera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
         meshLoader().meshRender(rotation: vec3(-40, -30, 0)).write(o0)
         render(o0)
     `)

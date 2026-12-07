@@ -344,15 +344,19 @@ Dropdown Display Order
 ^^^^^^^^^^^^^^^^^^^^^^
 
 Choice parameters in ``definition.json`` map DSL identifiers to shader values
-under ``choices``. When a dropdown has a deliberate non-alphabetical UI order
-(for example, placing ``input`` or ``none`` first, or grouping entries under
-section headers), 2.x declares an explicit ``"displayOrder"`` array on the
-global instead of relying on JSON object key order. Hosts rendering dropdown UI
-sort choices without ``displayOrder`` alphabetically by localized label; the
-engine schema and effect validator accept and preserve ``displayOrder`` when
-declared. DSL choice identifiers do not change.
+under ``choices`` (or reference a standard table via ``enum``). In 2.x, every
+dropdown parameter with more than 8 selectable choices declares an explicit
+``"displayOrder"`` array on the global without changing choice names, stored
+numeric values, or choice key insertion order. Every selectable choice appears
+once in ``displayOrder``, ordered in one of three forms: sorted alphabetically
+after any leading ``none``, ``manual``, or ``input`` sentinel; grouped under
+non-empty section headers ending with ``:``; or an approved semantic-order
+exception (``synth/noise.type``, ``synth/media.position``,
+``synth/media.flip``, and ``filter/flipMirror.mode``). The Portable v2 schema,
+normalizer, effect validator, and dropdown catalog check validate and preserve
+``displayOrder`` when declared. DSL choice identifiers do not change.
 
-**Before (1.x ``filter/dither`` ``palette`` relying on implicit key order):**
+**Before (1.x ``filter/dither`` ``palette`` without ``displayOrder``):**
 
 .. migration-example dropdown-def-before portable-v2-global
 
@@ -382,7 +386,7 @@ declared. DSL choice identifiers do not change.
      }
    }
 
-**After (2.x ``filter/dither`` ``palette`` with explicit ``displayOrder``):**
+**After (2.x ``filter/dither`` ``palette`` with ``displayOrder`` sorted after leading ``input``):**
 
 .. migration-example dropdown-def-after portable-v2-global
 
@@ -555,34 +559,50 @@ An effect declares ``"loopLevel"`` in ``definition.json``:
   rounding bound.
 
 Wrap ``time`` in 1-periodic functions (such as ``sin(time * TAU)``,
-``cos(time * TAU)``, or ``fract(time)``) rather than feeding linear ``time``
-into noise or hash functions.
+``cos(time * TAU)``, or ``fract(time)``, quantizing speed multipliers to
+integers) rather than feeding linear ``time`` into noise or hash functions.
 
-**Before (non-periodic linear ``time`` in GLSL, no ``loopLevel``):**
+**Before (1.x effect definition omitting ``loopLevel``, defaulting to ``"noise"``):**
 
-.. migration-example loop-glsl-before glsl-snippet
+.. migration-example loop-def-before portable-v2-loop
 
-.. code-block:: glsl
+.. code-block:: json
 
-   float phase = time * speed;
-   float n = sin(uv.x * 6.2831853 + phase);
+   {
+     "name": "Example Wave",
+     "namespace": "user",
+     "func": "exampleWave",
+     "globals": {
+       "speed": {
+         "type": "float",
+         "default": 1,
+         "min": 0,
+         "max": 5,
+         "uniform": "speed"
+       }
+     }
+   }
 
-**After (1-periodic ``time`` in GLSL with explicit ``loopLevel``):**
-
-.. migration-example loop-glsl-after glsl-snippet
-
-.. code-block:: glsl
-
-   const float TAU = 6.283185307179586;
-   float phase = floor(speed + 0.5) * time * TAU;
-   float n = sin(uv.x * TAU + phase);
+**After (2.x effect definition declaring explicit ``"loopLevel": "exact"``):**
 
 .. migration-example loop-def-after portable-v2-loop
 
 .. code-block:: json
 
    {
-     "loopLevel": "exact"
+     "name": "Example Wave",
+     "namespace": "user",
+     "func": "exampleWave",
+     "loopLevel": "exact",
+     "globals": {
+       "speed": {
+         "type": "float",
+         "default": 1,
+         "min": 0,
+         "max": 5,
+         "uniform": "speed"
+       }
+     }
    }
 
 Tiling and ``samplingRadius``
@@ -767,7 +787,8 @@ camera (:ref:`shader-camera`) alongside ``render/renderLandscape3d``,
   (``vec3``); and ``viewScale`` maps into the orthographic program camera's
   ``height`` (``2 / viewScale`` for mesh-only programs with a literal
   ``viewScale``, pairing with ``camera(pos: [0, 0, 10], …)`` and ``zoom: 1``)
-  or into folded ``zoom``. When a program already declares a camera,
+  or into folded ``zoom``. Against an existing program camera (whether already
+  declared in the program or emitted by ``migrate()`` for another renderer),
   ``meshRender`` is composed 10 units in front of that camera to preserve 1.x
   orthographic framing and depth range (recorded in the migration report).
   Mixing a legacy ``meshRender`` with a perspective renderer fails safely,

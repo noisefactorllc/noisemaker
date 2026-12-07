@@ -22,7 +22,7 @@ import {
 } from '../src/index.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
 import { expand } from '../src/runtime/expander.js'
-import { normalizePortableDefinition } from '../src/portable/definition.js'
+import { effectiveLoopLevel, normalizePortableDefinition } from '../src/portable/definition.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import { readPortableCatalog } from '../../scripts/lib/portable-catalog.mjs'
 
@@ -47,7 +47,6 @@ const VALID_MODES = new Set([
     'portable-v2-global',
     'portable-v2-tiling',
     'portable-v2-loop',
-    'glsl-snippet',
 ])
 
 function extractIndentedBody(lines, startIndex, baseIndent) {
@@ -195,7 +194,7 @@ const { anchors, blocks } = parseMigrationDoc(docSource)
 const blocksById = new Map(blocks.filter((b) => b.marker).map((b) => [b.marker.id, b]))
 await registerFullCatalog()
 
-test('migration.rst declares all landed 2.x break anchors and tags every DSL/JSON/GLSL block', () => {
+test('migration.rst declares all landed 2.x break anchors and tags every DSL and JSON block', () => {
     for (const anchor of REQUIRED_ANCHORS) {
         assert.ok(anchors.has(anchor), `Missing required section anchor .. _${anchor}: in docs/shaders/migration.rst`)
     }
@@ -275,18 +274,18 @@ for (const block of blocks) {
 
         if (mode === 'portable-v2-loop') {
             const partial = JSON.parse(block.body)
-            assert.ok(Boolean(schema?.properties?.loopLevel), `${id}: portable-effect.schema.json must define loopLevel`)
-            assert.ok(['noise', 'exact'].includes(partial.loopLevel), `${id}: loopLevel must be 'noise' or 'exact'`)
-            validatePortableDocExample(partial, id)
-            return
-        }
-
-        if (mode === 'glsl-snippet') {
-            assert.ok(block.body.length > 0)
-            assert.doesNotMatch(block.body, /\bvUv\b|\baspectRatio\b/, `${id}: must not use deprecated GLSL identifiers`)
-            if (id === 'loop-glsl-after') {
-                assert.match(block.body, /\bTAU\b/, `${id}: must demonstrate 1-periodic TAU wrapping`)
-            }
+            assert.deepEqual(
+                schema?.properties?.loopLevel?.enum,
+                ['noise', 'exact'],
+                `${id}: portable-effect.schema.json must define loopLevel enum`,
+            )
+            const def = validatePortableDocExample(partial, id)
+            const expectedLevel = partial.loopLevel ?? 'noise'
+            assert.equal(
+                effectiveLoopLevel(def),
+                expectedLevel,
+                `${id}: effectiveLoopLevel() must return ${expectedLevel}`,
+            )
             return
         }
 
