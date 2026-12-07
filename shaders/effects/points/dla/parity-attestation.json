@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "points/dla",
-  "sourceHash": "277de292a7f73c152bec0445cc0501cd63fa148e46607f32b706f96f73267c45",
+  "sourceHash": "0b99a0788a8544e637b1c18868c26d307cc57cfe3e6d7ad4e88631eab42a7c48",
   "caseHash": "d5567fa77850058cad2ac802109aa6d14a7c51ee473a5e5706599613f6da8890",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4085,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3628
+      "uniqueColors": 3629
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4085,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3628
+      "uniqueColors": 3629
     }
   },
   "execution": {
