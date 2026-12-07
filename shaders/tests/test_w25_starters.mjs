@@ -584,4 +584,60 @@ test('shaders 1 legacy edition preserves 1.x global texture sharing without coop
     // Under `shaders 1`, inline starters still produce S005 (2.x-only relaxation stays off 1.x).
     const compiled1x = compile('search synth\nshaders 1\nnoise().solid().write(o0)\nrender(o0)')
     assert.ok(compiled1x.diagnostics.some(d => d.code === 'S005'), 'shaders 1 keeps S005 on inline starters')
+
+    // Under `shaders 1`, 1.x particle effects (without cooperatingGroups) keep all
+    // particle textures (global_xyz, global_life_data, global_*_base_color) scoped and
+    // sized to the emitter's particle pipeline stateSize_<emitter>, avoiding MRT size mismatch.
+    await renderer.registerPortableEffect({
+        format: 'noisemaker-portable-effect',
+        version: 2,
+        name: 'LegacyPointsEmit',
+        namespace: 'user',
+        func: 'legacyPointsEmit',
+        textures: {
+            global_xyz: { width: { param: 'stateSize', default: 256 }, height: { param: 'stateSize', default: 256 }, format: 'rgba16f' },
+            global_vel: { width: { param: 'stateSize', default: 256 }, height: { param: 'stateSize', default: 256 }, format: 'rgba16f' },
+            global_rgba: { width: { param: 'stateSize', default: 256 }, height: { param: 'stateSize', default: 256 }, format: 'rgba16f' },
+        },
+        globals: {
+            stateSize: { type: 'int', default: 256, uniform: 'stateSize' },
+        },
+        passes: {
+            main: {
+                program: 'main',
+                inputs: { inputTex: 'inputTex' },
+                outputs: { fragColor: 'global_xyz' },
+            },
+        },
+        shaders: { main: { glsl: noopGlsl, wgsl: noopWgsl } },
+    })
+    await renderer.registerPortableEffect({
+        format: 'noisemaker-portable-effect',
+        version: 2,
+        name: 'LegacyPointsBehavior',
+        namespace: 'user',
+        func: 'legacyPointsBehavior',
+        textures: {
+            global_life_data: { width: { param: 'stateSize', default: 64 }, height: { param: 'stateSize', default: 64 }, format: 'rgba16f' },
+            global_lenia_base_color: { width: { param: 'stateSize', default: 64 }, height: { param: 'stateSize', default: 64 }, format: 'rgba8' },
+        },
+        globals: {},
+        passes: {
+            main: {
+                program: 'main',
+                inputs: { inputTex: 'inputTex', xyzTex: 'global_xyz', dataTex: 'global_life_data', baseColorTex: 'global_lenia_base_color' },
+                outputs: { fragColor: 'outputTex' },
+            },
+        },
+        shaders: { main: { glsl: noopGlsl, wgsl: noopWgsl } },
+    })
+
+    const { graph: p1x } = expandNoErrors(
+        'search synth, user\nshaders 1\nsolid().legacyPointsEmit(stateSize: 256).legacyPointsBehavior().write(o0)\nrender(o0)'
+    )
+    const emitNode = p1x.passes.find(p => p.effectFunc === 'legacyPointsEmit').id.replace(/_pass_\d+$/, '')
+    const expectedStateParam = `stateSize_${emitNode}`
+    assert.equal(p1x.textureSpecs[`global_xyz_${emitNode}`]?.width?.param, expectedStateParam)
+    assert.equal(p1x.textureSpecs[`global_life_data_${emitNode}`]?.width?.param, expectedStateParam)
+    assert.equal(p1x.textureSpecs[`global_lenia_base_color_${emitNode}`]?.width?.param, expectedStateParam)
 })

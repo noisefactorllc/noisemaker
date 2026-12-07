@@ -129,6 +129,7 @@ function findCooperatingGroupResource(effectDef, texName) {
 }
 
 const GROUP_OWNER_ROLES = new Set(['owner', 'writer', 'host-filled'])
+const LEGACY_PARTICLE_TEX_RE = /^global_(xyz|vel|rgba|points_trail|life_data|[a-z]+_base_color)$/
 
 /**
  * Scan a chain to resolve each non-particle cooperating group's scope ID and
@@ -651,8 +652,7 @@ export function expand(compilationResult, options = {}) {
             // or 1.x shared-global + particle-pipeline scoping under `shaders 1*`.
             const resolveGlobalTex = (texName) => {
                 if (legacy1x) {
-                    if (currentParticlePipelineId &&
-                        /^global_(xyz|vel|rgba|points_trail|life_data|[a-z]+_base_color)$/.test(texName)) {
+                    if (currentParticlePipelineId && LEGACY_PARTICLE_TEX_RE.test(texName)) {
                         return `${texName}_${currentParticlePipelineId}`
                     }
                     const scope = isPrivateGlobal(texName) ? legacyInstanceScopeId : chainScopeId
@@ -858,13 +858,21 @@ export function expand(compilationResult, options = {}) {
             if (effectDef.textures) {
                 for (const [texName, spec] of Object.entries(effectDef.textures)) {
                     let virtualTexId
-                    const groupDecl = texName.startsWith('global_') ? findCooperatingGroupResource(effectDef, texName) : null
-                    const isSharedParticleTex = Boolean(groupDecl && groupDecl.group === 'particles')
+                    const groupDecl = !legacy1x && texName.startsWith('global_')
+                        ? findCooperatingGroupResource(effectDef, texName)
+                        : null
+                    const isSharedParticleTex = legacy1x
+                        ? LEGACY_PARTICLE_TEX_RE.test(texName)
+                        : Boolean(groupDecl && groupDecl.group === 'particles')
                     const shouldScopeAsParticle = isSharedParticleTex && currentParticlePipelineId
                     const shouldScopeAsChain = texName.startsWith('global_') && !isSharedParticleTex
 
                     if (texName.startsWith('global_')) {
                         virtualTexId = scopeChainTex(texName)
+                        if (legacy1x) {
+                            recordState(texName, virtualTexId,
+                                shouldScopeAsParticle ? Boolean(createsParticleTextures) : isPrivateGlobal(texName))
+                        }
                     } else {
                         // Node-local texture - add node prefix
                         virtualTexId = `${stateId}_${texName}`
@@ -896,7 +904,9 @@ export function expand(compilationResult, options = {}) {
                                     originalParam === 'stateSize' &&
                                     currentParticlePipelineId &&
                                     !createsParticleTextures &&
-                                    (dimSpec.inherit || !texName.startsWith('global_') || texName === 'global_life_data')
+                                    (legacy1x
+                                        ? !texName.startsWith('global_')
+                                        : (dimSpec.inherit || !texName.startsWith('global_') || texName === 'global_life_data'))
                                 )
                                 const scopedParam = originalParam === 'volumeSize' ? stepVolumeSizeParam
                                     : inheritsEmitterStateSize
@@ -945,6 +955,9 @@ export function expand(compilationResult, options = {}) {
                     let virtualTexId
                     if (texName.startsWith('global_')) {
                         virtualTexId = scopeChainTex(texName)
+                        if (legacy1x) {
+                            recordState(texName, virtualTexId, isPrivateGlobal(texName))
+                        }
                     } else {
                         virtualTexId = `${stateId}_${texName}`
                         recordState(texName, virtualTexId, true)
