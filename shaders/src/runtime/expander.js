@@ -108,13 +108,102 @@ function collectGlobalTextureUsers(chain) {
     return users
 }
 
+const LEGACY_PARTICLE_SHARED_GLOBALS = new Set(['global_xyz', 'global_vel', 'global_rgba'])
+const LEGACY_MESH_GLOBAL_RE = /^global_mesh\d+_(positions|normals)$/
+
 /**
- * Look up a declared cooperating-group resource entry on an effect definition.
- * Effects share a `global_*` texture only when they declare the same group and
- * resource in `cooperatingGroups`.
+ * Resolve cooperating-group declarations for an effect definition.
+ *
+ * Native 2.x definitions (carrying `cooperatingGroups`, `tiling`, `loopLevel`,
+ * or Portable v2 `format`) and user packages use only explicit
+ * `cooperatingGroups` declarations so private `global_*` textures stay
+ * isolated unless explicitly shared. Legacy 1.x catalog bundles in `points`
+ * and `render` predate `cooperatingGroups` and those 2.x fields; when loaded
+ * onto a 2.x core without a `shaders 1` pragma, synthesize their three known
+ * cooperating families (`particles`, `loop`, `mesh`) while keeping all other
+ * `global_*` textures private.
+ */
+function cooperatingGroupsForEffect(effectDef) {
+    if (!effectDef) return null
+    if (Array.isArray(effectDef.cooperatingGroups)) return effectDef.cooperatingGroups
+    if (
+        effectDef.tiling !== undefined ||
+        effectDef.loopLevel !== undefined ||
+        effectDef.format !== undefined ||
+        (effectDef.namespace !== 'points' && effectDef.namespace !== 'render')
+    ) {
+        return null
+    }
+
+    const readGlobals = new Set()
+    const writeGlobals = new Set()
+    for (const texName of Object.keys(effectDef.textures || {})) {
+        if (texName.startsWith('global_')) writeGlobals.add(texName)
+    }
+    for (const outName of [effectDef.outputXyz, effectDef.outputVel, effectDef.outputRgba]) {
+        if (typeof outName === 'string' && outName.startsWith('global_')) writeGlobals.add(outName)
+    }
+    for (const pass of effectDef.passes || []) {
+        for (const ref of Object.values(pass.inputs || {})) {
+            if (typeof ref === 'string' && ref.startsWith('global_')) readGlobals.add(ref)
+        }
+        for (const ref of Object.values(pass.outputs || {})) {
+            if (typeof ref === 'string' && ref.startsWith('global_')) writeGlobals.add(ref)
+        }
+    }
+    const allGlobals = new Set([...readGlobals, ...writeGlobals])
+    const groups = []
+
+    const particleResources = {}
+    let particleHasWrite = false
+    for (const name of LEGACY_PARTICLE_SHARED_GLOBALS) {
+        if (!allGlobals.has(name)) continue
+        const r = readGlobals.has(name)
+        const w = writeGlobals.has(name)
+        if (w) particleHasWrite = true
+        particleResources[name] = r && w ? 'read-write' : (w ? 'write' : 'read')
+    }
+    if (Object.keys(particleResources).length > 0) {
+        const isOwner = Boolean(effectDef.textures && effectDef.textures.global_xyz)
+        groups.push({
+            group: 'particles',
+            role: isOwner ? 'owner' : (particleHasWrite ? 'reader-writer' : 'reader'),
+            resources: particleResources
+        })
+    }
+
+    if (allGlobals.has('global_accum')) {
+        const r = readGlobals.has('global_accum')
+        const w = writeGlobals.has('global_accum')
+        groups.push({
+            group: 'loop',
+            role: w ? (r ? 'reader-writer' : 'writer') : 'reader',
+            resources: { global_accum: r && w ? 'read-write' : (w ? 'write' : 'read') }
+        })
+    }
+
+    const meshResources = {}
+    for (const name of allGlobals) {
+        if (!LEGACY_MESH_GLOBAL_RE.test(name)) continue
+        meshResources[name] = effectDef.externalMesh ? 'host-filled' : 'read'
+    }
+    if (Object.keys(meshResources).length > 0) {
+        groups.push({
+            group: 'mesh',
+            role: effectDef.externalMesh ? 'host-filled' : 'reader',
+            resources: meshResources
+        })
+    }
+
+    return groups.length > 0 ? groups : null
+}
+
+/**
+ * Look up a declared (or legacy 1.x synthesized) cooperating-group resource
+ * entry on an effect definition.
  */
 function findCooperatingGroupResource(effectDef, texName) {
-    const groups = effectDef?.cooperatingGroups
+    const groups = cooperatingGroupsForEffect(effectDef)
     if (!Array.isArray(groups)) return null
     for (const entry of groups) {
         if (entry?.resources && Object.prototype.hasOwnProperty.call(entry.resources, texName)) {
@@ -142,10 +231,11 @@ function collectChainCooperatingGroups(chain, chainScopeId) {
     for (const step of chain) {
         if (step.builtin || step.args?._skip === true || step.scene) continue
         const effectDef = getEffect(step.op)
-        if (!effectDef?.cooperatingGroups) continue
+        const effectGroups = cooperatingGroupsForEffect(effectDef)
+        if (!effectGroups) continue
         const identity = typeof step.args?._id === 'string' && !step.idDuplicate ? elementIdentity(step) : null
         const stateKey = identity !== null ? elementStateKey(identity, step.op) : null
-        for (const entry of effectDef.cooperatingGroups) {
+        for (const entry of effectGroups) {
             if (!entry || entry.group === 'particles') continue
             const existing = groups.get(entry.group)
             const isOwner = GROUP_OWNER_ROLES.has(entry.role)
@@ -156,14 +246,18 @@ function collectChainCooperatingGroups(chain, chainScopeId) {
                     ownerStep: isOwner ? step.temp : null,
                     ownerOp: isOwner ? step.op : null,
                     ownerIdentity: isOwner ? identity : null,
-                    ownerKey: isOwner ? stateKey : null
+                    ownerKey: isOwner ? stateKey : null,
+                    resources: new Set(Object.keys(entry.resources || {}))
                 })
-            } else if (isOwner && existing.ownerStep === null) {
-                if (stateKey) existing.scopeId = stateKey
-                existing.ownerStep = step.temp
-                existing.ownerOp = step.op
-                existing.ownerIdentity = identity
-                existing.ownerKey = stateKey
+            } else {
+                for (const res of Object.keys(entry.resources || {})) existing.resources.add(res)
+                if (isOwner && existing.ownerStep === null) {
+                    if (stateKey) existing.scopeId = stateKey
+                    existing.ownerStep = step.temp
+                    existing.ownerOp = step.op
+                    existing.ownerIdentity = identity
+                    existing.ownerKey = stateKey
+                }
             }
         }
     }
@@ -332,6 +426,13 @@ export function expand(compilationResult, options = {}) {
         const globalTextureUsers = legacy1x ? collectGlobalTextureUsers(plan.chain) : null
         const seenEffects = legacy1x ? new Set() : null
         const seenPrivateGlobals = new Map() // private global_* name -> first nodeId that claimed chainScopeId
+        for (const groupInfo of chainCooperatingGroups.values()) {
+            if (groupInfo.scopeId === chainScopeId) {
+                for (const res of groupInfo.resources || []) {
+                    seenPrivateGlobals.set(res, `group:${groupInfo.group}`)
+                }
+            }
+        }
         const sizeParamOwners = new Map() // chain-scoped sizing param -> first node that sizes from it
 
         for (const step of plan.chain) {

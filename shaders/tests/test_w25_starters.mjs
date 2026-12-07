@@ -641,3 +641,123 @@ test('shaders 1 legacy edition preserves 1.x global texture sharing without coop
     assert.equal(p1x.textureSpecs[`global_life_data_${emitNode}`]?.width?.param, expectedStateParam)
     assert.equal(p1x.textureSpecs[`global_lenia_base_color_${emitNode}`]?.width?.param, expectedStateParam)
 })
+
+test('legacy 1.x particle, loop, and mesh bundles cooperate on 2.x core without shaders 1 pragma while keeping native 2.x isolation intact', async () => {
+    const renderer = new CanvasRenderer()
+    const legacyStarters = []
+    const cloneAsLegacy1x = async (id, func) => {
+        const modPath = path.join(REPO_ROOT, 'shaders/effects', id, 'definition.js')
+        const { default: exported } = await import(pathToFileURL(modPath).href)
+        const base = typeof exported === 'function' ? new exported() : exported
+        const instance = Object.assign(Object.create(Object.getPrototypeOf(base)), base, {
+            name: func,
+            func,
+        })
+        delete instance.cooperatingGroups
+        delete instance.tiling
+        delete instance.tilingReason
+        delete instance.samplingRadius
+        delete instance.loopLevel
+        delete instance.format
+        const [namespace] = id.split('/')
+        instance.namespace = namespace
+        const choices = renderer.registerEffectWithRuntime({ namespace, name: func, instance })
+        if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
+        if (isStarterEffect({ instance })) legacyStarters.push(`${namespace}.${func}`)
+        return instance
+    }
+
+    await cloneAsLegacy1x('render/pointsEmit', 'legacyEmit1x')
+    await cloneAsLegacy1x('points/flow', 'legacyFlow1x')
+    await cloneAsLegacy1x('render/pointsRender', 'legacyRender1x')
+    await cloneAsLegacy1x('render/loopBegin', 'legacyLoopBegin1x')
+    await cloneAsLegacy1x('render/loopEnd', 'legacyLoopEnd1x')
+    await cloneAsLegacy1x('render/meshLoader', 'legacyMeshLoader1x')
+    await cloneAsLegacy1x('render/meshRender', 'legacyMeshRender1x')
+
+    // Native 2.x definitions (carrying `tiling`) without `cooperatingGroups` must stay isolated.
+    const nativeNoGroups = await cloneAsLegacy1x('points/flow', 'nativeFlowNoGroups2x')
+    nativeNoGroups.tiling = 'none'
+    const nativeLoopEndNoGroups = await cloneAsLegacy1x('render/loopEnd', 'nativeLoopEndNoGroups2x')
+    nativeLoopEndNoGroups.tiling = 'none'
+
+    // User-namespace effects without `cooperatingGroups` must stay isolated.
+    const userLoopEnd = await cloneAsLegacy1x('render/loopEnd', 'userLoopEndNoGroups')
+    userLoopEnd.namespace = 'user'
+    renderer.registerEffectWithRuntime({ namespace: 'user', name: 'userLoopEndNoGroups', instance: userLoopEnd })
+
+    registerStarterOps(legacyStarters)
+
+    // 1. Legacy 1.x particle chain without `shaders 1` pragma shares emitter xyz/vel/rgba and isolates private state.
+    const { graph: pGraph } = expandNoErrors([
+        'search synth, points, render',
+        'solid()',
+        '  .legacyEmit1x(_id: "e1", stateSize: x128)',
+        '  .legacyFlow1x(_id: "f1")',
+        '  .legacyFlow1x(_id: "f2")',
+        '  .legacyRender1x(_id: "r1")',
+        '  .legacyRender1x(_id: "r2")',
+        '  .write(o0)',
+        'render(o0)',
+    ].join('\n'))
+    const emitKey = 'id_e1@render.legacyEmit1x'
+    const expectedXyz = `global_xyz_${emitKey}`
+    const emitPass = pGraph.passes.find(p => p.effectFunc === 'legacyEmit1x' && p.outputs?.outXYZ)
+    const flowPasses = pGraph.passes.filter(p => p.effectFunc === 'legacyFlow1x' && p.inputs?.xyzTex)
+    const renderPasses = pGraph.passes.filter(p => p.effectFunc === 'legacyRender1x' && p.inputs?.xyzTex)
+    assert.equal(emitPass.outputs.outXYZ, expectedXyz)
+    assert.equal(flowPasses.length, 2)
+    for (const pass of flowPasses) {
+        assert.equal(pass.inputs.xyzTex, expectedXyz)
+        assert.equal(pass.outputs.outXYZ, expectedXyz)
+    }
+    assert.ok(renderPasses.length >= 2)
+    for (const pass of renderPasses) {
+        assert.equal(pass.inputs.xyzTex, expectedXyz)
+    }
+    assert.equal(pGraph.elementKeys.f1.state.global_flow_base_color, 'global_flow_base_color_id_f1@points.legacyFlow1x')
+    assert.equal(pGraph.elementKeys.f2.state.global_flow_base_color, 'global_flow_base_color_id_f2@points.legacyFlow1x')
+    assert.equal(pGraph.elementKeys.r1.state.global_points_trail, 'global_points_trail_id_r1@render.legacyRender1x')
+    assert.equal(pGraph.elementKeys.r2.state.global_points_trail, 'global_points_trail_id_r2@render.legacyRender1x')
+
+    // 2. Legacy 1.x loopBegin + loopEnd without `shaders 1` pragma share global_accum.
+    const { graph: lGraph } = expandNoErrors(
+        'search synth, render\nsolid().legacyLoopBegin1x().legacyLoopEnd1x().write(o0)\nrender(o0)'
+    )
+    const loopBegin = lGraph.passes.find(p => p.effectFunc === 'legacyLoopBegin1x' && p.inputs?.accumTex)
+    const loopEnd = lGraph.passes.find(p => p.effectFunc === 'legacyLoopEnd1x' && p.outputs?.fragColor?.startsWith('global_accum'))
+    assert.equal(loopBegin.inputs.accumTex, 'global_accum_chain_0')
+    assert.equal(loopEnd.outputs.fragColor, 'global_accum_chain_0')
+
+    // 3. Legacy 1.x meshLoader + meshRender without `shaders 1` pragma share mesh buffers.
+    const { graph: mGraph } = expandNoErrors(
+        'search render\nlegacyMeshLoader1x().legacyMeshRender1x().write(o0)\nrender(o0)'
+    )
+    const meshLoader = mGraph.passes.find(p => p.effectFunc === 'legacyMeshLoader1x' && p.inputs?.positionsTex)
+    const meshRender = mGraph.passes.find(p => p.effectFunc === 'legacyMeshRender1x' && p.inputs?.meshPositions)
+    assert.equal(meshLoader.inputs.positionsTex, 'global_mesh0_positions_chain_0')
+    assert.equal(meshLoader.inputs.normalsTex, 'global_mesh0_normals_chain_0')
+    assert.equal(meshRender.inputs.meshPositions, meshLoader.inputs.positionsTex)
+    assert.equal(meshRender.inputs.meshNormals, meshLoader.inputs.normalsTex)
+
+    // 4. Native 2.x definitions (with `tiling`) and user effects lacking `cooperatingGroups` remain isolated.
+    const { graph: isoParticles } = expandNoErrors(
+        'search synth, points, render\nsolid().legacyEmit1x(_id: "e2").nativeFlowNoGroups2x().write(o0)\nrender(o0)'
+    )
+    const nativeFlowPass = isoParticles.passes.find(p => p.effectFunc === 'nativeFlowNoGroups2x' && p.inputs?.xyzTex)
+    assert.notEqual(nativeFlowPass.inputs.xyzTex, 'global_xyz_id_e2@render.legacyEmit1x')
+
+    const { graph: isoLoop } = expandNoErrors(
+        'search synth, render\nsolid().legacyLoopBegin1x().nativeLoopEndNoGroups2x().write(o0)\nrender(o0)'
+    )
+    const isoLoopBegin = isoLoop.passes.find(p => p.effectFunc === 'legacyLoopBegin1x' && p.inputs?.accumTex)
+    const isoLoopEnd = isoLoop.passes.find(p => p.effectFunc === 'nativeLoopEndNoGroups2x' && p.outputs?.fragColor?.startsWith('global_accum'))
+    assert.notEqual(isoLoopEnd.outputs.fragColor, isoLoopBegin.inputs.accumTex)
+
+    const { graph: isoUserLoop } = expandNoErrors(
+        'search synth, render, user\nsolid().legacyLoopBegin1x().userLoopEndNoGroups().write(o0)\nrender(o0)'
+    )
+    const isoUserBegin = isoUserLoop.passes.find(p => p.effectFunc === 'legacyLoopBegin1x' && p.inputs?.accumTex)
+    const isoUserEnd = isoUserLoop.passes.find(p => p.effectFunc === 'userLoopEndNoGroups' && p.outputs?.fragColor?.startsWith('global_accum'))
+    assert.notEqual(isoUserEnd.outputs.fragColor, isoUserBegin.inputs.accumTex)
+})
