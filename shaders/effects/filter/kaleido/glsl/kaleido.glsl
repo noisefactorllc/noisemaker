@@ -192,7 +192,7 @@ vec3 randomFromLatticeWithOffset(vec2 st, float freq, ivec2 offset) {
 
 float constant(vec2 st, float freq) {
     vec3 randTime = randomFromLatticeWithOffset(st, freq, ivec2(40, 0));
-    float scaledTime = periodicFunction(randTime.x - time) * map(abs(speed), 0.0, 100.0, 0.0, 0.333);
+    float scaledTime = periodicFunction(randTime.x - fract(time)) * map(abs(speed), 0.0, 100.0, 0.0, 0.333);
 
     vec3 rand = randomFromLatticeWithOffset(st, freq, ivec2(0, 0));
     return periodicFunction(rand.y - scaledTime);
@@ -363,7 +363,7 @@ float sineNoise(vec2 st, float freq) {
     float waveAmp = rand.y;
     float wavePhase = rand.z * TAU;
     vec3 randTime = randomFromLatticeWithOffset(st, freq, ivec2(40, 0));
-    float phaseOffset = periodicFunction(randTime.x - time) * map(abs(speed), 0.0, 100.0, 0.0, 0.333);
+    float phaseOffset = periodicFunction(randTime.x - fract(time)) * map(abs(speed), 0.0, 100.0, 0.0, 0.333);
     float dist = length(st);
     float sineWave = sin(dist * waveFreq + wavePhase - phaseOffset) * waveAmp;
     return periodicFunction(sineWave);
@@ -859,11 +859,11 @@ vec2 kaleidoscope(vec2 st, float sides, float blendy) {
 	float a = atan(st.y, st.x);
 
 #if DIRECTION == 1
-	float dir = -time;
+	float dir = -fract(time);
 #elif DIRECTION == 2
 	float dir = 1.0;
 #else
-	float dir = time;
+	float dir = fract(time);
 #endif
 	// Repeat side according to angle
 	float ma = mod(a + radians(90.0) - radians(360.0 / sides * dir), TAU/sides);
@@ -887,7 +887,7 @@ void main() {
         lf = floor(lf);
     }
 
-    float t = time + offset(uv, lf) * speed * 0.01;
+    float t = fract(time) + offset(uv, lf) * speed * 0.01;
 	float blendy = periodicFunction(t) * map(abs(speed), 0.0, 100.0, 0.0, 2.0);
 
 	uv = kaleidoscope(uv, kaleido, blendy);
