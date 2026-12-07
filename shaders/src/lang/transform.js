@@ -43,6 +43,18 @@ function isBuiltinOp(op) {
 }
 
 /**
+ * Whether a compiled program targets a legacy 1.x shader edition (`shaders 1*`),
+ * where starter effects are restricted to starter positions.
+ * @param {object} compiled - Compiled program from compile()
+ * @returns {boolean} True if the program carries a legacy 1.x shaders pragma
+ */
+function isLegacy1xProgram(compiled) {
+    const shaders = compiled?.shaders
+    if (shaders === 1) return true
+    return typeof shaders === 'string' && /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/.test(shaders)
+}
+
+/**
  * Find a step in the compiled program by its temp index
  * @param {object} compiled - Compiled program from compile()
  * @param {number} stepIndex - The temp index of the step to find
@@ -392,10 +404,9 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
 /**
  * Replace an effect at a specific step index in a compiled program.
  *
- * This function replaces an effect in a compiled DSL program with a new effect.
- * The replacement must be "like for like":
- * - Starting effects can only be replaced with other starting effects
- * - Non-starting effects can only be replaced with other non-starting effects
+ * This function replaces an effect in a compiled DSL program with a new effect:
+ * - Starter positions (chain start or inline surface producers) require a starter
+ * - Non-starter positions allow inline starters on 2.x, and restrict to non-starters under `shaders 1*`
  *
  * @param {object} compiled - Compiled program from compile()
  * @param {number} stepIndex - The temp index of the step to replace
@@ -458,9 +469,10 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         return { success: false, error: `Effect '${newEffectName}' not found` }
     }
 
-    // Enforce like-for-like replacement
-    // If the step is in starter position (first in chain), new effect must be a starter
-    // If the step is not in starter position, new effect must NOT be a starter
+    // Enforce starter placement rules:
+    // - Starter positions (chain start or inline surface producers) require a starter
+    // - Non-starter positions allow inline starters on 2.x, but reject them under `shaders 1*`
+    const isLegacy1x = isLegacy1xProgram(compiled)
     if (isStarterPosition && !newIsStarter) {
         return {
             success: false,
@@ -468,7 +480,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                    `The first effect in a chain must be a starting effect.`
         }
     }
-    if (!isStarterPosition && newIsStarter) {
+    if (!isStarterPosition && newIsStarter && isLegacy1x) {
         return {
             success: false,
             error: `Cannot replace non-starter effect '${oldEffectName}' with starter effect '${newEffectName}'. ` +
@@ -564,6 +576,28 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     newStep.op = resolvedNewName
     newStep.args = finalArgs
 
+    // Maintain inline-starter metadata matching validator.js
+    if (!isStarterPosition && newIsStarter && !isLegacy1x) {
+        newStep.inlineStarter = true
+        const aliases = aliasMapFor(resolvedNewName)
+        const authoredCanonical = new Set(Object.keys(newArgs || {}).map(key => aliases[key] || key))
+        const authoredInputs = []
+        for (const def of specArgs) {
+            if (authoredCanonical.has(def.name) &&
+                (def.type === 'surface' || def.type === 'volume' || def.type === 'geometry')) {
+                authoredInputs.push(def.name)
+            }
+        }
+        if (authoredInputs.length > 0) {
+            newStep.authoredInputs = authoredInputs
+        } else {
+            delete newStep.authoredInputs
+        }
+    } else {
+        delete newStep.inlineStarter
+        delete newStep.authoredInputs
+    }
+
     // Update namespace info — reset to clean state for the new effect
     // This clears stale from() overrides from the old step
     newStep.namespace = effectNamespace
@@ -591,6 +625,7 @@ export function listSteps(compiled, options = {}) {
     if (!compiled?.plans) return []
 
     const searchOrder = options.searchOrder || compiled.searchNamespaces || []
+    const allowInlineStarters = !isLegacy1xProgram(compiled)
     const steps = []
 
     for (let planIndex = 0; planIndex < compiled.plans.length; planIndex++) {
@@ -612,7 +647,7 @@ export function listSteps(compiled, options = {}) {
                 kind: builtin ? 'builtin' : 'effect',
                 isStarter,
                 isStarterPosition,
-                canReplaceWithStarter: !builtin && isStarterPosition,
+                canReplaceWithStarter: !builtin && (isStarterPosition || allowInlineStarters),
                 canReplaceWithNonStarter: !builtin && !isStarterPosition,
                 args: step.args || {}
             })
@@ -668,6 +703,7 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
     const currentIsStarter = checkIsStarter(step.op, searchOrder)
     const isStarterPosition = chainIndex === 0
         || (currentIsStarter && (step.from === null || step.from === undefined))
+    const allowInlineStarters = !isLegacy1xProgram(compiled)
     const oldInstance = getEffectInstance(step.op)
 
     // Collect all registered ops
@@ -715,6 +751,15 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
                 predictions
             }
         }
+        if (allowInlineStarters) {
+            return {
+                success: true,
+                compatible: filterIssues([...nonStarters, ...starters]),
+                incompatible: [],
+                blocked,
+                predictions
+            }
+        }
         return {
             success: true,
             compatible: filterIssues(nonStarters),
@@ -724,11 +769,13 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
         }
     }
 
-    // Default (unchanged) classification, plus per-candidate predictions so
-    // callers can inspect availability, arguments, types, ranges, passes,
-    // outputs, sampler topology, and backend support before mutating.
+    // Default classification, plus per-candidate predictions so callers can
+    // inspect availability, arguments, types, ranges, passes, outputs, sampler
+    // topology, and backend support before mutating.
     if (isStarterPosition) {
         return { success: true, compatible: starters, incompatible: nonStarters, predictions }
+    } else if (allowInlineStarters) {
+        return { success: true, compatible: [...nonStarters, ...starters], incompatible: [], predictions }
     } else {
         return { success: true, compatible: nonStarters, incompatible: starters, predictions }
     }

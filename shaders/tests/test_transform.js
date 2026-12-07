@@ -145,10 +145,10 @@ test('listSteps - simple chain', () => {
     assertTrue(steps[0].canReplaceWithStarter, 'First step can be replaced with starter')
     assertFalse(steps[0].canReplaceWithNonStarter, 'First step cannot be replaced with non-starter')
 
-    // Second step is kaleid (non-starter)
+    // Second step is kaleid (non-starter; 2.x allows inline starters mid-chain)
     assertEqual(steps[1].effectName, 'filter.kaleid', 'Second step should be kaleid')
     assertFalse(steps[1].isStarterPosition, 'Second step should not be in starter position')
-    assertFalse(steps[1].canReplaceWithStarter, 'Second step cannot be replaced with starter')
+    assertTrue(steps[1].canReplaceWithStarter, 'Second step can be replaced with inline starter on 2.x')
     assertTrue(steps[1].canReplaceWithNonStarter, 'Second step can be replaced with non-starter')
 
     // The terminal write is reported, but as a builtin that cannot be targeted
@@ -215,14 +215,26 @@ test('replaceEffect - starter with non-starter (invalid)', () => {
     assertTrue(result.error.includes('non-starter'), 'Error should mention non-starter')
 })
 
-test('replaceEffect - non-starter with starter (invalid)', () => {
+test('replaceEffect - non-starter with starter (valid inline starter on 2.x)', () => {
     const compiled = compile('search synth, filter\nnoise(10).kaleid(6).write(o0)')
     const steps = listSteps(compiled)
     const kaleidStepIndex = steps[1].stepIndex
 
     const result = replaceEffect(compiled, kaleidStepIndex, 'noise')
 
-    assertFalse(result.success, 'Replacement should fail')
+    assertTrue(result.success, 'Replacement with inline starter should succeed on 2.x')
+    assertEqual(result.program.plans[0].chain[1].op, 'synth.noise', 'Effect should be replaced with starter')
+    assertEqual(result.program.plans[0].chain[1].inlineStarter, true, 'Replaced step should carry inlineStarter metadata')
+})
+
+test('replaceEffect - non-starter with starter (invalid under shaders 1)', () => {
+    const compiled = compile('search synth, filter\nshaders 1\nnoise(10).kaleid(6).write(o0)')
+    const steps = listSteps(compiled)
+    const kaleidStepIndex = steps[1].stepIndex
+
+    const result = replaceEffect(compiled, kaleidStepIndex, 'noise')
+
+    assertFalse(result.success, 'Replacement should fail under shaders 1')
     assertTrue(result.error.includes('starter'), 'Error should mention starter')
 })
 
@@ -296,7 +308,7 @@ test('getCompatibleReplacements - starter position', () => {
     assertTrue(result.incompatible.includes('filter.kaleid'), 'Should include kaleid as incompatible')
 })
 
-test('getCompatibleReplacements - non-starter position', () => {
+test('getCompatibleReplacements - non-starter position (2.x allows inline starters)', () => {
     const compiled = compile('search synth, filter\nnoise(10).kaleid(6).write(o0)')
     const steps = listSteps(compiled)
     const kaleidStepIndex = steps[1].stepIndex
@@ -306,7 +318,22 @@ test('getCompatibleReplacements - non-starter position', () => {
     assertTrue(result.success, 'Should succeed')
     assertTrue(result.compatible.includes('filter.kaleid'), 'Should include kaleid as compatible')
     assertTrue(result.compatible.includes('filter.bloom'), 'Should include bloom as compatible')
-    assertTrue(result.incompatible.includes('synth.noise'), 'Should include noise as incompatible')
+    assertTrue(result.compatible.includes('synth.noise'), 'Should include noise as compatible on 2.x')
+    assertTrue(result.compatible.includes('synth.solid'), 'Should include solid as compatible on 2.x')
+    assertEqual(result.incompatible.length, 0, 'All effects should be compatible at non-starter position on 2.x')
+})
+
+test('getCompatibleReplacements - non-starter position under shaders 1', () => {
+    const compiled = compile('search synth, filter\nshaders 1\nnoise(10).kaleid(6).write(o0)')
+    const steps = listSteps(compiled)
+    const kaleidStepIndex = steps[1].stepIndex
+
+    const result = getCompatibleReplacements(compiled, kaleidStepIndex)
+
+    assertTrue(result.success, 'Should succeed')
+    assertTrue(result.compatible.includes('filter.kaleid'), 'Should include kaleid as compatible')
+    assertTrue(result.compatible.includes('filter.bloom'), 'Should include bloom as compatible')
+    assertTrue(result.incompatible.includes('synth.noise'), 'Should include noise as incompatible under shaders 1')
 })
 
 test('getCompatibleReplacements - invalid step index', () => {
@@ -549,14 +576,21 @@ test('getCompatibleReplacements - manifest predicts backend support', () => {
     assertEqual(missing.predictions['filter.grain'].backendSupport.webgl2, false, 'Missing manifest entry is unsupported')
 })
 
-test('getCompatibleReplacements - default classification is unchanged', () => {
+test('getCompatibleReplacements - default classification without preflight opt-in', () => {
     const compiled = compile('search synth, filter\nnoise(10).kaleid(6).write(o0)')
     const steps = listSteps(compiled)
 
     const result = getCompatibleReplacements(compiled, steps[1].stepIndex)
 
     assertTrue(result.compatible.includes('filter.bloom'), 'Bloom stays compatible without preflight opt-in')
-    assertTrue(result.incompatible.includes('synth.noise'), 'Starters stay incompatible without preflight opt-in')
+    assertTrue(result.compatible.includes('synth.noise'), 'Starters are compatible at non-starter positions on 2.x without preflight opt-in')
+
+    const legacy = compile('search synth, filter\nshaders 1\nnoise(10).kaleid(6).write(o0)')
+    const legacySteps = listSteps(legacy)
+    const legacyResult = getCompatibleReplacements(legacy, legacySteps[1].stepIndex)
+
+    assertTrue(legacyResult.compatible.includes('filter.bloom'), 'Bloom stays compatible under shaders 1')
+    assertTrue(legacyResult.incompatible.includes('synth.noise'), 'Starters stay incompatible under shaders 1 without preflight opt-in')
 })
 
 test('getCompatibleReplacements - preflight moves unavailable candidates to blocked', () => {
@@ -641,6 +675,99 @@ test('replaceEffect - preflight passes valid replacement through with prediction
     assertEqual(result.program.plans[0].chain[1].args.amount, 0.75, 'Args should be applied')
     assertEqual(result.prediction.available, true, 'Prediction should mark the effect available')
     assertTrue(result.prediction.samplerTopology.internalTextures.includes('scratch'), 'Prediction should carry sampler topology')
+})
+
+// ============================================================================
+// 2.x inline starter replacement and shaders 1 compatibility tests
+// ============================================================================
+
+test('2.x inline starter - replace non-starter with starter and round-trip', () => {
+    const compiled = compile('search synth, filter\nnoise(10).blur(5).write(o0)')
+    const steps = listSteps(compiled).filter(s => s.kind === 'effect')
+    assertEqual(steps[1].effectName, 'filter.blur', 'Second step should be blur')
+    assertFalse(steps[1].isStarterPosition, 'blur is not in starter position')
+    assertTrue(steps[1].canReplaceWithStarter, 'blur can be replaced with inline starter on 2.x')
+    assertTrue(steps[1].canReplaceWithNonStarter, 'blur can be replaced with non-starter on 2.x')
+
+    const result = replaceEffect(compiled, steps[1].stepIndex, 'solid', { color: '#00ff00' })
+    assertTrue(result.success, 'Replacing blur with solid on 2.x should succeed')
+    const replaced = result.program.plans[0].chain[1]
+    assertEqual(replaced.op, 'synth.solid', 'Replaced op should be synth.solid')
+    assertEqual(replaced.inlineStarter, true, 'Replaced step should set inlineStarter')
+    assertEqual(replaced.authoredInputs, undefined, 'No authoredInputs when no surface args provided')
+
+    const restored = compile(unparse(result.program))
+    assertEqual(restored.diagnostics.length, 0, 'Unparsed 2.x inline starter program should recompile cleanly')
+    assertEqual(restored.plans[0].chain[1].op, 'synth.solid', 'Recompiled step should preserve synth.solid')
+    assertEqual(restored.plans[0].chain[1].inlineStarter, true, 'Recompiled step should preserve inlineStarter')
+})
+
+test('2.x inline starter - replace existing inline starter with starter and with non-starter', () => {
+    const compiled = compile('search synth, synth3d, filter\nnoise(10).heightmap(heightTex: o0).write(o0)')
+    const steps = listSteps(compiled).filter(s => s.kind === 'effect')
+    assertEqual(steps[1].effectName, 'synth3d.heightmap', 'Second step should be inline heightmap')
+    assertTrue(steps[1].isStarter, 'Inline heightmap is a starter op')
+    assertFalse(steps[1].isStarterPosition, 'Inline heightmap with upstream input is not a starter position')
+    assertTrue(steps[1].canReplaceWithStarter, 'Inline starter can be replaced with another starter')
+    assertTrue(steps[1].canReplaceWithNonStarter, 'Inline starter can be replaced with a non-starter')
+
+    const compat = getCompatibleReplacements(compiled, steps[1].stepIndex)
+    assertTrue(compat.success, 'Compatibility lookup should succeed for inline starter')
+    assertTrue(compat.compatible.includes('synth.noise'), 'Starters should be compatible for inline starter step')
+    assertTrue(compat.compatible.includes('filter.blur'), 'Non-starters should be compatible for inline starter step')
+    assertEqual(compat.incompatible.length, 0, 'No effects should be incompatible for inline starter step on 2.x')
+
+    const toStarter = replaceEffect(compiled, steps[1].stepIndex, 'noise', { scale: 15 })
+    assertTrue(toStarter.success, 'Replacing inline starter with another starter should succeed')
+    assertEqual(toStarter.program.plans[0].chain[1].op, 'synth.noise', 'Replaced op should be synth.noise')
+    assertEqual(toStarter.program.plans[0].chain[1].inlineStarter, true, 'Replacement starter should keep inlineStarter')
+    assertEqual(toStarter.program.plans[0].chain[1].authoredInputs, undefined, 'Stale authoredInputs should be cleared')
+
+    const toAuthoredSurfaceStarter = replaceEffect(compiled, steps[1].stepIndex, 'heightmap', { heightTex: 'o0' })
+    assertTrue(toAuthoredSurfaceStarter.success, 'Replacing inline starter with surface-authored starter should succeed')
+    assertEqual(toAuthoredSurfaceStarter.program.plans[0].chain[1].inlineStarter, true, 'inlineStarter should be set')
+    assertEqual(JSON.stringify(toAuthoredSurfaceStarter.program.plans[0].chain[1].authoredInputs), JSON.stringify(['heightTex']), 'Authored surface arg should be recorded in authoredInputs')
+
+    const toNonStarter = replaceEffect(compiled, steps[1].stepIndex, 'blur', { radius: 3 })
+    assertTrue(toNonStarter.success, 'Replacing inline starter with non-starter should succeed')
+    assertEqual(toNonStarter.program.plans[0].chain[1].op, 'filter.blur', 'Replaced op should be filter.blur')
+    assertEqual(toNonStarter.program.plans[0].chain[1].inlineStarter, undefined, 'Non-starter replacement should clear inlineStarter')
+    assertEqual(toNonStarter.program.plans[0].chain[1].authoredInputs, undefined, 'Non-starter replacement should clear authoredInputs')
+})
+
+test('2.x inline starter - preflight blocks unavailable starters at non-starter position', () => {
+    const compiled = compile('search synth, filter\nnoise(10).kaleid(6).write(o0)')
+    const steps = listSteps(compiled)
+
+    const result = getCompatibleReplacements(compiled, steps[1].stepIndex, { preflight: true })
+    assertTrue(result.success, 'Preflight compatibility lookup should succeed')
+    assertEqual(result.incompatible.length, 0, '2.x non-starter position should have no starter-ineligible ops')
+    assertTrue(result.compatible.includes('filter.grain'), 'Registered grain should remain compatible')
+    assertTrue(result.blocked.some(b => b.effect === 'synth.solid'), 'Unavailable starter should move to blocked under preflight')
+})
+
+test('shaders 1 editions reject inline starters across listSteps, replaceEffect, and getCompatibleReplacements', () => {
+    for (const pragma of ['shaders 1', 'shaders 1.0', 'shaders 1.0.353']) {
+        const compiled = compile(`search synth, filter\n${pragma}\nnoise(10).blur(5).write(o0)`)
+        const steps = listSteps(compiled).filter(s => s.kind === 'effect')
+
+        assertFalse(steps[1].isStarterPosition, `${pragma}: second step is not starter position`)
+        assertFalse(steps[1].canReplaceWithStarter, `${pragma}: second step cannot be replaced with starter`)
+        assertTrue(steps[1].canReplaceWithNonStarter, `${pragma}: second step can be replaced with non-starter`)
+
+        const replaced = replaceEffect(compiled, steps[1].stepIndex, 'solid')
+        assertFalse(replaced.success, `${pragma}: replaceEffect should reject starter at non-starter position`)
+        assertTrue(replaced.error.includes('starter'), `${pragma}: error should mention starter`)
+
+        const compat = getCompatibleReplacements(compiled, steps[1].stepIndex)
+        assertTrue(compat.success, `${pragma}: getCompatibleReplacements should succeed`)
+        assertFalse(compat.compatible.includes('synth.solid'), `${pragma}: starters must not be compatible`)
+        assertTrue(compat.incompatible.includes('synth.solid'), `${pragma}: starters must be incompatible`)
+
+        const preflight = getCompatibleReplacements(compiled, steps[1].stepIndex, { preflight: true })
+        assertTrue(preflight.success, `${pragma}: preflight lookup should succeed`)
+        assertTrue(preflight.incompatible.includes('synth.solid'), `${pragma}: starters must stay incompatible under preflight`)
+    }
 })
 
 console.log('\nAll transform tests completed!')
