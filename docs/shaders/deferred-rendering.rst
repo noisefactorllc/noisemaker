@@ -36,7 +36,8 @@ This program draws a lit sphere above a mirror plane:
 
    render(o0)
 
-Every pass is written twice — once in GLSL and once in WGSL.
+For the cross-backend test, each pass of this renderer has two versions:
+one in GLSL and one in WGSL. The test compares the output of the two versions.
 
 .. note::
 
