@@ -173,6 +173,7 @@ html_css_files = [
 html_js_files = [
     'noisemaker.min.js',  # Bundled Noisemaker library
     'noisemaker-live.js',  # Live example renderer
+    'version-switcher.js',  # 1.x / 2.x docs version select
 ]
 
 
