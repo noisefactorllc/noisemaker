@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
+import { shaderTestBrowserOptions } from '../../scripts/lib/shader-test-browser.mjs'
+import { chromium } from 'playwright'
 import heightGrid from '../effects/points/heightGrid/definition.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -11,7 +12,16 @@ process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
 process.env.SHADE_PROJECT_ROOT = root
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
-const browser = await launchShaderTestBrowser()
+const options = shaderTestBrowserOptions()
+if (process.platform === 'win32') {
+    // Windows has no bundled Vulkan driver for ANGLE: the Vulkan selection
+    // falls back to SwiftShader, which fails the hardware-adapter check. The
+    // hardware paths on Windows are ANGLE D3D11 for WebGL2 and Dawn's default
+    // D3D12 backend for WebGPU.
+    options.args = options.args.filter(arg => arg !== '--enable-features=Vulkan' && arg !== '--use-angle=vulkan')
+    options.args.push('--use-angle=d3d11')
+}
+const browser = await chromium.launch(options)
 const depthSort = process.argv.includes('--alpha-depth')
 const results = []
 try {
