@@ -25537,6 +25537,7 @@
       "forceTex": {
         "type": "surface",
         "default": "none",
+        "unset": "black",
         "ui": {
           "label": "texture",
           "category": "input",
@@ -25794,6 +25795,127 @@
         "name": "render"
       }
     ],
+    "textures": {
+      "global_ns_velocity": {
+        "width": {
+          "screenDivide": "zoom",
+          "default": 4
+        },
+        "height": {
+          "screenDivide": "zoom",
+          "default": 4
+        },
+        "format": "rgba16f"
+      },
+      "global_ns_pressure": {
+        "width": {
+          "screenDivide": "zoom",
+          "default": 4
+        },
+        "height": {
+          "screenDivide": "zoom",
+          "default": 4
+        },
+        "format": "rgba16f"
+      },
+      "global_ns_smoothed": {
+        "width": "100%",
+        "height": "100%"
+      }
+    },
+    "uniformLayouts": {
+      "nsSplat": {
+        "resolution": {
+          "slot": 0,
+          "components": "xy"
+        },
+        "seed": {
+          "slot": 0,
+          "components": "w"
+        },
+        "speed": {
+          "slot": 1,
+          "components": "x"
+        },
+        "inputForce": {
+          "slot": 1,
+          "components": "y"
+        },
+        "inputDye": {
+          "slot": 1,
+          "components": "z"
+        },
+        "resetState": {
+          "slot": 1,
+          "components": "w"
+        }
+      },
+      "nsAdvect": {
+        "resolution": {
+          "slot": 0,
+          "components": "xy"
+        },
+        "speed": {
+          "slot": 0,
+          "components": "w"
+        },
+        "dyeDecay": {
+          "slot": 1,
+          "components": "x"
+        },
+        "velocityDecay": {
+          "slot": 1,
+          "components": "y"
+        }
+      },
+      "nsSmooth": {
+        "resolution": {
+          "slot": 0,
+          "components": "xy"
+        },
+        "smoothing": {
+          "slot": 0,
+          "components": "z"
+        }
+      },
+      "nsDivergence": {
+        "resolution": {
+          "slot": 0,
+          "components": "xy"
+        }
+      },
+      "nsPressure": {
+        "resolution": {
+          "slot": 0,
+          "components": "xy"
+        }
+      },
+      "nsGradient": {
+        "resolution": {
+          "slot": 0,
+          "components": "xy"
+        }
+      },
+      "ns": {
+        "resolution": {
+          "slot": 0,
+          "components": "xy"
+        },
+        "inputIntensity": {
+          "slot": 1,
+          "components": "x"
+        },
+        "tileOffset": {
+          "slot": 2,
+          "components": "xy"
+        },
+        "fullResolution": {
+          "slot": 2,
+          "components": "zw"
+        }
+      }
+    },
+    "defaultProgram": "search synth\n\nnoise(\n  type: hermite,\n  ridges: true,\n  speed: 30,\n  colorMode: mono\n)\n  .write(o0)\n\nnavierStokes(\n  forceTex: read(o0),\n  dyeDecay: 98,\n  inputForce: 0.5,\n  inputIntensity: 10\n)\n  .write(o1)\n\nrender(o1)",
     "format": "json"
   },
   "synth/newton": {

@@ -3616,6 +3616,12 @@
       "change": "changed",
       "commit": "55b9bf0811e1f8007eddaab9889976ddd61d1151",
       "reason": "updated defaultProgram migration directive to revision 6"
+    },
+    {
+      "effectId": "synth/navierStokes",
+      "change": "changed",
+      "commit": "df703f82bd40f747f9861d4f5ef715f502f45c9a",
+      "reason": "port synth/navierStokes to shared integer hash include"
     }
   ],
   "exportKinds": [
@@ -44960,6 +44966,10 @@
           "nsSplat": "combined"
         },
         "hasTex": true,
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": true,
         "tags": [
           "sim"
