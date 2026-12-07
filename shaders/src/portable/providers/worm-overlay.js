@@ -164,20 +164,66 @@ function defaultCreateCanvas(width, height) {
  * @param {string} texture - The bound overlay texture's name
  * @param {object} context - The asyncInit context: { updateTexture, width, height, params, isCancelled }
  * @param {{createCanvas?: Function}} [host] - Host services
+ * @param {{key: string|null, canvas: object|null}} [cache] - The full trace, kept for the next tile
  */
-export async function drawWormOverlay(recipe, parameters, texture, context, host = {}) {
+export async function drawWormOverlay(recipe, parameters, texture, context, host = {}, cache = null) {
     const { updateTexture, width, height, params, isCancelled } = context
-    const canvas = (host.createCanvas ?? defaultCreateCanvas)(width, height)
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })
-    ctx.clearRect(0, 0, width, height)
-    updateTexture(texture, canvas)
-
+    // Worms depend on the whole image, so a tile traces the full image and
+    // uploads its own window. Without a tile region the full resolution is
+    // the canvas size, and the trace and upload are unchanged.
+    const fullResolution = context.fullResolution ?? [width, height]
+    const drawWidth = fullResolution[0] ?? width
+    const drawHeight = fullResolution[1] ?? height
+    const tileOffset = context.tileOffset ?? [0, 0]
+    const tiled = drawWidth !== width || drawHeight !== height ||
+        tileOffset[0] !== 0 || tileOffset[1] !== 0
     const seed = params[parameters.seed] || 1
     const density = parameters.density !== undefined && params[parameters.density] !== undefined
         ? params[parameters.density]
         : recipe.densityDefault
+    const createCanvas = host.createCanvas ?? defaultCreateCanvas
+
+    // The upload is the tile's window of the trace. The texture y axis runs
+    // from the bottom (uploadOrientation 'flipY'), as the tile offset does.
+    const publish = (source) => {
+        if (!tiled) {
+            updateTexture(texture, source)
+            return
+        }
+        const output = createCanvas(width, height)
+        const outCtx = output.getContext('2d', { willReadFrequently: true })
+        outCtx.drawImage(source,
+            tileOffset[0], drawHeight - height - tileOffset[1], width, height,
+            0, 0, width, height)
+        updateTexture(texture, output)
+    }
+
+    // The trace depends only on seed, density and image size, so a later tile
+    // reuses it and uploads its window with no await.
+    const key = `${drawWidth}x${drawHeight}|${seed}|${density}`
+    if (tiled && cache?.key === key && cache.canvas) {
+        publish(cache.canvas)
+        return
+    }
+
+    const canvas = createCanvas(drawWidth, drawHeight)
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    ctx.clearRect(0, 0, drawWidth, drawHeight)
+    // One pass uploads the cleared canvas before the first worm, as the
+    // inline overlays do. Tiled output uploads nothing until the trace is
+    // complete, so no cleared window can reach a tile frame.
+    if (!tiled) publish(canvas)
+
     const traceDensity = recipe.density.base + density * recipe.density.scale
     const colorFn = colorFnOf(recipe.color)
+    // Track cancellation without an extra check: the tracer's own checks set
+    // this flag, so a stopped trace is not cached.
+    let cancelledSeen = false
+    const checkCancelled = () => {
+        const stop = isCancelled()
+        if (stop) cancelledSeen = true
+        return stop
+    }
 
     for (let layer = 0; layer < recipe.layers; layer++) {
         if (recipe.checkEachLayer && isCancelled()) return
@@ -185,7 +231,7 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
         const layerSeed = seed * recipe.layerSeed.multiply + layer * recipe.layerSeed.step + recipe.layerSeed.offset
 
         await traceWorms(ctx, {
-            width, height,
+            width: drawWidth, height: drawHeight,
             seed: layerSeed,
             density: traceDensity,
             kink: evaluate(recipe.kink, layerSeed),
@@ -194,12 +240,20 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
             duration: evaluate(recipe.duration, layerSeed),
             behavior: behaviorOf(recipe.behavior, layerSeed),
             flowFreq: evaluate(recipe.flowFreq, layerSeed),
-            lineWidth: Math.max(recipe.lineWidth.minimum, width / recipe.lineWidth.divide),
+            lineWidth: Math.max(recipe.lineWidth.minimum, drawWidth / recipe.lineWidth.divide),
             colorFn,
-            isCancelled,
-            onProgress: (c) => updateTexture(texture, c)
+            isCancelled: checkCancelled,
+            onProgress: tiled ? undefined : () => publish(canvas)
         })
     }
+    if (cancelledSeen) return
+    if (cache) {
+        cache.key = key
+        cache.canvas = canvas
+    }
+    // The tiled upload carries every layer; the one-pass trace uploaded at
+    // its final progress step.
+    if (tiled) publish(canvas)
 }
 
 /**
@@ -236,9 +290,12 @@ export function createWormOverlay({ options, bindings, host = {} }) {
     checkWormOverlayRecipe(recipe)
     const parameters = bindings.parameters ?? {}
     const texture = bindings.textures.overlay
+    // One full-resolution trace serves every tile of the current seed,
+    // density and image size.
+    const cache = { key: null, canvas: null }
     return {
         asyncInit(context) {
-            return drawWormOverlay(recipe, parameters, texture, context, host)
+            return drawWormOverlay(recipe, parameters, texture, context, host, cache)
         }
     }
 }

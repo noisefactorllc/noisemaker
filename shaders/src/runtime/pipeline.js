@@ -1545,6 +1545,16 @@ export class Pipeline {
             },
             width: this.width,
             height: this.height,
+            // The output the overlay is a part of: the full image during
+            // tiled output, the canvas otherwise. A provider that draws from
+            // full-image coordinates uses this instead of the tile canvas
+            // size, so each tile samples the same overlay as one pass.
+            fullResolution: this._fullResolution
+                ? [this._fullResolution[0], this._fullResolution[1]]
+                : [this.width, this.height],
+            tileOffset: this._tileOffset
+                ? [this._tileOffset[0], this._tileOffset[1]]
+                : [0, 0],
             params: drawParams,
             isCancelled: () => cancelled,
             signal: regeneration.signal,
@@ -2779,20 +2789,33 @@ export class Pipeline {
      */
     setTileRegion(region) {
         const { offset, fullResolution, renderScale } = region
+        const previous = this._fullResolution
+        const previousOffset = this._tileOffset
         this._tileOffset = offset
         this._fullResolution = fullResolution
         this._renderScale = renderScale ?? 1
         this._tileRegion = region
+        // A provider overlay that draws from full-image coordinates produces
+        // this tile's window, so it depends on the full output size and the
+        // tile origin. Redraw it when either changes, so the first tiled pass
+        // and every later tile do not keep an earlier overlay.
+        if (!previous || previous[0] !== fullResolution[0] || previous[1] !== fullResolution[1] ||
+            !previousOffset || previousOffset[0] !== offset[0] || previousOffset[1] !== offset[1]) {
+            this.initAsyncEffects()
+        }
     }
 
     /**
      * Clear tile region, returning to normal (non-tiled) rendering.
      */
     clearTileRegion() {
+        const changed = this._fullResolution !== null
         this._tileOffset = null
         this._fullResolution = null
         this._renderScale = null
         this._tileRegion = null
+        // The overlay returns to the canvas size.
+        if (changed) this.initAsyncEffects()
     }
 
     /**

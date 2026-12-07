@@ -53,7 +53,7 @@
     "test:shaders:particles:fps": "node shaders/tests/test_particle_heightmap_fps.mjs && node shaders/tests/test_particle_heightmap_fps.mjs --alpha-depth",
     "test:shaders:agreement": "node scripts/cross-backend-agreement.mjs",
     "test:shaders:agreement:harness": "node shaders/tests/test_cross_backend_agreement.mjs && node shaders/tests/test_cross_backend_agreement_render.mjs",
-    "test:shaders:invariants": "node shaders/tests/test_classic_filter_invariants.mjs && node shaders/tests/test_corrective_mode_variants.mjs && node shaders/tests/test_artistic_effect_release.mjs && node shaders/tests/test_emboss_gray_invariants.mjs && node shaders/tests/test_grain_original_output.mjs && node shaders/tests/test_median_exact.mjs && node shaders/tests/test_pond_ripples_plastic_wrap_invariants.mjs && node shaders/tests/test_wind_halftone_render.mjs && node shaders/tests/test_tiling_parity.mjs && node shaders/tests/test_context_loss_backend_switch.mjs && node shaders/tests/test-define-variants.mjs"
+    "test:shaders:invariants": "node shaders/tests/test_classic_filter_invariants.mjs && node shaders/tests/test_corrective_mode_variants.mjs && node shaders/tests/test_artistic_effect_release.mjs && node shaders/tests/test_emboss_gray_invariants.mjs && node shaders/tests/test_grain_original_output.mjs && node shaders/tests/test_median_exact.mjs && node shaders/tests/test_pond_ripples_plastic_wrap_invariants.mjs && node shaders/tests/test_wind_halftone_render.mjs && node shaders/tests/test_tiling_parity.mjs && node shaders/tests/test_worm_overlay_tiling.mjs && node shaders/tests/test_context_loss_backend_switch.mjs && node shaders/tests/test-define-variants.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -1451,6 +1451,11 @@ export class CanvasRenderer {
             return
         }
         const pipeline = this._pipeline
+        // A tiled render draws a window of a provider overlay traced from the
+        // full image. Wait for a pending trace so that the single render after
+        // setTileRegion draws the tile's overlay, as the tiled-rendering
+        // contract states. With no pending trace this awaits nothing.
+        if (this._tileRegion && pipeline?.whenAsyncInitsSettled) await pipeline.whenAsyncInitsSettled()
         const simulationScene = this._isScene && pipeline?.hasSimulation && !this._isContextLost
         // The scene renders at its chain's place in the program: the chains
         // before it render first, so it reads this frame of what they write.
