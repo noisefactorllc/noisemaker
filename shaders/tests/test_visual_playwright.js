@@ -2,7 +2,7 @@
 /**
  * Playwright visual verification for the scene viewer.
  *
- * Launches a local server, opens demo/shaders/scenes/viewer.html for both
+ * Launches a local server, opens shaders/tests/scene-viewer.html for both
  * WebGL2 and WebGPU, takes screenshots, and verifies the scene actually
  * rendered — a scene that fails silently produces a flat frame, which is
  * exactly what this exists to catch.
@@ -144,7 +144,7 @@ function screenshotStats(data) {
 }
 
 async function testCase(browser, port, backend, scene) {
-  const url = `http://127.0.0.1:${port}/demo/shaders/scenes/viewer.html?backend=${backend}&scene=${encodeURIComponent(scene)}`
+  const url = `http://127.0.0.1:${port}/shaders/tests/scene-viewer.html?backend=${backend}&scene=${encodeURIComponent(`../../demo/shaders/scenes/${scene}`)}`
   console.log(`\n--- Testing ${scene} on ${backend.toUpperCase()} ---`)
 
   const context = await browser.newContext({ viewport: { width: 800, height: 600 } })
