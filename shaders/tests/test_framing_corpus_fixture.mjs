@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CAMERA_PARAMETERS, CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, applyReferenceInputs, checkCases, checkFixture, coveragePlan, effectInterfacesMatch, exemptionsOf, inventoryDigest, isCameraOrRendererEffect, legacyCopy, legacyPrograms, proofPlan, proofProblems,
+import { CAMERA_PARAMETERS, CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, addShaders1Pragma, applyCandidateStateSizeInputs, applyReferenceInputs, candidateStateSizeInputProblems, checkCases, checkFixture, coveragePlan, effectInterfacesMatch, exemptionsOf, inventoryDigest, isCameraOrRendererEffect, legacyCopy, legacyPrograms, proofPlan, proofProblems,
     referenceInputProblems, renderProblems, renderersOf, resolveAwaitingSubstitutions, sha256, stripDerivedCaseFields } from '../scripts/framing-corpus.mjs'
 import { readW25Waves } from '../../scripts/lib/w25-waves.mjs'
 import { lex } from '../src/lang/lexer.js'
@@ -751,7 +751,148 @@ test('referenceInputs recomputes every declared 1.x rounding from entry.file and
     )
 })
 
-test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle, referenceInputs alignment on 1.x only, and bounded page recycling', () => {
+test('candidateStateSizeInputs aligns only 1.5.0-overwritten pointsEmit stateSize on 2.x and rejects non-overwritten, wrong, or camera targets', () => {
+    assert.deepEqual(candidateStateSizeInputProblems(fixture.cases, readCase), [])
+
+    const expectedCases = [
+        'noisedeck/curated/blaster:--PYCg',
+        'noisedeck/curated/blaster:0BgVzw',
+        'noisedeck/curated/blaster:1D6LHg',
+        'noisedeck/curated/blaster:2ifcpA',
+        'noisedeck/curated/blaster:4mEx7g',
+        'noisedeck/curated/blaster:9ClItw',
+        'noisedeck/curated/blaster:9jJ7pA',
+        'noisedeck/curated/blaster:GyzQxg',
+        'noisedeck/curated/blaster:JSBacg',
+        'noisedeck/curated/blaster:bcmaJw',
+        'noisedeck/curated/blaster:o-eW7Q',
+        'noisedeck/curated/blaster:rQL4dQ',
+        'noisedeck/curated/blaster:uKIV-w',
+        'noisedeck/curated/blaster:u_8aBg',
+        'noisedeck/curated/blaster:v8D3lQ',
+        'noisedeck/curated/visualize:4mbX9w',
+        'noisedeck/curated/visualize:p_ULPA',
+        'port/noisemaker-for-blender/parity/programs/bb_only.dsl',
+        'port/noisemaker-for-blender/parity/programs/int_nobl.dsl',
+        'port/noisemaker-for-blender/parity/programs/int_ns.dsl',
+        'port/noisemaker-for-blender/parity/programs/int_o0.dsl',
+        'port/noisemaker-for-godot/parity/programs/life.dsl',
+        'port/noisemaker-for-threejs/parity/corpus/4mbX9w.dsl',
+        'port/noisemaker-for-threejs/parity/corpus/p_ULPA.dsl',
+    ].sort()
+    const actualCases = fixture.cases
+        .filter(entry => entry.candidateStateSizeInputs !== undefined)
+        .map(entry => entry.ids[0].id)
+        .sort()
+    assert.deepEqual(actualCases, expectedCases)
+
+    // Untouched cases stay byte-identical under applyCandidateStateSizeInputs.
+    const untouched = fixture.cases.find(entry => entry.candidateStateSizeInputs === undefined)
+    const untouched2x = migrate(readCase(untouched.file)).source
+    assert.equal(applyCandidateStateSizeInputs(untouched2x, untouched.candidateStateSizeInputs), untouched2x)
+
+    // Token-level diff across every declared case: only the declared pointsEmit
+    // stateSize argument changes (to x256), leaving all camera and other tokens
+    // intact, and addShaders1Pragma inserts `shaders 1` cleanly after `search`.
+    for (const entry of fixture.cases) {
+        if (!entry.candidateStateSizeInputs) continue
+        const id = entry.ids[0].id
+        const raw = readCase(entry.file)
+        const dsl2x = migrate(raw).source
+        const aligned = applyCandidateStateSizeInputs(dsl2x, entry.candidateStateSizeInputs)
+        assert.notEqual(aligned, dsl2x, `${id}: aligned 2.x must differ from migrated 2.x`)
+
+        const rawToks = lex(dsl2x).filter(t => t.type !== 'EOF')
+        const alignedToks = lex(aligned).filter(t => t.type !== 'EOF')
+        assert.equal(rawToks.length, alignedToks.length, `${id}: stateSize alignment must preserve token count`)
+        const diffs = []
+        for (let i = 0; i < rawToks.length; i++) {
+            if (rawToks[i].type !== alignedToks[i].type || rawToks[i].lexeme !== alignedToks[i].lexeme) {
+                diffs.push({
+                    prevKey: rawToks[i - 2]?.lexeme,
+                    prevColon: rawToks[i - 1]?.type,
+                    from: rawToks[i].lexeme,
+                    to: alignedToks[i].lexeme,
+                })
+            }
+        }
+        assert.equal(diffs.length, entry.candidateStateSizeInputs.length, `${id}: exact changed token count`)
+        for (let i = 0; i < diffs.length; i++) {
+            assert.equal(diffs[i].prevColon, 'COLON', `${id}: diff ${i} must sit at keyword arg value`)
+            assert.equal(diffs[i].prevKey, 'stateSize', `${id}: diff ${i} must target stateSize`)
+            assert.equal(diffs[i].from, entry.candidateStateSizeInputs[i].source, `${id}: diff ${i} source`)
+            assert.equal(diffs[i].to, entry.candidateStateSizeInputs[i].value, `${id}: diff ${i} value`)
+            assert.equal(diffs[i].to, 'x256', `${id}: diff ${i} aligns to x256`)
+        }
+
+        const legacyDsl = addShaders1Pragma(raw)
+        assert.match(legacyDsl, /^search [^\n]*\nshaders 1\n/, `${id}: shaders 1 pragma inserted after search`)
+    }
+
+    // Negative check 1: omitting a 1.5.0-overwritten case fails.
+    const omitted = structuredClone(fixture.cases)
+    delete omitted.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').candidateStateSizeInputs
+    assert.ok(candidateStateSizeInputProblems(omitted, readCase).some(p => p.includes('missing candidateStateSizeInputs')))
+
+    // Negative check 2: wrong value or wrong source fails.
+    const wrongVal = structuredClone(fixture.cases)
+    wrongVal.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').candidateStateSizeInputs[0].value = 'x512'
+    assert.ok(candidateStateSizeInputProblems(wrongVal, readCase).some(p => p.includes('does not match 1.5.0 overwritten value "x256"')))
+
+    const wrongSrc = structuredClone(fixture.cases)
+    wrongSrc.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').candidateStateSizeInputs[0].source = 'x128'
+    assert.ok(candidateStateSizeInputProblems(wrongSrc, readCase).some(p => p.includes('does not match program "x64"')))
+
+    // Negative check 3: non-overwritten emitter (7zjzXA has flow -> pointsRender without pointsBillboardRender,
+    // and rQL4dQ's second emitter feeds heightGrid -> pointsBillboardRender) fails.
+    const notOverwritten = structuredClone(fixture.cases)
+    notOverwritten.find(e => e.ids[0].id === 'port/noisemaker-for-threejs/parity/corpus/7zjzXA.dsl').candidateStateSizeInputs = [{
+        effect: 'render/pointsEmit',
+        param: 'stateSize',
+        line: 16,
+        source: 'x512',
+        value: 'x256',
+        reason: '1.5.0 overwrite test on non-overwritten flow->pointsRender chain',
+    }]
+    assert.ok(candidateStateSizeInputProblems(notOverwritten, readCase).some(p => p.includes('is not overwritten by 1.5.0')))
+
+    const secondEmitter = structuredClone(fixture.cases)
+    secondEmitter.find(e => e.ids[0].id === 'noisedeck/curated/blaster:rQL4dQ').candidateStateSizeInputs.push({
+        effect: 'render/pointsEmit',
+        param: 'stateSize',
+        line: 53,
+        source: 'x512',
+        value: 'x256',
+        reason: '1.5.0 overwrite test on non-overwritten second emitter',
+    })
+    assert.ok(candidateStateSizeInputProblems(secondEmitter, readCase).some(p => p.includes('line 53 is not overwritten by 1.5.0')))
+
+    // Negative check 4: camera parameter, missing 1.5.0 overwrite explanation, and duplicate target fail.
+    const camParam = structuredClone(fixture.cases)
+    camParam.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').candidateStateSizeInputs.push({
+        effect: 'render/pointsRender',
+        param: 'zoom',
+        line: 29,
+        source: '0.8',
+        value: 'x256',
+        reason: '1.5.0 overwrite camera test',
+    })
+    assert.ok(candidateStateSizeInputProblems(camParam, readCase).some(p => p.includes('camera or renderer-framing parameter')))
+
+    const vagueReason = structuredClone(fixture.cases)
+    vagueReason.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').candidateStateSizeInputs[0].reason = 'align size'
+    assert.ok(candidateStateSizeInputProblems(vagueReason, readCase).some(p => p.includes('must explain the 1.5.0 stateSize overwrite')))
+
+    const dupEntry = structuredClone(fixture.cases)
+    const dupTarget = dupEntry.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').candidateStateSizeInputs
+    dupTarget.push(structuredClone(dupTarget[0]))
+    assert.ok(candidateStateSizeInputProblems(dupEntry, readCase).some(p => p.includes('duplicate candidateStateSizeInputs target')))
+
+    assert.throws(() => addShaders1Pragma('noise().write(o0)\nrender(o0)\n'), /search directive/)
+    assert.throws(() => addShaders1Pragma('search synth\nshaders 1\nnoise().write(o0)\n'), /already declares/)
+})
+
+test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle, referenceInputs on 1.x, candidateStateSizeInputs on 2.x, shaders 1 legacy verification, and bounded page recycling', () => {
     const harness = fs.readFileSync(path.join(root, 'shaders/tests/test_framing_corpus.mjs'), 'utf8')
     assert.ok(CASES_PER_PAGE > 0 && CASES_PER_PAGE <= 32, 'bounded page recycling cadence')
     assert.match(harness, /framing-corpus-lifecycle\.mjs/)
@@ -761,6 +902,10 @@ test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle, refe
     assert.match(harness, /fixture\.check\.time/)
     assert.match(harness, /referenceInputProblems\(/)
     assert.match(harness, /applyReferenceInputs\(dsl1xRaw,\s*entry\.referenceInputs,\s*fixture\.check\)/)
+    assert.match(harness, /candidateStateSizeInputProblems\(/)
+    assert.match(harness, /applyCandidateStateSizeInputs\(/)
+    assert.match(harness, /addShaders1Pragma\(/)
+    assert.match(harness, /legacyShadersProvider/)
     assert.match(harness, /migrate\(dsl1xRaw\)\.source/)
     assert.match(harness, /readW25Waves\(root\)/)
     assert.match(harness, /waves\.awaiting/)

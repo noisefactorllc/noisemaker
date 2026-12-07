@@ -155,6 +155,40 @@ export const CAMERA_PARAMETERS = Object.freeze(new Set([
 ]))
 
 const REFERENCE_INPUT_KEYS = ['effect', 'param', 'line', 'source', 'value', 'reason']
+const CANDIDATE_STATE_SIZE_KEYS = ['effect', 'param', 'line', 'source', 'value', 'reason']
+// Effects whose 1.5.0 hidden `stateSize` global defaulted to 256 in pipelineUniforms.
+const LEGACY_150_STATE_SIZE_CLOBBERS = Object.freeze({
+    flow: 256,
+    attractor: 256,
+    life: 256,
+    dla: 256,
+    physical: 256,
+})
+// Effects whose 1.5.0 non-inherited `stateSize` texture wrote pipelineUniforms.stateSize
+// back over the emitter's scoped `stateSize_<emitter>` uniform.
+const LEGACY_150_STATE_SIZE_WRITERS = Object.freeze(new Set(['life', 'pointsBillboardRender']))
+const STATE_SIZE_ENUM_BY_VALUE = Object.freeze({
+    64: 'x64',
+    128: 'x128',
+    256: 'x256',
+    512: 'x512',
+    1024: 'x1024',
+    2048: 'x2048',
+})
+const STATE_SIZE_VALUE_BY_TOKEN = Object.freeze({
+    x64: 64,
+    x128: 128,
+    x256: 256,
+    x512: 512,
+    x1024: 1024,
+    x2048: 2048,
+    64: 64,
+    128: 128,
+    256: 256,
+    512: 512,
+    1024: 1024,
+    2048: 2048,
+})
 const OSC_TYPE_MAP = Object.freeze({ sine: 0, tri: 1, saw: 2, sawInv: 3, square: 4, noise: 5, noise2d: 6 })
 const DISCRETE_INT_BY_EFFECT = (() => {
     const byEffect = new Map()
@@ -463,6 +497,232 @@ export function applyReferenceInputs(program, referenceInputs, check) {
         out = out.slice(0, edit.start) + edit.replacement + out.slice(edit.end)
     }
     return out
+}
+
+/** Walk a plan chain in execution order, descending into subchains but skipping call arguments. */
+function walkPlanCalls(node, out = []) {
+    if (!node || typeof node !== 'object') return out
+    if (Array.isArray(node)) {
+        for (const item of node) walkPlanCalls(item, out)
+        return out
+    }
+    if (node.type === 'Call') {
+        out.push(node)
+        return out
+    }
+    for (const [key, value] of Object.entries(node)) {
+        if (key === 'kwargs' || key === 'args' || key === 'loc') continue
+        walkPlanCalls(value, out)
+    }
+    return out
+}
+
+/**
+ * Identify every `pointsEmit` call in `ast` whose explicit `stateSize` was
+ * silently overwritten by 1.5.0's downstream particle behavior/renderer bug.
+ * Returns a Map keyed by `pointsEmit` line number.
+ */
+export function legacy150OverwrittenEmitters(ast) {
+    const overwritten = new Map()
+    for (const plan of ast.plans || []) {
+        const calls = walkPlanCalls(plan)
+        let currentEmit = null
+        let clobbered = null
+        for (const call of calls) {
+            if (call.kwargs?._skip?.type === 'Bool' && call.kwargs._skip.value === true) continue
+            const base = call.name.includes('.') ? call.name.split('.').pop() : call.name
+            if (base === 'pointsEmit') {
+                const arg = call.kwargs?.stateSize
+                let writtenToken = null
+                if (arg?.type === 'Ident') writtenToken = arg.name
+                else if (arg?.type === 'Number') writtenToken = String(arg.value)
+                const writtenValue = writtenToken !== null && Object.hasOwn(STATE_SIZE_VALUE_BY_TOKEN, writtenToken)
+                    ? STATE_SIZE_VALUE_BY_TOKEN[writtenToken]
+                    : 256
+                currentEmit = {
+                    call,
+                    line: call.loc?.line,
+                    writtenToken,
+                    writtenValue,
+                    overwrittenTo: null,
+                    clobberedBy: null,
+                    writtenBy: null,
+                }
+                clobbered = null
+            } else if (currentEmit) {
+                if (Object.hasOwn(LEGACY_150_STATE_SIZE_CLOBBERS, base)) {
+                    clobbered = { value: LEGACY_150_STATE_SIZE_CLOBBERS[base], effect: base }
+                }
+                if (LEGACY_150_STATE_SIZE_WRITERS.has(base) && clobbered !== null) {
+                    currentEmit.overwrittenTo = clobbered.value
+                    currentEmit.clobberedBy = clobbered.effect
+                    currentEmit.writtenBy = base
+                }
+            }
+            if (currentEmit && currentEmit.overwrittenTo !== null && currentEmit.writtenValue !== currentEmit.overwrittenTo) {
+                overwritten.set(currentEmit.line, currentEmit)
+            }
+        }
+    }
+    return overwritten
+}
+
+/**
+ * Resolve one declared `candidateStateSizeInputs` entry against a migrated 2.x
+ * program, verifying that 1.5.0 actually overwrote that `pointsEmit` call's
+ * `stateSize` to the declared replacement token and returning the exact token
+ * span in `dsl2x`.
+ */
+function resolveCandidateStateSizeInput(item, src, overwrittenMap) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        return { error: 'entry must be an object' }
+    }
+    const keys = Object.keys(item)
+    for (const k of CANDIDATE_STATE_SIZE_KEYS) {
+        if (!keys.includes(k)) return { error: `missing required key ${k}` }
+    }
+    for (const k of keys) {
+        if (!CANDIDATE_STATE_SIZE_KEYS.includes(k)) return { error: `unexpected key ${k}` }
+    }
+    if (typeof item.effect !== 'string' || !item.effect) return { error: 'effect must be a non-empty string' }
+    if (typeof item.param !== 'string' || !item.param) return { error: 'param must be a non-empty string' }
+    if (!Number.isInteger(item.line) || item.line < 1) return { error: 'line must be a positive integer' }
+    if (typeof item.source !== 'string' || !item.source.trim()) return { error: 'source must be a non-empty string' }
+    if (typeof item.value !== 'string' || !item.value.trim()) return { error: 'value must be a non-empty string' }
+    if (typeof item.reason !== 'string' || !item.reason.trim()) return { error: 'reason must be a non-empty string' }
+    if (!/1\.5\.0/.test(item.reason) || !/overwrite/i.test(item.reason)) {
+        return { error: 'reason must explain the 1.5.0 stateSize overwrite' }
+    }
+    if (CAMERA_PARAMETERS.has(item.param)) {
+        return { error: `${item.effect}.${item.param} is a camera or renderer-framing parameter and may not be substituted` }
+    }
+    if (item.effect !== 'render/pointsEmit' || item.param !== 'stateSize') {
+        return { error: `${item.effect}.${item.param} is not render/pointsEmit.stateSize` }
+    }
+
+    const overwritten = overwrittenMap.get(item.line)
+    if (!overwritten) {
+        return { error: `render/pointsEmit on line ${item.line} is not overwritten by 1.5.0` }
+    }
+
+    const callIdx = src.indexAt(overwritten.call.loc)
+    if (callIdx === undefined) return { error: `could not locate token for render/pointsEmit at line ${item.line}` }
+    const callSpan = src.args(callIdx)
+    if (!callSpan) return { error: `could not locate argument list for render/pointsEmit at line ${item.line}` }
+    const argSpan = callSpan.items.find(arg => arg.name === 'stateSize')
+    if (!argSpan) return { error: `render/pointsEmit on line ${item.line} does not pass keyword stateSize` }
+
+    const expectedSource = src.slice(argSpan.value, argSpan.last)
+    if (item.source !== expectedSource) {
+        return { error: `render/pointsEmit.stateSize on line ${item.line}: recorded source "${item.source}" does not match program "${expectedSource}"` }
+    }
+    const expectedValue = STATE_SIZE_ENUM_BY_VALUE[overwritten.overwrittenTo]
+    if (!expectedValue || item.value !== expectedValue) {
+        return { error: `render/pointsEmit.stateSize on line ${item.line}: recorded value "${item.value}" does not match 1.5.0 overwritten value "${expectedValue}"` }
+    }
+
+    return {
+        start: src.start(argSpan.value),
+        end: src.end(argSpan.last),
+        replacement: expectedValue,
+    }
+}
+
+/**
+ * Validate every declared `candidateStateSizeInputs` list across `cases` against
+ * the migrated 2.x program, requiring an exact 1:1 match with the emitters whose
+ * `stateSize` 1.5.0 overwrote.
+ */
+export function candidateStateSizeInputProblems(cases, readCase) {
+    const problems = []
+    for (const entry of cases) {
+        const id = entry.ids[0].id
+        const raw = readCase(entry.file)
+        if (typeof raw !== 'string') {
+            problems.push(`${id}: missing case file ${entry.file}`)
+            continue
+        }
+        const dsl2x = migrate(raw).source
+        const src = new SourceSpans(dsl2x)
+        const ast = parse(src.tokens)
+        const overwrittenMap = legacy150OverwrittenEmitters(ast)
+
+        if (entry.candidateStateSizeInputs === undefined) {
+            if (overwrittenMap.size > 0) {
+                problems.push(`${id}: missing candidateStateSizeInputs for 1.5.0-overwritten pointsEmit at line(s) ${[...overwrittenMap.keys()].join(', ')}`)
+            }
+            continue
+        }
+        if (!Array.isArray(entry.candidateStateSizeInputs) || entry.candidateStateSizeInputs.length === 0) {
+            problems.push(`${id}: candidateStateSizeInputs must be a non-empty array when present`)
+            continue
+        }
+        const seen = new Set()
+        const coveredLines = new Set()
+        for (const item of entry.candidateStateSizeInputs) {
+            const key = `${item?.effect}:${item?.param}:${item?.line}`
+            if (seen.has(key)) {
+                problems.push(`${id}: duplicate candidateStateSizeInputs target ${key}`)
+                continue
+            }
+            seen.add(key)
+            const resolved = resolveCandidateStateSizeInput(item, src, overwrittenMap)
+            if (resolved.error) problems.push(`${id}: ${resolved.error}`)
+            else coveredLines.add(item.line)
+        }
+        for (const line of overwrittenMap.keys()) {
+            if (!coveredLines.has(line)) {
+                problems.push(`${id}: candidateStateSizeInputs does not cover 1.5.0-overwritten pointsEmit on line ${line}`)
+            }
+        }
+    }
+    return problems
+}
+
+/**
+ * Apply validated `candidateStateSizeInputs` substitutions to a migrated 2.x
+ * program string, aligning `pointsEmit(stateSize: ...)` to the size 1.5.0
+ * actually ran so camera framing coverage stays comparable on 2.x. Returns
+ * `dsl2x` byte-for-byte unchanged when `candidateStateSizeInputs` is absent.
+ */
+export function applyCandidateStateSizeInputs(dsl2x, candidateStateSizeInputs) {
+    if (!candidateStateSizeInputs || candidateStateSizeInputs.length === 0) return dsl2x
+    const src = new SourceSpans(dsl2x)
+    const ast = parse(src.tokens)
+    const overwrittenMap = legacy150OverwrittenEmitters(ast)
+    const seen = new Set()
+    const edits = []
+    for (const item of candidateStateSizeInputs) {
+        const key = `${item?.effect}:${item?.param}:${item?.line}`
+        if (seen.has(key)) throw new Error(`Duplicate candidateStateSizeInputs target ${key}`)
+        seen.add(key)
+        const resolved = resolveCandidateStateSizeInput(item, src, overwrittenMap)
+        if (resolved.error) throw new Error(resolved.error)
+        edits.push(resolved)
+    }
+    edits.sort((a, b) => b.start - a.start)
+    for (let i = 1; i < edits.length; i++) {
+        if (edits[i].end > edits[i - 1].start) throw new Error('Overlapping candidateStateSizeInputs edits')
+    }
+    let out = dsl2x
+    for (const edit of edits) {
+        out = out.slice(0, edit.start) + edit.replacement + out.slice(edit.end)
+    }
+    return out
+}
+
+/**
+ * Insert a `shaders 1` pragma immediately after the leading `search` directive
+ * of a 1.x program so it executes under the 1.x legacy edition on the 2.x runtime.
+ */
+export function addShaders1Pragma(program) {
+    if (typeof program !== 'string' || !/^search [^\n]*\n/.test(program)) {
+        throw new Error('addShaders1Pragma requires a program starting with a search directive')
+    }
+    if (/^shaders\s+/m.test(program)) {
+        throw new Error('Program already declares a shaders pragma')
+    }
+    return program.replace(/^(search [^\n]*\n)/, '$1shaders 1\n')
 }
 
 export const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
@@ -854,9 +1114,15 @@ export function writeCases({ ports, noisedeck }) {
             .filter(entry => Array.isArray(entry.referenceInputs) && entry.referenceInputs.length > 0)
             .map(entry => [entry.sha256, entry.referenceInputs]),
     )
+    const existingCandidateStateSizeInputs = new Map(
+        (fixture.cases ?? [])
+            .filter(entry => Array.isArray(entry.candidateStateSizeInputs) && entry.candidateStateSizeInputs.length > 0)
+            .map(entry => [entry.sha256, entry.candidateStateSizeInputs]),
+    )
     fixture.cases = cases.map(({ file, sha256: hash, renderers, ids, program }) => ({
         file, sha256: hash, renderers, ids, exempt: exemptionsOf(program), proof: proofPlan(program), coverage: coveragePlan(program),
         ...(existingRefInputs.has(hash) ? { referenceInputs: existingRefInputs.get(hash) } : {}),
+        ...(existingCandidateStateSizeInputs.has(hash) ? { candidateStateSizeInputs: existingCandidateStateSizeInputs.get(hash) } : {}),
     }))
     fixture.inventory = inventory
     fixture.excluded = excluded
@@ -866,11 +1132,12 @@ export function writeCases({ ports, noisedeck }) {
 
 /** Strip derived/declared fields not produced directly by corpus source scanning. */
 export function stripDerivedCaseFields(entry) {
-    const { exempt, proof, coverage, referenceInputs, ...base } = entry
+    const { exempt, proof, coverage, referenceInputs, candidateStateSizeInputs, ...base } = entry
     void exempt
     void proof
     void coverage
     void referenceInputs
+    void candidateStateSizeInputs
     return base
 }
 

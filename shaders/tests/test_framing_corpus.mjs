@@ -7,10 +7,17 @@
 //   (b) rendering the original 1.x program with the pinned 1.5.0 release from
 //       shaders.noisedeck.app (verified against its recorded SHA256SUMS and core
 //       digest) — with declared `referenceInputs` aligning non-camera discrete
-//       integer parameters on the 1.x side only — and the unmodified migrated 2.x
-//       program on the current tree covers the same 3D pixels per renderer call
-//       with IoU >= 0.98, requiring non-empty coverage on every non-empty-planned
-//       renderer call.
+//       integer parameters on the 1.x side only — and the migrated 2.x program
+//       on the current tree (with declared `candidateStateSizeInputs` aligning
+//       `pointsEmit(stateSize: ...)` to `x256` only on cases where 1.5.0
+//       silently overwrote `stateSize` to 256) covers the same 3D pixels per
+//       renderer call with IoU >= 0.98, requiring non-empty coverage on every
+//       non-empty-planned renderer call;
+//   (c) for every case carrying `candidateStateSizeInputs`, also rendering the
+//       original `stateSize` program under the `shaders 1` legacy edition on
+//       the 2.x runtime (using the same verified pinned 1.5.0 delivery via
+//       `legacyShadersProvider`) matches 1.5.0 coverage with IoU >= 0.98 across
+//       all backends and resolutions.
 //
 // Coverage is extracted directly from each 3D renderer's own GPU surface before
 // downstream 2D filters:
@@ -40,7 +47,10 @@ import { lex } from '../src/lang/lexer.js'
 import { migrate } from '../src/lang/migration.js'
 import {
     FIXTURE,
+    addShaders1Pragma,
+    applyCandidateStateSizeInputs,
     applyReferenceInputs,
+    candidateStateSizeInputProblems,
     effectInterfacesMatch,
     isCameraOrRendererEffect,
     proofProblems,
@@ -87,6 +97,11 @@ assert.deepEqual(
     referenceInputProblems(fixture.cases, file => fs.readFileSync(path.join(root, file), 'utf8'), fixture.check),
     [],
     'framing corpus referenceInputs validation failed',
+)
+assert.deepEqual(
+    candidateStateSizeInputProblems(fixture.cases, file => fs.readFileSync(path.join(root, file), 'utf8')),
+    [],
+    'framing corpus candidateStateSizeInputs validation failed',
 )
 
 // Fetch and verify the pinned 1.x reference delivery once into a fresh temp directory.
@@ -149,7 +164,9 @@ try {
     const cases = fixture.cases.map(entry => {
         const dsl1xRaw = fs.readFileSync(path.join(root, entry.file), 'utf8')
         const dsl1x = applyReferenceInputs(dsl1xRaw, entry.referenceInputs, fixture.check)
-        const dsl2x = migrate(dsl1xRaw).source
+        const dsl2xMigrated = migrate(dsl1xRaw).source
+        const dsl2x = applyCandidateStateSizeInputs(dsl2xMigrated, entry.candidateStateSizeInputs)
+        const dsl1xLegacy = entry.candidateStateSizeInputs?.length ? addShaders1Pragma(dsl1x) : null
         const effectsFor = byFunc => {
             const caseEffects = new Set()
             for (const source of [dsl1xRaw, dsl2x]) {
@@ -178,12 +195,14 @@ try {
             substituted2x,
             dsl1x,
             dsl2x,
+            dsl1xLegacy,
         }
     })
     for (const entry of cases) {
         const list = entry.substituted2x.length ? entry.substituted2x.join(', ') : 'none (fully live)'
         console.log(`SUBSTITUTE ${entry.id}: ${list}`)
     }
+    const legacyFixtureCases = fixture.cases.filter(entry => entry.candidateStateSizeInputs?.length)
 
     process.env.SHADE_PROJECT_ROOT = root
     process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
@@ -263,7 +282,7 @@ try {
                 line,
                 backend,
                 lifecycle,
-                async createCaseRenderer(caseEffects, substitutedEffects = []) {
+                async createCaseRenderer(caseEffects, { substitutedEffects = [], useLegacyShaders = false } = {}) {
                     const canvas = document.createElement('canvas')
                     canvas.width = width
                     canvas.height = height
@@ -274,38 +293,51 @@ try {
                         width,
                         height,
                         basePath: line === '1.x' ? `${baseUrl}${prefix}shaders` : `${baseUrl}/shaders`,
-                        ...(line === '1.x' ? { useBundles: true, bundlePath: `${baseUrl}${prefix}effects` } : {}),
+                        ...(line === '1.x'
+                            ? { useBundles: true, bundlePath: `${baseUrl}${prefix}effects` }
+                            : (useLegacyShaders
+                                ? {
+                                    legacyShadersProvider: {
+                                        '1': {
+                                            manifestUrl: `${baseUrl}${prefix}shaders/effects/manifest.json`,
+                                            effectBundleUrl: (ns, name) => `${baseUrl}${prefix}effects/${ns}/${name}.js`,
+                                        },
+                                    },
+                                }
+                                : {})),
                         preferWebGPU: backend === 'webgpu',
                     })
                     await renderer.loadManifest()
-                    if (line === '2.x' && substitutedEffects.length > 0) {
-                        const subSet = new Set(substitutedEffects)
-                        const liveEffects = caseEffects.filter(id => !subSet.has(id))
-                        const prevUseBundles = renderer._useBundles
-                        const prevBundlePath = renderer._bundlePath
-                        let loadedSub
-                        try {
-                            renderer._useBundles = true
-                            renderer._bundlePath = `${baseUrl}${prefix}effects`
-                            loadedSub = await renderer.loadEffects(substitutedEffects)
-                        } finally {
-                            renderer._useBundles = prevUseBundles
-                            renderer._bundlePath = prevBundlePath
-                        }
-                        if (loadedSub.failed?.length) {
-                            await lifecycle.disposeCaseRenderer(renderer, backend)
-                            throw new Error(`${line} ${backend}: loadEffects (1.5.0 substitution) failed for ${loadedSub.failed.map(item => item.effectId).join(', ')}`)
-                        }
-                        const loadedLive = await renderer.loadEffects(liveEffects)
-                        if (loadedLive.failed?.length) {
-                            await lifecycle.disposeCaseRenderer(renderer, backend)
-                            throw new Error(`${line} ${backend}: loadEffects failed for ${loadedLive.failed.map(item => item.effectId).join(', ')}`)
-                        }
-                    } else {
-                        const loaded = await renderer.loadEffects(caseEffects)
-                        if (loaded.failed?.length) {
-                            await lifecycle.disposeCaseRenderer(renderer, backend)
-                            throw new Error(`${line} ${backend}: loadEffects failed for ${loaded.failed.map(item => item.effectId).join(', ')}`)
+                    if (!useLegacyShaders) {
+                        if (line === '2.x' && substitutedEffects.length > 0) {
+                            const subSet = new Set(substitutedEffects)
+                            const liveEffects = caseEffects.filter(id => !subSet.has(id))
+                            const prevUseBundles = renderer._useBundles
+                            const prevBundlePath = renderer._bundlePath
+                            let loadedSub
+                            try {
+                                renderer._useBundles = true
+                                renderer._bundlePath = `${baseUrl}${prefix}effects`
+                                loadedSub = await renderer.loadEffects(substitutedEffects)
+                            } finally {
+                                renderer._useBundles = prevUseBundles
+                                renderer._bundlePath = prevBundlePath
+                            }
+                            if (loadedSub.failed?.length) {
+                                await lifecycle.disposeCaseRenderer(renderer, backend)
+                                throw new Error(`${line} ${backend}: loadEffects (1.5.0 substitution) failed for ${loadedSub.failed.map(item => item.effectId).join(', ')}`)
+                            }
+                            const loadedLive = await renderer.loadEffects(liveEffects)
+                            if (loadedLive.failed?.length) {
+                                await lifecycle.disposeCaseRenderer(renderer, backend)
+                                throw new Error(`${line} ${backend}: loadEffects failed for ${loadedLive.failed.map(item => item.effectId).join(', ')}`)
+                            }
+                        } else {
+                            const loaded = await renderer.loadEffects(caseEffects)
+                            if (loaded.failed?.length) {
+                                await lifecycle.disposeCaseRenderer(renderer, backend)
+                                throw new Error(`${line} ${backend}: loadEffects failed for ${loaded.failed.map(item => item.effectId).join(', ')}`)
+                            }
                         }
                     }
                     await Promise.resolve()
@@ -317,11 +349,11 @@ try {
         return { page, errors }
     }
 
-    async function renderCaseMasks(page, dsl, caseEffects, substitutedEffects, renderTime, expectedFrame) {
-        return page.evaluate(async ({ dsl, caseEffects, substitutedEffects, renderTime, expectedFrame }) => {
+    async function renderCaseMasks(page, dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, { useLegacyShaders = false } = {}) {
+        return page.evaluate(async ({ dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders }) => {
             const { line, backend, lifecycle, createCaseRenderer } = window.__framingHost
             let targetSteps = null
-            return lifecycle.runIsolatedCase(() => createCaseRenderer(caseEffects, substitutedEffects), {
+            return lifecycle.runIsolatedCase(() => createCaseRenderer(caseEffects, { substitutedEffects, useLegacyShaders }), {
                 dsl,
                 backend,
                 renderTime,
@@ -404,10 +436,11 @@ try {
                     return steps
                 },
             })
-        }, { dsl, caseEffects, substitutedEffects, renderTime, expectedFrame })
+        }, { dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders })
     }
 
     const renderResults = new Map(cases.map(entry => [entry.id, {}]))
+    const legacyResults = new Map(legacyFixtureCases.map(entry => [entry.ids[0].id, {}]))
     const summaries = []
     for (const backend of fixture.check.backends) {
         for (const [width, height] of fixture.check.resolutions) {
@@ -416,6 +449,9 @@ try {
             let exemptCase1 = 0
             let emptyExpected = 0
             let minNonExemptIou = 1
+            let legacyCasesCompared = 0
+            let legacyNonEmptyCompared = 0
+            let legacyMinIou = 1
             for (let offset = 0; offset < cases.length; offset += CASES_PER_PAGE) {
                 const chunk = cases.slice(offset, offset + CASES_PER_PAGE)
                 const p1 = await openLinePage('1.x', backend, width, height)
@@ -441,6 +477,39 @@ try {
                             }
                         }
                         renderResults.get(entry.id)[key] = stepRows
+
+                        if (entry.dsl1xLegacy) {
+                            const sLegacy = await renderCaseMasks(
+                                p2.page,
+                                entry.dsl1xLegacy,
+                                [],
+                                [],
+                                fixture.check.time,
+                                fixture.check.frame,
+                                { useLegacyShaders: true },
+                            )
+                            assert.equal(
+                                s1.length,
+                                sLegacy.length,
+                                `${entry.id} (${key}) [shaders 1]: step count mismatch (${s1.length} vs ${sLegacy.length})`,
+                            )
+                            const legacyRows = []
+                            for (let i = 0; i < s1.length; i++) {
+                                assert.equal(
+                                    s1[i].renderer,
+                                    sLegacy[i].renderer,
+                                    `${entry.id} (${key}) [shaders 1] step ${i}: renderer mismatch`,
+                                )
+                                const { inter, uni, iou } = maskIoU(s1[i].b64, sLegacy[i].b64)
+                                legacyRows.push({ renderer: s1[i].renderer, lit1: s1[i].lit, lit2: sLegacy[i].lit, inter, uni, iou })
+                                if (s1[i].lit > 0 || sLegacy[i].lit > 0) {
+                                    legacyNonEmptyCompared++
+                                    if (iou < legacyMinIou) legacyMinIou = iou
+                                }
+                            }
+                            legacyResults.get(entry.id)[key] = legacyRows
+                            legacyCasesCompared++
+                        }
                     }
                     assert.deepEqual(p1.errors, [], `${key} 1.x browser errors (cases ${offset}-${offset + chunk.length - 1})`)
                     assert.deepEqual(p2.errors, [], `${key} 2.x browser errors (cases ${offset}-${offset + chunk.length - 1})`)
@@ -449,13 +518,28 @@ try {
                     await p2.page.close()
                 }
             }
-            const summary = { key, cases: cases.length, nonEmptyCompared, exemptCase1, emptyExpected, minNonExemptIou: +minNonExemptIou.toFixed(6) }
+            const summary = {
+                key,
+                cases: cases.length,
+                nonEmptyCompared,
+                exemptCase1,
+                emptyExpected,
+                minNonExemptIou: +minNonExemptIou.toFixed(6),
+                legacyCases: legacyCasesCompared,
+                legacyNonEmptyCompared,
+                legacyMinIou: +legacyMinIou.toFixed(6),
+            }
             summaries.push(summary)
-            console.log(`PASS ${key}: cases=${summary.cases}, compared=${summary.nonEmptyCompared}, exemptCase1=${summary.exemptCase1}, empty=${summary.emptyExpected}, minIoU=${summary.minNonExemptIou}`)
+            console.log(`PASS ${key}: cases=${summary.cases}, compared=${summary.nonEmptyCompared}, exemptCase1=${summary.exemptCase1}, empty=${summary.emptyExpected}, minIoU=${summary.minNonExemptIou}, shaders1Cases=${summary.legacyCases}, shaders1Compared=${summary.legacyNonEmptyCompared}, shaders1MinIoU=${summary.legacyMinIou}`)
         }
     }
 
     const problems = renderProblems(fixture.cases, renderResults, fixture.check)
+    const legacyProblems = renderProblems(
+        legacyFixtureCases.map(entry => ({ ...entry, exempt: [] })),
+        legacyResults,
+        fixture.check,
+    )
     if (process.env.FRAMING_CORPUS_REPORT) {
         fs.writeFileSync(process.env.FRAMING_CORPUS_REPORT, JSON.stringify({
             reference: {
@@ -470,11 +554,14 @@ try {
             substitutions: Object.fromEntries(cases.map(entry => [entry.id, entry.substituted2x])),
             summaries,
             problems,
+            legacyProblems,
             results: Object.fromEntries(renderResults),
+            legacyResults: Object.fromEntries(legacyResults),
         }, null, 2) + '\n')
     }
     assert.deepEqual(problems, [], `check (b) rendered coverage check failed:\n${problems.join('\n')}`)
-    console.log(`All ${cases.length} framing corpus cases passed checks (a) and (b) across ${summaries.length} backend/resolution pairs.`)
+    assert.deepEqual(legacyProblems, [], `check (c) shaders 1 legacy coverage check failed:\n${legacyProblems.join('\n')}`)
+    console.log(`All ${cases.length} framing corpus cases (${legacyFixtureCases.length} also verified under shaders 1) passed checks (a), (b), and (c) across ${summaries.length} backend/resolution pairs.`)
 } finally {
     try { await browser?.close() } finally {
         if (releaseServer) releaseServer()

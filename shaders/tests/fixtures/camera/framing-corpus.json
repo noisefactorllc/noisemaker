@@ -818,6 +818,16 @@
           "value": 78,
           "reason": "align 1.x float literal with 2.x discrete integer rounding on points/life.matrixSeed"
         }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 7,
+          "source": "x64",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream life; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+        }
       ]
     },
     {
@@ -883,6 +893,16 @@
           "renderer": "pointsBillboardRender",
           "line": 32,
           "mode": "flat"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 7,
+          "source": "x2048",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x2048 to x256 via downstream life and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x2048"
         }
       ]
     },
@@ -1031,6 +1051,16 @@
           "source": "78.425",
           "value": 78,
           "reason": "align 1.x float literal with 2.x discrete integer rounding on points/life.matrixSeed"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 23,
+          "source": "x64",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream life and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
         }
       ]
     },
@@ -1197,6 +1227,16 @@
           "line": 21,
           "mode": "flat"
         }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 11,
+          "source": "x1024",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
+        }
       ]
     },
     {
@@ -1244,6 +1284,16 @@
           "renderer": "pointsBillboardRender",
           "line": 36,
           "mode": "flat"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 13,
+          "source": "x64",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream life and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
         }
       ]
     },
@@ -1436,6 +1486,16 @@
           "line": 44,
           "mode": "flat"
         }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 39,
+          "source": "x64",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+        }
       ]
     },
     {
@@ -1483,6 +1543,16 @@
           "renderer": "pointsBillboardRender",
           "line": 44,
           "mode": "flat"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 33,
+          "source": "x512",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x512 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x512"
         }
       ]
     },
@@ -1648,6 +1718,16 @@
           "renderer": "pointsBillboardRender",
           "line": 28,
           "mode": "ortho"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 17,
+          "source": "x128",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x128 to x256 via downstream life and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x128"
         }
       ]
     },
@@ -1945,6 +2025,16 @@
           "line": 25,
           "mode": "flat"
         }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 15,
+          "source": "x1024",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
+        }
       ]
     },
     {
@@ -2188,6 +2278,16 @@
           "renderer": "pointsBillboardRender",
           "line": 22,
           "mode": "flat"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 7,
+          "source": "x2048",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x2048 to x256 via downstream life and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x2048"
         }
       ]
     },
@@ -2468,6 +2568,16 @@
           "line": 49,
           "mode": "perspective"
         }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 17,
+          "source": "x128",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x128 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x128"
+        }
       ]
     },
     {
@@ -2666,6 +2776,16 @@
           "renderer": "pointsBillboardRender",
           "line": 51,
           "mode": "perspective"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 19,
+          "source": "x128",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x128 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x128"
         }
       ]
     },
@@ -2925,6 +3045,16 @@
           "line": 22,
           "mode": "flat"
         }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 12,
+          "source": "x1024",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
+        }
       ]
     },
     {
@@ -2981,6 +3111,16 @@
           "renderer": "pointsRender",
           "line": 38,
           "mode": "flat"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 20,
+          "source": "x64",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
         }
       ]
     },
@@ -3081,6 +3221,16 @@
           "renderer": "pointsBillboardRender",
           "line": 56,
           "mode": "perspective"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 21,
+          "source": "x128",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x128 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x128"
         }
       ]
     },
@@ -3390,6 +3540,16 @@
           "line": 37,
           "mode": "flat"
         }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 20,
+          "source": "x64",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+        }
       ]
     },
     {
@@ -3617,6 +3777,16 @@
           "renderer": "pointsRender",
           "line": 40,
           "mode": "flat"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 21,
+          "source": "x64",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
         }
       ]
     },
@@ -4034,6 +4204,16 @@
           "renderer": "pointsBillboardRender",
           "line": 7,
           "mode": "flat"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 7,
+          "source": "x1024",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
         }
       ]
     },
@@ -4728,6 +4908,16 @@
           "line": 22,
           "mode": "flat"
         }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 12,
+          "source": "x1024",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
+        }
       ]
     },
     {
@@ -4775,6 +4965,16 @@
           "renderer": "pointsBillboardRender",
           "line": 22,
           "mode": "flat"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 12,
+          "source": "x1024",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
         }
       ]
     },
@@ -4832,6 +5032,16 @@
           "renderer": "pointsBillboardRender",
           "line": 22,
           "mode": "flat"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 12,
+          "source": "x1024",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x1024 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x1024"
         }
       ]
     },
@@ -5747,6 +5957,16 @@
           "allowEmpty": "optional",
           "reason": "pointsRender density is 0"
         }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 5,
+          "source": "x64",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream life; align 2.x framing comparison to x256 and verify shaders 1 at x64"
+        }
       ]
     },
     {
@@ -5870,6 +6090,16 @@
           "renderer": "pointsRender",
           "line": 36,
           "mode": "flat"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 19,
+          "source": "x64",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
         }
       ]
     },
@@ -6098,6 +6328,16 @@
           "renderer": "pointsRender",
           "line": 39,
           "mode": "flat"
+        }
+      ],
+      "candidateStateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 20,
+          "source": "x64",
+          "value": "x256",
+          "reason": "1.5.0 overwrites pointsEmit stateSize from x64 to x256 via downstream flow and pointsBillboardRender; align 2.x framing comparison to x256 and verify shaders 1 at x64"
         }
       ]
     },
