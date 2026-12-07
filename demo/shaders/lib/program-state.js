@@ -1278,11 +1278,12 @@ export class ProgramState extends Emitter {
                     writeUniformAliases(pass, paramName, uniformName, converted)
 
                     if (uniformName in pass.uniforms) {
-                        // Consumer passes inherit volumeSize from the upstream
+                        // Consumer passes inherit volumeSize/stateSize from the upstream
                         // source emitter — their step-state default is stale.
                         // Writing it would clobber the chain-scoped variant via
                         // the scopedParams propagation below.
                         if (uniformName === 'volumeSize' && pass.inheritsVolumeSize) continue
+                        if (uniformName === 'stateSize' && pass.inheritsStateSize) continue
 
                         pass.uniforms[uniformName] = Array.isArray(converted)
                             ? converted.slice()

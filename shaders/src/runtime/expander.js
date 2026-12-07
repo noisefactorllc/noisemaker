@@ -897,16 +897,15 @@ export function expand(compilationResult, options = {}) {
                         const scopeDimSpec = (dimSpec) => {
                             if (typeof dimSpec === 'object' && dimSpec.param !== undefined) {
                                 const originalParam = dimSpec.param
-                                // A private behavior texture (e.g. global_flow_base_color, global_life_data)
-                                // keeps its own texture ownership while still sizing from the emitter's
-                                // particle stateSize dependency.
+                                // A private behavior texture (e.g. global_flow_base_color, global_life_data,
+                                // global_zState) or renderer sort buffer (depthOrderA/B) keeps its own
+                                // texture ownership while still sizing from the emitter's particle
+                                // stateSize dependency.
                                 const inheritsEmitterStateSize = Boolean(
                                     originalParam === 'stateSize' &&
                                     currentParticlePipelineId &&
                                     !createsParticleTextures &&
-                                    (legacy1x
-                                        ? !texName.startsWith('global_')
-                                        : (dimSpec.inherit || !texName.startsWith('global_') || texName === 'global_life_data'))
+                                    (legacy1x ? !texName.startsWith('global_') : true)
                                 )
                                 const scopedParam = originalParam === 'volumeSize' ? stepVolumeSizeParam
                                     : inheritsEmitterStateSize
@@ -921,8 +920,9 @@ export function expand(compilationResult, options = {}) {
                                 recordState(originalParam, scopedParam, ownsThisParam)
                                 // Track this mapping so we can copy uniform values later.
                                 // An inherited dimension reads the scope's value and never
-                                // writes this effect's own value over it.
-                                if (!dimSpec.inherit) scopedParamMap.set(originalParam, scopedParam)
+                                // writes this effect's own value over it (under 2.x; legacy
+                                // shaders 1 preserves 1.5.0's overwrite behavior).
+                                if (!dimSpec.inherit && (legacy1x || !inheritsEmitterStateSize)) scopedParamMap.set(originalParam, scopedParam)
                                 return {
                                     ...dimSpec,
                                     param: scopedParam
@@ -1023,17 +1023,26 @@ export function expand(compilationResult, options = {}) {
                 effectDef.globals?.[paramName]?.type === 'surface' &&
                 !isExplicitSurfaceArg(paramName)
 
+            const inheritsUpstreamStateSize = Boolean(
+                !legacy1x &&
+                currentParticlePipelineId &&
+                !createsParticleTextures &&
+                pipelineUniforms['stateSize'] !== undefined
+            )
+
             // Process globals BEFORE passes loop to ensure downstream effects can use
             // uniforms like volumeSize that are set by upstream 3D generators.
             // Only set defaults if the uniform isn't already set from upstream.
             if (effectDef.globals) {
                 for (const [globalName, def] of Object.entries(effectDef.globals)) {
                     if (def.uniform && def.default !== undefined) {
-                        // A 3D starter that owns its own volumeSize starts from its own
-                        // default instead of inheriting a stale upstream volumeSize.
+                        // A 3D starter that owns its own volumeSize, or a particle emitter
+                        // starting its own particle pipeline, starts from its own default
+                        // instead of inheriting a stale upstream size.
                         const resetOwnVolumeSize = def.uniform === 'volumeSize' && ownsVolumeSize
+                        const resetOwnStateSize = !legacy1x && def.uniform === 'stateSize' && Boolean(createsParticleTextures)
                         // Skip if already set from upstream (preserve pipeline inheritance)
-                        if (!resetOwnVolumeSize && pipelineUniforms[def.uniform] !== undefined) {
+                        if (!resetOwnVolumeSize && !resetOwnStateSize && pipelineUniforms[def.uniform] !== undefined) {
                             continue
                         }
                         let val = def.default
@@ -1134,6 +1143,12 @@ export function expand(compilationResult, options = {}) {
                         continue
                     }
 
+                    // Under 2.x, downstream particle effects inherit stateSize from the
+                    // upstream emitter rather than overwriting it with a hidden default.
+                    if (uniformName === 'stateSize' && inheritsUpstreamStateSize) {
+                        continue
+                    }
+
                     // Extract value
                     let resolvedValue
                     if (isObjectArg && arg.value !== undefined) {
@@ -1229,6 +1244,9 @@ export function expand(compilationResult, options = {}) {
                 // variant.
                 if (inheritsUpstreamVolumeSize) {
                     pass.inheritsVolumeSize = true
+                }
+                if (inheritsUpstreamStateSize) {
+                    pass.inheritsStateSize = true
                 }
 
                 // Start with pipeline uniforms inherited from upstream effects
@@ -1331,6 +1349,12 @@ export function expand(compilationResult, options = {}) {
                         // If this effect inherits volumeSize from an upstream 3D chain,
                         // keep the inherited value rather than overwriting with local args.
                         if (uniformName === 'volumeSize' && inheritsUpstreamVolumeSize) {
+                            continue
+                        }
+
+                        // Under 2.x, downstream particle effects inherit stateSize from
+                        // the upstream emitter rather than overwriting with local defaults.
+                        if (uniformName === 'stateSize' && inheritsUpstreamStateSize) {
                             continue
                         }
 

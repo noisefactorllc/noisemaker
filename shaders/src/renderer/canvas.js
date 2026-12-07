@@ -4265,10 +4265,11 @@ export class CanvasRenderer {
                 if (!pass || !pass.uniforms) {
                     continue
                 }
-                // Consumer passes inherit volumeSize from upstream — skip the
+                // Consumer passes inherit volumeSize/stateSize from upstream — skip the
                 // write so a stale local value doesn't clobber the chain's
                 // source via the scopedParams propagation below.
                 if (binding.uniformName === 'volumeSize' && pass.inheritsVolumeSize) continue
+                if (binding.uniformName === 'stateSize' && pass.inheritsStateSize) continue
                 // A chain a scene volume() marches is pinned to the atlas size
                 // the marcher decodes — see _sceneVolumeSizeRefused.
                 if (this._sceneVolumeSizeRefused(pass, binding.uniformName, converted)) continue
@@ -4359,11 +4360,12 @@ export class CanvasRenderer {
                     continue
                 }
 
-                // Consumer passes inherit volumeSize from the upstream source
+                // Consumer passes inherit volumeSize/stateSize from the upstream source
                 // emitter — their own step-state default is stale. Writing it
                 // would clobber the chain-scoped variant via the scopedParams
-                // propagation below, breaking atlas sizing for the whole chain.
+                // propagation below, breaking texture sizing for the whole chain.
                 if (uniformName === 'volumeSize' && pass.inheritsVolumeSize) continue
+                if (uniformName === 'stateSize' && pass.inheritsStateSize) continue
 
                 const converted = this.convertParameterForUniform(value, spec)
 

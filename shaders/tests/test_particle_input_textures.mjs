@@ -326,6 +326,83 @@ test('a second pointsEmit in the same chain resets forwarded heightTex and diffu
     assert.equal(flows[1].uniforms.diffuseActive, 0)
 })
 
+test('2.x preserves written pointsEmit stateSize (x64, x128, x1024) across downstream behaviors and renderers', () => {
+    for (const [label, expected] of [['x64', 64], ['x128', 128], ['x1024', 1024]]) {
+        for (const chain of [
+            `solid().pointsEmit(stateSize: ${label}).attractor().pointsRender().pointsBillboardRender().write(o0)`,
+            `solid().pointsEmit(stateSize: ${label}).life().lenia().pointsRender().write(o0)`,
+            `solid().pointsEmit(stateSize: ${label}).flow().pointsBillboardRender().write(o0)`,
+            `solid().pointsEmit(stateSize: ${label}).dla().pointsBillboardRender().write(o0)`,
+            `solid().pointsEmit(stateSize: ${label}).physical().pointsBillboardRender().write(o0)`,
+            `solid().pointsEmit(stateSize: ${label}).buddhabrot().pointsBillboardRender().write(o0)`,
+        ]) {
+            const graph = compileGraph(`search synth, points, render\n${chain}\nrender(o0)`)
+            const emitPass = graph.passes.find((p) => p.effectFunc === 'pointsEmit')
+            const scoped = `stateSize_${emitPass.nodeId}`
+            assert.equal(emitPass.inheritsStateSize, undefined, `${chain}: emitter must own stateSize`)
+            assert.equal(graph.textures.get(`global_xyz_${emitPass.nodeId}`)?.width?.param, scoped)
+            for (const pass of graph.passes) {
+                if (pass.uniforms[scoped] !== undefined) {
+                    assert.equal(pass.uniforms[scoped], expected, `${chain}: ${pass.id} overwrote ${scoped}`)
+                }
+                if (pass.uniforms.stateSize !== undefined) {
+                    assert.equal(pass.uniforms.stateSize, expected, `${chain}: ${pass.id} overwrote stateSize`)
+                }
+                if (pass.effectFunc && pass.effectFunc !== 'pointsEmit' && pass.effectFunc !== 'solid') {
+                    assert.equal(pass.inheritsStateSize, true, `${chain}: ${pass.id} must inherit stateSize`)
+                }
+            }
+            if (chain.includes('.buddhabrot(')) {
+                const zEntry = [...graph.textures.entries()].find(([name]) => name.includes('zState'))
+                assert.ok(zEntry, `${chain}: expected global_zState texture spec`)
+                assert.equal(zEntry[1].width.param, scoped, `${chain}: global_zState must size from emitter ${scoped}`)
+            }
+        }
+    }
+
+    // Two independent emitters in the same chain keep their own stateSize (and an omitted
+    // stateSize on the second emitter resets to its own default 256 rather than inheriting 64).
+    const multi = compileGraph([
+        'search synth, points, render',
+        'solid().pointsEmit(stateSize: x64).attractor().pointsRender().pointsEmit().life().pointsBillboardRender().write(o0)',
+        'render(o0)',
+    ].join('\n'))
+    const emitNodes = [...new Set(multi.passes.filter((p) => p.effectFunc === 'pointsEmit').map((p) => p.nodeId))]
+    assert.equal(emitNodes.length, 2)
+    const firstAttr = multi.passes.find((p) => p.effectFunc === 'attractor')
+    const secondLife = multi.passes.find((p) => p.effectFunc === 'life')
+    const secondBb = multi.passes.find((p) => p.effectFunc === 'pointsBillboardRender')
+    assert.equal(firstAttr.uniforms.stateSize, 64)
+    assert.equal(firstAttr.uniforms[`stateSize_${emitNodes[0]}`], 64)
+    assert.equal(secondLife.uniforms.stateSize, 256)
+    assert.equal(secondLife.uniforms[`stateSize_${emitNodes[1]}`], 256)
+    assert.equal(secondBb.uniforms[`stateSize_${emitNodes[1]}`], 256)
+})
+
+test('shaders 1 legacy edition preserves 1.5.0 stateSize overwrite behavior', () => {
+    const legacyAttractor = compileGraph([
+        'search synth, points, render',
+        'shaders 1',
+        'solid().pointsEmit(stateSize: x128).attractor().pointsBillboardRender().write(o0)',
+        'render(o0)',
+    ].join('\n'))
+    const emitAttr = legacyAttractor.passes.find((p) => p.effectFunc === 'pointsEmit')
+    const bbPass = legacyAttractor.passes.find((p) => p.effectFunc === 'pointsBillboardRender')
+    assert.equal(bbPass.inheritsStateSize, undefined)
+    assert.equal(bbPass.uniforms[`stateSize_${emitAttr.nodeId}`], 256)
+
+    const legacyLife = compileGraph([
+        'search synth, points, render',
+        'shaders 1',
+        'solid().pointsEmit(stateSize: x64).life().pointsRender().write(o0)',
+        'render(o0)',
+    ].join('\n'))
+    const emitLife = legacyLife.passes.find((p) => p.effectFunc === 'pointsEmit')
+    const lifePass = legacyLife.passes.find((p) => p.effectFunc === 'life')
+    assert.equal(lifePass.inheritsStateSize, undefined)
+    assert.equal(lifePass.uniforms.stateSize, 256)
+})
+
 test('catalog particles check passes live and rejects a mutated pointsEmit without surface inputs', async () => {
     const report = await checkCatalogParticles(REPO_ROOT)
     assert.deepEqual(report.failingEffects, [])

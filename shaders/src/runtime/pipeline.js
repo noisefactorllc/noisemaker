@@ -3202,8 +3202,8 @@ export class Pipeline {
             if (otherPass === sourcePass || !otherPass.uniforms) continue
             if (!(scopedName in otherPass.uniforms)) continue
             otherPass.uniforms[scopedName] = value
-            if (uniformName === 'volumeSize' &&
-                otherPass.inheritsVolumeSize &&
+            if (((uniformName === 'volumeSize' && otherPass.inheritsVolumeSize) ||
+                 (uniformName === 'stateSize' && otherPass.inheritsStateSize)) &&
                 uniformName in otherPass.uniforms) {
                 otherPass.uniforms[uniformName] = value
             }

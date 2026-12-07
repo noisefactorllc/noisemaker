@@ -13,6 +13,7 @@
  */
 
 import { CanvasRenderer } from '../src/renderer/canvas.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
 import {
     compile, registerEffect, registerOp, registerStarterOps,
     mergeIntoEnums, stdEnums, getEffect
@@ -102,6 +103,26 @@ await loadEffect(
     'classicNoisedeck',
     'cellNoise'
 )
+await loadEffect(
+    new URL('../effects/synth/solid/definition.js', import.meta.url).pathname,
+    'synth',
+    'solid'
+)
+await loadEffect(
+    new URL('../effects/render/pointsEmit/definition.js', import.meta.url).pathname,
+    'render',
+    'pointsEmit'
+)
+await loadEffect(
+    new URL('../effects/points/attractor/definition.js', import.meta.url).pathname,
+    'points',
+    'attractor'
+)
+await loadEffect(
+    new URL('../effects/render/pointsBillboardRender/definition.js', import.meta.url).pathname,
+    'render',
+    'pointsBillboardRender'
+)
 
 function buildPipeline(dsl) {
     const compiled = compile(dsl)
@@ -164,6 +185,53 @@ test('per-param spec defaults do not clobber expansion (regression)', () => {
     const pass = graph.passes.find(p => p.effectKey === 'classicNoisedeck.cellNoise')
     assertArrayClose(pass.uniforms.paletteOffset, [0.7, 0.2, 0.2], 'paletteOffset (after defaults)')
     assertArrayClose(pass.uniforms.paletteAmp, [0.45, 0.2, 0.1], 'paletteAmp (after defaults)')
+})
+
+test('applyStepParameterValues preserves emitter stateSize across downstream particle defaults and broadcasts emitter updates', () => {
+    const compiled = compile(
+        'search synth, points, render\nsolid().pointsEmit(stateSize: x128).attractor().pointsBillboardRender().write(o0)\nrender(o0)'
+    )
+    const graph = expand(compiled)
+    const renderer = Object.create(CanvasRenderer.prototype)
+    let recreated = false
+    const broadcasts = []
+    renderer._pipeline = {
+        graph,
+        collectDefaultUniforms: () => ({}),
+        recreateTextures: () => { recreated = true },
+        broadcastChainScopedParam(sourcePass, uniformName, scopedName) {
+            broadcasts.push({ uniformName, scopedName, value: sourcePass.uniforms[uniformName] })
+            Pipeline.prototype.broadcastChainScopedParam.call(this, sourcePass, uniformName, scopedName)
+        },
+    }
+
+    const emitPass = graph.passes.find(p => p.effectFunc === 'pointsEmit')
+    const attrPass = graph.passes.find(p => p.effectFunc === 'attractor')
+    const bbPass = graph.passes.find(p => p.effectFunc === 'pointsBillboardRender')
+    const scoped = `stateSize_${emitPass.nodeId}`
+
+    if (attrPass.inheritsStateSize !== true || bbPass.inheritsStateSize !== true) {
+        throw new Error('downstream particle passes must set inheritsStateSize=true')
+    }
+
+    // Applying attractor's step defaults (which include hidden stateSize: 256) must not overwrite 128.
+    renderer.applyStepParameterValues({
+        [`step_${attrPass.stepIndex}`]: buildStepParamsFromDefaults('points.attractor'),
+    })
+    if (emitPass.uniforms[scoped] !== 128 || attrPass.uniforms.stateSize !== 128 || bbPass.uniforms[scoped] !== 128) {
+        throw new Error(`downstream defaults overwrote stateSize: emit=${emitPass.uniforms[scoped]}, attr=${attrPass.uniforms.stateSize}, bb=${bbPass.uniforms[scoped]}`)
+    }
+
+    // Updating stateSize on pointsEmit broadcasts to scoped and inheriting downstream passes.
+    renderer.applyStepParameterValues({
+        [`step_${emitPass.stepIndex}`]: buildStepParamsFromDefaults('render.pointsEmit', { stateSize: 1024 }),
+    })
+    if (!recreated || broadcasts.length === 0) {
+        throw new Error('updating emitter stateSize must broadcast and recreate textures')
+    }
+    if (emitPass.uniforms[scoped] !== 1024 || attrPass.uniforms.stateSize !== 1024 || attrPass.uniforms[scoped] !== 1024 || bbPass.uniforms[scoped] !== 1024) {
+        throw new Error(`emitter stateSize update did not broadcast: emit=${emitPass.uniforms[scoped]}, attr=${attrPass.uniforms.stateSize}/${attrPass.uniforms[scoped]}, bb=${bbPass.uniforms[scoped]}`)
+    }
 })
 
 console.log()
