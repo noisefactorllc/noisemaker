@@ -36,14 +36,15 @@ This program draws a lit sphere above a mirror plane:
 
    render(o0)
 
-Every pass is written twice — once in GLSL and once in WGSL.
+For the cross-backend test, each pass of this renderer has two versions:
+one in GLSL and one in WGSL. The test compares the output of the two versions.
 
 .. note::
 
    **The two backends are not bit-identical, but the gap is float noise.**
    A cross-backend comparison of ``scene_lit_color`` on a fixed scene measures
-   a maximum channel delta of 4 across 0.0004% of channels — 16 channels out of
-   4.19 million. The G-buffer itself (albedo/metallic, normal/roughness,
+   a maximum channel delta of 4 across 0.0004% of channels. That is 16 channels
+   out of 4.19 million. The G-buffer itself (albedo/metallic, normal/roughness,
    position/emission) is bit-identical between the backends. What remains is
    a single SSAO sample crossing the hard ``gbufDist < sampleDist - 0.02``
    occlusion test on 13 pixels: the two shader compilers reassociate the
@@ -195,8 +196,8 @@ One fullscreen Cook-Torrance pass over the G-buffer.
 
 ``F0 = mix(0.04, albedo, metallic)``. Specular is ``D·G·F`` over
 ``4·(N·V)(N·L)``, and the diffuse lobe is Lambertian scaled by
-``(1 − F)(1 − metallic)``. Emission — ``albedo × strength`` — is added at the
-end, unlit.
+``(1 − F)(1 − metallic)``. The renderer adds emission (``albedo × strength``)
+at the end, without lighting.
 
 There is no shadow pass. Nothing blocks a light on its way to a surface, so a
 mesh casts no shadow on the floor beneath it; the only occlusion between
@@ -244,7 +245,7 @@ are skipped.
 
 ``ssao`` both gates the pass and acts as a **mix factor**, not a multiplier:
 ``ao = mix(1, sampledAO, ssao)``. The result attenuates **only the ambient
-terms** — direct lighting and emission are untouched. The planar and probe
+terms**. It does not change direct lighting or emission. The planar and probe
 lighting passes disable it.
 
 ``ssao`` and ``ssaoRadius`` must be finite and non-negative (``ssaoRadius``
@@ -263,7 +264,7 @@ view-projection with a small cross-shaped blur whose radius grows with
 ``roughness²``, then faded at the frame edge and scaled by Fresnel.
 
 **Screen-space.** A ray march along the reflection vector, but only for
-``roughness < 0.3`` — rougher surfaces skip it entirely. Up to 24 steps with the
+``roughness < 0.3``. Rougher surfaces skip it. Up to 24 steps with the
 step size growing by 1.35× each iteration, a sign-flip crossing test, then six
 bisection refinement steps. A hit must additionally pass a depth-agreement test,
 a distance-scaled world-space thickness test, and a backface rejection. Misses
@@ -282,8 +283,8 @@ Planar reflections
 ------------------
 
 ``reflector()`` marks one plane as a mirror. The plane's point and normal are
-extracted from the node's world matrix — the normal from the transformed basis
-rows, so it survives non-uniform parent scale. If the camera is on the negative
+extracted from the node's world matrix. The normal comes from the transformed
+basis rows, so it stays correct under non-uniform parent scale. If the camera is on the negative
 side, the normal is flipped so it always faces the viewer.
 
 The camera is then mirrored across the plane: position and target reflected as
@@ -301,7 +302,7 @@ Reflection probe
 ``reflectionProbe`` captures a cubemap from a fixed world position, giving
 curved surfaces something to reflect that screen-space rays cannot reach.
 
-Each face runs the full deferred path — mesh G-buffer, then lighting — at
+Each face runs the full deferred path (mesh G-buffer, then lighting) at
 ``reflectionProbeSize`` resolution, into one face of an ``rgba16f`` cube. The
 probe's own lighting pass binds a 1×1 fallback cube and disables probe sampling,
 so there is no recursion.
@@ -314,8 +315,8 @@ Sampling takes 24 golden-angle taps around the reflection vector, with the disc
 radius growing as ``roughness²``. Each tap filters the cube linearly, and a face
 holds the same rows on both backends, so both sample the same texels. Background
 pixels are captured with zero alpha, and that alpha blends the probe against its
-fallback — environment specular if an ``environment()`` exists, otherwise
-``background``.
+fallback. The fallback is environment specular if an ``environment()`` exists.
+If not, the fallback is ``background``.
 
 The probe is direction-only: there is no parallax correction, so it is accurate
 at its capture point and approximate elsewhere. It contributes through ambient
@@ -326,13 +327,13 @@ Environment
 
 ``environment(oN)`` binds a pipeline surface as an equirectangular environment
 map, sampled by direction with ``atan2``/``acos``. The top row of the 2D
-program is straight up and the bottom row straight down, on both backends —
-a ``gradient()`` whose first colour renders at the top of the frame puts that
+program is straight up and the bottom row straight down, on both backends.
+So a ``gradient()`` whose first colour renders at the top of the frame puts that
 colour in the sky.
 
 Two filtered lookups are built at runtime rather than prefiltered: diffuse takes
 five weighted taps, specular takes 24 golden-angle disc taps with radius growing
-as ``roughness²``. Both are crude by design — there is no mip chain and no
+as ``roughness²``. Both are crude by design. There is no mip chain and no
 cosine-convolved irradiance map.
 
 ``intensity`` scales both the diffuse ambient, which replaces the hemisphere, and
@@ -382,7 +383,7 @@ indices are unique across stages because WebGPU merges them into one layout.
 
 Scene programs set ``perBindingUniforms``, which gives each uniform struct its
 own buffer. The default shared-buffer path cannot express a struct that differs
-between stages or one containing an array of structs — the lights array needs
+between stages or one containing an array of structs. The lights array needs
 it. WebGL2 ignores the flag.
 
 Behaviours shared by construction
@@ -406,11 +407,12 @@ noise described at the top of this page.
 Sources
 -------
 
-``shaders/src/rendering/scene-renderer.js`` — pass driver, targets, probe and
-planar setup; ``shaders/src/rendering/gbuffer.js`` — mesh, lighting, SSAO and
-SSR shader sources for both languages;
-``shaders/src/rendering/mesh-renderer.js`` — draw submission;
-``shaders/src/rendering/volume-renderer.js`` and
-``shaders/src/rendering/volume-shaders.js`` — the volume raymarch that fills
-the same G-buffer; ``shaders/src/rendering/post-shaders.js`` — present and
-tonemap.
+- ``shaders/src/rendering/scene-renderer.js``: pass driver, targets, probe and
+  planar setup.
+- ``shaders/src/rendering/gbuffer.js``: mesh, lighting, SSAO and SSR shader
+  sources for both languages.
+- ``shaders/src/rendering/mesh-renderer.js``: draw submission.
+- ``shaders/src/rendering/volume-renderer.js`` and
+  ``shaders/src/rendering/volume-shaders.js``: the volume raymarch that fills
+  the same G-buffer.
+- ``shaders/src/rendering/post-shaders.js``: present and tonemap.

@@ -78,19 +78,13 @@ Quick start
 
    render(o1)
 
-Three ways to run it:
+Two ways to run it:
 
 - **The shader demo.** Open the demo, press *Edit DSL program*, paste the
   program, press *run*. The status line reads ``compiled successfully`` or
   ``compilation failed:`` followed by the reason. Scene nodes have no sliders
   in the demo — the sidebar shows only the 2D effects after the scene, and
   the scene itself is edited as text.
-- **The scene viewer.** ``demo/shaders/scenes/viewer.html`` loads a scene file
-  named by ``?scene=`` from the same directory — ``viewer.html?scene=hello-engine.dsl``
-  — and takes ``&backend=webgpu`` to switch backends. Two programs ship beside
-  it: ``hello-engine.dsl`` (this page's example with a second light and two
-  more meshes) and ``materials-lab.dsl`` (every material and lighting feature
-  in one frame). The viewer plays files; it has no editor.
 - **Your own page.** See `Hosting`_.
 
 What you should see: a pale sphere lit from the upper right on a dark blue

@@ -53,17 +53,21 @@ Primary source roots:
 
 ## Freshness and maintenance
 
-This file is hand-maintained; no generator produces it. Four repository
+This file is hand-maintained; no generator produces it. Five repository
 contract tests, run by `scripts/run-js-tests.js`, check parts of it against
 source: `shaders/tests/test_contract_graph_shape.mjs` (the `CompiledGraph`
 type block against `compileGraph()` output),
 `shaders/tests/test_contract_delivery_pair.mjs` (the snapshot block and pin
 against `.mcp.json` and `vendor/`),
 `shaders/tests/test_contract_parity_session.mjs` (the parity statement
-against the vendored harness), and
+against the vendored harness),
 `shaders/tests/test_contract_frame_lifetime.mjs` (the frame-lifetime
 binding-persistence, persistent-resize, canvas-upload, and 3D-sampler
-statements against `pipeline.js` and `webgpu.js`). Everything else is checked
+statements against `pipeline.js` and `webgpu.js`), and
+`shaders/tests/test_contract_async_overlay.mjs` (the async-overlay
+upload-coalescing, `swapGraph()` parking and retirement, WebGL2 off-frame
+upload flush and 64 MiB drain, and `abortFrame()` statements against
+`pipeline.js`, `compiler.js`, and `webgl2.js`). Everything else is checked
 only by review.
 The two source commits above define which source revisions this contract covers.
 
@@ -270,7 +274,10 @@ The browser integration path is:
    current graph. When a program fails, the backend gets back the
    programs it held before the call.
 6. `Pipeline.render(time, presentationTimestamp?)` executes expanded passes in array order. It submits the selected pre-swap surface to every registered sink. It then advances double-buffer bindings. A built-in `CanvasSink` preserves
-   normal canvas presentation.
+   normal canvas presentation. When a pass throws before the frame body reaches
+   `backend.endFrame()`, the frame's `finally` block calls `backend.abortFrame()`
+   when the backend provides it; WebGL2's `abortFrame()` clears the in-frame flag
+   and the off-frame upload byte count, so later off-frame uploads stay bounded.
 
 On an active pipeline, a hot recompile compiles the candidate before it takes
 effect: `compileGraphFor()` takes the candidate graph `compile()` built, or
@@ -278,7 +285,11 @@ builds it, without changing the pipeline, `compilePrograms(graph)` compiles its
 shaders, and `swapGraph()` then
 makes it current. A rejected source or a failed program therefore leaves the
 accepted graph, its programs and its surfaces in place, so the next frames keep
-rendering the accepted program. `recompile()` composes `compileGraphFor()` and
+rendering the accepted program. While a `swapGraph()` rebuild runs, the accepted
+graph's texture records and framebuffers are parked instead of destroyed, so a
+refusal returns those handles and their contents; a successful swap retires the
+parked records together with the swapped-out graph's other textures that the new
+graph does not own. `recompile()` composes `compileGraphFor()` and
 `swapGraph()` for hosts that compile and swap in one call.
 
 Sources: `shaders/src/renderer/canvas.js` - `loadEffectShaders()`,
@@ -1294,7 +1305,13 @@ Shade MCP harness) gets a redrawn overlay. An automated parameter (an
 oscillator, MIDI or audio config) reaches `asyncInit` as its default: an overlay
 drawn once cannot follow it.
 `isCancelled()` and the guarded `updateTexture()` callback let superseded work
-stop without uploading. `Pipeline.whenAsyncInitsSettled()` resolves once every
+stop without uploading. `updateTexture()` does not upload while the effect
+draws: it records the run's latest canvas for that graph texture, and the
+pipeline uploads the recorded overlays once at the start of a rendered frame
+and once when that `asyncInit` run settles. A paused or headless host therefore
+never queues one full-resolution upload per draw. A superseded or cancelled
+run drops only the overlays its own run recorded, and `dispose()` clears every
+recorded overlay. `Pipeline.whenAsyncInitsSettled()` resolves once every
 started `asyncInit` has settled, including a debounced re-run that is already
 scheduled; an `asyncInit` error is logged and does not reject it. Async CPU
 effects draw their overlay over several frames, so a capture awaits this
@@ -2593,6 +2610,10 @@ conversion; callers retain ownership and may close their frame synchronously imm
 after the method returns without waiting for GPU execution. WebGL2 uploads visible
 pixels via `texImage2D` and rejects anamorphic display scaling (`displayWidth !== rect.width`
 or `displayHeight !== rect.height`, accounting for 90°/270° rotation) returning `{width: 0, height: 0}`.
+An upload made outside `beginFrame()`/`endFrame()` flushes the GL command queue,
+and once cumulative off-frame upload bytes reach 64 MiB it drains the queue
+synchronously and resets the count, so a direct off-frame caller cannot build up
+unbounded driver staging memory.
 WebGPU submits `copyExternalImageToTexture()` without an awaitable completion step for
 video, images, `ImageBitmap`, borrowed `VideoFrame`, and GPU-backed canvases, handling
 display scaling, rotation, crop, color, and alpha via external image copy semantics.

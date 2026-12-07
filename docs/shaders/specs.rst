@@ -12,7 +12,7 @@ Specs
    portable-viewer
    language
    seeded-draws
-   deferred-rendering
    pipeline
    compiler
    effect-reference
+   deferred-rendering
