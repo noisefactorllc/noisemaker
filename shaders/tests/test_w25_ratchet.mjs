@@ -612,6 +612,15 @@ test('mutation fixture 5: dependent awaiting replacement grades unchanged produc
         rehashAttestation('synth3d/flythrough3d')
         const flyDefPath = path.join(dir, 'shaders/effects/synth3d/flythrough3d/definition.json')
         const origFlyDef = fs.readFileSync(flyDefPath, 'utf8')
+
+        // A loop-level declaration is declarative metadata: it changes no rendering.
+        const loopLevelDef = JSON.parse(origFlyDef)
+        loopLevelDef.loopLevel = loopLevelDef.loopLevel === 'exact' ? 'noise' : 'exact'
+        writeJson(flyDefPath, loopLevelDef)
+        rehashAttestation('synth3d/flythrough3d')
+        const loopLevelResult = await verifyDependentAwaitingReplacement(dir, 'synth3d/flythrough3d', flyCase)
+        assert.equal(loopLevelResult.ok, true, loopLevelResult.errors.join('; '))
+
         const mutatedDef = JSON.parse(origFlyDef)
         mutatedDef.description = 'tampered description'
         writeJson(flyDefPath, mutatedDef)

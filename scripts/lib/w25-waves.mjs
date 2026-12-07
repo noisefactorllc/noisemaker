@@ -966,7 +966,7 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, {
     return { ok: errors.length === 0, errors }
 }
 
-const DECLARATIVE_BOUNDARY_DEF_KEYS = new Set(['tiling', 'tilingReason', 'samplingRadius'])
+const DECLARATIVE_BOUNDARY_DEF_KEYS = new Set(['tiling', 'tilingReason', 'samplingRadius', 'loopLevel'])
 const DECLARATIVE_BOUNDARY_GLOBAL_KEYS = new Set(['displayOrder'])
 
 function parityCaseDiffersOnlyByMigrationHeader(oldCase, newCase) {
