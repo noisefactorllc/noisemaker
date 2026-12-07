@@ -1063,47 +1063,6 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
-  - 2026-12-07 — candidate pair (main-only): Noisemaker
-    `b018cf5742acd8a2ec487c0bcfe264e4086359d8` and Shade MCP
-    `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
-    identities: the Noisemaker candidate source `b018cf5`; the Shade MCP
-    source `5fdbd18`; the configured immutable pin stays `5fdbd18`; the
-    vendor delivery stays release v0.7.3 (tag target `12626d9`). Audited
-    Noisemaker drift `a08dc448..b018cf5`: `updateTexture()` records a run's
-    latest overlay canvas and the pipeline uploads the recorded overlays once
-    at the start of a rendered frame and once when that `asyncInit` run
-    settles, a superseded run drops only its own generation's records,
-    `Pipeline.render()` calls `backend.abortFrame()` when an error escapes
-    the frame body, WebGL2 flushes an off-frame upload and drains the GL
-    queue once cumulative off-frame upload bytes reach 64 MiB, and
-    `swapGraph()` parks the accepted graph's texture records and framebuffers
-    during a candidate rebuild, returns them with their contents on a
-    refusal, and retires them on success. Contract corrections in
-    `llms-full.txt` state those behaviors and advance the snapshot block's
-    Noisemaker line to `b018cf5`. The Portable hook-input check requires
-    function values and the delivered reader registers the fetched
-    `definition.json` unchanged, so a package that carries a hook key fails
-    before registration. The Shade MCP base `52fd46a` is a `cross-spawn`
-    version bump, and the range `52fd46a..51ec83c` holds only `51ec83c`,
-    which corrects the S005 guidance and the starter description in its DSL
-    knowledge, adds inline-starter unit tests, a 1.x/2.x inline-starter smoke
-    script, and moves a CI fixture checkout. No tool schema, result shape or harness
-    export changes, so the delivered v0.7.3 runtime source is unchanged and
-    no release is needed. Verified so far: `node scripts/run-js-tests.js
-    --skip-parity` (exit 0, the four contract guard tests included),
-    `npm run lint` (exit 0), Shade `npm run typecheck` (exit 0) and
-    `npm test` (exit 0, 50 files, 591 tests), the vendored harness WebGL2 leg
-    (`node shaders/tests/test-harness.js --effects synth/noise --backend
-    webgl2`, exit 0, 1/1 passed), and the real viewer smoke test (exit 0, all
-    checks, including the genuine WebGPU DSL render) against Shade source at
-    0.7.3. The repository's WebGPU harness refuses a fallback adapter and
-    this container offers only SwiftShader, so that leg recorded no result
-    here. One `npx -y` session at the configured pin initialized shade-mcp
-    0.7.1, negotiated protocol `2025-06-18`, returned 24 tools, and answered
-    the worked `checkEffectStructure` and `analyzeEffect` calls on
-    `synth/noise` with `outcome: "ok"` and `searchEffects` for `cellular`
-    with nine results. Pending: exact-source CI. The checkpoint keeps the
-    last completed pair until it passes.
   - 2026-12-04 — candidate C1/H1 integration on `2.x`: merges main
     `710124d884481f4791189aa52ba4877c1c2c3895`, including the v0.7.3
     vendor delivery at `a08dc448c14b4d946295a2f835592d4303d37c9d`, with
