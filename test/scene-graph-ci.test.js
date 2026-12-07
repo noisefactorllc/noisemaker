@@ -62,7 +62,7 @@ test('the image, downstream, kit and site workflows take pushes from main only, 
   assert.deepEqual(docs, ['2.x', 'main'], 'docs-site takes pushes only from main and 2.x')
 })
 
-test('every job that dispatches a release requires main, except the manual prerelease of 2.x and the 2.x docs', () => {
+test('every job that dispatches a release requires main, except the manual prerelease of 2.x, the manual 2.x export kits, and the 2.x docs', () => {
   const dispatching = []
   for (const file of workflowFiles()) {
     const text = workflowFile(file)
@@ -73,6 +73,13 @@ test('every job that dispatches a release requires main, except the manual prere
       if (file === 'shaders-2x.yml' && job === 'prerelease') {
         assert.match(block, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/, 'the prerelease runs only for a manual dispatch on 2.x')
         assert.doesNotMatch(block, MAIN_ONLY)
+      } else if (file === 'export-kits.yml' && job === 'dispatch-2x') {
+        assert.match(block, /^ {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/m, 'the 2.x export-kit dispatch runs only for a manual dispatch on 2.x')
+        assert.doesNotMatch(block, MAIN_ONLY)
+        assert.doesNotMatch(block, /refs\/heads\/(?!2\.x\b)/, 'the 2.x export-kit dispatch names no branch ref but 2.x')
+        assert.match(block, /-f series=2\.0/, 'the 2.x export-kit dispatch targets series 2.0 only')
+        assert.match(block, /-f engine_version="\$ENGINE_VERSION"/, 'the 2.x export-kit dispatch passes an explicit 2.x engine version')
+        assert.match(block, /actions\/workflows\/shaders-2x\.yml\/runs\?head_sha=/, 'the 2.x export-kit dispatch requires a passed shaders-2x.yml run for the commit')
       } else if (file === 'docs-site.yml' && job === 'dispatch-release') {
         // A 2.x push releases the 2.x docs, which the release puts under /2.x/.
         assert.match(block, /\n {4}if: github\.ref == 'refs\/heads\/main' \|\| github\.ref == 'refs\/heads\/2\.x'\n/, 'the docs dispatch runs only for main and 2.x')
@@ -87,8 +94,17 @@ test('every job that dispatches a release requires main, except the manual prere
       }
     }
   }
-  assert.deepEqual(dispatching.sort(), ['docs-site.yml/dispatch-release', 'export-kits.yml/dispatch', 'shaders-2x.yml/prerelease',
-    'shaders.yml/deploy-shaders', 'shaders.yml/deploy-site', 'site.yml/dispatch-release'])
+  assert.deepEqual(dispatching.sort(), ['docs-site.yml/dispatch-release', 'export-kits.yml/dispatch', 'export-kits.yml/dispatch-2x',
+    'shaders-2x.yml/prerelease', 'shaders.yml/deploy-shaders', 'shaders.yml/deploy-site', 'site.yml/dispatch-release'])
+})
+
+test('export-kit configs on 2.x declare series 2.0 with cdn engine source', () => {
+  for (const kit of ['webgl2', 'webgpu']) {
+    const cfg = JSON.parse(readFileSync(new URL(`../export-kit/${kit}/kit.config.json`, import.meta.url), 'utf8'))
+    assert.equal(cfg.id, kit)
+    assert.equal(cfg.series, '2.0')
+    assert.equal(cfg.engineSource, 'cdn')
+  }
 })
 
 test('no other workflow mints a token for the release repository or names a release workflow', () => {

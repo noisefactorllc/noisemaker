@@ -9,6 +9,12 @@ name: Export kits
 
 on:
   workflow_dispatch:
+    inputs:
+      engine_version:
+        description: "Exact 2.x engine version for a 2.x series 2.0 release (e.g. 2.0.0-pre.1); unused on main"
+        required: false
+        type: string
+        default: ""
   push:
     branches: [main]
     paths:
@@ -71,3 +77,98 @@ jobs:
             --ref main \
             -f kit=webgpu \
             -f sha=${{ github.sha }}
+
+  dispatch-2x:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate 2.x export-kit source and engine version
+        env:
+          ENGINE_VERSION: ${{ github.event.inputs.engine_version }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$ENGINE_VERSION" =~ ^2\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::2.x export-kit dispatch requires a 2.x engine_version input (e.g. 2.0.0-pre.1), got '$ENGINE_VERSION'"
+            exit 1
+          fi
+          git merge-base --is-ancestor "$GITHUB_SHA^{commit}" refs/remotes/origin/2.x
+          for kit in webgl2 webgpu; do
+            series=$(node -e "console.log(JSON.parse(require('fs').readFileSync('export-kit/$kit/kit.config.json', 'utf8')).series)")
+            if [ "$series" != "2.0" ]; then
+              echo "::error::export-kit/$kit/kit.config.json declares series '$series', expected '2.0'"
+              exit 1
+            fi
+          done
+
+      - name: Require a passed shaders-2x.yml run on 2.x for the kit commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse "$GITHUB_SHA^{commit}")
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/shaders-2x.yml/runs?head_sha=$sha&per_page=50" \
+            --jq '[.workflow_runs[] | select(.head_branch == "2.x" and (.event == "push" or .event == "workflow_dispatch")) | {status, conclusion}]')
+          if [ "$(jq '[.[] | select(.conclusion == "success")] | length' <<<"$runs")" -eq 0 ]; then
+            echo "::error::No passed shaders-2x.yml run on 2.x for $sha. Release 2.x kits only after shaders-2x.yml passes on that commit."
+            exit 1
+          fi
+
+      - name: Check the release dispatch configuration
+        env:
+          RELEASE_REPOSITORY: ${{ secrets.RELEASE_REPOSITORY }}
+          EXPORT_KIT_RELEASE_WORKFLOW: ${{ secrets.EXPORT_KIT_RELEASE_WORKFLOW }}
+        run: |
+          missing=""
+          [ -n "$RELEASE_REPOSITORY" ] || missing="$missing RELEASE_REPOSITORY"
+          [ -n "$EXPORT_KIT_RELEASE_WORKFLOW" ] || missing="$missing EXPORT_KIT_RELEASE_WORKFLOW"
+          if [ -n "$missing" ]; then
+            echo "::error::The release dispatch is not configured. Empty or unset secret(s):$missing"
+            exit 1
+          fi
+
+      - name: Mint release-dispatch token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: Iv23liy6T6BW0BXuZRzx
+          private-key: ${{ secrets.EHSRE_APP_PRIVATE_KEY }}
+          owner: noisefactorllc
+          repositories: ${{ secrets.RELEASE_REPOSITORY }}
+
+      - name: Dispatch the 2.x export-kit release (webgl2)
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          RELEASE_REPOSITORY: ${{ secrets.RELEASE_REPOSITORY }}
+          EXPORT_KIT_RELEASE_WORKFLOW: ${{ secrets.EXPORT_KIT_RELEASE_WORKFLOW }}
+          ENGINE_VERSION: ${{ github.event.inputs.engine_version }}
+        run: |
+          gh workflow run "$EXPORT_KIT_RELEASE_WORKFLOW" \
+            --repo "$GITHUB_REPOSITORY_OWNER/$RELEASE_REPOSITORY" \
+            --ref main \
+            -f kit=webgl2 \
+            -f sha=${{ github.sha }} \
+            -f series=2.0 \
+            -f engine_version="$ENGINE_VERSION"
+
+      - name: Dispatch the 2.x export-kit release (webgpu)
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          RELEASE_REPOSITORY: ${{ secrets.RELEASE_REPOSITORY }}
+          EXPORT_KIT_RELEASE_WORKFLOW: ${{ secrets.EXPORT_KIT_RELEASE_WORKFLOW }}
+          ENGINE_VERSION: ${{ github.event.inputs.engine_version }}
+        run: |
+          gh workflow run "$EXPORT_KIT_RELEASE_WORKFLOW" \
+            --repo "$GITHUB_REPOSITORY_OWNER/$RELEASE_REPOSITORY" \
+            --ref main \
+            -f kit=webgpu \
+            -f sha=${{ github.sha }} \
+            -f series=2.0 \
+            -f engine_version="$ENGINE_VERSION"

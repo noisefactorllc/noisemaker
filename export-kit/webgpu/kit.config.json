@@ -1,7 +1,7 @@
 {
   "configVersion": 1,
   "id": "webgpu",
-  "series": "0.1",
+  "series": "2.0",
   "shaderSource": "runtime",
   "engineSource": "cdn",
   "shaderDialects": ["wgsl"],
