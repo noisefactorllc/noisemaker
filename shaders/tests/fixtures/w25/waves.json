@@ -3434,12 +3434,10 @@
   "expectedFailures": {
     "dropdowns": [
       "classicNoisedeck/bitEffects",
-      "classicNoisedeck/caustic",
       "classicNoisedeck/cellNoise",
       "classicNoisedeck/colorLab",
       "classicNoisedeck/effects",
       "classicNoisedeck/fractal",
-      "classicNoisedeck/moodscape",
       "classicNoisedeck/shapeMixer",
       "classicNoisedeck/shapes",
       "classicNoisedeck/shapes3d"
@@ -3449,17 +3447,13 @@
     ],
     "integerMath": [
       "classicNoisedeck/bitEffects",
-      "classicNoisedeck/caustic",
       "classicNoisedeck/cellNoise",
       "classicNoisedeck/colorLab",
       "classicNoisedeck/effects",
       "classicNoisedeck/glitch",
-      "classicNoisedeck/moodscape",
-      "classicNoisedeck/noise3d",
       "classicNoisedeck/shapeMixer",
       "classicNoisedeck/shapes",
       "classicNoisedeck/shapes3d",
-      "classicNoisedeck/splat",
       "filter/cellRefract",
       "filter/corrupt",
       "filter/crt",
@@ -3508,8 +3502,6 @@
       "synth3d/reactionDiffusion3d"
     ],
     "noiseRange": [
-      "classicNoisedeck/moodscape",
-      "classicNoisedeck/noise3d",
       "filter/reverb",
       "synth/curl",
       "synth/gabor",
@@ -3518,7 +3510,6 @@
     ],
     "looping": [
       "classicNoisedeck/glitch",
-      "classicNoisedeck/noise3d",
       "classicNoisedeck/shapes3d",
       "filter/corrupt",
       "filter/crt",
@@ -3559,36 +3550,6 @@
     "starters": []
   },
   "noiseRangeTolerances": {
-    "classicNoisedeck/moodscape": {
-      "webgl2": {
-        "r": {
-          "p005Spread": 0.000939536988735199,
-          "p995Spread": 0.4525952148437504
-        },
-        "g": {
-          "p005Spread": 0.000015303194522857666,
-          "p995Spread": 0.44384765625
-        },
-        "b": {
-          "p005Spread": 0.06076468884944916,
-          "p995Spread": 0
-        }
-      },
-      "webgpu": {
-        "r": {
-          "p005Spread": 0.000939536988735199,
-          "p995Spread": 0.4525952148437504
-        },
-        "g": {
-          "p005Spread": 0.000015303194522857666,
-          "p995Spread": 0.44384765625
-        },
-        "b": {
-          "p005Spread": 0.06076468884944916,
-          "p995Spread": 0
-        }
-      }
-    },
     "classicNoisedeck/noise": {
       "webgl2": {
         "r": {
@@ -3616,36 +3577,6 @@
         "b": {
           "p005Spread": 0.00004430651664733886,
           "p995Spread": 0
-        }
-      }
-    },
-    "classicNoisedeck/noise3d": {
-      "webgl2": {
-        "r": {
-          "p005Spread": 0,
-          "p995Spread": 0.02392578125
-        },
-        "g": {
-          "p005Spread": 0,
-          "p995Spread": 0.035358886718750426
-        },
-        "b": {
-          "p005Spread": 0,
-          "p995Spread": 0.0059814453125
-        }
-      },
-      "webgpu": {
-        "r": {
-          "p005Spread": 0,
-          "p995Spread": 0.02392578125
-        },
-        "g": {
-          "p005Spread": 0,
-          "p995Spread": 0.035358886718750426
-        },
-        "b": {
-          "p005Spread": 0,
-          "p995Spread": 0.0059814453125
         }
       }
     },
