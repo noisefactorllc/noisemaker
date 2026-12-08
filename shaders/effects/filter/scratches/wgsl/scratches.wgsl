@@ -23,7 +23,7 @@ struct Uniforms {
 @group(0) @binding(0) var inputTex: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> uniforms: Uniforms;
 
-const GRID_FREQ: f32 = 20.0;
+const GRID_FREQ: f32 = 15.0;
 
 @fragment
 fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
@@ -34,13 +34,13 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let baseSeed = nm_seed_u32(uniforms.seed);
     let cellKey = (bitcast<u32>(cell.x) & 0xffffu) | (bitcast<u32>(cell.y) << 16u);
     let h0 = nm_hash_u32(cellKey ^ (baseSeed * 0x6c8e9cf5u));
-    if ((h0 & 0xffu) > u32(60.0 + clamp(uniforms.density, 0.0, 1.0) * 145.0)) {
+    if ((h0 & 0xffu) > u32(48.0 + clamp(uniforms.density, 0.0, 1.0) * 112.0)) {
         return base;
     }
 
     let dp = fract(gp) - vec2<f32>(
-        0.40 + f32((h0 >> 19u) & 63u) * (0.20 / 63.0),
-        0.40 + f32(h0 >> 25u) * (0.20 / 127.0)
+        0.41 + f32((h0 >> 19u) & 63u) * (0.18 / 63.0),
+        0.41 + f32(h0 >> 25u) * (0.18 / 127.0)
     );
     let aligned = (h0 & 0x1000u) != 0u;
     let ab = select(h0 >> 8u, baseSeed, aligned);
@@ -49,12 +49,14 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let u = select(q.x, (q.x + sgn * q.y) * 0.707107, (ab & 4u) != 0u);
     let v = select(q.y, (q.y - sgn * q.x) * 0.707107, (ab & 4u) != 0u);
 
-    let halfLen = 0.16 + f32((h0 >> 13u) & 7u) * 0.023;
-    let bend = f32((h0 >> 16u) & 7u) * 0.08 - 0.28;
-    let randTilt = f32((h0 >> 9u) & 7u) * 0.12 - 0.42;
-    let baseTilt = f32((baseSeed >> 3u) & 7u) * 0.12 - 0.42;
-    let tilt = select(randTilt, baseTilt + randTilt * 0.28, aligned);
-    let nd = abs(v - ((bend * u + tilt) * u - bend * 0.015)) * 34.0;
-    let sc = max(1.0 - nd, 0.0) * clamp((halfLen - abs(u)) * 5.0, 0.0, 1.0) * max(uniforms.alpha, 0.0);
+    let halfLen = 0.18 + f32((h0 >> 13u) & 7u) * 0.023;
+    let bend = f32((h0 >> 16u) & 7u) * 0.06 - 0.21;
+    let tilt = select(
+        f32((h0 >> 9u) & 7u) * 0.10 - 0.35,
+        f32((baseSeed >> 3u) & 7u) * 0.08 - 0.28 + f32((h0 >> 9u) & 3u) * 0.05 - 0.075,
+        aligned
+    );
+    let nd = abs(v - ((bend * u + tilt) * u - bend * 0.018)) * 32.0;
+    let sc = clamp((1.0 - nd) * 2.2, 0.0, 1.0) * clamp((halfLen - abs(u)) * 5.0, 0.0, 1.0) * max(uniforms.alpha, 0.0);
     return vec4<f32>(max(base.rgb, vec3<f32>(sc)), base.a);
 }

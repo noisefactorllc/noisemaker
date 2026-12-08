@@ -23,8 +23,7 @@ struct Uniforms {
 fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let base = textureLoad(inputTex, vec2<i32>(pos.xy), 0);
     let fullRes = uniforms.fullResolution;
-    let minDim = max(min(fullRes.x, fullRes.y), 1.0);
-    let invMin = 1.0 / minDim;
+    let invMin = 1.0 / max(min(fullRes.x, fullRes.y), 1.0);
     let span = (fullRes * invMin - vec2<f32>(0.26)) * (1.0 / 255.0);
     let p = (pos.xy + uniforms.tileOffset) * invMin;
     let s = nm_seed_u32(uniforms.seed) * 0x9e3779b1u;
@@ -54,7 +53,8 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let b = f32((h >> 19u) & 15u) * 0.55 - 4.125;
     let t = f32((h >> 23u) & 15u) * 0.056 - 0.42;
     let halfLen = 0.068 + f32((h >> 27u) & 7u) * 0.005;
-    let nd = abs(v - ((b * u + t) * u - b * 0.0022)) * min(420.0, 0.72 * minDim);
+    let invR = min(420.0, 0.72 * max(min(uniforms.fullResolution.x, uniforms.fullResolution.y), 1.0));
+    let nd = abs(v - ((b * u + t) * u - b * 0.0022)) * invR;
     let outA = max(1.0 - nd, 0.0) * clamp((halfLen - abs(u)) * 18.0, 0.0, 1.0) * 0.85 * max(uniforms.alpha, 0.0);
     return vec4<f32>(mix(base.rgb, vec3<f32>(0.05), outA), base.a);
 }

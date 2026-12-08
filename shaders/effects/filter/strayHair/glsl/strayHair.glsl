@@ -23,8 +23,7 @@ out vec4 fragColor;
 void main() {
     vec4 base = texelFetch(inputTex, ivec2(gl_FragCoord.xy), 0);
     vec2 fullRes = fullResolution;
-    float minDim = max(min(fullRes.x, fullRes.y), 1.0);
-    float invMin = 1.0 / minDim;
+    float invMin = 1.0 / max(min(fullRes.x, fullRes.y), 1.0);
     vec2 span = (fullRes * invMin - vec2(0.26)) * (1.0 / 255.0);
     vec2 p = (gl_FragCoord.xy + tileOffset) * invMin;
     uint s = nm_seed_u32(seed) * 0x9e3779b1u;
@@ -55,7 +54,8 @@ void main() {
     float b = float((h >> 19u) & 15u) * 0.55 - 4.125;
     float t = float((h >> 23u) & 15u) * 0.056 - 0.42;
     float halfLen = 0.068 + float((h >> 27u) & 7u) * 0.005;
-    float nd = abs(v - ((b * u + t) * u - b * 0.0022)) * min(420.0, 0.72 * minDim);
+    float invR = min(420.0, 0.72 * max(min(fullResolution.x, fullResolution.y), 1.0));
+    float nd = abs(v - ((b * u + t) * u - b * 0.0022)) * invR;
     float outA = max(1.0 - nd, 0.0) * clamp((halfLen - abs(u)) * 18.0, 0.0, 1.0) * 0.85 * max(alpha, 0.0);
     fragColor = vec4(mix(base.rgb, vec3(0.05), outA), base.a);
 }
