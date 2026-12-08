@@ -306,6 +306,39 @@ function lineEndAfter(source, offset) {
     return newline === -1 ? -1 : newline + 1
 }
 
+// Insert a header directive cleanly after `tokens[anchorIndex]`.
+// Handles single-line semicolon-separated statements, same-line followers,
+// and multiline block comments that span the anchor's newline without ever
+// placing the directive after a non-header statement or inside a comment.
+function insertDirectiveAfterToken(source, tokens, anchorIndex, directiveText) {
+    const anchorEnd = tokens[anchorIndex].position.end
+    const newline = source.indexOf('\n', anchorEnd)
+    let lastSemi = null
+    let newlineInComment = false
+    let nextIdx = anchorIndex + 1
+    while (tokens[nextIdx] && (tokens[nextIdx].type === 'COMMENT' || tokens[nextIdx].type === 'SEMICOLON')) {
+        const tok = tokens[nextIdx]
+        if (tok.type === 'SEMICOLON') lastSemi = tok
+        if (tok.type === 'COMMENT' && newline !== -1 && tok.position.start < newline && newline < tok.position.end) {
+            newlineInComment = true
+        }
+        nextIdx++
+    }
+    const nextTok = tokens[nextIdx]
+    const mustInsertBeforeNextLine = newlineInComment
+        || (nextTok && nextTok.type !== 'EOF' && (newline === -1 || nextTok.position.start < newline))
+    if (mustInsertBeforeNextLine) {
+        if (lastSemi) {
+            const at = lastSemi.position.end
+            return `${source.slice(0, at)} ${directiveText};${source.slice(at)}`
+        }
+        return `${source.slice(0, anchorEnd)}\n${directiveText}\n${source.slice(anchorEnd)}`
+    }
+    const at = lineEndAfter(source, anchorEnd)
+    if (at === -1) return `${source}\n${directiveText}\n`
+    return `${source.slice(0, at)}${directiveText}\n${source.slice(at)}`
+}
+
 /**
  * The text with the migration directive at a revision, after `search` (and
  * after the shader pragma when the program declares one), or with an existing
@@ -327,39 +360,13 @@ export function writeMigrationDirective(source, revision = MIGRATION_REVISION) {
     }
     // After search, and after the pragma when there is one.
     const anchor = header.pragma ? header.pragma.last : header.search.last
-    const at = lineEndAfter(source, tokens[anchor].position.end)
-    if (at === -1) return `${source}\nmigration ${revision}\n`
-    return `${source.slice(0, at)}migration ${revision}\n${source.slice(at)}`
+    return insertDirectiveAfterToken(source, tokens, anchor, `migration ${revision}`)
 }
 
 function writeShadersPragma(source, version = '1') {
     const header = readHeader(source)
     if (!header.search) return `shaders ${version}\n${source}`
-    const { tokens } = header
-    const searchEnd = tokens[header.search.last].position.end
-    const newline = source.indexOf('\n', searchEnd)
-    let lastSemi = null
-    let newlineInComment = false
-    let nextIdx = header.search.last + 1
-    while (tokens[nextIdx] && (tokens[nextIdx].type === 'COMMENT' || tokens[nextIdx].type === 'SEMICOLON')) {
-        const tok = tokens[nextIdx]
-        if (tok.type === 'SEMICOLON') lastSemi = tok
-        if (tok.type === 'COMMENT' && newline !== -1 && tok.position.start < newline && newline < tok.position.end) {
-            newlineInComment = true
-        }
-        nextIdx++
-    }
-    const nextTok = tokens[nextIdx]
-    if (nextTok && nextTok.type !== 'EOF' && (newline === -1 || nextTok.position.start < newline || newlineInComment)) {
-        if (lastSemi) {
-            const at = lastSemi.position.end
-            return `${source.slice(0, at)} shaders ${version};${source.slice(at)}`
-        }
-        return `${source.slice(0, searchEnd)}\nshaders ${version}\n${source.slice(searchEnd)}`
-    }
-    const at = lineEndAfter(source, searchEnd)
-    if (at === -1) return `${source}\nshaders ${version}\n`
-    return `${source.slice(0, at)}shaders ${version}\n${source.slice(at)}`
+    return insertDirectiveAfterToken(source, header.tokens, header.search.last, `shaders ${version}`)
 }
 
 // ------------------------------------------------------------ source spans

@@ -1332,3 +1332,66 @@ test('migrate succeeds on programs containing from(render, ...) as starter or ch
     )
     assert.equal(migrate(starterRes.source).changed, false)
 })
+
+test('writeMigrationDirective and migrate handle single-line semicolon programs and multiline block comments', () => {
+    const cases = [
+        [
+            'single-line semicolon program',
+            'search synth; noise().write(o0); render(o0)',
+            `search synth; migration ${MIGRATION_REVISION}; noise().write(o0); render(o0)`,
+        ],
+        [
+            'same-line search and chain followed by newline',
+            'search synth; noise().write(o0)\nrender(o0)',
+            `search synth; migration ${MIGRATION_REVISION}; noise().write(o0)\nrender(o0)`,
+        ],
+        [
+            'single-line semicolon program with gamut',
+            'search synth; gamut p3; noise().write(o0); render(o0)',
+            `search synth; migration ${MIGRATION_REVISION}; gamut p3; noise().write(o0); render(o0)`,
+        ],
+        [
+            'multiline block comment spanning search newline',
+            'search synth /* note\n*/ noise().write(o0)\nrender(o0)',
+            `search synth\nmigration ${MIGRATION_REVISION}\n /* note\n*/ noise().write(o0)\nrender(o0)`,
+        ],
+        [
+            'multiline block comment followed by semicolon',
+            'search synth /* note\n*/; noise().write(o0)\nrender(o0)',
+            `search synth /* note\n*/; migration ${MIGRATION_REVISION}; noise().write(o0)\nrender(o0)`,
+        ],
+    ]
+
+    for (const [label, src, expected] of cases) {
+        const direct = writeMigrationDirective(src, MIGRATION_REVISION)
+        assert.equal(direct, expected, `${label}: writeMigrationDirective`)
+        const astDirect = parse(lex(direct))
+        assert.equal(astDirect.migration?.value, MIGRATION_REVISION, `${label}: direct parse`)
+
+        const res = migrate(src)
+        assert.equal(res.source, expected, `${label}: migrate`)
+        const astMigrated = parse(lex(res.source))
+        assert.equal(astMigrated.migration?.value, MIGRATION_REVISION, `${label}: migrated parse`)
+        assert.equal(migrate(res.source).changed, false, `${label}: idempotent`)
+    }
+
+    // Single-line program with shaders 1 pragma anchors migration after shaders 1
+    const withPragma = 'search synth; shaders 1; noise().write(o0); render(o0)'
+    const pragmaDirect = writeMigrationDirective(withPragma, MIGRATION_REVISION)
+    assert.equal(pragmaDirect, `search synth; shaders 1; migration ${MIGRATION_REVISION}; noise().write(o0); render(o0)`)
+    const astPragma = parse(lex(pragmaDirect))
+    assert.equal(astPragma.shaders?.value, '1')
+    assert.equal(astPragma.migration?.value, MIGRATION_REVISION)
+
+    // Multiline block comment with no trailing statements does not bury directive inside comment
+    const commentOnly = 'search synth /* note\n*/'
+    const commentOnlyOut = writeMigrationDirective(commentOnly, MIGRATION_REVISION)
+    assert.equal(commentOnlyOut, `search synth\nmigration ${MIGRATION_REVISION}\n /* note\n*/`)
+    assert.equal(parse(lex(commentOnlyOut)).migration?.value, MIGRATION_REVISION)
+
+    // Existing inline // comment after search stays attached to search line
+    const lineComment = 'search synth // keep on search line\nnoise().write(o0)\nrender(o0)'
+    const lineCommentOut = writeMigrationDirective(lineComment, MIGRATION_REVISION)
+    assert.equal(lineCommentOut, `search synth // keep on search line\nmigration ${MIGRATION_REVISION}\nnoise().write(o0)\nrender(o0)`)
+    assert.equal(parse(lex(lineCommentOut)).migration?.value, MIGRATION_REVISION)
+})
