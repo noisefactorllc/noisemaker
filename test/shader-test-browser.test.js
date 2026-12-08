@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import test from 'node:test'
 import { chromium } from 'playwright'
 import { assertNvidiaGpu, launchShaderTestBrowser, shaderTestBrowserOptions } from '../scripts/lib/shader-test-browser.mjs'
+import { launchParticleFpsBrowser } from '../shaders/tests/test_particle_heightmap_fps.mjs'
 
 const hardware = { webgl2: 'ANGLE (NVIDIA, NVIDIA RTX GPU, Vulkan)', webgpu: { vendor: 'nvidia', architecture: 'ada', device: 'device', description: 'NVIDIA RTX GPU', fallback: false } }
 
@@ -16,10 +17,14 @@ function mode(t, value) {
   })
 }
 
-function linux(t) {
+function platform(t, value) {
   const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')
-  Object.defineProperty(process, 'platform', { value: 'linux' })
+  Object.defineProperty(process, 'platform', { value })
   t.after(() => Object.defineProperty(process, 'platform', descriptor))
+}
+
+function linux(t) {
+  platform(t, 'linux')
 }
 
 test('default launch keeps the existing software-driver options and caller timeout', async t => {
@@ -94,3 +99,64 @@ for (const succeeds of [true, false]) {
     assert.equal(browserClosed, !succeeds)
   })
 }
+
+test('particle FPS gate restores checked NVIDIA launcher on Linux', async t => {
+  mode(t, 'nvidia')
+  linux(t)
+  let pageClosed = false
+  const page = {
+    goto: async url => assert.ok(url.endsWith('/shaders/tests/blank.html')),
+    evaluate: async () => hardware,
+    close: async () => { pageClosed = true },
+  }
+  const browser = { newPage: async () => page, close: async () => assert.fail('unexpected close') }
+  const launch = t.mock.method(chromium, 'launch', async options => {
+    assert.equal(options.headless, true)
+    assert.ok(options.args.includes('--disable-vulkan-surface'))
+    assert.ok(options.args.includes('--use-angle=vulkan'))
+    return browser
+  })
+  assert.equal(await launchParticleFpsBrowser(), browser)
+  assert.equal(launch.mock.callCount(), 1)
+  assert.equal(pageClosed, true)
+})
+
+test('particle FPS gate preserves Windows ANGLE D3D11 launch when NOISEMAKER_TEST_GPU is unset', async t => {
+  mode(t, undefined)
+  platform(t, 'win32')
+  const browser = { marker: 'windows browser' }
+  const launch = t.mock.method(chromium, 'launch', async options => {
+    assert.equal(options.headless, true)
+    assert.ok(options.args.includes('--enable-unsafe-webgpu'))
+    assert.ok(options.args.includes('--use-angle=d3d11'))
+    assert.ok(!options.args.includes('--enable-features=Vulkan'))
+    assert.ok(!options.args.includes('--use-angle=vulkan'))
+    return browser
+  })
+  assert.equal(await launchParticleFpsBrowser(), browser)
+  assert.equal(launch.mock.callCount(), 1)
+})
+
+test('particle FPS gate rejects unsupported or invalid NOISEMAKER_TEST_GPU modes on Windows before launch', async t => {
+  platform(t, 'win32')
+  const launch = t.mock.method(chromium, 'launch', async () => assert.fail('unexpected launch'))
+  mode(t, 'nvidia')
+  await assert.rejects(launchParticleFpsBrowser(), /NVIDIA test mode requires Linux/)
+  mode(t, 'invalid')
+  await assert.rejects(launchParticleFpsBrowser(), /NOISEMAKER_TEST_GPU/)
+  assert.equal(launch.mock.callCount(), 0)
+})
+
+test('particle FPS gate uses launchShaderTestBrowser on macOS', async t => {
+  mode(t, undefined)
+  platform(t, 'darwin')
+  const browser = { marker: 'darwin browser' }
+  const launch = t.mock.method(chromium, 'launch', async options => {
+    assert.equal(options.headless, true)
+    assert.ok(options.args.includes('--use-angle=metal'))
+    assert.ok(!options.args.includes('--use-angle=d3d11'))
+    return browser
+  })
+  assert.equal(await launchParticleFpsBrowser(), browser)
+  assert.equal(launch.mock.callCount(), 1)
+})
