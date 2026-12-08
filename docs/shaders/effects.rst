@@ -1318,11 +1318,12 @@ Limitations:
   work, as the built-in volume effects do with their atlas.
 - Vertex data comes only from textures: the particle state, the mesh
   surfaces or the pass's own inputs. A package has no vertex buffers.
-- Version 2 reports ``unsupported-field`` for ``inputOverride`` in texture or
-  viewport size objects, for ``storageBuffers``, and for uniform names in
-  ``workgroups``. These declarations have no effect. The same diagnostic
-  applies to the ``noise`` pipeline input, which always reads blank because
-  nothing writes it. Legacy definitions still load with these fields.
+- Version 2 reports ``unsupported-field`` for ``inputOverride`` and
+  ``inherit`` in texture or viewport size objects, for ``storageBuffers``, and
+  for uniform names in ``workgroups``. These declarations have no effect. The
+  same diagnostic applies to the ``noise`` pipeline input, which always reads
+  blank because nothing writes it. Legacy definitions still load with these
+  fields.
 
 Effects without input use ``"inputs": {}``. A filter binds its input
 explicitly, for example ``"inputs": { "inputTex": "inputTex" }``. Section 7.1

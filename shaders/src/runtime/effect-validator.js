@@ -136,6 +136,9 @@ function validateDimSpec(spec, errors, label) {
                 (typeof spec.inputOverride !== 'string' || !spec.inputOverride)) {
                 errors.push(`${label}: "inputOverride" must be a non-empty string`)
             }
+            if (spec.inherit !== undefined && typeof spec.inherit !== 'boolean') {
+                errors.push(`${label}: "inherit" must be a boolean`)
+            }
             return
         }
         if (spec.screenDivide !== undefined) {

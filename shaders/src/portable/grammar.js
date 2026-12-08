@@ -68,7 +68,7 @@ export const RESOURCE_FORMS = /* @__PURE__ */ Object.freeze([
 // uniform name in `workgroups` is the same: the dispatch size is never
 // resolved from it.
 export const INERT_PASS_KEYS = /* @__PURE__ */ Object.freeze(['storageBuffers'])
-export const INERT_DIM_SPEC_KEYS = /* @__PURE__ */ Object.freeze(['inputOverride'])
+export const INERT_DIM_SPEC_KEYS = /* @__PURE__ */ Object.freeze(['inputOverride', 'inherit'])
 // A pipeline input that nothing writes, so a pass reads a blank texture from it.
 export const INERT_PIPELINE_INPUTS = /* @__PURE__ */ Object.freeze(['noise'])
 

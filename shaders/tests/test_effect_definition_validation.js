@@ -167,9 +167,11 @@ test('ui.resetOnChange is accepted as a boolean and diagnosed otherwise', () => 
     assert.equal(validate(def).filter(e => /resetOnChange/.test(e)).length, 1)
 })
 
-test('inherit is rejected on texture dimensions because stateSize always inherits', () => {
+test('legacy inherit texture dimension is accepted as an inert boolean on JS definitions and diagnosed otherwise', () => {
     const def = validDefinition()
     def.textures.state = { width: { param: 'stateSize', inherit: true }, height: { param: 'stateSize', default: 256 } }
+    assert.deepEqual(validate(def), [])
+    def.textures.state.width.inherit = 'yes'
     assert.equal(validate(def).filter(e => /inherit/.test(e)).length, 1)
 })
 
@@ -496,6 +498,12 @@ test('dynamic definition corpus: every tracked effect validates with explicit de
             for (const size of sizes) {
                 if (Object.values(size).some(dim => dim != null && Object.hasOwn(dim, 'inputOverride'))) {
                     errors.push('catalog dimensions must not declare the unused inputOverride field')
+                    break
+                }
+            }
+            for (const size of sizes) {
+                if (Object.values(size).some(dim => dim != null && Object.hasOwn(dim, 'inherit'))) {
+                    errors.push('catalog dimensions must not declare the unused inherit field')
                     break
                 }
             }

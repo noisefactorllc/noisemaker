@@ -26,6 +26,7 @@ import { isDeepStrictEqual } from 'node:util'
 import {
     EFFECTS_ROOT, baselineExportShapes, definedMethods, generateWrapper, instantiateCatalogDefinition, readDefinitionJson,
 } from './lib/portable-catalog.mjs'
+import { INERT_DIM_SPEC_KEYS } from '../shaders/src/portable/grammar.js'
 import { toPortablePackage } from '../shaders/src/portable/definition.js'
 import { definitionSchema } from '../shaders/tests/definition-schema.js'
 
@@ -147,6 +148,24 @@ export function unheldMembers(module, exported, instance) {
  * declared starter, unless the Effect keeps every key of its config, and
  * unless the module holds nothing that its metadata does not (unheldMembers).
  */
+function stripInertDimKeys(declaration) {
+    const copy = JSON.parse(JSON.stringify(declaration))
+    const scrub = (spec, dimensions) => {
+        if (!spec || typeof spec !== 'object') return
+        for (const dimension of dimensions) {
+            const dim = spec[dimension]
+            if (!dim || typeof dim !== 'object') continue
+            for (const key of INERT_DIM_SPEC_KEYS) delete dim[key]
+        }
+    }
+    for (const tex of Object.values(copy.textures ?? {})) scrub(tex, ['width', 'height', 'depth'])
+    for (const tex of Object.values(copy.textures3d ?? {})) scrub(tex, ['width', 'height', 'depth'])
+    if (Array.isArray(copy.passes)) {
+        for (const pass of copy.passes) scrub(pass?.viewport, ['width', 'height'])
+    }
+    return copy
+}
+
 export async function convertEffects(ids, { effectsRoot = EFFECTS_ROOT, shapes = baselineExportShapes().shapes } = {}) {
     const converted = []
     const unkept = await effectConfigKeys(effectsRoot, ids.filter(effectId => !fs.existsSync(path.join(effectsRoot, ...effectId.split('/'), 'definition.json'))))
@@ -165,7 +184,7 @@ export async function convertEffects(ids, { effectsRoot = EFFECTS_ROOT, shapes =
         if (unheld.length) throw new Error(`${effectId}: its module has ${unheld.join(', ')}, which a definition.json does not hold, so it is not converted`)
         const dropped = unkept.get(effectId) ?? []
         if (dropped.length) throw new Error(`${effectId}: its Effect config holds ${dropped.join(', ')}, which the effect does not keep, so it is not converted`)
-        const before = definitionSchema(instance)
+        const before = stripInertDimKeys(definitionSchema(instance))
         // The version 2 package of the definition, which Shade's reader and
         // the engine's loader both read in full.
         const json = toPortablePackage(JSON.parse(JSON.stringify(before)))

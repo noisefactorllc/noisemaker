@@ -240,7 +240,18 @@ test('the particle effects convert with their deprecated parameter names, which 
             assert.equal(json.version, 2)
             assert.deepEqual(json.paramAliases, { fieldTex: 'heightTex' }, `${id}: the JSON carries the alias`)
             const exported = (await import(`${pathToFileURL(path.join(dir, 'definition.js')).href}?${process.hrtime.bigint()}`)).default
-            assert.deepEqual(definitionSchema(typeof exported === 'function' ? new exported() : exported), before[id], `${id}: the generated module is the same effect, aliases included`)
+            const expected = structuredClone(before[id])
+            for (const tex of Object.values(expected.textures ?? {})) {
+                for (const dim of [tex?.width, tex?.height]) {
+                    if (dim && typeof dim === 'object') delete dim.inherit
+                }
+            }
+            for (const tex of Object.values(json.textures ?? {})) {
+                for (const dim of [tex?.width, tex?.height]) {
+                    if (dim && typeof dim === 'object') assert.equal(dim.inherit, undefined, `${id}: inert inherit stripped from definition.json`)
+                }
+            }
+            assert.deepEqual(definitionSchema(typeof exported === 'function' ? new exported() : exported), expected, `${id}: the generated module is the same effect with inert inherit stripped and aliases included`)
             assert.deepEqual(readDefinitionJson(dir).diagnostics.map(entry => `${entry.code}@${entry.path}`), ['unsupported-field@paramAliases'],
                 `${id}: as a package from anyone else, it is refused for the alias`)
         }
