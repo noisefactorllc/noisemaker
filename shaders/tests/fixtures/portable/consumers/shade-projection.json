@@ -6312,59 +6312,64 @@
     ],
     "globals": {
       "density": {
-        "name": "density",
         "type": "float",
-        "uniform": "density",
         "default": 0.5,
+        "uniform": "density",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "density",
           "control": "slider"
-        }
+        },
+        "name": "density"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "step": 1,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       },
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 0.5,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       }
     },
     "passes": [
       {
-        "name": "blend",
-        "program": "fibersBlend",
+        "program": "fibers",
         "inputs": {
-          "inputTex": "inputTex",
-          "overlayTex": "overlayTex"
+          "inputTex": "inputTex"
+        },
+        "uniforms": {
+          "density": "density",
+          "seed": "seed",
+          "alpha": "alpha"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "defaultProgram": "search filter, synth\n\nsolid(color: #000000)\n.fibers(density: 1)\n.write(o0)",
+    "format": "json"
   },
   "filter/flipMirror": {
     "func": "flipMirror",
@@ -11507,59 +11512,64 @@
     ],
     "globals": {
       "density": {
-        "name": "density",
         "type": "float",
-        "uniform": "density",
         "default": 0.3,
+        "uniform": "density",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "density",
           "control": "slider"
-        }
+        },
+        "name": "density"
       },
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 0.75,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "step": 1,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       }
     },
     "passes": [
       {
-        "name": "blend",
-        "program": "scratchesBlend",
+        "program": "scratches",
         "inputs": {
-          "inputTex": "inputTex",
-          "overlayTex": "overlayTex"
+          "inputTex": "inputTex"
+        },
+        "uniforms": {
+          "density": "density",
+          "alpha": "alpha",
+          "seed": "seed"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "defaultProgram": "search filter, synth\n\nsolid(color: #2b2b2b)\n.scratches()\n.write(o0)",
+    "format": "json"
   },
   "filter/scroll": {
     "func": "scroll",
@@ -12779,59 +12789,64 @@
     ],
     "globals": {
       "density": {
-        "name": "density",
         "type": "float",
-        "uniform": "density",
         "default": 0.5,
+        "uniform": "density",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "density",
           "control": "slider"
-        }
+        },
+        "name": "density"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "step": 1,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       },
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 0.5,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       }
     },
     "passes": [
       {
-        "name": "blend",
-        "program": "strayHairBlend",
+        "program": "strayHair",
         "inputs": {
-          "inputTex": "inputTex",
-          "overlayTex": "overlayTex"
+          "inputTex": "inputTex"
+        },
+        "uniforms": {
+          "density": "density",
+          "seed": "seed",
+          "alpha": "alpha"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "defaultProgram": "search filter, synth\n\nperlin(scale: 100)\n  .strayHair(density: 1, alpha: 1)\n  .write(o0)",
+    "format": "json"
   },
   "filter/strokes": {
     "func": "strokes",

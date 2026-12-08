@@ -3622,6 +3622,24 @@
       "change": "changed",
       "commit": "df703f82bd40f747f9861d4f5ef715f502f45c9a",
       "reason": "port synth/navierStokes to shared integer hash include"
+    },
+    {
+      "effectId": "filter/fibers",
+      "change": "changed",
+      "commit": "512edd15e36616be08cf086aa2cafd434e5ab373",
+      "reason": "Port fibers, scratches, and strayHair overlays to deterministic GPU shaders"
+    },
+    {
+      "effectId": "filter/scratches",
+      "change": "changed",
+      "commit": "512edd15e36616be08cf086aa2cafd434e5ab373",
+      "reason": "Port fibers, scratches, and strayHair overlays to deterministic GPU shaders"
+    },
+    {
+      "effectId": "filter/strayHair",
+      "change": "changed",
+      "commit": "512edd15e36616be08cf086aa2cafd434e5ab373",
+      "reason": "Port fibers, scratches, and strayHair overlays to deterministic GPU shaders"
     }
   ],
   "exportKinds": [
@@ -14052,15 +14070,13 @@
       "customMethods": [
         {
           "class": "Fibers",
-          "methods": [
-            "asyncInit"
-          ]
+          "methods": []
         }
       ],
       "passOrder": [
         [
-          "blend",
-          "fibersBlend",
+          "main",
+          "fibers",
           null
         ]
       ],
@@ -14071,21 +14087,21 @@
       "manifest": {
         "description": "Chaotic fiber texture overlay",
         "glsl": {
-          "fibersBlend": "combined"
+          "fibers": "combined"
         },
         "starter": false,
         "tags": [
           "noise"
         ],
         "wgsl": {
-          "fibersBlend": 1
+          "fibers": 1
         }
       },
       "attachments": [
         "definition.js",
-        "glsl/fibersBlend.glsl",
+        "glsl/fibers.glsl",
         "help.md",
-        "wgsl/fibersBlend.wgsl"
+        "wgsl/fibers.wgsl"
       ],
       "definition": {
         "name": "Fibers",
@@ -14135,13 +14151,14 @@
         },
         "passes": [
           {
-            "name": "blend",
-            "program": "fibersBlend",
+            "name": "main",
+            "program": "fibers",
             "inputs": {
-              "inputTex": "inputTex",
-              "overlayTex": "overlayTex"
+              "inputTex": "inputTex"
             },
             "uniforms": {
+              "density": "density",
+              "seed": "seed",
               "alpha": "alpha"
             },
             "outputs": {
@@ -14149,16 +14166,8 @@
             }
           }
         ],
-        "textures": {
-          "overlayTex": {
-            "width": "screen",
-            "height": "screen",
-            "format": "rgba8"
-          }
-        },
         "defaultProgram": "search filter, synth\n\nsolid(color: #000000)\n.fibers(density: 1)\n.write(o0)",
-        "tiling": "none",
-        "tilingReason": "traces full-frame CPU worm overlays onto a screen-sized canvas without tile coordinates",
+        "tiling": "exact",
         "loopLevel": "exact"
       }
     },
@@ -22889,15 +22898,13 @@
       "customMethods": [
         {
           "class": "Scratches",
-          "methods": [
-            "asyncInit"
-          ]
+          "methods": []
         }
       ],
       "passOrder": [
         [
-          "blend",
-          "scratchesBlend",
+          "main",
+          "scratches",
           null
         ]
       ],
@@ -22908,21 +22915,21 @@
       "manifest": {
         "description": "Film scratch overlay",
         "glsl": {
-          "scratchesBlend": "combined"
+          "scratches": "combined"
         },
         "starter": false,
         "tags": [
           "noise"
         ],
         "wgsl": {
-          "scratchesBlend": 1
+          "scratches": 1
         }
       },
       "attachments": [
         "definition.js",
-        "glsl/scratchesBlend.glsl",
+        "glsl/scratches.glsl",
         "help.md",
-        "wgsl/scratchesBlend.wgsl"
+        "wgsl/scratches.wgsl"
       ],
       "definition": {
         "name": "Scratches",
@@ -22972,30 +22979,23 @@
         },
         "passes": [
           {
-            "name": "blend",
-            "program": "scratchesBlend",
+            "name": "main",
+            "program": "scratches",
             "inputs": {
-              "inputTex": "inputTex",
-              "overlayTex": "overlayTex"
+              "inputTex": "inputTex"
             },
             "uniforms": {
-              "alpha": "alpha"
+              "density": "density",
+              "alpha": "alpha",
+              "seed": "seed"
             },
             "outputs": {
               "fragColor": "outputTex"
             }
           }
         ],
-        "textures": {
-          "overlayTex": {
-            "width": "screen",
-            "height": "screen",
-            "format": "rgba8"
-          }
-        },
         "defaultProgram": "search filter, synth\n\nsolid(color: #2b2b2b)\n.scratches()\n.write(o0)",
-        "tiling": "none",
-        "tilingReason": "traces full-frame CPU worm overlays onto a screen-sized canvas without tile coordinates",
+        "tiling": "exact",
         "loopLevel": "exact"
       }
     },
@@ -25308,15 +25308,13 @@
       "customMethods": [
         {
           "class": "StrayHair",
-          "methods": [
-            "asyncInit"
-          ]
+          "methods": []
         }
       ],
       "passOrder": [
         [
-          "blend",
-          "strayHairBlend",
+          "main",
+          "strayHair",
           null
         ]
       ],
@@ -25327,21 +25325,21 @@
       "manifest": {
         "description": "Stray hair overlay",
         "glsl": {
-          "strayHairBlend": "combined"
+          "strayHair": "combined"
         },
         "starter": false,
         "tags": [
           "noise"
         ],
         "wgsl": {
-          "strayHairBlend": 1
+          "strayHair": 1
         }
       },
       "attachments": [
         "definition.js",
-        "glsl/strayHairBlend.glsl",
+        "glsl/strayHair.glsl",
         "help.md",
-        "wgsl/strayHairBlend.wgsl"
+        "wgsl/strayHair.wgsl"
       ],
       "definition": {
         "name": "Stray Hair",
@@ -25391,13 +25389,14 @@
         },
         "passes": [
           {
-            "name": "blend",
-            "program": "strayHairBlend",
+            "name": "main",
+            "program": "strayHair",
             "inputs": {
-              "inputTex": "inputTex",
-              "overlayTex": "overlayTex"
+              "inputTex": "inputTex"
             },
             "uniforms": {
+              "density": "density",
+              "seed": "seed",
               "alpha": "alpha"
             },
             "outputs": {
@@ -25405,13 +25404,6 @@
             }
           }
         ],
-        "textures": {
-          "overlayTex": {
-            "width": "screen",
-            "height": "screen",
-            "format": "rgba8"
-          }
-        },
         "defaultProgram": "search filter, synth\n\nperlin(scale: 100)\n  .strayHair(density: 1, alpha: 1)\n  .write(o0)",
         "tiling": "exact",
         "loopLevel": "exact"
