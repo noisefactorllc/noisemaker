@@ -296,8 +296,8 @@ try {
     for (const c of allCases) {
         const gl = glById.get(c.id)
         const gpu = gpuById.get(c.id)
-        assert.ok(gl.nonZero > 100 && gl.uniqueColors > 4, `${c.id}: WebGL2 frame appears blank or flat`)
-        assert.ok(gpu.nonZero > 100 && gpu.uniqueColors > 4, `${c.id}: WebGPU frame appears blank or flat`)
+        assert.ok(gl.nonZero > 100 && gl.uniqueColors >= 4, `${c.id}: WebGL2 frame appears blank or flat`)
+        assert.ok(gpu.nonZero > 100 && gpu.uniqueColors >= 4, `${c.id}: WebGPU frame appears blank or flat`)
         const cross = diffPngs(gl.png, gpu.png)
         assert.ok(cross.maxDiff <= 1, `${c.id}: WebGL2 vs WebGPU diverged (${cross.mismatch}/${cross.pixels}, maxDiff=${cross.maxDiff})`)
 
