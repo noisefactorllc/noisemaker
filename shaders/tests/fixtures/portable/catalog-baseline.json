@@ -3626,19 +3626,19 @@
     {
       "effectId": "filter/fibers",
       "change": "changed",
-      "commit": "512edd15e36616be08cf086aa2cafd434e5ab373",
+      "commit": "ff9e295507ec5697a1c74fc67a46f3f21b67a6ab",
       "reason": "Port fibers, scratches, and strayHair overlays to deterministic GPU shaders"
     },
     {
       "effectId": "filter/scratches",
       "change": "changed",
-      "commit": "512edd15e36616be08cf086aa2cafd434e5ab373",
+      "commit": "ff9e295507ec5697a1c74fc67a46f3f21b67a6ab",
       "reason": "Port fibers, scratches, and strayHair overlays to deterministic GPU shaders"
     },
     {
       "effectId": "filter/strayHair",
       "change": "changed",
-      "commit": "512edd15e36616be08cf086aa2cafd434e5ab373",
+      "commit": "ff9e295507ec5697a1c74fc67a46f3f21b67a6ab",
       "reason": "Port fibers, scratches, and strayHair overlays to deterministic GPU shaders"
     }
   ],
