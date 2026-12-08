@@ -7,9 +7,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import {
     CanvasRenderer,
+    compile,
     computeClampedTileLayout,
     computeProgramOverlap,
     evaluateSamplingRadius,
+    getEffect,
     inferEffectTilingRestrictions,
     isStarterEffect,
     normalizePortableDefinition,
@@ -408,6 +410,119 @@ test('computeProgramOverlap handles chains, branches, multipass effects, renderS
     // Volume pipeline (noise3d -> renderLit3d) is exact (overlap 0)
     const vol = computeProgramOverlap('search synth3d, render\nnoise3d(volumeSize: x32).renderLit3d().write(o0)\nrender(o0)')
     assert.deepEqual({ canTile: vol.canTile, overlap: vol.overlap }, { canTile: true, overlap: 0 })
+})
+
+test('computeProgramOverlap fails closed on shaders 1* legacy pragmas across DSL and compiled inputs', () => {
+    const legacyForms = ['1', '1.0', '1.0.353', '1.5.49']
+    const programs = [
+        'noise().fibers().write(o0)\nrender(o0)',
+        'noise().scratches().write(o0)\nrender(o0)',
+        'noise().strayHair().write(o0)\nrender(o0)',
+        'noise().blur(radiusX: 5, radiusY: 5).write(o0)\nrender(o0)',
+        'noise().bloom(radius: 12).write(o0)\nrender(o0)',
+        'caustic().write(o0)\nrender(o0)',
+        'caustic()',
+    ]
+
+    for (const version of legacyForms) {
+        for (const body of programs) {
+            const dsl = `search synth, filter, classicNoisedeck\nshaders ${version}\n${body}`
+            const fromDsl = computeProgramOverlap(dsl, { renderScale: 2, getEffect })
+            assert.equal(fromDsl.canTile, false, `shaders ${version} DSL must fail closed: ${body}`)
+            assert.equal(fromDsl.overlap, null)
+            assert.deepEqual(fromDsl.stepRadii, {})
+            assert.equal(fromDsl.blockers.length, 1)
+            assert.equal(fromDsl.blockers[0].step, null)
+            assert.equal(fromDsl.blockers[0].op, 'shaders')
+            assert.match(fromDsl.blockers[0].reason, new RegExp(`shaders ${version.replace(/\./g, '\\.')}`))
+        }
+    }
+
+    // Compiled objects carrying a 1.x pragma (both real compile() output and AST-like `{ value }` shape)
+    const compiledFibers = compile('search synth, filter\nshaders 1\nnoise().fibers().write(o0)\nrender(o0)')
+    const fromCompiled = computeProgramOverlap(compiledFibers, { renderScale: 2, getEffect })
+    assert.equal(fromCompiled.canTile, false)
+    assert.equal(fromCompiled.overlap, null)
+    assert.deepEqual(fromCompiled.stepRadii, {})
+    assert.equal(fromCompiled.blockers[0].op, 'shaders')
+
+    const validTwoX = compile('search synth, filter\nnoise().blur(radiusX: 5, radiusY: 5).write(o0)\nrender(o0)')
+    for (const shadersField of ['1.0', '1.5.49', { value: '1.0.353' }]) {
+        const res = computeProgramOverlap({ ...validTwoX, shaders: shadersField }, { renderScale: 2, getEffect })
+        assert.equal(res.canTile, false)
+        assert.equal(res.overlap, null)
+        assert.deepEqual(res.stepRadii, {})
+        assert.equal(res.blockers[0].op, 'shaders')
+    }
+
+    // Negative control: comment text mentioning `shaders 1` is not a pragma; valid 2.x programs still tile
+    const commented = computeProgramOverlap(
+        'search synth, filter\n/* shaders 1 */\nnoise().fibers().write(o0)\nrender(o0)',
+        { renderScale: 2, getEffect }
+    )
+    assert.deepEqual({ canTile: commented.canTile, overlap: commented.overlap, blockers: commented.blockers }, {
+        canTile: true,
+        overlap: 0,
+        blockers: [],
+    })
+
+    // Custom getEffect lookup on valid 2.x programs remains preserved
+    const customLookup = computeProgramOverlap(validTwoX, {
+        renderScale: 2,
+        getEffect: (name) => {
+            if (name === 'synth.noise') return { tiling: 'exact' }
+            if (name === 'filter.blur') return { tiling: 'overlap', samplingRadius: { px: 7, renderScale: true } }
+            return getEffect(name)
+        },
+    })
+    assert.deepEqual({ canTile: customLookup.canTile, overlap: customLookup.overlap, blockers: customLookup.blockers }, {
+        canTile: true,
+        overlap: 14,
+        blockers: [],
+    })
+})
+
+test('computeProgramOverlap fails closed on compile error diagnostics without blocking warnings', () => {
+    const errorPrograms = [
+        'search synth\nnonexistent()',
+        'search synth, filter\nnoise().blur(radiusX: 5, radiusY: 5)',
+        'search synth\nunknownStarter().write(o0)',
+    ]
+    for (const dsl of errorPrograms) {
+        const res = computeProgramOverlap(dsl, { renderScale: 2, getEffect })
+        assert.equal(res.canTile, false, `compile-error DSL must fail closed: ${dsl}`)
+        assert.equal(res.overlap, null)
+        assert.deepEqual(res.stepRadii, {})
+        assert.ok(res.blockers.length > 0)
+        assert.equal(res.blockers[0].step, null)
+        assert.equal(res.blockers[0].op, 'compile')
+        assert.ok(res.blockers[0].reason.length > 0)
+    }
+
+    // Pre-compiled object with error diagnostics (with or without explicit severity) and no render target
+    for (const diag of [
+        { code: 'S001', severity: 'error', message: "Unknown effect: 'missing'" },
+        { code: 'S006', message: 'Starter chain missing write() call' },
+    ]) {
+        const res = computeProgramOverlap({ plans: [], render: null, diagnostics: [diag] })
+        assert.equal(res.canTile, false)
+        assert.equal(res.overlap, null)
+        assert.deepEqual(res.stepRadii, {})
+        assert.equal(res.blockers[0].op, 'compile')
+        assert.equal(res.blockers[0].reason, diag.message)
+    }
+
+    // Positive control: warning-only diagnostics on valid 2.x programs must not block tiling
+    const validBlur = compile('search synth, filter\nnoise().blur(radiusX: 5, radiusY: 5).write(o0)\nrender(o0)')
+    const withWarning = computeProgramOverlap({
+        ...validBlur,
+        diagnostics: [{ code: 'S002', severity: 'warning', message: 'Argument out of range' }],
+    }, { renderScale: 2, getEffect })
+    assert.deepEqual({ canTile: withWarning.canTile, overlap: withWarning.overlap, blockers: withWarning.blockers }, {
+        canTile: true,
+        overlap: 10,
+        blockers: [],
+    })
 })
 
 test('computeClampedTileLayout pads interior tile joins and clamps all outer image borders', () => {

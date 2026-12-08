@@ -9,6 +9,7 @@
 import { compile } from '../lang/index.js'
 import stdEnums from '../lang/enums.js'
 import { getEffect } from './registry.js'
+import { extractShadersPragma, isLegacy1xEdition } from './shaders-pragma.js'
 import {
     TILING_MODES,
     RADIUS_PX_KEYS,
@@ -162,7 +163,72 @@ function surfaceKeyForRef(ref) {
  * }}
  */
 export function computeProgramOverlap(compiledOrSource, options = {}) {
+    const addBlocker = (list, entry) => {
+        if (!list.some(b => b.step === entry.step && b.op === entry.op && b.reason === entry.reason)) {
+            list.push(entry)
+        }
+    }
+
+    if (typeof compiledOrSource === 'string') {
+        const pragmaVersion = extractShadersPragma(compiledOrSource)
+        if (isLegacy1xEdition(pragmaVersion)) {
+            return {
+                canTile: false,
+                overlap: null,
+                blockers: [{
+                    step: null,
+                    op: 'shaders',
+                    reason: `legacy pragma 'shaders ${pragmaVersion}' runs 1.x effects that do not declare tiling`
+                }],
+                stepRadii: {}
+            }
+        }
+    }
+
     const compiled = typeof compiledOrSource === 'string' ? compile(compiledOrSource) : compiledOrSource
+    const compiledPragma = typeof compiled?.shaders === 'string'
+        ? compiled.shaders
+        : (isRecord(compiled?.shaders) && typeof compiled.shaders.value === 'string' ? compiled.shaders.value : null)
+    if (isLegacy1xEdition(compiledPragma)) {
+        return {
+            canTile: false,
+            overlap: null,
+            blockers: [{
+                step: null,
+                op: 'shaders',
+                reason: `legacy pragma 'shaders ${compiledPragma}' runs 1.x effects that do not declare tiling`
+            }],
+            stepRadii: {}
+        }
+    }
+
+    const diagnostics = Array.isArray(compiled?.diagnostics) ? compiled.diagnostics : []
+    const errorDiagnostics = diagnostics.filter(d => (
+        (typeof d === 'string' && d.length > 0) ||
+        (isRecord(d) && d.severity !== 'warning' && d.severity !== 'info')
+    ))
+    if (errorDiagnostics.length > 0) {
+        const diagBlockers = []
+        for (const diag of errorDiagnostics) {
+            const reason = typeof diag === 'string'
+                ? diag
+                : ((typeof diag.message === 'string' && diag.message.length > 0)
+                    ? diag.message
+                    : (typeof diag.code === 'string' && diag.code.length > 0 ? diag.code : 'program compilation failed'))
+            addBlocker(diagBlockers, {
+                step: null,
+                op: 'compile',
+                reason
+            })
+        }
+        return {
+            canTile: false,
+            overlap: null,
+            blockers: diagBlockers,
+            stepRadii: {}
+        }
+    }
+
     const lookupEffect = typeof options.getEffect === 'function' ? options.getEffect : getEffect
     const renderScale = isFiniteNumber(options.renderScale) && options.renderScale > 0
         ? options.renderScale
@@ -176,12 +242,6 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
     const surfaceBlockers = new Map()
     const planTailRadii = []
     const planTailBlockers = []
-
-    const addBlocker = (list, entry) => {
-        if (!list.some(b => b.step === entry.step && b.op === entry.op && b.reason === entry.reason)) {
-            list.push(entry)
-        }
-    }
 
     for (let planIndex = 0; planIndex < plans.length; planIndex++) {
         const plan = plans[planIndex]
