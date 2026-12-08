@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth3d/flythrough3d",
-  "sourceHash": "0a293c337dc8c070757e6a169cdcc3579b28fa4755f432ac0fb55e3285508557",
+  "sourceHash": "b43ceb79f8b0aeb5d1c1b30f23275194ac0a9825add1620867e591d8cc002a9d",
   "caseHash": "b76693cac2cdc17168e5893ac8831c169cd5fa416c6a2e41d5c63573cf32af00",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 1355,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1218
+      "uniqueColors": 1217
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 1355,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1218
+      "uniqueColors": 1217
     }
   },
   "execution": {

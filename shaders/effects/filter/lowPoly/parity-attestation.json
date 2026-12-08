@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/lowPoly",
-  "sourceHash": "017904d80fd4254b23b8a709fa3268fe801eb310f993702dab50aa1ee4b4f232",
+  "sourceHash": "6e779dceef72ee5b4f4053da83c76ceb3d6ae4eb41fed9a4cb184a7225237a60",
   "caseHash": "91dc062f387c307508be80ff7260ee14605468110dceee3b1478232a4ef17a21",
   "resolution": [
     64,
