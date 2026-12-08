@@ -47,13 +47,14 @@
         }
     },
     "passes": {
-        "blend": {
-            "program": "fibersBlend",
+        "main": {
+            "program": "fibers",
             "inputs": {
-                "inputTex": "inputTex",
-                "overlayTex": "overlayTex"
+                "inputTex": "inputTex"
             },
             "uniforms": {
+                "density": "density",
+                "seed": "seed",
                 "alpha": "alpha"
             },
             "outputs": {
@@ -61,72 +62,7 @@
             }
         }
     },
-    "textures": {
-        "overlayTex": {
-            "width": "screen",
-            "height": "screen",
-            "format": "rgba8"
-        }
-    },
     "defaultProgram": "search filter, synth\n\nsolid(color: #000000)\n.fibers(density: 1)\n.write(o0)",
-    "capabilities": [
-        {
-            "id": "noisemaker/worm-overlay",
-            "version": 1,
-            "options": {
-                "recipe": {
-                    "layers": 4,
-                    "checkEachLayer": true,
-                    "layerSeed": {
-                        "multiply": 1000,
-                        "step": 137,
-                        "offset": 0
-                    },
-                    "densityDefault": 0.5,
-                    "density": {
-                        "base": 0.5,
-                        "scale": 2
-                    },
-                    "kink": {
-                        "base": 5,
-                        "modulus": 5
-                    },
-                    "stride": 0.75,
-                    "strideDeviation": 0.125,
-                    "duration": {
-                        "base": 1
-                    },
-                    "behavior": {
-                        "name": "chaotic"
-                    },
-                    "flowFreq": {
-                        "base": 4
-                    },
-                    "lineWidth": {
-                        "minimum": 1.5,
-                        "divide": 384
-                    },
-                    "color": {
-                        "random": {
-                            "scale": 200,
-                            "offset": 55
-                        },
-                        "alpha": 0.5
-                    }
-                }
-            },
-            "bindings": {
-                "parameters": {
-                    "seed": "seed",
-                    "density": "density"
-                },
-                "textures": {
-                    "overlay": "overlayTex"
-                }
-            }
-        }
-    ],
-    "tiling": "none",
-    "tilingReason": "traces full-frame CPU worm overlays onto a screen-sized canvas without tile coordinates",
+    "tiling": "exact",
     "loopLevel": "exact"
 }

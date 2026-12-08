@@ -15,6 +15,7 @@
 //
 // Refs #313.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
@@ -31,11 +32,18 @@ const { acquireServer, releaseServer } = await import(pathToFileURL(path.join(re
 const width = 256
 const height = 256
 
+// Exercise the engine's noisemaker/worm-overlay provider through the portable
+// provider fixtures so software-rasterizer host independence stays covered
+// after filter/fibers, filter/scratches, and filter/strayHair moved to GPU shaders.
 const EFFECTS = [
-    { module: 'filter/fibers/definition.js', name: 'fibers' },
-    { module: 'filter/scratches/definition.js', name: 'scratches' },
-    { module: 'filter/strayHair/definition.js', name: 'strayHair' },
-]
+    { fixture: 'filter-fibers', name: 'fibers' },
+    { fixture: 'filter-scratches', name: 'scratches' },
+    { fixture: 'filter-strayHair', name: 'strayHair' },
+].map(({ fixture, name }) => {
+    const dir = path.join(repoRoot, 'shaders/tests/fixtures/portable/providers', fixture)
+    const def = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
+    return { name, definition: def }
+})
 
 // Forces the software 2D canvas rasterizer.
 const softwareArgs = ['--disable-accelerated-2d-canvas', '--disable-gpu-sandbox']
@@ -47,7 +55,7 @@ const acceleratedArgs = [
     '--disable-gpu-sandbox',
 ]
 
-async function runOverlayCapture(browser, baseUrl, { effectModule, probeAccelerated }) {
+async function runOverlayCapture(browser, baseUrl, { definition, name, probeAccelerated }) {
     const page = await browser.newPage({ viewport: { width, height } })
     page.setDefaultTimeout(30000)
     const consoleMessages = []
@@ -60,9 +68,9 @@ async function runOverlayCapture(browser, baseUrl, { effectModule, probeAccelera
 
     await page.setContent(`<!doctype html><html><body></body></html>`, { waitUntil: 'load' })
 
-    const capture = await page.evaluate(async ({ baseUrl, effectModule, width, height }) => {
-        const mod = await import(`${baseUrl}/shaders/effects/${effectModule}`)
-        const effect = mod.default
+    const capture = await page.evaluate(async ({ baseUrl, definition, width, height }) => {
+        const { instantiatePortableEffect } = await import(`${baseUrl}/shaders/src/index.js`)
+        const effect = instantiatePortableEffect({ definition, shaders: {} })
 
         const toBase64 = (data) => {
             let binary = ''
@@ -136,8 +144,8 @@ async function runOverlayCapture(browser, baseUrl, { effectModule, probeAccelera
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
         const afterFrames = toBase64(latestCanvas.getContext('2d').getImageData(0, 0, width, height).data)
         return { canary, ...result, stable: afterFrames === result.data }
-    }, { baseUrl, effectModule, width, height }).catch((error) => {
-        throw new Error(`capture failed for ${effectModule}: ${error.message}`)
+    }, { baseUrl, definition, width, height }).catch((error) => {
+        throw new Error(`capture failed for ${name}: ${error.message}`)
     })
 
     if (probeAccelerated) {
@@ -149,7 +157,7 @@ async function runOverlayCapture(browser, baseUrl, { effectModule, probeAccelera
             `software 2D canvas expected (canary diff=${capture.canary})`)
     }
     assert.equal(capture.stable, true,
-        `${effectModule}: overlay pixels changed after asyncInit without new draws`)
+        `${name}: overlay pixels changed after asyncInit without new draws`)
     await page.close()
     return { capture, consoleMessages }
 }
@@ -161,11 +169,11 @@ async function main() {
     const acceleratedBrowser = await chromium.launch({ headless: true, args: acceleratedArgs })
 
     try {
-        for (const { module: effectModule, name } of EFFECTS) {
+        for (const { definition, name } of EFFECTS) {
             const software = await runOverlayCapture(softwareBrowser, baseUrl,
-                { effectModule, probeAccelerated: false })
+                { definition, name, probeAccelerated: false })
             const accelerated = await runOverlayCapture(acceleratedBrowser, baseUrl,
-                { effectModule, probeAccelerated: true })
+                { definition, name, probeAccelerated: true })
 
             assert.equal(software.capture.willReadFrequently, true,
                 `${name}: overlay canvas must opt into the software rasterizer (willReadFrequently)`)
@@ -179,7 +187,7 @@ async function main() {
 
             // Stroke-list determinism: two software runs are byte-identical.
             const repeat = await runOverlayCapture(softwareBrowser, baseUrl,
-                { effectModule, probeAccelerated: false })
+                { definition, name, probeAccelerated: false })
             assert.equal(repeat.capture.data, software.capture.data,
                 `${name}: overlay pixels are not deterministic for the same seed`)
 

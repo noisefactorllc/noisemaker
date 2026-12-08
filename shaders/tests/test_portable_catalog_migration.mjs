@@ -264,21 +264,13 @@ test('the tracked waves match the baseline and bound the live conversion set', (
     }
 })
 
-// The Wave A and Wave E effects whose behavior is a provider's declare it in their definition.json,
-// with the bindings and options their legacy modules passed. Each worm-overlay recipe is data the
-// declaration owns (the descriptor's recipe option is an object); it must stay the recipe the
-// catalog's overlays draw.
-test('the provider effects of Waves A and E declare their capability with the legacy bindings and recipe', async () => {
-    const { WORM_OVERLAY_RECIPES } = await import('../src/portable/providers/worm-overlay.js')
+// Provider effects declare their capability in definition.json; filter/fibers,
+// filter/scratches, and filter/strayHair now render entirely in GPU shaders
+// without CPU overlay capabilities.
+test('the provider effects declare their capability and GPU overlays declare none', async () => {
     const declared = id => readJson(`shaders/effects/${id}/definition.json`).capabilities
-    for (const [id, recipe] of [
-        ['filter/fibers', WORM_OVERLAY_RECIPES.fibers],
-        ['filter/scratches', WORM_OVERLAY_RECIPES.scratches],
-        ['filter/strayHair', WORM_OVERLAY_RECIPES.strayHair],
-    ]) {
-        assert.deepEqual(declared(id), [{ id: 'noisemaker/worm-overlay', version: 1,
-            options: { recipe: JSON.parse(JSON.stringify(recipe)) },
-            bindings: { parameters: { seed: 'seed', density: 'density' }, textures: { overlay: 'overlayTex' } } }])
+    for (const id of ['filter/fibers', 'filter/scratches', 'filter/strayHair']) {
+        assert.equal(declared(id), undefined, `${id}: GPU shader overlay declares no CPU capability`)
     }
     assert.deepEqual(declared('synth/media'), [{ id: 'noisemaker/media-dimensions', version: 1,
         bindings: { parameters: { size: 'imageSize' } } }])
@@ -291,9 +283,6 @@ test('the provider effects of Waves A and E declare their capability with the le
 // works as the first and only module a host loads, as a bundle is.
 test('a converted provider effect works when its generated module is the only module loaded', () => {
     for (const [id, methods] of [
-        ['filter/fibers', ['asyncInit']],
-        ['filter/scratches', ['asyncInit']],
-        ['filter/strayHair', ['asyncInit']],
         ['synth/media', ['onInit', 'onUpdate', 'setMediaDimensions']],
     ]) {
         const file = path.join(EFFECTS_ROOT, ...id.split('/'), 'definition.js')

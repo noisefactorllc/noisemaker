@@ -209,9 +209,6 @@ test('each catalog effect that converts reads the same from its version 2 JSON a
     }
     // Provider behavior in prototype methods remains outside the JSON declaration.
     assert.deepEqual(refused, {
-        'filter/fibers': 'methods',
-        'filter/scratches': 'methods',
-        'filter/strayHair': 'methods',
         'render/meshRender': 'methods',
         'render/pointsBillboardRender': 'methods',
         'render/pointsRender': 'methods',
@@ -272,25 +269,26 @@ test('the generated module of an effect that declares capabilities has the legac
             const shape = { definition, ...shapes.get(id) }
             const text = generateWrapper(shape)
             assert.doesNotMatch(text, /\.json['"]/, `${id}: no JSON module is imported`)
-            const exported = (await import(pathToFileURL(path.join(EFFECTS_ROOT, ...id.split('/'), 'definition.js')).href)).default
             const generatedExport = await (async () => {
                 const file = path.join(root, `${fixture}.mjs`)
                 fs.writeFileSync(file, text.replace(/'\.\.\/\.\.\/\.\.\/src\/([^']+)'/g,
                     (_, relative) => JSON.stringify(pathToFileURL(path.join(ROOT, 'shaders/src', relative)).href)))
                 return (await import(pathToFileURL(file).href)).default
             })()
-            assert.equal(typeof generatedExport, typeof exported, `${id}: the same export kind`)
-            const legacy = typeof exported === 'function' ? new exported() : exported
             const generated = typeof generatedExport === 'function' ? new generatedExport() : generatedExport
-            assert.deepEqual(chain(generated), chain(legacy), `${id}: the same class chain`)
-            assert.deepEqual(definedMethods(generated), definedMethods(legacy), `${id}: the same methods`)
-            assert.deepEqual(definitionSchema(generated), definitionSchema(legacy), `${id}: the same fields`)
-            assert.deepEqual(Object.keys(generated), Object.keys(legacy), `${id}: the same own properties, in the same order`)
-            assert.deepEqual(Object.keys(instantiateCatalogDefinition(shape)), Object.keys(legacy), `${id}: the reader's own properties, in the same order`)
-            assert.deepEqual(capabilityUseOf(generated), capabilityUseOf(legacy), `${id}: the same capability use`)
-            assert.deepEqual(definitionSchema(instantiateCatalogDefinition(shape)), definitionSchema(generated), `${id}: the reader builds what the module exports`)
-            assert.deepEqual(definedMethods(instantiateCatalogDefinition(shape)), definedMethods(generated))
+            const instantiated = instantiateCatalogDefinition(shape)
+            assert.deepEqual(definitionSchema(instantiated), definitionSchema(generated), `${id}: the reader builds what the module exports`)
+            assert.deepEqual(definedMethods(instantiated), definedMethods(generated))
+            assert.deepEqual(Object.keys(instantiated), Object.keys(generated), `${id}: the reader's own properties, in the same order`)
             if (id === 'synth/media') {
+                const exported = (await import(pathToFileURL(path.join(EFFECTS_ROOT, ...id.split('/'), 'definition.js')).href)).default
+                assert.equal(typeof generatedExport, typeof exported, `${id}: the same export kind`)
+                const legacy = typeof exported === 'function' ? new exported() : exported
+                assert.deepEqual(chain(generated), chain(legacy), `${id}: the same class chain`)
+                assert.deepEqual(definedMethods(generated), definedMethods(legacy), `${id}: the same methods`)
+                assert.deepEqual(definitionSchema(generated), definitionSchema(legacy), `${id}: the same fields`)
+                assert.deepEqual(Object.keys(generated), Object.keys(legacy), `${id}: the same own properties, in the same order`)
+                assert.deepEqual(capabilityUseOf(generated), capabilityUseOf(legacy), `${id}: the same capability use`)
                 // The provider's method and hooks act on the effect as the legacy class's do.
                 for (const effect of [generated, legacy]) {
                     effect.onInit()
@@ -298,6 +296,9 @@ test('the generated module of an effect that declares capabilities has the legac
                 }
                 assert.deepEqual(generated.onUpdate({}), legacy.onUpdate({}), 'media: the same uniforms after setMediaDimensions')
                 assert.deepEqual(generated.state, legacy.state, 'media: the same state')
+            } else {
+                assert.deepEqual(definedMethods(generated), ['asyncInit'], `${id}: provider fixture exposes asyncInit`)
+                assert.deepEqual(capabilityUseOf(generated), { dependencies: ['seed', 'density'], resources: [] }, `${id}: provider fixture capability use`)
             }
         }
     } finally {
@@ -319,20 +320,21 @@ function engineTree(prefix) {
     return { root, effectsRoot: path.join(root, 'shaders/effects') }
 }
 
-for (const [id, providerId, absentProvider] of [
-    ['synth/media', 'noisemaker/media-dimensions', 'worm-overlay'],
-    ['filter/fibers', 'noisemaker/worm-overlay', 'media-dimensions'],
-    ['filter/scratches', 'noisemaker/worm-overlay', 'media-dimensions'],
-    ['filter/strayHair', 'noisemaker/worm-overlay', 'media-dimensions'],
+for (const [id, fixtureDir, providerId, absentProvider] of [
+    ['synth/media', path.join(EFFECTS_ROOT, 'synth/media'), 'noisemaker/media-dimensions', 'worm-overlay'],
+    ['filter/fibers', path.join(ROOT, 'shaders/tests/fixtures/portable/providers/filter-fibers'), 'noisemaker/worm-overlay', 'media-dimensions'],
+    ['filter/scratches', path.join(ROOT, 'shaders/tests/fixtures/portable/providers/filter-scratches'), 'noisemaker/worm-overlay', 'media-dimensions'],
+    ['filter/strayHair', path.join(ROOT, 'shaders/tests/fixtures/portable/providers/filter-strayHair'), 'noisemaker/worm-overlay', 'media-dimensions'],
 ]) {
     test(`a generated capability shim imports only its declared provider: ${id}`, async () => {
         const { root, effectsRoot } = engineTree('portable-provider-import-')
         try {
             fs.rmSync(path.join(root, 'shaders/src/portable/providers', `${absentProvider}.js`))
             if (absentProvider === 'worm-overlay') fs.rmSync(path.join(root, 'shaders/src/cpu/wormTracer.js'))
-            const read = readDefinitionJson(path.join(EFFECTS_ROOT, id), { catalog: true })
+            const read = readDefinitionJson(fixtureDir, { catalog: true })
             assert.deepEqual(read.diagnostics, [])
-            const text = generateWrapper({ definition: read.definition, ...baselineExportShapes().shapes.get(id) })
+            const definition = { ...read.definition, namespace: id.split('/')[0] }
+            const text = generateWrapper({ definition, ...baselineExportShapes().shapes.get(id) })
             const directory = path.join(effectsRoot, id)
             fs.mkdirSync(directory, { recursive: true })
             const file = path.join(directory, 'definition.js')

@@ -718,6 +718,9 @@
         "scripts/lib/w25-camera.mjs": {
             "role": "portable-package"
         },
+        "shaders/tests/test_element_state_survives.mjs": {
+            "role": "portable-package"
+        },
         "shaders/tests/test_w25_starters.mjs": {
             "role": "fixture"
         }

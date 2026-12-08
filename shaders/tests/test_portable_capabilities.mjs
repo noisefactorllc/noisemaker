@@ -150,10 +150,15 @@ const OVERLAY_CASES = [
     { params: { seed: 3, density: 1 }, width: 64, height: 64, cancelAfter: 5 },
 ]
 
-test('each worm overlay draws what its inline implementation drew, call for call', async () => {
+test('each worm overlay provider fixture draws what its inline implementation drew, call for call', async () => {
+    await import('../src/portable/providers/index.js')
+    const { baselineExportShapes, instantiateCatalogDefinition, readDefinitionJson } = await import('../../scripts/lib/portable-catalog.mjs')
+    const { shapes } = baselineExportShapes()
     for (const name of OVERLAYS) {
         const reference = (await importFrom(referenceRoot, `shaders/effects/filter/${name}/definition.js`)).default
-        const current = (await importFrom(REPO_ROOT, `shaders/effects/filter/${name}/definition.js`)).default
+        const read = readDefinitionJson(path.join(REPO_ROOT, PROVIDERS_RELATIVE, `filter-${name}`), { catalog: true })
+        assert.deepEqual(read.diagnostics, [], name)
+        const current = instantiateCatalogDefinition({ definition: { ...read.definition, namespace: 'filter' }, ...shapes.get(`filter/${name}`) })
         assert.notEqual(reference, current)
         for (const overlay of OVERLAY_CASES) {
             const label = `${name} ${JSON.stringify(overlay)}`
@@ -190,14 +195,24 @@ test('a composed catalog effect makes its provider\'s own calls and cancellation
 
 const PORTABLE_V2_META_KEYS = new Set(['tiling', 'tilingReason', 'samplingRadius', 'loopLevel'])
 
-test('each worm overlay keeps its class, its methods and its own properties', async () => {
+test('each worm overlay provider fixture keeps its legacy class, methods and properties while catalog effects render on GPU', async () => {
+    await import('../src/portable/providers/index.js')
+    const { baselineExportShapes, instantiateCatalogDefinition, readDefinitionJson } = await import('../../scripts/lib/portable-catalog.mjs')
+    const { shapes } = baselineExportShapes()
     for (const name of OVERLAYS) {
         const reference = (await importFrom(referenceRoot, `shaders/effects/filter/${name}/definition.js`)).default
-        const current = (await importFrom(REPO_ROOT, `shaders/effects/filter/${name}/definition.js`)).default
-        assert.equal(current.constructor.name, reference.constructor.name)
-        assert.deepEqual(Object.keys(current).filter(k => !PORTABLE_V2_META_KEYS.has(k)), Object.keys(reference), `${name}: the same own properties`)
-        assert.deepEqual(Object.getOwnPropertyNames(Object.getPrototypeOf(current)), Object.getOwnPropertyNames(Object.getPrototypeOf(reference)))
-        assert.deepEqual(capabilityUseOf(current), { dependencies: ['seed', 'density'], resources: [] }, `${name}: its scalar dependencies, declared`)
+        const read = readDefinitionJson(path.join(REPO_ROOT, PROVIDERS_RELATIVE, `filter-${name}`), { catalog: true })
+        assert.deepEqual(read.diagnostics, [], name)
+        const composed = instantiateCatalogDefinition({ definition: { ...read.definition, namespace: 'filter' }, ...shapes.get(`filter/${name}`) })
+        assert.equal(composed.constructor.name, reference.constructor.name)
+        assert.deepEqual(Object.keys(composed).filter(k => !PORTABLE_V2_META_KEYS.has(k)), Object.keys(reference), `${name}: the same own properties`)
+        assert.deepEqual(Object.getOwnPropertyNames(Object.getPrototypeOf(composed)), Object.getOwnPropertyNames(Object.getPrototypeOf(reference)))
+        assert.deepEqual(capabilityUseOf(composed), { dependencies: ['seed', 'density'], resources: [] }, `${name}: its scalar dependencies, declared`)
+
+        // Catalog overlays now render purely in GPU shaders with no CPU overlay capability.
+        const catalog = (await importFrom(REPO_ROOT, `shaders/effects/filter/${name}/definition.js`)).default
+        assert.equal(catalog.constructor.name, reference.constructor.name)
+        assert.equal(capabilityUseOf(catalog), null, `${name}: catalog effect uses no CPU capability`)
     }
 })
 
@@ -575,9 +590,15 @@ test('under the pipeline: declared dependencies compare by value, vectors and al
     assert.equal(await runs({ tint: { type: 'Oscillator' }, alpha: 0.9 }), 0, 'an automation is not a value')
     pipeline.dispose()
 
-    // A migrated built-in declares the dependencies it observed: seed and density, not alpha.
+    // A worm-overlay package declares seed and density, not alpha; catalog filter/fibers uses GPU shaders.
+    const { baselineExportShapes, instantiateCatalogDefinition, readDefinitionJson } = await import('../../scripts/lib/portable-catalog.mjs')
+    const { shapes } = baselineExportShapes()
+    const fibersFixture = readDefinitionJson(path.join(REPO_ROOT, PROVIDERS_RELATIVE, 'filter-fibers'), { catalog: true })
+    assert.deepEqual(fibersFixture.diagnostics, [])
+    const composedFibers = instantiateCatalogDefinition({ definition: { ...fibersFixture.definition, namespace: 'filter' }, ...shapes.get('filter/fibers') })
+    assert.deepEqual(capabilityUseOf(composedFibers), { dependencies: ['seed', 'density'], resources: [] })
     const fibers = (await importFrom(REPO_ROOT, 'shaders/effects/filter/fibers/definition.js')).default
-    assert.deepEqual(capabilityUseOf(fibers), { dependencies: ['seed', 'density'], resources: [] })
+    assert.equal(capabilityUseOf(fibers), null)
 })
 
 test('under the pipeline: a package whose provider declares no dependencies records that, and no parameter change draws it again', async () => {
@@ -643,22 +664,27 @@ test('each provider fixture is its effect\'s declaration with the provider, and 
         assert.deepEqual(loaded.diagnostics, [], effectId)
         assert.equal(loaded.capabilities.complete, false, `${effectId}: the package carries no descriptor; its provider's is the engine's`)
 
-        // The declaration is the effect's, in the version 2 form, with the provider.
-        const mod = await importFrom(REPO_ROOT, `shaders/effects/${effectId}/definition.js`)
+        // The declaration is the effect's (or its 1.x reference for worm-overlay fixtures whose
+        // catalog effects now render on GPU), in the version 2 form, with the provider.
+        const sourceRoot = effectId === 'synth/media' ? REPO_ROOT : referenceRoot
+        const mod = await importFrom(sourceRoot, `shaders/effects/${effectId}/definition.js`)
         const instance = typeof mod.default === 'function' ? new mod.default() : mod.default
         const declaration = {}
         for (const key of PACKAGE_KEYS) if (instance[key] !== undefined) declaration[key] = instance[key]
         const { capabilities, namespace, ...rest } = JSON.parse(text(files.get('definition.json')))
         const expected = toPortablePackage(JSON.parse(JSON.stringify(declaration)))
         delete expected.namespace
+        if (sourceRoot === referenceRoot) {
+            for (const key of PORTABLE_V2_META_KEYS) delete rest[key]
+        }
         assert.deepEqual(rest, expected, `${effectId}: the fixture is the effect's declaration`)
         assert.equal(namespace, 'user')
         assert.equal(capabilities.length, 1)
 
-        // Its shader files are the effect's own.
+        // Its shader files are the effect's own (or its 1.x reference's blend shaders for GPU-ported overlays).
         for (const [name, bytes] of packageFiles(loaded)) {
             if (name === 'definition.json') continue
-            assert.equal(text(bytes), text(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects', effectId, name))), `${effectId}: ${name}`)
+            assert.equal(text(bytes), text(fs.readFileSync(path.join(sourceRoot, 'shaders/effects', effectId, name))), `${effectId}: ${name}`)
         }
 
         // Its case is valid, and its program runs the package, not the catalog's
@@ -737,10 +763,10 @@ test('a package registered through the public API runs the engine\'s worm overla
         bindings: { parameters: { seed: 'seed' }, textures: { overlay: 'overlayTex' } },
     }])
     const effect = await new CanvasRenderer().registerPortableEffect(definition)
-    const fibers = (await importFrom(REPO_ROOT, 'shaders/effects/filter/fibers/definition.js')).default
+    const fibers = (await importFrom(referenceRoot, 'shaders/effects/filter/fibers/definition.js')).default
     const overlay = { params: { seed: 4, density: 0.5 }, width: 64, height: 64 }
     assert.deepEqual((await traceLog(effect.instance, overlay)).log, (await traceLog(fibers, overlay)).log,
-        'the package draws what filter/fibers draws')
+        'the package draws what the 1.x filter/fibers overlay drew')
     assert.deepEqual(capabilityUseOf(effect.instance), { dependencies: ['seed'], resources: [] }, 'the bound dependency roles')
 })
 

@@ -213,6 +213,94 @@ window.runCase = async () => {
     }
 }
 
+async function runRepeatedCompileScenario(baseUrl) {
+    const width = 1920
+    const height = 1080
+    const browser = await chromium.launch({ headless: true, args: launchArgs() })
+    let peakGpuMb = 0
+    let peakTreeMb = 0
+    let capHit = false
+    let stopped = false
+
+    const sample = () => {
+        if (stopped) return null
+        const snap = snapshotBrowserTree()
+        if (snap.gpuMb > peakGpuMb) peakGpuMb = snap.gpuMb
+        if (snap.treeMb > peakTreeMb) peakTreeMb = snap.treeMb
+        if (snap.treeMb >= HARD_TREE_CAP_MB) {
+            capHit = true
+            killPids(snap.pids)
+        }
+        return snap
+    }
+
+    const timer = setInterval(sample, 1000)
+    const started = Date.now()
+    try {
+        const page = await browser.newPage({ viewport: { width, height } })
+        page.setDefaultTimeout(120000)
+        await page.setContent(`<!doctype html>
+<meta charset="utf-8">
+<style>html, body { margin: 0; overflow: hidden; background: black; }</style>
+<canvas id="canvas" width="${width}" height="${height}"></canvas>
+<script type="module">
+import { CanvasRenderer } from '${baseUrl}/shaders/src/index.js'
+
+const canvas = document.getElementById('canvas')
+const renderer = new CanvasRenderer({
+    canvas,
+    width: ${width},
+    height: ${height},
+    basePath: '${baseUrl}/shaders',
+    preferWebGPU: false
+})
+await renderer.loadManifest()
+await renderer.loadEffects(['synth/solid', 'filter/fibers', 'filter/scratches', 'filter/strayHair'])
+
+window.compileAndRender = async (dsl) => {
+    await renderer.compile(dsl)
+    renderer.stop()
+    renderer.render(0)
+    renderer.pipeline.backend.gl?.finish?.()
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    return renderer.pipeline?.backend?.getName?.() || 'unknown'
+}
+</script>`, { waitUntil: 'load' })
+        await page.waitForFunction(() => typeof window.compileAndRender === 'function')
+
+        const programs = [
+            'search synth, filter\nsolid(color: #202020).fibers(density: 1, alpha: 1, seed: 1).write(o0)\nrender(o0)',
+            'search synth, filter\nsolid(color: #202020).scratches(density: 1, alpha: 1, seed: 2).write(o0)\nrender(o0)',
+            'search synth, filter\nsolid(color: #d0d0d0).strayHair(density: 1, alpha: 1, seed: 3).write(o0)\nrender(o0)',
+        ]
+        const samples = []
+        for (let i = 0; i < 9; i++) {
+            const backendName = await page.evaluate(d => window.compileAndRender(d), programs[i % programs.length])
+            assert.equal(backendName, 'WebGL2')
+            const snap = sample()
+            if (snap) samples.push(snap.gpuMb)
+        }
+        const earlyGpuMb = samples[2]
+        const lateGpuMb = samples[samples.length - 1]
+        const growthMb = lateGpuMb - earlyGpuMb
+        const elapsedSec = ((Date.now() - started) / 1000).toFixed(2)
+        console.log(
+            `PASS webgl2-1920x1080-repeated-compiles: elapsed=${elapsedSec}s ` +
+            `earlyGpu=${earlyGpuMb.toFixed(1)}MB lateGpu=${lateGpuMb.toFixed(1)}MB ` +
+            `growth=${growthMb.toFixed(1)}MB peakGpu=${peakGpuMb.toFixed(1)}MB peakTree=${peakTreeMb.toFixed(1)}MB`
+        )
+        assert.equal(capHit, false, `repeated-compiles hit hard ${HARD_TREE_CAP_MB} MB tree cap`)
+        assert.ok(peakGpuMb < MAX_GPU_RSS_MB, `repeated-compiles GPU RSS peaked at ${peakGpuMb.toFixed(1)} MB (limit ${MAX_GPU_RSS_MB} MB)`)
+        assert.ok(growthMb < 64, `repeated-compiles GPU RSS grew by ${growthMb.toFixed(1)} MB across compiles`)
+    } finally {
+        stopped = true
+        clearInterval(timer)
+        try { await browser.close() } catch { /* killed on cap */ }
+        const leftover = snapshotBrowserTree().pids
+        if (leftover.length > 0) killPids(leftover)
+    }
+}
+
 async function main() {
     const baseUrl = await acquireServer(undefined, repoRoot, effectsDir)
     try {
@@ -286,6 +374,10 @@ async function main() {
             directUploadBurst: 200,
             verifyPixels: false
         })
+
+        // Repeated compiles across all three GPU shader overlays at 1920x1080 must
+        // keep GPU-process RSS bounded with no memory growth across compiles.
+        await runRepeatedCompileScenario(baseUrl)
 
         console.log('PASS test_async_overlay_memory')
     } finally {

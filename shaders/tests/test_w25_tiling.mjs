@@ -42,6 +42,8 @@ const FIXTURE_EFFECTS = [
     'filter/degauss',
     'filter/normalize',
     'filter/fibers',
+    'filter/scratches',
+    'filter/strayHair',
     'mixer/blendMode',
     'mixer/distortion',
     'synth3d/noise3d',
@@ -369,12 +371,18 @@ test('computeProgramOverlap handles chains, branches, multipass effects, renderS
     assert.equal(readBeforeWrite.overlap, null)
     assert.ok(readBeforeWrite.blockers.some(b => /before it is written/.test(b.reason)))
 
-    // tiling: "none" effects (stateful, global-state reduction, whole-image remap, CPU overlay) all block tiling with reasons
-    for (const call of ['feedback()', 'kaleido()', 'reindex()', 'fibers()', 'repeat()', 'normalize()', 'normalMap()', 'outline()']) {
+    // tiling: "none" effects (stateful, global-state reduction, whole-image remap) all block tiling with reasons
+    for (const call of ['feedback()', 'kaleido()', 'reindex()', 'repeat()', 'normalize()', 'normalMap()', 'outline()']) {
         const res = computeProgramOverlap(`search synth, filter\nnoise().${call}.write(o0)\nrender(o0)`)
         assert.equal(res.canTile, false, `${call} must block tiling`)
         assert.equal(res.overlap, null)
         assert.ok(res.blockers.length > 0 && res.blockers[0].reason.length > 0)
+    }
+
+    // GPU shader overlays (fibers, scratches, strayHair) are exact (overlap 0)
+    for (const call of ['fibers()', 'scratches()', 'strayHair()']) {
+        const res = computeProgramOverlap(`search synth, filter\nnoise().${call}.write(o0)\nrender(o0)`)
+        assert.deepEqual({ canTile: res.canTile, overlap: res.overlap }, { canTile: true, overlap: 0 }, `${call} must tile exactly`)
     }
 
     // GLSL tileOffset effects declared by GLSL capability: grade() is exact, degauss() is overlap 256, strokes() is overlap 24
@@ -427,7 +435,7 @@ test('catalog static tiling declaration and inference check passes across all ca
     assert.deepEqual(report.failingDeclarations, [], JSON.stringify(report.declarationFailures, null, 2))
     assert.ok(report.summary.exact.length > 0)
     assert.ok(report.summary.overlap.length > 0)
-    assert.ok(report.summary.none.length >= 32)
+    assert.ok(report.summary.none.length >= 30)
 
     const cli = spawnSync(process.execPath, [CHECK_SCRIPT, '--static-only'], {
         cwd: REPO_ROOT,

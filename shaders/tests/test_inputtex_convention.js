@@ -2,9 +2,10 @@
  * Test to verify inputTex convention is properly applied
  */
 
-// The nd effects moved to classicNoisedeck (73ec67c5). nd/erosion-worms has no
-// successor; filter/fibers covers the same case, inputTex beside another input.
+// The nd effects moved to classicNoisedeck (73ec67c5). filter/feedback covers
+// inputTex beside another input; filter/fibers reads inputTex directly.
 import ColorLab from '../effects/classicNoisedeck/colorLab/definition.js'
+import Feedback from '../effects/filter/feedback/definition.js'
 import Fibers from '../effects/filter/fibers/definition.js'
 import Glitch from '../effects/classicNoisedeck/glitch/definition.js'
 import Refract from '../effects/filter/refract/definition.js'
@@ -78,18 +79,20 @@ if (test("Refract - uses inputTex in inputs", () => {
     failed++
 }
 
-// Test 4: Fibers has inputTex along with other inputs
-if (test("Fibers - uses inputTex with other inputs", () => {
+// Test 4: Feedback has inputTex along with other inputs, and Fibers uses inputTex
+if (test("Feedback & Fibers - use inputTex convention", () => {
+    const feedback = instantiate(Feedback)
+    const feedbackPass = feedback.passes[0]
+    if (feedbackPass.inputs.inputTex !== "inputTex") {
+        throw new Error(`Feedback inputTex maps to ${feedbackPass.inputs.inputTex}, expected "inputTex"`)
+    }
+    if (!feedbackPass.inputs.selfTex) {
+        throw new Error("Feedback should still have selfTex alongside inputTex")
+    }
     const fibers = instantiate(Fibers)
     const firstPass = fibers.passes[0]
-    if (!firstPass.inputs.inputTex) {
-        throw new Error("Fibers doesn't have inputTex in inputs")
-    }
     if (firstPass.inputs.inputTex !== "inputTex") {
         throw new Error(`Fibers inputTex maps to ${firstPass.inputs.inputTex}, expected "inputTex"`)
-    }
-    if (!firstPass.inputs.overlayTex) {
-        throw new Error("Fibers should still have overlayTex")
     }
 })) {
     passed++

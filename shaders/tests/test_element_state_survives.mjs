@@ -6,6 +6,7 @@
 // its position keys with stateKeysOf() and moveState(). A control without an
 // `_id:` shows that the same edit moves unnamed state to a new key.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
@@ -40,6 +41,17 @@ const UNNAMED = 'reactionDiffusion(zoom: x4).write(o0)\nnoise().feedback().write
 const NAMED = 'reactionDiffusion(_id: "rd", zoom: x4).write(o0)\nnoise().feedback(_id: "fb").write(o1)'
 const CONTROL_EDIT = `perlin().write(o1)\n${CONTROL}`
 
+const OVERLAY_DIR = path.join(repoRoot, 'shaders/portable/examples/overlay-threads')
+const OVERLAY_PKG = {
+    ...JSON.parse(fs.readFileSync(path.join(OVERLAY_DIR, 'definition.json'), 'utf8')),
+    shaders: {
+        threadsBlend: {
+            glsl: fs.readFileSync(path.join(OVERLAY_DIR, 'glsl/threadsBlend.glsl'), 'utf8'),
+            wgsl: fs.readFileSync(path.join(OVERLAY_DIR, 'wgsl/threadsBlend.wgsl'), 'utf8'),
+        },
+    },
+}
+
 async function installHarness(page, baseUrl, preferWebGPU) {
     await page.setContent(`<!doctype html>
 <meta charset="utf-8">
@@ -58,6 +70,7 @@ const renderer = new CanvasRenderer({
 });
 await renderer.loadManifest();
 await renderer.loadEffects(${JSON.stringify(EFFECTS)});
+await renderer.registerPortableEffect(${JSON.stringify(OVERLAY_PKG)});
 renderer.stop();
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -155,7 +168,7 @@ async function runBackend(browser, baseUrl, { preferWebGPU, expectedName }) {
         console.log(`${expectedName}: moveState() carried ${from} to ${to}`)
 
         // An overlay effect draws into its element-keyed texture.
-        await compile(page, program('noise().fibers(_id: "f").write(o0)'), expectedName)
+        await compile(page, 'search synth, user\nnoise().threads(_id: "f").write(o0)\nrender(o0)', expectedName)
         const overlay = await page.evaluate(() => window.keyOf('f', 'overlayTex'))
         assert.ok(overlay, `${expectedName}: keyOf() names the overlay`)
         await page.waitForFunction(async (key) => {
@@ -163,6 +176,11 @@ async function runBackend(browser, baseUrl, { preferWebGPU, expectedName }) {
             return Boolean(digests && digests.every((digest) => digest.nonzero > 0))
         }, overlay, { timeout: 30000, polling: 250 })
         console.log(`${expectedName}: the overlay is drawn into ${overlay}`)
+
+        // Built-in filter/fibers renders purely in GPU shaders with no overlayTex state.
+        await compile(page, program('noise().fibers(_id: "f").write(o0)'), expectedName)
+        assert.equal(await page.evaluate(() => window.keyOf('f', 'overlayTex')), null,
+            `${expectedName}: filter/fibers must not allocate an element-keyed overlayTex`)
 
         // An element that gains an _id: takes its running state from the
         // position keys that stateKeysOf() gave before the compile.

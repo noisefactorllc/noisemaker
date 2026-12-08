@@ -3,9 +3,12 @@
 // so inserting, deleting or reordering other elements leaves its state in
 // place. An element without an id keeps its position key, as before.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import {
-    registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums
+    registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums, loadPortablePackage
 } from '../src/index.js'
 import { compileGraph, recompile } from '../src/runtime/compiler.js'
 import { elementStateKey } from '../src/runtime/expander.js'
@@ -305,13 +308,29 @@ test('state in a part instance survives an insertion before its use, and a renam
     assert.deepEqual(pipeline.backend.copies, [[key, to]])
 })
 
-test('an overlay effect with _id: draws into its element-keyed texture', () => {
-    const pipeline = pipelineFor(program('noise().fibers(_id: "f").write(o0)'))
+test('an overlay effect with _id: draws into its element-keyed texture', async () => {
+    const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../portable/examples/overlay-threads')
+    const files = new Map()
+    const walk = (d, prefix = '') => {
+        for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
+            const name = prefix ? `${prefix}/${entry.name}` : entry.name
+            if (entry.isDirectory()) walk(path.join(d, entry.name), name)
+            else files.set(name, new Uint8Array(fs.readFileSync(path.join(d, entry.name))))
+        }
+    }
+    walk(dir)
+    const loaded = loadPortablePackage(files)
+    await new CanvasRenderer().registerPortableEffect({ ...loaded.definition, shaders: loaded.shaders })
+    const pipeline = pipelineFor('search synth, user\nnoise().threads(_id: "f").write(o0)\nrender(o0)')
     const key = rendererFor(pipeline).keyOf('f', 'overlayTex')
-    assert.equal(key, `${elementStateKey('f', 'filter.fibers')}_overlayTex`)
-    const nodeId = pipeline.graph.passes.find(pass => pass.effectFunc === 'fibers').nodeId
+    assert.equal(key, `${elementStateKey('f', 'user.threads')}_overlayTex`)
+    const nodeId = pipeline.graph.passes.find(pass => pass.effectFunc === 'threads').nodeId
     assert.equal(`${pipeline.stateIdOf(nodeId)}_overlayTex`, key)
     assert.ok(pipeline.graph.textures.has(key))
+
+    // Built-in filter/fibers renders purely in GPU shaders with no overlayTex state.
+    const fibersPipeline = pipelineFor(program('noise().fibers(_id: "f").write(o0)'))
+    assert.equal(rendererFor(fibersPipeline).keyOf('f', 'overlayTex'), null)
 })
 
 

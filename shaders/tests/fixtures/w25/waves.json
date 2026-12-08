@@ -36,7 +36,6 @@
       "filter/degauss",
       "filter/dither",
       "filter/feedback",
-      "filter/fibers",
       "filter/grain",
       "filter/historicPalette",
       "filter/kaleido",
@@ -53,12 +52,10 @@
       "filter/reindex",
       "filter/rotate",
       "filter/scanlineError",
-      "filter/scratches",
       "filter/scroll",
       "filter/snow",
       "filter/spiral",
       "filter/spookyTicker",
-      "filter/strayHair",
       "filter/temporalAberration",
       "filter/tetraColorArray",
       "filter/tetraCosine",
@@ -3522,7 +3519,11 @@
       "filter/strayHair"
     ]
   },
-  "awaiting": [],
+  "awaiting": [
+    "filter/fibers",
+    "filter/scratches",
+    "filter/strayHair"
+  ],
   "expectedFailures": {
     "dropdowns": [
       "classicNoisedeck/bitEffects",
@@ -3637,7 +3638,6 @@
       "filter/sobel",
       "filter/spatter",
       "filter/spookyTicker",
-      "filter/strayHair",
       "filter/texture",
       "mixer/focusBlur"
     ],
