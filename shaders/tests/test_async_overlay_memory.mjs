@@ -257,13 +257,28 @@ const renderer = new CanvasRenderer({
 await renderer.loadManifest()
 await renderer.loadEffects(['synth/solid', 'filter/fibers', 'filter/scratches', 'filter/strayHair'])
 
+const px = new Uint8Array(4)
 window.compileAndRender = async (dsl) => {
     await renderer.compile(dsl)
     renderer.stop()
     renderer.render(0)
-    renderer.pipeline.backend.gl?.finish?.()
+    const gl = renderer.pipeline.backend.gl
+    if (gl) {
+        gl.finish()
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
+    }
     await new Promise(resolve => requestAnimationFrame(resolve))
-    return renderer.pipeline?.backend?.getName?.() || 'unknown'
+    const backend = renderer.pipeline?.backend
+    return {
+        backendName: backend?.getName?.() || 'unknown',
+        resources: {
+            programs: backend?.programs?.size ?? -1,
+            textures: backend?.textures?.size ?? -1,
+            fbos: backend?.fbos?.size ?? -1,
+            depthBuffers: backend?.depthBuffers?.size ?? -1,
+            surfaces: renderer.pipeline?.surfaces?.size ?? -1
+        }
+    }
 }
 </script>`, { waitUntil: 'load' })
         await page.waitForFunction(() => typeof window.compileAndRender === 'function')
@@ -273,25 +288,46 @@ window.compileAndRender = async (dsl) => {
             { name: 'scratches', dsl: 'search synth, filter\nsolid(color: #202020).scratches(density: 1, alpha: 1, seed: 2).write(o0)\nrender(o0)' },
             { name: 'strayHair', dsl: 'search synth, filter\nsolid(color: #d0d0d0).strayHair(density: 1, alpha: 1, seed: 3).write(o0)\nrender(o0)' },
         ]
-        // Warm up every overlay program once so initial shader compilation and
-        // pool allocation settle before measuring steady repeated compiles.
-        const warmupCompiles = programs.length
-        const measuredCompiles = programs.length * 4
+        // Warm up across 12 full overlay cycles (36 compiles) so driver shader
+        // caches and ANGLE Metal allocator slabs stabilize before measuring.
+        const warmupCompiles = programs.length * 12
+        const measuredCompiles = programs.length * 8
         for (let i = 0; i < warmupCompiles; i++) {
-            const backendName = await page.evaluate(d => window.compileAndRender(d), programs[i].dsl)
-            assert.equal(backendName, 'WebGL2')
+            const step = await page.evaluate(d => window.compileAndRender(d), programs[i % programs.length].dsl)
+            assert.equal(step.backendName, 'WebGL2')
             sample()
         }
 
         const cycles = []
+        let baselineResources = null
         for (let i = 0; i < measuredCompiles; i++) {
             const prog = programs[i % programs.length]
-            const backendName = await page.evaluate(d => window.compileAndRender(d), prog.dsl)
-            assert.equal(backendName, 'WebGL2')
+            const step = await page.evaluate(d => window.compileAndRender(d), prog.dsl)
+            assert.equal(step.backendName, 'WebGL2')
+            if (!baselineResources) {
+                baselineResources = step.resources
+            } else {
+                assert.deepEqual(
+                    step.resources,
+                    baselineResources,
+                    `repeated-compiles cycle ${i + 1} (${prog.name}): retained WebGL2 resources drifted ` +
+                    `from ${JSON.stringify(baselineResources)} to ${JSON.stringify(step.resources)}`
+                )
+            }
             const snap = sample()
             assert.ok(snap, `repeated-compiles cycle ${i + 1}: missing RSS sample`)
-            cycles.push({ cycle: i + 1, effect: prog.name, gpuMb: snap.gpuMb, treeMb: snap.treeMb })
+            cycles.push({
+                compile: warmupCompiles + i + 1,
+                effect: prog.name,
+                gpuMb: snap.gpuMb,
+                treeMb: snap.treeMb,
+                resources: step.resources
+            })
         }
+
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        const quiescenceSnap = sample()
+        assert.ok(quiescenceSnap, 'repeated-compiles quiescence: missing RSS sample')
 
         const median = (values) => {
             const sorted = [...values].sort((a, b) => a - b)
@@ -306,6 +342,7 @@ window.compileAndRender = async (dsl) => {
         const earlyMedianMb = median(gpuValues.slice(0, half))
         const lateMedianMb = median(gpuValues.slice(half))
         const medianDeltaMb = lateMedianMb - earlyMedianMb
+        const quiescenceDeltaMb = quiescenceSnap.gpuMb - lateMedianMb
         const n = gpuValues.length
         const meanX = (n - 1) / 2
         const meanY = gpuValues.reduce((sum, v) => sum + v, 0) / n
@@ -320,21 +357,24 @@ window.compileAndRender = async (dsl) => {
 
         const elapsedSec = ((Date.now() - started) / 1000).toFixed(2)
         const perCycleLog = cycles
-            .map(c => `#${c.cycle}(${c.effect}):gpu=${c.gpuMb.toFixed(1)}MB,tree=${c.treeMb.toFixed(1)}MB`)
+            .map(c => `#${c.compile}(${c.effect}):gpu=${c.gpuMb.toFixed(2)}MB,tree=${c.treeMb.toFixed(2)}MB`)
             .join(' ')
-        console.log(`  warmed cycles: ${perCycleLog}`)
+        console.log(`  retained resources (invariant across ${measuredCompiles} compiles): ${JSON.stringify(baselineResources)}`)
+        console.log(`  stabilized compiles (${warmupCompiles + 1}..${warmupCompiles + measuredCompiles}): ${perCycleLog}`)
+        console.log(`  quiescence (+1.0s): gpu=${quiescenceSnap.gpuMb.toFixed(2)}MB tree=${quiescenceSnap.treeMb.toFixed(2)}MB deltaVsLateMed=${quiescenceDeltaMb.toFixed(2)}MB`)
         console.log(
-            `PASS webgl2-1920x1080-repeated-compiles: elapsed=${elapsedSec}s ` +
-            `minGpu=${minGpuMb.toFixed(1)}MB maxGpu=${maxGpuMb.toFixed(1)}MB span=${spanMb.toFixed(1)}MB ` +
-            `earlyMed=${earlyMedianMb.toFixed(1)}MB lateMed=${lateMedianMb.toFixed(1)}MB ` +
-            `medDelta=${medianDeltaMb.toFixed(2)}MB slope=${slopeMbPerCompile.toFixed(3)}MB/compile ` +
-            `peakGpu=${peakGpuMb.toFixed(1)}MB peakTree=${peakTreeMb.toFixed(1)}MB`
+            `PASS webgl2-1920x1080-repeated-compiles: elapsed=${elapsedSec}s warmup=${warmupCompiles} measured=${measuredCompiles} ` +
+            `minGpu=${minGpuMb.toFixed(2)}MB maxGpu=${maxGpuMb.toFixed(2)}MB span=${spanMb.toFixed(2)}MB ` +
+            `earlyMed=${earlyMedianMb.toFixed(2)}MB lateMed=${lateMedianMb.toFixed(2)}MB ` +
+            `medDelta=${medianDeltaMb.toFixed(2)}MB slope=${slopeMbPerCompile.toFixed(4)}MB/compile ` +
+            `peakGpu=${peakGpuMb.toFixed(2)}MB peakTree=${peakTreeMb.toFixed(2)}MB`
         )
         assert.equal(capHit, false, `repeated-compiles hit hard ${HARD_TREE_CAP_MB} MB tree cap`)
-        assert.ok(peakGpuMb < MAX_GPU_RSS_MB, `repeated-compiles GPU RSS peaked at ${peakGpuMb.toFixed(1)} MB (limit ${MAX_GPU_RSS_MB} MB)`)
-        assert.ok(spanMb <= 16, `repeated-compiles GPU RSS span ${spanMb.toFixed(1)} MB exceeded 16 MB plateau bound`)
-        assert.ok(medianDeltaMb <= 6, `repeated-compiles GPU RSS late-vs-early median delta ${medianDeltaMb.toFixed(2)} MB exceeded 6 MB plateau bound`)
-        assert.ok(slopeMbPerCompile <= 0.5, `repeated-compiles GPU RSS trend ${slopeMbPerCompile.toFixed(3)} MB/compile exceeded 0.5 MB/compile plateau bound`)
+        assert.ok(peakGpuMb < MAX_GPU_RSS_MB, `repeated-compiles GPU RSS peaked at ${peakGpuMb.toFixed(2)} MB (limit ${MAX_GPU_RSS_MB} MB)`)
+        assert.ok(spanMb <= 4, `repeated-compiles GPU RSS span ${spanMb.toFixed(2)} MB exceeded 4.0 MB stabilized bound`)
+        assert.ok(medianDeltaMb <= 1.5, `repeated-compiles GPU RSS late-vs-early median delta ${medianDeltaMb.toFixed(2)} MB exceeded 1.5 MB stabilized bound`)
+        assert.ok(slopeMbPerCompile <= 0.05, `repeated-compiles GPU RSS slope ${slopeMbPerCompile.toFixed(4)} MB/compile exceeded 0.05 MB/compile sustained-growth limit`)
+        assert.ok(quiescenceDeltaMb <= 2, `repeated-compiles post-quiescence GPU RSS rose ${quiescenceDeltaMb.toFixed(2)} MB above late median`)
     } finally {
         stopped = true
         clearInterval(timer)
