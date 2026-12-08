@@ -14,8 +14,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CAMERA_PARAMETERS, CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, addShaders1Pragma, applyReferenceInputs, applyStateSizeInputs, checkCases, checkFixture, coveragePlan, effectInterfacesMatch, exemptionsOf, inventoryDigest, isCameraOrRendererEffect, legacyCopy, legacyPrograms, migratedLineOffset, proofPlan, proofProblems,
-    referenceInputProblems, renderProblems, renderersOf, resolveAwaitingSubstitutions, sha256, stateSizeInputProblems, stripDerivedCaseFields, w25SubstitutionCandidates } from '../scripts/framing-corpus.mjs'
+import { CAMERA_PARAMETERS, CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, addShaders1Pragma, applyReferenceInputs, applyStateSizeInputs, checkCases, checkFixture, coveragePlan, effectInterfacesMatch, exemptionsOf, f16ToF32, f32ToF16, inventoryDigest, isCameraOrRendererEffect, legacyCopy, legacyPrograms, migratedLineOffset, proofPlan, proofProblems,
+    referenceInputProblems, renderProblems, renderersOf, resolveAwaitingSubstitutions, sha256, stateSizeInputProblems, stripDerivedCaseFields, surfaceInputProblems, validateSurfaceCaptureAndBinding, w25SubstitutionCandidates } from '../scripts/framing-corpus.mjs'
 import { lex } from '../src/lang/lexer.js'
 import { migrate } from '../src/lang/migration.js'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
@@ -1214,4 +1214,129 @@ test('awaiting and wave upstream substitution never substitutes a renderer or ca
     assert.ok(renderProblems(rfCases, rfCaseBLowIou, rfCheck, []).some(p => /case\/b/.test(p) && /IoU/.test(p)))
     assert.ok(renderProblems(rfCases, rfPassing, rfCheck, ['case/b']).some(p => /case\/b/.test(p) && /stale/.test(p)))
     assert.ok(renderProblems(rfCases, rfPassing, rfCheck, ['case/unknown']).some(p => /case\/unknown/.test(p)))
+})
+
+test('surfaceInputs validates retired-generator upstream surface alignment and rejects unauthorized, non-surface, camera, or mismatched captures', () => {
+    assert.deepEqual(surfaceInputProblems(fixture.cases, readCase, fixture.check), [])
+
+    const declaredCases = fixture.cases
+        .filter(entry => entry.surfaceInputs !== undefined)
+        .map(entry => entry.ids[0].id)
+        .sort()
+    assert.deepEqual(declaredCases, ['noisedeck/curated/blaster:qOZV9Q'])
+
+    // stripDerivedCaseFields removes surfaceInputs alongside the other derived fields.
+    const qEntry = fixture.cases.find(e => e.ids[0].id === 'noisedeck/curated/blaster:qOZV9Q')
+    assert.deepEqual(Object.keys(stripDerivedCaseFields(qEntry)).sort(), ['file', 'ids', 'renderers', 'sha256'])
+
+    // Original DSL file bytes and SHA-256 remain untouched.
+    const qRaw = readCase(qEntry.file)
+    assert.equal(sha256(qRaw), qEntry.sha256)
+
+    // IEEE-754 half-float lossless codec round-trips every non-NaN 16-bit half-float bit-exact.
+    for (let h = 0; h <= 0xffff; h++) {
+        const exp = (h >> 10) & 0x1f
+        const mant = h & 0x3ff
+        if (exp === 0x1f && mant !== 0) continue // skip NaN payloads
+        assert.equal(f32ToF16(f16ToF32(h)), h, `float16 round-trip failed for 0x${h.toString(16)}`)
+    }
+
+    // Negative 1: camera or renderer target is rejected.
+    const camTarget = structuredClone(fixture.cases)
+    camTarget.find(e => e.ids[0].id === 'noisedeck/curated/blaster:qOZV9Q').surfaceInputs = [{
+        effect: 'render/pointsBillboardRender',
+        param: 'spriteTex',
+        line: 37,
+        surface: 'o1',
+        upstreamFrom: 'classicNoisedeck.noise',
+        upstreamTo: 'synth.noise',
+        reason: 'camera/renderer target must be rejected',
+    }]
+    assert.ok(surfaceInputProblems(camTarget, readCase, fixture.check).some(p => /camera or renderer/i.test(p)))
+
+    // Negative 2: non-surface parameter on heightGrid is rejected.
+    const nonSurface = structuredClone(fixture.cases)
+    nonSurface.find(e => e.ids[0].id === 'noisedeck/curated/blaster:qOZV9Q').surfaceInputs[0].param = 'heightScale'
+    assert.ok(surfaceInputProblems(nonSurface, readCase, fixture.check).some(p => /not a surface parameter/i.test(p)))
+
+    // Negative 3: surface not written by the declared retired mergeEffect is rejected (o2 is written by palette, not classicNoisedeck.noise).
+    const wrongSurface = structuredClone(fixture.cases)
+    wrongSurface.find(e => e.ids[0].id === 'noisedeck/curated/blaster:qOZV9Q').surfaceInputs[0].param = 'diffuseTex'
+    wrongSurface.find(e => e.ids[0].id === 'noisedeck/curated/blaster:qOZV9Q').surfaceInputs[0].surface = 'o2'
+    assert.ok(surfaceInputProblems(wrongSurface, readCase, fixture.check).some(p => /upstream mergeEffect/i.test(p)))
+
+    // Negative 4: non-retired upstreamFrom is rejected.
+    const nonRetired = structuredClone(fixture.cases)
+    nonRetired.find(e => e.ids[0].id === 'noisedeck/curated/blaster:qOZV9Q').surfaceInputs[0].upstreamFrom = 'synth.noise'
+    assert.ok(surfaceInputProblems(nonRetired, readCase, fixture.check).some(p => /still exists|not retired|upstream mergeEffect/i.test(p)))
+
+    // Negative 5: unaffected case without retired mergeEffect is rejected.
+    const unaffected = structuredClone(fixture.cases)
+    unaffected.find(e => e.ids[0].id === 'noisedeck/curated/blaster:ifEfxg').surfaceInputs = [{
+        effect: 'points/heightGrid',
+        param: 'heightTex',
+        line: 37,
+        surface: 'o1',
+        upstreamFrom: 'classicNoisedeck.noise',
+        upstreamTo: 'synth.noise',
+        reason: 'unauthorized alignment on unaffected case',
+    }]
+    assert.ok(surfaceInputProblems(unaffected, readCase, fixture.check).length > 0)
+
+    // Negative 6: non-zero frame/time, duplicate targets, extra keys are rejected.
+    assert.ok(surfaceInputProblems(fixture.cases, readCase, { ...fixture.check, frame: 1 }).some(p => /frame 0/i.test(p)))
+    const dupTarget = structuredClone(fixture.cases)
+    const qDup = dupTarget.find(e => e.ids[0].id === 'noisedeck/curated/blaster:qOZV9Q')
+    qDup.surfaceInputs.push(structuredClone(qDup.surfaceInputs[0]))
+    assert.ok(surfaceInputProblems(dupTarget, readCase, fixture.check).some(p => /duplicate/i.test(p)))
+    const extraKey = structuredClone(fixture.cases)
+    extraKey.find(e => e.ids[0].id === 'noisedeck/curated/blaster:qOZV9Q').surfaceInputs[0].extra = true
+    assert.ok(surfaceInputProblems(extraKey, readCase, fixture.check).some(p => /unexpected key/i.test(p)))
+
+    // Capture & binding validation fails closed on provenance, format, dimensions, degeneracy, and digest mismatches.
+    const validExpected = {
+        referenceVersion: fixture.reference.version,
+        referenceGitHash: fixture.reference.gitHash,
+        effect: 'points/heightGrid',
+        param: 'heightTex',
+        surface: 'o1',
+        width: 1024,
+        height: 1024,
+    }
+    const validDigest = 'a'.repeat(64)
+    const validCapture = {
+        version: fixture.reference.version,
+        source: fixture.reference.gitHash,
+        effect: 'points/heightGrid',
+        param: 'heightTex',
+        surface: 'o1',
+        width: 1024,
+        height: 1024,
+        format: 'rgba16f',
+        byteLength: 1024 * 1024 * 8,
+        sha256: validDigest,
+        minValue: 0.01,
+        maxValue: 0.99,
+        nonZeroTexels: 1000000,
+    }
+    const validBinding = {
+        width: 1024,
+        height: 1024,
+        format: 'rgba16f',
+        uploadedSha256: validDigest,
+        readbackSha256: validDigest,
+    }
+    assert.deepEqual(validateSurfaceCaptureAndBinding(validCapture, validBinding, validExpected), [])
+    assert.ok(validateSurfaceCaptureAndBinding({ ...validCapture, format: 'rgba8' }, validBinding, validExpected).some(p => /rgba16f/i.test(p)))
+    assert.ok(validateSurfaceCaptureAndBinding({ ...validCapture, maxValue: 0.01 }, validBinding, validExpected).some(p => /constant|degenerate/i.test(p)))
+    assert.ok(validateSurfaceCaptureAndBinding({ ...validCapture, source: 'deadbeef' }, validBinding, validExpected).some(p => /provenance/i.test(p)))
+    assert.ok(validateSurfaceCaptureAndBinding(validCapture, { ...validBinding, readbackSha256: 'b'.repeat(64) }, validExpected).some(p => /readbackSha256/i.test(p)))
+    assert.ok(validateSurfaceCaptureAndBinding(validCapture, { ...validBinding, uploadedSha256: 'b'.repeat(64) }, validExpected).some(p => /uploadedSha256/i.test(p)))
+    assert.ok(validateSurfaceCaptureAndBinding(validCapture, { ...validBinding, width: 512 }, validExpected).some(p => /dimensions/i.test(p)))
+
+    // test_framing_corpus.mjs wires surfaceInputProblems, validateSurfaceCaptureAndBinding, and 2.x mutation checks.
+    const harnessSrc = fs.readFileSync(path.join(root, 'shaders/tests/test_framing_corpus.mjs'), 'utf8')
+    assert.match(harnessSrc, /surfaceInputProblems\(/, 'test_framing_corpus.mjs must validate surfaceInputs')
+    assert.match(harnessSrc, /validateSurfaceCaptureAndBinding\(/, 'test_framing_corpus.mjs must validate lossless surface capture and readback digests')
+    assert.match(harnessSrc, /verifySurfaceAlignmentMutations/, 'test_framing_corpus.mjs must verify input-mismatch and 2.x camera/height mutations fail closed')
 })

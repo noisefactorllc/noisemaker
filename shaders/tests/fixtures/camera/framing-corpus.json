@@ -2731,6 +2731,17 @@
           "value": 94,
           "reason": "align 1.x float oscillator input at frame 0 with 2.x discrete integer rounding on points/heightGrid.gridScale"
         }
+      ],
+      "surfaceInputs": [
+        {
+          "effect": "points/heightGrid",
+          "param": "heightTex",
+          "line": 30,
+          "surface": "o1",
+          "upstreamFrom": "classicNoisedeck.noise",
+          "upstreamTo": "synth.noise",
+          "reason": "supply identical lossless 1.5.0 reference surface o1 to points/heightGrid.heightTex on both legs where the retired-generator mergeEffect intentionally changes the upstream noise heightmap"
+        }
       ]
     },
     {

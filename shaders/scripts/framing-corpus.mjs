@@ -954,6 +954,226 @@ export function applyStateSizeInputs(program, stateSizeInputs, { lineOffset = 0 
     return out
 }
 
+const SURFACE_INPUT_KEYS = Object.freeze([
+    'effect',
+    'param',
+    'line',
+    'surface',
+    'upstreamFrom',
+    'upstreamTo',
+    'reason',
+])
+const SHA256_HEX = /^[0-9a-f]{64}$/
+const _f32Buf = new Float32Array(1)
+const _u32Buf = new Uint32Array(_f32Buf.buffer)
+
+/** Convert an IEEE-754 binary16 (uint16) to binary32 (JS number), lossless. */
+export function f16ToF32(h) {
+    const sign = (h & 0x8000) ? -1 : 1
+    const exp = (h >> 10) & 0x1f
+    const mant = h & 0x3ff
+    if (exp === 0) {
+        if (mant === 0) return sign === -1 ? -0 : 0
+        return sign * mant * (2 ** -24)
+    }
+    if (exp === 0x1f) {
+        return mant === 0 ? sign * Infinity : NaN
+    }
+    return sign * (1 + mant / 1024) * (2 ** (exp - 15))
+}
+
+/** Convert a binary32 (JS number) to IEEE-754 binary16 (uint16), round-to-nearest-even. */
+export function f32ToF16(v) {
+    _f32Buf[0] = v
+    const bits = _u32Buf[0]
+    const sign = (bits >>> 16) & 0x8000
+    const exp = (bits >>> 23) & 0xff
+    const mant = bits & 0x7fffff
+    if (exp === 0xff) {
+        return mant === 0 ? (sign | 0x7c00) : (sign | 0x7e00)
+    }
+    const unbiased = exp - 127
+    if (unbiased > 15) return sign | 0x7c00
+    if (unbiased < -14) {
+        if (unbiased < -25) return sign
+        const sig = 0x800000 | mant
+        const shift = -14 - unbiased + 13
+        const rounded = (sig + ((1 << (shift - 1)) - 1) + ((sig >>> shift) & 1)) >>> shift
+        return sign | rounded
+    }
+    const hExp = unbiased + 15
+    const roundedMant = mant + 0xfff + ((mant >>> 13) & 1)
+    if (roundedMant >= 0x800000) {
+        return sign | ((hExp + 1) << 10)
+    }
+    return sign | (hExp << 10) | (roundedMant >>> 13)
+}
+
+const CATALOG_MANIFEST = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/effects/manifest.json'), 'utf8'))
+
+function resolveSurfaceInput(entry, ast, migAst, migReport, check) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        return { error: 'surfaceInputs entry must be an object' }
+    }
+    const keys = Object.keys(entry)
+    for (const k of SURFACE_INPUT_KEYS) {
+        if (!keys.includes(k)) return { error: `surfaceInputs missing required key ${k}` }
+    }
+    for (const k of keys) {
+        if (!SURFACE_INPUT_KEYS.includes(k)) return { error: `surfaceInputs unexpected key ${k}` }
+    }
+    for (const k of ['effect', 'param', 'surface', 'upstreamFrom', 'upstreamTo', 'reason']) {
+        if (typeof entry[k] !== 'string' || !entry[k].trim()) {
+            return { error: `surfaceInputs.${k} must be a non-empty string` }
+        }
+    }
+    if (!Number.isInteger(entry.line) || entry.line < 1) {
+        return { error: 'surfaceInputs.line must be a positive integer' }
+    }
+    if (!/^o[0-7]$/.test(entry.surface)) {
+        return { error: `surfaceInputs.surface "${entry.surface}" must name a 2D output surface o0-o7` }
+    }
+    if (check?.frame !== 0 || check?.time !== 0) {
+        return { error: `surfaceInputs requires single-frame frame 0 at time 0 (got frame=${check?.frame}, time=${check?.time})` }
+    }
+    const effectBase = entry.effect.includes('/') ? entry.effect.split('/')[1] : entry.effect
+    if (CAMERA_PARAMETERS.has(entry.param) || isCameraOrRendererEffect(entry.effect) || RENDERERS.includes(effectBase)) {
+        return { error: `${entry.effect}.${entry.param} is a camera or renderer-framing parameter and may not use surfaceInputs` }
+    }
+    if (!Object.hasOwn(CATALOG_MANIFEST, entry.effect)) {
+        return { error: `surfaceInputs effect "${entry.effect}" is not in the 2.x catalog manifest` }
+    }
+    const defPath = path.join(repoRoot, `shaders/effects/${entry.effect}/definition.json`)
+    const def = JSON.parse(fs.readFileSync(defPath, 'utf8'))
+    const paramSpec = def.globals?.[entry.param]
+    if (!paramSpec || paramSpec.type !== 'surface') {
+        return { error: `${entry.effect}.${entry.param} is not a surface parameter` }
+    }
+    const funcName = def.func || effectBase
+    const [ns] = entry.effect.split('/')
+    const calls = walkCalls(ast.plans).filter(call =>
+        call.loc?.line === entry.line &&
+        (call.name === funcName || call.name === `${ns}.${funcName}`),
+    )
+    if (calls.length !== 1) {
+        return { error: `expected 1 ${entry.effect} call on line ${entry.line}, found ${calls.length}` }
+    }
+    const arg = calls[0].kwargs?.[entry.param]
+    if (!arg || arg.type !== 'Read' || arg.surface?.type !== 'OutputRef' || arg.surface.name !== entry.surface) {
+        return { error: `${entry.effect}.${entry.param} on line ${entry.line} does not read surface ${entry.surface}` }
+    }
+    const upstreamFromId = entry.upstreamFrom.replace('.', '/')
+    const upstreamToId = entry.upstreamTo.replace('.', '/')
+    if (Object.hasOwn(CATALOG_MANIFEST, upstreamFromId)) {
+        return { error: `surfaceInputs upstreamFrom "${entry.upstreamFrom}" still exists in the 2.x catalog (not retired)` }
+    }
+    if (!Object.hasOwn(CATALOG_MANIFEST, upstreamToId)) {
+        return { error: `surfaceInputs upstreamTo "${entry.upstreamTo}" is not in the 2.x catalog` }
+    }
+    const hasMergeReport = (migReport || []).some(
+        r => r.kind === 'mergeEffect' && r.from === entry.upstreamFrom && r.to === entry.upstreamTo,
+    )
+    const fromFunc = entry.upstreamFrom.split('.').pop()
+    const toFunc = entry.upstreamTo.split('.').pop()
+    const origWriter = (ast.plans || []).find(
+        p => p.write?.type === 'OutputRef' && p.write.name === entry.surface,
+    )
+    const migWriter = (migAst.plans || []).find(
+        p => p.write?.type === 'OutputRef' && p.write.name === entry.surface,
+    )
+    const origCallsFrom = origWriter ? walkPlanCalls(origWriter).some(c => (c.name.split('.').pop()) === fromFunc) : false
+    const migCallsTo = migWriter ? walkPlanCalls(migWriter).some(c => (c.name.split('.').pop()) === toFunc) : false
+    if (!hasMergeReport || !origCallsFrom || !migCallsTo) {
+        return {
+            error: `surface ${entry.surface} is not produced by an upstream mergeEffect (${entry.upstreamFrom} -> ${entry.upstreamTo})`,
+        }
+    }
+    return { ok: true, funcName }
+}
+
+/**
+ * Validate every declared `surfaceInputs` list across `cases`.
+ * Only permits non-camera surface parameters reading a 2D surface whose upstream
+ * generator was retired and rewritten by a `mergeEffect` migration.
+ */
+export function surfaceInputProblems(cases, readCase, check) {
+    const problems = []
+    for (const entry of cases) {
+        const id = entry.ids[0].id
+        if (entry.surfaceInputs === undefined) continue
+        if (!Array.isArray(entry.surfaceInputs) || entry.surfaceInputs.length === 0) {
+            problems.push(`${id}: surfaceInputs must be a non-empty array when present`)
+            continue
+        }
+        const program = readCase(entry.file)
+        if (typeof program !== 'string') {
+            problems.push(`${id}: missing case file ${entry.file}`)
+            continue
+        }
+        const ast = parse(lex(program))
+        const mig = migrate(program)
+        const migAst = parse(lex(mig.source))
+        const seen = new Set()
+        for (const item of entry.surfaceInputs) {
+            const key = `${item?.effect}:${item?.param}:${item?.line}`
+            if (seen.has(key)) {
+                problems.push(`${id}: duplicate surfaceInputs target ${key}`)
+                continue
+            }
+            seen.add(key)
+            const resolved = resolveSurfaceInput(item, ast, migAst, mig.report, check)
+            if (resolved.error) problems.push(`${id}: ${resolved.error}`)
+        }
+    }
+    return problems
+}
+
+/**
+ * Validate lossless upstream surface capture metadata and a single leg's GPU
+ * upload/readback binding. Fails closed on provenance, dimensions, precision
+ * (`rgba16f`), non-degeneracy, or digest mismatches.
+ */
+export function validateSurfaceCaptureAndBinding(captured, legBinding, expected) {
+    const problems = []
+    if (!captured || typeof captured !== 'object') return ['missing captured surface metadata']
+    if (!legBinding || typeof legBinding !== 'object') return ['missing leg surface binding metadata']
+    if (captured.version !== expected.referenceVersion || captured.source !== expected.referenceGitHash) {
+        problems.push(`provenance mismatch: got ${captured.version}@${captured.source}, expected ${expected.referenceVersion}@${expected.referenceGitHash}`)
+    }
+    if (captured.effect !== expected.effect || captured.param !== expected.param || captured.surface !== expected.surface) {
+        problems.push(`target mismatch: got ${captured.effect}.${captured.param}(${captured.surface}), expected ${expected.effect}.${expected.param}(${expected.surface})`)
+    }
+    if (captured.width !== expected.width || captured.height !== expected.height) {
+        problems.push(`capture dimensions mismatch: got ${captured.width}x${captured.height}, expected ${expected.width}x${expected.height}`)
+    }
+    if (captured.format !== 'rgba16f') {
+        problems.push(`capture format must preserve lossless rgba16f precision (got ${captured.format})`)
+    }
+    const expectedBytes = expected.width * expected.height * 8
+    if (captured.byteLength !== expectedBytes) {
+        problems.push(`capture byteLength mismatch: got ${captured.byteLength}, expected ${expectedBytes}`)
+    }
+    if (!SHA256_HEX.test(captured.sha256 || '')) {
+        problems.push(`capture sha256 is invalid: ${captured.sha256}`)
+    }
+    if (!(captured.nonZeroTexels > 0) || !(typeof captured.minValue === 'number' && typeof captured.maxValue === 'number' && captured.maxValue > captured.minValue)) {
+        problems.push(`captured surface is constant or degenerate (nonZeroTexels=${captured.nonZeroTexels}, range=[${captured.minValue}, ${captured.maxValue}])`)
+    }
+    if (legBinding.width !== captured.width || legBinding.height !== captured.height) {
+        problems.push(`leg binding dimensions mismatch: got ${legBinding.width}x${legBinding.height}, expected ${captured.width}x${captured.height}`)
+    }
+    if (legBinding.format !== 'rgba16f') {
+        problems.push(`leg binding format must be rgba16f (got ${legBinding.format})`)
+    }
+    if (legBinding.uploadedSha256 !== captured.sha256) {
+        problems.push(`leg binding uploadedSha256 mismatch: got ${legBinding.uploadedSha256}, expected ${captured.sha256}`)
+    }
+    if (legBinding.readbackSha256 !== captured.sha256) {
+        problems.push(`leg binding readbackSha256 mismatch: got ${legBinding.readbackSha256}, expected ${captured.sha256}`)
+    }
+    return problems
+}
+
 /**
  * Insert a `shaders 1` pragma immediately after the leading `search` directive
  * of a 1.x program so it executes under the 1.x legacy edition on the 2.x runtime.
@@ -1376,10 +1596,16 @@ export function writeCases({ ports, noisedeck }) {
             .filter(entry => Array.isArray(entry.stateSizeInputs) && entry.stateSizeInputs.length > 0)
             .map(entry => [entry.sha256, entry.stateSizeInputs]),
     )
+    const existingSurfaceInputs = new Map(
+        (fixture.cases ?? [])
+            .filter(entry => Array.isArray(entry.surfaceInputs) && entry.surfaceInputs.length > 0)
+            .map(entry => [entry.sha256, entry.surfaceInputs]),
+    )
     fixture.cases = cases.map(({ file, sha256: hash, renderers, ids, program }) => ({
         file, sha256: hash, renderers, ids, exempt: exemptionsOf(program), proof: proofPlan(program), coverage: coveragePlan(program),
         ...(existingRefInputs.has(hash) ? { referenceInputs: existingRefInputs.get(hash) } : {}),
         ...(existingStateSizeInputs.has(hash) ? { stateSizeInputs: existingStateSizeInputs.get(hash) } : {}),
+        ...(existingSurfaceInputs.has(hash) ? { surfaceInputs: existingSurfaceInputs.get(hash) } : {}),
     }))
     fixture.inventory = inventory
     fixture.excluded = excluded
@@ -1389,12 +1615,13 @@ export function writeCases({ ports, noisedeck }) {
 
 /** Strip derived/declared fields not produced directly by corpus source scanning. */
 export function stripDerivedCaseFields(entry) {
-    const { exempt, proof, coverage, referenceInputs, stateSizeInputs, ...base } = entry
+    const { exempt, proof, coverage, referenceInputs, stateSizeInputs, surfaceInputs, ...base } = entry
     void exempt
     void proof
     void coverage
     void referenceInputs
     void stateSizeInputs
+    void surfaceInputs
     return base
 }
 

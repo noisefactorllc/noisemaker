@@ -37,6 +37,7 @@
 // particles on non-square outputs) are enforced strictly by case number and
 // resolution.
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -60,6 +61,8 @@ import {
     renderProblems,
     resolveAwaitingSubstitutions,
     stateSizeInputProblems,
+    surfaceInputProblems,
+    validateSurfaceCaptureAndBinding,
     w25SubstitutionCandidates,
 } from '../scripts/framing-corpus.mjs'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
@@ -106,6 +109,11 @@ assert.deepEqual(
     stateSizeInputProblems(fixture.cases, file => fs.readFileSync(path.join(root, file), 'utf8')),
     [],
     'framing corpus stateSizeInputs validation failed',
+)
+assert.deepEqual(
+    surfaceInputProblems(fixture.cases, file => fs.readFileSync(path.join(root, file), 'utf8'), fixture.check),
+    [],
+    'framing corpus surfaceInputs validation failed',
 )
 
 // Fetch and verify the pinned 1.x reference delivery once into a fresh temp directory.
@@ -207,6 +215,7 @@ try {
             id: entry.ids[0].id,
             exempt: entry.exempt,
             coverage: entry.coverage,
+            surfaceInputs: entry.surfaceInputs || [],
             effects1x: effectsFor(byFunc1x),
             effects2x,
             substituted2x,
@@ -230,6 +239,10 @@ try {
     browser = await launchShaderTestBrowser()
 
     const refCoreRelative = `shaders/${fixture.reference.core}`
+    const surfacePrefix = '/__framing_aligned_surface__/'
+    const alignedSurfaceBlobs = new Map()
+    const surfaceAlignmentReceipts = []
+    const surfaceMutationReceipts = []
 
     async function openLinePage(line, backend, width, height) {
         const page = await browser.newPage({ viewport: { width, height } })
@@ -241,6 +254,67 @@ try {
         const prefix = '/__framing_ref_1x__/'
         await page.route('**/*', async route => {
             const url = route.request().url()
+            if (url.startsWith(`${baseUrl}${surfacePrefix}`)) {
+                const parsedUrl = new URL(url)
+                const token = decodeURIComponent(parsedUrl.pathname.slice(surfacePrefix.length))
+                const method = route.request().method()
+                if (method === 'PUT') {
+                    if (line !== '1.x') {
+                        await route.fulfill({ status: 403, body: 'Aligned surface capture is only permitted on the 1.x reference leg' })
+                        return
+                    }
+                    const buf = route.request().postDataBuffer()
+                    if (!buf || buf.byteLength === 0) {
+                        await route.fulfill({ status: 400, body: 'Empty aligned surface payload' })
+                        return
+                    }
+                    const chunkIndex = Number.parseInt(parsedUrl.searchParams.get('chunk') ?? '0', 10)
+                    const totalChunks = Number.parseInt(parsedUrl.searchParams.get('total') ?? '1', 10)
+                    let state = alignedSurfaceBlobs.get(token)
+                    if (chunkIndex === 0 || !state?.chunks) {
+                        state = { chunks: new Array(totalChunks), received: 0, buffer: null, sha256: null }
+                        alignedSurfaceBlobs.set(token, state)
+                    }
+                    state.chunks[chunkIndex] = buf
+                    state.received++
+                    if (state.received < totalChunks) {
+                        await route.fulfill({
+                            status: 200,
+                            contentType: 'application/json',
+                            body: JSON.stringify({ chunk: chunkIndex, received: state.received, total: totalChunks }),
+                        })
+                        return
+                    }
+                    const combined = Buffer.concat(state.chunks)
+                    const digest = crypto.createHash('sha256').update(combined).digest('hex')
+                    alignedSurfaceBlobs.set(token, { buffer: combined, sha256: digest })
+                    await route.fulfill({
+                        status: 200,
+                        contentType: 'application/json',
+                        body: JSON.stringify({ sha256: digest, byteLength: combined.byteLength }),
+                    })
+                    return
+                }
+                if (method === 'GET') {
+                    if (line !== '1.x' && line !== '2.x') {
+                        await route.fulfill({ status: 403, body: 'Aligned surface read is only permitted on 1.x/2.x comparison legs' })
+                        return
+                    }
+                    const rec = alignedSurfaceBlobs.get(token)
+                    if (!rec) {
+                        await route.fulfill({ status: 404, body: `Aligned surface ${token} not found` })
+                        return
+                    }
+                    await route.fulfill({
+                        status: 200,
+                        contentType: 'application/octet-stream',
+                        body: rec.buffer,
+                    })
+                    return
+                }
+                await route.fulfill({ status: 405, body: 'Method not allowed' })
+                return
+            }
             if (url.startsWith(`${baseUrl}${prefix}`)) {
                 const rel = decodeURIComponent(new URL(url).pathname.slice(prefix.length))
                 if (line === '2.x') {
@@ -303,10 +377,176 @@ try {
                 import(`${baseUrl}/shaders/tests/framing-corpus-lifecycle.mjs`),
             ])
             const stage = document.getElementById('framing-stage')
+            const _f32 = new Float32Array(1)
+            const _u32 = new Uint32Array(_f32.buffer)
+            function f16ToF32(h) {
+                const sign = (h & 0x8000) ? -1 : 1
+                const exp = (h >> 10) & 0x1f
+                const mant = h & 0x3ff
+                if (exp === 0) return mant === 0 ? (sign === -1 ? -0 : 0) : sign * mant * (2 ** -24)
+                if (exp === 0x1f) return mant === 0 ? sign * Infinity : NaN
+                return sign * (1 + mant / 1024) * (2 ** (exp - 15))
+            }
+            function f32ToF16(v) {
+                _f32[0] = v
+                const bits = _u32[0]
+                const sign = (bits >>> 16) & 0x8000
+                const exp = (bits >>> 23) & 0xff
+                const mant = bits & 0x7fffff
+                if (exp === 0xff) return mant === 0 ? (sign | 0x7c00) : (sign | 0x7e00)
+                const unbiased = exp - 127
+                if (unbiased > 15) return sign | 0x7c00
+                if (unbiased < -14) {
+                    if (unbiased < -25) return sign
+                    const sig = 0x800000 | mant
+                    const shift = -14 - unbiased + 13
+                    return sign | ((sig + ((1 << (shift - 1)) - 1) + ((sig >>> shift) & 1)) >>> shift)
+                }
+                const hExp = unbiased + 15
+                const roundedMant = mant + 0xfff + ((mant >>> 13) & 1)
+                if (roundedMant >= 0x800000) return sign | ((hExp + 1) << 10)
+                return sign | (hExp << 10) | (roundedMant >>> 13)
+            }
+            async function sha256Hex(bytes) {
+                const digest = await crypto.subtle.digest('SHA-256', bytes)
+                return Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('')
+            }
+            function inspectRgba16fRange(bytes) {
+                const u16 = new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2)
+                let minValue = Infinity
+                let maxValue = -Infinity
+                let nonZeroTexels = 0
+                for (let i = 0; i < u16.length; i += 4) {
+                    const r = f16ToF32(u16[i])
+                    const g = f16ToF32(u16[i + 1])
+                    const bVal = f16ToF32(u16[i + 2])
+                    if (r !== 0 || g !== 0 || bVal !== 0) nonZeroTexels++
+                    if (r < minValue) minValue = r
+                    if (g < minValue) minValue = g
+                    if (bVal < minValue) minValue = bVal
+                    if (r > maxValue) maxValue = r
+                    if (g > maxValue) maxValue = g
+                    if (bVal > maxValue) maxValue = bVal
+                }
+                return { minValue, maxValue, nonZeroTexels }
+            }
+            async function readRawRgba16f(b, texId) {
+                const tex = b.textures.get(texId)
+                if (!tex) throw new Error(`${line} ${backend}: missing surface texture ${texId}`)
+                const w = tex.width
+                const h = tex.height
+                if (backend === 'webgpu') {
+                    if (tex.gpuFormat !== 'rgba16float') {
+                        throw new Error(`${line} webgpu: expected rgba16float surface for ${texId}, got ${tex.gpuFormat}`)
+                    }
+                    const rowBytes = w * 8
+                    const bytesPerRow = Math.ceil(rowBytes / 256) * 256
+                    const readBuf = b.device.createBuffer({
+                        size: bytesPerRow * h,
+                        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+                    })
+                    try {
+                        const encoder = b.device.createCommandEncoder()
+                        encoder.copyTextureToBuffer(
+                            { texture: tex.handle },
+                            { buffer: readBuf, bytesPerRow, rowsPerImage: h },
+                            { width: w, height: h, depthOrArrayLayers: 1 },
+                        )
+                        b.device.queue.submit([encoder.finish()])
+                        await b.device.queue.onSubmittedWorkDone()
+                        await readBuf.mapAsync(GPUMapMode.READ)
+                        const mapped = new Uint8Array(readBuf.getMappedRange())
+                        const tight = new Uint8Array(rowBytes * h)
+                        for (let y = 0; y < h; y++) {
+                            tight.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rowBytes), y * rowBytes)
+                        }
+                        readBuf.unmap()
+                        return { width: w, height: h, format: 'rgba16f', bytes: tight }
+                    } finally {
+                        readBuf.destroy()
+                    }
+                }
+                const gl = b.gl
+                if (tex.glFormat?.internalFormat !== gl.RGBA16F) {
+                    throw new Error(`${line} webgl2: expected RGBA16F surface for ${texId}, got ${tex.format}`)
+                }
+                const fbo = gl.createFramebuffer()
+                const f32 = new Float32Array(w * h * 4)
+                try {
+                    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+                    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex.handle, 0)
+                    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
+                    if (status !== gl.FRAMEBUFFER_COMPLETE) {
+                        throw new Error(`${line} webgl2: incomplete FBO 0x${status.toString(16)} reading ${texId}`)
+                    }
+                    gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, f32)
+                } finally {
+                    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+                    gl.deleteFramebuffer(fbo)
+                }
+                const u16 = new Uint16Array(f32.length)
+                for (let i = 0; i < f32.length; i++) u16[i] = f32ToF16(f32[i])
+                return { width: w, height: h, format: 'rgba16f', bytes: new Uint8Array(u16.buffer) }
+            }
+            async function uploadRawRgba16f(b, texId, rawBytes, expectedW, expectedH) {
+                if (rawBytes.byteLength !== expectedW * expectedH * 8) {
+                    throw new Error(`${line} ${backend}: expected ${expectedW * expectedH * 8} rgba16f bytes, got ${rawBytes.byteLength}`)
+                }
+                b.createTexture(texId, {
+                    width: expectedW,
+                    height: expectedH,
+                    format: 'rgba16f',
+                    usage: ['render', 'sample', 'copySrc', 'copyDst'],
+                })
+                const tex = b.textures.get(texId)
+                if (!tex) throw new Error(`${line} ${backend}: failed to create aligned surface texture ${texId}`)
+                if (backend === 'webgpu') {
+                    if (tex.gpuFormat !== 'rgba16float') {
+                        throw new Error(`${line} webgpu: created texture ${texId} has format ${tex.gpuFormat}, expected rgba16float`)
+                    }
+                    b.device.queue.writeTexture(
+                        { texture: tex.handle },
+                        rawBytes,
+                        { bytesPerRow: expectedW * 8, rowsPerImage: expectedH },
+                        { width: expectedW, height: expectedH, depthOrArrayLayers: 1 },
+                    )
+                    await b.device.queue.onSubmittedWorkDone()
+                } else {
+                    const gl = b.gl
+                    if (tex.glFormat?.internalFormat !== gl.RGBA16F) {
+                        throw new Error(`${line} webgl2: created texture ${texId} is not RGBA16F (${tex.format})`)
+                    }
+                    const prevAlign = gl.getParameter(gl.UNPACK_ALIGNMENT)
+                    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+                    gl.bindTexture(gl.TEXTURE_2D, tex.handle)
+                    try {
+                        const u16 = new Uint16Array(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength / 2)
+                        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, expectedW, expectedH, gl.RGBA, gl.HALF_FLOAT, u16)
+                    } finally {
+                        gl.bindTexture(gl.TEXTURE_2D, null)
+                        gl.pixelStorei(gl.UNPACK_ALIGNMENT, prevAlign)
+                    }
+                    const err = gl.getError()
+                    if (err !== gl.NO_ERROR) {
+                        throw new Error(`${line} webgl2: gl.texSubImage2D failed with error 0x${err.toString(16)}`)
+                    }
+                }
+                const rb = await readRawRgba16f(b, texId)
+                const readbackSha256 = await sha256Hex(rb.bytes)
+                return { width: rb.width, height: rb.height, format: rb.format, readbackSha256 }
+            }
             window.__framingHost = {
                 line,
                 backend,
+                width,
+                height,
+                baseUrl,
+                surfacePrefix,
                 lifecycle,
+                sha256Hex,
+                inspectRgba16fRange,
+                readRawRgba16f,
+                uploadRawRgba16f,
                 async createCaseRenderer(caseEffects, { substitutedEffects = [], useLegacyShaders = false } = {}) {
                     if (useLegacyShaders && line !== '2.x-legacy') {
                         throw new Error(`${line} ${backend}: useLegacyShaders requires dedicated 2.x-legacy page`)
@@ -373,20 +613,107 @@ try {
                     return renderer
                 },
             }
-        }, { baseUrl, prefix, refCoreRelative, line, backend, width, height })
+        }, { baseUrl, prefix, surfacePrefix, refCoreRelative, line, backend, width, height })
         return { page, errors }
     }
 
-    async function renderCaseMasks(page, dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, { useLegacyShaders = false } = {}) {
-        return page.evaluate(async ({ dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders }) => {
-            const { line, backend, lifecycle, createCaseRenderer } = window.__framingHost
-            let targetSteps = null
-            return lifecycle.runIsolatedCase(() => createCaseRenderer(caseEffects, { substitutedEffects, useLegacyShaders }), {
+    async function captureReferenceSurfaces(page, dsl, caseEffects, surfaceInputs, renderTime, expectedFrame, tokenPrefix, refMeta) {
+        return page.evaluate(async ({ dsl, caseEffects, surfaceInputs, renderTime, expectedFrame, tokenPrefix, refMeta }) => {
+            const { line, backend, width, height, baseUrl, surfacePrefix, lifecycle, createCaseRenderer, readRawRgba16f, inspectRgba16fRange, sha256Hex } = window.__framingHost
+            if (line !== '1.x') throw new Error(`captureReferenceSurfaces requires 1.x line, got ${line}`)
+            return lifecycle.runIsolatedCase(() => createCaseRenderer(caseEffects, {}), {
                 dsl,
                 backend,
                 renderTime,
                 expectedFrame,
                 prepare(renderer) {
+                    const b = renderer.pipeline.backend
+                    if (b.getName().toLowerCase() !== backend) {
+                        throw new Error(`${line}: requested ${backend}, got ${b.getName()}`)
+                    }
+                },
+                async afterRender(renderer) {
+                    const b = renderer.pipeline.backend
+                    await b.device?.queue.onSubmittedWorkDone()
+                    const passes = renderer.pipeline.graph.passes
+                    const captured = []
+                    for (let i = 0; i < surfaceInputs.length; i++) {
+                        const spec = surfaceInputs[i]
+                        const effectFunc = spec.effect.split('/').pop()
+                        const expectedInput = `global_${spec.surface}`
+                        const matched = passes.filter(p => p.effectFunc === effectFunc && p.inputs?.[spec.param] === expectedInput)
+                        if (matched.length !== 1) {
+                            throw new Error(`1.x ${backend}: expected 1 ${spec.effect} pass reading ${expectedInput} on ${spec.param}, found ${matched.length}`)
+                        }
+                        const surf = renderer.pipeline.surfaces?.get(spec.surface)
+                        const resolvedId = renderer.pipeline.frameReadTextures?.get(spec.surface) ?? surf?.read
+                        if (!resolvedId || !b.textures.has(resolvedId)) {
+                            throw new Error(`1.x ${backend}: missing rendered surface ${spec.surface} (${resolvedId})`)
+                        }
+                        const raw = await readRawRgba16f(b, resolvedId)
+                        if (raw.width !== width || raw.height !== height) {
+                            throw new Error(`1.x ${backend}: captured ${spec.surface} dimensions ${raw.width}x${raw.height} != ${width}x${height}`)
+                        }
+                        const stats = inspectRgba16fRange(raw.bytes)
+                        const digest = await sha256Hex(raw.bytes)
+                        const token = `${tokenPrefix}_${i}`
+                        const CHUNK_BYTES = 2 * 1024 * 1024
+                        const totalChunks = Math.ceil(raw.bytes.byteLength / CHUNK_BYTES)
+                        let putAck = null
+                        for (let chunk = 0; chunk < totalChunks; chunk++) {
+                            const start = chunk * CHUNK_BYTES
+                            const slice = raw.bytes.subarray(start, Math.min(start + CHUNK_BYTES, raw.bytes.byteLength))
+                            const putResp = await fetch(
+                                `${baseUrl}${surfacePrefix}${encodeURIComponent(token)}?chunk=${chunk}&total=${totalChunks}`,
+                                {
+                                    method: 'PUT',
+                                    headers: { 'Content-Type': 'application/octet-stream' },
+                                    body: slice,
+                                },
+                            )
+                            if (!putResp.ok) {
+                                throw new Error(`1.x ${backend}: aligned surface PUT chunk ${chunk}/${totalChunks} failed (${putResp.status})`)
+                            }
+                            putAck = await putResp.json()
+                        }
+                        if (!putAck || putAck.sha256 !== digest || putAck.byteLength !== raw.bytes.byteLength) {
+                            throw new Error(`1.x ${backend}: aligned surface transfer digest mismatch (${putAck?.sha256} vs ${digest})`)
+                        }
+                        captured.push({
+                            token,
+                            version: refMeta.version,
+                            source: refMeta.source,
+                            effect: spec.effect,
+                            param: spec.param,
+                            surface: spec.surface,
+                            width: raw.width,
+                            height: raw.height,
+                            format: raw.format,
+                            byteLength: raw.bytes.byteLength,
+                            sha256: digest,
+                            minValue: stats.minValue,
+                            maxValue: stats.maxValue,
+                            nonZeroTexels: stats.nonZeroTexels,
+                        })
+                    }
+                    return captured
+                },
+            })
+        }, { dsl, caseEffects, surfaceInputs, renderTime, expectedFrame, tokenPrefix, refMeta })
+    }
+
+    async function renderCaseMasks(page, dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, { useLegacyShaders = false, alignedSurfaces = [] } = {}) {
+        return page.evaluate(async ({ dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders, alignedSurfaces }) => {
+            const { line, backend, baseUrl, surfacePrefix, lifecycle, createCaseRenderer, sha256Hex, uploadRawRgba16f } = window.__framingHost
+            let targetSteps = null
+            const surfaceBindings = []
+            const boundPasses = []
+            return lifecycle.runIsolatedCase(() => createCaseRenderer(caseEffects, { substitutedEffects, useLegacyShaders }), {
+                dsl,
+                backend,
+                renderTime,
+                expectedFrame,
+                async prepare(renderer) {
                     const b = renderer.pipeline.backend
                     if (b.getName().toLowerCase() !== backend) {
                         throw new Error(`${line}: requested ${backend}, got ${b.getName()}`)
@@ -399,6 +726,41 @@ try {
                             targetSteps.get(p.stepIndex).passes.push({ program: p.program, inputs: p.inputs, outputs: p.outputs })
                         }
                     }
+                    for (let i = 0; i < alignedSurfaces.length; i++) {
+                        const spec = alignedSurfaces[i]
+                        const effectFunc = spec.effect.split('/').pop()
+                        const expectedInput = `global_${spec.surface}`
+                        const matched = passes.filter(p => p.effectFunc === effectFunc && p.inputs?.[spec.param] === expectedInput)
+                        if (matched.length !== 1) {
+                            throw new Error(`${line} ${backend}: expected 1 ${spec.effect} pass reading ${expectedInput} on ${spec.param}, found ${matched.length}`)
+                        }
+                        const resp = await fetch(`${baseUrl}${surfacePrefix}${encodeURIComponent(spec.token)}`)
+                        if (!resp.ok) {
+                            throw new Error(`${line} ${backend}: aligned surface GET ${spec.token} failed (${resp.status})`)
+                        }
+                        const rawBytes = new Uint8Array(await resp.arrayBuffer())
+                        const uploadedSha256 = await sha256Hex(rawBytes)
+                        if (uploadedSha256 !== spec.sha256) {
+                            throw new Error(`${line} ${backend}: aligned surface uploadedSha256 mismatch (${uploadedSha256} != ${spec.sha256})`)
+                        }
+                        const texId = `__framing_surface_input_${i}`
+                        const rb = await uploadRawRgba16f(b, texId, rawBytes, spec.width, spec.height)
+                        if (rb.readbackSha256 !== spec.sha256) {
+                            throw new Error(`${line} ${backend}: aligned surface readbackSha256 mismatch (${rb.readbackSha256} != ${spec.sha256})`)
+                        }
+                        matched[0].inputs[spec.param] = texId
+                        boundPasses.push({ pass: matched[0], param: spec.param, texId })
+                        surfaceBindings.push({
+                            effect: spec.effect,
+                            param: spec.param,
+                            surface: spec.surface,
+                            width: rb.width,
+                            height: rb.height,
+                            format: rb.format,
+                            uploadedSha256,
+                            readbackSha256: rb.readbackSha256,
+                        })
+                    }
                     const overrides = {}
                     for (const [stepIndex, info] of targetSteps) {
                         if (info.func === 'renderLandscape3d') overrides[`step_${stepIndex}`] = { bgAlpha: 0 }
@@ -408,6 +770,11 @@ try {
                 async afterRender(renderer) {
                     const b = renderer.pipeline.backend
                     await b.device?.queue.onSubmittedWorkDone()
+                    for (const bp of boundPasses) {
+                        if (bp.pass.inputs?.[bp.param] !== bp.texId || !b.textures.has(bp.texId)) {
+                            throw new Error(`${line} ${backend}: aligned surface binding ${bp.texId} did not remain attached on ${bp.param}`)
+                        }
+                    }
                     // 1.5.0 WebGPUBackend.readPixels returned bottom-up rows before the 2.x
                     // readbackOrder contract unified both backends to top-row-first.
                     const flipY = line === '1.x' && backend === 'webgpu' && !b.readbackOrder
@@ -461,10 +828,47 @@ try {
                         }
                         steps.push({ renderer: info.func, lit, b64: btoa(bin) })
                     }
-                    return steps
+                    return { steps, surfaceBindings }
                 },
             })
-        }, { dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders })
+        }, { dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders, alignedSurfaces })
+    }
+
+    async function verifySurfaceAlignmentMutations(p2Page, entry, s1Steps, alignedSurfaces, key) {
+        const minIou = fixture.check.coverageIntersectionOverUnion
+        // 1. Input digest mismatch must fail closed.
+        const corrupted = alignedSurfaces.map((s, idx) => idx === 0
+            ? { ...s, sha256: (s.sha256[0] === '0' ? '1' : '0') + s.sha256.slice(1) }
+            : s)
+        await assert.rejects(
+            () => renderCaseMasks(p2Page, entry.dsl2x, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame, { alignedSurfaces: corrupted }),
+            /uploadedSha256 mismatch|sha256 mismatch/i,
+            `${entry.id} (${key}): corrupted aligned surface digest must fail closed`,
+        )
+
+        // 2. Deliberate 2.x-only camera mutation must still fail coverage (IoU < 0.98).
+        const camMutatedDsl = entry.dsl2x.replace(/\bfov:\s*21\b/, 'fov: 45')
+        assert.notEqual(camMutatedDsl, entry.dsl2x, `${entry.id} (${key}): camera mutation must alter 2.x DSL`)
+        const camRes = await renderCaseMasks(p2Page, camMutatedDsl, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame, { alignedSurfaces })
+        const camIou = maskIoU(s1Steps[0].b64, camRes.steps[0].b64).iou
+        assert.ok(camIou < minIou, `${entry.id} (${key}): 2.x camera mutation unexpectedly passed coverage (IoU=${camIou.toFixed(6)})`)
+
+        // 3. Deliberate 2.x-only height/position mutation must still fail coverage (IoU < 0.98).
+        const heightMutatedDsl = entry.dsl2x.replace(/\bheightScale:\s*100\b/, 'heightScale: 20')
+        assert.notEqual(heightMutatedDsl, entry.dsl2x, `${entry.id} (${key}): heightScale mutation must alter 2.x DSL`)
+        const heightRes = await renderCaseMasks(p2Page, heightMutatedDsl, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame, { alignedSurfaces })
+        const heightIou = maskIoU(s1Steps[0].b64, heightRes.steps[0].b64).iou
+        assert.ok(heightIou < minIou, `${entry.id} (${key}): 2.x heightScale mutation unexpectedly passed coverage (IoU=${heightIou.toFixed(6)})`)
+
+        const receipt = {
+            id: entry.id,
+            key,
+            inputMismatchRejected: true,
+            cameraMutationIou: +camIou.toFixed(6),
+            heightMutationIou: +heightIou.toFixed(6),
+        }
+        surfaceMutationReceipts.push(receipt)
+        console.log(`MUTATION-CHECK ${entry.id} (${key}): inputMismatchRejected=true, cameraMutationIoU=${receipt.cameraMutationIou}, heightMutationIoU=${receipt.heightMutationIou}`)
     }
 
     const renderResults = new Map(cases.map(entry => [entry.id, {}]))
@@ -488,58 +892,128 @@ try {
                 const p2Legacy = hasLegacy ? await openLinePage('2.x-legacy', backend, width, height) : null
                 try {
                     for (const entry of chunk) {
-                        const s1 = await renderCaseMasks(p1.page, entry.dsl1xFraming, entry.effects1x, [], fixture.check.time, fixture.check.frame)
-                        const s2 = await renderCaseMasks(p2.page, entry.dsl2x, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame)
-                        assert.equal(s1.length, s2.length, `${entry.id} (${key}): 1.x/2.x step count mismatch (${s1.length} vs ${s2.length})`)
-                        const stepRows = []
-                        for (let i = 0; i < s1.length; i++) {
-                            assert.equal(s1[i].renderer, s2[i].renderer, `${entry.id} (${key}) step ${i}: renderer mismatch`)
-                            const { inter, uni, iou } = maskIoU(s1[i].b64, s2[i].b64)
-                            stepRows.push({ renderer: s1[i].renderer, lit1: s1[i].lit, lit2: s2[i].lit, inter, uni, iou })
-                            const plan = entry.coverage[i]
-                            const isExempt = width !== height && plan?.mode === 'ortho' &&
-                                plan.renderer !== 'renderLandscape3d' && entry.exempt.includes(1)
-                            if (s1[i].lit === 0 && s2[i].lit === 0) emptyExpected++
-                            else if (isExempt) exemptCase1++
-                            else {
-                                nonEmptyCompared++
-                                if (iou < minNonExemptIou) minNonExemptIou = iou
-                            }
-                        }
-                        renderResults.get(entry.id)[key] = stepRows
-
-                        if (entry.dsl1xLegacy) {
-                            const s1Legacy = await renderCaseMasks(p1.page, entry.dsl1x, entry.effects1x, [], fixture.check.time, fixture.check.frame)
-                            const s2Legacy = await renderCaseMasks(
-                                p2Legacy.page,
-                                entry.dsl1xLegacy,
-                                [],
-                                [],
-                                fixture.check.time,
-                                fixture.check.frame,
-                                { useLegacyShaders: true },
-                            )
-                            assert.equal(
-                                s1Legacy.length,
-                                s2Legacy.length,
-                                `${entry.id} (${key}) [shaders 1]: step count mismatch (${s1Legacy.length} vs ${s2Legacy.length})`,
-                            )
-                            const legacyRows = []
-                            for (let i = 0; i < s1Legacy.length; i++) {
-                                assert.equal(
-                                    s1Legacy[i].renderer,
-                                    s2Legacy[i].renderer,
-                                    `${entry.id} (${key}) [shaders 1] step ${i}: renderer mismatch`,
+                        let alignedSurfaces = []
+                        try {
+                            if (entry.surfaceInputs.length > 0) {
+                                const tokenPrefix = `${backend}_${width}x${height}_${entry.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+                                alignedSurfaces = await captureReferenceSurfaces(
+                                    p1.page,
+                                    entry.dsl1xFraming,
+                                    entry.effects1x,
+                                    entry.surfaceInputs,
+                                    fixture.check.time,
+                                    fixture.check.frame,
+                                    tokenPrefix,
+                                    { version: ref.version, source: ref.source },
                                 )
-                                const { inter, uni, iou } = maskIoU(s1Legacy[i].b64, s2Legacy[i].b64)
-                                legacyRows.push({ renderer: s1Legacy[i].renderer, lit1: s1Legacy[i].lit, lit2: s2Legacy[i].lit, inter, uni, iou })
-                                if (s1Legacy[i].lit > 0 || s2Legacy[i].lit > 0) {
-                                    legacyNonEmptyCompared++
-                                    if (iou < legacyMinIou) legacyMinIou = iou
+                            }
+                            const r1 = await renderCaseMasks(p1.page, entry.dsl1xFraming, entry.effects1x, [], fixture.check.time, fixture.check.frame, { alignedSurfaces })
+                            const r2 = await renderCaseMasks(p2.page, entry.dsl2x, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame, { alignedSurfaces })
+                            const s1 = r1.steps
+                            const s2 = r2.steps
+                            if (alignedSurfaces.length > 0) {
+                                assert.equal(r1.surfaceBindings.length, alignedSurfaces.length, `${entry.id} (${key}): 1.x surface binding count mismatch`)
+                                assert.equal(r2.surfaceBindings.length, alignedSurfaces.length, `${entry.id} (${key}): 2.x surface binding count mismatch`)
+                                for (let i = 0; i < alignedSurfaces.length; i++) {
+                                    const cap = alignedSurfaces[i]
+                                    const expected = {
+                                        referenceVersion: ref.version,
+                                        referenceGitHash: ref.source,
+                                        effect: cap.effect,
+                                        param: cap.param,
+                                        surface: cap.surface,
+                                        width,
+                                        height,
+                                    }
+                                    assert.deepEqual(
+                                        validateSurfaceCaptureAndBinding(cap, r1.surfaceBindings[i], expected),
+                                        [],
+                                        `${entry.id} (${key}) 1.x aligned surface validation failed`,
+                                    )
+                                    assert.deepEqual(
+                                        validateSurfaceCaptureAndBinding(cap, r2.surfaceBindings[i], expected),
+                                        [],
+                                        `${entry.id} (${key}) 2.x aligned surface validation failed`,
+                                    )
+                                    const receipt = {
+                                        id: entry.id,
+                                        key,
+                                        version: cap.version,
+                                        source: cap.source,
+                                        effect: cap.effect,
+                                        param: cap.param,
+                                        surface: cap.surface,
+                                        width: cap.width,
+                                        height: cap.height,
+                                        format: cap.format,
+                                        byteLength: cap.byteLength,
+                                        sha256: cap.sha256,
+                                        leg1ReadbackSha256: r1.surfaceBindings[i].readbackSha256,
+                                        leg2ReadbackSha256: r2.surfaceBindings[i].readbackSha256,
+                                        minValue: +cap.minValue.toFixed(6),
+                                        maxValue: +cap.maxValue.toFixed(6),
+                                        nonZeroTexels: cap.nonZeroTexels,
+                                    }
+                                    surfaceAlignmentReceipts.push(receipt)
+                                    console.log(`SURFACE-ALIGN ${entry.id} (${key}): ${cap.effect}.${cap.param}<-${cap.surface} ${cap.width}x${cap.height} ${cap.format} bytes=${cap.byteLength} sha256=${cap.sha256} (1x=2x exact, range=[${receipt.minValue},${receipt.maxValue}], nz=${cap.nonZeroTexels})`)
+                                }
+                                if (width === 1024 && height === 1024) {
+                                    await verifySurfaceAlignmentMutations(p2.page, entry, s1, alignedSurfaces, key)
                                 }
                             }
-                            legacyResults.get(entry.id)[key] = legacyRows
-                            legacyCasesCompared++
+                            assert.equal(s1.length, s2.length, `${entry.id} (${key}): 1.x/2.x step count mismatch (${s1.length} vs ${s2.length})`)
+                            const stepRows = []
+                            for (let i = 0; i < s1.length; i++) {
+                                assert.equal(s1[i].renderer, s2[i].renderer, `${entry.id} (${key}) step ${i}: renderer mismatch`)
+                                const { inter, uni, iou } = maskIoU(s1[i].b64, s2[i].b64)
+                                stepRows.push({ renderer: s1[i].renderer, lit1: s1[i].lit, lit2: s2[i].lit, inter, uni, iou })
+                                const plan = entry.coverage[i]
+                                const isExempt = width !== height && plan?.mode === 'ortho' &&
+                                    plan.renderer !== 'renderLandscape3d' && entry.exempt.includes(1)
+                                if (s1[i].lit === 0 && s2[i].lit === 0) emptyExpected++
+                                else if (isExempt) exemptCase1++
+                                else {
+                                    nonEmptyCompared++
+                                    if (iou < minNonExemptIou) minNonExemptIou = iou
+                                }
+                            }
+                            renderResults.get(entry.id)[key] = stepRows
+
+                            if (entry.dsl1xLegacy) {
+                                const s1Legacy = (await renderCaseMasks(p1.page, entry.dsl1x, entry.effects1x, [], fixture.check.time, fixture.check.frame)).steps
+                                const s2Legacy = (await renderCaseMasks(
+                                    p2Legacy.page,
+                                    entry.dsl1xLegacy,
+                                    [],
+                                    [],
+                                    fixture.check.time,
+                                    fixture.check.frame,
+                                    { useLegacyShaders: true },
+                                )).steps
+                                assert.equal(
+                                    s1Legacy.length,
+                                    s2Legacy.length,
+                                    `${entry.id} (${key}) [shaders 1]: step count mismatch (${s1Legacy.length} vs ${s2Legacy.length})`,
+                                )
+                                const legacyRows = []
+                                for (let i = 0; i < s1Legacy.length; i++) {
+                                    assert.equal(
+                                        s1Legacy[i].renderer,
+                                        s2Legacy[i].renderer,
+                                        `${entry.id} (${key}) [shaders 1] step ${i}: renderer mismatch`,
+                                    )
+                                    const { inter, uni, iou } = maskIoU(s1Legacy[i].b64, s2Legacy[i].b64)
+                                    legacyRows.push({ renderer: s1Legacy[i].renderer, lit1: s1Legacy[i].lit, lit2: s2Legacy[i].lit, inter, uni, iou })
+                                    if (s1Legacy[i].lit > 0 || s2Legacy[i].lit > 0) {
+                                        legacyNonEmptyCompared++
+                                        if (iou < legacyMinIou) legacyMinIou = iou
+                                    }
+                                }
+                                legacyResults.get(entry.id)[key] = legacyRows
+                                legacyCasesCompared++
+                            }
+                        } finally {
+                            for (const cap of alignedSurfaces) alignedSurfaceBlobs.delete(cap.token)
                         }
                     }
                     assert.deepEqual(p1.errors, [], `${key} 1.x browser errors (cases ${offset}-${offset + chunk.length - 1})`)
@@ -588,6 +1062,8 @@ try {
             proofCases: proofResults.size,
             proofPoints: [...proofResults.values()].reduce((sum, n) => sum + n, 0),
             substitutions: Object.fromEntries(cases.map(entry => [entry.id, entry.substituted2x])),
+            surfaceAlignments: surfaceAlignmentReceipts,
+            surfaceMutations: surfaceMutationReceipts,
             summaries,
             problems,
             legacyProblems,

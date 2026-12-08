@@ -3346,9 +3346,7 @@
       "classicNoisedeck/shapeMixer",
       "classicNoisedeck/shapes3d"
     ],
-    "framing": [
-      "noisedeck/curated/blaster:qOZV9Q"
-    ],
+    "framing": [],
     "integerMath": [
       "classicNoisedeck/bitEffects",
       "classicNoisedeck/colorLab",
