@@ -269,29 +269,72 @@ window.compileAndRender = async (dsl) => {
         await page.waitForFunction(() => typeof window.compileAndRender === 'function')
 
         const programs = [
-            'search synth, filter\nsolid(color: #202020).fibers(density: 1, alpha: 1, seed: 1).write(o0)\nrender(o0)',
-            'search synth, filter\nsolid(color: #202020).scratches(density: 1, alpha: 1, seed: 2).write(o0)\nrender(o0)',
-            'search synth, filter\nsolid(color: #d0d0d0).strayHair(density: 1, alpha: 1, seed: 3).write(o0)\nrender(o0)',
+            { name: 'fibers', dsl: 'search synth, filter\nsolid(color: #202020).fibers(density: 1, alpha: 1, seed: 1).write(o0)\nrender(o0)' },
+            { name: 'scratches', dsl: 'search synth, filter\nsolid(color: #202020).scratches(density: 1, alpha: 1, seed: 2).write(o0)\nrender(o0)' },
+            { name: 'strayHair', dsl: 'search synth, filter\nsolid(color: #d0d0d0).strayHair(density: 1, alpha: 1, seed: 3).write(o0)\nrender(o0)' },
         ]
-        const samples = []
-        for (let i = 0; i < 9; i++) {
-            const backendName = await page.evaluate(d => window.compileAndRender(d), programs[i % programs.length])
+        // Warm up every overlay program once so initial shader compilation and
+        // pool allocation settle before measuring steady repeated compiles.
+        const warmupCompiles = programs.length
+        const measuredCompiles = programs.length * 4
+        for (let i = 0; i < warmupCompiles; i++) {
+            const backendName = await page.evaluate(d => window.compileAndRender(d), programs[i].dsl)
+            assert.equal(backendName, 'WebGL2')
+            sample()
+        }
+
+        const cycles = []
+        for (let i = 0; i < measuredCompiles; i++) {
+            const prog = programs[i % programs.length]
+            const backendName = await page.evaluate(d => window.compileAndRender(d), prog.dsl)
             assert.equal(backendName, 'WebGL2')
             const snap = sample()
-            if (snap) samples.push(snap.gpuMb)
+            assert.ok(snap, `repeated-compiles cycle ${i + 1}: missing RSS sample`)
+            cycles.push({ cycle: i + 1, effect: prog.name, gpuMb: snap.gpuMb, treeMb: snap.treeMb })
         }
-        const earlyGpuMb = samples[2]
-        const lateGpuMb = samples[samples.length - 1]
-        const growthMb = lateGpuMb - earlyGpuMb
+
+        const median = (values) => {
+            const sorted = [...values].sort((a, b) => a - b)
+            const mid = Math.floor(sorted.length / 2)
+            return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+        }
+        const gpuValues = cycles.map(c => c.gpuMb)
+        const minGpuMb = Math.min(...gpuValues)
+        const maxGpuMb = Math.max(...gpuValues)
+        const spanMb = maxGpuMb - minGpuMb
+        const half = Math.floor(gpuValues.length / 2)
+        const earlyMedianMb = median(gpuValues.slice(0, half))
+        const lateMedianMb = median(gpuValues.slice(half))
+        const medianDeltaMb = lateMedianMb - earlyMedianMb
+        const n = gpuValues.length
+        const meanX = (n - 1) / 2
+        const meanY = gpuValues.reduce((sum, v) => sum + v, 0) / n
+        let covXY = 0
+        let varX = 0
+        for (let i = 0; i < n; i++) {
+            const dx = i - meanX
+            covXY += dx * (gpuValues[i] - meanY)
+            varX += dx * dx
+        }
+        const slopeMbPerCompile = covXY / varX
+
         const elapsedSec = ((Date.now() - started) / 1000).toFixed(2)
+        const perCycleLog = cycles
+            .map(c => `#${c.cycle}(${c.effect}):gpu=${c.gpuMb.toFixed(1)}MB,tree=${c.treeMb.toFixed(1)}MB`)
+            .join(' ')
+        console.log(`  warmed cycles: ${perCycleLog}`)
         console.log(
             `PASS webgl2-1920x1080-repeated-compiles: elapsed=${elapsedSec}s ` +
-            `earlyGpu=${earlyGpuMb.toFixed(1)}MB lateGpu=${lateGpuMb.toFixed(1)}MB ` +
-            `growth=${growthMb.toFixed(1)}MB peakGpu=${peakGpuMb.toFixed(1)}MB peakTree=${peakTreeMb.toFixed(1)}MB`
+            `minGpu=${minGpuMb.toFixed(1)}MB maxGpu=${maxGpuMb.toFixed(1)}MB span=${spanMb.toFixed(1)}MB ` +
+            `earlyMed=${earlyMedianMb.toFixed(1)}MB lateMed=${lateMedianMb.toFixed(1)}MB ` +
+            `medDelta=${medianDeltaMb.toFixed(2)}MB slope=${slopeMbPerCompile.toFixed(3)}MB/compile ` +
+            `peakGpu=${peakGpuMb.toFixed(1)}MB peakTree=${peakTreeMb.toFixed(1)}MB`
         )
         assert.equal(capHit, false, `repeated-compiles hit hard ${HARD_TREE_CAP_MB} MB tree cap`)
         assert.ok(peakGpuMb < MAX_GPU_RSS_MB, `repeated-compiles GPU RSS peaked at ${peakGpuMb.toFixed(1)} MB (limit ${MAX_GPU_RSS_MB} MB)`)
-        assert.ok(growthMb < 64, `repeated-compiles GPU RSS grew by ${growthMb.toFixed(1)} MB across compiles`)
+        assert.ok(spanMb <= 16, `repeated-compiles GPU RSS span ${spanMb.toFixed(1)} MB exceeded 16 MB plateau bound`)
+        assert.ok(medianDeltaMb <= 6, `repeated-compiles GPU RSS late-vs-early median delta ${medianDeltaMb.toFixed(2)} MB exceeded 6 MB plateau bound`)
+        assert.ok(slopeMbPerCompile <= 0.5, `repeated-compiles GPU RSS trend ${slopeMbPerCompile.toFixed(3)} MB/compile exceeded 0.5 MB/compile plateau bound`)
     } finally {
         stopped = true
         clearInterval(timer)

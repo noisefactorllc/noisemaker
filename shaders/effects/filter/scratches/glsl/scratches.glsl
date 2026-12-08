@@ -8,18 +8,6 @@ uint nm_hash_u32(uint u) {
     return (word >> 22u) ^ word;
 }
 
-uvec3 nm_pcg3d(uvec3 v) {
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
-
 float nm_hash_to_unorm(uint h) {
     return float(h >> 8u) * (1.0 / 16777216.0);
 }
@@ -42,34 +30,9 @@ uniform vec2 fullResolution;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
-const float CELL_U = 0.14;
-const float CELL_V = 0.036;
+const float GRID_FREQ = 15.0;
+const float INV_U8 = 1.0 / 256.0;
 const float INV_U16 = 1.0 / 65536.0;
-
-float valueNoise2D(vec2 p, uint seedU) {
-    ivec2 i = nm_lattice_ivec2(p);
-    vec2 f = p - vec2(i);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    uint x0u = uint(i.x) * 374761393u;
-    uint x1u = uint(i.x + 1) * 374761393u;
-    uint y0u = uint(i.y) * 668265263u;
-    uint y1u = uint(i.y + 1) * 668265263u;
-    float a = nm_hash_to_unorm(nm_hash_u32(x0u ^ y0u ^ seedU));
-    float b = nm_hash_to_unorm(nm_hash_u32(x1u ^ y0u ^ seedU));
-    float c = nm_hash_to_unorm(nm_hash_u32(x0u ^ y1u ^ seedU));
-    float d = nm_hash_to_unorm(nm_hash_u32(x1u ^ y1u ^ seedU));
-    float m0 = a + (b - a) * u.x;
-    float m1 = c + (d - c) * u.x;
-    return m0 + (m1 - m0) * u.y;
-}
-
-vec2 segDistT(vec2 p, vec2 a, vec2 b) {
-    vec2 ab = b - a;
-    float denom = dot(ab, ab);
-    float t = denom > 1e-12 ? clamp(dot(p - a, ab) / denom, 0.0, 1.0) : 0.0;
-    vec2 d = p - (a + ab * t);
-    return vec2(dot(d, d), t);
-}
 
 void main() {
     ivec2 texSize = textureSize(inputTex, 0);
@@ -86,86 +49,80 @@ void main() {
     float px = 1.0 / minDim;
     vec2 p = (gl_FragCoord.xy + tileOffset) / minDim;
 
-    float halfWidth = 0.5 * max(0.75 * px, 1.0 / 1024.0);
+    float halfWidth = 0.5 * max(0.85 * px, 1.0 / 950.0);
     float aa = 0.75 * px;
-    float spawnProb = clamp(0.18 + clamp(density, 0.0, 1.0) * 0.72, 0.0, 1.0);
+    float maxDist = halfWidth + aa;
+    float maxDist2 = maxDist * maxDist;
+    float spawnProb = clamp(0.28 + clamp(density, 0.0, 1.0) * 0.70, 0.0, 1.0);
     uint baseSeed = nm_seed_u32(seed);
-    float invCellU = 1.0 / CELL_U;
-    float invCellV = 1.0 / CELL_V;
-    float maxV = 0.38 * CELL_V + halfWidth + aa;
+    float invGrid = 1.0 / GRID_FREQ;
+    float baseAngle = nm_hash_to_unorm(nm_hash_u32(baseSeed ^ 0x6c8e9cf5u)) * TAU;
 
     float scratchMask = 0.0;
 
-    for (int layer = 0; layer < 4; layer++) {
+    // Two 1x1 cell layers (2 cells/pixel total): layer 0 carries grain-aligned
+    // obedient scratches; layer 1 is rotated by an exact (0.8, 0.6) frame and
+    // carries unruly crossing scratches so no lattice pattern can appear.
+    for (int layer = 0; layer < 2; layer++) {
         uint layerSeed = baseSeed * 1000u + uint(layer) * 251u + 1u;
-        uint flowSeed = nm_hash_u32(layerSeed ^ 0x9e3779b9u);
-        float flowFreq = 2.0 + float(layerSeed % 3u);
-        float kink = 0.125 + float(layerSeed % 50u) / 400.0;
-        float duration = 2.0 + float(layerSeed % 3u);
-        bool isUnruly = (layer & 1) == 1;
+        uint ls = nm_hash_u32(layerSeed ^ 0x243f6a88u);
+        vec2 layerShift = vec2(float(ls & 0xffffu), float(ls >> 16u)) * INV_U16;
+        vec2 lp = layer == 1
+            ? vec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y)
+            : p;
 
-        float layerAngle = nm_hash_to_unorm(nm_hash_u32(layerSeed ^ 0x6c8e9cf5u)) * TAU;
-        vec2 dir = vec2(cos(layerAngle), sin(layerAngle));
-        vec2 perp = vec2(-dir.y, dir.x);
-
-        float flowVal = valueNoise2D(p * flowFreq, flowSeed);
-        float flowAng = clamp((flowVal - 0.5) * kink * TAU * 0.35, -0.14, 0.14);
-        float curveBend = clamp((flowVal - 0.5) * kink * TAU * 0.45, -0.14, 0.14);
-
-        uvec3 ls = nm_pcg3d(uvec3(layerSeed, 0x243f6a88u, 0x85a308d3u));
-        vec2 layerShift = vec2(nm_hash_to_unorm(ls.x), nm_hash_to_unorm(ls.y));
-
-        vec2 lp = vec2(dot(p, dir), dot(p, perp));
-        vec2 gp = vec2(lp.x * invCellU, lp.y * invCellV) + layerShift;
-        ivec2 baseCell = nm_lattice_ivec2(gp - vec2(0.5));
-
-        for (int dv = 0; dv <= 1; dv++) {
-            for (int du = 0; du <= 1; du++) {
-                ivec2 cell = baseCell + ivec2(du, dv);
-                uvec3 rA = nm_pcg3d(uvec3(uint(cell.x), uint(cell.y), layerSeed));
-                float rSpawn = float(rA.x & 0xffffu) * INV_U16;
-                if (rSpawn > spawnProb) {
-                    continue;
-                }
-
-                float rU = float(rA.y & 0xffffu) * INV_U16;
-                float rV = float(rA.y >> 16u) * INV_U16;
-                float midU = (float(cell.x) + 0.06 + 0.88 * rU - layerShift.x) * CELL_U;
-                float midV = (float(cell.y) + 0.10 + 0.80 * rV - layerShift.y) * CELL_V;
-
-                float rLen = float(rA.x >> 16u) * INV_U16;
-                float halfLen = clamp((0.04 + rLen * rLen * 0.38) * (0.68 + 0.10 * duration), 0.02, 0.42) * CELL_U;
-
-                float padU = halfLen + halfWidth + aa;
-                if (abs(lp.x - midU) > padU || abs(lp.y - midV) > maxV) {
-                    continue;
-                }
-
-                float rSlope = float(rA.z & 0xffffu) * INV_U16;
-                float rBend = float(rA.z >> 16u) * INV_U16;
-                float unrulyJitter = isUnruly ? (rSlope - 0.5) * 0.20 : 0.0;
-                float localSlope = clamp(flowAng + unrulyJitter, -0.20, 0.20);
-                float bend = clamp(curveBend + (rBend - 0.5) * 0.12, -0.18, 0.18);
-
-                // Small-angle polynomial tangent (|a| <= 0.38 rad), zero trig inside 2x2 loop
-                float a0 = localSlope - bend;
-                float a1 = localSlope + bend;
-                vec2 sMid = vec2(midU, midV);
-                vec2 d0 = vec2(1.0 - 0.5 * a0 * a0, clamp(a0, -0.22, 0.22)) * halfLen;
-                vec2 d1 = vec2(1.0 - 0.5 * a1 * a1, clamp(a1, -0.22, 0.22)) * halfLen;
-                vec2 sStart = sMid - d0;
-                vec2 sEnd = sMid + d1;
-
-                vec2 dt0 = segDistT(lp, sStart, sMid);
-                vec2 dt1 = segDistT(lp, sMid, sEnd);
-                bool useFirst = dt0.x <= dt1.x;
-                float d2 = useFirst ? dt0.x : dt1.x;
-                float u = useFirst ? (dt0.y * 0.5) : (0.5 + dt1.y * 0.5);
-                float exposure = min(1.0, (1.0 - abs(1.0 - 2.0 * u)) * 1.2);
-                float cov = (1.0 - smoothstep(max(halfWidth - aa, 0.0), halfWidth + aa, sqrt(d2))) * exposure;
-                scratchMask = max(scratchMask, cov);
-            }
+        vec2 gp = lp * GRID_FREQ + layerShift;
+        ivec2 cell = nm_lattice_ivec2(gp);
+        uint cellKey = (uint(cell.x) * 374761393u) ^ (uint(cell.y) * 668265263u) ^ layerSeed;
+        uint h0 = nm_hash_u32(cellKey);
+        float rSpawn = float(h0 & 0xffu) * INV_U8;
+        if (rSpawn > spawnProb) {
+            continue;
         }
+
+        float rLen = float((h0 >> 8u) & 0xffu) * INV_U8;
+        float rJx = float((h0 >> 16u) & 0xffu) * INV_U8;
+        float rJy = float(h0 >> 24u) * INV_U8;
+
+        float haloCell = maxDist * GRID_FREQ;
+        float maxHalfCell = max((0.49 - haloCell) / 1.06, 0.04);
+        float halfLenCell = min(0.12 + 0.30 * rLen, maxHalfCell);
+        float margin = halfLenCell * 1.06 + haloCell;
+        float span = max(1.0 - 2.0 * margin, 0.0);
+        vec2 pMid = (vec2(cell) + vec2(margin + span * rJx, margin + span * rJy) - layerShift) * invGrid;
+
+        float halfLen = halfLenCell * invGrid;
+        float reach = halfLen * 1.06 + maxDist;
+        vec2 dp = lp - pMid;
+        if (dot(dp, dp) > reach * reach) {
+            continue;
+        }
+
+        uint h1 = nm_hash_u32(h0 ^ 0x85ebca6bu);
+        float rAng = float(h1 & 0xffffu) * INV_U16;
+        float rBend = float(h1 >> 16u) * INV_U16;
+        float ang = layer == 1
+            ? (baseAngle + (rAng - 0.5) * TAU)
+            : (baseAngle + (rAng - 0.5) * 0.55);
+        float bendRatio = (rBend - 0.5) * 0.24;
+
+        vec2 dir = vec2(cos(ang), sin(ang));
+        float lu = abs(dp.x * dir.x + dp.y * dir.y);
+        float lv = -dp.x * dir.y + dp.y * dir.x;
+        float segX = halfLen * (1.0 - 0.22 * bendRatio * bendRatio);
+        float segY = halfLen * bendRatio;
+        float denom = segX * segX + segY * segY;
+        float t = clamp((lu * segX + lv * segY) / max(denom, 1e-12), 0.0, 1.0);
+        float dxSeg = lu - segX * t;
+        float dySeg = lv - segY * t;
+        float d2 = dxSeg * dxSeg + dySeg * dySeg;
+        if (d2 >= maxDist2) {
+            continue;
+        }
+
+        float exposure = min(1.0, (1.0 - t) * 1.6);
+        float cov = (1.0 - smoothstep(max(halfWidth - aa, 0.0), maxDist, sqrt(d2))) * exposure;
+        scratchMask = max(scratchMask, cov);
     }
 
     float scratchStrength = clamp(scratchMask * alpha, 0.0, 1.0);
