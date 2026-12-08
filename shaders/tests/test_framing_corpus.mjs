@@ -15,10 +15,14 @@
 //       same 3D pixels per renderer call with IoU >= 0.98, requiring non-empty
 //       coverage on every non-empty-planned renderer call;
 //   (c) for every case carrying `stateSizeInputs`, also rendering the original
-//       written `stateSize` program on pinned 1.5.0 and under the `shaders 1`
-//       legacy edition on the 2.x runtime (using the same verified pinned 1.5.0
-//       delivery via `legacyShadersProvider`) matches 1.5.0 coverage with
-//       IoU >= 0.98 across all backends and resolutions.
+//       written `stateSize` program on pinned 1.5.0 (with matching explicit
+//       downstream `stateSize` supplied ONLY on the isolated 1.5.0 reference
+//       so 1.5.0 renders at the authored emitter size instead of split-brain
+//       256x256) and unmodified under the `shaders 1` edition on the 2.x
+//       runtime (using the same verified pinned 1.5.0 delivery via
+//       `legacyShadersProvider`) matches 1.5.0 coverage with IoU >= 0.98 and
+//       passes independent expected-membership GPU dimension and inheritance
+//       audits across all backends and resolutions.
 //
 // Coverage is extracted directly from each 3D renderer's own GPU surface before
 // downstream 2D filters:
@@ -44,6 +48,11 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { readDefinitionJson } from '../../scripts/lib/portable-catalog.mjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
+import {
+    applyLegacy1xReferenceStateSize,
+    auditInheritedParticleStateSize,
+    validateLegacy1xReferenceStateSize,
+} from '../../scripts/lib/legacy-statesize-ref.mjs'
 import { readW25Waves } from '../../scripts/lib/w25-waves.mjs'
 import { lex } from '../src/lang/lexer.js'
 import { parse } from '../src/lang/parser.js'
@@ -187,6 +196,20 @@ try {
         })
         const dsl2xAst = parse(lex(dsl2x))
         const dsl1xLegacy = entry.stateSizeInputs?.length ? addShaders1Pragma(dsl1x) : null
+        let dsl1xLegacyRef = null
+        let legacyExpectedEmitters = null
+        if (entry.stateSizeInputs?.length) {
+            const rewritten = applyLegacy1xReferenceStateSize(dsl1x, {
+                emitterLines: entry.stateSizeInputs.map(item => item.line),
+            })
+            assert.deepEqual(
+                validateLegacy1xReferenceStateSize(dsl1x, rewritten.dsl),
+                [],
+                `${entry.ids[0].id}: invalid isolated 1.5.0 reference stateSize rewrite`,
+            )
+            dsl1xLegacyRef = rewritten.dsl
+            legacyExpectedEmitters = rewritten.emitters
+        }
         const effectsFor = byFunc => {
             const caseEffects = new Set()
             for (const source of [dsl1xRaw, dsl2x]) {
@@ -223,6 +246,8 @@ try {
             dsl1xFraming,
             dsl2x,
             dsl1xLegacy,
+            dsl1xLegacyRef,
+            legacyExpectedEmitters,
         }
     })
     for (const entry of cases) {
@@ -372,7 +397,7 @@ try {
             const coreUrl = line === '1.x'
                 ? `${baseUrl}${prefix}${refCoreRelative}`
                 : `${baseUrl}/shaders/src/index.js`
-            const [{ CanvasRenderer }, lifecycle] = await Promise.all([
+            const [{ CanvasRenderer, getEffect }, lifecycle] = await Promise.all([
                 import(coreUrl),
                 import(`${baseUrl}/shaders/tests/framing-corpus-lifecycle.mjs`),
             ])
@@ -543,6 +568,7 @@ try {
                 baseUrl,
                 surfacePrefix,
                 lifecycle,
+                getEffect,
                 sha256Hex,
                 inspectRgba16fRange,
                 readRawRgba16f,
@@ -702,9 +728,9 @@ try {
         }, { dsl, caseEffects, surfaceInputs, renderTime, expectedFrame, tokenPrefix, refMeta })
     }
 
-    async function renderCaseMasks(page, dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, { useLegacyShaders = false, alignedSurfaces = [] } = {}) {
-        return page.evaluate(async ({ dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders, alignedSurfaces }) => {
-            const { line, backend, baseUrl, surfacePrefix, lifecycle, createCaseRenderer, sha256Hex, uploadRawRgba16f } = window.__framingHost
+    async function renderCaseMasks(page, dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, { useLegacyShaders = false, alignedSurfaces = [], captureParticleAudit = false } = {}) {
+        return page.evaluate(async ({ dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders, alignedSurfaces, captureParticleAudit }) => {
+            const { line, backend, baseUrl, surfacePrefix, lifecycle, getEffect, createCaseRenderer, sha256Hex, uploadRawRgba16f } = window.__framingHost
             let targetSteps = null
             const surfaceBindings = []
             const boundPasses = []
@@ -828,10 +854,104 @@ try {
                         }
                         steps.push({ renderer: info.func, lit, b64: btoa(bin) })
                     }
-                    return { steps, surfaceBindings }
+                    let particleSnapshot = null
+                    if (captureParticleAudit) {
+                        const graph = renderer.pipeline.graph
+                        const cloneDim = d => (d && typeof d === 'object' ? { param: d.param ?? null, default: d.default ?? null } : d ?? null)
+                        const cloneDefTextures = texMap => {
+                            const out = {}
+                            for (const [tk, ts] of Object.entries(texMap || {})) {
+                                if (ts && typeof ts === 'object') {
+                                    out[tk] = { width: cloneDim(ts.width), height: cloneDim(ts.height) }
+                                }
+                            }
+                            return out
+                        }
+                        const activeDefs = {}
+                        if (graph.effectRegistry instanceof Map && graph.effectRegistry.size > 0) {
+                            for (const [k, def] of graph.effectRegistry.entries()) {
+                                if (def && typeof def === 'object') {
+                                    activeDefs[k] = { func: def.func || null, textures: cloneDefTextures(def.textures) }
+                                }
+                            }
+                        } else {
+                            if (renderer._loadedEffects instanceof Map) {
+                                for (const [k, entry] of renderer._loadedEffects.entries()) {
+                                    const def = entry?.instance || entry
+                                    if (def && typeof def === 'object' && !activeDefs[k]) {
+                                        activeDefs[k] = { func: def.func || null, textures: cloneDefTextures(def.textures) }
+                                    }
+                                }
+                            }
+                            if (typeof getEffect === 'function') {
+                                for (const p of graph.passes || []) {
+                                    const key = p.effectKey || p.effectFunc
+                                    if (key && !activeDefs[key]) {
+                                        const def = getEffect(key) || (p.effectFunc ? getEffect(p.effectFunc) : null)
+                                        if (def && typeof def === 'object') {
+                                            activeDefs[key] = { func: def.func || null, textures: cloneDefTextures(def.textures) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        const texEntries = graph.textures instanceof Map ? [...graph.textures.entries()] : Object.entries(graph.textures || {})
+                        const textures = {}
+                        for (const [k, ts] of texEntries) {
+                            textures[k] = ts && typeof ts === 'object' ? { width: cloneDim(ts.width), height: cloneDim(ts.height) } : null
+                        }
+                        const backendTextures = {}
+                        for (const [k, t] of b.textures.entries()) {
+                            backendTextures[k] = { width: t?.width ?? null, height: t?.height ?? null }
+                        }
+                        const surfaces = {}
+                        if (renderer.pipeline.surfaces instanceof Map) {
+                            for (const [k, s] of renderer.pipeline.surfaces.entries()) {
+                                surfaces[k] = { read: s?.read ?? null }
+                            }
+                        }
+                        const frameReadTextures = renderer.pipeline.frameReadTextures instanceof Map
+                            ? Object.fromEntries(renderer.pipeline.frameReadTextures.entries())
+                            : {}
+                        const clonePrimitiveUniforms = u => {
+                            const out = {}
+                            for (const [k, v] of Object.entries(u || {})) {
+                                if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string' || v === null) {
+                                    out[k] = v
+                                }
+                            }
+                            return out
+                        }
+                        const cloneStringMap = m => {
+                            const out = {}
+                            for (const [k, v] of Object.entries(m || {})) {
+                                if (typeof v === 'string') out[k] = v
+                            }
+                            return out
+                        }
+                        particleSnapshot = {
+                            passes: (graph.passes || []).map(p => ({
+                                id: p.id,
+                                nodeId: p.nodeId,
+                                stateId: p.stateId || null,
+                                effectKey: p.effectKey || null,
+                                effectFunc: p.effectFunc || null,
+                                inheritsStateSize: p.inheritsStateSize === true,
+                                uniforms: clonePrimitiveUniforms(p.uniforms),
+                                inputs: cloneStringMap(p.inputs),
+                                outputs: cloneStringMap(p.outputs),
+                            })),
+                            textures,
+                            backendTextures,
+                            surfaces,
+                            frameReadTextures,
+                            activeDefs,
+                        }
+                    }
+                    return { steps, surfaceBindings, particleSnapshot }
                 },
             })
-        }, { dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders, alignedSurfaces })
+        }, { dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders, alignedSurfaces, captureParticleAudit })
     }
 
     async function verifySurfaceAlignmentMutations(p2Page, entry, s1Steps, alignedSurfaces, key) {
@@ -980,16 +1100,46 @@ try {
                             renderResults.get(entry.id)[key] = stepRows
 
                             if (entry.dsl1xLegacy) {
-                                const s1Legacy = (await renderCaseMasks(p1.page, entry.dsl1x, entry.effects1x, [], fixture.check.time, fixture.check.frame)).steps
-                                const s2Legacy = (await renderCaseMasks(
+                                const r1Legacy = await renderCaseMasks(
+                                    p1.page,
+                                    entry.dsl1xLegacyRef,
+                                    entry.effects1x,
+                                    [],
+                                    fixture.check.time,
+                                    fixture.check.frame,
+                                    { captureParticleAudit: true },
+                                )
+                                const r2Legacy = await renderCaseMasks(
                                     p2Legacy.page,
                                     entry.dsl1xLegacy,
                                     [],
                                     [],
                                     fixture.check.time,
                                     fixture.check.frame,
-                                    { useLegacyShaders: true },
-                                )).steps
+                                    { useLegacyShaders: true, captureParticleAudit: true },
+                                )
+                                const refAudit = auditInheritedParticleStateSize({
+                                    ...r1Legacy.particleSnapshot,
+                                    expectedEmitters: entry.legacyExpectedEmitters,
+                                    requireInheritsFlag: false,
+                                })
+                                assert.equal(
+                                    refAudit.ok,
+                                    true,
+                                    `${entry.id} (${key}) [1.5.0 ref stateSize audit]: ${refAudit.problems.join('; ')}`,
+                                )
+                                const candAudit = auditInheritedParticleStateSize({
+                                    ...r2Legacy.particleSnapshot,
+                                    expectedEmitters: entry.legacyExpectedEmitters,
+                                    requireInheritsFlag: true,
+                                })
+                                assert.equal(
+                                    candAudit.ok,
+                                    true,
+                                    `${entry.id} (${key}) [shaders 1 stateSize audit]: ${candAudit.problems.join('; ')}`,
+                                )
+                                const s1Legacy = r1Legacy.steps
+                                const s2Legacy = r2Legacy.steps
                                 assert.equal(
                                     s1Legacy.length,
                                     s2Legacy.length,

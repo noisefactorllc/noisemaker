@@ -1,0 +1,659 @@
+/**
+ * Shared helpers for verifying unconditional downstream particle `stateSize`
+ * inheritance across P3 (`test_shaders_pragma_p3_render.mjs`) and framing
+ * (`test_framing_corpus.mjs`):
+ *
+ *   1. `applyLegacy1xReferenceStateSize`: on an isolated 1.x reference program
+ *      ONLY, injects matching explicit downstream `stateSize: <N>` kwargs into
+ *      legacy 1.x behaviors whose hidden default would otherwise overwrite an
+ *      upstream `pointsEmit(stateSize: ...)` value. Leaves `pointsEmit`, non-
+ *      clobbered emitters, and the unmodified 2.x / `shaders 1` program intact.
+ *   2. `validateLegacy1xReferenceStateSize`: fail-closed AST validator proving
+ *      a rewritten 1.x reference changed ONLY matching downstream `stateSize`
+ *      arguments (rejecting wrong sizes, `pointsEmit` edits, `x256`
+ *      normalization, or any other argument edit).
+ *   3. `auditInheritedParticleStateSize`: independent expected-membership audit
+ *      that enumerates expected downstream passes from chain topology (never
+ *      filtering by `pass.inheritsStateSize`) and expected `stateSize` textures
+ *      from the active edition's loaded effect definitions (never filtering by
+ *      `spec.width.param.startsWith('stateSize_')`), then asserts complete
+ *      membership, flags, uniforms, scoped params, and actual GPU dimensions.
+ */
+import { lex } from '../../shaders/src/lang/lexer.js'
+import { parse } from '../../shaders/src/lang/parser.js'
+
+export const STATE_SIZE_VALUE_BY_TOKEN = Object.freeze({
+    x64: 64,
+    x128: 128,
+    x256: 256,
+    x512: 512,
+    x1024: 1024,
+    x2048: 2048,
+    64: 64,
+    128: 128,
+    256: 256,
+    512: 512,
+    1024: 1024,
+    2048: 2048,
+})
+
+// Legacy 1.x downstream particle behaviors that declared a hidden `stateSize`
+// global whose default overwrote `pipelineUniforms.stateSize`.
+export const LEGACY_1X_STATE_SIZE_DEFAULTS = Object.freeze({
+    attractor: 256,
+    buddhabrot: 512,
+    dla: 256,
+    flow: 256,
+    life: 256,
+    physical: 256,
+})
+
+export const PARTICLE_DOWNSTREAM_EFFECTS = Object.freeze(new Set([
+    'attractor',
+    'buddhabrot',
+    'dla',
+    'flock',
+    'flow',
+    'heightGrid',
+    'hydraulic',
+    'lenia',
+    'life',
+    'physarum',
+    'physical',
+    'pointsRender',
+    'pointsBillboardRender',
+]))
+
+function baseEffectName(name) {
+    if (typeof name !== 'string') return ''
+    return name.includes('.') ? name.split('.').pop() : name
+}
+
+function isSkippedCall(call) {
+    return call?.kwargs?._skip?.type === 'Boolean' && call.kwargs._skip.value === true
+}
+
+function walkPlanCalls(node, out = []) {
+    if (!node || typeof node !== 'object') return out
+    if (Array.isArray(node)) {
+        for (const item of node) walkPlanCalls(item, out)
+        return out
+    }
+    if (node.type === 'Call') {
+        out.push(node)
+        return out
+    }
+    for (const [key, value] of Object.entries(node)) {
+        if (key === 'kwargs' || key === 'args' || key === 'loc') continue
+        walkPlanCalls(value, out)
+    }
+    return out
+}
+
+function lineColToOffset(text, line, col) {
+    let currentLine = 1
+    for (let i = 0; i < text.length; i++) {
+        if (currentLine === line) return i + (col - 1)
+        if (text[i] === '\n') currentLine++
+    }
+    return text.length
+}
+
+function parseStateSizeArg(arg) {
+    let token = null
+    if (arg?.type === 'Ident') token = arg.name
+    else if (arg?.type === 'Number') token = String(arg.value)
+    if (token !== null && Object.hasOwn(STATE_SIZE_VALUE_BY_TOKEN, token)) {
+        return { token, value: STATE_SIZE_VALUE_BY_TOKEN[token] }
+    }
+    return { token, value: null }
+}
+
+/**
+ * Enumerate every `pointsEmit` pipeline segment in execution order from `ast`.
+ */
+export function findParticleEmitterSegments(ast) {
+    const segments = []
+    for (let planIndex = 0; planIndex < (ast.plans || []).length; planIndex++) {
+        const calls = walkPlanCalls(ast.plans[planIndex])
+        let current = null
+        for (const call of calls) {
+            if (isSkippedCall(call)) continue
+            const base = baseEffectName(call.name)
+            if (base === 'pointsEmit') {
+                const parsed = parseStateSizeArg(call.kwargs?.stateSize)
+                current = {
+                    planIndex,
+                    emitterLine: call.loc?.line ?? null,
+                    writtenToken: parsed.token,
+                    writtenValue: parsed.value ?? 256,
+                    call,
+                    downstreamCalls: [],
+                }
+                segments.push(current)
+            } else if (current && PARTICLE_DOWNSTREAM_EFFECTS.has(base)) {
+                current.downstreamCalls.push({
+                    call,
+                    base,
+                    line: call.loc?.line ?? null,
+                })
+            }
+        }
+    }
+    return segments
+}
+
+/**
+ * Inject explicit matching downstream `stateSize: <N>` kwargs into clobbering
+ * legacy 1.x particle behavior calls for an isolated 1.x reference program.
+ *
+ * Leaves `pointsEmit`, non-clobbered emitters, and any call that already
+ * specifies `stateSize` untouched. Validates the rewritten DSL fail-closed
+ * before returning.
+ */
+export function applyLegacy1xReferenceStateSize(dsl, { emitterLines = null } = {}) {
+    if (typeof dsl !== 'string' || !dsl.trim()) {
+        throw new Error('applyLegacy1xReferenceStateSize requires a non-empty DSL string')
+    }
+    const tokens = lex(dsl)
+    const ast = parse(tokens)
+    const segments = findParticleEmitterSegments(ast)
+    const allowedLines = emitterLines ? new Set(emitterLines) : null
+    if (allowedLines) {
+        const present = new Set(segments.map((s) => s.emitterLine))
+        for (const line of allowedLines) {
+            if (!present.has(line)) {
+                throw new Error(`Expected pointsEmit on line ${line} not found in program`)
+            }
+        }
+    }
+
+    const tokOffsets = tokens.map((t) => (t.line ? lineColToOffset(dsl, t.line, t.col) : -1))
+    const edits = []
+
+    for (const segment of segments) {
+        if (allowedLines && !allowedLines.has(segment.emitterLine)) continue
+        let segmentEdits = 0
+        for (const step of segment.downstreamCalls) {
+            if (!Object.hasOwn(LEGACY_1X_STATE_SIZE_DEFAULTS, step.base)) continue
+            if (segment.writtenValue === LEGACY_1X_STATE_SIZE_DEFAULTS[step.base]) continue
+            if (step.call.kwargs?.stateSize !== undefined) continue
+
+            const callStart = lineColToOffset(dsl, step.call.loc.line, step.call.loc.col)
+            let lpIdx = -1
+            for (let i = 0; i < tokens.length; i++) {
+                if (tokOffsets[i] >= callStart && tokens[i].type === 'LPAREN') {
+                    lpIdx = i
+                    break
+                }
+            }
+            if (lpIdx < 0) {
+                throw new Error(`Could not locate '(' for ${step.base} at line ${step.line}`)
+            }
+            let depth = 0
+            let rpIdx = -1
+            for (let i = lpIdx; i < tokens.length; i++) {
+                if (tokens[i].type === 'LPAREN') depth++
+                else if (tokens[i].type === 'RPAREN') {
+                    depth--
+                    if (depth === 0) {
+                        rpIdx = i
+                        break
+                    }
+                }
+            }
+            if (rpIdx <= lpIdx) {
+                throw new Error(`Could not locate matching ')' for ${step.base} at line ${step.line}`)
+            }
+
+            const rpOffset = tokOffsets[rpIdx]
+            const prevTok = tokens[rpIdx - 1]
+            let insert
+            if (rpIdx === lpIdx + 1) {
+                insert = `stateSize: ${segment.writtenValue}`
+            } else if (prevTok.type === 'COMMA') {
+                insert = ` stateSize: ${segment.writtenValue}`
+            } else {
+                insert = `, stateSize: ${segment.writtenValue}`
+            }
+
+            edits.push({
+                offset: rpOffset,
+                insert,
+                effect: step.base,
+                line: step.line,
+                emitterLine: segment.emitterLine,
+                stateSize: segment.writtenValue,
+            })
+            segmentEdits++
+        }
+        if (allowedLines && segmentEdits === 0) {
+            throw new Error(
+                `pointsEmit on line ${segment.emitterLine} (stateSize=${segment.writtenValue}) has no clobbering downstream 1.x behavior to match`,
+            )
+        }
+    }
+
+    if (edits.length === 0) {
+        return { dsl, edits: [], emitters: segments.map((s) => ({ line: s.emitterLine, stateSize: s.writtenValue })) }
+    }
+
+    edits.sort((a, b) => b.offset - a.offset)
+    let out = dsl
+    for (const edit of edits) {
+        out = out.slice(0, edit.offset) + edit.insert + out.slice(edit.offset)
+    }
+
+    const problems = validateLegacy1xReferenceStateSize(dsl, out)
+    if (problems.length > 0) {
+        throw new Error(`Legacy 1.x reference stateSize validation failed:\n${problems.join('\n')}`)
+    }
+
+    return {
+        dsl: out,
+        edits: edits.reverse(),
+        emitters: segments.map((s) => ({ line: s.emitterLine, stateSize: s.writtenValue })),
+    }
+}
+
+function stripLocs(node) {
+    if (node === null || typeof node !== 'object') return node
+    if (Array.isArray(node)) return node.map(stripLocs)
+    const out = {}
+    for (const [k, v] of Object.entries(node)) {
+        if (k === 'loc') continue
+        out[k] = stripLocs(v)
+    }
+    return out
+}
+
+/**
+ * Fail-closed validator proving `candidateRefDsl` differs from `originalDsl`
+ * ONLY by adding matching explicit downstream `stateSize: <emitterSize>` kwargs
+ * on legacy 1.x clobbering behaviors. Rejects any edit to `pointsEmit` (e.g.
+ * x256 normalization), any mismatched `stateSize` value, or any other change.
+ */
+export function validateLegacy1xReferenceStateSize(originalDsl, candidateRefDsl, { requireChange = true } = {}) {
+    const problems = []
+    let origAst
+    let candAst
+    try {
+        origAst = parse(lex(originalDsl))
+    } catch (err) {
+        return [`originalDsl failed to parse: ${err.message}`]
+    }
+    try {
+        candAst = parse(lex(candidateRefDsl))
+    } catch (err) {
+        return [`candidateRefDsl failed to parse: ${err.message}`]
+    }
+
+    // Compare every non-plan top-level AST directive/property (shaders, namespace, render, gamut, etc.)
+    const topKeys = new Set([...Object.keys(origAst), ...Object.keys(candAst)])
+    for (const key of topKeys) {
+        if (key === 'plans' || key === 'loc') continue
+        if (JSON.stringify(stripLocs(origAst[key])) !== JSON.stringify(stripLocs(candAst[key]))) {
+            problems.push(`top-level AST property '${key}' changed`)
+        }
+    }
+
+    const origPlans = origAst.plans || []
+    const candPlans = candAst.plans || []
+    if (origPlans.length !== candPlans.length) {
+        problems.push(`plan count changed (${origPlans.length} -> ${candPlans.length})`)
+        return problems
+    }
+
+    let addedCount = 0
+    const validatedAdded = []
+    for (let p = 0; p < origPlans.length; p++) {
+        const origPlanKeys = new Set([...Object.keys(origPlans[p]), ...Object.keys(candPlans[p])])
+        for (const pk of origPlanKeys) {
+            if (pk === 'chain' || pk === 'loc') continue
+            if (JSON.stringify(stripLocs(origPlans[p][pk])) !== JSON.stringify(stripLocs(candPlans[p][pk]))) {
+                problems.push(`plan ${p}: property '${pk}' changed`)
+            }
+        }
+        const origCalls = walkPlanCalls(origPlans[p])
+        const candCalls = walkPlanCalls(candPlans[p])
+        if (origCalls.length !== candCalls.length) {
+            problems.push(`plan ${p}: call count changed (${origCalls.length} -> ${candCalls.length})`)
+            continue
+        }
+        let activeEmitterSize = null
+        for (let i = 0; i < origCalls.length; i++) {
+            const oc = origCalls[i]
+            const cc = candCalls[i]
+            if (oc.name !== cc.name) {
+                problems.push(`plan ${p} call ${i}: effect changed (${oc.name} -> ${cc.name})`)
+                continue
+            }
+            const base = baseEffectName(oc.name)
+            const origArgs = JSON.stringify(stripLocs(oc.args || []))
+            const candArgs = JSON.stringify(stripLocs(cc.args || []))
+            if (origArgs !== candArgs) {
+                problems.push(`plan ${p} call ${i} (${base}): positional arguments changed`)
+            }
+            const oKw = oc.kwargs || {}
+            const cKw = cc.kwargs || {}
+            if (base === 'pointsEmit') {
+                if (JSON.stringify(stripLocs(oKw)) !== JSON.stringify(stripLocs(cKw))) {
+                    problems.push(`plan ${p} call ${i} (pointsEmit): pointsEmit arguments must not be modified`)
+                }
+                if (!isSkippedCall(oc)) {
+                    activeEmitterSize = parseStateSizeArg(oKw.stateSize).value ?? 256
+                }
+                continue
+            }
+            for (const key of new Set([...Object.keys(oKw), ...Object.keys(cKw)])) {
+                const oHas = Object.hasOwn(oKw, key)
+                const cHas = Object.hasOwn(cKw, key)
+                if (key === 'stateSize' && !oHas && cHas) {
+                    if (isSkippedCall(oc)) {
+                        problems.push(`plan ${p} call ${i} (${base}): cannot add stateSize to skipped (_skip: true) call`)
+                        continue
+                    }
+                    if (activeEmitterSize === null) {
+                        problems.push(`plan ${p} call ${i} (${base}): added stateSize outside a pointsEmit segment`)
+                        continue
+                    }
+                    if (!Object.hasOwn(LEGACY_1X_STATE_SIZE_DEFAULTS, base)) {
+                        problems.push(`plan ${p} call ${i} (${base}): added stateSize on non-clobbering effect`)
+                        continue
+                    }
+                    const parsed = parseStateSizeArg(cKw.stateSize)
+                    if (parsed.value !== activeEmitterSize) {
+                        problems.push(
+                            `plan ${p} call ${i} (${base}): reference stateSize=${parsed.token ?? JSON.stringify(cKw.stateSize)} does not match emitter stateSize=${activeEmitterSize}`,
+                        )
+                        continue
+                    }
+                    addedCount++
+                    validatedAdded.push({ planIndex: p, callIndex: i })
+                } else if (oHas !== cHas || JSON.stringify(stripLocs(oKw[key])) !== JSON.stringify(stripLocs(cKw[key]))) {
+                    problems.push(`plan ${p} call ${i} (${base}): non-stateSize argument '${key}' changed`)
+                }
+            }
+        }
+    }
+
+    // Whole-AST structural equality check after stripping only the validated stateSize additions
+    if (problems.length === 0) {
+        const strippedCand = structuredClone(candAst)
+        for (const { planIndex, callIndex } of validatedAdded) {
+            const origCall = walkPlanCalls(origAst.plans[planIndex])[callIndex]
+            const candCall = walkPlanCalls(strippedCand.plans[planIndex])[callIndex]
+            delete candCall.kwargs.stateSize
+            if (origCall.kwargs === undefined && Object.keys(candCall.kwargs).length === 0) {
+                delete candCall.kwargs
+            }
+        }
+        if (JSON.stringify(stripLocs(origAst)) !== JSON.stringify(stripLocs(strippedCand))) {
+            problems.push('candidateRefDsl differs from originalDsl outside allowed matching downstream stateSize kwargs')
+        }
+    }
+
+    if (requireChange && addedCount === 0 && problems.length === 0) {
+        problems.push('expected at least one matching downstream stateSize injection on 1.x reference')
+    }
+    return problems
+}
+
+function lookupActiveEffectDef(activeDefs, effectKey, effectFunc) {
+    if (!activeDefs) return null
+    const get = (k) => (activeDefs instanceof Map ? activeDefs.get(k) : activeDefs[k])
+    if (effectKey && get(effectKey)) return get(effectKey)
+    if (effectFunc && get(effectFunc)) return get(effectFunc)
+    const keys = activeDefs instanceof Map ? [...activeDefs.keys()] : Object.keys(activeDefs)
+    for (const key of keys) {
+        const def = get(key)
+        if (def && (def.func === effectFunc || key.endsWith(`/${effectFunc}`) || key.endsWith(`.${effectFunc}`))) {
+            return def
+        }
+    }
+    return null
+}
+
+function resolveTextureEntry(textures, key) {
+    if (!textures) return undefined
+    return textures instanceof Map ? textures.get(key) : textures[key]
+}
+
+function listTextureKeys(textures) {
+    if (!textures) return []
+    return textures instanceof Map ? [...textures.keys()] : Object.keys(textures)
+}
+
+function resolveGpuTexture(texId, backendTextures, surfaces, frameReadTextures) {
+    const getTex = (k) => (backendTextures instanceof Map ? backendTextures.get(k) : backendTextures?.[k])
+    if (getTex(texId)) return { resolvedId: texId, gpuTex: getTex(texId) }
+    const surfName = texId.startsWith('global_') ? texId.slice(7) : texId
+    const readTex = frameReadTextures instanceof Map ? frameReadTextures.get(surfName) : frameReadTextures?.[surfName]
+    if (readTex && getTex(readTex)) return { resolvedId: readTex, gpuTex: getTex(readTex) }
+    const surf = surfaces instanceof Map ? surfaces.get(surfName) : surfaces?.[surfName]
+    if (surf?.read && getTex(surf.read)) return { resolvedId: surf.read, gpuTex: getTex(surf.read) }
+    return { resolvedId: texId, gpuTex: null }
+}
+
+/**
+ * Independent expected-membership audit of unconditional downstream particle
+ * `stateSize` inheritance.
+ *
+ * Never filters passes by `pass.inheritsStateSize` and never filters textures
+ * by `spec.width.param.startsWith('stateSize_')`. Instead:
+ *   - Enumerates every `pointsEmit` pipeline segment from `passes` in execution
+ *     order and asserts exact emitter count and authored `stateSize`.
+ *   - Enumerates every downstream particle pass in each segment by effect
+ *     identity (`PARTICLE_DOWNSTREAM_EFFECTS`) and asserts `inheritsStateSize`,
+ *     `uniforms.stateSize`, and `uniforms['stateSize_' + emitNodeId]`.
+ *   - Derives every expected `stateSize` texture from the active edition's
+ *     loaded effect definitions (`activeDefs`), locates its virtual texture
+ *     from the step's bound pass inputs/outputs or node prefix, and asserts
+ *     exact scoped param binding and actual GPU dimensions `expectedSize x expectedSize`.
+ */
+export function auditInheritedParticleStateSize({
+    passes,
+    textures,
+    backendTextures,
+    surfaces = null,
+    frameReadTextures = null,
+    expectedEmitters,
+    activeDefs,
+    requireInheritsFlag = true,
+}) {
+    const problems = []
+    if (!Array.isArray(passes) || passes.length === 0) {
+        return { ok: false, problems: ['graph has no passes'], auditedEmitters: 0, auditedPasses: 0, auditedTextures: 0 }
+    }
+    if (!Array.isArray(expectedEmitters) || expectedEmitters.length === 0) {
+        return { ok: false, problems: ['expectedEmitters must be a non-empty array'], auditedEmitters: 0, auditedPasses: 0, auditedTextures: 0 }
+    }
+
+    // 1. Partition passes into emitter segments by effect identity (never inheritsStateSize).
+    const segments = []
+    let current = null
+    for (const pass of passes) {
+        const func = baseEffectName(pass.effectFunc || pass.effectKey || '')
+        if (func === 'pointsEmit') {
+            if (!current || current.emitterNodeId !== pass.nodeId) {
+                current = {
+                    emitterNodeId: pass.nodeId,
+                    emitterStateId: pass.stateId || pass.nodeId,
+                    emitterPasses: [],
+                    downstreamPasses: [],
+                    stepsByNode: new Map(),
+                }
+                segments.push(current)
+            }
+            current.emitterPasses.push(pass)
+            if (!current.stepsByNode.has(pass.nodeId)) {
+                current.stepsByNode.set(pass.nodeId, {
+                    nodeId: pass.nodeId,
+                    stateId: pass.stateId || pass.nodeId,
+                    effectKey: pass.effectKey,
+                    effectFunc: 'pointsEmit',
+                    passes: [],
+                })
+            }
+            current.stepsByNode.get(pass.nodeId).passes.push(pass)
+        } else if (PARTICLE_DOWNSTREAM_EFFECTS.has(func)) {
+            if (!current) {
+                problems.push(`downstream particle pass ${pass.id} (${func}) appears before any pointsEmit`)
+                continue
+            }
+            current.downstreamPasses.push(pass)
+            if (!current.stepsByNode.has(pass.nodeId)) {
+                current.stepsByNode.set(pass.nodeId, {
+                    nodeId: pass.nodeId,
+                    stateId: pass.stateId || pass.nodeId,
+                    effectKey: pass.effectKey,
+                    effectFunc: func,
+                    passes: [],
+                })
+            }
+            current.stepsByNode.get(pass.nodeId).passes.push(pass)
+        }
+    }
+
+    if (segments.length !== expectedEmitters.length) {
+        problems.push(`emitter count mismatch: graph has ${segments.length} pointsEmit segment(s), expected ${expectedEmitters.length}`)
+        return { ok: false, problems, auditedEmitters: segments.length, auditedPasses: 0, auditedTextures: 0 }
+    }
+
+    let auditedPasses = 0
+    let auditedTextures = 0
+    const auditedTextureKeys = new Set()
+    const allTexKeys = listTextureKeys(textures)
+
+    for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i]
+        const expectedSize = expectedEmitters[i].stateSize
+        const scopedParam = `stateSize_${seg.emitterNodeId}`
+
+        // Verify emitter owns its authored stateSize
+        for (const ep of seg.emitterPasses) {
+            if (ep.inheritsStateSize === true) {
+                problems.push(`emitter ${ep.id} (${seg.emitterNodeId}) must not set inheritsStateSize=true`)
+            }
+            if (ep.uniforms?.stateSize !== expectedSize) {
+                problems.push(`emitter ${ep.id}: uniforms.stateSize=${ep.uniforms?.stateSize}, expected ${expectedSize}`)
+            }
+            if (ep.uniforms?.[scopedParam] !== expectedSize) {
+                problems.push(`emitter ${ep.id}: uniforms.${scopedParam}=${ep.uniforms?.[scopedParam]}, expected ${expectedSize}`)
+            }
+        }
+
+        if (seg.downstreamPasses.length === 0) {
+            problems.push(`emitter ${seg.emitterNodeId}: expected at least one downstream particle pass`)
+        }
+
+        // 2. Verify EVERY expected downstream pass (independently enumerated by effectFunc)
+        for (const dp of seg.downstreamPasses) {
+            auditedPasses++
+            if (requireInheritsFlag && dp.inheritsStateSize !== true) {
+                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): inheritsStateSize=${dp.inheritsStateSize}, expected true`)
+            }
+            if (dp.uniforms?.stateSize !== expectedSize) {
+                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): uniforms.stateSize=${dp.uniforms?.stateSize}, expected ${expectedSize}`)
+            }
+            if (dp.uniforms?.[scopedParam] !== expectedSize) {
+                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): uniforms.${scopedParam}=${dp.uniforms?.[scopedParam]}, expected ${expectedSize}`)
+            }
+        }
+
+        // 3. Derive EVERY expected stateSize texture from the active edition's loaded definitions
+        for (const step of seg.stepsByNode.values()) {
+            const def = lookupActiveEffectDef(activeDefs, step.effectKey, step.effectFunc)
+            if (!def) {
+                problems.push(`active edition definition missing for ${step.effectKey || step.effectFunc} (${step.nodeId})`)
+                continue
+            }
+            const declaredTexes = Object.entries(def.textures || {})
+            for (const [texName, texSpec] of declaredTexes) {
+                if (!texSpec || typeof texSpec !== 'object') continue
+                const usesStateSize = texSpec.width?.param === 'stateSize' || texSpec.height?.param === 'stateSize'
+                if (!usesStateSize) continue
+
+                auditedTextures++
+                let resolvedKey = null
+                if (!texName.startsWith('global_')) {
+                    const localKey = `${step.stateId}_${texName}`
+                    if (resolveTextureEntry(textures, localKey)) resolvedKey = localKey
+                } else {
+                    // Collect all texture IDs bound by this step's passes whose prefix matches texName
+                    const bound = new Set()
+                    for (const p of step.passes) {
+                        for (const v of Object.values(p.inputs || {})) {
+                            if (typeof v === 'string' && (v === texName || v.startsWith(`${texName}_`))) bound.add(v)
+                        }
+                        for (const v of Object.values(p.outputs || {})) {
+                            if (typeof v === 'string' && (v === texName || v.startsWith(`${texName}_`))) bound.add(v)
+                        }
+                    }
+                    const boundInGraph = [...bound].filter((k) => resolveTextureEntry(textures, k) !== undefined)
+                    if (boundInGraph.length === 1) {
+                        resolvedKey = boundInGraph[0]
+                    } else if (boundInGraph.length > 1) {
+                        problems.push(`${step.effectFunc} (${step.nodeId}) texture ${texName}: ambiguous graph keys ${boundInGraph.join(', ')}`)
+                        continue
+                    } else {
+                        // Fallback check: look for emitter-scoped key directly
+                        const direct = `${texName}_${seg.emitterNodeId}`
+                        if (resolveTextureEntry(textures, direct)) {
+                            resolvedKey = direct
+                        } else {
+                            const matching = allTexKeys.filter((k) => k === texName || k.startsWith(`${texName}_`))
+                            problems.push(
+                                `${step.effectFunc} (${step.nodeId}) expected stateSize texture '${texName}' missing from step bindings/graph (found: ${matching.join(', ') || 'none'})`,
+                            )
+                            continue
+                        }
+                    }
+                }
+
+                const spec = resolvedKey ? resolveTextureEntry(textures, resolvedKey) : null
+                if (!spec) {
+                    problems.push(`${step.effectFunc} (${step.nodeId}) expected stateSize texture '${texName}' (${resolvedKey || `${step.stateId}_${texName}`}) missing from graph.textures`)
+                    continue
+                }
+                auditedTextureKeys.add(resolvedKey)
+                if (spec.width?.param !== scopedParam) {
+                    problems.push(`texture ${resolvedKey}: width.param=${JSON.stringify(spec.width?.param)}, expected '${scopedParam}'`)
+                }
+                if (spec.height?.param !== scopedParam) {
+                    problems.push(`texture ${resolvedKey}: height.param=${JSON.stringify(spec.height?.param)}, expected '${scopedParam}'`)
+                }
+                if (backendTextures) {
+                    const { resolvedId, gpuTex } = resolveGpuTexture(resolvedKey, backendTextures, surfaces, frameReadTextures)
+                    if (!gpuTex) {
+                        problems.push(`texture ${resolvedKey} (resolved ${resolvedId}): missing GPU backend allocation`)
+                    } else if (gpuTex.width !== expectedSize || gpuTex.height !== expectedSize) {
+                        problems.push(`texture ${resolvedKey}: GPU allocation ${gpuTex.width}x${gpuTex.height}, expected ${expectedSize}x${expectedSize}`)
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Reverse completeness check: ensure no unexpected/unaccounted stateSize-sized
+    // texture exists anywhere else in the unfiltered graph.textures map.
+    for (const texId of allTexKeys) {
+        if (auditedTextureKeys.has(texId)) continue
+        const spec = resolveTextureEntry(textures, texId)
+        const wParam = spec?.width?.param
+        const hParam = spec?.height?.param
+        const refsStateSize = (typeof wParam === 'string' && (wParam === 'stateSize' || wParam.startsWith('stateSize_'))) ||
+            (typeof hParam === 'string' && (hParam === 'stateSize' || hParam.startsWith('stateSize_')))
+        if (refsStateSize) {
+            problems.push(`unexpected stateSize texture '${texId}' in graph.textures not accounted for by active edition definitions`)
+        }
+    }
+
+    return {
+        ok: problems.length === 0,
+        problems,
+        auditedEmitters: segments.length,
+        auditedPasses,
+        auditedTextures,
+    }
+}

@@ -20,6 +20,10 @@ import { lex } from '../src/lang/lexer.js'
 import { migrate } from '../src/lang/migration.js'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
 import { CASES_PER_PAGE, disposeCaseRenderer, renderCaseAtFrame, runIsolatedCase } from './framing-corpus-lifecycle.mjs'
+import {
+    applyLegacy1xReferenceStateSize,
+    validateLegacy1xReferenceStateSize,
+} from '../../scripts/lib/legacy-statesize-ref.mjs'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
@@ -841,6 +845,15 @@ test('stateSizeInputs aligns only 1.5.0-split-brain pointsEmit stateSize to x256
         const legacyDsl = addShaders1Pragma(raw)
         assert.match(legacyDsl, /^search [^\n]*\nshaders 1\n/, `${id}: shaders 1 pragma inserted after search`)
         assert.ok(legacyDsl.includes(`stateSize: ${entry.stateSizeInputs[0].source}`), `${id}: shaders 1 keeps written stateSize`)
+
+        // Check (c) isolated 1.5.0 reference rewrite matches authored emitter stateSize on downstream behaviors
+        // while keeping pointsEmit untouched at its original written size.
+        const legacyRef = applyLegacy1xReferenceStateSize(raw, {
+            emitterLines: entry.stateSizeInputs.map(item => item.line),
+        })
+        assert.ok(legacyRef.edits.length > 0, `${id}: expected isolated 1.5.0 reference downstream stateSize edit(s)`)
+        assert.deepEqual(validateLegacy1xReferenceStateSize(raw, legacyRef.dsl), [], `${id}: isolated 1.5.0 reference rewrite validates`)
+        assert.ok(legacyRef.dsl.includes(`stateSize: ${entry.stateSizeInputs[0].source}`), `${id}: 1.5.0 reference keeps written emitter stateSize`)
     }
 
     // Negative check 1: omitting a 1.5.0-overwritten case fails.
@@ -920,6 +933,9 @@ test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle, refe
     assert.match(harness, /applyStateSizeInputs\(dsl1x,\s*entry\.stateSizeInputs\)/)
     assert.match(harness, /applyStateSizeInputs\(dsl2xMigrated,\s*entry\.stateSizeInputs/)
     assert.match(harness, /addShaders1Pragma\(/)
+    assert.match(harness, /applyLegacy1xReferenceStateSize\(/)
+    assert.match(harness, /validateLegacy1xReferenceStateSize\(/)
+    assert.match(harness, /auditInheritedParticleStateSize\(/)
     assert.match(harness, /legacyShadersProvider/)
     assert.match(harness, /openLinePage\('2\.x-legacy'/)
     assert.match(harness, /1\.x reference path not permitted on 2\.x-legacy leg/)

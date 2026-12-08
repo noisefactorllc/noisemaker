@@ -10,9 +10,15 @@ import {
     injectShadersPragma,
     isUniformAllowed,
     loadP3Cases,
+    parseLegacyStateSizeRefEntries,
     parseUniformAllowedEntries,
     resolveLineRelease,
 } from '../../scripts/lib/w25-p3.mjs'
+import {
+    applyLegacy1xReferenceStateSize,
+    auditInheritedParticleStateSize,
+    validateLegacy1xReferenceStateSize,
+} from '../../scripts/lib/legacy-statesize-ref.mjs'
 import {
     CanvasRenderer,
     Effect,
@@ -324,4 +330,178 @@ test('migrate() produces the exact P3 shaders 1 pragma DSL for all four retired 
             `${id}: report must name ${effectId}`,
         )
     }
+})
+
+test('legacyStateSizeRefIds rewrites ONLY isolated 1.x reference downstream stateSize for demonstrated mismatches while keeping passing cases and 2.x pragmaDsl untouched', () => {
+    const p3 = loadP3Cases(REPO_ROOT)
+    const byId = new Map(p3.corpusCases.map((c) => [c.id, c]))
+
+    // Already-passing original-size comparisons stay byte-for-byte unchanged.
+    for (const untouchedId of [
+        'parity/points/flow',
+        'parity/points/heightGrid',
+        'parity/render/pointsBillboardRender',
+        'parity/points/attractor',
+        'parity/points/buddhabrot',
+        'parity/points/dla',
+        'parity/points/physical',
+        'curated/0bgvzw',
+        'curated/2ifcpa',
+        'curated/7zjzxa',
+        'curated/d0pt9q',
+        'curated/gyzqxg',
+        'curated/jsbacg',
+        'curated/u_8abg',
+    ]) {
+        const entry = byId.get(untouchedId)
+        assert.ok(entry, `missing P3 case ${untouchedId}`)
+        assert.equal(p3.legacyStateSizeRefLookup.has(untouchedId), false, `${untouchedId} must stay unchanged`)
+        assert.equal(entry.referenceDsl, entry.originalDsl, `${untouchedId}: referenceDsl must equal originalDsl`)
+        assert.deepEqual(entry.legacyStateSizeRefEdits, [], `${untouchedId}: zero reference edits`)
+    }
+
+    // Every listed legacyStateSizeRefIds case preserves original pointsEmit and unmodified 2.x pragmaDsl.
+    assert.ok(p3.legacyStateSizeRefEntries.length > 0)
+    for (const refEntry of p3.legacyStateSizeRefEntries) {
+        const entry = byId.get(refEntry.id)
+        assert.ok(entry, `missing P3 case ${refEntry.id}`)
+        assert.notEqual(entry.referenceDsl, entry.originalDsl, `${refEntry.id}: expected isolated 1.x reference rewrite`)
+        assert.ok(entry.legacyStateSizeRefEdits.length > 0, `${refEntry.id}: expected recorded edits`)
+        assert.deepEqual(
+            validateLegacy1xReferenceStateSize(entry.originalDsl, entry.referenceDsl),
+            [],
+            `${refEntry.id}: rewritten 1.x reference must validate strictly`,
+        )
+        assert.equal(
+            entry.pragmaDsl,
+            injectShadersPragma(entry.originalDsl, '1'),
+            `${refEntry.id}: 2.x shaders 1 pragmaDsl must remain unmodified`,
+        )
+    }
+
+    // Validation rejects bare strings, missing/empty reasons, unknown keys, and duplicates.
+    assert.throws(() => parseLegacyStateSizeRefEntries(['parity/points/life']), /must be an object/)
+    assert.throws(() => parseLegacyStateSizeRefEntries([{ id: 'parity/points/life' }]), /non-empty reason/)
+    assert.throws(() => parseLegacyStateSizeRefEntries([{ id: 'parity/points/life', reason: '   ' }]), /non-empty reason/)
+    assert.throws(() => parseLegacyStateSizeRefEntries([{ id: 'parity/points/life', reason: 'ok', extra: 1 }]), /Unknown key/)
+    assert.throws(() => parseLegacyStateSizeRefEntries([
+        { id: 'parity/points/life', reason: 'a' },
+        { id: 'parity/points/life', reason: 'b' },
+    ]), /Duplicate/)
+
+    // Negative controls: wrong reference size, x256 emitter normalization, and non-stateSize edits fail closed.
+    const life = byId.get('parity/points/life')
+    assert.ok(life)
+    const wrongRef = life.originalDsl.replace('.life()', '.life(stateSize: 128)')
+    assert.ok(
+        validateLegacy1xReferenceStateSize(life.originalDsl, wrongRef).some((m) => m.includes('does not match emitter stateSize=64')),
+        'wrong downstream reference stateSize must fail closed',
+    )
+    const normalizedEmit = life.originalDsl.replace('stateSize: x64', 'stateSize: x256')
+    assert.ok(
+        validateLegacy1xReferenceStateSize(life.originalDsl, normalizedEmit).some((m) => m.includes('pointsEmit arguments must not be modified')),
+        'x256 normalization on pointsEmit must fail closed',
+    )
+    // Non-clobbered case produces zero edits when passed to applyLegacy1xReferenceStateSize.
+    const heightGrid = byId.get('parity/points/heightGrid')
+    assert.equal(applyLegacy1xReferenceStateSize(heightGrid.originalDsl).edits.length, 0)
+
+    // Negative controls on independent expected-membership audit: missing inheritsStateSize,
+    // unscoped texture param, wrong GPU allocation, and missing active-edition texture all fail closed.
+    const activeDefs = {
+        'render/pointsEmit': {
+            func: 'pointsEmit',
+            textures: {
+                global_xyz: { width: { param: 'stateSize', default: 256 }, height: { param: 'stateSize', default: 256 } },
+                global_vel: { width: { param: 'stateSize', default: 256 }, height: { param: 'stateSize', default: 256 } },
+                global_rgba: { width: { param: 'stateSize', default: 256 }, height: { param: 'stateSize', default: 256 } },
+            },
+        },
+        'points/life': {
+            func: 'life',
+            textures: {
+                global_life_data: { width: { param: 'stateSize', default: 256 }, height: { param: 'stateSize', default: 256 } },
+            },
+        },
+        'render/pointsRender': { func: 'pointsRender', textures: {} },
+    }
+    const basePasses = [
+        {
+            id: 'node_1_pass_0', nodeId: 'node_1', effectKey: 'render/pointsEmit', effectFunc: 'pointsEmit',
+            inheritsStateSize: false, uniforms: { stateSize: 64, stateSize_node_1: 64 },
+            inputs: {}, outputs: { outXYZ: 'global_xyz_node_1', outVel: 'global_vel_node_1', outRGBA: 'global_rgba_node_1' },
+        },
+        {
+            id: 'node_2_pass_0', nodeId: 'node_2', effectKey: 'points/life', effectFunc: 'life',
+            inheritsStateSize: true, uniforms: { stateSize: 64, stateSize_node_1: 64 },
+            inputs: { dataTex: 'global_life_data_node_1' }, outputs: { outData: 'global_life_data_node_1' },
+        },
+        {
+            id: 'node_3_pass_0', nodeId: 'node_3', effectKey: 'render/pointsRender', effectFunc: 'pointsRender',
+            inheritsStateSize: true, uniforms: { stateSize: 64, stateSize_node_1: 64 },
+            inputs: {}, outputs: {},
+        },
+    ]
+    const baseTextures = {
+        global_xyz_node_1: { width: { param: 'stateSize_node_1' }, height: { param: 'stateSize_node_1' } },
+        global_vel_node_1: { width: { param: 'stateSize_node_1' }, height: { param: 'stateSize_node_1' } },
+        global_rgba_node_1: { width: { param: 'stateSize_node_1' }, height: { param: 'stateSize_node_1' } },
+        global_life_data_node_1: { width: { param: 'stateSize_node_1' }, height: { param: 'stateSize_node_1' } },
+    }
+    const baseGpu = {
+        global_xyz_node_1: { width: 64, height: 64 },
+        global_vel_node_1: { width: 64, height: 64 },
+        global_rgba_node_1: { width: 64, height: 64 },
+        global_life_data_node_1: { width: 64, height: 64 },
+    }
+    const ok = auditInheritedParticleStateSize({
+        passes: basePasses, textures: baseTextures, backendTextures: baseGpu,
+        expectedEmitters: [{ stateSize: 64 }], activeDefs,
+    })
+    assert.equal(ok.ok, true, ok.problems.join('; '))
+    assert.equal(ok.auditedPasses, 2)
+    assert.equal(ok.auditedTextures, 4)
+
+    const missingFlag = auditInheritedParticleStateSize({
+        passes: basePasses.map((p) => (p.id === 'node_3_pass_0' ? { ...p, inheritsStateSize: false } : p)),
+        textures: baseTextures, backendTextures: baseGpu, expectedEmitters: [{ stateSize: 64 }], activeDefs,
+    })
+    assert.equal(missingFlag.ok, false)
+    assert.ok(missingFlag.problems.some((m) => m.includes('node_3_pass_0') && m.includes('inheritsStateSize=false')))
+
+    const wrongDim = auditInheritedParticleStateSize({
+        passes: basePasses, textures: baseTextures,
+        backendTextures: { ...baseGpu, global_life_data_node_1: { width: 256, height: 256 } },
+        expectedEmitters: [{ stateSize: 64 }], activeDefs,
+    })
+    assert.equal(wrongDim.ok, false)
+    assert.ok(wrongDim.problems.some((m) => m.includes('global_life_data_node_1') && m.includes('256x256')))
+
+    const unscoped = auditInheritedParticleStateSize({
+        passes: basePasses,
+        textures: { ...baseTextures, global_life_data_node_1: { width: { param: 'stateSize' }, height: { param: 'stateSize_node_1' } } },
+        backendTextures: baseGpu, expectedEmitters: [{ stateSize: 64 }], activeDefs,
+    })
+    assert.equal(unscoped.ok, false)
+    assert.ok(unscoped.problems.some((m) => m.includes('global_life_data_node_1') && m.includes('width.param')))
+
+    const missingTex = { ...baseTextures }
+    delete missingTex.global_life_data_node_1
+    const missingAudit = auditInheritedParticleStateSize({
+        passes: basePasses, textures: missingTex, backendTextures: baseGpu,
+        expectedEmitters: [{ stateSize: 64 }], activeDefs,
+    })
+    assert.equal(missingAudit.ok, false)
+    assert.ok(missingAudit.problems.some((m) => m.includes('global_life_data')))
+
+    const extraTex = {
+        ...baseTextures,
+        stray_unscoped_state: { width: { param: 'stateSize' }, height: { param: 'stateSize' } },
+    }
+    const extraAudit = auditInheritedParticleStateSize({
+        passes: basePasses, textures: extraTex, backendTextures: baseGpu,
+        expectedEmitters: [{ stateSize: 64 }], activeDefs,
+    })
+    assert.equal(extraAudit.ok, false)
+    assert.ok(extraAudit.problems.some((m) => m.includes('stray_unscoped_state')))
 })

@@ -141,6 +141,60 @@
     "basics/noise-3d"
   ],
   "acceptedDifferences": [],
+  "legacyStateSizeRefIds": [
+    {
+      "id": "parity/points/life",
+      "reason": "1.x life overwrites pointsEmit(stateSize: x64) to 256 via hidden default stateSize; explicit matching life(stateSize: 64) on isolated 1.x reference preserves epsilon-0 comparison at original 64x64."
+    },
+    {
+      "id": "curated/1d6lhg",
+      "reason": "1.x life overwrites pointsEmit(stateSize: x64) to 256; explicit matching life(stateSize: 64) on isolated 1.x reference preserves epsilon-0 comparison at original 64x64."
+    },
+    {
+      "id": "curated/4mbx9w",
+      "reason": "1.x flow+pointsBillboardRender overwrites pointsEmit(stateSize: x64) to 256; explicit matching flow(stateSize: 64) on isolated 1.x reference preserves epsilon-0 comparison at original 64x64."
+    },
+    {
+      "id": "curated/4mex7g",
+      "reason": "1.x life overwrites pointsEmit(stateSize: x64) to 256; explicit matching life(stateSize: 64) on isolated 1.x reference preserves epsilon-0 comparison at original 64x64."
+    },
+    {
+      "id": "curated/9clitw",
+      "reason": "1.x flow+pointsBillboardRender overwrites pointsEmit(stateSize: x64) to 256; explicit matching flow(stateSize: 64) on isolated 1.x reference preserves epsilon-0 comparison at original 64x64."
+    },
+    {
+      "id": "curated/9jj7pa",
+      "reason": "1.x flow+pointsBillboardRender overwrites pointsEmit(stateSize: x512) to 256; explicit matching flow(stateSize: 512) on isolated 1.x reference preserves epsilon-0 comparison at original 512x512."
+    },
+    {
+      "id": "curated/bcmajw",
+      "reason": "1.x attractor overwrites pointsEmit(stateSize: x128) to 256 (downstream life has _skip: true); explicit matching attractor(stateSize: 128) on isolated 1.x reference preserves epsilon-0 comparison at original 128x128."
+    },
+    {
+      "id": "curated/o-ew7q",
+      "reason": "1.x flow+pointsBillboardRender overwrites first pointsEmit(stateSize: x128) to 256; explicit matching flow(stateSize: 128) on isolated 1.x reference preserves epsilon-0 comparison at original 128x128 (second emitter stays 256)."
+    },
+    {
+      "id": "curated/p_ulpa",
+      "reason": "1.x flow+pointsBillboardRender overwrites pointsEmit(stateSize: x64) to 256; explicit matching flow(stateSize: 64) on isolated 1.x reference preserves epsilon-0 comparison at original 64x64."
+    },
+    {
+      "id": "curated/pycg",
+      "reason": "1.x life overwrites pointsEmit(stateSize: x64) to 256; explicit matching life(stateSize: 64) on isolated 1.x reference preserves epsilon-0 comparison at original 64x64."
+    },
+    {
+      "id": "curated/rql4dq",
+      "reason": "1.x flow+pointsBillboardRender overwrites first pointsEmit(stateSize: x128) to 256; explicit matching flow(stateSize: 128) on isolated 1.x reference preserves epsilon-0 comparison at original 128x128 (second emitter stays 512)."
+    },
+    {
+      "id": "curated/ukiv-w",
+      "reason": "1.x flow+pointsBillboardRender overwrites pointsEmit(stateSize: x64) to 256; explicit matching flow(stateSize: 64) on isolated 1.x reference preserves epsilon-0 comparison at original 64x64."
+    },
+    {
+      "id": "curated/v8d3lq",
+      "reason": "1.x flow+pointsBillboardRender overwrites first pointsEmit(stateSize: x128) to 256; explicit matching flow(stateSize: 128) on isolated 1.x reference preserves epsilon-0 comparison at original 128x128 (second emitter stays 256)."
+    }
+  ],
   "originalDslOverrides": {
     "shaders/effects/filter/adjust/parity-case.json": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(tex: solid(color: #808080), maskMode: true).adjust(brightness: 1.2, contrast: 0.35, saturation: 0.8).write(o0)\nrender(o0)",
     "shaders/effects/filter/grade/parity-case.json": "search synth, mixer, filter\n\ntestPattern(pattern: colorBars).alphaMask(tex: solid(color: #808080), maskMode: true).grade(exposure: 0.2, contrast: 0.15, fadedFilm: 0.15, preset: warmFilm, alpha: 0.6, vignetteAmount: 0.4).write(o0)\nrender(o0)",

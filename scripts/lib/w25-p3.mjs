@@ -18,6 +18,10 @@ import {
     extractShadersPragma,
     parseShadersPragma,
 } from '../../shaders/src/runtime/shaders-pragma.js'
+import {
+    applyLegacy1xReferenceStateSize,
+    validateLegacy1xReferenceStateSize,
+} from './legacy-statesize-ref.mjs'
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const P3_CASES_RELATIVE = 'shaders/tests/fixtures/w25/p3-cases.json'
@@ -61,6 +65,45 @@ export function injectShadersPragma(dsl, version = '1') {
 
 const VALID_BACKENDS = new Set(['webgl2', 'webgpu'])
 const UNIFORM_ALLOWED_KEYS = new Set(['id', 'reason', 'backend'])
+const LEGACY_STATE_SIZE_REF_KEYS = new Set(['id', 'reason'])
+
+/**
+ * Validate `legacyStateSizeRefIds` entries. Each entry must name a
+ * demonstrated legacy 1.x `stateSize` overwrite case with a non-empty `reason`
+ * so isolated 1.x references supply the matching explicit downstream
+ * `stateSize` while keeping the authored emitter size and unmodified 2.x
+ * `shaders 1` program intact.
+ */
+export function parseLegacyStateSizeRefEntries(rawEntries = []) {
+    if (!Array.isArray(rawEntries)) {
+        throw new Error('legacyStateSizeRefIds must be an array')
+    }
+    const entries = []
+    const lookup = new Map()
+    for (const entry of rawEntries) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+            throw new Error(`legacyStateSizeRefIds entry must be an object with id and reason (got ${JSON.stringify(entry)})`)
+        }
+        for (const key of Object.keys(entry)) {
+            if (!LEGACY_STATE_SIZE_REF_KEYS.has(key)) {
+                throw new Error(`Unknown key "${key}" in legacyStateSizeRefIds entry for ${entry.id ?? '<missing id>'}`)
+            }
+        }
+        if (typeof entry.id !== 'string' || entry.id.trim().length === 0) {
+            throw new Error('legacyStateSizeRefIds entry requires a non-empty string id')
+        }
+        if (typeof entry.reason !== 'string' || entry.reason.trim().length === 0) {
+            throw new Error(`legacyStateSizeRefIds entry for ${entry.id} requires a non-empty reason`)
+        }
+        if (lookup.has(entry.id)) {
+            throw new Error(`Duplicate legacyStateSizeRefIds entry for ${entry.id}`)
+        }
+        const normalized = { id: entry.id, reason: entry.reason }
+        entries.push(normalized)
+        lookup.set(entry.id, normalized)
+    }
+    return { entries, lookup }
+}
 
 /**
  * Validate `uniformAllowedIds` entries. Every entry must be an object with a
@@ -140,6 +183,10 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
     const allowedGroups = new Set(config.corpusGroups || ['parity', 'basics', 'classic', 'curated'])
     const webgl2OnlySet = new Set(config.webgl2OnlyIds || [])
     const originalDslOverrides = config.originalDslOverrides || {}
+    const {
+        entries: legacyStateSizeRefEntries,
+        lookup: legacyStateSizeRefLookup,
+    } = parseLegacyStateSizeRefEntries(config.legacyStateSizeRefIds || [])
     const corpusCases = []
 
     for (const entry of corpus.cases || []) {
@@ -160,12 +207,32 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
             ? ['webgl2']
             : (entry.backends || renderSettings.backends || caseDoc.backends || ['webgl2', 'webgpu'])
 
+        let referenceDsl = originalDsl
+        let legacyStateSizeRefEdits = []
+        let expectedParticleEmitters = null
+        if (legacyStateSizeRefLookup.has(entry.id)) {
+            const rewritten = applyLegacy1xReferenceStateSize(originalDsl)
+            if (rewritten.edits.length === 0) {
+                throw new Error(`legacyStateSizeRefIds entry "${entry.id}" has no clobbering downstream 1.x behavior to match`)
+            }
+            const refProblems = validateLegacy1xReferenceStateSize(originalDsl, rewritten.dsl)
+            if (refProblems.length > 0) {
+                throw new Error(`legacyStateSizeRefIds entry "${entry.id}" failed reference validation: ${refProblems.join('; ')}`)
+            }
+            referenceDsl = rewritten.dsl
+            legacyStateSizeRefEdits = rewritten.edits
+            expectedParticleEmitters = rewritten.emitters
+        }
+
         corpusCases.push({
             id: entry.id,
             group,
             caseFile: entry.case,
             pragmaVersion: '1',
             originalDsl,
+            referenceDsl,
+            legacyStateSizeRefEdits,
+            expectedParticleEmitters,
             pragmaDsl: injectShadersPragma(originalDsl, '1'),
             effects: caseDoc.effects || entry.record?.dependencies || [],
             userEffects: caseDoc.userEffects || [],
@@ -196,6 +263,11 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
 
     const { entries: uniformAllowedEntries, lookup: uniformAllowedLookup } = parseUniformAllowedEntries(config.uniformAllowedIds || [])
     const corpusIds = new Set(corpusCases.map((c) => c.id))
+    for (const refEntry of legacyStateSizeRefEntries) {
+        if (!corpusIds.has(refEntry.id)) {
+            throw new Error(`Unknown legacyStateSizeRefIds entry "${refEntry.id}" in ${manifestRel}`)
+        }
+    }
     const pushSubsetIds = config.pushSubsetIds || []
     if (!Array.isArray(pushSubsetIds) || pushSubsetIds.length === 0) {
         throw new Error('p3-cases.json must declare a non-empty pushSubsetIds array')
@@ -221,6 +293,8 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
         uniformAllowedLookup,
         uniformAllowedIds: new Set(uniformAllowedEntries.filter((e) => !e.backend).map((e) => e.id)),
         uniformAllowedReasons: new Map(uniformAllowedEntries.map((e) => [e.backend ? `${e.id}:${e.backend}` : e.id, e.reason])),
+        legacyStateSizeRefEntries,
+        legacyStateSizeRefLookup,
         pushSubsetIds: [...pushSubsetIds],
         pushSubsetSet,
     }

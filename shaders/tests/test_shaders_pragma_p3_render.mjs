@@ -31,6 +31,7 @@ import { PNG } from 'pngjs'
 import { withPageDeadline } from '../../scripts/lib/agreement-browser.mjs'
 import { isReadbackPerformanceWarning, matchesTargetEffectPass, timelineTimes, TIMELINE_DEFAULT_LOOP_SECONDS } from '../../scripts/lib/shader-parity-attestation.mjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
+import { auditInheritedParticleStateSize } from '../../scripts/lib/legacy-statesize-ref.mjs'
 import {
     REPO_ROOT,
     compareExactRgbaFrames,
@@ -116,9 +117,10 @@ async function renderCaseInPage({
     canvas.height = height
 
     let renderer
+    let coreModule
     if (line === '1.x') {
-        const core = await import(`${pinnedBaseUrl}/noisemaker-shaders-core.esm.min.js`)
-        renderer = new core.CanvasRenderer({
+        coreModule = await import(`${pinnedBaseUrl}/noisemaker-shaders-core.esm.min.js`)
+        renderer = new coreModule.CanvasRenderer({
             canvas,
             width,
             height,
@@ -136,8 +138,8 @@ async function renderCaseInPage({
             await renderer.loadEffects(caseSpec.effects)
         }
     } else {
-        const core = await import(`${url}/shaders/src/index.js`)
-        renderer = new core.CanvasRenderer({
+        coreModule = await import(`${url}/shaders/src/index.js`)
+        renderer = new coreModule.CanvasRenderer({
             canvas,
             width,
             height,
@@ -155,7 +157,7 @@ async function renderCaseInPage({
     if (caseSpec.timeline) {
         renderer.setLoopDuration?.(loopSeconds)
     }
-    const dsl = line === '1.x' ? caseSpec.originalDsl : caseSpec.pragmaDsl
+    const dsl = line === '1.x' ? (caseSpec.referenceDsl || caseSpec.originalDsl) : caseSpec.pragmaDsl
     try {
         await renderer.compile(dsl)
     } catch (err) {
@@ -204,9 +206,109 @@ async function renderCaseInPage({
     await renderer.pipeline.backend.waitForIdle?.()
     if (errors.length) throw new Error(errors.join('; '))
 
+    let particleSnapshot = null
+    if (caseSpec.legacyStateSizeRefEdits?.length > 0) {
+        const graph = renderer.pipeline.graph
+        const b = renderer.pipeline.backend
+        const cloneDim = (d) => (d && typeof d === 'object' ? { param: d.param ?? null, default: d.default ?? null } : d ?? null)
+        const cloneDefTextures = (texMap) => {
+            const out = {}
+            for (const [tk, ts] of Object.entries(texMap || {})) {
+                if (ts && typeof ts === 'object') {
+                    out[tk] = { width: cloneDim(ts.width), height: cloneDim(ts.height) }
+                }
+            }
+            return out
+        }
+        const activeDefs = {}
+        const reg = graph.effectRegistry
+        if (reg instanceof Map && reg.size > 0) {
+            for (const [k, def] of reg.entries()) {
+                if (def && typeof def === 'object') {
+                    activeDefs[k] = { func: def.func || null, textures: cloneDefTextures(def.textures) }
+                }
+            }
+        } else {
+            if (renderer._loadedEffects instanceof Map) {
+                for (const [k, entry] of renderer._loadedEffects.entries()) {
+                    const def = entry?.instance || entry
+                    if (def && typeof def === 'object' && !activeDefs[k]) {
+                        activeDefs[k] = { func: def.func || null, textures: cloneDefTextures(def.textures) }
+                    }
+                }
+            }
+            if (typeof coreModule?.getEffect === 'function') {
+                for (const p of graph.passes || []) {
+                    const key = p.effectKey || p.effectFunc
+                    if (key && !activeDefs[key]) {
+                        const def = coreModule.getEffect(key) || (p.effectFunc ? coreModule.getEffect(p.effectFunc) : null)
+                        if (def && typeof def === 'object') {
+                            activeDefs[key] = { func: def.func || null, textures: cloneDefTextures(def.textures) }
+                        }
+                    }
+                }
+            }
+        }
+        const texEntries = graph.textures instanceof Map ? [...graph.textures.entries()] : Object.entries(graph.textures || {})
+        const textures = {}
+        for (const [k, ts] of texEntries) {
+            textures[k] = ts && typeof ts === 'object' ? { width: cloneDim(ts.width), height: cloneDim(ts.height) } : null
+        }
+        const backendTextures = {}
+        for (const [k, t] of b.textures.entries()) {
+            backendTextures[k] = { width: t?.width ?? null, height: t?.height ?? null }
+        }
+        const surfaces = {}
+        if (renderer.pipeline.surfaces instanceof Map) {
+            for (const [k, s] of renderer.pipeline.surfaces.entries()) {
+                surfaces[k] = { read: s?.read ?? null }
+            }
+        }
+        const frameReadTextures = renderer.pipeline.frameReadTextures instanceof Map
+            ? Object.fromEntries(renderer.pipeline.frameReadTextures.entries())
+            : {}
+        const clonePrimitiveUniforms = (u) => {
+            const out = {}
+            for (const [k, v] of Object.entries(u || {})) {
+                if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string' || v === null) {
+                    out[k] = v
+                }
+            }
+            return out
+        }
+        const cloneStringMap = (m) => {
+            const out = {}
+            for (const [k, v] of Object.entries(m || {})) {
+                if (typeof v === 'string') out[k] = v
+            }
+            return out
+        }
+        particleSnapshot = {
+            passes: (graph.passes || []).map((p) => ({
+                id: p.id,
+                nodeId: p.nodeId,
+                stateId: p.stateId || null,
+                effectKey: p.effectKey || null,
+                effectFunc: p.effectFunc || null,
+                inheritsStateSize: p.inheritsStateSize === true,
+                uniforms: clonePrimitiveUniforms(p.uniforms),
+                inputs: cloneStringMap(p.inputs),
+                outputs: cloneStringMap(p.outputs),
+            })),
+            textures,
+            backendTextures,
+            surfaces,
+            frameReadTextures,
+            activeDefs,
+        }
+    }
+
     const dataUrl = canvas.toDataURL('image/png')
     renderer.dispose?.()
-    return dataUrl.slice('data:image/png;base64,'.length)
+    return {
+        pngB64: dataUrl.slice('data:image/png;base64,'.length),
+        particleSnapshot,
+    }
 }
 
 async function renderGamutPresentInPage({ baseUrl: url, pinnedBaseUrl, backend, dsl, resolution }) {
@@ -279,6 +381,7 @@ try {
         for (const backend of backends) {
             try {
                 const captures = {}
+                const snapshots = {}
                 for (const line of ['1.x', '2.x']) {
                     const page = await browser.newPage({
                         viewport: { width: caseSpec.resolution[0], height: caseSpec.resolution[1] },
@@ -293,7 +396,7 @@ try {
                     try {
                         await page.goto(`${baseUrl}/shaders/tests/blank.html`)
                         await page.setContent(`<canvas width="${caseSpec.resolution[0]}" height="${caseSpec.resolution[1]}"></canvas>`)
-                        const pngB64 = await withPageDeadline(
+                        const out = await withPageDeadline(
                             page,
                             () => page.evaluate(renderCaseInPage, {
                                 baseUrl,
@@ -309,10 +412,26 @@ try {
                             60_000,
                         )
                         assert.deepEqual(errors, [], `${caseSpec.id}/${backend}/${line} errors: ${errors.join('; ')}`)
-                        captures[line] = PNG.sync.read(Buffer.from(pngB64, 'base64')).data
+                        captures[line] = PNG.sync.read(Buffer.from(out.pngB64, 'base64')).data
+                        snapshots[line] = out.particleSnapshot
                     } finally {
                         await page.close()
                     }
+                }
+
+                if (caseSpec.legacyStateSizeRefEdits?.length > 0) {
+                    const refAudit = auditInheritedParticleStateSize({
+                        ...snapshots['1.x'],
+                        expectedEmitters: caseSpec.expectedParticleEmitters,
+                        requireInheritsFlag: false,
+                    })
+                    assert.equal(refAudit.ok, true, `${caseSpec.id} (${backend}) 1.x reference stateSize audit failed: ${refAudit.problems.join('; ')}`)
+                    const candAudit = auditInheritedParticleStateSize({
+                        ...snapshots['2.x'],
+                        expectedEmitters: caseSpec.expectedParticleEmitters,
+                        requireInheritsFlag: true,
+                    })
+                    assert.equal(candAudit.ok, true, `${caseSpec.id} (${backend}) 2.x shaders 1 stateSize audit failed: ${candAudit.problems.join('; ')}`)
                 }
 
                 const cmp = compareExactRgbaFrames(captures['1.x'], captures['2.x'], {
