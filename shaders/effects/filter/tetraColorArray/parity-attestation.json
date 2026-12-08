@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/tetraColorArray",
-  "sourceHash": "3c67a42c94e836907cb526a24437c0291e98cc84f06fe37db9a34e1dbaa03ef1",
+  "sourceHash": "8aa26878a1f57f55d3d490c498ddefaa46c8337adb51eae9f2d62880e548d23e",
   "caseHash": "48a396d4c821841602389d9d5a7590cab818fcf8c6c922242d2717c2e9d41285",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1210
+      "uniqueColors": 1212
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1210
+      "uniqueColors": 1212
     }
   },
   "execution": {

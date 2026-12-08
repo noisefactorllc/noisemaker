@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "classicNoisedeck/lensDistortion",
-  "sourceHash": "6356b89632889f91114423e80aacbd37fc76ead7b20dccac671d9e2ba7bae2e5",
+  "sourceHash": "ff7e676d1688369f5506fb7f2ef3db7896554f013e8138ae344d5bc9dbb4b763",
   "caseHash": "843c3fe83cb3fe86b1410c448a6297f205ca759a6df63db599432e5069183144",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3384
+      "uniqueColors": 3383
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3384
+      "uniqueColors": 3383
     }
   },
   "execution": {
