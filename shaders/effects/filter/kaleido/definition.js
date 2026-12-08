@@ -274,5 +274,9 @@ export default new Effect({
     ],
     "tiling": "none",
     "tilingReason": "folds input coordinates radially across the full frame",
-    "loopLevel": "exact"
+    "loopLevel": "exact",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ]
 })

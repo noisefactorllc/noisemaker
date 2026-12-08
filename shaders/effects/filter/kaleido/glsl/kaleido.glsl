@@ -9,6 +9,8 @@
 precision highp float;
 precision highp int;
 
+#include "shared/hash.glsl"
+
 // LOOP_OFFSET is a compile-time define injected by the runtime (see
 // definition.js `globals.LOOP_OFFSET.define`). When the default is circle
 // (10), the entire noise value() function and all 9 variant functions are
@@ -100,34 +102,6 @@ float diamonds(vec2 st, float freq) {
     return (sin(st.x * PI) + sin(st.y * PI));
 }
 
-// PCG PRNG - MIT License
-// https://github.com/riccardoscalco/glsl-pcg-prng
-uvec3 pcg(uvec3 v) {
-	v = v * uint(1664525) + uint(1013904223);
-
-	v.x += v.y * v.z;
-	v.y += v.z * v.x;
-	v.z += v.x * v.y;
-
-	v ^= v >> uint(16);
-
-	v.x += v.y * v.z;
-	v.y += v.z * v.x;
-	v.z += v.x * v.y;
-
-	return v;
-}
-
-vec3 prng (vec3 p) {
-	return vec3(pcg(uvec3(p))) / float(uint(0xffffffff));
-}
-
-float prng2(vec2 p) {
-    vec3 p2 = vec3(p, 0.0);
-    return float(pcg(uvec3(p2)).x) / float(uint(0xffffffff));
-}
-// end PCG PRNG
-
 float map(float value, float inMin, float inMax, float outMin, float outMax) {
     return outMin + (outMax - outMin) * (value - inMin) / (inMax - inMin);
 }
@@ -147,41 +121,18 @@ int positiveModulo(int value, int modulus) {
     return (r < 0) ? r + modulus : r;
 }
 
-vec3 randomFromLatticeWithOffset(vec2 st, float freq, ivec2 offset) {
-    vec2 lattice = st * freq;
-    vec2 baseFloor = floor(lattice);
-    ivec2 base = ivec2(baseFloor) + offset;
-    vec2 frac = lattice - baseFloor;
+vec3 randomFromLatticeCell(ivec2 cell, int freqInt) {
+    int xi = cell.x + seed;
+    int yi = cell.y;
 
-    int seedInt = seed;
-    float seedFrac = 0.0;
-
-    float xCombined = frac.x + seedFrac;
-    int xi = base.x + seedInt + int(floor(xCombined));
-    int yi = base.y;
-
-    if (wrap) {
-        int freqInt = int(freq + 0.5);
-
-        if (freqInt > 0) {
-            xi = positiveModulo(xi, freqInt);
-            yi = positiveModulo(yi, freqInt);
-        }
+    if (wrap && freqInt > 0) {
+        xi = positiveModulo(xi, freqInt);
+        yi = positiveModulo(yi, freqInt);
     }
 
-    uint xBits = uint(xi);
-    uint yBits = uint(yi);
-    uint seedBits = uint(seed);
-    uint fracBits = floatBitsToUint(seedFrac);
-
-    uvec3 jitter = uvec3(
-        (fracBits * 374761393u) ^ 0x9E3779B9u,
-        (fracBits * 668265263u) ^ 0x7F4A7C15u,
-        (fracBits * 2246822519u) ^ 0x94D049B4u
-    );
-
-    uvec3 state = uvec3(xBits, yBits, seedBits) ^ jitter;
-    uvec3 prngState = pcg(state);
+    uvec3 jitter = uvec3(0x9E3779B9u, 0x7F4A7C15u, 0x94D049B4u);
+    uvec3 state = uvec3(uint(xi), uint(yi), nm_seed_u32(seed)) ^ jitter;
+    uvec3 prngState = nm_pcg3d(state);
     float denom = float(0xffffffffu);
     return vec3(
         float(prngState.x) / denom,
@@ -191,10 +142,12 @@ vec3 randomFromLatticeWithOffset(vec2 st, float freq, ivec2 offset) {
 }
 
 float constant(vec2 st, float freq) {
-    vec3 randTime = randomFromLatticeWithOffset(st, freq, ivec2(40, 0));
+    ivec2 base = nm_lattice_ivec2(st * freq);
+    int freqInt = int(freq + 0.5);
+    vec3 randTime = randomFromLatticeCell(base + ivec2(40, 0), freqInt);
     float scaledTime = periodicFunction(randTime.x - fract(time)) * map(abs(speed), 0.0, 100.0, 0.0, 0.333);
 
-    vec3 rand = randomFromLatticeWithOffset(st, freq, ivec2(0, 0));
+    vec3 rand = randomFromLatticeCell(base, freqInt);
     return periodicFunction(rand.y - scaledTime);
 }
 
@@ -358,11 +311,13 @@ float simplexValue(vec2 v) {
 
 float sineNoise(vec2 st, float freq) {
     st -= vec2(0.5 * aspectRatio, 0.5);
-    vec3 rand = randomFromLatticeWithOffset(st, freq, ivec2(20, 0));
+    ivec2 base = nm_lattice_ivec2(st * freq);
+    int freqInt = int(freq + 0.5);
+    vec3 rand = randomFromLatticeCell(base + ivec2(20, 0), freqInt);
     float waveFreq = rand.x * 50.0;
     float waveAmp = rand.y;
     float wavePhase = rand.z * TAU;
-    vec3 randTime = randomFromLatticeWithOffset(st, freq, ivec2(40, 0));
+    vec3 randTime = randomFromLatticeCell(base + ivec2(40, 0), freqInt);
     float phaseOffset = periodicFunction(randTime.x - fract(time)) * map(abs(speed), 0.0, 100.0, 0.0, 0.333);
     float dist = length(st);
     float sineWave = sin(dist * waveFreq + wavePhase - phaseOffset) * waveAmp;

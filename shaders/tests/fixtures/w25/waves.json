@@ -285,7 +285,6 @@
         "classicNoisedeck/glitch",
         "classicNoisedeck/shapeMixer",
         "classicNoisedeck/shapes3d",
-        "filter/cellRefract",
         "filter/corrupt",
         "filter/crt",
         "filter/directionalBlur",
@@ -294,7 +293,6 @@
         "filter/glyphMap",
         "filter/grime",
         "filter/hatch",
-        "filter/kaleido",
         "filter/lensWarp",
         "filter/lightLeak",
         "filter/lowPoly",
@@ -3333,7 +3331,9 @@
     ]
   },
   "awaiting": [
+    "filter/cellRefract",
     "filter/fibers",
+    "filter/kaleido",
     "filter/scratches",
     "filter/strayHair"
   ],
@@ -3356,7 +3356,6 @@
       "classicNoisedeck/glitch",
       "classicNoisedeck/shapeMixer",
       "classicNoisedeck/shapes3d",
-      "filter/cellRefract",
       "filter/corrupt",
       "filter/crt",
       "filter/directionalBlur",
@@ -3365,7 +3364,6 @@
       "filter/glyphMap",
       "filter/grime",
       "filter/hatch",
-      "filter/kaleido",
       "filter/lensWarp",
       "filter/lightLeak",
       "filter/lowPoly",

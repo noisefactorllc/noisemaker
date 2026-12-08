@@ -3,6 +3,8 @@
  * Uses cell-noise distance fields to refract the input feed in a controllable manner.
  */
 
+#include "shared/hash.wgsl"
+
 @group(0) @binding(0) var samp: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> u: Uniforms;
@@ -49,21 +51,8 @@ fn aspectRatio() -> f32 {
     return u.fullResolution.x / u.fullResolution.y;
 }
 
-// PCG PRNG
-fn pcg(v_in: vec3u) -> vec3u {
-    var v = v_in * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> vec3u(16u);
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
-
-fn prng(p: vec3f) -> vec3f {
-    return vec3f(pcg(vec3u(p))) / f32(0xffffffffu);
+fn prng(p: vec3u) -> vec3f {
+    return vec3f(nm_pcg3d(p)) / f32(0xffffffffu);
 }
 
 fn mapRange(value: f32, inMin: f32, inMax: f32, outMin: f32, outMax: f32) -> f32 {
@@ -217,21 +206,23 @@ fn smin(a: f32, b: f32, k: f32) -> f32 {
 
 fn cells(st_in: vec2f, freq: f32, cellSize: f32) -> f32 {
     var st = st_in * freq;
-    // GLSL uses prng(vec3(float(seed))), i.e. the seed splatted to (seed,seed,seed).
+    let seedBits = nm_seed_u32(u.seed);
+    // GLSL uses prng(uvec3(seedBits)), i.e. the seed splatted to (seed,seed,seed).
     // (seed,0,0) feeds the PRNG a different vector (pcg mixes all 3 components), so
     // the per-seed cell-grid origin offset lands elsewhere and the cells appear
     // shifted vs glsl/cellRefract.glsl. Splat the seed to match the reference.
-    st += prng(vec3f(f32(u.seed))).xy;
-    let i = floor(st);
+    st += prng(vec3u(seedBits)).xy;
+    let i = nm_lattice_ivec2(st);
     let f = fract(st);
     var d = 1.0;
     for (var y = -2; y <= 2; y++) {
         for (var x = -2; x <= 2; x++) {
             let n = vec2f(f32(x), f32(y));
-            let wrap_coord = i + n;
-            var point = prng(vec3f(wrap_coord, f32(u.seed))).xy;
-            let r1 = prng(vec3f(f32(u.seed), wrap_coord)) * 0.5 - 0.25;
-            let r2 = prng(vec3f(wrap_coord, f32(u.seed))) * 2.0 - 1.0;
+            let cell = i + vec2i(x, y);
+            let cellBits = vec2u(bitcast<u32>(cell.x), bitcast<u32>(cell.y));
+            var point = prng(vec3u(cellBits, seedBits)).xy;
+            let r1 = prng(vec3u(seedBits, cellBits)) * 0.5 - 0.25;
+            let r2 = prng(vec3u(cellBits, seedBits)) * 2.0 - 1.0;
             let speed = floor(u.speed);
             point += vec2f(sin(u.time * TAU * speed + r2.x) * r1.x, cos(u.time * TAU * speed + r2.y) * r1.y);
             let diff = n + point - f;

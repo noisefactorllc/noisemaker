@@ -9,6 +9,8 @@
 precision highp float;
 precision highp int;
 
+#include "shared/hash.glsl"
+
 // SHAPE and KERNEL are compile-time defines injected by the runtime (see
 // definition.js `globals.{shape,kernel}.define`). Same Knob 2 rationale as
 // classicNoisedeck/effects: shape is dispatched 25 times per pixel inside
@@ -116,28 +118,9 @@ float map(float value, float inMin, float inMax, float outMin, float outMax) {
     return outMin + (outMax - outMin) * (value - inMin) / (inMax - inMin);
 }
 
-// PCG PRNG - MIT License
-// https://github.com/riccardoscalco/glsl-pcg-prng
-uvec3 pcg(uvec3 v) {
-	v = v * uint(1664525) + uint(1013904223);
-
-	v.x += v.y * v.z;
-	v.y += v.z * v.x;
-	v.z += v.x * v.y;
-
-	v ^= v >> uint(16);
-
-	v.x += v.y * v.z;
-	v.y += v.z * v.x;
-	v.z += v.x * v.y;
-
-	return v;
+vec3 prng(uvec3 p) {
+	return vec3(nm_pcg3d(p)) / float(uint(0xffffffff));
 }
-
-vec3 prng (vec3 p) {
-	return vec3(pcg(uvec3(p))) / float(uint(0xffffffff));
-}
-// end PCG PRNG
 
 vec3 hsv2rgb(vec3 hsv) {
     float h = fract(hsv.x);
@@ -369,9 +352,10 @@ float smin(float a, float b, float k) {
 
 float cells(vec2 st, float freq, float cellSize) {
 	st *= freq;
-	st += prng(vec3(float(seed))).xy;
+	uint seedBits = nm_seed_u32(seed);
+	st += prng(uvec3(seedBits)).xy;
 
-	vec2 i = floor(st);
+	ivec2 i = nm_lattice_ivec2(st);
 	vec2 f = fract(st);
 
 	float d = 1.0;
@@ -379,12 +363,12 @@ float cells(vec2 st, float freq, float cellSize) {
 	for (int y = -2; y <= 2; y++) {
 		for (int x = -2; x <= 2; x++) {
 			vec2 n = vec2(float(x), float(y));
-			vec2 wrap = i + n;
-            //wrap = wrapEdges(wrap, freq);
-			vec2 point = prng(vec3(wrap, float(seed))).xy;
+			ivec2 cell = i + ivec2(x, y);
+			uvec2 cellBits = uvec2(uint(cell.x), uint(cell.y));
+			vec2 point = prng(uvec3(cellBits, seedBits)).xy;
 
-            vec3 r1 = prng(vec3(float(seed), wrap)) * 0.5 - 0.25;
-			vec3 r2 = prng(vec3(wrap, float(seed))) * 2.0 - 1.0;
+			vec3 r1 = prng(uvec3(seedBits, cellBits)) * 0.5 - 0.25;
+			vec3 r2 = prng(uvec3(cellBits, seedBits)) * 2.0 - 1.0;
             float spd = floor(speed);
             point += vec2(sin(time * TAU * spd + r2.x) * r1.x, cos(time * TAU * spd + r2.y) * r1.y);
 

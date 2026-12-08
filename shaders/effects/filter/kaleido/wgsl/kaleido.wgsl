@@ -3,6 +3,8 @@
  * Samples the input feed with mirrored wedges to generate kaleidoscopic symmetry.
  */
 
+#include "shared/hash.wgsl"
+
 @group(0) @binding(0) var samp: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> u: Uniforms;
@@ -50,23 +52,6 @@ fn periodicFunction(p: f32) -> f32 {
     return mapRange(sin(p * TAU), -1.0, 1.0, 0.0, 1.0);
 }
 
-// PCG PRNG
-fn pcg(v_in: vec3u) -> vec3u {
-    var v = v_in * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> vec3u(16u);
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
-
-fn prng(p: vec3f) -> vec3f {
-    return vec3f(pcg(vec3u(p))) / f32(0xffffffffu);
-}
-
 fn positiveModulo(value: i32, modulus: i32) -> i32 {
     if (modulus == 0) { return 0; }
     var r = value % modulus;
@@ -74,42 +59,26 @@ fn positiveModulo(value: i32, modulus: i32) -> i32 {
     return r;
 }
 
-fn randomFromLatticeWithOffset(st: vec2f, freq: f32, offset: vec2i) -> vec3f {
-    let lattice = st * freq;
-    let baseFloor = floor(lattice);
-    var base = vec2i(baseFloor) + offset;
-    let frac = lattice - baseFloor;
-    let seedInt = u.seed;
-    let seedFrac = 0.0;
-    let xCombined = frac.x + seedFrac;
-    var xi = base.x + seedInt + i32(floor(xCombined));
-    var yi = base.y;
-    if (u.wrap != 0) {
-        let freqInt = i32(freq + 0.5);
-        if (freqInt > 0) {
-            xi = positiveModulo(xi, freqInt);
-            yi = positiveModulo(yi, freqInt);
-        }
+fn randomFromLatticeCell(cell: vec2i, freqInt: i32) -> vec3f {
+    var xi = cell.x + u.seed;
+    var yi = cell.y;
+    if (u.wrap != 0 && freqInt > 0) {
+        xi = positiveModulo(xi, freqInt);
+        yi = positiveModulo(yi, freqInt);
     }
-    let xBits = bitcast<u32>(xi);
-    let yBits = bitcast<u32>(yi);
-    let seedBits = bitcast<u32>(u.seed);
-    let fracBits = bitcast<u32>(seedFrac);
-    let jitter = vec3u(
-        (fracBits * 374761393u) ^ 0x9E3779B9u,
-        (fracBits * 668265263u) ^ 0x7F4A7C15u,
-        (fracBits * 2246822519u) ^ 0x94D049B4u
-    );
-    let state = vec3u(xBits, yBits, seedBits) ^ jitter;
-    let prngState = pcg(state);
+    let jitter = vec3u(0x9E3779B9u, 0x7F4A7C15u, 0x94D049B4u);
+    let state = vec3u(bitcast<u32>(xi), bitcast<u32>(yi), nm_seed_u32(u.seed)) ^ jitter;
+    let prngState = nm_pcg3d(state);
     let denom = f32(0xffffffffu);
     return vec3f(f32(prngState.x) / denom, f32(prngState.y) / denom, f32(prngState.z) / denom);
 }
 
 fn constant(st: vec2f, freq: f32) -> f32 {
-    let randTime = randomFromLatticeWithOffset(st, freq, vec2i(40, 0));
+    let base = nm_lattice_ivec2(st * freq);
+    let freqInt = i32(freq + 0.5);
+    let randTime = randomFromLatticeCell(base + vec2i(40, 0), freqInt);
     let scaledTime = periodicFunction(randTime.x - fract(u.time)) * mapRange(abs(u.speed), 0.0, 100.0, 0.0, 0.333);
-    let rand = randomFromLatticeWithOffset(st, freq, vec2i(0, 0));
+    let rand = randomFromLatticeCell(base, freqInt);
     return periodicFunction(rand.y - scaledTime);
 }
 
@@ -213,11 +182,13 @@ fn simplexValue(v: vec2f) -> f32 {
 
 fn sineNoise(st_in: vec2f, freq: f32) -> f32 {
     let st = st_in - vec2f(0.5 * aspectRatio(), 0.5);
-    let rand = randomFromLatticeWithOffset(st, freq, vec2i(20, 0));
+    let base = nm_lattice_ivec2(st * freq);
+    let freqInt = i32(freq + 0.5);
+    let rand = randomFromLatticeCell(base + vec2i(20, 0), freqInt);
     let waveFreq = rand.x * 50.0;
     let waveAmp = rand.y;
     let wavePhase = rand.z * TAU;
-    let randTime = randomFromLatticeWithOffset(st, freq, vec2i(40, 0));
+    let randTime = randomFromLatticeCell(base + vec2i(40, 0), freqInt);
     let phaseOffset = periodicFunction(randTime.x - fract(u.time)) * mapRange(abs(u.speed), 0.0, 100.0, 0.0, 0.333);
     let dist = length(st);
     let sineWave = sin(dist * waveFreq + wavePhase - phaseOffset) * waveAmp;
