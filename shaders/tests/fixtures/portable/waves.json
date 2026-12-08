@@ -204,7 +204,6 @@
     ],
     "D": [
       "classicNoisedeck/bitEffects",
-      "classicNoisedeck/cellNoise",
       "classicNoisedeck/colorLab",
       "classicNoisedeck/effects",
       "classicNoisedeck/fractal",

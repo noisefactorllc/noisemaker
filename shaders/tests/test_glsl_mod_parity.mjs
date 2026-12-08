@@ -87,7 +87,6 @@ for (const effect of contractEffects) {
 // 1.0 included.
 const hueWrapSources = {
     'classicNoisedeck/bitEffects': ['glsl', 'wgsl'],
-    'classicNoisedeck/cellNoise': ['glsl', 'wgsl'],
     'classicNoisedeck/colorLab': ['glsl'],
     'classicNoisedeck/effects': ['glsl', 'wgsl'],
     'classicNoisedeck/fractal': ['glsl', 'wgsl'],

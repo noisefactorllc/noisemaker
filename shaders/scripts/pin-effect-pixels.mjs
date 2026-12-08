@@ -144,6 +144,7 @@ function migrateHistoricalCase(rawCase) {
         if (/\brefract\s*\(/.test(dsl)) nextEffects.add('filter/refract')
         if (/\bkaleido\s*\(/.test(dsl)) nextEffects.add('filter/kaleido')
         if (/\bpalette\s*\(/.test(dsl)) nextEffects.add('filter/palette')
+        if (/\binvert\s*\(/.test(dsl)) nextEffects.add('filter/invert')
     }
     return {
         ...rawCase,

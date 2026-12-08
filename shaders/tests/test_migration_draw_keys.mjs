@@ -9,14 +9,14 @@ import test from 'node:test'
 
 register(new URL('./seeded-draw-log-hooks.mjs', import.meta.url))
 
-const { CanvasRenderer, compile, unparse, migrate, getEffect, registerStarterOps, MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName } = await import('../src/index.js')
+const { CanvasRenderer, compile, unparse, migrate, getEffect, registerStarterOps, MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName } = await import('../src/index.js')
 const { mergeIntoEnums } = await import('../src/lang/enums.js')
 const { ops, registerOp } = await import('../src/lang/ops.js')
 const { registerParamAliases } = await import('../src/lang/paramAliases.js')
 
 const renderer = new CanvasRenderer()
 for (const id of [
-    'filter/tint', 'synth/noise', 'synth/shape', 'synth/gradient',
+    'filter/tint', 'filter/invert', 'synth/noise', 'synth/shape', 'synth/cell', 'synth/gradient',
     'filter/cellRefract', 'filter/kaleido', 'filter/refract', 'filter/palette',
     'mixer/coalesce', 'mixer/composite',
 ]) {
@@ -496,7 +496,7 @@ test('_drawOp validation rejects unrecorded origins, non-strings, random express
     // A parameterless splitEffect step keeps downstream user occurrence counts unshifted.
     const splitEntries = [
         ...MIGRATION_ENTRIES,
-        { revision: 9, kind: 'splitEffect', fromOp: 'classicNoisedeck.shapes', toOp: 'filter.tint' }
+        { revision: MIGRATION_REVISION + 1, kind: 'splitEffect', fromOp: 'classicNoisedeck.shapes', toOp: 'filter.tint' }
     ]
     const splitRun = drawsOf(
         'search synth, filter\nseed 7\nshape(loopAScale: rand(5, 80), _drawOp: "classicNoisedeck.shapes").tint(_drawOp: "classicNoisedeck.shapes").tint(alpha: rand()).write(o0)\nrender(o0)',
@@ -504,4 +504,147 @@ test('_drawOp validation rejects unrecorded origins, non-strings, random express
     )
     assert.ok(Object.hasOwn(splitRun.map, 'classicNoisedeck.shapes@shapes_1/loopAScale'))
     assert.ok(Object.hasOwn(splitRun.map, 'filter.tint@tint_1/alpha'))
+})
+
+test('revision 9 classic cellNoise merge preserves legacy classicNoisedeck.cellNoise core, renamed smooth, split invert/palette draws and native synth.cell draws across migrate and unparse', async () => {
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 9 && e.kind === 'mergeEffect' && e.from === 'classicNoisedeck.cellNoise' && e.to === 'synth.cell'))
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 9 && e.kind === 'mergeEffect' && e.from === 'synth.cell' && e.to === 'synth.cell'))
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 9 && e.kind === 'renameParam' && e.op === 'classicNoisedeck.cellNoise' && e.from === 'smooth' && e.to === 'cellSmooth'))
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 9 && e.kind === 'splitEffect' && e.fromOp === 'classicNoisedeck.cellNoise' && e.toOp === 'filter.invert'))
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 9 && e.kind === 'splitParam' && e.fromOp === 'classicNoisedeck.cellNoise' && e.fromParam === 'rotatePalette' && e.toOp === 'filter.palette' && e.toParam === 'offset'))
+    // Two effects merged into synth.cell: synth.cell keeps its own draw keys so existing synth/cell draws do not move.
+    assert.equal(drawKeyEffectName('synth.cell'), 'synth.cell')
+    assert.equal(drawKeyParamName('synth.cell', 'cellSmooth'), 'cellSmooth')
+    assert.equal(drawKeyEffectName('classicNoisedeck.cellNoise'), 'classicNoisedeck.cellNoise')
+    assert.equal(drawKeyParamName('classicNoisedeck.cellNoise', 'cellSmooth'), 'smooth')
+
+    await mergeIntoEnums({
+        classicNoisedeck: {
+            cellNoise: {
+                colorMode: {
+                    mono: { type: 'Number', value: 0 },
+                    monoInverse: { type: 'Number', value: 1 },
+                    palette: { type: 'Number', value: 2 },
+                }
+            }
+        }
+    })
+    const CELL = ops['synth.cell']
+    const preMergeClassicCellNoise = {
+        ...CELL,
+        args: [
+            ...CELL.args.map(a => (a.name === 'cellSmooth' ? { ...a, name: 'smooth', default: 11 } : a)),
+            { name: 'colorMode', type: 'int', default: 0, enum: 'classicNoisedeck.cellNoise.colorMode', enumPath: 'classicNoisedeck.cellNoise.colorMode', choices: { mono: 0, monoInverse: 1, palette: 2 } },
+            { name: 'palette', type: 'member', default: 'palette.netOfGems', enum: 'palette', enumPath: 'palette' },
+            { name: 'paletteMode', type: 'int', default: 4 },
+            { name: 'cyclePalette', type: 'int', default: 1, choices: { backward: -1, off: 0, forward: 1 } },
+            { name: 'rotatePalette', type: 'float', default: 0, min: 0, max: 100 },
+            { name: 'repeatPalette', type: 'int', default: 1, min: 1, max: 10 },
+        ]
+    }
+
+    const cases = [
+        {
+            name: 'classicNoisedeck search-order explicit _id with smooth->cellSmooth and explicit seed',
+            src: 'search classicNoisedeck, synth, filter\nseed 7\ncellNoise(scale: rand(10, 80), smooth: rand(0, 100), seed: 1, _id: "c1").write(o0)\nrender(o0)',
+            expectKeys: [
+                'classicNoisedeck.cellNoise@c1/scale',
+                'classicNoisedeck.cellNoise@c1/smooth',
+            ]
+        },
+        {
+            name: 'colorMode monoInverse emits split invert(_drawOp) without shifting downstream user invert occurrence',
+            src: 'search synth, filter, classicNoisedeck\nseed 7\ncellNoise(scale: rand(10, 80), smooth: rand(0, 50), colorMode: monoInverse, _id: "inv1").invert(mode: pick(0, 1)).write(o0)\nrender(o0)',
+            expectKeys: [
+                'classicNoisedeck.cellNoise@inv1/scale',
+                'classicNoisedeck.cellNoise@inv1/smooth',
+                'classicNoisedeck.cellNoise@inv1/seed/inherit',
+                'filter.invert@invert_1/mode',
+            ]
+        },
+        {
+            name: 'colorMode palette preserves all split palette params and leaves downstream user palette unshifted',
+            src: 'search synth, filter, classicNoisedeck\nseed 7\ncellNoise(scale: rand(10, 80), smooth: rand(0, 50), colorMode: palette, palette: pick(netOfGems, barstow), cyclePalette: pick(0, 1, -1), rotatePalette: rand(0, 50), repeatPalette: randInt(1, 5), _id: "c1").palette(offset: rand(0, 50)).write(o0)\nrender(o0)',
+            expectKeys: [
+                'classicNoisedeck.cellNoise@c1/scale',
+                'classicNoisedeck.cellNoise@c1/smooth',
+                'classicNoisedeck.cellNoise@c1/palette',
+                'classicNoisedeck.cellNoise@c1/cyclePalette',
+                'classicNoisedeck.cellNoise@c1/rotatePalette',
+                'classicNoisedeck.cellNoise@c1/repeatPalette',
+                'classicNoisedeck.cellNoise@c1/seed/inherit',
+                'filter.palette@palette_1/offset',
+            ]
+        },
+        {
+            name: 'unnamed occurrence, _seed scope, let binding, part/use, and inline surface with palette split',
+            src: 'search synth, filter, mixer, classicNoisedeck\nseed 7\npart p {\n  cellNoise(scale: rand(10, 80), colorMode: palette, rotatePalette: rand(0, 50)).write(o4)\n}\nlet c = cellNoise(colorMode: mono)\nc(scale: rand(10, 80)).write(o0)\ncellNoise(scale: rand(10, 80), colorMode: palette, rotatePalette: rand(0, 50)).write(o1)\ncellNoise(scale: rand(10, 80), colorMode: palette, rotatePalette: rand(0, 50), _seed: 9).write(o2)\nnoise(seed: 1).composite(blendTex: cellNoise(scale: rand(10, 80), colorMode: palette, rotatePalette: rand(0, 50)), mix: 50).write(o3)\nuse(p, _id: "u1")\nrender(o0)',
+            expectKeys: [
+                'let:c/classicNoisedeck.cellNoise@cellNoise_1/scale',
+                'let:c/classicNoisedeck.cellNoise@cellNoise_1/seed/inherit',
+                'classicNoisedeck.cellNoise@cellNoise_2/scale',
+                'classicNoisedeck.cellNoise@cellNoise_2/rotatePalette',
+                'classicNoisedeck.cellNoise@cellNoise_2/seed/inherit',
+                'classicNoisedeck.cellNoise/scale',
+                'classicNoisedeck.cellNoise/rotatePalette',
+                'classicNoisedeck.cellNoise/seed/inherit',
+                'classicNoisedeck.composite@composite_1/tex/e:classicNoisedeck.cellNoise/scale',
+                'classicNoisedeck.composite@composite_1/tex/e:classicNoisedeck.cellNoise/rotatePalette',
+                'classicNoisedeck.composite@composite_1/tex/e:classicNoisedeck.cellNoise/seed/inherit',
+                'use@u1/classicNoisedeck.cellNoise@cellNoise_1/scale',
+                'use@u1/classicNoisedeck.cellNoise@cellNoise_1/rotatePalette',
+                'use@u1/classicNoisedeck.cellNoise@cellNoise_1/seed/inherit',
+            ]
+        },
+        {
+            name: 'seed-0 rand() without seed directive across split palette',
+            src: 'search synth, filter, classicNoisedeck\ncellNoise(smooth: rand(0, 50), colorMode: palette, rotatePalette: rand(0, 50), _id: "z1").write(o0)\nrender(o0)',
+            expectKeys: ['classicNoisedeck.cellNoise@z1/smooth', 'classicNoisedeck.cellNoise@z1/rotatePalette']
+        },
+        {
+            name: 'mixed program with both classicNoisedeck/cellNoise and native synth/cell',
+            src: 'search synth, filter, classicNoisedeck\nseed 7\ncellNoise(scale: rand(10, 80), smooth: rand(0, 50), colorMode: palette, rotatePalette: rand(0, 50), _id: "classic1").write(o0)\ncell(scale: rand(10, 80), cellSmooth: rand(0, 50), _id: "core1").write(o1)\ncellNoise(scale: rand(10, 80), colorMode: monoInverse).write(o2)\ncell(scale: rand(10, 80)).write(o3)\nrender(o0)',
+            expectKeys: [
+                'classicNoisedeck.cellNoise@classic1/scale',
+                'classicNoisedeck.cellNoise@classic1/smooth',
+                'classicNoisedeck.cellNoise@classic1/rotatePalette',
+                'synth.cell@core1/scale',
+                'synth.cell@core1/cellSmooth',
+                'classicNoisedeck.cellNoise@cellNoise_2/scale',
+                'synth.cell@cell_2/scale',
+            ]
+        }
+    ]
+
+    registerOp('classicNoisedeck.cellNoise', preMergeClassicCellNoise)
+    registerStarterOps(['classicNoisedeck.cellNoise'])
+    const beforeEntries = MIGRATION_ENTRIES.filter(e => e.revision < 9)
+    const beforeByName = new Map()
+    try {
+        for (const item of cases) {
+            beforeByName.set(item.name, drawsOf(item.src, { migrationEntries: beforeEntries }))
+        }
+    } finally {
+        delete ops['classicNoisedeck.cellNoise']
+    }
+
+    for (const item of cases) {
+        const before = beforeByName.get(item.name)
+        const migrated = migrate(item.src)
+        assert.equal(migrated.changed, true, item.name)
+        assert.ok(migrated.source.includes('_drawOp: "classicNoisedeck.cellNoise"'), `${item.name}: emits _drawOp`)
+        const after = drawsOf(migrated.source)
+        assert.deepEqual(after.map, before.map, `${item.name}: migrated keyed draws match pre-merge`)
+        for (const key of item.expectKeys) {
+            assert.ok(Object.hasOwn(after.map, key), `${item.name}: missing ${key} in ${JSON.stringify(Object.keys(after.map))}`)
+        }
+        const saved = unparse(after.compiled, {}, { getEffectDef: getEffect })
+        const reparsed = drawsOf(saved)
+        assert.deepEqual(reparsed.map, before.map, `${item.name}: saved/unparsed keyed draws match pre-merge`)
+    }
+
+    // Non-seeded classic cellNoise migration does not emit _drawOp on primary or split steps.
+    const plainMigrated = migrate('search synth, filter, classicNoisedeck\ncellNoise(scale: 40, colorMode: palette, palette: barstow).write(o0)\ncellNoise(colorMode: monoInverse).write(o1)\nrender(o0)')
+    assert.equal(plainMigrated.changed, true)
+    assert.ok(!plainMigrated.source.includes('_drawOp'))
 })

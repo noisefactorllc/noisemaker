@@ -160,7 +160,8 @@ const RULES = Object.freeze({
     meshAndLitCamera: (text) => migrateMeshAndLitCamera(text),
     mergeClassicNoise: (text) => migrateMergeClassicNoise(text),
     retireClassicEffects: (text, context) => migrateRetireClassicEffects(text, context),
-    mergeClassicShapes: (text) => migrateMergeClassicShapes(text)
+    mergeClassicShapes: (text) => migrateMergeClassicShapes(text),
+    mergeClassicCellNoise: (text) => migrateMergeClassicCellNoise(text)
 })
 
 // ------------------------------------------------------------------ migrate
@@ -3472,6 +3473,414 @@ function migrateMergeClassicShapes(text) {
             note: chainSteps.length
                 ? `Merged classicNoisedeck.shapes into synth.shape with chained ${chainSteps.join('')}.`
                 : 'Merged classicNoisedeck.shapes into synth.shape.'
+        })
+    }
+
+    return { source: applyEdits(parseable, edits, text, header), report }
+}
+
+// ----------------------------------------- Revision 9: classic cellNoise merge
+
+const CLASSIC_CELL_NOISE_ARG_NAMES = Object.freeze([
+    'shape', 'scale', 'cellScale', 'smooth', 'variation', 'speed',
+    'paletteMode', 'seed', 'colorMode', 'palette', 'paletteOffset',
+    'cyclePalette', 'paletteAmp', 'rotatePalette', 'paletteFreq',
+    'repeatPalette', 'palettePhase', 'tex', 'texInfluence', 'texIntensity'
+])
+
+const CLASSIC_CELL_NOISE_UNSUPPORTED_TEX_PARAMS = Object.freeze([
+    'tex', 'texInfluence', 'texIntensity'
+])
+
+/**
+ * Migrate `classicNoisedeck/cellNoise` calls into `synth/cell` with chained
+ * `filter/invert` (for `colorMode: monoInverse` / `1`) or `filter/palette`
+ * (for `colorMode: palette` / `2`) (revision 9).
+ *
+ * - `shape`, `scale`, `cellScale`, `variation`, `speed`, and `seed` keep their
+ *   names (`speed` and `seed` coerce literal floats with the F11 integer rule).
+ * - `smooth` renames to `cellSmooth`; omitted `smooth` emits explicit
+ *   `cellSmooth: 11` (preserving classic's default instead of `synth/cell`'s `0`).
+ * - `tex`, `texInfluence`, and `texIntensity` have no core form and fail under
+ *   M3, naming each offending input and preserving the original program.
+ * - Dynamic/unknown `colorMode`, out-of-range numeric `palette`, or explicit
+ *   non-default `paletteMode` / palette-coefficient overrides fail under M3.
+ * - When the program may perform seeded draws, `_drawOp: "classicNoisedeck.cellNoise"`
+ *   is emitted on the primary `cell()` and generated `.invert()` / `.palette()`
+ *   steps so original draw keys and occurrence counts are preserved without
+ *   shifting native `synth/cell`, `filter/invert`, or `filter/palette` draws.
+ *
+ * @param {string} text
+ * @returns {{source: string, report: object[], failed?: boolean}}
+ */
+function migrateMergeClassicCellNoise(text) {
+    const header = readHeader(text)
+    const parseable = parseableText(text, header)
+    let ast
+    try {
+        ast = parse(lex(parseable))
+    } catch {
+        return { source: text, report: [] }
+    }
+
+    const src = new Source(parseable)
+    const searchOrder = ast.namespace?.searchOrder ?? []
+    const classicIdx = searchOrder.indexOf('classicNoisedeck')
+    const synthIdx = searchOrder.indexOf('synth')
+    const filterIdx = searchOrder.indexOf('filter')
+    const hasCustomBefore = (idx) => idx !== -1 && searchOrder.slice(0, idx).some(ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
+    const canBareSynth = synthIdx !== -1 && !hasCustomBefore(synthIdx)
+    const canBareFilter = filterIdx !== -1 && !hasCustomBefore(filterIdx)
+
+    const edits = []
+    const report = []
+    const failM3 = (line, inputName, value, conversion, note) => ({
+        source: text,
+        failed: true,
+        report: [...report, { kind: 'failed', effect: 'classicNoisedeck/cellNoise', line, input: inputName, value, conversion, note }]
+    })
+
+    const targets = []
+    walkWithLets(ast, (node, lets) => {
+        if (node.type !== 'Call' || node.name !== 'cellNoise') return
+        const callIndex = src.indexAt(node.loc)
+        if (callIndex === undefined) return
+        const span = src.args(callIndex)
+        if (!span) return
+
+        if (node.namespace?.fromOverride) {
+            if (node.namespace.name !== 'classicNoisedeck') return
+            const nsSpan = fromNamespaceSpan(src.tokens, callIndex)
+            if (!nsSpan) return
+            const fromClose = src.next(span.close)
+            if (src.tokens[fromClose]?.type !== 'RPAREN') return
+            targets.push({ node, callIndex, span, fromOverride: true, nsSpan, fromClose })
+            return
+        }
+
+        const prevTok = previousSignificant(src.tokens, callIndex)
+        const isChainHead = prevTok?.type !== 'DOT'
+        if (isChainHead && lets.has('cellNoise')) return
+        if (classicIdx === -1) return
+        if (hasCustomBefore(classicIdx)) return
+
+        targets.push({ node, callIndex, span, fromOverride: false })
+    })
+
+    if (!targets.length) return { source: text, report }
+    const mayDraw = programMayDraw(ast)
+
+    const formatFilterStep = (name, argsList) => {
+        const callText = `${name}(${argsList.join(', ')})`
+        return canBareFilter ? `.${callText}` : `.from(filter, ${callText})`
+    }
+
+    for (const target of targets) {
+        const { node, callIndex, span, fromOverride, nsSpan, fromClose } = target
+        const line = node.loc?.line ?? 1
+
+        // Bind both keyword and positional arguments to classicNoisedeck/cellNoise's
+        // canonical parameter slots.
+        const kwNames = new Set(span.items.filter(i => i.name).map(i => i.name))
+        const unfilled = CLASSIC_CELL_NOISE_ARG_NAMES.filter(name => !kwNames.has(name))
+        const bound = new Map()
+        const itemParamNames = new Map()
+        let posIdx = 0
+        for (const item of span.items) {
+            let paramName
+            let astArg
+            if (item.name) {
+                paramName = item.name
+                astArg = node.kwargs?.[item.name]
+            } else {
+                const idx = posIdx++
+                paramName = unfilled[idx] ?? null
+                astArg = node.args?.[idx]
+            }
+            if (!paramName) {
+                return failM3(line, 'positional', src.valueText(item),
+                    'classicNoisedeck/cellNoise positional argument',
+                    'classicNoisedeck/cellNoise has an unrecognized positional argument; the original program is preserved.')
+            }
+            itemParamNames.set(item, paramName)
+            bound.set(paramName, { item, astArg, valueText: src.valueText(item), positional: !item.name })
+        }
+
+        // M3 failure: tex, texInfluence, and texIntensity have no core form.
+        const texFailures = []
+        for (const texParam of CLASSIC_CELL_NOISE_UNSUPPORTED_TEX_PARAMS) {
+            const tEntry = bound.get(texParam)
+            if (tEntry) {
+                texFailures.push({
+                    kind: 'failed',
+                    effect: 'classicNoisedeck/cellNoise',
+                    line,
+                    input: texParam,
+                    value: tEntry.valueText,
+                    conversion: `classicNoisedeck/cellNoise ${texParam} -> synth/cell`,
+                    note: `classicNoisedeck/cellNoise input '${texParam}' has no synth/cell equivalent; the original program is preserved.`
+                })
+            }
+        }
+        if (texFailures.length > 0) {
+            return { source: text, failed: true, report: [...report, ...texFailures] }
+        }
+
+        // Resolve colorMode: 0/mono (default), 1/monoInverse -> .invert(), 2/palette -> .palette(...).
+        const cmEntry = bound.get('colorMode')
+        let modeKind = 'mono'
+        if (cmEntry) {
+            const num = plainNumberValue(src, cmEntry.astArg, cmEntry.item)
+            const ident = num === null ? enumIdentifierOf(cmEntry.astArg) : null
+            if (num === 0 || ident === 'mono') {
+                modeKind = 'mono'
+            } else if (num === 1 || ident === 'monoInverse') {
+                modeKind = 'monoInverse'
+            } else if (num === 2 || ident === 'palette') {
+                modeKind = 'palette'
+            } else {
+                return failM3(line, 'colorMode', cmEntry.valueText,
+                    'classicNoisedeck/cellNoise colorMode -> synth/cell + invert/palette chain',
+                    `classicNoisedeck/cellNoise colorMode '${cmEntry.valueText}' is dynamic or unknown and cannot statically determine whether to chain filter/invert or filter/palette; the original program is preserved.`)
+            }
+        }
+
+        const chainSteps = []
+        if (modeKind === 'monoInverse') {
+            chainSteps.push(formatFilterStep('invert', mayDraw ? ['_drawOp: "classicNoisedeck.cellNoise"'] : []))
+        } else if (modeKind === 'palette') {
+            const paletteModeEntry = bound.get('paletteMode')
+            if (paletteModeEntry) {
+                const pmNum = plainNumberValue(src, paletteModeEntry.astArg, paletteModeEntry.item)
+                if (pmNum !== 4) {
+                    return failM3(line, 'paletteMode', paletteModeEntry.valueText,
+                        'classicNoisedeck/cellNoise paletteMode -> filter/palette',
+                        `classicNoisedeck/cellNoise explicit paletteMode '${paletteModeEntry.valueText}' has no filter/palette equivalent; the original program is preserved.`)
+                }
+            }
+            for (const coeff of CLASSIC_NOISE_UNSUPPORTED_PALETTE_PARAMS) {
+                const cEntry = bound.get(coeff)
+                if (cEntry) {
+                    return failM3(line, coeff, cEntry.valueText,
+                        `classicNoisedeck/cellNoise ${coeff} -> filter/palette`,
+                        `classicNoisedeck/cellNoise explicit ${coeff} has no filter/palette equivalent; the original program is preserved.`)
+                }
+            }
+
+            const paletteArgs = []
+            const palEntry = bound.get('palette')
+            if (!palEntry) {
+                paletteArgs.push('index: netOfGems')
+            } else {
+                const pNum = plainNumberValue(src, palEntry.astArg, palEntry.item)
+                if (pNum !== null) {
+                    const pName = PALETTE_NAME_BY_INDEX.get(pNum)
+                    if (!pName) {
+                        return failM3(line, 'palette', palEntry.valueText,
+                            'classicNoisedeck/cellNoise palette -> filter/palette index',
+                            `classicNoisedeck/cellNoise palette index '${palEntry.valueText}' is out of range; the original program is preserved.`)
+                    }
+                    paletteArgs.push(`index: ${pName}`)
+                } else {
+                    paletteArgs.push(`index: ${palEntry.valueText}`)
+                }
+            }
+
+            const cycleEntry = bound.get('cyclePalette')
+            if (!cycleEntry) {
+                paletteArgs.push('rotation: fwd')
+            } else {
+                const cNum = plainNumberValue(src, cycleEntry.astArg, cycleEntry.item)
+                const cIdent = cNum === null ? enumIdentifierOf(cycleEntry.astArg) : null
+                if (cNum === 0 || cIdent === 'off') paletteArgs.push('rotation: none')
+                else if (cNum === 1 || cIdent === 'forward') paletteArgs.push('rotation: fwd')
+                else if (cNum === -1 || cIdent === 'backward') paletteArgs.push('rotation: back')
+                else paletteArgs.push(`rotation: ${cycleEntry.valueText}`)
+            }
+
+            const rotPalEntry = bound.get('rotatePalette')
+            if (rotPalEntry) {
+                const rNum = plainNumberValue(src, rotPalEntry.astArg, rotPalEntry.item)
+                if (rNum !== null) {
+                    const coerced = coerceDiscreteInt(rNum, { min: 0, max: 100 })
+                    if (!coerced.ok) {
+                        return failM3(line, 'rotatePalette', rotPalEntry.valueText,
+                            'classicNoisedeck/cellNoise rotatePalette -> filter/palette offset',
+                            `classicNoisedeck/cellNoise rotatePalette '${rotPalEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
+                    }
+                    paletteArgs.push(`offset: ${coerced.value}`)
+                } else {
+                    paletteArgs.push(`offset: ${rotPalEntry.valueText}`)
+                }
+            }
+
+            const repPalEntry = bound.get('repeatPalette')
+            if (repPalEntry) {
+                const rpNum = plainNumberValue(src, repPalEntry.astArg, repPalEntry.item)
+                if (rpNum !== null) {
+                    const coerced = coerceDiscreteInt(rpNum, { min: 1, max: 10 })
+                    if (!coerced.ok) {
+                        return failM3(line, 'repeatPalette', repPalEntry.valueText,
+                            'classicNoisedeck/cellNoise repeatPalette -> filter/palette repeat',
+                            `classicNoisedeck/cellNoise repeatPalette '${repPalEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
+                    }
+                    paletteArgs.push(`repeat: ${coerced.value}`)
+                } else {
+                    paletteArgs.push(`repeat: ${repPalEntry.valueText}`)
+                }
+            }
+
+            if (mayDraw) paletteArgs.push('_drawOp: "classicNoisedeck.cellNoise"')
+            chainSteps.push(formatFilterStep('palette', paletteArgs))
+        }
+
+        // Validate/coerce speed (int 0..5) and seed (int 1..100) if literal float.
+        let coercedSpeedText = null
+        const speedEntry = bound.get('speed')
+        if (speedEntry) {
+            const sNum = plainNumberValue(src, speedEntry.astArg, speedEntry.item)
+            if (sNum !== null) {
+                const coerced = coerceDiscreteInt(sNum, { min: 0, max: 5 })
+                if (!coerced.ok) {
+                    return failM3(line, 'speed', speedEntry.valueText,
+                        'classicNoisedeck/cellNoise speed -> synth/cell speed (int)',
+                        `classicNoisedeck/cellNoise speed '${speedEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
+                }
+                const nextText = String(coerced.value)
+                if (nextText !== speedEntry.valueText) {
+                    coercedSpeedText = nextText
+                    report.push({
+                        kind: 'discreteInt',
+                        line,
+                        effect: 'synth.cell',
+                        param: 'speed',
+                        from: sNum,
+                        to: coerced.value,
+                        note: `Migrated classicNoisedeck.cellNoise speed from ${sNum} to ${coerced.value}.`
+                    })
+                }
+            }
+        }
+
+        let coercedSeedText = null
+        const seedEntry = bound.get('seed')
+        if (seedEntry) {
+            const sdNum = plainNumberValue(src, seedEntry.astArg, seedEntry.item)
+            if (sdNum !== null) {
+                const coerced = coerceDiscreteInt(sdNum, { min: 1, max: 100 })
+                if (!coerced.ok) {
+                    return failM3(line, 'seed', seedEntry.valueText,
+                        'classicNoisedeck/cellNoise seed -> synth/cell seed (int)',
+                        `classicNoisedeck/cellNoise seed '${seedEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
+                }
+                const nextText = String(coerced.value)
+                if (nextText !== seedEntry.valueText) {
+                    coercedSeedText = nextText
+                    report.push({
+                        kind: 'discreteInt',
+                        line,
+                        effect: 'synth.cell',
+                        param: 'seed',
+                        from: sdNum,
+                        to: coerced.value,
+                        note: `Migrated classicNoisedeck.cellNoise seed from ${sdNum} to ${coerced.value}.`
+                    })
+                }
+            }
+        }
+
+        // Rebuild cell(...) argument list preserving original formatting/comments.
+        const droppedParams = new Set([
+            'colorMode',
+            ...CLASSIC_NOISE_PALETTE_PARAMS
+        ])
+        const argTexts = []
+        let wroteCellSmooth = false
+        for (const item of span.items) {
+            const paramName = itemParamNames.get(item)
+            if (droppedParams.has(paramName)) continue
+            const lead = src.leadText(item)
+            if (paramName === 'smooth') {
+                argTexts.push(`${lead}cellSmooth: ${src.valueText(item)}`)
+                wroteCellSmooth = true
+                report.push({
+                    kind: 'renameParam',
+                    line,
+                    op: 'classicNoisedeck.cellNoise',
+                    from: 'smooth',
+                    to: 'cellSmooth',
+                    note: "Renamed 'smooth' to 'cellSmooth' on classicNoisedeck.cellNoise."
+                })
+            } else if (paramName === 'speed' && coercedSpeedText !== null) {
+                argTexts.push(`${lead}speed: ${coercedSpeedText}`)
+            } else if (paramName === 'seed' && coercedSeedText !== null) {
+                argTexts.push(`${lead}seed: ${coercedSeedText}`)
+            } else if (!item.name) {
+                argTexts.push(`${lead}${paramName}: ${src.valueText(item)}`)
+            } else {
+                argTexts.push(src.slice(item.lead, item.last))
+            }
+        }
+        if (!wroteCellSmooth) {
+            argTexts.push('cellSmooth: 11')
+        }
+        if (mayDraw && !bound.has('_drawOp')) {
+            argTexts.push('_drawOp: "classicNoisedeck.cellNoise"')
+        }
+
+        const openEnd = src.end(span.open)
+        const closeStart = src.start(span.close)
+        let rebuiltArgs
+        if (argTexts.length === 0) {
+            rebuiltArgs = '()'
+        } else if (span.items.length === 0) {
+            rebuiltArgs = `(${argTexts.join(', ')})`
+        } else {
+            const first = span.items[0]
+            const last = span.items[span.items.length - 1]
+            const prefix = parseable.slice(openEnd, src.start(first.lead))
+            const suffix = parseable.slice(src.end(last.last), closeStart)
+            let separator = ', '
+            if (span.items.length > 1) {
+                const between = parseable.slice(src.end(first.last), src.start(span.items[1].lead))
+                separator = between.trim() === ',' ? between : (prefix.includes('\n') ? `,\n${indentOf(prefix)}` : ', ')
+            } else if (prefix.includes('\n')) {
+                separator = `,\n${indentOf(prefix)}`
+            }
+            rebuiltArgs = `(${prefix}${argTexts.join(separator)}${suffix})`
+        }
+
+        const chainSuffix = chainSteps.join('')
+        if (fromOverride) {
+            const nsBefore = parseable.slice(src.end(nsSpan.nsEnd), src.start(callIndex))
+            const afterCellNoise = parseable.slice(src.end(span.close), src.end(fromClose))
+            edits.push({
+                start: src.start(nsSpan.nsStart),
+                end: src.end(fromClose),
+                text: `synth${nsBefore}cell${rebuiltArgs}${afterCellNoise}${chainSuffix}`
+            })
+        } else if (canBareSynth) {
+            edits.push({
+                start: src.start(callIndex),
+                end: src.end(span.close),
+                text: `cell${rebuiltArgs}${chainSuffix}`
+            })
+        } else {
+            edits.push({
+                start: src.start(callIndex),
+                end: src.end(span.close),
+                text: `from(synth, cell${rebuiltArgs})${chainSuffix}`
+            })
+        }
+
+        report.push({
+            kind: 'mergeEffect',
+            line,
+            from: 'classicNoisedeck.cellNoise',
+            to: 'synth.cell',
+            note: chainSteps.length
+                ? `Merged classicNoisedeck.cellNoise into synth.cell with chained ${chainSteps.join('')}.`
+                : 'Merged classicNoisedeck.cellNoise into synth.cell.'
         })
     }
 

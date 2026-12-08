@@ -38,7 +38,7 @@
       "ridges": [
         false
       ],
-      "dslTemplate": "search synth, filter\nmigration 8\nnoise(seed: 1, octaves: 1, ridges: false).octaveWarp(seed: {seed}, octaves: {octaves}, antialias: false, displacement: 0.05, freq: 2).write(o0)\nrender(o0)"
+      "dslTemplate": "search synth, filter\nmigration 9\nnoise(seed: 1, octaves: 1, ridges: false).octaveWarp(seed: {seed}, octaves: {octaves}, antialias: false, displacement: 0.05, freq: 2).write(o0)\nrender(o0)"
     },
     "filter/reverb": {
       "measureTarget": "o0",
@@ -59,7 +59,7 @@
         false,
         true
       ],
-      "dslTemplate": "search synth, filter\nmigration 8\nnoise(seed: {seed}, scaleX: 50, scaleY: 50, octaves: 1, ridges: false).reverb(iterations: {octaves}, ridges: {ridges}, wrap: clamp).write(o0)\nrender(o0)"
+      "dslTemplate": "search synth, filter\nmigration 9\nnoise(seed: {seed}, scaleX: 50, scaleY: 50, octaves: 1, ridges: false).reverb(iterations: {octaves}, ridges: {ridges}, wrap: clamp).write(o0)\nrender(o0)"
     },
     "synth/curl": {
       "measureTarget": "o0",
@@ -75,7 +75,7 @@
         false,
         true
       ],
-      "dslTemplate": "search synth\nmigration 8\ncurl(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)"
+      "dslTemplate": "search synth\nmigration 9\ncurl(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)"
     },
     "synth/gabor": {
       "measureTarget": "o0",
@@ -92,7 +92,7 @@
       "ridges": [
         false
       ],
-      "dslTemplate": "search synth\nmigration 8\ngabor(seed: {seed}, octaves: {octaves}).write(o0)\nrender(o0)"
+      "dslTemplate": "search synth\nmigration 9\ngabor(seed: {seed}, octaves: {octaves}).write(o0)\nrender(o0)"
     },
     "synth/noise": {
       "measureTarget": "o0",
@@ -113,7 +113,7 @@
         false,
         true
       ],
-      "dslTemplate": "search synth\nmigration 8\nnoise(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)"
+      "dslTemplate": "search synth\nmigration 9\nnoise(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)"
     },
     "synth/perlin": {
       "measureTarget": "o0",
@@ -132,7 +132,7 @@
         false,
         true
       ],
-      "dslTemplate": "search synth\nmigration 8\nperlin(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)"
+      "dslTemplate": "search synth\nmigration 9\nperlin(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)"
     },
     "synth3d/noise3d": {
       "measureTarget": "volumeCache",
@@ -151,7 +151,7 @@
         false,
         true
       ],
-      "dslTemplate": "search synth3d, render\nmigration 8\nnoise3d(volumeSize: x32, seed: {seed}, octaves: {octaves}, ridges: {ridges}).render3d().write(o0)\nrender(o0)"
+      "dslTemplate": "search synth3d, render\nmigration 9\nnoise3d(volumeSize: x32, seed: {seed}, octaves: {octaves}, ridges: {ridges}).render3d().write(o0)\nrender(o0)"
     }
   }
 }

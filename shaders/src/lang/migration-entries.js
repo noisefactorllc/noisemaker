@@ -100,7 +100,16 @@ export const MIGRATION_ENTRIES = Object.freeze([
     Object.freeze({ revision: 8, kind: 'splitParam', fromOp: 'classicNoisedeck.shapes', fromParam: 'palette', toOp: 'filter.palette', toParam: 'index' }),
     Object.freeze({ revision: 8, kind: 'splitParam', fromOp: 'classicNoisedeck.shapes', fromParam: 'cyclePalette', toOp: 'filter.palette', toParam: 'rotation' }),
     Object.freeze({ revision: 8, kind: 'splitParam', fromOp: 'classicNoisedeck.shapes', fromParam: 'rotatePalette', toOp: 'filter.palette', toParam: 'offset' }),
-    Object.freeze({ revision: 8, kind: 'splitParam', fromOp: 'classicNoisedeck.shapes', fromParam: 'repeatPalette', toOp: 'filter.palette', toParam: 'repeat' })
+    Object.freeze({ revision: 8, kind: 'splitParam', fromOp: 'classicNoisedeck.shapes', fromParam: 'repeatPalette', toOp: 'filter.palette', toParam: 'repeat' }),
+    Object.freeze({ revision: 9, kind: 'rule', name: 'mergeClassicCellNoise' }),
+    Object.freeze({ revision: 9, kind: 'mergeEffect', from: 'classicNoisedeck.cellNoise', to: 'synth.cell' }),
+    Object.freeze({ revision: 9, kind: 'mergeEffect', from: 'synth.cell', to: 'synth.cell' }),
+    Object.freeze({ revision: 9, kind: 'renameParam', op: 'classicNoisedeck.cellNoise', from: 'smooth', to: 'cellSmooth' }),
+    Object.freeze({ revision: 9, kind: 'splitEffect', fromOp: 'classicNoisedeck.cellNoise', toOp: 'filter.invert' }),
+    Object.freeze({ revision: 9, kind: 'splitParam', fromOp: 'classicNoisedeck.cellNoise', fromParam: 'palette', toOp: 'filter.palette', toParam: 'index' }),
+    Object.freeze({ revision: 9, kind: 'splitParam', fromOp: 'classicNoisedeck.cellNoise', fromParam: 'cyclePalette', toOp: 'filter.palette', toParam: 'rotation' }),
+    Object.freeze({ revision: 9, kind: 'splitParam', fromOp: 'classicNoisedeck.cellNoise', fromParam: 'rotatePalette', toOp: 'filter.palette', toParam: 'offset' }),
+    Object.freeze({ revision: 9, kind: 'splitParam', fromOp: 'classicNoisedeck.cellNoise', fromParam: 'repeatPalette', toOp: 'filter.palette', toParam: 'repeat' })
 ])
 
 /** The current migration revision: the highest revision among the entries. */

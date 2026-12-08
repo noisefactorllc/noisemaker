@@ -50,7 +50,7 @@ export const SHADE_PROJECTION_RELATIVE = 'shaders/tests/fixtures/portable/consum
 // fixture so tooling tests continue to verify legacy definition.js reading.
 export const PINNED_LEGACY_SHADE_PROJECTION_IDS = Object.freeze([
     'synth/noise',
-    'classicNoisedeck/cellNoise',
+    'render/meshLoader',
     'synth3d/noise3d',
 ])
 const PINNED_LEGACY_SHADE_PROJECTION_SET = new Set(PINNED_LEGACY_SHADE_PROJECTION_IDS)

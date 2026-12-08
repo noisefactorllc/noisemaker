@@ -98,9 +98,9 @@ async function loadEffect(file, namespace, name) {
 }
 
 await loadEffect(
-    new URL('../effects/classicNoisedeck/cellNoise/definition.js', import.meta.url).pathname,
+    new URL('../effects/classicNoisedeck/fractal/definition.js', import.meta.url).pathname,
     'classicNoisedeck',
-    'cellNoise'
+    'fractal'
 )
 
 function buildGraph(dsl) {
@@ -111,9 +111,9 @@ function buildGraph(dsl) {
 
 test('compile + expand populates palette-dependent uniforms (barstow, mode 3)', () => {
     const graph = buildGraph(
-        'search classicNoisedeck, synth, filter\ncellNoise(colorMode: palette, palette: barstow).write(o0)\nrender(o0)'
+        'search classicNoisedeck, synth, filter\nfractal(colorMode: palette, palette: barstow).write(o0)\nrender(o0)'
     )
-    const pass = graph.passes.find(p => p.effectKey === 'classicNoisedeck.cellNoise')
+    const pass = graph.passes.find(p => p.effectKey === 'classicNoisedeck.fractal')
 
     assertArrayClose(pass.uniforms.paletteOffset, [0.7, 0.2, 0.2], 'paletteOffset')
     assertArrayClose(pass.uniforms.paletteAmp, [0.45, 0.2, 0.1], 'paletteAmp')
@@ -128,9 +128,9 @@ test('compile + expand populates dependent uniforms for hsv-mode palette', () =>
     // darkSatin is index 12 with mode 1 (hsv) — proves the integer-write branch
     // (paletteMode) flows through alongside the vec3 branches.
     const graph = buildGraph(
-        'search classicNoisedeck, synth, filter\ncellNoise(colorMode: palette, palette: darkSatin).write(o0)\nrender(o0)'
+        'search classicNoisedeck, synth, filter\nfractal(colorMode: palette, palette: darkSatin).write(o0)\nrender(o0)'
     )
-    const pass = graph.passes.find(p => p.effectKey === 'classicNoisedeck.cellNoise')
+    const pass = graph.passes.find(p => p.effectKey === 'classicNoisedeck.fractal')
     if (pass.uniforms.paletteMode !== 1) {
         throw new Error(`paletteMode: expected 1 (hsv), got ${pass.uniforms.paletteMode}`)
     }
@@ -139,19 +139,19 @@ test('compile + expand populates dependent uniforms for hsv-mode palette', () =>
 
 test('palette index 0 leaves dependents at spec defaults (no expansion)', () => {
     // expandPalette(0) returns null. The dependent uniforms should remain at
-    // whatever the per-param loop wrote — the spec defaults for cellNoise.
+    // whatever the per-param loop wrote — the spec defaults for fractal.
     // Use the integer form because `palette: none` is a magic alias the
     // unparser-side resolves separately.
     const graph = buildGraph(
-        'search classicNoisedeck, synth, filter\ncellNoise(palette: none).write(o0)\nrender(o0)'
+        'search classicNoisedeck, synth, filter\nfractal(palette: none).write(o0)\nrender(o0)'
     )
-    const pass = graph.passes.find(p => p.effectKey === 'classicNoisedeck.cellNoise')
+    const pass = graph.passes.find(p => p.effectKey === 'classicNoisedeck.fractal')
     if (pass.uniforms.palette !== 0) {
         throw new Error(`palette: expected 0, got ${pass.uniforms.palette}`)
     }
-    // cellNoise spec defaults — proves we did not run expansion for index 0.
+    // fractal spec defaults — proves we did not run expansion for index 0.
     assertArrayClose(pass.uniforms.paletteOffset, [0.5, 0.5, 0.5], 'paletteOffset (default)')
-    assertArrayClose(pass.uniforms.paletteFreq, [2, 2, 2], 'paletteFreq (default)')
+    assertArrayClose(pass.uniforms.paletteFreq, [1, 1, 1], 'paletteFreq (default)')
 })
 
 console.log()

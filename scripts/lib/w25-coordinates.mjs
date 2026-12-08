@@ -751,7 +751,6 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, { size = 
     // Effects whose defaults do not sample their secondary surface input at all
     // unless activated.
     const ACTIVATE = {
-        'classicNoisedeck/cellNoise': 'texIntensity: 100',
         'classicNoisedeck/shapes3d': 'weight: 100, shapeA: cube, shapeB: cube, spinSpeed: 0, flipSpeed: 0, colorMode: diffuse',
         'synth/subdivide': 'inputMix: 100, depth: 1, density: 100, outline: 0, fill: solid, speed: 0',
     }

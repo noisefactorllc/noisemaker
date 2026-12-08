@@ -13,7 +13,6 @@
     ],
     "looping": [
       "classicNoisedeck/bitEffects",
-      "classicNoisedeck/cellNoise",
       "classicNoisedeck/colorLab",
       "classicNoisedeck/effects",
       "classicNoisedeck/fractal",
@@ -115,7 +114,6 @@
     "integerMath": {
       "effects": [
         "classicNoisedeck/bitEffects",
-        "classicNoisedeck/cellNoise",
         "classicNoisedeck/colorLab",
         "classicNoisedeck/effects",
         "classicNoisedeck/fractal",
@@ -282,7 +280,6 @@
       ],
       "floatHashEffects": [
         "classicNoisedeck/bitEffects",
-        "classicNoisedeck/cellNoise",
         "classicNoisedeck/colorLab",
         "classicNoisedeck/effects",
         "classicNoisedeck/glitch",
@@ -371,38 +368,6 @@
         {
           "effectId": "classicNoisedeck/bitEffects",
           "param": "tiles"
-        },
-        {
-          "effectId": "classicNoisedeck/cellNoise",
-          "param": "colorMode"
-        },
-        {
-          "effectId": "classicNoisedeck/cellNoise",
-          "param": "cyclePalette"
-        },
-        {
-          "effectId": "classicNoisedeck/cellNoise",
-          "param": "paletteMode"
-        },
-        {
-          "effectId": "classicNoisedeck/cellNoise",
-          "param": "repeatPalette"
-        },
-        {
-          "effectId": "classicNoisedeck/cellNoise",
-          "param": "seed"
-        },
-        {
-          "effectId": "classicNoisedeck/cellNoise",
-          "param": "shape"
-        },
-        {
-          "effectId": "classicNoisedeck/cellNoise",
-          "param": "speed"
-        },
-        {
-          "effectId": "classicNoisedeck/cellNoise",
-          "param": "texInfluence"
         },
         {
           "effectId": "classicNoisedeck/colorLab",
@@ -2212,7 +2177,6 @@
     },
     "coordinatesAndTiling": [
       "classicNoisedeck/bitEffects",
-      "classicNoisedeck/cellNoise",
       "classicNoisedeck/colorLab",
       "classicNoisedeck/effects",
       "classicNoisedeck/fractal",
@@ -2425,7 +2389,6 @@
     ],
     "starters": [
       "classicNoisedeck/bitEffects",
-      "classicNoisedeck/cellNoise",
       "classicNoisedeck/fractal",
       "classicNoisedeck/shapes3d",
       "mixer/mashup",
@@ -2470,7 +2433,6 @@
     ],
     "inputTextures": {
       "effects": [
-        "classicNoisedeck/cellNoise",
         "classicNoisedeck/shapeMixer",
         "classicNoisedeck/shapes3d",
         "filter/lighting",
@@ -2516,11 +2478,6 @@
         "synth3d/reactionDiffusion3d"
       ],
       "params": [
-        {
-          "effectId": "classicNoisedeck/cellNoise",
-          "param": "tex",
-          "type": "surface"
-        },
         {
           "effectId": "classicNoisedeck/shapeMixer",
           "param": "tex",
@@ -2892,7 +2849,6 @@
     "dropdowns": {
       "effects": [
         "classicNoisedeck/bitEffects",
-        "classicNoisedeck/cellNoise",
         "classicNoisedeck/colorLab",
         "classicNoisedeck/effects",
         "classicNoisedeck/fractal",
@@ -2930,11 +2886,6 @@
           "effectId": "classicNoisedeck/bitEffects",
           "param": "colorScheme",
           "choiceCount": 14
-        },
-        {
-          "effectId": "classicNoisedeck/cellNoise",
-          "param": "palette",
-          "choiceCount": 56
         },
         {
           "effectId": "classicNoisedeck/colorLab",
@@ -3389,7 +3340,6 @@
   "expectedFailures": {
     "dropdowns": [
       "classicNoisedeck/bitEffects",
-      "classicNoisedeck/cellNoise",
       "classicNoisedeck/colorLab",
       "classicNoisedeck/effects",
       "classicNoisedeck/fractal",
@@ -3401,7 +3351,6 @@
     ],
     "integerMath": [
       "classicNoisedeck/bitEffects",
-      "classicNoisedeck/cellNoise",
       "classicNoisedeck/colorLab",
       "classicNoisedeck/effects",
       "classicNoisedeck/glitch",
@@ -3493,7 +3442,6 @@
       "mixer/focusBlur"
     ],
     "inputTextures": [
-      "classicNoisedeck/cellNoise",
       "classicNoisedeck/shapeMixer",
       "classicNoisedeck/shapes3d"
     ],

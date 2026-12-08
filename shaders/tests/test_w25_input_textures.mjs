@@ -341,9 +341,8 @@ test('migrateInputTextures respects search-order shadowing for user effects', ()
 test('live catalog input-texture check passes against waves.json expectedFailures.inputTextures', async () => {
     const report = await checkCatalogInputTextures(REPO_ROOT)
     assert.deepEqual(report.globalProblems, [])
-    assert.equal(report.checkedParams, 71)
+    assert.equal(report.checkedParams, 70)
     assert.deepEqual(report.failingEffects, [
-        'classicNoisedeck/cellNoise',
         'classicNoisedeck/shapeMixer',
         'classicNoisedeck/shapes3d',
     ])
@@ -359,7 +358,6 @@ test('generate-shader-manifest reproduces the committed manifest.json exactly an
     const committed = fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/manifest.json'), 'utf8')
     assert.equal(JSON.stringify(built), committed)
     for (const id of [
-        'classicNoisedeck/cellNoise',
         'mixer/alphaMask',
         'mixer/blendMode',
         'mixer/distortion',

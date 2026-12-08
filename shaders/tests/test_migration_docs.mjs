@@ -55,6 +55,7 @@ const REQUIRED_ANCHORS = [
     'shader-migration-classic-noise-merge',
     'shader-migration-retired-classic-effects',
     'shader-migration-classic-shapes-merge',
+    'shader-migration-classic-cellnoise-merge',
 ]
 
 const VALID_MODES = new Set([
@@ -201,6 +202,7 @@ const MIGRATED_DSL_PAIRS = new Map([
     ['classic-noise-merge-before', 'classic-noise-merge-after'],
     ['retired-classic-effects-before', 'retired-classic-effects-after'],
     ['classic-shapes-merge-before', 'classic-shapes-merge-after'],
+    ['classic-cellnoise-merge-before', 'classic-cellnoise-merge-after'],
 ])
 
 const CATALOG_GLOBAL_EXAMPLES = new Map([

@@ -130,7 +130,7 @@ if (test(`Every effect whose first pass reads the chain input uses inputTex (${c
 
 
 // Test 6: every in-scope surface/volume/geometry parameter declares input category, surface control, and unset behavior
-const EXCLUDED_CLASSIC = new Set(['classicNoisedeck/cellNoise', 'classicNoisedeck/shapeMixer', 'classicNoisedeck/shapes3d'])
+const EXCLUDED_CLASSIC = new Set(['classicNoisedeck/shapeMixer', 'classicNoisedeck/shapes3d'])
 const VALID_UNSET = new Set(['chain', 'black', 'own', 'named'])
 const inputParams = []
 for (const namespace of readdirSync(effectsRoot).filter((name) => statSync(new URL(name, effectsRoot)).isDirectory())) {

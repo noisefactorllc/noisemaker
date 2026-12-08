@@ -39,7 +39,6 @@ const EFFECTS_TO_LOAD = [
     'synth3d/heightmap3d',
     'synth3d/cellularAutomata3d',
     'synth3d/reactionDiffusion3d',
-    'classicNoisedeck/cellNoise',
     'classicNoisedeck/shapes3d',
     'filter/invert',
     'filter3d/flow3d',
@@ -92,7 +91,7 @@ function expandNoErrors(dsl) {
     return { compiled, graph }
 }
 
-test('inline starters: all 12 starters with declared inputs bind first unset matching input and preserve authored args', () => {
+test('inline starters: all 11 starters with declared inputs bind first unset matching input and preserve authored args', () => {
     // 2D starters whose first surface input is bound by an upstream 2D chain
     const twoDStarters = [
         ['synth', 'cellularAutomata', 'seedTex', 'tex'],
@@ -103,7 +102,6 @@ test('inline starters: all 12 starters with declared inputs bind first unset mat
         ['synth', 'remap', 'zone0Tex', 'zone0_tex'],
         ['mixer', 'mashup', 'baseTex', 'source'],
         ['synth3d', 'heightmap3d', 'heightTex', 'heightTex'],
-        ['classicNoisedeck', 'cellNoise', 'tex', 'tex'],
         ['classicNoisedeck', 'shapes3d', 'tex', 'inputTex'],
     ]
 

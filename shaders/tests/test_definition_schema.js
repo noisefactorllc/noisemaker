@@ -101,12 +101,12 @@ assert.equal(noiseSchema.globals.type.define, 'NOISE_TYPE')
 assert.equal(noiseSchema.globals.type.choices.simplex, 10)
 assert.equal(noiseSchema.globals.type.ui.control, 'dropdown')
 
-// classicNoisedeck/cellNoise exports an Effect subclass with class fields and
+// classicNoisedeck/fractal exports an Effect subclass with class fields and
 // a std-enum-derived choices map; instantiation must expose all of it.
-const cellNoiseSchema = await loadCompleteDefinition('shaders/effects/classicNoisedeck/cellNoise')
-assert.equal(cellNoiseSchema.name, 'CellNoise')
-assert.ok(cellNoiseSchema.uniformLayout, 'subclass-exported uniformLayout is exposed')
-assert.ok(Object.keys(cellNoiseSchema.globals).length > 0, 'class-field globals are exposed')
+const fractalSchema = await loadCompleteDefinition('shaders/effects/classicNoisedeck/fractal')
+assert.equal(fractalSchema.name, 'Fractal')
+assert.ok(fractalSchema.uniformLayout, 'subclass-exported uniformLayout is exposed')
+assert.ok(Object.keys(fractalSchema.globals).length > 0, 'class-field globals are exposed')
 
 // ---------------------------------------------------------------------------
 // auditSchemaLoss: identical shapes are faithful; the upstream projection

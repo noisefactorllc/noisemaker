@@ -136,7 +136,7 @@ test('only the rules after a program\'s revision run, and the directive takes th
 })
 
 test('MIGRATION_REVISION is the highest entry revision, the entries are frozen, and both entry points export the module', () => {
-    assert.equal(MIGRATION_REVISION, 8)
+    assert.equal(MIGRATION_REVISION, 9)
     assert.equal(Math.max(...MIGRATION_ENTRIES.map(e => e.revision)), MIGRATION_REVISION)
     assert.ok(Object.isFrozen(MIGRATION_ENTRIES) && MIGRATION_ENTRIES.every(Object.isFrozen))
     for (const index of [langIndex, engineIndex]) {
@@ -1220,4 +1220,96 @@ test('revision 8 fails classicNoisedeck/shapes migration under M3 for unsupporte
         assert.equal(failed.effect, 'classicNoisedeck/shapes')
         assert.equal(failed.input, expectedInput)
     }
+})
+
+test('revision 9 merges classicNoisedeck/cellNoise into synth/cell with defaults, smooth->cellSmooth, invert/palette chains, and idempotency', () => {
+    // Omitted smooth emits cellSmooth: 11; omitted colorMode stays mono with no chained filter.
+    const defaultMono = 'search synth, filter, classicNoisedeck\ncellNoise(shape: hexagon, scale: 60).write(o0)\nrender(o0)'
+    const monoRes = migrate(defaultMono)
+    assert.equal(monoRes.changed, true)
+    assert.equal(
+        monoRes.source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\ncell(shape: hexagon, scale: 60, cellSmooth: 11).write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(monoRes.source).changed, false)
+
+    // colorMode: monoInverse (and numeric 1) chains .invert().
+    const invSym = 'search synth, filter, classicNoisedeck\ncellNoise(smooth: 0, colorMode: monoInverse).write(o0)\nrender(o0)'
+    const invRes = migrate(invSym)
+    assert.equal(
+        invRes.source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\ncell(cellSmooth: 0).invert().write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(invRes.source).changed, false)
+
+    const invNum = 'search classicNoisedeck\ncellNoise(colorMode: 1).write(o0)\nrender(o0)'
+    assert.equal(
+        migrate(invNum).source,
+        `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nfrom(synth, cell(cellSmooth: 11)).from(filter, invert()).write(o0)\nrender(o0)`
+    )
+
+    // colorMode: palette with defaults emits netOfGems + rotation: fwd + cellSmooth: 11.
+    const palDefault = 'search synth, filter, classicNoisedeck\ncellNoise(colorMode: palette).write(o0)\nrender(o0)'
+    const palDefRes = migrate(palDefault)
+    assert.equal(
+        palDefRes.source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\ncell(cellSmooth: 11).palette(index: netOfGems, rotation: fwd).write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(palDefRes.source).changed, false)
+
+    // Full palette mapping, numeric palette index, F11 rounding for speed/seed/rotatePalette/repeatPalette, and explicit from().
+    const palFull = 'search synth, filter\nfrom(classicNoisedeck, cellNoise(shape: diamond, smooth: 25, speed: 2.4, seed: 3.6, colorMode: 2, palette: 4, cyclePalette: backward, rotatePalette: 15.6, repeatPalette: 2.4)).write(o0)\nrender(o0)'
+    const palFullRes = migrate(palFull)
+    assert.equal(
+        palFullRes.source,
+        `search synth, filter\nmigration ${MIGRATION_REVISION}\nfrom(synth, cell(shape: diamond, cellSmooth: 25, speed: 2, seed: 4)).palette(index: barstow, rotation: back, offset: 16, repeat: 2).write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(palFullRes.source).changed, false)
+
+    // Local let cellNoise shadows bare call; existing synth/cell is untouched; shaders 1 pragma skips revision 9.
+    const shadowed = 'search classicNoisedeck, synth\nlet cellNoise = solid()\ncellNoise().write(o0)\nrender(o0)'
+    assert.equal(
+        migrate(shadowed).source,
+        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\nlet cellNoise = solid()\ncellNoise().write(o0)\nrender(o0)`
+    )
+    const coreCell = 'search synth, filter\ncell(scale: 40, cellSmooth: 0).write(o0)\nrender(o0)'
+    assert.equal(migrate(coreCell).source, `search synth, filter\nmigration ${MIGRATION_REVISION}\ncell(scale: 40, cellSmooth: 0).write(o0)\nrender(o0)`)
+
+    const pragma1 = 'search classicNoisedeck\nshaders 1\ncellNoise(colorMode: palette).write(o0)\nrender(o0)'
+    assert.equal(migrate(pragma1).changed, false)
+    assert.equal(migrate(pragma1).source, pragma1)
+})
+
+test('revision 9 fails classicNoisedeck/cellNoise migration under M3 for tex inputs, dynamic colorMode, or unsupported palette overrides', () => {
+    const unsupported = [
+        ['tex input', 'search classicNoisedeck, synth, filter\ncellNoise(tex: read(o1)).write(o0)\nrender(o0)', 'tex'],
+        ['texInfluence input', 'search classicNoisedeck, synth, filter\ncellNoise(texInfluence: multiply).write(o0)\nrender(o0)', 'texInfluence'],
+        ['texIntensity input', 'search classicNoisedeck, synth, filter\ncellNoise(texIntensity: 50).write(o0)\nrender(o0)', 'texIntensity'],
+        ['dynamic colorMode', 'search classicNoisedeck, synth, filter\ncellNoise(colorMode: randInt(0, 2)).write(o0)\nrender(o0)', 'colorMode'],
+        ['non-default paletteMode', 'search classicNoisedeck, synth, filter\ncellNoise(colorMode: palette, paletteMode: 1).write(o0)\nrender(o0)', 'paletteMode'],
+        ['explicit paletteOffset', 'search classicNoisedeck, synth, filter\ncellNoise(colorMode: palette, paletteOffset: [0.5, 0.5, 0.5]).write(o0)\nrender(o0)', 'paletteOffset'],
+        ['explicit paletteAmp', 'search classicNoisedeck, synth, filter\ncellNoise(colorMode: palette, paletteAmp: [0.5, 0.5, 0.5]).write(o0)\nrender(o0)', 'paletteAmp'],
+        ['explicit paletteFreq', 'search classicNoisedeck, synth, filter\ncellNoise(colorMode: palette, paletteFreq: [1, 1, 1]).write(o0)\nrender(o0)', 'paletteFreq'],
+        ['explicit palettePhase', 'search classicNoisedeck, synth, filter\ncellNoise(colorMode: palette, palettePhase: [0.3, 0.1, 0]).write(o0)\nrender(o0)', 'palettePhase'],
+        ['out-of-range numeric palette', 'search classicNoisedeck, synth, filter\ncellNoise(colorMode: palette, palette: 999).write(o0)\nrender(o0)', 'palette'],
+    ]
+    for (const [label, src, expectedInput] of unsupported) {
+        const res = migrate(src)
+        assert.equal(res.source, src, `${label}: original program must be preserved`)
+        assert.equal(res.changed, false, `${label}: changed must be false`)
+        assert.deepEqual(res.revision, { from: 0, to: 0 }, `${label}: revision must not advance`)
+        const failed = res.report.find(e => e.kind === 'failed')
+        assert.ok(failed, `${label}: report must include an M3 failure`)
+        assert.equal(failed.effect, 'classicNoisedeck/cellNoise')
+        assert.equal(failed.input, expectedInput)
+    }
+
+    // Multiple tex inputs name every offending input in the report.
+    const multiTex = 'search classicNoisedeck, synth, filter\ncellNoise(tex: read(o1), texInfluence: add, texIntensity: 40).write(o0)\nrender(o0)'
+    const multiRes = migrate(multiTex)
+    assert.equal(multiRes.changed, false)
+    assert.deepEqual(
+        multiRes.report.filter(e => e.kind === 'failed').map(e => e.input),
+        ['tex', 'texInfluence', 'texIntensity']
+    )
 })

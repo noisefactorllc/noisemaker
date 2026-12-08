@@ -99,9 +99,9 @@ async function loadEffect(file, namespace, name) {
 }
 
 await loadEffect(
-    new URL('../effects/classicNoisedeck/cellNoise/definition.js', import.meta.url).pathname,
+    new URL('../effects/classicNoisedeck/fractal/definition.js', import.meta.url).pathname,
     'classicNoisedeck',
-    'cellNoise'
+    'fractal'
 )
 await loadEffect(
     new URL('../effects/synth/solid/definition.js', import.meta.url).pathname,
@@ -145,16 +145,16 @@ function buildStepParamsFromDefaults(effectKey, overrides = {}) {
 
 test('palette index expands into amp/freq/offset/phase/mode uniforms', () => {
     const { renderer, graph } = buildPipeline(
-        'search classicNoisedeck, synth, filter\ncellNoise(colorMode: palette, palette: barstow).write(o0)\nrender(o0)'
+        'search classicNoisedeck, synth, filter\nfractal(colorMode: palette, palette: barstow).write(o0)\nrender(o0)'
     )
 
-    const stepParams = buildStepParamsFromDefaults('classicNoisedeck.cellNoise', {
-        colorMode: 2, // palette
+    const stepParams = buildStepParamsFromDefaults('classicNoisedeck.fractal', {
+        colorMode: 4, // palette
         palette: 4,   // barstow (1-based index)
     })
     renderer.applyStepParameterValues({ step_0: stepParams })
 
-    const pass = graph.passes.find(p => p.effectKey === 'classicNoisedeck.cellNoise')
+    const pass = graph.passes.find(p => p.effectKey === 'classicNoisedeck.fractal')
 
     assertArrayClose(pass.uniforms.paletteOffset, [0.7, 0.2, 0.2], 'paletteOffset')
     assertArrayClose(pass.uniforms.paletteAmp, [0.45, 0.2, 0.1], 'paletteAmp')
@@ -169,20 +169,20 @@ test('per-param spec defaults do not clobber expansion (regression)', () => {
     // Stress: stepParams iteration order puts paletteOffset/Amp/Freq/Phase
     // BEFORE the palette param. Without expansion-after-loop, these would win.
     const { renderer, graph } = buildPipeline(
-        'search classicNoisedeck, synth, filter\ncellNoise(colorMode: palette, palette: barstow).write(o0)\nrender(o0)'
+        'search classicNoisedeck, synth, filter\nfractal(colorMode: palette, palette: barstow).write(o0)\nrender(o0)'
     )
 
     const stepParams = {
         paletteOffset: [0.5, 0.5, 0.5],
         paletteAmp: [0.5, 0.5, 0.5],
-        paletteFreq: [2, 2, 2],
-        palettePhase: [1, 1, 1],
-        colorMode: 2,
+        paletteFreq: [1, 1, 1],
+        palettePhase: [0, 0, 0],
+        colorMode: 4,
         palette: 4,
     }
     renderer.applyStepParameterValues({ step_0: stepParams })
 
-    const pass = graph.passes.find(p => p.effectKey === 'classicNoisedeck.cellNoise')
+    const pass = graph.passes.find(p => p.effectKey === 'classicNoisedeck.fractal')
     assertArrayClose(pass.uniforms.paletteOffset, [0.7, 0.2, 0.2], 'paletteOffset (after defaults)')
     assertArrayClose(pass.uniforms.paletteAmp, [0.45, 0.2, 0.1], 'paletteAmp (after defaults)')
 })
