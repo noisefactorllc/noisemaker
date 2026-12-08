@@ -503,6 +503,7 @@ test('runIsolatedCase releases every compiled WebGL2 program handle, loses GL co
                 Object.assign(backend, {
                     gl,
                     programs: new Map(),
+                    _programCache: new Map(),
                     textures: new Map(),
                     fbos: new Map(),
                     depthBuffers: new Map(),
