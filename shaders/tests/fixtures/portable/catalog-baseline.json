@@ -3728,79 +3728,79 @@
     {
       "effectId": "points/attractor",
       "change": "changed",
-      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     },
     {
       "effectId": "points/buddhabrot",
       "change": "changed",
-      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     },
     {
       "effectId": "points/dla",
       "change": "changed",
-      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     },
     {
       "effectId": "points/flock",
       "change": "changed",
-      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     },
     {
       "effectId": "points/flow",
       "change": "changed",
-      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     },
     {
       "effectId": "points/heightGrid",
       "change": "changed",
-      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     },
     {
       "effectId": "points/hydraulic",
       "change": "changed",
-      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     },
     {
       "effectId": "points/lenia",
       "change": "changed",
-      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     },
     {
       "effectId": "points/life",
       "change": "changed",
-      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     },
     {
       "effectId": "points/physarum",
       "change": "changed",
-      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     },
     {
       "effectId": "points/physical",
       "change": "changed",
-      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     },
     {
       "effectId": "render/pointsBillboardRender",
       "change": "changed",
-      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     },
     {
       "effectId": "render/pointsRender",
       "change": "changed",
-      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     }
   ],
