@@ -645,9 +645,9 @@ void main() {
 
     float t = 1.0;
     if (speed < 0.0) {
-        t = time + offset(st, lf);
+        t = fract(time) + offset(st, lf);
     } else {
-        t = time - offset(st, lf);
+        t = fract(time) - offset(st, lf);
     }
     float blend = periodicFunction(t) * abs(speed) * 0.01;
 

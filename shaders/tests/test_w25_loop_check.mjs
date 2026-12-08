@@ -188,3 +188,34 @@ test('filter/kaleido wraps every time read in fract() across GLSL and WGSL', () 
             `unwrapped WGSL u.time read: ${line.trim()}`)
     }
 })
+
+test('synth/noise wraps every time read in fract() across GLSL and WGSL', () => {
+    const glsl = fs.readFileSync(
+        path.join(REPO_ROOT, 'shaders/effects/synth/noise/glsl/noise.glsl'),
+        'utf8',
+    )
+    const wgsl = fs.readFileSync(
+        path.join(REPO_ROOT, 'shaders/effects/synth/noise/wgsl/noise.wgsl'),
+        'utf8',
+    )
+    const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    const glslUses = stripComments(glsl)
+        .split('\n')
+        .filter((line) => /\btime\b/.test(line) && !/^\s*uniform\s+float\s+time\s*;/.test(line))
+    assert.ok(glslUses.length >= 2, `expected >= 2 GLSL time reads, got ${glslUses.length}`)
+    for (const line of glslUses) {
+        assert.equal(line.replace(/fract\(\s*time\s*\)/g, '').match(/\btime\b/), null,
+            `unwrapped GLSL time read: ${line.trim()}`)
+    }
+
+    const wgslUses = stripComments(wgsl)
+        .split('\n')
+        .filter((line) => /\btime\b/.test(line)
+            && !/^\s*var<private>\s+time\s*:\s*f32\s*;/.test(line)
+            && !/^\s*time\s*=\s*uniforms\.data\[0\]\.z\s*;/.test(line))
+    assert.ok(wgslUses.length >= 2, `expected >= 2 WGSL time reads, got ${wgslUses.length}`)
+    for (const line of wgslUses) {
+        assert.equal(line.replace(/fract\(\s*time\s*\)/g, '').match(/\btime\b/), null,
+            `unwrapped WGSL time read: ${line.trim()}`)
+    }
+})

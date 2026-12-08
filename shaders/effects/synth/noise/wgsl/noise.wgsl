@@ -589,9 +589,9 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let globalPos = position.xy + tileOffset;
     var t = 1.0;
     if (speed < 0.0) {
-        t = time + offset(st, lf, globalPos, fullResolution.y);
+        t = fract(time) + offset(st, lf, globalPos, fullResolution.y);
     } else {
-        t = time - offset(st, lf, globalPos, fullResolution.y);
+        t = fract(time) - offset(st, lf, globalPos, fullResolution.y);
     }
     let blend = periodicFunction(t) * abs(speed) * 0.01;
 
