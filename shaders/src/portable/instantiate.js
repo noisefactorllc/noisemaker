@@ -149,6 +149,7 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
     const has = hook => lifecycles.some(lifecycle => typeof lifecycle[hook] === 'function')
     const fields = { ...definition }
     delete fields.capabilities
+    delete fields.includes
     delete fields.starter
     const config = {}
     if (has('onInit')) {

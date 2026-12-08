@@ -1024,6 +1024,8 @@ export function instantiateCatalogDefinition(shape) {
         }
     } else {
         const { starter, ...fields } = structuredClone(definition)
+        delete fields.capabilities
+        delete fields.includes
         const config = starterConfig(starter)
         Named = { [className]: class extends Effect { constructor() { super(config); Object.assign(this, structuredClone(fields)) } } }[className]
     }
@@ -1085,6 +1087,8 @@ export function generateWrapper(shape) {
         lines.push('}')
     } else {
         const { starter, ...fields } = definition
+        delete fields.capabilities
+        delete fields.includes
         lines.push('', `class ${className} extends Effect {`)
         if (starterConfig(starter)) lines.push('    constructor() {', `        super(${JSON.stringify(starterConfig(starter))})`, '    }', '')
         for (const [key, value] of Object.entries(fields)) lines.push(`    ${JSON.stringify(key)} = ${literal(value, '    ')}`)

@@ -35,8 +35,10 @@ import { convertEffects, wrapperDrift } from '../../scripts/migrate-portable-eff
 import { computeFileHash, computeParitySourceHash, paritySourceFiles } from '../../scripts/lib/shader-parity-attestation.mjs'
 import { W25_WAVES_RELATIVE, readW25Waves } from '../../scripts/lib/w25-waves.mjs'
 import { classifyPinReplacement, verifyPinReplacement } from '../scripts/pin-effect-pixels.mjs'
-import { toPortablePackage } from '../src/portable/definition.js'
+import { normalizePortableDefinition, toPortablePackage } from '../src/portable/definition.js'
 import { capabilityUseOf } from '../src/portable/capabilities.js'
+import { composeCatalogCapabilities } from '../src/portable/instantiate.js'
+import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import { auditSchemaLoss, definitionSchema, loadCompleteDefinition, loadUpstreamProjection } from './definition-schema.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -625,6 +627,75 @@ test('an effect that declares capabilities keeps its declared starter, in the re
         assert.equal(generated.starter, true, 'the generated module keeps it')
         assert.ok(!Object.keys(generated).includes('starter'), 'and not as one of its own keys')
         assert.equal((await readCatalogMetadata(dir, { exportShapes: shapes })).starter, true, 'its metadata holds it')
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+    }
+})
+
+test('named-subclass and capability-composed catalog effects omit package-only includes from Effect instances', async () => {
+    const { root, effectsRoot } = engineTree('portable-includes-strip-')
+    try {
+        const validateInstance = (instance, label) => {
+            assert.equal(instance.includes, undefined, `${label}: instance.includes is undefined`)
+            assert.ok(!Object.keys(instance).includes('includes'), `${label}: includes is not an own key`)
+            const declaration = Object.fromEntries(
+                Object.entries(instance).filter(([key]) => key !== 'state' && key !== 'uniforms'),
+            )
+            const normalized = normalizePortableDefinition(toPortablePackage(declaration))
+            assert.deepEqual(normalized.diagnostics, [], `${label}: normalizes cleanly`)
+            const { starter: _starter, ...effectDef } = normalized.definition
+            assert.deepEqual(validateEffectDefinition(effectDef), [], `${label}: passes validateEffectDefinition`)
+        }
+
+        // Named Effect subclass without capabilities, declaring includes.
+        const subclassDef = {
+            name: 'Sample',
+            namespace: 'filter',
+            func: 'sample',
+            description: 'Sample',
+            tags: ['noise'],
+            globals: {},
+            passes: [{ name: 'main', program: 'sample', inputs: { inputTex: 'inputTex' }, outputs: { fragColor: 'outputTex' } }],
+            includes: ['shared/hash.glsl', 'shared/hash.wgsl'],
+            tiling: 'exact',
+            loopLevel: 'exact',
+        }
+        const subDir = path.join(effectsRoot, 'filter/sample')
+        fs.mkdirSync(subDir, { recursive: true })
+        for (const exportKind of ['instance', 'class']) {
+            const shape = { definition: subclassDef, exportKind, className: 'Sample' }
+            validateInstance(instantiateCatalogDefinition(shape), `subclass ${exportKind} reader`)
+            const wrapper = generateWrapper(shape)
+            assert.ok(!wrapper.includes('"includes" ='), `subclass ${exportKind} wrapper omits includes field`)
+            const outFile = path.join(subDir, `definition-${exportKind}.js`)
+            fs.writeFileSync(outFile, wrapper)
+            const exported = (await import(pathToFileURL(outFile).href)).default
+            const generated = typeof exported === 'function' ? new exported() : exported
+            validateInstance(generated, `subclass ${exportKind} generated`)
+        }
+
+        // Capability-composed catalog effect declaring includes.
+        fs.cpSync(path.join(ROOT, 'shaders/shared'), path.join(root, 'shaders/shared'), { recursive: true })
+        const { shapes } = baselineExportShapes()
+        const id = 'synth/media'
+        const capDir = copyEffect(effectsRoot, id, path.join(ROOT, 'shaders/tests/fixtures/portable/providers/synth-media'))
+        const glslFile = path.join(capDir, 'glsl/mediaInput.glsl')
+        fs.writeFileSync(glslFile, `#include "shared/hash.glsl"\n${fs.readFileSync(glslFile, 'utf8')}`)
+        const wgslFile = path.join(capDir, 'wgsl/mediaInput.wgsl')
+        fs.writeFileSync(wgslFile, `#include "shared/hash.wgsl"\n${fs.readFileSync(wgslFile, 'utf8')}`)
+        const capFile = path.join(capDir, 'definition.json')
+        const capJson = JSON.parse(fs.readFileSync(capFile, 'utf8'))
+        fs.writeFileSync(capFile, `${JSON.stringify({ ...capJson, namespace: 'synth', includes: ['shared/hash.glsl', 'shared/hash.wgsl'] }, null, 4)}\n`)
+        const read = readDefinitionJson(capDir, { catalog: true })
+        assert.deepEqual(read.diagnostics, [])
+        const composed = composeCatalogCapabilities(read.definition)
+        assert.equal(composed.fields.includes, undefined, 'composeCatalogCapabilities strips includes from fields')
+        const capShape = { definition: read.definition, ...shapes.get(id) }
+        validateInstance(instantiateCatalogDefinition(capShape), 'capability reader')
+        fs.writeFileSync(path.join(capDir, 'definition.js'), generateWrapper(capShape))
+        const capExported = (await import(pathToFileURL(path.join(capDir, 'definition.js')).href)).default
+        const capGenerated = typeof capExported === 'function' ? new capExported() : capExported
+        validateInstance(capGenerated, 'capability generated')
     } finally {
         fs.rmSync(root, { recursive: true, force: true })
     }
