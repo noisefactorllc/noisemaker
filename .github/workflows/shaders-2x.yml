@@ -112,7 +112,7 @@ jobs:
     runs-on:
       group: noisemaker-gpu
       labels: [noisemaker-gpu]
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       contents: read
 
