@@ -106,6 +106,7 @@ function resolveMigratedEffects(rawEffects, migratedDsl) {
     const map = new Map([
         ['classicNoisedeck/cellNoise', 'synth/cell'],
         ['classicNoisedeck/noise', 'synth/noise'],
+        ['classicNoisedeck/shapes', 'synth/shape'],
         ['classicNoisedeck/cellRefract', 'filter/cellRefract'],
         ['classicNoisedeck/kaleido', 'filter/kaleido'],
         ['classicNoisedeck/refract', 'filter/refract'],
