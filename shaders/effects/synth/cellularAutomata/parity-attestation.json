@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth/cellularAutomata",
-  "sourceHash": "826ad834434383ffe78a8e97ce0eadf819defd70a44dc42883d35d0bed4f092a",
+  "sourceHash": "5b3d38eac7736332c9d01b395afedbb9b7487dd6b51a9c479fd6592c9fa5f92c",
   "caseHash": "65454de2a000db1192f214fad6f08a9c7d2c5930302b7dfdb250209c1f2b0db3",
   "resolution": [
     128,
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 128,
       "height": 128,
-      "nonzeroRgbPixels": 12288,
+      "nonzeroRgbPixels": 9122,
       "nonzeroAlphaPixels": 16384,
-      "uniqueColors": 64
+      "uniqueColors": 256
     },
     "webgpu": {
       "width": 128,
       "height": 128,
-      "nonzeroRgbPixels": 12288,
+      "nonzeroRgbPixels": 9122,
       "nonzeroAlphaPixels": 16384,
-      "uniqueColors": 64
+      "uniqueColors": 256
     }
   },
   "execution": {
