@@ -29,7 +29,7 @@ try {
                 basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
             window.renderer = renderer
             await renderer.loadManifest()
-            await renderer.loadEffects(['synth/solid', 'synth/noise', 'render/pointsEmit', 'render/pointsRender',
+            await renderer.loadEffects(['synth/solid', 'synth/noise', 'synth/gradient', 'render/pointsEmit', 'render/pointsRender',
                 'render/pointsBillboardRender', 'points/heightGrid',
                 'points/flow', 'points/hydraulic', 'points/dla', 'points/physarum', 'points/life',
                 'points/flock', 'points/physical', 'points/attractor', 'points/buddhabrot', 'points/lenia'])
@@ -73,7 +73,7 @@ try {
         }, { baseUrl, backend })
 
         const dsl = ({ effect = '', params = '', render = false,
-            source = 'solid(color: #ff0000)' } = {}) => `search synth, render, points\n${source}.write(o1)\nsolid(color: #00ff00).pointsEmit(stateSize: x64, layout: grid, resetState: true)${effect ? `.${effect}(${params})` : ''}${render ? '.pointsRender(density: 100, intensity: 0, inputIntensity: 0)' : ''}.write(o0)\nrender(o0)`
+            source = 'solid(color: #ff0000)', chainSource = 'solid(color: #00ff00)' } = {}) => `search synth, render, points\n${source}.write(o1)\n${chainSource}.pointsEmit(stateSize: x64, layout: grid, resetState: true)${effect ? `.${effect}(${params})` : ''}${render ? '.pointsRender(density: 100, intensity: 0, inputIntensity: 0)' : ''}.write(o0)\nrender(o0)`
         const read = (program, effect, output) => page.evaluate(
             ({ program, effect, output }) => window.frame(program, effect, output), { program, effect, output })
 
@@ -83,18 +83,19 @@ try {
 
         for (const effect of ['flow', 'hydraulic', 'dla', 'physarum', 'life',
             'flock', 'physical', 'attractor', 'buddhabrot', 'lenia']) {
-            const fallback = await read(dsl({ effect }), effect, 'outRGBA')
-            const none = await read(dsl({ effect, params: 'diffuseTex: none' }), effect, 'outRGBA')
-            const named = await read(dsl({ effect, params: 'diffuseTex: read(o1)' }), effect, 'outRGBA')
+            const chainSource = effect === 'flow' ? 'noise(seed: 2, colorMode: mono)' : 'solid(color: #00ff00)'
+            const fallback = await read(dsl({ effect, chainSource }), effect, 'outRGBA')
+            const none = await read(dsl({ effect, params: 'diffuseTex: none', chainSource }), effect, 'outRGBA')
+            const named = await read(dsl({ effect, params: 'diffuseTex: read(o1)', chainSource }), effect, 'outRGBA')
             assert.deepEqual(none.values, fallback.values, `${backend}: ${effect} none preserves omitted particle color`)
             assert.notDeepEqual(named.values, fallback.values, `${backend}: ${effect} explicit diffuse changes particle color`)
             assert.ok(named.values.some((v, i) => i % 4 === 0 && v > named.values[i + 1]),
                 `${backend}: ${effect} explicit diffuse produces red particles`)
         }
 
-        const defaultFlow = await read(dsl({ effect: 'flow', params: 'inputWeight: 100' }), 'flow', 'outXYZ')
-        const namedFlow = await read(dsl({ effect: 'flow', params: 'inputWeight: 100, heightTex: read(o1)' }), 'flow', 'outXYZ')
-        const noneFlow = await read(dsl({ effect: 'flow', params: 'inputWeight: 100, heightTex: none' }), 'flow', 'outXYZ')
+        const defaultFlow = await read(dsl({ effect: 'flow', params: 'inputWeight: 100', source: 'noise(seed: 7)', chainSource: 'noise(seed: 2)' }), 'flow', 'outXYZ')
+        const namedFlow = await read(dsl({ effect: 'flow', params: 'inputWeight: 100, heightTex: read(o1)', source: 'noise(seed: 7)', chainSource: 'noise(seed: 2)' }), 'flow', 'outXYZ')
+        const noneFlow = await read(dsl({ effect: 'flow', params: 'inputWeight: 100, heightTex: none', source: 'noise(seed: 7)', chainSource: 'noise(seed: 2)' }), 'flow', 'outXYZ')
         assert.deepEqual(noneFlow.values, defaultFlow.values, `${backend}: flow none preserves inputTex movement`)
         assert.notDeepEqual(defaultFlow.values, namedFlow.values, `${backend}: flow takes heightTex`)
 
@@ -131,8 +132,11 @@ try {
         // the agent's original birth color instead of mistaking it for a respawn.
         // Conversely, an actual respawn while diffuseTex is active must record the
         // new birth color and restore it when diffuseTex returns to none.
-        const collideProgram = (effect, inputColor, diffuse, emitExtra = '') =>
-            `search synth, render, points\nsolid(color: #ff0000).write(o1)\nsolid(color: ${inputColor}).pointsEmit(stateSize: x64, layout: grid, attrition: 0${emitExtra}).${effect}(diffuseTex: ${diffuse}).write(o0)\nrender(o0)`
+        const collideProgram = (effect, inputColor, diffuse, emitExtra = '') => {
+            const heightSetup = effect === 'flow' ? 'noise(seed: 1).write(o2)\n' : ''
+            const heightArg = effect === 'flow' ? 'heightTex: read(o2), ' : ''
+            return `search synth, render, points\nsolid(color: #ff0000).write(o1)\n${heightSetup}solid(color: ${inputColor}).pointsEmit(stateSize: x64, layout: grid, attrition: 0${emitExtra}).${effect}(${heightArg}diffuseTex: ${diffuse}).write(o0)\nrender(o0)`
+        }
         const greenAgents = colors => colors.filter((v, i) => i % 4 === 0 && v === 0 && colors[i + 1] === 255 && colors[i + 2] === 0).length
         const blueAgents = colors => colors.filter((v, i) => i % 4 === 0 && v === 0 && colors[i + 1] === 0 && colors[i + 2] === 255).length
         for (const effect of ['flow', 'hydraulic', 'dla', 'physarum', 'life', 'flock', 'physical', 'lenia']) {
@@ -156,9 +160,10 @@ try {
             assert.equal(greenAgents(respawned[2]), 0, `${backend}: ${effect} drops pre-respawn birth color after respawn during diffuse`)
         }
 
-        await read(dsl({ effect: 'flow', render: true }), 'flow', 'outRGBA')
+        const flowGreenChain = 'gradient(type: linear, colorCount: 2, color1: #004000, color2: #00ff00)'
+        await read(dsl({ effect: 'flow', chainSource: flowGreenChain, render: true }), 'flow', 'outRGBA')
         const defaultPixels = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
-        await read(dsl({ effect: 'flow', params: 'diffuseTex: read(o1)', render: true }), 'flow', 'outRGBA')
+        await read(dsl({ effect: 'flow', params: 'diffuseTex: read(o1)', chainSource: flowGreenChain, render: true }), 'flow', 'outRGBA')
         const namedPixels = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
         let green = 0, red = 0, wrongDefault = 0, wrongNamed = 0
         for (let i = 0; i < defaultPixels.length; i += 4) {
@@ -185,14 +190,14 @@ try {
 
         // --- Surfaces set on render/pointsEmit alone reach every behavior and both renderers ---
         const emitDsl = ({ emitParams = '', effect = '', params = '', rendererName = '',
-            source = 'solid(color: #ff0000)' } = {}) => {
+            source = 'solid(color: #ff0000)', chainSource = 'solid(color: #00ff00)' } = {}) => {
             const ep = emitParams ? `, ${emitParams}` : ''
             const renderStep = rendererName === 'pointsBillboardRender'
                 ? '.pointsBillboardRender(density: 100, intensity: 0, inputIntensity: 0, pointSize: 12, depositOpacity: 100)'
                 : rendererName === 'pointsRender'
                     ? '.pointsRender(density: 100, intensity: 0, inputIntensity: 0)'
                     : ''
-            return `search synth, render, points\n${source}.write(o1)\nsolid(color: #00ff00).pointsEmit(stateSize: x64, layout: grid, resetState: true${ep})${effect ? `.${effect}(${params})` : ''}${renderStep}.write(o0)\nrender(o0)`
+            return `search synth, render, points\n${source}.write(o1)\n${chainSource}.pointsEmit(stateSize: x64, layout: grid, resetState: true${ep})${effect ? `.${effect}(${params})` : ''}${renderStep}.write(o0)\nrender(o0)`
         }
 
         // 1. pointsEmit(diffuseTex: read(o1)) alone sets outRGBA and reaches both renderers with no behavior
@@ -214,23 +219,24 @@ try {
         // 2. pointsEmit(diffuseTex: read(o1)) alone reaches all 11 behaviors
         for (const effect of ['heightGrid', 'flow', 'hydraulic', 'dla', 'physarum', 'life',
             'flock', 'physical', 'attractor', 'buddhabrot', 'lenia']) {
-            const unsetRes = await read(emitDsl({ effect }), effect, 'outRGBA')
-            const emitSetRes = await read(emitDsl({ emitParams: 'diffuseTex: read(o1)', effect }), effect, 'outRGBA')
+            const chainSource = effect === 'flow' ? 'noise(seed: 2, colorMode: mono)' : 'solid(color: #00ff00)'
+            const unsetRes = await read(emitDsl({ effect, chainSource }), effect, 'outRGBA')
+            const emitSetRes = await read(emitDsl({ emitParams: 'diffuseTex: read(o1)', effect, chainSource }), effect, 'outRGBA')
             assert.notDeepEqual(emitSetRes.values, unsetRes.values, `${backend}: pointsEmit(diffuseTex:) changes ${effect} outRGBA`)
             assert.ok(emitSetRes.values.some((v, i) => i % 4 === 0 && v > emitSetRes.values[i + 1]),
                 `${backend}: pointsEmit(diffuseTex:) produces red particles in ${effect}`)
         }
 
         // 3. pointsEmit(heightTex: read(o1)) alone reaches all 5 height behaviors
-        for (const { effect, params, source } of [
-            { effect: 'flow', params: 'inputWeight: 100', source: 'solid(color: #ff0000)' },
+        for (const { effect, params, source, chainSource } of [
+            { effect: 'flow', params: 'inputWeight: 100', source: 'noise(seed: 7)', chainSource: 'noise(seed: 2)' },
             { effect: 'hydraulic', params: 'inputWeight: 100', source: 'noise(seed: 1)' },
             { effect: 'dla', params: 'inputWeight: 100', source: 'solid(color: #ff0000)' },
             { effect: 'physarum', params: 'inputWeight: 100', source: 'solid(color: #ff0000)' },
             { effect: 'heightGrid', params: 'heightScale: 1', source: 'solid(color: #404040)' },
         ]) {
-            const unsetPos = await read(emitDsl({ effect, params, source }), effect, 'outXYZ')
-            const setPos = await read(emitDsl({ emitParams: 'heightTex: read(o1)', effect, params, source }), effect, 'outXYZ')
+            const unsetPos = await read(emitDsl({ effect, params, source, chainSource }), effect, 'outXYZ')
+            const setPos = await read(emitDsl({ emitParams: 'heightTex: read(o1)', effect, params, source, chainSource }), effect, 'outXYZ')
             assert.notDeepEqual(setPos.values, unsetPos.values, `${backend}: pointsEmit(heightTex:) reaches ${effect}`)
             if (effect === 'heightGrid') {
                 // Keep elevation inside (0, 1) so readPixels does not clamp outXYZ.y:
@@ -244,7 +250,7 @@ try {
 
         // 4. Inline surface subchains on pointsEmit render cleanly through downstream flow + pointsRender
         await read(
-            'search synth, render, points\nsolid(color: #00ff00).pointsEmit(stateSize: x64, layout: grid, resetState: true, heightTex: noise(seed: 1), diffuseTex: solid(color: #ff0000)).flow(inputWeight: 100).pointsRender(density: 100, intensity: 0, inputIntensity: 0).write(o0)\nrender(o0)',
+            `search synth, render, points\n${flowGreenChain}.pointsEmit(stateSize: x64, layout: grid, resetState: true, heightTex: noise(seed: 1), diffuseTex: solid(color: #ff0000)).flow(inputWeight: 100).pointsRender(density: 100, intensity: 0, inputIntensity: 0).write(o0)\nrender(o0)`,
             'flow', 'outRGBA'
         )
         const inlineImg = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
@@ -272,7 +278,7 @@ try {
         const multiDsl = [
             'search synth, render, points',
             'solid(color: #ff0000).write(o1)',
-            'solid(color: #00ff00).pointsEmit(stateSize: x64, layout: grid, resetState: true, diffuseTex: read(o1)).flow().write(o2)',
+            'noise(seed: 2).pointsEmit(stateSize: x64, layout: grid, resetState: true, diffuseTex: read(o1)).flow().write(o2)',
             'solid(color: #00ff00).pointsEmit(stateSize: x64, layout: grid, resetState: true).flock().write(o0)',
             'render(o0)',
         ].join('\n')

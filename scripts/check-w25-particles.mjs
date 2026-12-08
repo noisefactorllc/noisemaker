@@ -192,9 +192,9 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
 
         const dslSet = [
             'search synth, render, points',
-            'solid(color: #ff0000).write(o1)',
+            'noise(seed: 1).write(o1)',
             'solid(color: #0000ff).write(o2)',
-            `solid(color: #00ff00).pointsEmit(heightTex: read(o1), diffuseTex: read(o2)).${func}().pointsRender().write(o0)`,
+            `noise(seed: 2).pointsEmit(heightTex: read(o1), diffuseTex: read(o2)).${func}().pointsRender().write(o0)`,
             'render(o0)',
         ].join('\n')
         const gSet = compileGraph(dslSet)
@@ -220,7 +220,7 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
 
         // Unset on pointsEmit -> chained input fallback
         const gUnset = compileGraph(
-            `search synth, render, points\nsolid(color: #00ff00).pointsEmit().${func}().pointsRender().write(o0)\nrender(o0)`
+            `search synth, render, points\nnoise(seed: 2).pointsEmit().${func}().pointsRender().write(o0)\nrender(o0)`
         )
         const agentUnset = gUnset.passes.find((p) => p.effectFunc === func && p.program.endsWith(agentSuffix))
         if (usesActiveFlags) {
@@ -239,7 +239,7 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
 
     // 3. Inline surface subchain liveness + multi-emitter reset + borrowed-state isolation
     const inlineGraph = compileGraph(
-        'search synth, render, points\nsolid(color: #00ff00).pointsEmit(_id: "em", heightTex: noise(seed: 1), diffuseTex: solid(color: #ff0000)).flow().pointsRender().write(o0)\nrender(o0)'
+        'search synth, render, points\nnoise(seed: 2).pointsEmit(_id: "em", heightTex: noise(seed: 1), diffuseTex: solid(color: #ff0000)).flow().pointsRender().write(o0)\nrender(o0)'
     )
     const flowIdx = inlineGraph.passes.findIndex((p) => p.effectFunc === 'flow' && p.program.endsWith('_agent'))
     const flowPass = inlineGraph.passes[flowIdx]
@@ -258,9 +258,9 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
 
     const multiGraph = compileGraph([
         'search synth, render, points',
-        'solid(color: #ff0000).write(o1)',
+        'noise(seed: 1).write(o1)',
         'solid(color: #0000ff).write(o2)',
-        'solid(color: #00ff00).pointsEmit(heightTex: read(o1), diffuseTex: read(o2)).flow().pointsRender().pointsEmit().flow().pointsRender().write(o0)',
+        'noise(seed: 2).pointsEmit(heightTex: read(o1), diffuseTex: read(o2)).flow().pointsRender().pointsEmit().flow().pointsRender().write(o0)',
         'render(o0)',
     ].join('\n'))
     const flowAgents = multiGraph.passes.filter((p) => p.effectFunc === 'flow' && p.program.endsWith('_agent'))

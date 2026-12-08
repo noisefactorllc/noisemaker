@@ -461,7 +461,7 @@ test('migration revision 3 binds mixed keyword and positional calls identically 
 
     // 6. Aliased keyword (points/flow fieldTex -> heightTex at slot 0) fills slot 0 so positionals shift cleanly:
     // flow args: [heightTex, behavior, speed, behaviorScale, stride, ... , inputWeight]
-    const flowMixed = migrate('search synth, points, render\nsolid().write(o1)\npointsEmit().flow(fieldTex: read(o1), 0, 50, 1, 12.6, 0.5, 0.5, 0.2, 40.4).pointsRender().write(o0)\nrender(o0)')
+    const flowMixed = migrate('search synth, points, render\nnoise().write(o1)\npointsEmit().flow(fieldTex: read(o1), 0, 50, 1, 12.6, 0.5, 0.5, 0.2, 40.4).pointsRender().write(o0)\nrender(o0)')
     assert.match(flowMixed.source, /flow\(fieldTex: read\(o1\), 0, 50, 1, 13, 0\.5, 0\.5, 0\.2, 40\)/)
 })
 

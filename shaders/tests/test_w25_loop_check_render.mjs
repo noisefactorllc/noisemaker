@@ -38,7 +38,7 @@ const NON_PERIODIC_DSL = [
 
 const FLOW_DSL = [
     'search synth, points, render',
-    'solid(color: #ffffff).pointsEmit(stateSize: 64).flow().pointsRender().write(o0)',
+    'noise(seed: 1, speed: 0).pointsEmit(stateSize: 64).flow().pointsRender().write(o0)',
     'render(o0)',
 ].join('\n')
 

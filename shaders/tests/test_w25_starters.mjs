@@ -211,7 +211,7 @@ test('declared cooperatingGroups isolate behavior/renderer private state while s
     // 1. Particle pipeline: emitter owns global_xyz/vel/rgba; repeated flow, life, and pointsRender own distinct private state.
     const particleDsl = [
         'search synth, points, render',
-        'solid()',
+        'noise()',
         '  .pointsEmit(_id: "emit", stateSize: x128)',
         '  .flow(_id: "f1")',
         '  .flow(_id: "f2")',
@@ -272,11 +272,11 @@ test('declared cooperatingGroups isolate behavior/renderer private state while s
 
     // 4. Across-edit owner preservation for the particle group: inserting an earlier chain,
     // inserting a filter before the emitter, and reordering chains keep emitter and behavior state keys stable.
-    const pBase = 'solid().pointsEmit(_id: "em", stateSize: x64).flow(_id: "fl").pointsRender(_id: "pr").write(o0)'
+    const pBase = 'noise().pointsEmit(_id: "em", stateSize: x64).flow(_id: "fl").pointsRender(_id: "pr").write(o0)'
     const pEdits = [
         `search synth, points, render\n${pBase}\nrender(o0)`,
         `search synth, points, render\nnoise().write(o1)\n${pBase}\nrender(o0)`,
-        `search synth, filter, points, render\nsolid().invert().pointsEmit(_id: "em", stateSize: x64).flow(_id: "fl").pointsRender(_id: "pr").write(o0)\nrender(o0)`,
+        `search synth, filter, points, render\nnoise().invert().pointsEmit(_id: "em", stateSize: x64).flow(_id: "fl").pointsRender(_id: "pr").write(o0)\nrender(o0)`,
         `search synth, points, render\n${pBase}\nnoise().write(o1)\nrender(o0)`,
     ]
     for (const dsl of pEdits) {
@@ -476,21 +476,21 @@ test('inline starter particle-surface seam forwards emitter inline inputs and is
 
     // 1. Inline-bound surface on a particle emitter forwards to downstream behaviors.
     const { graph: fwdGraph } = expandNoErrors(
-        'search user, synth, points, render\nsolid().inlineParticleEmitter().flow().pointsRender().write(o0)\nrender(o0)'
+        'search user, synth, points, render\nnoise().inlineParticleEmitter().flow().pointsRender().write(o0)\nrender(o0)'
     )
-    const solidOut = Object.values(fwdGraph.passes.find(p => p.effectFunc === 'solid').outputs)[0]
+    const noiseOut = Object.values(fwdGraph.passes.find(p => p.effectFunc === 'noise').outputs)[0]
     const emitterPass = fwdGraph.passes.find(p => p.effectFunc === 'inlineParticleEmitter')
     const flowAfterEmitter = fwdGraph.passes.find(p => p.effectFunc === 'flow' && p.inputs && 'heightTex' in p.inputs)
-    assert.equal(emitterPass.inputs.heightTex, solidOut)
+    assert.equal(emitterPass.inputs.heightTex, noiseOut)
     assert.equal(emitterPass.uniforms.fieldActive, 1)
-    assert.equal(flowAfterEmitter.inputs.heightTex, solidOut, 'downstream flow inherits emitter inline-bound heightTex')
+    assert.equal(flowAfterEmitter.inputs.heightTex, noiseOut, 'downstream flow inherits emitter inline-bound heightTex')
     assert.equal(flowAfterEmitter.uniforms.fieldActive, 1)
     assert.equal(flowAfterEmitter.uniforms.diffuseActive, 0)
 
     // 2. Inline-bound surface on a downstream particle member acts as an explicit override
     //    (does not inherit emitter's surface) and keeps fieldActive per-step without leaking.
     const { graph: ovrGraph } = expandNoErrors(
-        'search user, synth, points, render\nsolid().write(o1)\nnoise().pointsEmit(heightTex: read(o1)).inlineParticleBehavior().flow().pointsRender().write(o0)\nrender(o0)'
+        'search user, synth, points, render\nnoise(seed: 1).write(o1)\nnoise(seed: 2).pointsEmit(heightTex: read(o1)).inlineParticleBehavior().flow().pointsRender().write(o0)\nrender(o0)'
     )
     const ovrBehavior = ovrGraph.passes.find(p => p.effectFunc === 'inlineParticleBehavior')
     const ovrFlow = ovrGraph.passes.find(p => p.effectFunc === 'flow' && p.inputs && 'heightTex' in p.inputs)

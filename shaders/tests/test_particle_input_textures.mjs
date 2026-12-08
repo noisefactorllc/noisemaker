@@ -43,8 +43,8 @@ for (const name of ['heightGrid', 'flow', 'hydraulic', 'dla', 'physarum', 'life'
 }
 
 function agentPass(effect, params = '') {
-    const prefix = params ? 'solid(color: #ff0000).write(o1)\n' : ''
-    const dsl = `search synth, render, points\n${prefix}solid(color: #00ff00).pointsEmit().${effect}(${params}).write(o0)\nrender(o0)`
+    const prefix = params ? 'noise(seed: 1).write(o1)\n' : ''
+    const dsl = `search synth, render, points\n${prefix}noise(seed: 2).pointsEmit().${effect}(${params}).write(o0)\nrender(o0)`
     const graph = compileGraph(dsl)
     const agentProgram = effect === 'lenia' ? '_agentField' : '_agent'
     const agent = graph.passes.find(pass => pass.effectFunc === effect && pass.program.endsWith(agentProgram))
@@ -161,11 +161,11 @@ test('every particle behavior lists its height map before its diffuse map, as he
 // --- Particle surfaces on render/pointsEmit ---
 
 function emitterPass(effect = '', { emitterParams = '', behaviorParams = '', renderer = 'pointsRender', subchain = false } = {}) {
-    const setup = 'solid(color: #ff0000).write(o1)\nsolid(color: #0000ff).write(o2)\n'
+    const setup = 'noise(seed: 1).write(o1)\nsolid(color: #0000ff).write(o2)\n'
     const body = `.pointsEmit(${emitterParams})${effect ? `.${effect}(${behaviorParams})` : ''}${renderer ? `.${renderer}()` : ''}`
     const chain = subchain
-        ? `solid(color: #00ff00).subchain(name: "particles", id: "p0") { ${body} }.write(o0)`
-        : `solid(color: #00ff00)${body}.write(o0)`
+        ? `noise(seed: 2).subchain(name: "particles", id: "p0") { ${body} }.write(o0)`
+        : `noise(seed: 2)${body}.write(o0)`
     const graph = compileGraph(`search synth, render, points\n${setup}${chain}\nrender(o0)`)
     const init = graph.passes.find((p) => p.effectFunc === 'pointsEmit' && p.program.endsWith('_init'))
     const agentSuffix = effect === 'lenia' ? '_agentField' : '_agent'
@@ -237,9 +237,9 @@ for (const effect of ['heightGrid', 'flow', 'hydraulic', 'dla', 'physarum', 'lif
 test('pointsEmit surfaces forward through subchains, skipped behaviors, and multi-behavior chains', () => {
     const graph = compileGraph([
         'search synth, render, points',
-        'solid(color: #ff0000).write(o1)',
+        'noise(seed: 1).write(o1)',
         'solid(color: #0000ff).write(o2)',
-        'solid(color: #00ff00).subchain(name: "p", id: "s0") {',
+        'noise(seed: 2).subchain(name: "p", id: "s0") {',
         '  .pointsEmit(heightTex: read(o1), diffuseTex: read(o2))',
         '  .life(_skip: true)',
         '  .flow()',
@@ -264,7 +264,7 @@ test('behavior-side override stays local and does not clobber emitter surfaces f
         'search synth, render, points',
         'solid(color: #ff0000).write(o1)',
         'solid(color: #0000ff).write(o2)',
-        'solid(color: #00ff00).pointsEmit(diffuseTex: read(o1)).flow(diffuseTex: read(o2)).flock().write(o0)',
+        'noise(seed: 1).pointsEmit(diffuseTex: read(o1)).flow(diffuseTex: read(o2)).flock().write(o0)',
         'render(o0)',
     ].join('\n'))
     const flowAgent = graph.passes.find((p) => p.effectFunc === 'flow' && p.program.endsWith('_agent'))
@@ -277,7 +277,7 @@ test('behavior-side override stays local and does not clobber emitter surfaces f
     const cleared = compileGraph([
         'search synth, render, points',
         'solid(color: #ff0000).write(o1)',
-        'solid(color: #00ff00).pointsEmit(diffuseTex: read(o1)).flow(diffuseTex: none).flock().write(o0)',
+        'noise(seed: 1).pointsEmit(diffuseTex: read(o1)).flow(diffuseTex: none).flock().write(o0)',
         'render(o0)',
     ].join('\n'))
     const flowNone = cleared.passes.find((p) => p.effectFunc === 'flow' && p.program.endsWith('_agent'))
@@ -289,7 +289,7 @@ test('behavior-side override stays local and does not clobber emitter surfaces f
 
 test('inline emitter surface subchains stay live through downstream consumers and never become emitter state', () => {
     const graph = compileGraph(
-        'search synth, render, points\nsolid(color: #00ff00).pointsEmit(_id: "em", heightTex: noise(seed: 1), diffuseTex: solid(color: #ff0000)).flow().flock().pointsRender().write(o0)\nrender(o0)'
+        'search synth, render, points\nnoise(seed: 2).pointsEmit(_id: "em", heightTex: noise(seed: 1), diffuseTex: solid(color: #ff0000)).flow().flock().pointsRender().write(o0)\nrender(o0)'
     )
     const flowIdx = graph.passes.findIndex((p) => p.effectFunc === 'flow' && p.program.endsWith('_agent'))
     const flockIdx = graph.passes.findIndex((p) => p.effectFunc === 'flock' && p.program.endsWith('_agent'))
@@ -311,9 +311,9 @@ test('inline emitter surface subchains stay live through downstream consumers an
 test('a second pointsEmit in the same chain resets forwarded heightTex and diffuseTex cleanly', () => {
     const graph = compileGraph([
         'search synth, render, points',
-        'solid(color: #ff0000).write(o1)',
+        'noise(seed: 1).write(o1)',
         'solid(color: #0000ff).write(o2)',
-        'solid(color: #00ff00).pointsEmit(heightTex: read(o1), diffuseTex: read(o2)).flow().pointsRender().pointsEmit().flow().pointsRender().write(o0)',
+        'noise(seed: 2).pointsEmit(heightTex: read(o1), diffuseTex: read(o2)).flow().pointsRender().pointsEmit().flow().pointsRender().write(o0)',
         'render(o0)',
     ].join('\n'))
     const flows = graph.passes.filter((p) => p.effectFunc === 'flow' && p.program.endsWith('_agent'))
@@ -333,7 +333,7 @@ test('2.x preserves written pointsEmit stateSize (x64, x128, x1024) across downs
         for (const chain of [
             `solid().pointsEmit(stateSize: ${label}).attractor().pointsRender().pointsBillboardRender().write(o0)`,
             `solid().pointsEmit(stateSize: ${label}).life().lenia().pointsRender().write(o0)`,
-            `solid().pointsEmit(stateSize: ${label}).flow().pointsBillboardRender().write(o0)`,
+            `noise(seed: 1).pointsEmit(stateSize: ${label}).flow().pointsBillboardRender().write(o0)`,
             `solid().pointsEmit(stateSize: ${label}).dla().pointsBillboardRender().write(o0)`,
             `solid().pointsEmit(stateSize: ${label}).physical().pointsBillboardRender().write(o0)`,
             `solid().pointsEmit(stateSize: ${label}).buddhabrot().pointsBillboardRender().write(o0)`,
@@ -350,7 +350,7 @@ test('2.x preserves written pointsEmit stateSize (x64, x128, x1024) across downs
                 if (pass.uniforms.stateSize !== undefined) {
                     assert.equal(pass.uniforms.stateSize, expected, `${chain}: ${pass.id} overwrote stateSize`)
                 }
-                if (pass.effectFunc && pass.effectFunc !== 'pointsEmit' && pass.effectFunc !== 'solid') {
+                if (pass.effectFunc && pass.effectFunc !== 'pointsEmit' && pass.effectFunc !== 'solid' && pass.effectFunc !== 'noise') {
                     assert.equal(pass.inheritsStateSize, true, `${chain}: ${pass.id} must inherit stateSize`)
                 }
             }

@@ -6,7 +6,7 @@
  *      recompile edit that inserts an earlier chain.
  *   2. Across-edit live GPU state survival for an inline starter
  *      (`solid().cellularAutomata(_id: "ca").write(o0)`) and the particle
- *      cooperating group (`solid().pointsEmit(_id: "em").flow(_id: "fl").pointsRender(_id: "pr").write(o0)`),
+ *      cooperating group (`noise(seed: 1).pointsEmit(_id: "em").flow(_id: "fl").pointsRender(_id: "pr").write(o0)`),
  *      verified via backend.readPixels before and after recompile edits with no
  *      frame drawn in between.
  *
@@ -186,8 +186,8 @@ async function runBackend(browser, baseUrl, { preferWebGPU, expectedName }) {
         // 3. Particle cooperating group live state survives across an edit inserting an earlier chain.
         //    Passing diffuseTex enables flow's private baseColorTex so emitter, behavior, and renderer
         //    private state are all populated and verified across the edit.
-        const particleBase = 'search synth, points, render\nsolid(color: #ff2200).write(o2)\nsolid(color: #44aa88).pointsEmit(_id: "em", stateSize: x64).flow(_id: "fl", diffuseTex: read(o2)).pointsRender(_id: "pr").write(o0)\nrender(o0)'
-        const particleEdit = 'search synth, points, render\nnoise().write(o1)\nsolid(color: #ff2200).write(o2)\nsolid(color: #44aa88).pointsEmit(_id: "em", stateSize: x64).flow(_id: "fl", diffuseTex: read(o2)).pointsRender(_id: "pr").write(o0)\nrender(o0)'
+        const particleBase = 'search synth, points, render\nsolid(color: #ff2200).write(o2)\nnoise(seed: 1).pointsEmit(_id: "em", stateSize: x64).flow(_id: "fl", diffuseTex: read(o2)).pointsRender(_id: "pr").write(o0)\nrender(o0)'
+        const particleEdit = 'search synth, points, render\nnoise(seed: 2).write(o1)\nsolid(color: #ff2200).write(o2)\nnoise(seed: 1).pointsEmit(_id: "em", stateSize: x64).flow(_id: "fl", diffuseTex: read(o2)).pointsRender(_id: "pr").write(o0)\nrender(o0)'
         await compile(page, particleBase, expectedName)
         await page.evaluate(() => window.renderFrames(6))
         const pKeys = await page.evaluate(() => [
