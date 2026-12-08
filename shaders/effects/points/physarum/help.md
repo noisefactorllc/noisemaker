@@ -20,3 +20,4 @@ Agents sense pheromone trails using forward sensors and steer towards higher con
 | deposit | float | 0.5 | 0-1 | Deposit |
 | decay | float | 0.1 | 0-1 | Decay |
 | resetState | boolean | false | - | State |
+| stateSize | int | 256 | - | Particle state texture size, inherited from upstream pointsEmit (no UI control) |

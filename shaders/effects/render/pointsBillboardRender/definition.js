@@ -291,6 +291,14 @@ const capabilities = composeCatalogCapabilities({
                     ]
                 }
             }
+        },
+        "stateSize": {
+            "type": "int",
+            "default": 256,
+            "uniform": "stateSize",
+            "ui": {
+                "control": false
+            }
         }
     },
     "passes": (() => {

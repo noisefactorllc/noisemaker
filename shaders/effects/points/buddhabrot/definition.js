@@ -24,7 +24,7 @@ export default new Effect({
         },
         "stateSize": {
             "type": "int",
-            "default": 512,
+            "default": 256,
             "uniform": "stateSize",
             "ui": {
                 "control": false
@@ -168,12 +168,10 @@ export default new Effect({
         "global_buddhabrot_base_color": {
             "width": {
                 "param": "stateSize",
-                "inherit": true,
                 "default": 256
             },
             "height": {
                 "param": "stateSize",
-                "inherit": true,
                 "default": 256
             },
             "format": "rgba8"
@@ -181,11 +179,11 @@ export default new Effect({
         "global_zState": {
             "width": {
                 "param": "stateSize",
-                "paramDefault": 512
+                "default": 256
             },
             "height": {
                 "param": "stateSize",
-                "paramDefault": 512
+                "default": 256
             },
             "format": "rgba32float"
         }

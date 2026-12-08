@@ -16,3 +16,4 @@ Agents flow downhill following the steepest descent of the input texture brightn
 | quantize | boolean | false | - | Quantize |
 | inverse | boolean | false | - | Inverse |
 | inputWeight | int | 100 | 0-100 | Input weight |
+| stateSize | int | 256 | - | Particle state texture size, inherited from upstream pointsEmit (no UI control) |

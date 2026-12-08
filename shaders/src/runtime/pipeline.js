@@ -3186,9 +3186,9 @@ export class Pipeline {
      * emitter's new value.
      *
      * For consumer passes that inherit the unscoped uniform from upstream
-     * (`pass.inheritsVolumeSize`), also update the unscoped value so the
-     * shader sees the new size. Currently only volumeSize has this inherit
-     * semantics; downstream 3D effects use it.
+     * (`pass.inheritsVolumeSize` or `pass.inheritsStateSize`), also update the
+     * unscoped value so the shader sees the new size. Downstream 3D effects and
+     * downstream particle effects use this.
      */
     broadcastChainScopedParam(sourcePass, uniformName, scopedName) {
         if (!this.graph || !this.graph.passes || !sourcePass.uniforms) return

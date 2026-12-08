@@ -2035,8 +2035,7 @@
           "tRgba8unorm": {
             "width": {
               "param": "stateSize",
-              "paramDefault": 16,
-              "inherit": true
+              "paramDefault": 16
             },
             "height": 16,
             "format": "rgba8unorm"

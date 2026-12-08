@@ -1389,6 +1389,10 @@
         },
         {
           "effectId": "points/flock",
+          "param": "stateSize"
+        },
+        {
+          "effectId": "points/flock",
           "param": "wallMargin"
         },
         {
@@ -1412,8 +1416,16 @@
           "param": "gridScale"
         },
         {
+          "effectId": "points/heightGrid",
+          "param": "stateSize"
+        },
+        {
           "effectId": "points/hydraulic",
           "param": "inputWeight"
+        },
+        {
+          "effectId": "points/hydraulic",
+          "param": "stateSize"
         },
         {
           "effectId": "points/hydraulic",
@@ -1422,6 +1434,10 @@
         {
           "effectId": "points/lenia",
           "param": "searchRadius"
+        },
+        {
+          "effectId": "points/lenia",
+          "param": "stateSize"
         },
         {
           "effectId": "points/life",
@@ -1442,6 +1458,10 @@
         {
           "effectId": "points/physarum",
           "param": "inputWeight"
+        },
+        {
+          "effectId": "points/physarum",
+          "param": "stateSize"
         },
         {
           "effectId": "points/physical",
@@ -1469,6 +1489,10 @@
         },
         {
           "effectId": "render/pointsBillboardRender",
+          "param": "stateSize"
+        },
+        {
+          "effectId": "render/pointsBillboardRender",
           "param": "viewMode"
         },
         {
@@ -1481,6 +1505,10 @@
         },
         {
           "effectId": "render/pointsEmit",
+          "param": "stateSize"
+        },
+        {
+          "effectId": "render/pointsRender",
           "param": "stateSize"
         },
         {

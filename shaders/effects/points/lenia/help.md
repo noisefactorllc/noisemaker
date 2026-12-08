@@ -21,6 +21,7 @@ Based on [Particle Lenia](https://google-research.github.io/self-organising-syst
 | dt | float | 0.25 | 0.01-0.5 | Time step |
 | searchRadius | int | 25 | 5-40 | Search radius |
 | depositAmount | float | 3.6 | 0.1-5 | Deposit |
+| stateSize | int | 256 | - | Particle state texture size, inherited from upstream pointsEmit (no UI control) |
 
 ## Notes
 

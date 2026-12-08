@@ -68,6 +68,14 @@ export default new Effect({
                 "control": "slider",
                 "category": "terrain"
             }
+        },
+        "stateSize": {
+            "type": "int",
+            "default": 256,
+            "uniform": "stateSize",
+            "ui": {
+                "control": false
+            }
         }
     },
     "passes": [

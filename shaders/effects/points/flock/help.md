@@ -24,3 +24,4 @@ Agents follow classic flocking rules:
 | boundaryMode | int | wrap | wrap/softWall | Boundary |
 | wallMargin | int | 50 | 10-200 | Wall margin |
 | noiseWeight | float | 0.1 | 0-1 | Noise |
+| stateSize | int | 256 | - | Particle state texture size, inherited from upstream pointsEmit (no UI control) |

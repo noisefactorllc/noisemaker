@@ -104,6 +104,47 @@ export function checkPointsEmitDefinition(def) {
     return problems
 }
 
+export function checkDownstreamParticleStateSize(id, def) {
+    const problems = []
+    const spec = def?.globals?.stateSize
+    if (!spec) {
+        problems.push(`${id}: missing hidden global 'stateSize'`)
+    } else {
+        if (spec.type !== 'int') {
+            problems.push(`${id}.stateSize: type must be 'int' (got ${JSON.stringify(spec.type)})`)
+        }
+        if (spec.default !== 256) {
+            problems.push(`${id}.stateSize: default must be 256 (got ${JSON.stringify(spec.default)})`)
+        }
+        if (spec.uniform !== 'stateSize') {
+            problems.push(`${id}.stateSize: uniform must be 'stateSize' (got ${JSON.stringify(spec.uniform)})`)
+        }
+        if (spec.ui?.control !== false) {
+            problems.push(`${id}.stateSize: ui.control must be false (hidden; got ${JSON.stringify(spec.ui?.control)})`)
+        }
+    }
+
+    for (const [texName, texSpec] of Object.entries(def?.textures || {})) {
+        if (!texSpec || typeof texSpec !== 'object') continue
+        for (const axis of ['width', 'height']) {
+            const dim = texSpec[axis]
+            if (dim && typeof dim === 'object' && dim.param === 'stateSize') {
+                if (dim.inherit !== undefined) {
+                    problems.push(`${id}.textures.${texName}.${axis}: stateSize dimension must not set inherit (always inherited)`)
+                }
+                if (dim.default !== 256) {
+                    problems.push(`${id}.textures.${texName}.${axis}: stateSize dimension default must be 256 (got ${JSON.stringify(dim.default)})`)
+                }
+                if (dim.paramDefault !== undefined) {
+                    problems.push(`${id}.textures.${texName}.${axis}: must use default: 256, not paramDefault`)
+                }
+            }
+        }
+    }
+
+    return problems
+}
+
 async function registerCatalogEffect(repoRoot, id, starter = false) {
     const [namespace, name] = id.split('/')
     const modPath = path.join(repoRoot, 'shaders/effects', namespace, name, 'definition.js')
@@ -150,6 +191,15 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
     const emitDef = JSON.parse(fs.readFileSync(emitDefPath, 'utf8'))
     for (const problem of checkPointsEmitDefinition(emitDef)) {
         addFailure('render/pointsEmit', problem)
+    }
+
+    for (const id of [...PARTICLE_ALL_BEHAVIORS, ...PARTICLE_RENDERERS]) {
+        const [ns, name] = id.split('/')
+        const defPath = path.join(repoRoot, 'shaders/effects', ns, name, 'definition.json')
+        const def = JSON.parse(fs.readFileSync(defPath, 'utf8'))
+        for (const problem of checkDownstreamParticleStateSize(id, def)) {
+            addFailure(id, problem)
+        }
     }
 
     mergeIntoEnums(stdEnums)
@@ -267,6 +317,37 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
     if (flowAgents.length !== 2 || flowAgents[0].uniforms.fieldActive !== 1 || flowAgents[0].uniforms.diffuseActive !== 1 ||
         flowAgents[1].uniforms.fieldActive !== 0 || flowAgents[1].uniforms.diffuseActive !== 0) {
         addFailure('render/pointsEmit', 'second pointsEmit() in chain must reset forwarded heightTex/diffuseTex active flags')
+    }
+
+    // 3. Every downstream particle behavior and renderer always inherits stateSize
+    //    from its upstream emitter under both 2.x and shaders 1 (no edition branching).
+    for (const pragmaLine of ['', 'shaders 1\n']) {
+        const editionLabel = pragmaLine ? 'shaders 1' : '2.x'
+        for (const id of [...PARTICLE_ALL_BEHAVIORS, ...PARTICLE_RENDERERS]) {
+            const func = id.split('/')[1]
+            const tail = PARTICLE_RENDERERS.includes(id)
+                ? `.${func}()`
+                : `.${func}().pointsRender()`
+            const g = compileGraph(`search synth, render, points\n${pragmaLine}solid().pointsEmit(stateSize: x64)${tail}.write(o0)\nrender(o0)`)
+            const emitPass = g.passes.find((p) => p.effectFunc === 'pointsEmit')
+            const scoped = `stateSize_${emitPass.nodeId}`
+            const targetPasses = g.passes.filter((p) => p.effectFunc === func)
+            if (targetPasses.length === 0) {
+                addFailure(id, `${editionLabel}: missing compiled passes for ${func}`)
+                continue
+            }
+            for (const pass of targetPasses) {
+                if (pass.inheritsStateSize !== true) {
+                    addFailure(id, `${editionLabel}: ${pass.id} must set inheritsStateSize=true`)
+                }
+                if (pass.uniforms.stateSize !== 64) {
+                    addFailure(id, `${editionLabel}: ${pass.id} overwrote stateSize (${pass.uniforms.stateSize} !== 64)`)
+                }
+                if (pass.uniforms[scoped] !== 64) {
+                    addFailure(id, `${editionLabel}: ${pass.id} overwrote ${scoped} (${pass.uniforms[scoped]} !== 64)`)
+                }
+            }
+        }
     }
 
     const failingEffects = [...failingById.keys()].sort()

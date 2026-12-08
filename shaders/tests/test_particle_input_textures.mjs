@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { compileGraph, registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums } from '../src/index.js'
 import { analyzeLiveness } from '../src/runtime/resources.js'
-import { checkCatalogParticles, checkPointsEmitDefinition } from '../../scripts/check-w25-particles.mjs'
+import { checkCatalogParticles, checkDownstreamParticleStateSize, checkPointsEmitDefinition } from '../../scripts/check-w25-particles.mjs'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -381,28 +381,43 @@ test('2.x preserves written pointsEmit stateSize (x64, x128, x1024) across downs
     assert.equal(secondBb.uniforms[`stateSize_${emitNodes[1]}`], 256)
 })
 
-test('shaders 1 legacy edition preserves 1.5.0 stateSize overwrite behavior', () => {
-    const legacyAttractor = compileGraph([
-        'search synth, points, render',
-        'shaders 1',
-        'solid().pointsEmit(stateSize: x128).attractor().pointsBillboardRender().write(o0)',
-        'render(o0)',
-    ].join('\n'))
-    const emitAttr = legacyAttractor.passes.find((p) => p.effectFunc === 'pointsEmit')
-    const bbPass = legacyAttractor.passes.find((p) => p.effectFunc === 'pointsBillboardRender')
-    assert.equal(bbPass.inheritsStateSize, undefined)
-    assert.equal(bbPass.uniforms[`stateSize_${emitAttr.nodeId}`], 256)
+test('shaders 1 also always inherits pointsEmit stateSize across downstream particle effects without branching', () => {
+    for (const [chain, expected] of [
+        ['solid().pointsEmit(stateSize: x128).attractor().pointsBillboardRender().write(o0)', 128],
+        ['solid().pointsEmit(stateSize: x64).life().pointsRender().write(o0)', 64],
+        ['solid().pointsEmit(stateSize: x64).buddhabrot().pointsBillboardRender().write(o0)', 64],
+        ['solid().pointsEmit(stateSize: x64).attractor(stateSize: 512).pointsRender().write(o0)', 64],
+    ]) {
+        for (const pragmaLine of ['', 'shaders 1\n']) {
+            const graph = compileGraph(`search synth, points, render\n${pragmaLine}${chain}\nrender(o0)`)
+            const emitPass = graph.passes.find((p) => p.effectFunc === 'pointsEmit')
+            const scoped = `stateSize_${emitPass.nodeId}`
+            assert.equal(emitPass.inheritsStateSize, undefined, `${chain}: emitter owns stateSize`)
+            for (const pass of graph.passes) {
+                if (!pass.effectFunc || pass.effectFunc === 'solid' || pass.effectFunc === 'pointsEmit') continue
+                assert.equal(pass.inheritsStateSize, true, `${pragmaLine || '2.x'} ${chain}: ${pass.id} must inherit stateSize`)
+                assert.equal(pass.uniforms.stateSize, expected, `${pragmaLine || '2.x'} ${chain}: ${pass.id} must inherit stateSize=${expected}`)
+                assert.equal(pass.uniforms[scoped], expected, `${pragmaLine || '2.x'} ${chain}: ${pass.id} must keep ${scoped}=${expected}`)
+            }
+        }
+    }
 
-    const legacyLife = compileGraph([
-        'search synth, points, render',
-        'shaders 1',
-        'solid().pointsEmit(stateSize: x64).life().pointsRender().write(o0)',
-        'render(o0)',
-    ].join('\n'))
-    const emitLife = legacyLife.passes.find((p) => p.effectFunc === 'pointsEmit')
-    const lifePass = legacyLife.passes.find((p) => p.effectFunc === 'life')
-    assert.equal(lifePass.inheritsStateSize, undefined)
-    assert.equal(lifePass.uniforms.stateSize, 256)
+    // Mutation control: downstream particle definitions must declare hidden stateSize (256)
+    // and must not set inherit on stateSize texture dimensions (inheritance is unconditional).
+    const lifeDef = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/points/life/definition.json'), 'utf8'))
+    assert.deepEqual(checkDownstreamParticleStateSize('points/life', lifeDef), [])
+
+    const exposed = structuredClone(lifeDef)
+    exposed.globals.stateSize.ui.control = 'dropdown'
+    assert.ok(checkDownstreamParticleStateSize('points/life', exposed).some((p) => p.includes('ui.control must be false')))
+
+    const redundantInherit = structuredClone(lifeDef)
+    redundantInherit.textures.global_life_data.width.inherit = true
+    assert.ok(checkDownstreamParticleStateSize('points/life', redundantInherit).some((p) => p.includes('must not set inherit')))
+
+    const missingGlobal = structuredClone(lifeDef)
+    delete missingGlobal.globals.stateSize
+    assert.ok(checkDownstreamParticleStateSize('points/life', missingGlobal).some((p) => p.includes("missing hidden global 'stateSize'")))
 })
 
 test('catalog particles check passes live and rejects a mutated pointsEmit without surface inputs', async () => {

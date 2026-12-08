@@ -938,10 +938,11 @@ All dimensions MUST be positive integers. Numeric, percentage, parameter, and
 scale results round down. The ``screenDivide`` form rounds to the nearest
 integer. Dimension resolution enforces a minimum of 1px.
 
-A parameter dimension with ``inherit: true`` reads the value its scope already
-has and never writes the effect's own value over it. A particle behavior sizes
-its per-agent textures with ``{ param: 'stateSize', inherit: true }`` so they
-follow the ``pointsEmit`` state size.
+Downstream particle effects always inherit ``stateSize`` from the upstream
+``pointsEmit`` emitter without any opt-in flag on texture dimensions. Size
+per-agent textures with ``{ param: 'stateSize', default: 256 }`` and declare a
+hidden ``stateSize`` global (``ui: { control: false }``) so the runtime keeps
+their textures and uniforms aligned with the emitter.
 
 7.3 Backend Format Resolution
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

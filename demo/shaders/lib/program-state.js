@@ -1391,6 +1391,15 @@ export class ProgramState extends Emitter {
                 if ('stateSize' in stepState.values) {
                     const match = stepKey.match(/^step_(\d+)$/)
                     if (match) {
+                        const stepIdx = parseInt(match[1], 10)
+                        const inheritsStateSize = pipeline.graph.passes.some(pass => {
+                            if (!pass.id || !pass.inheritsStateSize) return false
+                            const passMatch = pass.id.match(/^node_(\d+)_/)
+                            return passMatch && parseInt(passMatch[1], 10) === stepIdx
+                        })
+                        // Downstream particle steps inherit stateSize from their
+                        // upstream emitter; never push a stale local default.
+                        if (inheritsStateSize) continue
                         // An emitter keyed by its `_id:` scopes stateSize by its key.
                         const nodeId = `node_${match[1]}`
                         const stateId = pipeline.stateIdOf?.(nodeId) ?? nodeId

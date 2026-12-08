@@ -610,8 +610,7 @@
             "paramDefault": {},
             "screenDivide": {},
             "scale": {},
-            "clamp": {},
-            "inherit": {}
+            "clamp": {}
           },
           "additionalProperties": false
         }

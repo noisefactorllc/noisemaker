@@ -232,6 +232,33 @@ test('applyStepParameterValues preserves emitter stateSize across downstream par
     if (emitPass.uniforms[scoped] !== 1024 || attrPass.uniforms.stateSize !== 1024 || attrPass.uniforms[scoped] !== 1024 || bbPass.uniforms[scoped] !== 1024) {
         throw new Error(`emitter stateSize update did not broadcast: emit=${emitPass.uniforms[scoped]}, attr=${attrPass.uniforms.stateSize}/${attrPass.uniforms[scoped]}, bb=${bbPass.uniforms[scoped]}`)
     }
+
+    // Same inheritance holds under shaders 1 (no edition branching).
+    const legacyCompiled = compile(
+        'search synth, points, render\nshaders 1\nsolid().pointsEmit(stateSize: x128).attractor().pointsBillboardRender().write(o0)\nrender(o0)'
+    )
+    const legacyGraph = expand(legacyCompiled)
+    const legacyEmit = legacyGraph.passes.find(p => p.effectFunc === 'pointsEmit')
+    const legacyAttr = legacyGraph.passes.find(p => p.effectFunc === 'attractor')
+    const legacyBb = legacyGraph.passes.find(p => p.effectFunc === 'pointsBillboardRender')
+    const legacyScoped = `stateSize_${legacyEmit.nodeId}`
+    if (legacyAttr.inheritsStateSize !== true || legacyBb.inheritsStateSize !== true) {
+        throw new Error('shaders 1 downstream particle passes must set inheritsStateSize=true')
+    }
+    renderer._pipeline = {
+        graph: legacyGraph,
+        collectDefaultUniforms: () => ({}),
+        recreateTextures: () => {},
+        broadcastChainScopedParam(sourcePass, uniformName, scopedName) {
+            Pipeline.prototype.broadcastChainScopedParam.call(this, sourcePass, uniformName, scopedName)
+        },
+    }
+    renderer.applyStepParameterValues({
+        [`step_${legacyAttr.stepIndex}`]: buildStepParamsFromDefaults('points.attractor'),
+    })
+    if (legacyEmit.uniforms[legacyScoped] !== 128 || legacyAttr.uniforms.stateSize !== 128 || legacyBb.uniforms[legacyScoped] !== 128) {
+        throw new Error(`shaders 1 downstream defaults overwrote stateSize: emit=${legacyEmit.uniforms[legacyScoped]}, attr=${legacyAttr.uniforms.stateSize}, bb=${legacyBb.uniforms[legacyScoped]}`)
+    }
 })
 
 console.log()

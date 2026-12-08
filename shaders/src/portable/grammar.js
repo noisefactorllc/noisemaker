@@ -104,7 +104,7 @@ export const LAYOUT_ENTRY_KEYS = /* @__PURE__ */ Object.freeze(['name', 'slot', 
 
 export const BYTE_LAYOUT_KEYS = /* @__PURE__ */ Object.freeze(['name', 'offset', 'size', 'type'])
 
-export const DIM_SPEC_KEYS = /* @__PURE__ */ (() => Object.freeze(['param', 'power', 'multiply', 'default', 'paramDefault', 'screenDivide', 'scale', 'clamp', ...INERT_DIM_SPEC_KEYS, 'inherit']))()
+export const DIM_SPEC_KEYS = /* @__PURE__ */ (() => Object.freeze(['param', 'power', 'multiply', 'default', 'paramDefault', 'screenDivide', 'scale', 'clamp', ...INERT_DIM_SPEC_KEYS]))()
 
 // Every top-level field a definition may carry. The lifecycle names and the
 // runtime state belong to JS definitions only: a Portable package is data

@@ -167,11 +167,9 @@ test('ui.resetOnChange is accepted as a boolean and diagnosed otherwise', () => 
     assert.equal(validate(def).filter(e => /resetOnChange/.test(e)).length, 1)
 })
 
-test('an inherited texture dimension is accepted as a boolean and diagnosed otherwise', () => {
+test('inherit is rejected on texture dimensions because stateSize always inherits', () => {
     const def = validDefinition()
-    def.textures.state = { width: { param: 'amount', inherit: true }, height: { param: 'amount', inherit: true } }
-    assert.deepEqual(validate(def), [])
-    def.textures.state.width.inherit = 'yes'
+    def.textures.state = { width: { param: 'stateSize', inherit: true }, height: { param: 'stateSize', default: 256 } }
     assert.equal(validate(def).filter(e => /inherit/.test(e)).length, 1)
 })
 

@@ -1557,6 +1557,7 @@ function buildSourceCallEdits(compiled, overrides, options) {
             if (key === 'from' || key === 'temp') continue
             if (key.startsWith('_') && key !== '_skip' && key !== '_id') continue
             if (key === 'volumeSize' && specs.volumeSize?.ui?.control === false) continue
+            if (key === 'stateSize' && specs.stateSize?.ui?.control === false) continue
             if (!key.startsWith('_') && effectDef && specs[key] === undefined) continue
             if (step.args?.[key]?.kind === 'temp') continue
 
@@ -2234,13 +2235,17 @@ export function unparse(compiled, overrides = {}, options = {}) {
                 }
             }
 
-            // volumeSize on render*3d consumers is inherited from the
-            // upstream 3D producer and the runtime ignores an explicit value
-            // there (1.x contract). Writing the consumer's own copy misstates
-            // the effective volume size, so never emit it.
+            // volumeSize on render*3d consumers and stateSize on downstream
+            // particle effects are inherited from the upstream producer/emitter
+            // and the runtime ignores an explicit value there. Writing the
+            // consumer's own copy misstates the effective size, so never emit it.
             if (call.kwargs.volumeSize !== undefined &&
                 specs.volumeSize?.ui?.control === false) {
                 delete call.kwargs.volumeSize
+            }
+            if (call.kwargs.stateSize !== undefined &&
+                specs.stateSize?.ui?.control === false) {
+                delete call.kwargs.stateSize
             }
 
             // A let that skips the element supplies `_skip: true` to every call

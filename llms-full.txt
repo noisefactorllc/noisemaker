@@ -2433,7 +2433,7 @@ split. Outside particle scope, a texture width or height that reads `{param}`
 or `{screenDivide}` reads `<param>_chain_<n>`. The first node that sizes from
 that name keeps it. A later node that sizes node-local or private `global_`
 state from it reads its own `<param>_chain_<n>_node_<step>`. `volumeSize` and
-`inherit: true` dimensions keep the chain name. Normal global surfaces have
+downstream particle `stateSize` dimensions always inherit the upstream scope name. Normal global surfaces have
 `_read`/`_write` backend textures.
 
 `pipeline.getCapabilities()` returns the active backend object.
@@ -2469,7 +2469,7 @@ type DimensionSpec =
   | "resolution"   // resolves to the screen size
   | `${number}%`
   | { param: string, paramDefault?: number, multiply?: number,
-      power?: number, default?: number, inherit?: boolean }
+      power?: number, default?: number }
   | { screenDivide: string, default?: number }
   | { scale: number, clamp?: { min?: number, max?: number } }
 
@@ -2508,7 +2508,7 @@ Dimension resolution:
 | number | `max(1,floor(spec))` |
 | `screen` / `auto` | the corresponding pipeline screen dimension |
 | percentage string | `max(1,floor(screenSize * parseFloat(spec)/100))` |
-| `{param}` | uniform value or `paramDefault` or 64. Then multiply/power. Transformed missing-param can use final `default`. Floor and clamp to at least 1. With `inherit: true` on a 2D `textures` width or height, that dimension reads its scope's value and never writes the effect's own value over it; `textures3d` dimensions are not scoped, so the flag has no effect there |
+| `{param}` | uniform value or `paramDefault` or 64. Then multiply/power. Transformed missing-param can use final `default`. Floor and clamp to at least 1. Downstream 3D `volumeSize` and downstream particle `stateSize` dimensions always inherit the upstream emitter's scope value and never write a local default over it |
 | `{screenDivide}` | `max(1,round(screenSize/(uniform or default or 1)))` |
 | `{scale}` | floor of screenSizexscale, optional min/max clamp, then at least 1 |
 | any other value/string | screen size |

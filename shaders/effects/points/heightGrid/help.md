@@ -9,5 +9,6 @@ Arrange every slot allocated by `pointsEmit()` in an XZ grid and set its Y eleva
 | gridScale | int | 80 | 1-400 | Width of the grid in world units; the depth is this width times the frame's height over its width |
 | heightScale | float | 20 | -100-100 | Elevation for white; negative values invert the relief |
 | heightOffset | float | 0 | -100-100 | Elevation for black in world units |
+| stateSize | int | 256 | - | Particle state texture size, inherited from upstream pointsEmit (no UI control) |
 
 Use `pointsBillboardRender(viewMode: perspective)` for landscape viewing. `pointsEmit(stateSize: x256)` supplies a 256 by 256 grid. Surface dimensions can differ: each is sampled across its full extent. Height uses Rec. 709 luminance weights (0.2126 red, 0.7152 green, 0.0722 blue) applied to the sampled RGB channels. Diffuse RGBA is copied without conversion.

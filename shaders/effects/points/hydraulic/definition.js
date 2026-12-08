@@ -77,6 +77,14 @@ export default new Effect({
                 "control": "slider",
                 "category": "agents"
             }
+        },
+        "stateSize": {
+            "type": "int",
+            "default": 256,
+            "uniform": "stateSize",
+            "ui": {
+                "control": false
+            }
         }
     },
     "passes": [
@@ -123,12 +131,10 @@ export default new Effect({
         "global_hydraulic_base_color": {
             "width": {
                 "param": "stateSize",
-                "inherit": true,
                 "default": 256
             },
             "height": {
                 "param": "stateSize",
-                "inherit": true,
                 "default": 256
             },
             "format": "rgba8"

@@ -107,12 +107,10 @@ export default new Effect({
         "global_attractor_base_color": {
             "width": {
                 "param": "stateSize",
-                "inherit": true,
                 "default": 256
             },
             "height": {
                 "param": "stateSize",
-                "inherit": true,
                 "default": 256
             },
             "format": "rgba8"

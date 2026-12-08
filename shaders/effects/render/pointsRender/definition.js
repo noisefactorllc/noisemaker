@@ -128,6 +128,14 @@ const capabilities = composeCatalogCapabilities({
                 "control": "slider",
                 "category": "visual"
             }
+        },
+        "stateSize": {
+            "type": "int",
+            "default": 256,
+            "uniform": "stateSize",
+            "ui": {
+                "control": false
+            }
         }
     },
     "passes": [

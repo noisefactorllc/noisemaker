@@ -18,5 +18,6 @@ Renders each agent as a single point with trail accumulation over time.
 | translation | vec3 | 0, 0, 0 | -100-100 per component | Moves the turned content, in world units |
 | zoom | float | 0.8 | 0.01-100 | Scales the projected image about its centre |
 | matteOpacity | float | 1 | 0-1 | Background opacity |
+| stateSize | int | 256 | - | Particle state texture size, inherited from upstream pointsEmit (no UI control) |
 
 The orthographic and perspective modes show the content through the program's camera, which `camera(…)` declares (or the scene's `camera()` node), and which `pointsBillboardRender` and the other 3D renderers share. Agent positions map to world units by dividing by 40, so an attractor's ±40 units span ±1 world units. `rotation` and `translation` place the content in the world; the camera's `fov` sets the perspective view and its `height` the orthographic one. Perspective clips points at or behind a view depth of 0.0025 world units, with no far plane; orthographic is aspect-correct and has no near or far plane. A 2D system (agent positions in 0..1) in orthographic mode projects at 140 times its view position. Each agent remains one pixel. Flat mode ignores `rotation`, `translation`, `zoom` and the camera, and in a tiled export it takes the tile as an image offset.

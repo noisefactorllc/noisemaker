@@ -107,6 +107,8 @@ await loadEffect(new URL('../effects/synth/solid/definition.js', import.meta.url
 await loadEffect(new URL('../effects/synth3d/heightmap3d/definition.js', import.meta.url).pathname, 'synth3d', 'heightmap3d')
 await loadEffect(new URL('../effects/render/renderLandscape3d/definition.js', import.meta.url).pathname, 'render', 'renderLandscape3d')
 await loadEffect(new URL('../effects/render/pointsEmit/definition.js', import.meta.url).pathname, 'render', 'pointsEmit')
+await loadEffect(new URL('../effects/points/attractor/definition.js', import.meta.url).pathname, 'points', 'attractor')
+await loadEffect(new URL('../effects/render/pointsBillboardRender/definition.js', import.meta.url).pathname, 'render', 'pointsBillboardRender')
 
 class StubBackend {
     constructor() { this.textures = new Map() }
@@ -552,6 +554,49 @@ render(o0)`
                 throw new Error(`pass ${pass.id} (${pass.effectFunc}): volumeSize expected 128, got ${pass.uniforms.volumeSize}`)
             }
         }
+    }
+})
+
+test('explicit stateSize on downstream particle effects is dropped by unparse and ignored by ProgramState', () => {
+    const explicitDsl = `search synth, points, render
+solid().pointsEmit(stateSize: x64).attractor(stateSize: 512).pointsBillboardRender(stateSize: 512).write(o0)
+render(o0)`
+    const regenerated = unparse(compile(explicitDsl), {}, {
+        getEffectDef: (name, ns) => getEffect(name) ||
+            (ns ? getEffect(`${ns}/${name}`) || getEffect(`${ns}.${name}`) : null)
+    })
+    if (regenerated.match(/attractor\([^)]*stateSize/) || regenerated.match(/pointsBillboardRender\([^)]*stateSize/)) {
+        throw new Error(`unparse must not write inherited downstream stateSize: ${regenerated}`)
+    }
+    const { graph, pipeline } = buildPipeline(explicitDsl)
+    const emitPass = graph.passes.find(p => p.effectFunc === 'pointsEmit')
+    const attrPass = graph.passes.find(p => p.effectFunc === 'attractor')
+    const bbPass = graph.passes.find(p => p.effectFunc === 'pointsBillboardRender')
+    const emitScoped = `stateSize_${emitPass.nodeId}`
+    if (attrPass.inheritsStateSize !== true || bbPass.inheritsStateSize !== true) {
+        throw new Error('downstream particle passes must inherit stateSize')
+    }
+    if (emitPass.uniforms[emitScoped] !== 64 || attrPass.uniforms.stateSize !== 64 || bbPass.uniforms.stateSize !== 64) {
+        throw new Error(`downstream explicit stateSize overwrote emitter x64: emit=${emitPass.uniforms[emitScoped]}, attr=${attrPass.uniforms.stateSize}, bb=${bbPass.uniforms.stateSize}`)
+    }
+
+    const setUniformCalls = []
+    const origSetUniform = pipeline.setUniform.bind(pipeline)
+    pipeline.setUniform = (name, value) => {
+        setUniformCalls.push({ name, value })
+        return origSetUniform(name, value)
+    }
+    const state = new ProgramState()
+    state.setRenderer({ pipeline })
+    state.fromDsl(explicitDsl)
+    const downstreamStateSizeCalls = setUniformCalls.filter(c =>
+        c.name.startsWith('stateSize_') && c.name !== emitScoped
+    )
+    if (downstreamStateSizeCalls.length > 0) {
+        throw new Error(`ProgramState._applyToPipeline pushed stateSize for inheriting downstream steps: ${JSON.stringify(downstreamStateSizeCalls)}`)
+    }
+    if (emitPass.uniforms[emitScoped] !== 64 || attrPass.uniforms.stateSize !== 64 || bbPass.uniforms.stateSize !== 64) {
+        throw new Error(`ProgramState.fromDsl overwrote emitter stateSize x64: emit=${emitPass.uniforms[emitScoped]}, attr=${attrPass.uniforms.stateSize}, bb=${bbPass.uniforms.stateSize}`)
     }
 })
 
