@@ -3724,6 +3724,84 @@
       "change": "changed",
       "commit": "e8f28186e51c347ede1c13d04e4ff1195dca3f25",
       "reason": "updated defaultProgram migration directive to revision 9"
+    },
+    {
+      "effectId": "points/attractor",
+      "change": "changed",
+      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
+    },
+    {
+      "effectId": "points/buddhabrot",
+      "change": "changed",
+      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
+    },
+    {
+      "effectId": "points/dla",
+      "change": "changed",
+      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
+    },
+    {
+      "effectId": "points/flock",
+      "change": "changed",
+      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
+    },
+    {
+      "effectId": "points/flow",
+      "change": "changed",
+      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
+    },
+    {
+      "effectId": "points/heightGrid",
+      "change": "changed",
+      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
+    },
+    {
+      "effectId": "points/hydraulic",
+      "change": "changed",
+      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
+    },
+    {
+      "effectId": "points/lenia",
+      "change": "changed",
+      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
+    },
+    {
+      "effectId": "points/life",
+      "change": "changed",
+      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
+    },
+    {
+      "effectId": "points/physarum",
+      "change": "changed",
+      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
+    },
+    {
+      "effectId": "points/physical",
+      "change": "changed",
+      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
+    },
+    {
+      "effectId": "render/pointsBillboardRender",
+      "change": "changed",
+      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
+    },
+    {
+      "effectId": "render/pointsRender",
+      "change": "changed",
+      "commit": "7c22bcca67133db7d19014b980dd7a5f7ac7479f",
+      "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
     }
   ],
   "exportKinds": [
@@ -31505,12 +31583,10 @@
           "global_attractor_base_color": {
             "width": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "height": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "format": "rgba8"
@@ -31632,7 +31708,7 @@
           },
           "stateSize": {
             "type": "int",
-            "default": 512,
+            "default": 256,
             "uniform": "stateSize",
             "ui": {
               "control": false
@@ -31776,12 +31852,10 @@
           "global_buddhabrot_base_color": {
             "width": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "height": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "format": "rgba8"
@@ -31789,11 +31863,11 @@
           "global_zState": {
             "width": {
               "param": "stateSize",
-              "paramDefault": 512
+              "default": 256
             },
             "height": {
               "param": "stateSize",
-              "paramDefault": 512
+              "default": 256
             },
             "format": "rgba32float"
           }
@@ -32140,12 +32214,10 @@
           "global_dla_base_color": {
             "width": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "height": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "format": "rgba8"
@@ -32392,6 +32464,14 @@
               "control": "slider",
               "category": "motion"
             }
+          },
+          "stateSize": {
+            "type": "int",
+            "default": 256,
+            "uniform": "stateSize",
+            "ui": {
+              "control": false
+            }
           }
         },
         "passes": [
@@ -32442,12 +32522,10 @@
           "global_flock_base_color": {
             "width": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "height": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "format": "rgba8"
@@ -32703,12 +32781,10 @@
           "global_flow_base_color": {
             "width": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "height": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "format": "rgba8"
@@ -32866,6 +32942,14 @@
               "label": "height offset",
               "control": "slider",
               "category": "terrain"
+            }
+          },
+          "stateSize": {
+            "type": "int",
+            "default": 256,
+            "uniform": "stateSize",
+            "ui": {
+              "control": false
             }
           }
         },
@@ -33065,6 +33149,14 @@
               "control": "slider",
               "category": "agents"
             }
+          },
+          "stateSize": {
+            "type": "int",
+            "default": 256,
+            "uniform": "stateSize",
+            "ui": {
+              "control": false
+            }
           }
         },
         "passes": [
@@ -33111,12 +33203,10 @@
           "global_hydraulic_base_color": {
             "width": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "height": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "format": "rgba8"
@@ -33359,6 +33449,14 @@
               "control": "slider",
               "category": "kernel"
             }
+          },
+          "stateSize": {
+            "type": "int",
+            "default": 256,
+            "uniform": "stateSize",
+            "ui": {
+              "control": false
+            }
           }
         },
         "passes": [
@@ -33443,12 +33541,10 @@
           "global_lenia_base_color": {
             "width": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "height": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "format": "rgba8"
@@ -33826,12 +33922,10 @@
           "global_life_base_color": {
             "width": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "height": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "format": "rgba8"
@@ -34078,6 +34172,14 @@
               "buttonLabel": "reset",
               "label": "reset"
             }
+          },
+          "stateSize": {
+            "type": "int",
+            "default": 256,
+            "uniform": "stateSize",
+            "ui": {
+              "control": false
+            }
           }
         },
         "passes": [
@@ -34167,12 +34269,10 @@
           "global_physarum_base_color": {
             "width": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "height": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "format": "rgba8"
@@ -34420,12 +34520,10 @@
           "global_physical_base_color": {
             "width": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "height": {
               "param": "stateSize",
-              "inherit": true,
               "default": 256
             },
             "format": "rgba8"
@@ -35767,6 +35865,14 @@
                   }
                 ]
               }
+            }
+          },
+          "stateSize": {
+            "type": "int",
+            "default": 256,
+            "uniform": "stateSize",
+            "ui": {
+              "control": false
             }
           }
         },
@@ -37598,6 +37704,14 @@
               "label": "bg opacity",
               "control": "slider",
               "category": "visual"
+            }
+          },
+          "stateSize": {
+            "type": "int",
+            "default": 256,
+            "uniform": "stateSize",
+            "ui": {
+              "control": false
             }
           }
         },

@@ -16286,6 +16286,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "diffuseActive",
+        "unset": "own",
         "ui": {
           "label": "diffuse map",
           "category": "input",
@@ -16380,6 +16381,22 @@
         "name": "passthrough"
       }
     ],
+    "textures": {
+      "global_attractor_base_color": {
+        "width": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "format": "rgba8"
+      }
+    },
+    "outputXyz": "global_xyz",
+    "outputVel": "global_vel",
+    "outputRgba": "global_rgba",
     "format": "json"
   },
   "points/buddhabrot": {
@@ -16396,6 +16413,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "diffuseActive",
+        "unset": "own",
         "ui": {
           "label": "diffuse map",
           "category": "input",
@@ -16406,7 +16424,7 @@
       },
       "stateSize": {
         "type": "int",
-        "default": 512,
+        "default": 256,
         "uniform": "stateSize",
         "ui": {
           "control": false
@@ -16553,6 +16571,37 @@
         "name": "passthrough"
       }
     ],
+    "openCategories": [
+      "fractal"
+    ],
+    "textures": {
+      "global_buddhabrot_base_color": {
+        "width": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "format": "rgba8"
+      },
+      "global_zState": {
+        "width": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "format": "rgba32float"
+      }
+    },
+    "defaultProgram": "search points, synth, render\n\nperlin()\n  .pointsEmit(stateSize: 512)\n  .buddhabrot()\n  .pointsRender(intensity: 99)\n  .write(o0)\n\nrender(o0)",
+    "outputXyz": "global_xyz",
+    "outputVel": "global_vel",
+    "outputRgba": "global_rgba",
     "format": "json"
   },
   "points/dla": {
@@ -16568,6 +16617,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "fieldActive",
+        "unset": "chain",
         "ui": {
           "label": "height map",
           "category": "input",
@@ -16580,6 +16630,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "diffuseActive",
+        "unset": "own",
         "ui": {
           "label": "diffuse map",
           "category": "input",
@@ -16785,6 +16836,27 @@
         "name": "passthrough"
       }
     ],
+    "textures": {
+      "global_dla_base_color": {
+        "width": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "format": "rgba8"
+      },
+      "global_dla_grid": {
+        "width": "100%",
+        "height": "100%",
+        "format": "rgba16f"
+      }
+    },
+    "outputXyz": "global_xyz",
+    "outputVel": "global_vel",
+    "outputRgba": "global_rgba",
     "format": "json"
   },
   "points/flock": {
@@ -16800,6 +16872,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "diffuseActive",
+        "unset": "own",
         "ui": {
           "label": "diffuse map",
           "category": "input",
@@ -16948,6 +17021,15 @@
           "category": "motion"
         },
         "name": "noiseWeight"
+      },
+      "stateSize": {
+        "type": "int",
+        "default": 256,
+        "uniform": "stateSize",
+        "ui": {
+          "control": false
+        },
+        "name": "stateSize"
       }
     },
     "passes": [
@@ -16994,6 +17076,22 @@
         "name": "passthrough"
       }
     ],
+    "textures": {
+      "global_flock_base_color": {
+        "width": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "format": "rgba8"
+      }
+    },
+    "outputXyz": "global_xyz",
+    "outputVel": "global_vel",
+    "outputRgba": "global_rgba",
     "format": "json"
   },
   "points/flow": {
@@ -17009,6 +17107,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "fieldActive",
+        "unset": "chain",
         "ui": {
           "label": "height map",
           "category": "input",
@@ -17021,6 +17120,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "diffuseActive",
+        "unset": "own",
         "ui": {
           "label": "diffuse map",
           "category": "input",
@@ -17168,6 +17268,22 @@
         "name": "passthrough"
       }
     ],
+    "textures": {
+      "global_flow_base_color": {
+        "width": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "format": "rgba8"
+      }
+    },
+    "outputXyz": "global_xyz",
+    "outputVel": "global_vel",
+    "outputRgba": "global_rgba",
     "format": "json"
   },
   "points/heightGrid": {
@@ -17244,6 +17360,15 @@
           "category": "terrain"
         },
         "name": "heightOffset"
+      },
+      "stateSize": {
+        "type": "int",
+        "default": 256,
+        "uniform": "stateSize",
+        "ui": {
+          "control": false
+        },
+        "name": "stateSize"
       }
     },
     "passes": [
@@ -17301,6 +17426,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "fieldActive",
+        "unset": "chain",
         "ui": {
           "label": "height map",
           "category": "input",
@@ -17313,6 +17439,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "diffuseActive",
+        "unset": "own",
         "ui": {
           "label": "diffuse map",
           "category": "input",
@@ -17370,6 +17497,15 @@
           "category": "agents"
         },
         "name": "inputWeight"
+      },
+      "stateSize": {
+        "type": "int",
+        "default": 256,
+        "uniform": "stateSize",
+        "ui": {
+          "control": false
+        },
+        "name": "stateSize"
       }
     },
     "passes": [
@@ -17412,6 +17548,22 @@
         "name": "passthrough"
       }
     ],
+    "textures": {
+      "global_hydraulic_base_color": {
+        "width": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "format": "rgba8"
+      }
+    },
+    "outputXyz": "global_xyz",
+    "outputVel": "global_vel",
+    "outputRgba": "global_rgba",
     "format": "json"
   },
   "points/lenia": {
@@ -17427,6 +17579,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "diffuseActive",
+        "unset": "own",
         "ui": {
           "label": "diffuse map",
           "category": "input",
@@ -17546,6 +17699,15 @@
           "category": "kernel"
         },
         "name": "depositAmount"
+      },
+      "stateSize": {
+        "type": "int",
+        "default": 256,
+        "uniform": "stateSize",
+        "ui": {
+          "control": false
+        },
+        "name": "stateSize"
       }
     },
     "passes": [
@@ -17626,6 +17788,32 @@
         "name": "passthrough"
       }
     ],
+    "textures": {
+      "global_lenia_base_color": {
+        "width": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "format": "rgba8"
+      },
+      "global_lenia_density": {
+        "width": "50%",
+        "height": "50%",
+        "format": "rgba16f"
+      },
+      "global_lenia_field": {
+        "width": "50%",
+        "height": "50%",
+        "format": "rgba16f"
+      }
+    },
+    "outputXyz": "global_xyz",
+    "outputVel": "global_vel",
+    "outputRgba": "global_rgba",
     "format": "json"
   },
   "points/life": {
@@ -17903,12 +18091,10 @@
       "global_life_base_color": {
         "width": {
           "param": "stateSize",
-          "inherit": true,
           "default": 256
         },
         "height": {
           "param": "stateSize",
-          "inherit": true,
           "default": 256
         },
         "format": "rgba8"
@@ -17932,6 +18118,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "fieldActive",
+        "unset": "chain",
         "ui": {
           "label": "height map",
           "category": "input",
@@ -17944,6 +18131,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "diffuseActive",
+        "unset": "own",
         "ui": {
           "label": "diffuse map",
           "category": "input",
@@ -18060,6 +18248,15 @@
           "label": "reset"
         },
         "name": "resetState"
+      },
+      "stateSize": {
+        "type": "int",
+        "default": 256,
+        "uniform": "stateSize",
+        "ui": {
+          "control": false
+        },
+        "name": "stateSize"
       }
     },
     "passes": [
@@ -18145,6 +18342,27 @@
         "name": "passthrough"
       }
     ],
+    "textures": {
+      "global_physarum_base_color": {
+        "width": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "format": "rgba8"
+      },
+      "global_physarum_pheromone": {
+        "width": "100%",
+        "height": "100%",
+        "format": "rgba16f"
+      }
+    },
+    "outputXyz": "global_xyz",
+    "outputVel": "global_vel",
+    "outputRgba": "global_rgba",
     "format": "json"
   },
   "points/physical": {
@@ -18160,6 +18378,7 @@
         "type": "surface",
         "default": "none",
         "colorModeUniform": "diffuseActive",
+        "unset": "own",
         "ui": {
           "label": "diffuse map",
           "category": "input",
@@ -18302,6 +18521,22 @@
         "name": "passthrough"
       }
     ],
+    "textures": {
+      "global_physical_base_color": {
+        "width": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "height": {
+          "param": "stateSize",
+          "default": 256
+        },
+        "format": "rgba8"
+      }
+    },
+    "outputXyz": "global_xyz",
+    "outputVel": "global_vel",
+    "outputRgba": "global_rgba",
     "format": "json"
   },
   "render/loopBegin": {
@@ -18786,6 +19021,7 @@
       "spriteTex": {
         "type": "surface",
         "default": "none",
+        "unset": "black",
         "ui": {
           "label": "sprite",
           "category": "input",
@@ -19054,6 +19290,15 @@
           }
         },
         "name": "focalDistance"
+      },
+      "stateSize": {
+        "type": "int",
+        "default": 256,
+        "uniform": "stateSize",
+        "ui": {
+          "control": false
+        },
+        "name": "stateSize"
       }
     },
     "passes": [
@@ -20627,6 +20872,15 @@
           "category": "visual"
         },
         "name": "matteOpacity"
+      },
+      "stateSize": {
+        "type": "int",
+        "default": 256,
+        "uniform": "stateSize",
+        "ui": {
+          "control": false
+        },
+        "name": "stateSize"
       }
     },
     "passes": [
