@@ -8,4 +8,4 @@ pillow>=13.0.0,<14
 protobuf>=7.36.2,<8
 requests>=2.34.2,<3
 six>=1.17.0,<1.18
-tensorflow>=2.20.0,<3
+tensorflow>=2.22.0,<3
