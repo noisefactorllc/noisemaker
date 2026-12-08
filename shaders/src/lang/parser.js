@@ -192,6 +192,13 @@ export function parse(tokens, options = {}) {
         'BREAK', 'CONTINUE', 'RETURN', 'WRITE', 'WRITE3D', 'SUBCHAIN'
     ])
 
+    // Token types that can be used as namespace identifiers
+    // (keywords like 'render' are valid namespace names in search / from context)
+    const namespaceTokenTypes = new Set([
+        'IDENT', 'RENDER', 'WRITE', 'WRITE3D', 'TRUE', 'FALSE',
+        'IF', 'ELIF', 'ELSE', 'BREAK', 'CONTINUE', 'RETURN'
+    ])
+
     const cloneNamespaceMeta = (meta) => {
         if (!meta || typeof meta !== 'object') { return null }
         try {
@@ -624,13 +631,6 @@ export function parse(tokens, options = {}) {
             render = parseRenderDirective()
             while (peek().type === 'SEMICOLON') advance()
         }
-
-        // Token types that can be used as namespace identifiers
-        // (keywords like 'render' are valid namespace names in search context)
-        const namespaceTokenTypes = new Set([
-            'IDENT', 'RENDER', 'WRITE', 'WRITE3D', 'TRUE', 'FALSE',
-            'IF', 'ELIF', 'ELSE', 'BREAK', 'CONTINUE', 'RETURN'
-        ])
 
         // `part <name> {` declares a part. `part` is not a keyword.
         function isPartDeclStart() {
@@ -1504,6 +1504,36 @@ export function parse(tokens, options = {}) {
                 }
             }
         }
+        // Accept registered keyword namespaces (such as 'render') as the bare
+        // first argument of from(ns, call()) while keeping all other keyword
+        // and expression validation unchanged.
+        function parseFromNamespaceKeyword() {
+            const token = peek()
+            if (!token || token.type === 'IDENT' || !namespaceTokenTypes.has(token.type) || !isValidNamespace(token.lexeme)) {
+                return null
+            }
+            let nextIndex = current + 1
+            while (tokens[nextIndex]?.type === 'COMMENT') nextIndex++
+            const nextType = tokens[nextIndex]?.type
+            if (nextType !== 'COMMA' && nextType !== 'RPAREN') {
+                return null
+            }
+            advance()
+            const ident = {type: 'Ident', name: token.lexeme}
+            if (token.position) {
+                Object.defineProperty(ident, 'position', {
+                    value: {
+                        line: token.position.line,
+                        column: token.position.column,
+                        start: token.position.start,
+                        end: token.position.end
+                    },
+                    enumerable: false
+                })
+            }
+            return ident
+        }
+
         expect('LPAREN', "Expect '('")
         const args = []
         const kwargs = {}
@@ -1528,7 +1558,10 @@ export function parse(tokens, options = {}) {
                         throw parserError('P007', `Cannot mix positional and keyword arguments at line ${t.line} col ${t.col}`, t)
                     }
                     positional = true
-                    args.push(parseArg())
+                    const fromNamespace = (nameToken.lexeme === 'from' && args.length === 0 && !keyword)
+                        ? parseFromNamespaceKeyword()
+                        : null
+                    args.push(fromNamespace || parseArg())
                     keepComments(args[args.length - 1], 'commentsBefore', pending)
                 }
                 pending = collectComments()

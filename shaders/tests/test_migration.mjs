@@ -1313,3 +1313,22 @@ test('revision 9 fails classicNoisedeck/cellNoise migration under M3 for tex inp
         ['tex', 'texInfluence', 'texIntensity']
     )
 })
+
+test('migrate succeeds on programs containing from(render, ...) as starter or chained step', () => {
+    const chained = 'search synth\nfrom(classicNoisedeck, noise()).from(render, pointsEmit()).write(o0)\nrender(o0)'
+    const chainedRes = migrate(chained)
+    assert.equal(chainedRes.changed, true)
+    assert.equal(
+        chainedRes.source,
+        `search synth\nmigration ${MIGRATION_REVISION}\nfrom(synth, noise(colorMode: hsv)).from(render, pointsEmit()).write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(chainedRes.source).changed, false)
+
+    const starter = 'search synth\nfrom(render, meshLoader()).write(o0)\nrender(o0)'
+    const starterRes = migrate(starter)
+    assert.equal(
+        starterRes.source,
+        `search synth\nmigration ${MIGRATION_REVISION}\nfrom(render, meshLoader()).write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(starterRes.source).changed, false)
+})

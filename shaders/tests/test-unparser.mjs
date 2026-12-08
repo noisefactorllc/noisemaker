@@ -883,6 +883,51 @@ test('A let inside a block applies to the rest of that block only', () => {
     assert.deepEqual(leaked.diagnostics.map(d => d.code), ['S003'], 'A block let is not visible after the block');
 });
 
+test('unparse round-trips from(render, ...) overrides cleanly', () => {
+    // 1. Existing fromOverride: true on a render step emits from(render, ...) and re-compiles cleanly.
+    const both = compile('search synth, render\nnoise().renderLandscape3d().write(o0)\nrender(o0)');
+    assert.deepEqual(both.diagnostics, []);
+    const forcedOverride = structuredClone(both);
+    forcedOverride.plans[0].chain[1].namespace = {
+        name: 'render',
+        path: ['render'],
+        explicit: true,
+        source: 'from',
+        resolved: 'render',
+        searchOrder: ['render'],
+        fromOverride: true
+    };
+    const emitted = unparse(forcedOverride, {}, inlineOptions);
+    assertIncludes(emitted, '.from(render, renderLandscape3d())', 'unparse emits from(render, ...) for render fromOverride');
+    const reparsed = compile(emitted);
+    assert.deepEqual(reparsed.diagnostics, []);
+    assertEqual(reparsed.plans[0].chain[1].op, 'render.renderLandscape3d', 're-compiled op resolves in render namespace');
+    assertEqual(reparsed.plans[0].chain[1].namespace?.call?.fromOverride, true, 're-compiled step keeps fromOverride');
+    assertEqual(unparse(reparsed, {}, inlineOptions), emitted, 'second unparse is stable');
+
+    // 2. Direct from(render, ...) without render in search compiles and round-trips.
+    const direct = compile('search synth\nnoise().from(render, renderLandscape3d()).write(o0)\nrender(o0)');
+    assert.deepEqual(direct.diagnostics, []);
+    assertEqual(direct.plans[0].chain[1].op, 'render.renderLandscape3d', 'direct from(render, ...) resolves render op');
+    const directUnparsed = unparse(direct, {}, inlineOptions);
+    assertIncludes(directUnparsed, '.from(render, renderLandscape3d())', 'direct from(render, ...) unparses with from(render, ...)');
+    const directReparsed = compile(directUnparsed);
+    assert.deepEqual(directReparsed.diagnostics, []);
+    assertEqual(directReparsed.plans[0].chain[1].op, 'render.renderLandscape3d', 'direct round-trip op matches');
+
+    // 3. Starter from(render, ...) without render in search compiles and round-trips.
+    registerOp('render.meshLoader', { name: 'meshLoader', args: [] });
+    registerStarterOps(['synth.solid', 'synth.noise', 'synth3d.heightmap3d', 'render.meshLoader']);
+    const starter = compile('search synth\nfrom(render, meshLoader()).write(o0)\nrender(o0)');
+    assert.deepEqual(starter.diagnostics, []);
+    assertEqual(starter.plans[0].chain[0].op, 'render.meshLoader', 'starter from(render, ...) resolves render op');
+    const starterUnparsed = unparse(starter, {}, {});
+    assertIncludes(starterUnparsed, 'from(render, meshLoader())', 'starter unparses with from(render, ...)');
+    const starterReparsed = compile(starterUnparsed);
+    assert.deepEqual(starterReparsed.diagnostics, []);
+    assertEqual(starterReparsed.plans[0].chain[0].op, 'render.meshLoader', 'starter round-trip op matches');
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

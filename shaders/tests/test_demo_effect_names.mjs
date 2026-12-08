@@ -112,6 +112,26 @@ test('from(namespace, call()) resolves the call in that namespace only', () => {
     assert.deepEqual(helperEffectIds(dsl), ['classicNoisedeck/bitEffects', 'filter/bloom'])
 })
 
+test('from(render, call()) resolves render effects without render in search', () => {
+    const chained = 'search synth\nnoise().from(render, pointsEmit()).write(o0)\nrender(o0)'
+    assert.deepEqual(compiledEffectIds(chained), ['render/pointsEmit', 'synth/noise'])
+    assert.deepEqual(helperEffectIds(chained), ['render/pointsEmit', 'synth/noise'])
+
+    const starter = 'search synth\nfrom(render, meshLoader()).write(o0)\nrender(o0)'
+    assert.deepEqual(compiledEffectIds(starter), ['render/meshLoader'])
+    assert.deepEqual(helperEffectIds(starter), ['render/meshLoader'])
+
+    const commented = 'search synth\nnoise().from(/* ns */ render /* sep */, /* call */ pointsEmit()).write(o0)\nrender(o0)'
+    assert.deepEqual(compiledEffectIds(commented), ['render/pointsEmit', 'synth/noise'])
+    assert.deepEqual(helperEffectIds(commented), ['render/pointsEmit', 'synth/noise'])
+
+    // String literals and non-namespace keywords are not accepted as from() namespaces.
+    const quoted = 'search synth\nnoise().from("render", pointsEmit()).write(o0)\nrender(o0)'
+    assert.deepEqual(helperEffectIds(quoted), ['synth/noise'])
+    const boolNs = 'search synth\nnoise().from(true, pointsEmit()).write(o0)\nrender(o0)'
+    assert.deepEqual(helperEffectIds(boolNs), ['synth/noise'])
+})
+
 test('a call through a let name resolves to the bound effect', () => {
     const dsl = 'search synth, filter\nlet base = noise\nbase().bloom().write(o0)\nrender(o0)'
     assert.deepEqual(compiledEffectIds(dsl), ['filter/bloom', 'synth/noise'])

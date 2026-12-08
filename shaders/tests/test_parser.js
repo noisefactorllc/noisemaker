@@ -348,3 +348,73 @@ test('comment inside a nested scene() argument list',
         if (call.name !== 'scene') throw new Error(`Expected scene(), got ${call.name}`)
         if (call.args.length !== 2) throw new Error(`Expected two scene children, got ${call.args.length}`)
     })
+
+test('from(render, ...) as a chain starter',
+    'search synth\nfrom(render, meshLoader()).write(o0)\nrender(o0)', (ast) => {
+        const call = ast.plans[0].chain[0]
+        if (call.name !== 'meshLoader') throw new Error(`Expected meshLoader, got ${call.name}`)
+        if (call.namespace?.name !== 'render' || call.namespace?.resolved !== 'render' || call.namespace?.fromOverride !== true) {
+            throw new Error(`Expected render fromOverride, got ${JSON.stringify(call.namespace)}`)
+        }
+        if (ast.render?.name !== 'o0') throw new Error(`Expected render(o0) preserved, got ${JSON.stringify(ast.render)}`)
+    })
+
+test('from(render, ...) as a chained step and with surrounding comments',
+    'search synth\nnoise().from(/* ns */ render /* sep */, pointsEmit()).write(o0)\nrender(o0)', (ast) => {
+        const step = ast.plans[0].chain[1]
+        if (step.name !== 'pointsEmit') throw new Error(`Expected pointsEmit, got ${step.name}`)
+        if (step.namespace?.name !== 'render' || step.namespace?.resolved !== 'render' || step.namespace?.fromOverride !== true) {
+            throw new Error(`Expected render fromOverride, got ${JSON.stringify(step.namespace)}`)
+        }
+    })
+
+test('from(render, ...) inside let binding preserves ordinary render() directive',
+    'search synth\nlet p = from(render, pointsEmit())\nnoise().p().write(o0)\nrender(o0)', (ast) => {
+        const binding = ast.vars.find(v => v.name === 'p')
+        if (binding?.expr?.name !== 'pointsEmit' || binding?.expr?.namespace?.resolved !== 'render' || binding?.expr?.namespace?.fromOverride !== true) {
+            throw new Error(`Expected bound render fromOverride, got ${JSON.stringify(binding)}`)
+        }
+        if (ast.render?.name !== 'o0') throw new Error(`Expected render(o0) preserved, got ${JSON.stringify(ast.render)}`)
+    })
+
+test('from(render) without second argument keeps P007 diagnostic',
+    'search synth\nlet x = from(render)', null, (err) => {
+        if (err.diagnostic?.code !== 'P007' || !err.message.includes("'from' requires exactly two arguments")) {
+            throw new Error(`Unexpected error: ${err.diagnostic?.code} ${err.message}`)
+        }
+    })
+
+test('from(render, 1) with non-call second argument keeps P007 diagnostic',
+    'search synth\nlet x = from(render, 1)', null, (err) => {
+        if (err.diagnostic?.code !== 'P007' || !err.message.includes("'from' second argument must be a call expression")) {
+            throw new Error(`Unexpected error: ${err.diagnostic?.code} ${err.message}`)
+        }
+    })
+
+test('from(true, probe()) keeps P007 identifier error',
+    'search synth\nlet x = from(true, probe())', null, (err) => {
+        if (err.diagnostic?.code !== 'P007' || !err.message.includes("'from' namespace argument must be an identifier")) {
+            throw new Error(`Unexpected error: ${err.diagnostic?.code} ${err.message}`)
+        }
+    })
+
+test('from(if, probe()) keeps P001 unexpected keyword error',
+    'search synth\nlet x = from(if, probe())', null, (err) => {
+        if (err.diagnostic?.code !== 'P001' || !err.message.includes('Unexpected token IF')) {
+            throw new Error(`Unexpected error: ${err.diagnostic?.code} ${err.message}`)
+        }
+    })
+
+test('from(render(o0), pointsEmit()) rejects call in namespace position',
+    'search synth\nlet x = from(render(o0), pointsEmit())', null, (err) => {
+        if (err.diagnostic?.code !== 'P001' || !err.message.includes('Unexpected token RENDER')) {
+            throw new Error(`Unexpected error: ${err.diagnostic?.code} ${err.message}`)
+        }
+    })
+
+test('from(synth, render(o0)) rejects render keyword in second argument position',
+    'search synth\nlet x = from(synth, render(o0))', null, (err) => {
+        if (err.diagnostic?.code !== 'P001' || !err.message.includes('Unexpected token RENDER')) {
+            throw new Error(`Unexpected error: ${err.diagnostic?.code} ${err.message}`)
+        }
+    })

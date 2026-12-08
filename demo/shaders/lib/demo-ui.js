@@ -19,6 +19,8 @@
  */
 
 import { lex, unparseCall, formatValue, formatDslError, isDslSyntaxError, writeMigrationDirective } from '../../../shaders/src/lang/index.js'
+import { RESERVED_KEYWORDS } from '../../../shaders/src/lang/lexer.js'
+import { isValidNamespace } from '../../../shaders/src/runtime/tags.js'
 import {
     getEffect,
     cloneParamValue,
@@ -171,10 +173,17 @@ export function extractEffectNamesFromDsl(dsl, manifest) {
         effects.push({ effectId, namespace, name })
     }
 
+    const isFromNamespaceToken = (token) =>
+        token?.type === 'IDENT' ||
+        (token != null &&
+            Object.prototype.hasOwnProperty.call(RESERVED_KEYWORDS, token.lexeme) &&
+            RESERVED_KEYWORDS[token.lexeme] === token.type &&
+            isValidNamespace(token.lexeme))
+
     // A call site is an identifier followed by '('.
     for (let i = 0; i + 1 < tokens.length; i++) {
         if (tokens[i].type !== 'IDENT' || tokens[i + 1].type !== 'LPAREN') continue
-        if (tokens[i].lexeme === 'from' && tokens[i + 2]?.type === 'IDENT' &&
+        if (tokens[i].lexeme === 'from' && isFromNamespaceToken(tokens[i + 2]) &&
             tokens[i + 3]?.type === 'COMMA' && tokens[i + 4]?.type === 'IDENT' &&
             tokens[i + 5]?.type === 'LPAREN') {
             // from(namespace, call()) resolves the call in that namespace only.
