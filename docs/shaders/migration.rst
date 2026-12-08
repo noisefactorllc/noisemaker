@@ -1160,8 +1160,9 @@ writing a ``migration`` directive.
 - **Partially migrated programs fail safely.** If a program already carries an
   earlier ``migration`` directive (for example ``migration 1`` through
   ``migration 6``) and still calls a retired effect, ``migrate()`` returns
-  ``failed: true``, leaves the source unchanged, and names every retired effect
-  in the report rather than silently mixing 2.x rewrites with ``shaders 1``.
+  ``changed: false``, leaves ``source`` unchanged, and records a
+  ``kind: 'failed'`` entry in ``report`` naming every retired effect rather
+  than silently mixing 2.x rewrites with ``shaders 1``.
 
 **Before (1.x program using ``classicNoisedeck/caustic``):**
 

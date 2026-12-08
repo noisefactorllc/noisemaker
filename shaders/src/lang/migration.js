@@ -333,7 +333,29 @@ export function writeMigrationDirective(source, revision = MIGRATION_REVISION) {
 function writeShadersPragma(source, version = '1') {
     const header = readHeader(source)
     if (!header.search) return `shaders ${version}\n${source}`
-    const at = lineEndAfter(source, header.tokens[header.search.last].position.end)
+    const { tokens } = header
+    const searchEnd = tokens[header.search.last].position.end
+    const newline = source.indexOf('\n', searchEnd)
+    let lastSemi = null
+    let newlineInComment = false
+    let nextIdx = header.search.last + 1
+    while (tokens[nextIdx] && (tokens[nextIdx].type === 'COMMENT' || tokens[nextIdx].type === 'SEMICOLON')) {
+        const tok = tokens[nextIdx]
+        if (tok.type === 'SEMICOLON') lastSemi = tok
+        if (tok.type === 'COMMENT' && newline !== -1 && tok.position.start < newline && newline < tok.position.end) {
+            newlineInComment = true
+        }
+        nextIdx++
+    }
+    const nextTok = tokens[nextIdx]
+    if (nextTok && nextTok.type !== 'EOF' && (newline === -1 || nextTok.position.start < newline || newlineInComment)) {
+        if (lastSemi) {
+            const at = lastSemi.position.end
+            return `${source.slice(0, at)} shaders ${version};${source.slice(at)}`
+        }
+        return `${source.slice(0, searchEnd)}\nshaders ${version}\n${source.slice(searchEnd)}`
+    }
+    const at = lineEndAfter(source, searchEnd)
     if (at === -1) return `${source}\nshaders ${version}\n`
     return `${source.slice(0, at)}shaders ${version}\n${source.slice(at)}`
 }

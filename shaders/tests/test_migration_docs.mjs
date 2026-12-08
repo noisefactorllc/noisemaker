@@ -298,7 +298,7 @@ for (const block of blocks) {
             assert.equal(extractShadersPragma(block.body), null, `${id}: before block must not declare shaders pragma`)
             const migrated = migrate(block.body)
             assert.equal(migrated.changed, true, `${id}: migrate() must insert shaders 1`)
-            assert.equal(Boolean(migrated.failed), false, `${id}: migrate() must not fail`)
+            assert.equal(migrated.report.some(e => e.kind === 'failed'), false, `${id}: migrate() must not record a failure`)
             assert.equal(extractShadersPragma(migrated.source), '1', `${id}: migrated source must declare shaders 1`)
             assert.doesNotMatch(migrated.source, /^\s*migration\s+\d/m, `${id}: must not write migration directive alongside shaders 1`)
             const pairedAfterId = MIGRATED_DSL_PAIRS.get(id)

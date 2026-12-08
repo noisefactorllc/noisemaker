@@ -1053,3 +1053,62 @@ test('revision 7 fails migration under M3 when a program with an earlier 2.x mig
         assert.equal(failed.effect, effectId, `${effectId}: failure entry must name the retired effect`)
     }
 })
+
+test('revision 7 inserts shaders 1 in the header even when search and body share a line, preserving bytes and idempotency', () => {
+    const cases = [
+        [
+            'single-line semicolon body',
+            'search classicNoisedeck; caustic().write(o0); render(o0)',
+            'search classicNoisedeck; shaders 1; caustic().write(o0); render(o0)',
+        ],
+        [
+            'same-line first statement with later newline',
+            'search classicNoisedeck; caustic().write(o0)\nrender(o0)',
+            'search classicNoisedeck; shaders 1; caustic().write(o0)\nrender(o0)',
+        ],
+        [
+            'inline comment before semicolon on same line',
+            'search classicNoisedeck /* hdr */; moodscape().write(o0); render(o0)',
+            'search classicNoisedeck /* hdr */; shaders 1; moodscape().write(o0); render(o0)',
+        ],
+        [
+            'multiline block comment before semicolon and body',
+            'search classicNoisedeck /* line1\nline2 */; caustic().write(o0); render(o0)',
+            'search classicNoisedeck /* line1\nline2 */; shaders 1; caustic().write(o0); render(o0)',
+        ],
+        [
+            'inline comment after semicolon on same line',
+            'search classicNoisedeck; /* body */ noise3d().write(o0); render(o0)',
+            'search classicNoisedeck; shaders 1; /* body */ noise3d().write(o0); render(o0)',
+        ],
+        [
+            'same-line seed directive before retired call',
+            'search classicNoisedeck; seed 5; caustic().write(o0); render(o0)',
+            'search classicNoisedeck; shaders 1; seed 5; caustic().write(o0); render(o0)',
+        ],
+        [
+            'same-line body without semicolon',
+            'search classicNoisedeck caustic().write(o0)\nrender(o0)',
+            'search classicNoisedeck\nshaders 1\n caustic().write(o0)\nrender(o0)',
+        ],
+        [
+            'multiline with trailing line comment on search',
+            'search classicNoisedeck // keep\ncaustic().write(o0)\nrender(o0)',
+            'search classicNoisedeck // keep\nshaders 1\ncaustic().write(o0)\nrender(o0)',
+        ],
+    ]
+    for (const [label, src, expected] of cases) {
+        assert.doesNotThrow(() => parse(lex(src)), `${label}: original input must parse`)
+        const res = migrate(src)
+        assert.equal(res.changed, true, `${label}: migrate() must insert shaders 1`)
+        assert.equal(res.report.some(e => e.kind === 'failed'), false, `${label}: migrate() must not record a failure`)
+        assert.deepEqual(res.revision, { from: 0, to: 0 }, `${label}: revision stays 0`)
+        assert.equal(res.source, expected, `${label}: exact header insertion preserving all original bytes`)
+        const ast = parse(lex(res.source))
+        assert.equal(ast.shaders?.value, '1', `${label}: migrated source must parse with shaders 1`)
+        assert.equal(engineIndex.extractShadersPragma(res.source), '1', `${label}: extractShadersPragma must return '1'`)
+        const again = migrate(res.source)
+        assert.equal(again.changed, false, `${label}: second migrate() must be idempotent`)
+        assert.equal(again.source, res.source, `${label}: second migrate() must preserve source verbatim`)
+    }
+})
