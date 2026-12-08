@@ -81,7 +81,10 @@ export const MIGRATION_ENTRIES = Object.freeze([
     Object.freeze({ revision: 6, kind: 'mergeEffect', from: 'synth.noise', to: 'synth.noise' }),
     Object.freeze({ revision: 6, kind: 'renameParam', op: 'classicNoisedeck.noise', from: 'xScale', to: 'scaleX' }),
     Object.freeze({ revision: 6, kind: 'renameParam', op: 'classicNoisedeck.noise', from: 'yScale', to: 'scaleY' }),
-    Object.freeze({ revision: 7, kind: 'rule', name: 'retireClassicEffects', pragmaFirst: true })
+    Object.freeze({ revision: 7, kind: 'rule', name: 'retireClassicEffects', pragmaFirst: true }),
+    Object.freeze({ revision: 8, kind: 'rule', name: 'mergeClassicShapes' }),
+    Object.freeze({ revision: 8, kind: 'mergeEffect', from: 'classicNoisedeck.shapes', to: 'synth.shape' }),
+    Object.freeze({ revision: 8, kind: 'mergeEffect', from: 'synth.shape', to: 'synth.shape' })
 ])
 
 /** The current migration revision: the highest revision among the entries. */

@@ -93,7 +93,6 @@ const hueWrapSources = {
     'classicNoisedeck/fractal': ['glsl', 'wgsl'],
     'classicNoisedeck/lensDistortion': ['glsl'],
     'classicNoisedeck/shapeMixer': ['glsl'],
-    'classicNoisedeck/shapes': ['glsl', 'wgsl'],
     'classicNoisedeck/shapes3d': ['glsl', 'wgsl'],
     'filter/cellRefract': ['glsl'],
     'filter/feedback': ['glsl', 'wgsl'],

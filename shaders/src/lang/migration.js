@@ -159,7 +159,8 @@ const RULES = Object.freeze({
     inputTextures: (text, context) => migrateInputTextures(text, context),
     meshAndLitCamera: (text) => migrateMeshAndLitCamera(text),
     mergeClassicNoise: (text) => migrateMergeClassicNoise(text),
-    retireClassicEffects: (text, context) => migrateRetireClassicEffects(text, context)
+    retireClassicEffects: (text, context) => migrateRetireClassicEffects(text, context),
+    mergeClassicShapes: (text) => migrateMergeClassicShapes(text)
 })
 
 // ------------------------------------------------------------------ migrate
@@ -3138,6 +3139,318 @@ function migrateRetireClassicEffects(text, { from = 0 } = {}) {
             note: `Added shaders 1 pragma because the program calls retired effect ${m.effect}; no other migration rules were applied.`
         }))
     }
+}
+
+
+// ---------------------------------------------- Revision 8: classic shapes merge
+
+const CLASSIC_SHAPES_ARG_NAMES = Object.freeze([
+    'loopAOffset', 'loopBOffset', 'loopAScale', 'loopBScale', 'speedA', 'speedB',
+    'seed', 'wrap', 'palette', 'paletteMode', 'paletteOffset', 'paletteAmp',
+    'paletteFreq', 'palettePhase', 'cyclePalette', 'rotatePalette', 'repeatPalette'
+])
+
+/**
+ * Migrate `classicNoisedeck/shapes` calls into `synth/shape` with a chained
+ * `filter/palette` unless `palette: none` (`0`) is explicit (revision 8).
+ *
+ * - The eight core parameters (`loopAOffset`, `loopBOffset`, `loopAScale`,
+ *   `loopBScale`, `speedA`, `speedB`, `seed`, `wrap`) keep their names.
+ * - Fractional numeric `speedA`, `speedB`, `rotatePalette`, and `repeatPalette`
+ *   coerce with the discrete-integer rounding rule.
+ * - Omitted `palette` chains `filter/palette` with classic's default (`sulphur`)
+ *   and omitted `cyclePalette` emits explicit `rotation: fwd`.
+ * - Explicit non-default `paletteMode` or palette coefficient overrides fail
+ *   under M3, preserving the original program byte-for-byte.
+ *
+ * @param {string} text
+ * @returns {{source: string, report: object[], failed?: boolean}}
+ */
+function migrateMergeClassicShapes(text) {
+    const header = readHeader(text)
+    const parseable = parseableText(text, header)
+    let ast
+    try {
+        ast = parse(lex(parseable))
+    } catch {
+        return { source: text, report: [] }
+    }
+
+    const src = new Source(parseable)
+    const searchOrder = ast.namespace?.searchOrder ?? []
+    const classicIdx = searchOrder.indexOf('classicNoisedeck')
+    const synthIdx = searchOrder.indexOf('synth')
+    const filterIdx = searchOrder.indexOf('filter')
+    const hasCustomBefore = (idx) => idx !== -1 && searchOrder.slice(0, idx).some(ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
+    const canBareSynth = synthIdx !== -1 && !hasCustomBefore(synthIdx)
+    const canBareFilter = filterIdx !== -1 && !hasCustomBefore(filterIdx)
+
+    const edits = []
+    const report = []
+    const failM3 = (line, inputName, value, conversion, note) => ({
+        source: text,
+        failed: true,
+        report: [...report, { kind: 'failed', effect: 'classicNoisedeck/shapes', line, input: inputName, value, conversion, note }]
+    })
+
+    const targets = []
+    walkWithLets(ast, (node, lets) => {
+        if (node.type !== 'Call' || node.name !== 'shapes') return
+        const callIndex = src.indexAt(node.loc)
+        if (callIndex === undefined) return
+        const span = src.args(callIndex)
+        if (!span) return
+
+        if (node.namespace?.fromOverride) {
+            if (node.namespace.name !== 'classicNoisedeck') return
+            const nsSpan = fromNamespaceSpan(src.tokens, callIndex)
+            if (!nsSpan) return
+            const fromClose = src.next(span.close)
+            if (src.tokens[fromClose]?.type !== 'RPAREN') return
+            targets.push({ node, callIndex, span, fromOverride: true, nsSpan, fromClose })
+            return
+        }
+
+        const prevTok = previousSignificant(src.tokens, callIndex)
+        const isChainHead = prevTok?.type !== 'DOT'
+        if (isChainHead && lets.has('shapes')) return
+        if (classicIdx === -1) return
+        if (hasCustomBefore(classicIdx)) return
+
+        targets.push({ node, callIndex, span, fromOverride: false })
+    })
+
+    if (!targets.length) return { source: text, report }
+
+    const formatFilterStep = (name, argsList) => {
+        const callText = `${name}(${argsList.join(', ')})`
+        return canBareFilter ? `.${callText}` : `.from(filter, ${callText})`
+    }
+
+    for (const target of targets) {
+        const { node, callIndex, span, fromOverride, nsSpan, fromClose } = target
+        const line = node.loc?.line ?? 1
+
+        const kwNames = new Set(span.items.filter(i => i.name).map(i => i.name))
+        const unfilled = CLASSIC_SHAPES_ARG_NAMES.filter(name => !kwNames.has(name))
+        const bound = new Map()
+        const itemParamNames = new Map()
+        let posIdx = 0
+        for (const item of span.items) {
+            let paramName
+            let astArg
+            if (item.name) {
+                paramName = item.name
+                astArg = node.kwargs?.[item.name]
+            } else {
+                const idx = posIdx++
+                paramName = unfilled[idx] ?? null
+                astArg = node.args?.[idx]
+            }
+            if (!paramName) {
+                return failM3(line, 'positional', src.valueText(item),
+                    'classicNoisedeck/shapes positional argument',
+                    'classicNoisedeck/shapes has an unrecognized positional argument; the original program is preserved.')
+            }
+            itemParamNames.set(item, paramName)
+            bound.set(paramName, { item, astArg, valueText: src.valueText(item), positional: !item.name })
+        }
+
+        // Reject explicit non-default paletteMode or cosine-palette coefficients under M3.
+        const paletteModeEntry = bound.get('paletteMode')
+        if (paletteModeEntry) {
+            const pmNum = plainNumberValue(src, paletteModeEntry.astArg, paletteModeEntry.item)
+            if (pmNum !== 0) {
+                return failM3(line, 'paletteMode', paletteModeEntry.valueText,
+                    'classicNoisedeck/shapes paletteMode -> filter/palette',
+                    `classicNoisedeck/shapes explicit paletteMode '${paletteModeEntry.valueText}' has no filter/palette equivalent; the original program is preserved.`)
+            }
+        }
+        for (const coeff of CLASSIC_NOISE_UNSUPPORTED_PALETTE_PARAMS) {
+            const cEntry = bound.get(coeff)
+            if (cEntry) {
+                return failM3(line, coeff, cEntry.valueText,
+                    `classicNoisedeck/shapes ${coeff} -> filter/palette`,
+                    `classicNoisedeck/shapes explicit ${coeff} has no filter/palette equivalent; the original program is preserved.`)
+            }
+        }
+
+        // Resolve palette -> optional chained filter/palette step.
+        // Classic shapes has no colorMode toggle and defaults to palette 46 (sulphur);
+        // skip chaining filter/palette only when palette: none (0) is explicit.
+        const chainSteps = []
+        const palEntry = bound.get('palette')
+        let skipPalette = false
+        let paletteIndexText = 'sulphur'
+        if (palEntry) {
+            const pNum = plainNumberValue(src, palEntry.astArg, palEntry.item)
+            const pIdent = pNum === null ? enumIdentifierOf(palEntry.astArg) : null
+            if (pNum === 0 || pIdent === 'none') {
+                skipPalette = true
+            } else if (pNum !== null) {
+                const pName = PALETTE_NAME_BY_INDEX.get(pNum)
+                if (!pName) {
+                    return failM3(line, 'palette', palEntry.valueText,
+                        'classicNoisedeck/shapes palette -> filter/palette index',
+                        `classicNoisedeck/shapes palette index '${palEntry.valueText}' is out of range; the original program is preserved.`)
+                }
+                paletteIndexText = pName
+            } else {
+                paletteIndexText = palEntry.valueText
+            }
+        }
+
+        if (!skipPalette) {
+            const paletteArgs = [`index: ${paletteIndexText}`]
+
+            const cycleEntry = bound.get('cyclePalette')
+            if (!cycleEntry) {
+                paletteArgs.push('rotation: fwd')
+            } else {
+                const cNum = plainNumberValue(src, cycleEntry.astArg, cycleEntry.item)
+                const cIdent = cNum === null ? enumIdentifierOf(cycleEntry.astArg) : null
+                if (cNum === 0 || cIdent === 'off') paletteArgs.push('rotation: none')
+                else if (cNum === 1 || cIdent === 'forward') paletteArgs.push('rotation: fwd')
+                else if (cNum === -1 || cIdent === 'backward') paletteArgs.push('rotation: back')
+                else paletteArgs.push(`rotation: ${cycleEntry.valueText}`)
+            }
+
+            const rotPalEntry = bound.get('rotatePalette')
+            if (rotPalEntry) {
+                const rNum = plainNumberValue(src, rotPalEntry.astArg, rotPalEntry.item)
+                if (rNum !== null) {
+                    const coerced = coerceDiscreteInt(rNum, { min: 0, max: 100 })
+                    if (!coerced.ok) {
+                        return failM3(line, 'rotatePalette', rotPalEntry.valueText,
+                            'classicNoisedeck/shapes rotatePalette -> filter/palette offset',
+                            `classicNoisedeck/shapes rotatePalette '${rotPalEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
+                    }
+                    paletteArgs.push(`offset: ${coerced.value}`)
+                } else {
+                    paletteArgs.push(`offset: ${rotPalEntry.valueText}`)
+                }
+            }
+
+            const repPalEntry = bound.get('repeatPalette')
+            if (repPalEntry) {
+                const rpNum = plainNumberValue(src, repPalEntry.astArg, repPalEntry.item)
+                if (rpNum !== null) {
+                    const coerced = coerceDiscreteInt(rpNum, { min: 1, max: 10 })
+                    if (!coerced.ok) {
+                        return failM3(line, 'repeatPalette', repPalEntry.valueText,
+                            'classicNoisedeck/shapes repeatPalette -> filter/palette repeat',
+                            `classicNoisedeck/shapes repeatPalette '${repPalEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
+                    }
+                    paletteArgs.push(`repeat: ${coerced.value}`)
+                } else {
+                    paletteArgs.push(`repeat: ${repPalEntry.valueText}`)
+                }
+            }
+
+            chainSteps.push(formatFilterStep('palette', paletteArgs))
+        }
+
+        // Validate/coerce speedA and speedB to int by the discrete-integer rounding rule.
+        const coercedSpeedTexts = new Map()
+        for (const speedParam of ['speedA', 'speedB']) {
+            const speedEntry = bound.get(speedParam)
+            if (!speedEntry) continue
+            const sNum = plainNumberValue(src, speedEntry.astArg, speedEntry.item)
+            if (sNum !== null) {
+                const coerced = coerceDiscreteInt(sNum, { min: -100, max: 100 })
+                if (!coerced.ok) {
+                    return failM3(line, speedParam, speedEntry.valueText,
+                        `classicNoisedeck/shapes ${speedParam} -> synth/shape ${speedParam} (int)`,
+                        `classicNoisedeck/shapes ${speedParam} '${speedEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
+                }
+                const nextText = String(coerced.value)
+                if (nextText !== speedEntry.valueText) {
+                    coercedSpeedTexts.set(speedParam, nextText)
+                    report.push({
+                        kind: 'discreteInt',
+                        line,
+                        effect: 'synth.shape',
+                        param: speedParam,
+                        from: sNum,
+                        to: coerced.value,
+                        note: `Migrated classicNoisedeck.shapes ${speedParam} from ${sNum} to ${coerced.value}.`
+                    })
+                }
+            }
+        }
+
+        // Rebuild shape(...) argument list preserving original formatting/comments.
+        const argTexts = []
+        for (const item of span.items) {
+            const paramName = itemParamNames.get(item)
+            if (CLASSIC_NOISE_PALETTE_PARAMS.has(paramName)) continue
+            const lead = src.leadText(item)
+            if (coercedSpeedTexts.has(paramName)) {
+                argTexts.push(`${lead}${paramName}: ${coercedSpeedTexts.get(paramName)}`)
+            } else if (!item.name) {
+                argTexts.push(`${lead}${paramName}: ${src.valueText(item)}`)
+            } else {
+                argTexts.push(src.slice(item.lead, item.last))
+            }
+        }
+
+        const openEnd = src.end(span.open)
+        const closeStart = src.start(span.close)
+        let rebuiltArgs
+        if (argTexts.length === 0) {
+            rebuiltArgs = '()'
+        } else if (span.items.length === 0) {
+            rebuiltArgs = `(${argTexts.join(', ')})`
+        } else {
+            const first = span.items[0]
+            const last = span.items[span.items.length - 1]
+            const prefix = parseable.slice(openEnd, src.start(first.lead))
+            const suffix = parseable.slice(src.end(last.last), closeStart)
+            let separator = ', '
+            if (span.items.length > 1) {
+                const between = parseable.slice(src.end(first.last), src.start(span.items[1].lead))
+                separator = between.trim() === ',' ? between : (prefix.includes('\n') ? `,\n${indentOf(prefix)}` : ', ')
+            } else if (prefix.includes('\n')) {
+                separator = `,\n${indentOf(prefix)}`
+            }
+            rebuiltArgs = `(${prefix}${argTexts.join(separator)}${suffix})`
+        }
+
+        const chainSuffix = chainSteps.join('')
+        if (fromOverride) {
+            const nsBefore = parseable.slice(src.end(nsSpan.nsEnd), src.start(callIndex))
+            const afterCall = parseable.slice(src.end(span.close), src.end(fromClose))
+            edits.push({
+                start: src.start(nsSpan.nsStart),
+                end: src.end(fromClose),
+                text: `synth${nsBefore}shape${rebuiltArgs}${afterCall}${chainSuffix}`
+            })
+        } else if (canBareSynth) {
+            edits.push({
+                start: src.start(callIndex),
+                end: src.end(span.close),
+                text: `shape${rebuiltArgs}${chainSuffix}`
+            })
+        } else {
+            edits.push({
+                start: src.start(callIndex),
+                end: src.end(span.close),
+                text: `from(synth, shape${rebuiltArgs})${chainSuffix}`
+            })
+        }
+
+        report.push({
+            kind: 'mergeEffect',
+            line,
+            from: 'classicNoisedeck.shapes',
+            to: 'synth.shape',
+            note: chainSteps.length
+                ? `Merged classicNoisedeck.shapes into synth.shape with chained ${chainSteps.join('')}.`
+                : 'Merged classicNoisedeck.shapes into synth.shape.'
+        })
+    }
+
+    return { source: applyEdits(parseable, edits, text, header), report }
 }
 
 // A name that the camera rules cannot resolve to one let.

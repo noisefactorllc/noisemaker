@@ -16,7 +16,7 @@ const { registerParamAliases } = await import('../src/lang/paramAliases.js')
 
 const renderer = new CanvasRenderer()
 for (const id of [
-    'filter/tint', 'synth/noise', 'synth/gradient',
+    'filter/tint', 'synth/noise', 'synth/shape', 'synth/gradient',
     'filter/cellRefract', 'filter/kaleido', 'filter/refract', 'filter/palette',
     'mixer/coalesce', 'mixer/composite',
 ]) {
@@ -198,6 +198,27 @@ test('revision 6 classic noise merge keeps synth.noise draw keys intact and roun
     assert.ok(after.keys.includes('synth.noise@n1/scaleY'))
     assert.ok(after.keys.includes('classicNoisedeck.refract@refract_1/amount'))
     assert.ok(after.keys.includes('classicNoisedeck.kaleido@kaleido_1/metric'))
+
+    const saved = unparse(after.compiled, {}, { getEffectDef: getEffect })
+    const reparsed = drawsOf(saved)
+    assert.deepEqual(reparsed.keys, after.keys)
+    assert.deepEqual(reparsed.values, after.values)
+})
+
+test('revision 8 classic shapes merge keeps synth.shape draw keys intact and round-trips migrated palette chains', () => {
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 8 && e.kind === 'mergeEffect' && e.from === 'classicNoisedeck.shapes' && e.to === 'synth.shape'))
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 8 && e.kind === 'mergeEffect' && e.from === 'synth.shape' && e.to === 'synth.shape'))
+    // Two effects merged into synth.shape: synth.shape keeps its own draw keys so existing synth/shape draws do not move.
+    assert.equal(drawKeyEffectName('synth.shape'), 'synth.shape')
+    assert.equal(drawKeyEffectName('classicNoisedeck.shapes'), 'classicNoisedeck.shapes')
+
+    const src = 'search synth, filter, classicNoisedeck\nseed 7\nshapes(loopAScale: rand(5, 80), loopBScale: rand(5, 80), speedA: 30.4, speedB: -19.6, palette: netOfGems, rotatePalette: rand(0, 50), _id: "sh1").write(o0)\nrender(o0)'
+    const migrated = migrate(src)
+    assert.equal(migrated.changed, true)
+    const after = drawsOf(migrated.source)
+    assert.ok(after.keys.includes('synth.shape@sh1/loopAScale'))
+    assert.ok(after.keys.includes('synth.shape@sh1/loopBScale'))
+    assert.ok(after.keys.includes('filter.palette@palette_1/offset'))
 
     const saved = unparse(after.compiled, {}, { getEffectDef: getEffect })
     const reparsed = drawsOf(saved)

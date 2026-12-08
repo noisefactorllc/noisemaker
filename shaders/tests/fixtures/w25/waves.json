@@ -20,7 +20,6 @@
       "classicNoisedeck/glitch",
       "classicNoisedeck/lensDistortion",
       "classicNoisedeck/shapeMixer",
-      "classicNoisedeck/shapes",
       "classicNoisedeck/shapes3d",
       "filter/cellRefract",
       "filter/clouds",
@@ -123,7 +122,6 @@
         "classicNoisedeck/glitch",
         "classicNoisedeck/lensDistortion",
         "classicNoisedeck/shapeMixer",
-        "classicNoisedeck/shapes",
         "classicNoisedeck/shapes3d",
         "filter/adjust",
         "filter/bloom",
@@ -289,7 +287,6 @@
         "classicNoisedeck/effects",
         "classicNoisedeck/glitch",
         "classicNoisedeck/shapeMixer",
-        "classicNoisedeck/shapes",
         "classicNoisedeck/shapes3d",
         "filter/cellRefract",
         "filter/corrupt",
@@ -2246,7 +2243,6 @@
       "classicNoisedeck/glitch",
       "classicNoisedeck/lensDistortion",
       "classicNoisedeck/shapeMixer",
-      "classicNoisedeck/shapes",
       "classicNoisedeck/shapes3d",
       "filter/adjust",
       "filter/bloom",
@@ -2455,7 +2451,6 @@
       "classicNoisedeck/bitEffects",
       "classicNoisedeck/cellNoise",
       "classicNoisedeck/fractal",
-      "classicNoisedeck/shapes",
       "classicNoisedeck/shapes3d",
       "mixer/mashup",
       "render/meshLoader",
@@ -2926,7 +2921,6 @@
         "classicNoisedeck/effects",
         "classicNoisedeck/fractal",
         "classicNoisedeck/shapeMixer",
-        "classicNoisedeck/shapes",
         "classicNoisedeck/shapes3d",
         "filter/cellRefract",
         "filter/dither",
@@ -3199,8 +3193,7 @@
     ],
     "merge": {
       "classicNoisedeck/cellNoise": "synth/cell",
-      "classicNoisedeck/noise": "synth/noise",
-      "classicNoisedeck/shapes": "synth/shape"
+      "classicNoisedeck/noise": "synth/noise"
     },
     "offload": [
       "classicNoisedeck/bitEffects",
@@ -3439,7 +3432,6 @@
       "classicNoisedeck/effects",
       "classicNoisedeck/fractal",
       "classicNoisedeck/shapeMixer",
-      "classicNoisedeck/shapes",
       "classicNoisedeck/shapes3d"
     ],
     "framing": [
@@ -3452,7 +3444,6 @@
       "classicNoisedeck/effects",
       "classicNoisedeck/glitch",
       "classicNoisedeck/shapeMixer",
-      "classicNoisedeck/shapes",
       "classicNoisedeck/shapes3d",
       "filter/cellRefract",
       "filter/corrupt",

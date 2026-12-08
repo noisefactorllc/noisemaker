@@ -136,7 +136,7 @@ test('only the rules after a program\'s revision run, and the directive takes th
 })
 
 test('MIGRATION_REVISION is the highest entry revision, the entries are frozen, and both entry points export the module', () => {
-    assert.equal(MIGRATION_REVISION, 7)
+    assert.equal(MIGRATION_REVISION, 8)
     assert.equal(Math.max(...MIGRATION_ENTRIES.map(e => e.revision)), MIGRATION_REVISION)
     assert.ok(Object.isFrozen(MIGRATION_ENTRIES) && MIGRATION_ENTRIES.every(Object.isFrozen))
     for (const index of [langIndex, engineIndex]) {
@@ -1110,5 +1110,114 @@ test('revision 7 inserts shaders 1 in the header even when search and body share
         const again = migrate(res.source)
         assert.equal(again.changed, false, `${label}: second migrate() must be idempotent`)
         assert.equal(again.source, res.source, `${label}: second migrate() must preserve source verbatim`)
+    }
+})
+
+// ---------------------------------------------- Revision 8: classic shapes merge
+
+test('revision 7 pragma-first still short-circuits ahead of revision 8 classic shapes merge', () => {
+    const src = 'search classicNoisedeck, synth, filter\nshapes(speedA: 50.4).splat().write(o0)\nrender(o0)'
+    const res = migrate(src)
+    assert.equal(res.changed, true)
+    assert.deepEqual(res.revision, { from: 0, to: 0 })
+    assert.equal(res.source, 'search classicNoisedeck, synth, filter\nshaders 1\nshapes(speedA: 50.4).splat().write(o0)\nrender(o0)')
+    assert.doesNotMatch(res.source, /^\s*migration\s+\d/m)
+})
+
+test('revision 8 merges classicNoisedeck/shapes into synth/shape + filter/palette', () => {
+    // Omitted palette defaults to sulphur (46) and omitted cyclePalette defaults to rotation: fwd.
+    const defaultCall = 'search synth, filter, classicNoisedeck\nshapes().write(o0)\nrender(o0)'
+    const defaultRes = migrate(defaultCall)
+    assert.equal(
+        defaultRes.source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nshape().palette(index: sulphur, rotation: fwd).write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(defaultRes.source).changed, false)
+    assert.ok(defaultRes.report.some(e => e.kind === 'mergeEffect' && e.from === 'classicNoisedeck.shapes' && e.to === 'synth.shape'))
+
+    // Explicit palette: none or 0 skips chaining filter/palette.
+    for (const noneVal of ['none', '0']) {
+        const src = `search synth, filter, classicNoisedeck\nshapes(loopAOffset: hexagon, palette: ${noneVal}, cyclePalette: 0).write(o0)\nrender(o0)`
+        const res = migrate(src)
+        assert.equal(
+            res.source,
+            `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nshape(loopAOffset: hexagon).write(o0)\nrender(o0)`
+        )
+        assert.equal(migrate(res.source).changed, false)
+    }
+
+    // Core params preserve names, fractional speedA/speedB/rotatePalette/repeatPalette round, cyclePalette maps.
+    const full = 'search synth, filter, classicNoisedeck\nshapes(loopAOffset: square, loopBOffset: diamond, loopAScale: 25, loopBScale: 40, speedA: 50.4, speedB: -24.6, seed: 3, wrap: false, palette: 32, cyclePalette: -1, rotatePalette: 15.6, repeatPalette: 2.2).write(o0)\nrender(o0)'
+    const fullRes = migrate(full)
+    assert.equal(
+        fullRes.source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nshape(loopAOffset: square, loopBOffset: diamond, loopAScale: 25, loopBScale: 40, speedA: 50, speedB: -25, seed: 3, wrap: false).palette(index: netOfGems, rotation: back, offset: 16, repeat: 2).write(o0)\nrender(o0)`
+    )
+    assert.ok(fullRes.report.some(e => e.kind === 'discreteInt' && e.effect === 'synth.shape' && e.param === 'speedA' && e.from === 50.4 && e.to === 50))
+    assert.ok(fullRes.report.some(e => e.kind === 'discreteInt' && e.effect === 'synth.shape' && e.param === 'speedB' && e.from === -24.6 && e.to === -25))
+    assert.equal(migrate(fullRes.source).changed, false)
+
+    // Explicit from(classicNoisedeck, shapes(...)) without synth/filter in search uses explicit from(...) steps.
+    const bareClassic = 'search classicNoisedeck\nshapes(loopAOffset: noiseBSpline3x3, loopBOffset: noiseSine).write(o0)\nrender(o0)'
+    const bareRes = migrate(bareClassic)
+    assert.equal(
+        bareRes.source,
+        `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nfrom(synth, shape(loopAOffset: noiseBSpline3x3, loopBOffset: noiseSine)).from(filter, palette(index: sulphur, rotation: fwd)).write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(bareRes.source).changed, false)
+
+    const explicitFrom = 'search synth, filter\nfrom(classicNoisedeck, shapes(speedA: 10, cyclePalette: off, palette: grayscale)).write(o0)\nrender(o0)'
+    const explicitRes = migrate(explicitFrom)
+    assert.equal(
+        explicitRes.source,
+        `search synth, filter\nmigration ${MIGRATION_REVISION}\nfrom(synth, shape(speedA: 10)).palette(index: grayscale, rotation: none).write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(explicitRes.source).changed, false)
+
+    // Bound speedA/speedB and dynamic palette survive cleanly; local let shapes shadows bare call.
+    const bound = 'search synth, filter, classicNoisedeck\nlet s = osc(min: 0.2, max: 0.8)\nshapes(speedA: s, speedB: s, palette: barstow, cyclePalette: 0, _id: "sh1").write(o0)\nrender(o0)'
+    const boundRes = migrate(bound)
+    assert.equal(
+        boundRes.source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nlet s = osc(min: 0.2, max: 0.8)\nshape(speedA: s, speedB: s, _id: "sh1").palette(index: barstow, rotation: none).write(o0)\nrender(o0)`
+    )
+
+    const shadowed = 'search classicNoisedeck, synth\nlet shapes = solid()\nshapes().write(o0)\nrender(o0)'
+    const shadowedRes = migrate(shadowed)
+    assert.equal(
+        shadowedRes.source,
+        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\nlet shapes = solid()\nshapes().write(o0)\nrender(o0)`
+    )
+    assert.deepEqual(shadowedRes.report, [])
+
+    // Existing synth/shape is untouched; shaders 1 pragma skips revision 8.
+    const coreShape = 'search synth, filter\nshape(speedA: 20, speedB: -10).write(o0)\nrender(o0)'
+    assert.equal(migrate(coreShape).source, `search synth, filter\nmigration ${MIGRATION_REVISION}\nshape(speedA: 20, speedB: -10).write(o0)\nrender(o0)`)
+
+    const pragma1 = 'search classicNoisedeck\nshaders 1\nshapes(speedA: 50.5).write(o0)\nrender(o0)'
+    assert.equal(migrate(pragma1).changed, false)
+    assert.equal(migrate(pragma1).source, pragma1)
+})
+
+test('revision 8 fails classicNoisedeck/shapes migration under M3 for unsupported palette overrides or invalid ints', () => {
+    const unsupported = [
+        ['non-default paletteMode', 'search classicNoisedeck, synth, filter\nshapes(paletteMode: 1).write(o0)\nrender(o0)', 'paletteMode'],
+        ['explicit paletteOffset', 'search classicNoisedeck, synth, filter\nshapes(paletteOffset: [0.5, 0.5, 0.5]).write(o0)\nrender(o0)', 'paletteOffset'],
+        ['explicit paletteAmp', 'search classicNoisedeck, synth, filter\nshapes(paletteAmp: [0.5, 0.5, 0.5]).write(o0)\nrender(o0)', 'paletteAmp'],
+        ['explicit paletteFreq', 'search classicNoisedeck, synth, filter\nshapes(paletteFreq: [1, 1, 1]).write(o0)\nrender(o0)', 'paletteFreq'],
+        ['explicit palettePhase', 'search classicNoisedeck, synth, filter\nshapes(palettePhase: [0.3, 0.1, 0]).write(o0)\nrender(o0)', 'palettePhase'],
+        ['out-of-range numeric palette', 'search classicNoisedeck, synth, filter\nshapes(palette: 999).write(o0)\nrender(o0)', 'palette'],
+        ['out-of-precision speedA', 'search classicNoisedeck, synth, filter\nshapes(speedA: 20000000).write(o0)\nrender(o0)', 'speedA'],
+        ['out-of-precision speedB', 'search classicNoisedeck, synth, filter\nshapes(speedB: -20000000).write(o0)\nrender(o0)', 'speedB']
+    ]
+    for (const [label, src, expectedInput] of unsupported) {
+        const res = migrate(src)
+        assert.equal(res.source, src, `${label}: original program must be preserved`)
+        assert.equal(res.changed, false, `${label}: changed must be false`)
+        assert.deepEqual(res.revision, { from: 0, to: 0 }, `${label}: revision must not advance`)
+        const failed = res.report.find(e => e.kind === 'failed')
+        assert.ok(failed, `${label}: report must include an M3 failure`)
+        assert.equal(failed.effect, 'classicNoisedeck/shapes')
+        assert.equal(failed.input, expectedInput)
     }
 })

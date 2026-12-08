@@ -47,6 +47,7 @@
     "classicNoisedeck/moodscape",
     "classicNoisedeck/noise",
     "classicNoisedeck/noise3d",
+    "classicNoisedeck/shapes",
     "classicNoisedeck/splat"
   ],
   "requiredCapability": {

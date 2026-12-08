@@ -54,6 +54,7 @@ const REQUIRED_ANCHORS = [
     'shader-migration-inline-starters',
     'shader-migration-classic-noise-merge',
     'shader-migration-retired-classic-effects',
+    'shader-migration-classic-shapes-merge',
 ]
 
 const VALID_MODES = new Set([
@@ -199,6 +200,7 @@ const MIGRATED_DSL_PAIRS = new Map([
     ['lit3d-camera-before', 'lit3d-camera-after'],
     ['classic-noise-merge-before', 'classic-noise-merge-after'],
     ['retired-classic-effects-before', 'retired-classic-effects-after'],
+    ['classic-shapes-merge-before', 'classic-shapes-merge-after'],
 ])
 
 const CATALOG_GLOBAL_EXAMPLES = new Map([
