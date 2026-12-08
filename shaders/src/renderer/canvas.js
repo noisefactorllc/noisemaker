@@ -2202,11 +2202,15 @@ export class CanvasRenderer {
                 const backendPrograms = backend?.programs
                 const acceptedPrograms = backendPrograms instanceof Map ? new Map(backendPrograms) : null
                 const retainedPrograms = acceptedPrograms && backend ? new Set(acceptedPrograms.values()) : null
-                const releaseReplacedAccepted = () => {
+                const releaseReplacedAccepted = ({ recycle = false } = {}) => {
                     if (!acceptedPrograms || !backendPrograms) return
                     for (const [id, program] of acceptedPrograms) {
                         if (backendPrograms.get(id) !== program) {
-                            backend.releaseProgram?.(program)
+                            if (recycle && typeof backend.recycleProgram === 'function') {
+                                backend.recycleProgram(program)
+                            } else {
+                                backend.releaseProgram?.(program)
+                            }
                         }
                     }
                 }
@@ -2217,7 +2221,7 @@ export class CanvasRenderer {
                         await compilationPipeline.compilePrograms(newGraph)
                         if (!this._isLifecycleCurrent(lifecycleGeneration) ||
                             this._pipeline !== compilationPipeline) {
-                            releaseReplacedAccepted()
+                            releaseReplacedAccepted({ recycle: false })
                             return null
                         }
                     }
@@ -2231,7 +2235,7 @@ export class CanvasRenderer {
                             throw compilationPipeline.swapRefusal
                         }
                     } else if (newGraph) {
-                        releaseReplacedAccepted()
+                        releaseReplacedAccepted({ recycle: true })
                     }
                 } finally {
                     if (retainedPrograms && backend._retainedPrograms === retainedPrograms) {

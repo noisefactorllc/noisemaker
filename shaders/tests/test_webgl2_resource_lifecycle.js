@@ -285,6 +285,11 @@ const VALID_SPEC = {
     uniformLayout: [{ name: 'u_gain', slot: 0, components: 1 }]
 }
 
+const VALID_SPEC_B = {
+    fragment: 'out vec4 fragColor; void main() { fragColor = vec4(0.5); }',
+    uniformLayout: [{ name: 'u_gain', slot: 0, components: 1 }]
+}
+
 function assertAllReleased(live, doubleDeletes, context) {
     assertEqual(doubleDeletes.length, 0, `${context}: unexpected double-deletes`)
     for (const [kind, set] of Object.entries(live)) {
@@ -303,8 +308,8 @@ test('init, compileProgram overwrite with UBOs, and destroy(skipTextures) leak z
     assert(live.programs.has(firstHandle), 'first program should be live')
     assert(live.buffers.has(firstUbo), 'first UBO should be live')
 
-    // Overwrite same program id directly
-    const second = await backend.compileProgram('prog_a', VALID_SPEC)
+    // Overwrite same program id directly with distinct source
+    const second = await backend.compileProgram('prog_a', VALID_SPEC_B)
     assert(!live.programs.has(firstHandle), 'overwritten program handle must be deleted')
     assert(!live.buffers.has(firstUbo), 'overwritten program UBO buffer must be deleted')
     assert(live.programs.has(second.handle), 'replacement program should be live')
@@ -355,7 +360,7 @@ test('compileProgram cleans up vertex shader on fragment compile failure and kee
     failFrag = true
     let threw = false
     try {
-        await backend.compileProgram('prog_x', VALID_SPEC)
+        await backend.compileProgram('prog_x', VALID_SPEC_B)
     } catch (err) {
         threw = err.code === 'ERR_SHADER_COMPILE'
     }
@@ -450,6 +455,13 @@ test('Pipeline.compilePrograms preserves accepted programs on rollback and relea
             ['second_id', VALID_SPEC]
         ])
     }
+    const graphB = {
+        passes: [{ id: 'p0', program: 'shared_id' }, { id: 'p1', program: 'second_id' }],
+        programs: new Map([
+            ['shared_id', VALID_SPEC_B],
+            ['second_id', VALID_SPEC_B]
+        ])
+    }
 
     const pipeline = new Pipeline(graphA, backend)
     await pipeline.compilePrograms(graphA)
@@ -461,7 +473,7 @@ test('Pipeline.compilePrograms preserves accepted programs on rollback and relea
     failOnProgram = 4 // 1 & 2 were graphA, 3 is candidate shared_id, 4 is candidate second_id
     let rolledBack = false
     try {
-        await pipeline.compilePrograms(graphA)
+        await pipeline.compilePrograms(graphB)
     } catch (err) {
         rolledBack = err.code === 'ERR_SHADER_LINK'
     }
@@ -473,13 +485,13 @@ test('Pipeline.compilePrograms preserves accepted programs on rollback and relea
     assertEqual(live.buffers.size, 2, 'only the two accepted UBOs should remain live')
     assertEqual(backend._retainedPrograms, null, 'retention set must clear after rollback')
 
-    // Now a succeeding recompile must release the overwritten accepted programs and UBOs
+    // Now a succeeding recompile replaces accepted programs and recycles them into the bounded idle cache
     failOnProgram = 0
-    await pipeline.compilePrograms(graphA)
-    assert(!live.programs.has(acceptedSharedHandle), 'replaced accepted program must be released on commit')
-    assert(!live.buffers.has(acceptedSharedUbo), 'replaced accepted UBO must be released on commit')
-    assertEqual(live.programs.size, 2, 'only the two new programs should be live')
-    assertEqual(live.buffers.size, 2, 'only the two new UBOs should be live')
+    await pipeline.compilePrograms(graphB)
+    assert(backend.programs.get('shared_id') !== acceptedShared, 'replaced accepted program must leave active programs map on commit')
+    assert(backend._programCache.has(acceptedShared), 'replaced accepted program should be recycled into idle cache')
+    assertEqual(backend.programs.size, 2, 'only the two new programs should be active')
+    assertEqual(backend._programCache.size, 2, 'replaced accepted programs should sit in the idle cache')
     assertEqual(backend._retainedPrograms, null, 'retention set must clear after commit')
 
     backend.destroy()
@@ -492,7 +504,7 @@ test('destroy during active outer program retention frees both current and retai
 
     const accepted = await backend.compileProgram('shared_id', VALID_SPEC)
     backend._retainedPrograms = new Set([accepted])
-    const candidate = await backend.compileProgram('shared_id', VALID_SPEC)
+    const candidate = await backend.compileProgram('shared_id', VALID_SPEC_B)
 
     assert(live.programs.has(accepted.handle), 'retained accepted program stays live until outer caller finishes')
     assert(live.programs.has(candidate.handle), 'candidate program is live')
@@ -1862,6 +1874,107 @@ test('a repeatable late init-hook failure cannot abort the rollback cleanup', as
 
     backend.destroy()
     assertAllReleased(live, doubleDeletes, 'hook-failure refusal + destroy')
+})
+
+test('WebGL2Backend reuses compiled programs across identical recompiles and alternating graph swaps', async () => {
+    const { gl, live, counts, doubleDeletes } = createTrackingGL({ activeUniformBlocks: 1 })
+    const backend = new WebGL2Backend(gl, null)
+    await backend.init()
+
+    const specOverlayA = { fragment: 'out vec4 fragColor; void main() { fragColor = vec4(0.1); }', uniformLayout: [{ name: 'u_a', slot: 0, components: 1 }] }
+    const specOverlayB = { fragment: 'out vec4 fragColor; void main() { fragColor = vec4(0.2); }', uniformLayout: [{ name: 'u_b', slot: 0, components: 1 }] }
+    const specOverlayC = { fragment: 'out vec4 fragColor; void main() { fragColor = vec4(0.3); }', uniformLayout: [{ name: 'u_c', slot: 0, components: 1 }] }
+
+    // Same-ID identical compile reuses the existing program without compiling or deleting
+    const first = await backend.compileProgram('solid', VALID_SPEC)
+    const repeat = await backend.compileProgram('solid', VALID_SPEC)
+    assertEqual(repeat, first, 'identical compileProgram call must return the existing program')
+    assertEqual(counts.createProgram, 2, 'only presentProgram + solid should be created')
+    assertEqual(counts.deleteProgram, 0, 'identical recompile must not delete the program')
+
+    const makeGraph = (overlaySpec) => ({
+        passes: [
+            { id: 'p0', program: 'solid', outputs: { color: 'o0' } },
+            { id: 'p1', program: 'overlay', outputs: { color: 'o0' } }
+        ],
+        programs: new Map([
+            ['solid', VALID_SPEC],
+            ['overlay', overlaySpec]
+        ]),
+        textures: new Map()
+    })
+
+    const graphs = [makeGraph(specOverlayA), makeGraph(specOverlayB), makeGraph(specOverlayC)]
+    const pipeline = new Pipeline(graphs[0], backend)
+    pipeline.width = 8
+    pipeline.height = 8
+
+    for (let i = 0; i < graphs.length; i++) {
+        await pipeline.compilePrograms(graphs[i])
+        assert(swapGraph(pipeline, graphs[i]), `initial install of graph ${i} must succeed`)
+    }
+    const createdAfterWarmup = counts.createProgram
+    const deletedAfterWarmup = counts.deleteProgram
+    const shadersAfterWarmup = counts.createShader
+    assertEqual(backend.programs.size, 2, 'active programs remain strictly scoped to the current graph')
+    assertEqual(backend._programCache.size, 2, 'two idle overlays should sit in the bounded program cache')
+
+    for (let cycle = 0; cycle < 5; cycle++) {
+        for (let i = 0; i < graphs.length; i++) {
+            await pipeline.compilePrograms(graphs[i])
+            assert(swapGraph(pipeline, graphs[i]), `cached swap to graph ${i} must succeed`)
+            assertEqual(backend.programs.size, 2, 'active program count stays invariant')
+            assertEqual(backend._programCache.size, 2, 'idle program cache size stays invariant')
+        }
+    }
+    assertEqual(counts.createProgram, createdAfterWarmup, 'cached swaps must not create additional GL programs')
+    assertEqual(counts.deleteProgram, deletedAfterWarmup, 'cached swaps must not delete cached GL programs')
+    assertEqual(counts.createShader, shadersAfterWarmup, 'cached swaps must not recompile shaders')
+    assertEqual(doubleDeletes.length, 0, 'no GL double-deletes during cached swaps')
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'program cache swaps + destroy')
+})
+
+test('WebGL2Backend program cache evicts LRU entries past its cap and bypasses cache on lost context', async () => {
+    const { gl, live, counts, doubleDeletes } = createTrackingGL({ activeUniformBlocks: 1 })
+    const backend = new WebGL2Backend(gl, null)
+
+    const compiled = []
+    for (let i = 0; i < 40; i++) {
+        const spec = {
+            fragment: `out vec4 fragColor; void main() { fragColor = vec4(${i}.0 / 40.0); }`,
+            uniformLayout: [{ name: 'u_gain', slot: 0, components: 1 }]
+        }
+        const prog = await backend.compileProgram(`prog_${i}`, spec)
+        compiled.push({ id: `prog_${i}`, prog, handle: prog.handle, ubo: prog.uniformBlocks[0].buffer })
+    }
+    for (const entry of compiled) {
+        backend.programs.delete(entry.id)
+        backend.recycleProgram(entry.prog)
+    }
+
+    assertEqual(backend._programCache.size, 32, 'program cache must cap idle programs at 32')
+    assertEqual(counts.deleteProgram, 8, '8 oldest cached programs must be evicted and deleted')
+    assertEqual(counts.deleteBuffer, 8, '8 evicted program UBO buffers must be deleted')
+    for (let i = 0; i < 8; i++) {
+        assert(!live.programs.has(compiled[i].handle), `evicted program ${i} handle must be deleted`)
+        assert(!live.buffers.has(compiled[i].ubo), `evicted program ${i} UBO must be deleted`)
+    }
+    for (let i = 8; i < 40; i++) {
+        assert(live.programs.has(compiled[i].handle), `retained program ${i} handle must stay live`)
+    }
+
+    // Context loss must prevent caching new recycled entries and bypass cached reuse
+    backend.isContextLost = true
+    const lostProg = await backend.compileProgram('lost_p', VALID_SPEC)
+    backend.programs.delete('lost_p')
+    backend.recycleProgram(lostProg)
+    assert(!backend._programCache.has(lostProg), 'lost context must release rather than cache recycled programs')
+    assert(!live.programs.has(lostProg.handle), 'recycled program on lost context must be deleted immediately')
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'program cache LRU eviction + lost context + destroy')
 })
 
 async function runTests() {

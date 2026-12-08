@@ -194,16 +194,17 @@ window.runCase = async () => {
                 `${label}: expected visible fibers overlay pixels, got deviating=${(devFrac * 100).toFixed(3)}%`)
         }
 
+        assert.equal(capHit, false, `${label}: hit hard ${HARD_TREE_CAP_MB} MB tree cap`)
+        assert.equal(info.backendName, 'WebGL2', `${label}: expected WebGL2 backend`)
+        assert.ok(peakGpuMb < MAX_GPU_RSS_MB,
+            `${label}: GPU-process RSS peaked at ${peakGpuMb.toFixed(1)} MB (limit ${MAX_GPU_RSS_MB} MB)`)
+
         const elapsedSec = ((Date.now() - started) / 1000).toFixed(2)
         console.log(
             `PASS ${label}: backend=${info.backendName} elapsed=${elapsedSec}s ` +
             `peakGpu=${peakGpuMb.toFixed(1)}MB peakTree=${peakTreeMb.toFixed(1)}MB` +
             (devFrac === null ? '' : ` deviating=${(devFrac * 100).toFixed(2)}%`)
         )
-        assert.equal(capHit, false, `${label}: hit hard ${HARD_TREE_CAP_MB} MB tree cap`)
-        assert.equal(info.backendName, 'WebGL2', `${label}: expected WebGL2 backend`)
-        assert.ok(peakGpuMb < MAX_GPU_RSS_MB,
-            `${label}: GPU-process RSS peaked at ${peakGpuMb.toFixed(1)} MB (limit ${MAX_GPU_RSS_MB} MB)`)
     } finally {
         stopped = true
         clearInterval(timer)
@@ -273,6 +274,7 @@ window.compileAndRender = async (dsl) => {
         backendName: backend?.getName?.() || 'unknown',
         resources: {
             programs: backend?.programs?.size ?? -1,
+            cachedPrograms: backend?._programCache?.size ?? -1,
             textures: backend?.textures?.size ?? -1,
             fbos: backend?.fbos?.size ?? -1,
             depthBuffers: backend?.depthBuffers?.size ?? -1,
@@ -362,6 +364,12 @@ window.compileAndRender = async (dsl) => {
         console.log(`  retained resources (invariant across ${measuredCompiles} compiles): ${JSON.stringify(baselineResources)}`)
         console.log(`  stabilized compiles (${warmupCompiles + 1}..${warmupCompiles + measuredCompiles}): ${perCycleLog}`)
         console.log(`  quiescence (+1.0s): gpu=${quiescenceSnap.gpuMb.toFixed(2)}MB tree=${quiescenceSnap.treeMb.toFixed(2)}MB deltaVsLateMed=${quiescenceDeltaMb.toFixed(2)}MB`)
+        assert.equal(capHit, false, `repeated-compiles hit hard ${HARD_TREE_CAP_MB} MB tree cap`)
+        assert.ok(peakGpuMb < MAX_GPU_RSS_MB, `repeated-compiles GPU RSS peaked at ${peakGpuMb.toFixed(2)} MB (limit ${MAX_GPU_RSS_MB} MB)`)
+        assert.ok(spanMb <= 4, `repeated-compiles GPU RSS span ${spanMb.toFixed(2)} MB exceeded 4.0 MB stabilized bound`)
+        assert.ok(medianDeltaMb <= 1.5, `repeated-compiles GPU RSS late-vs-early median delta ${medianDeltaMb.toFixed(2)} MB exceeded 1.5 MB stabilized bound`)
+        assert.ok(slopeMbPerCompile <= 0.05, `repeated-compiles GPU RSS slope ${slopeMbPerCompile.toFixed(4)} MB/compile exceeded 0.05 MB/compile sustained-growth limit`)
+        assert.ok(quiescenceDeltaMb <= 2, `repeated-compiles post-quiescence GPU RSS rose ${quiescenceDeltaMb.toFixed(2)} MB above late median`)
         console.log(
             `PASS webgl2-1920x1080-repeated-compiles: elapsed=${elapsedSec}s warmup=${warmupCompiles} measured=${measuredCompiles} ` +
             `minGpu=${minGpuMb.toFixed(2)}MB maxGpu=${maxGpuMb.toFixed(2)}MB span=${spanMb.toFixed(2)}MB ` +
@@ -369,12 +377,6 @@ window.compileAndRender = async (dsl) => {
             `medDelta=${medianDeltaMb.toFixed(2)}MB slope=${slopeMbPerCompile.toFixed(4)}MB/compile ` +
             `peakGpu=${peakGpuMb.toFixed(2)}MB peakTree=${peakTreeMb.toFixed(2)}MB`
         )
-        assert.equal(capHit, false, `repeated-compiles hit hard ${HARD_TREE_CAP_MB} MB tree cap`)
-        assert.ok(peakGpuMb < MAX_GPU_RSS_MB, `repeated-compiles GPU RSS peaked at ${peakGpuMb.toFixed(2)} MB (limit ${MAX_GPU_RSS_MB} MB)`)
-        assert.ok(spanMb <= 4, `repeated-compiles GPU RSS span ${spanMb.toFixed(2)} MB exceeded 4.0 MB stabilized bound`)
-        assert.ok(medianDeltaMb <= 1.5, `repeated-compiles GPU RSS late-vs-early median delta ${medianDeltaMb.toFixed(2)} MB exceeded 1.5 MB stabilized bound`)
-        assert.ok(slopeMbPerCompile <= 0.05, `repeated-compiles GPU RSS slope ${slopeMbPerCompile.toFixed(4)} MB/compile exceeded 0.05 MB/compile sustained-growth limit`)
-        assert.ok(quiescenceDeltaMb <= 2, `repeated-compiles post-quiescence GPU RSS rose ${quiescenceDeltaMb.toFixed(2)} MB above late median`)
     } finally {
         stopped = true
         clearInterval(timer)

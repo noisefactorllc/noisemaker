@@ -33,6 +33,13 @@ const GL_ERROR_CHECK_FRAMES = 3
 // past this budget bounds GPU-process memory for any direct caller.
 const OFF_FRAME_UPLOAD_DRAIN_BYTES = 64 * 1024 * 1024
 
+// Bounded idle cache of linked WebGL2 programs keyed by compiled shader source
+// and uniform layout. Reusing programs across graph swaps avoids repeated GLSL
+// compile/link/delete churn (which also retains per-compile private RSS under
+// ANGLE/SwiftShader) while keeping this.programs strictly scoped to the active
+// graph.
+const MAX_CACHED_PROGRAMS = 32
+
 /**
  * Full mip chain length for a 2D texture dimension pair.
  * @param {number} width
@@ -89,6 +96,7 @@ export class WebGL2Backend extends Backend {
         this.defaultTexture = null
         this.presentProgram = null
         this._retainedPrograms = null
+        this._programCache = new Map() // compiledProgram -> cacheKey (LRU order)
         this.maxTextureUnits = 16
         // Frames remaining with per-pass GL error checking armed (see
         // GL_ERROR_CHECK_FRAMES). Re-armed by compileProgram() and
@@ -299,6 +307,12 @@ export class WebGL2Backend extends Backend {
         this.emptyVAO = createdEmptyVAO
         this.presentProgram = createdPresentProgram
         this.defaultTexture = createdDefaultTexture
+        if (this._programCache.size > 0) {
+            for (const program of Array.from(this._programCache.keys())) {
+                this.releaseProgram(program)
+            }
+            this._programCache.clear()
+        }
 
         return Promise.resolve()
     }
@@ -1899,12 +1913,75 @@ ${MEDIA_DISPLAY_P3_GLSL}
     }
 
     /**
+     * Build the cache key identifying a linked WebGL2 program's exact inputs.
+     * @param {string} vsSource
+     * @param {string} source
+     * @param {boolean} usingDefaultVertex
+     * @param {Array|object|undefined} uniformLayout
+     * @returns {string}
+     */
+    _programCacheKey(vsSource, source, usingDefaultVertex, uniformLayout) {
+        let layoutKey = ''
+        if (uniformLayout) {
+            const normalized = this.normalizePackedUniformLayout(uniformLayout)
+            layoutKey = '1:' + normalized
+                .map(entry => `${entry.name}:${entry.slot}:${entry.components}`)
+                .join(',')
+        }
+        return `${usingDefaultVertex ? '1' : '0'}\0${layoutKey}\0${vsSource}\0${source}`
+    }
+
+    _refreshProgramUniformLayouts(program, uniformLayout) {
+        if (!uniformLayout || !Array.isArray(program.uniformBlocks)) return
+        for (const block of program.uniformBlocks) {
+            block.layout = uniformLayout
+        }
+    }
+
+    _takeCachedProgram(cacheKey) {
+        for (const [program, key] of this._programCache) {
+            if (key !== cacheKey) continue
+            this._programCache.delete(program)
+            if (program.handle) return program
+        }
+        return null
+    }
+
+    /**
+     * Return a compiled program that no active graph renders with to the
+     * bounded idle cache so later recompiles with identical source and uniform
+     * layout reuse it without recompiling. Falls back to immediate GL deletion
+     * when the context is lost, the program cannot be cached, or the cache
+     * evicts its oldest entry past MAX_CACHED_PROGRAMS.
+     * @param {object} program - An entry previously in this.programs
+     */
+    recycleProgram(program) {
+        const gl = this.gl
+        if (!gl || !program) return
+        if (this._programCache.has(program)) return
+        if (this.isContextLost || gl.isContextLost?.() || !program.handle || !program._cacheKey) {
+            this.releaseProgram(program)
+            return
+        }
+        for (const active of this.programs.values()) {
+            if (active === program) return
+        }
+        this._programCache.set(program, program._cacheKey)
+        while (this._programCache.size > MAX_CACHED_PROGRAMS) {
+            const oldest = this._programCache.keys().next().value
+            this._programCache.delete(oldest)
+            this.releaseProgram(oldest)
+        }
+    }
+
+    /**
      * Delete a compiled program that no graph renders with.
      * @param {object} program - An entry of this.programs
      */
     releaseProgram(program) {
         const gl = this.gl
         if (!gl || !program) return
+        this._programCache.delete(program)
         if (Array.isArray(program.uniformBlocks)) {
             for (const block of program.uniformBlocks) {
                 if (block?.buffer) {
@@ -1943,6 +2020,29 @@ ${MEDIA_DISPLAY_P3_GLSL}
             : spec.vertex
         const vsSource = rawVertex ? injectVertexClipGLSL(rawVertex) : DEFAULT_VERTEX_SHADER
         const usingDefaultVertex = !spec.vertex
+        const cacheKey = this._programCacheKey(vsSource, source, usingDefaultVertex, spec.uniformLayout)
+        const contextLive = !this.isContextLost && !gl.isContextLost?.()
+
+        if (contextLive) {
+            const existing = this.programs.get(id)
+            if (existing && existing.handle && existing._cacheKey === cacheKey) {
+                this._refreshProgramUniformLayouts(existing, spec.uniformLayout)
+                this.glErrorCheckFrames = GL_ERROR_CHECK_FRAMES
+                this._glCheckThisFrame = true
+                return existing
+            }
+            const cached = this._takeCachedProgram(cacheKey)
+            if (cached) {
+                this._refreshProgramUniformLayouts(cached, spec.uniformLayout)
+                this.programs.set(id, cached)
+                if (existing && existing !== cached && !this._retainedPrograms?.has(existing)) {
+                    this.releaseProgram(existing)
+                }
+                this.glErrorCheckFrames = GL_ERROR_CHECK_FRAMES
+                this._glCheckThisFrame = true
+                return cached
+            }
+        }
 
         let vertShader = null
         let fragShader = null
@@ -1996,7 +2096,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 handle: program,
                 uniforms,
                 uniformBlocks,
-                attributes
+                attributes,
+                _cacheKey: cacheKey
             }
             program = null
             uniformBlocks = null
@@ -3223,6 +3324,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
             }
             this._retainedPrograms = null
         }
+        for (const program of Array.from(this._programCache.keys())) {
+            this.releaseProgram(program)
+        }
+        this._programCache.clear()
 
         if (this.presentProgram?.handle) {
             gl.deleteProgram(this.presentProgram.handle)

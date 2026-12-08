@@ -951,7 +951,13 @@ export class Pipeline {
 
             if (ownsRetention) {
                 for (const [id, program] of accepted) {
-                    if (programs.get(id) !== program) backend.releaseProgram?.(program)
+                    if (programs.get(id) !== program) {
+                        if (typeof backend.recycleProgram === 'function') {
+                            backend.recycleProgram(program)
+                        } else {
+                            backend.releaseProgram?.(program)
+                        }
+                    }
                 }
             }
         } catch (error) {
@@ -1102,8 +1108,12 @@ export class Pipeline {
         }
         for (const [id, program] of Array.from(programs)) {
             if (referenced.has(id) || id.startsWith('scene_')) continue
-            backend.releaseProgram?.(program)
             programs.delete(id)
+            if (typeof backend.recycleProgram === 'function') {
+                backend.recycleProgram(program)
+            } else {
+                backend.releaseProgram?.(program)
+            }
         }
     }
 
