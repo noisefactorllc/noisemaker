@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 function fixture() {
     const ids = ['filter/example', 'synth/example']
@@ -136,4 +137,12 @@ test('the delivery pin fails closed if stable release tags are unavailable', asy
         history.git('tag', '-d', `v${history.old.version}`, `v${history.current.version}`)
         assert.throws(() => verifyMergedDeliveryReference(history.directory, history.current), /No merged stable 1.x release tag/)
     } finally { fs.rmSync(history.directory, { recursive: true, force: true }) }
+})
+
+test('the checked-in delivery reference equals the newest merged stable 1.x release', async () => {
+    const { verifyMergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    const pinned = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-reference.json'), 'utf8'))
+    const verified = verifyMergedDeliveryReference(root, pinned, 'HEAD')
+    assert.deepEqual(verified, pinned)
 })
