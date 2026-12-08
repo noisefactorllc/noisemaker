@@ -6,19 +6,15 @@
   },
   "effectIds": [
     "classicNoisedeck/bitEffects",
-    "classicNoisedeck/caustic",
     "classicNoisedeck/cellNoise",
     "classicNoisedeck/colorLab",
     "classicNoisedeck/effects",
     "classicNoisedeck/fractal",
     "classicNoisedeck/glitch",
     "classicNoisedeck/lensDistortion",
-    "classicNoisedeck/moodscape",
-    "classicNoisedeck/noise3d",
     "classicNoisedeck/shapeMixer",
     "classicNoisedeck/shapes",
     "classicNoisedeck/shapes3d",
-    "classicNoisedeck/splat",
     "filter/adjust",
     "filter/bloom",
     "filter/blur",
@@ -3640,15 +3636,53 @@
       "change": "changed",
       "commit": "ff9e295507ec5697a1c74fc67a46f3f21b67a6ab",
       "reason": "Port fibers, scratches, and strayHair overlays to deterministic GPU shaders"
+    },
+    {
+      "effectId": "classicNoisedeck/noise3d",
+      "change": "removed",
+      "commit": "edfa04dcfbecb4432c38b2ff93702307fcb77774",
+      "reason": "retired, migrated to shaders 1"
+    },
+    {
+      "effectId": "classicNoisedeck/caustic",
+      "change": "removed",
+      "commit": "edfa04dcfbecb4432c38b2ff93702307fcb77774",
+      "reason": "retired, migrated to shaders 1"
+    },
+    {
+      "effectId": "classicNoisedeck/moodscape",
+      "change": "removed",
+      "commit": "edfa04dcfbecb4432c38b2ff93702307fcb77774",
+      "reason": "retired, migrated to shaders 1"
+    },
+    {
+      "effectId": "classicNoisedeck/splat",
+      "change": "removed",
+      "commit": "edfa04dcfbecb4432c38b2ff93702307fcb77774",
+      "reason": "retired, migrated to shaders 1"
+    },
+    {
+      "effectId": "points/heightGrid",
+      "change": "changed",
+      "commit": "edfa04dcfbecb4432c38b2ff93702307fcb77774",
+      "reason": "updated defaultProgram migration directive to revision 7"
+    },
+    {
+      "effectId": "render/meshRender",
+      "change": "changed",
+      "commit": "edfa04dcfbecb4432c38b2ff93702307fcb77774",
+      "reason": "updated defaultProgram migration directive to revision 7"
+    },
+    {
+      "effectId": "render/renderLandscape3d",
+      "change": "changed",
+      "commit": "edfa04dcfbecb4432c38b2ff93702307fcb77774",
+      "reason": "updated defaultProgram migration directive to revision 7"
     }
   ],
   "exportKinds": [
     [
       "classicNoisedeck/bitEffects",
-      "instance"
-    ],
-    [
-      "classicNoisedeck/caustic",
       "instance"
     ],
     [
@@ -3676,14 +3710,6 @@
       "instance"
     ],
     [
-      "classicNoisedeck/moodscape",
-      "instance"
-    ],
-    [
-      "classicNoisedeck/noise3d",
-      "instance"
-    ],
-    [
       "classicNoisedeck/shapeMixer",
       "class"
     ],
@@ -3694,10 +3720,6 @@
     [
       "classicNoisedeck/shapes3d",
       "class"
-    ],
-    [
-      "classicNoisedeck/splat",
-      "instance"
     ],
     [
       "filter/adjust",
@@ -4896,238 +4918,6 @@
           "general",
           "bit mask"
         ],
-        "tiling": "exact",
-        "loopLevel": "exact"
-      }
-    },
-    "classicNoisedeck/caustic": {
-      "id": "classicNoisedeck/caustic",
-      "namespace": {
-        "directory": "classicNoisedeck",
-        "declared": "classicNoisedeck"
-      },
-      "func": "caustic",
-      "starter": {
-        "manifest": true,
-        "loader": true
-      },
-      "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
-        "needsInputTex3d": false,
-        "is3dGenerator": false,
-        "is3dProcessor": false,
-        "volGeoParams": {
-          "volParam": null,
-          "geoParam": null
-        }
-      },
-      "classes": [
-        "Effect"
-      ],
-      "customMethods": [],
-      "passOrder": [
-        [
-          "render",
-          "caustic",
-          null
-        ]
-      ],
-      "ephemeral": {
-        "state": [],
-        "uniforms": []
-      },
-      "manifest": {
-        "description": "Dual-noise caustic pattern with reflect blend",
-        "glsl": {
-          "caustic": "combined"
-        },
-        "starter": true,
-        "tags": [
-          "noise"
-        ],
-        "wgsl": {
-          "caustic": 1
-        }
-      },
-      "attachments": [
-        "definition.js",
-        "glsl/caustic.glsl",
-        "help.md",
-        "wgsl/caustic.wgsl"
-      ],
-      "definition": {
-        "name": "Caustic",
-        "namespace": "classicNoisedeck",
-        "func": "caustic",
-        "description": "Dual-noise caustic pattern with reflect blend",
-        "tags": [
-          "noise"
-        ],
-        "globals": {
-          "interp": {
-            "type": "int",
-            "default": 10,
-            "choices": {
-              "constant": 0,
-              "linear": 1,
-              "hermite": 2,
-              "catmullRom3x3": 3,
-              "catmullRom4x4": 4,
-              "bSpline3x3": 5,
-              "bSpline4x4": 6,
-              "simplex": 10,
-              "sine": 11
-            },
-            "ui": {
-              "label": "noise type",
-              "control": "dropdown"
-            },
-            "define": "NOISE_TYPE"
-          },
-          "noiseScale": {
-            "type": "float",
-            "default": 85,
-            "min": 1,
-            "max": 200,
-            "ui": {
-              "label": "scale",
-              "control": "slider"
-            },
-            "uniform": "noiseScale"
-          },
-          "speed": {
-            "type": "float",
-            "default": 25,
-            "min": 0,
-            "max": 100,
-            "zero": 0,
-            "ui": {
-              "label": "speed",
-              "control": "slider"
-            },
-            "uniform": "speed"
-          },
-          "wrap": {
-            "type": "boolean",
-            "default": true,
-            "ui": {
-              "label": "wrap",
-              "control": "checkbox",
-              "enabledBy": {
-                "param": "interp",
-                "notIn": [
-                  10,
-                  11
-                ]
-              }
-            },
-            "uniform": "wrap"
-          },
-          "seed": {
-            "type": "int",
-            "default": 44,
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "seed",
-              "control": "slider"
-            },
-            "uniform": "seed"
-          },
-          "hueRotation": {
-            "type": "float",
-            "default": 180,
-            "min": 0,
-            "max": 360,
-            "ui": {
-              "label": "hue rotation",
-              "control": "slider",
-              "category": "color"
-            },
-            "uniform": "hueRotation"
-          },
-          "hueRange": {
-            "type": "float",
-            "default": 25,
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "hue range",
-              "control": "slider",
-              "category": "color"
-            },
-            "uniform": "hueRange"
-          },
-          "intensity": {
-            "type": "float",
-            "default": 0,
-            "min": -100,
-            "max": 100,
-            "ui": {
-              "label": "intensity",
-              "control": "slider",
-              "category": "color"
-            },
-            "uniform": "intensity"
-          }
-        },
-        "passes": [
-          {
-            "name": "render",
-            "program": "caustic",
-            "inputs": {},
-            "outputs": {
-              "fragColor": "outputTex"
-            }
-          }
-        ],
-        "uniformLayout": {
-          "resolution": {
-            "slot": 0,
-            "components": "xy"
-          },
-          "time": {
-            "slot": 0,
-            "components": "z"
-          },
-          "seed": {
-            "slot": 0,
-            "components": "w"
-          },
-          "noiseScale": {
-            "slot": 1,
-            "components": "y"
-          },
-          "speed": {
-            "slot": 1,
-            "components": "z"
-          },
-          "wrap": {
-            "slot": 1,
-            "components": "w"
-          },
-          "hueRotation": {
-            "slot": 2,
-            "components": "x"
-          },
-          "hueRange": {
-            "slot": 2,
-            "components": "y"
-          },
-          "intensity": {
-            "slot": 2,
-            "components": "z"
-          },
-          "tileOffset": {
-            "slot": 3,
-            "components": "xy"
-          },
-          "fullResolution": {
-            "slot": 3,
-            "components": "zw"
-          }
-        },
         "tiling": "exact",
         "loopLevel": "exact"
       }
@@ -7371,512 +7161,6 @@
         "loopLevel": "exact"
       }
     },
-    "classicNoisedeck/moodscape": {
-      "id": "classicNoisedeck/moodscape",
-      "namespace": {
-        "directory": "classicNoisedeck",
-        "declared": "classicNoisedeck"
-      },
-      "func": "moodscape",
-      "starter": {
-        "manifest": true,
-        "loader": true
-      },
-      "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
-        "needsInputTex3d": false,
-        "is3dGenerator": false,
-        "is3dProcessor": false,
-        "volGeoParams": {
-          "volParam": null,
-          "geoParam": null
-        }
-      },
-      "classes": [
-        "Effect"
-      ],
-      "customMethods": [],
-      "passOrder": [
-        [
-          "render",
-          "moodscape",
-          null
-        ]
-      ],
-      "ephemeral": {
-        "state": [],
-        "uniforms": []
-      },
-      "manifest": {
-        "description": "Refracted value noise with multiple color modes",
-        "glsl": {
-          "moodscape": "combined"
-        },
-        "starter": true,
-        "tags": [
-          "noise"
-        ],
-        "wgsl": {
-          "moodscape": 1
-        }
-      },
-      "attachments": [
-        "definition.js",
-        "glsl/moodscape.glsl",
-        "help.md",
-        "wgsl/moodscape.wgsl"
-      ],
-      "definition": {
-        "name": "Moodscape",
-        "namespace": "classicNoisedeck",
-        "func": "moodscape",
-        "description": "Refracted value noise with multiple color modes",
-        "tags": [
-          "noise"
-        ],
-        "globals": {
-          "interp": {
-            "type": "int",
-            "default": 10,
-            "choices": {
-              "constant": 0,
-              "linear": 1,
-              "hermite": 2,
-              "catmullRom3x3": 3,
-              "catmullRom4x4": 4,
-              "bSpline3x3": 5,
-              "bSpline4x4": 6,
-              "simplex": 10,
-              "sine": 11
-            },
-            "ui": {
-              "label": "noise type",
-              "control": "dropdown"
-            },
-            "define": "NOISE_TYPE"
-          },
-          "noiseScale": {
-            "type": "float",
-            "default": 85,
-            "min": 1,
-            "max": 200,
-            "ui": {
-              "label": "scale",
-              "control": "slider"
-            },
-            "uniform": "noiseScale"
-          },
-          "speed": {
-            "type": "float",
-            "default": 25,
-            "min": 0,
-            "max": 100,
-            "zero": 0,
-            "ui": {
-              "label": "speed",
-              "control": "slider"
-            },
-            "uniform": "speed"
-          },
-          "refractAmt": {
-            "type": "float",
-            "default": 5,
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "refract",
-              "control": "slider"
-            },
-            "uniform": "refractAmt"
-          },
-          "ridges": {
-            "type": "boolean",
-            "default": true,
-            "ui": {
-              "label": "ridges",
-              "control": "checkbox"
-            },
-            "uniform": "ridges"
-          },
-          "wrap": {
-            "type": "boolean",
-            "default": true,
-            "ui": {
-              "label": "wrap",
-              "control": "checkbox",
-              "enabledBy": {
-                "param": "interp",
-                "lt": 10
-              }
-            },
-            "uniform": "wrap"
-          },
-          "seed": {
-            "type": "int",
-            "default": 44,
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "seed",
-              "control": "slider"
-            },
-            "uniform": "seed"
-          },
-          "colorMode": {
-            "type": "int",
-            "default": 2,
-            "choices": {
-              "mono": 0,
-              "rgb": 1,
-              "hsv": 2,
-              "oklab": 3
-            },
-            "ui": {
-              "label": "color mode",
-              "control": "dropdown",
-              "category": "color"
-            },
-            "define": "COLOR_MODE"
-          },
-          "hueRotation": {
-            "type": "float",
-            "default": 180,
-            "min": 0,
-            "max": 360,
-            "ui": {
-              "label": "hue rotation",
-              "control": "slider",
-              "category": "color",
-              "enabledBy": {
-                "param": "colorMode",
-                "neq": 0
-              }
-            },
-            "uniform": "hueRotation"
-          },
-          "hueRange": {
-            "type": "float",
-            "default": 25,
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "hue range",
-              "control": "slider",
-              "category": "color",
-              "enabledBy": {
-                "param": "colorMode",
-                "eq": 2
-              }
-            },
-            "uniform": "hueRange"
-          },
-          "intensity": {
-            "type": "float",
-            "default": 0,
-            "min": -100,
-            "max": 100,
-            "ui": {
-              "label": "intensity",
-              "control": "slider",
-              "category": "color"
-            },
-            "uniform": "intensity"
-          }
-        },
-        "passes": [
-          {
-            "name": "render",
-            "program": "moodscape",
-            "inputs": {},
-            "outputs": {
-              "fragColor": "outputTex"
-            }
-          }
-        ],
-        "uniformLayout": {
-          "resolution": {
-            "slot": 0,
-            "components": "xy"
-          },
-          "time": {
-            "slot": 0,
-            "components": "z"
-          },
-          "seed": {
-            "slot": 0,
-            "components": "w"
-          },
-          "noiseScale": {
-            "slot": 1,
-            "components": "y"
-          },
-          "speed": {
-            "slot": 1,
-            "components": "z"
-          },
-          "refractAmt": {
-            "slot": 1,
-            "components": "w"
-          },
-          "ridges": {
-            "slot": 2,
-            "components": "x"
-          },
-          "wrap": {
-            "slot": 2,
-            "components": "y"
-          },
-          "hueRotation": {
-            "slot": 2,
-            "components": "w"
-          },
-          "hueRange": {
-            "slot": 3,
-            "components": "x"
-          },
-          "intensity": {
-            "slot": 3,
-            "components": "y"
-          },
-          "tileOffset": {
-            "slot": 4,
-            "components": "xy"
-          },
-          "fullResolution": {
-            "slot": 4,
-            "components": "zw"
-          }
-        },
-        "tiling": "exact",
-        "loopLevel": "exact"
-      }
-    },
-    "classicNoisedeck/noise3d": {
-      "id": "classicNoisedeck/noise3d",
-      "namespace": {
-        "directory": "classicNoisedeck",
-        "declared": "classicNoisedeck"
-      },
-      "func": "noise3d",
-      "starter": {
-        "manifest": true,
-        "loader": true
-      },
-      "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
-        "needsInputTex3d": false,
-        "is3dGenerator": false,
-        "is3dProcessor": false,
-        "volGeoParams": {
-          "volParam": null,
-          "geoParam": null
-        }
-      },
-      "classes": [
-        "Effect"
-      ],
-      "customMethods": [],
-      "passOrder": [
-        [
-          "render",
-          "noise3d",
-          null
-        ]
-      ],
-      "ephemeral": {
-        "state": [],
-        "uniforms": []
-      },
-      "manifest": {
-        "description": "3D noise volumes",
-        "glsl": {
-          "noise3d": "combined"
-        },
-        "starter": true,
-        "tags": [
-          "3d",
-          "noise"
-        ],
-        "wgsl": {
-          "noise3d": 1
-        }
-      },
-      "attachments": [
-        "definition.js",
-        "glsl/noise3d.glsl",
-        "help.md",
-        "wgsl/noise3d.wgsl"
-      ],
-      "definition": {
-        "name": "Noise3d",
-        "namespace": "classicNoisedeck",
-        "func": "noise3d",
-        "description": "3D noise volumes",
-        "tags": [
-          "3d",
-          "noise"
-        ],
-        "globals": {
-          "type": {
-            "type": "int",
-            "default": 12,
-            "define": "NOISE_TYPE",
-            "choices": {
-              "cubes": 50,
-              "simplex": 12,
-              "sine": 30,
-              "spheres": 40,
-              "wavyPlanes": 60,
-              "wavyPlaneLower": 61,
-              "wavyPlaneUpper": 62
-            },
-            "ui": {
-              "label": "noise type",
-              "control": "dropdown"
-            }
-          },
-          "ridges": {
-            "type": "boolean",
-            "default": false,
-            "uniform": "ridges",
-            "ui": {
-              "label": "ridges",
-              "control": "checkbox",
-              "enabledBy": {
-                "param": "type",
-                "eq": 12
-              }
-            }
-          },
-          "seed": {
-            "type": "int",
-            "default": 1,
-            "uniform": "seed",
-            "min": 1,
-            "max": 100,
-            "ui": {
-              "label": "seed",
-              "control": "slider",
-              "enabledBy": {
-                "param": "type",
-                "neq": 50
-              }
-            }
-          },
-          "speed": {
-            "type": "int",
-            "default": 1,
-            "uniform": "speed",
-            "min": -10,
-            "max": 10,
-            "zero": 0,
-            "randMin": -2,
-            "randMax": 2,
-            "ui": {
-              "label": "speed",
-              "control": "slider"
-            }
-          },
-          "scale": {
-            "type": "float",
-            "default": 25,
-            "uniform": "scale",
-            "min": 1,
-            "max": 100,
-            "ui": {
-              "label": "scale",
-              "control": "slider",
-              "category": "transform"
-            }
-          },
-          "offsetX": {
-            "type": "float",
-            "default": 0,
-            "uniform": "offsetX",
-            "min": -100,
-            "max": 100,
-            "ui": {
-              "label": "offset x",
-              "control": "slider",
-              "category": "transform"
-            }
-          },
-          "offsetY": {
-            "type": "float",
-            "default": 0,
-            "uniform": "offsetY",
-            "min": -100,
-            "max": 100,
-            "ui": {
-              "label": "offset y",
-              "control": "slider",
-              "category": "transform"
-            }
-          },
-          "colorMode": {
-            "type": "int",
-            "default": 6,
-            "uniform": "colorMode",
-            "choices": {
-              "depthMap": 8,
-              "hsv": 6,
-              "mono": 0,
-              "surfaceNormal": 7
-            },
-            "ui": {
-              "label": "color mode",
-              "control": "dropdown",
-              "category": "color"
-            }
-          },
-          "hueRotation": {
-            "type": "float",
-            "default": 0,
-            "uniform": "hueRotation",
-            "min": 0,
-            "max": 360,
-            "ui": {
-              "label": "hue rotate",
-              "control": "slider",
-              "category": "color",
-              "enabledBy": {
-                "param": "colorMode",
-                "eq": 6
-              }
-            }
-          },
-          "hueRange": {
-            "type": "float",
-            "default": 10,
-            "uniform": "hueRange",
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "hue range",
-              "control": "slider",
-              "category": "color",
-              "enabledBy": {
-                "param": "colorMode",
-                "eq": 6
-              }
-            }
-          }
-        },
-        "passes": [
-          {
-            "name": "render",
-            "program": "noise3d",
-            "inputs": {},
-            "outputs": {
-              "fragColor": "outputTex"
-            }
-          }
-        ],
-        "tiling": "exact"
-      }
-    },
     "classicNoisedeck/shapeMixer": {
       "id": "classicNoisedeck/shapeMixer",
       "namespace": {
@@ -9531,326 +8815,6 @@
         ],
         "tiling": "none",
         "tilingReason": "triplanar-maps the full input texture across 3D surface coordinates when texture weight is active"
-      }
-    },
-    "classicNoisedeck/splat": {
-      "id": "classicNoisedeck/splat",
-      "namespace": {
-        "directory": "classicNoisedeck",
-        "declared": "classicNoisedeck"
-      },
-      "func": "splat",
-      "starter": {
-        "manifest": false,
-        "loader": false
-      },
-      "derived": {
-        "hasTexSurfaceParam": false,
-        "hasExplicitTexParam": false,
-        "needsInputTex3d": false,
-        "is3dGenerator": false,
-        "is3dProcessor": false,
-        "volGeoParams": {
-          "volParam": null,
-          "geoParam": null
-        }
-      },
-      "classes": [
-        "Effect"
-      ],
-      "customMethods": [],
-      "passOrder": [
-        [
-          "render",
-          "splat",
-          null
-        ]
-      ],
-      "ephemeral": {
-        "state": [],
-        "uniforms": []
-      },
-      "manifest": {
-        "description": "Splatter paint effect",
-        "glsl": {
-          "splat": "combined"
-        },
-        "starter": false,
-        "tags": [
-          "noise"
-        ],
-        "wgsl": {
-          "splat": 1
-        }
-      },
-      "attachments": [
-        "definition.js",
-        "glsl/splat.glsl",
-        "help.md",
-        "wgsl/splat.wgsl"
-      ],
-      "definition": {
-        "name": "Splat",
-        "namespace": "classicNoisedeck",
-        "func": "splat",
-        "description": "Splatter paint effect",
-        "tags": [
-          "noise"
-        ],
-        "globals": {
-          "enabled": {
-            "type": "boolean",
-            "default": true,
-            "uniform": "enabled",
-            "ui": {
-              "label": "splats",
-              "control": "checkbox"
-            }
-          },
-          "mode": {
-            "type": "int",
-            "default": 2,
-            "uniform": "mode",
-            "choices": {
-              "color": 0,
-              "displace": 1,
-              "invert": 2,
-              "negative": 3
-            },
-            "ui": {
-              "label": "splat mode",
-              "control": "dropdown",
-              "enabledBy": {
-                "param": "enabled",
-                "eq": true
-              }
-            }
-          },
-          "scale": {
-            "type": "float",
-            "default": 3,
-            "uniform": "scale",
-            "min": 1,
-            "max": 5,
-            "ui": {
-              "label": "splat scale",
-              "control": "slider",
-              "enabledBy": {
-                "param": "enabled",
-                "eq": true
-              }
-            }
-          },
-          "seed": {
-            "type": "int",
-            "default": 1,
-            "uniform": "seed",
-            "min": 1,
-            "max": 100,
-            "ui": {
-              "label": "splat seed",
-              "control": "slider",
-              "enabledBy": {
-                "param": "enabled",
-                "eq": true
-              }
-            }
-          },
-          "color": {
-            "type": "color",
-            "default": [
-              1,
-              1,
-              1
-            ],
-            "uniform": "color",
-            "ui": {
-              "label": "splat color",
-              "control": "color",
-              "enabledBy": {
-                "and": [
-                  {
-                    "param": "enabled",
-                    "eq": true
-                  },
-                  {
-                    "param": "mode",
-                    "eq": 0
-                  }
-                ]
-              }
-            }
-          },
-          "cutoff": {
-            "type": "float",
-            "default": 25,
-            "uniform": "cutoff",
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "splat cutoff",
-              "control": "slider",
-              "enabledBy": {
-                "param": "enabled",
-                "eq": true
-              }
-            }
-          },
-          "speed": {
-            "type": "int",
-            "default": 1,
-            "uniform": "speed",
-            "min": 0,
-            "max": 5,
-            "ui": {
-              "label": "splat speed",
-              "control": "slider",
-              "enabledBy": {
-                "param": "enabled",
-                "eq": true
-              }
-            }
-          },
-          "useSpecks": {
-            "type": "boolean",
-            "default": true,
-            "uniform": "useSpecks",
-            "ui": {
-              "label": "specks",
-              "control": "checkbox",
-              "category": "specks"
-            }
-          },
-          "speckMode": {
-            "type": "int",
-            "default": 0,
-            "uniform": "speckMode",
-            "choices": {
-              "color": 0,
-              "displace": 1,
-              "invert": 2,
-              "negative": 3
-            },
-            "ui": {
-              "label": "speck mode",
-              "control": "dropdown",
-              "category": "specks",
-              "enabledBy": {
-                "param": "useSpecks",
-                "eq": true
-              }
-            }
-          },
-          "speckScale": {
-            "type": "float",
-            "default": 5,
-            "uniform": "speckScale",
-            "min": 1,
-            "max": 5,
-            "ui": {
-              "label": "speck scale",
-              "control": "slider",
-              "category": "specks",
-              "enabledBy": {
-                "param": "useSpecks",
-                "eq": true
-              }
-            }
-          },
-          "speckSeed": {
-            "type": "int",
-            "default": 1,
-            "uniform": "speckSeed",
-            "inheritsSeed": true,
-            "min": 1,
-            "max": 100,
-            "ui": {
-              "label": "speck seed",
-              "control": "slider",
-              "category": "specks",
-              "enabledBy": {
-                "param": "useSpecks",
-                "eq": true
-              }
-            }
-          },
-          "speckColor": {
-            "type": "color",
-            "default": [
-              0.8,
-              0.8,
-              0.8
-            ],
-            "uniform": "speckColor",
-            "ui": {
-              "label": "speck color",
-              "control": "color",
-              "category": "specks",
-              "enabledBy": {
-                "and": [
-                  {
-                    "param": "useSpecks",
-                    "eq": true
-                  },
-                  {
-                    "param": "speckMode",
-                    "eq": 0
-                  }
-                ]
-              }
-            }
-          },
-          "speckCutoff": {
-            "type": "float",
-            "default": 70,
-            "uniform": "speckCutoff",
-            "min": 0,
-            "max": 100,
-            "ui": {
-              "label": "speck cutoff",
-              "control": "slider",
-              "category": "specks",
-              "enabledBy": {
-                "param": "useSpecks",
-                "eq": true
-              }
-            }
-          },
-          "speckSpeed": {
-            "type": "int",
-            "default": 1,
-            "uniform": "speckSpeed",
-            "min": 0,
-            "max": 5,
-            "ui": {
-              "label": "speck speed",
-              "control": "slider",
-              "category": "specks",
-              "enabledBy": {
-                "param": "useSpecks",
-                "eq": true
-              }
-            }
-          }
-        },
-        "passes": [
-          {
-            "name": "render",
-            "program": "splat",
-            "inputs": {
-              "inputTex": "inputTex"
-            },
-            "uniforms": {
-              "splatColor": "color"
-            },
-            "outputs": {
-              "fragColor": "outputTex"
-            }
-          }
-        ],
-        "tiling": "none",
-        "tilingReason": "displaces input sampling by resolution-proportional UV offsets",
-        "loopLevel": "exact"
       }
     },
     "filter/adjust": {
@@ -34970,7 +33934,7 @@
           "source",
           "terrain"
         ],
-        "defaultProgram": "search synth, points, render\nmigration 6\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)",
+        "defaultProgram": "search synth, points, render\nmigration 7\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nperlin(scale: 35, colorMode: rgb)\n  .write(o1)\n\nperlin(scale: 22, octaves: 4, colorMode: mono)\n  .write(o2)\n\nsolid()\n  .pointsEmit(stateSize: x256)\n  .heightGrid(heightTex: read(o2), diffuseTex: read(o1), heightScale: 25)\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(31.512679, 0, 0), translation: vec3(0, -0.3, 0.55), zoom: 0.8, focalDistance: 1.625, sizeDistance: 3.75, brightnessDistance: 4.5, pointSize: 2, density: 100, intensity: 0, inputIntensity: 0, depositOpacity: 65, aperture: 1.5)\n  .write(o0)\n\nrender(o0)",
         "tiling": "none",
         "tilingReason": "reads and writes shared particle state buffers"
       }
@@ -37232,7 +36196,7 @@
           }
         ],
         "textures": {},
-        "defaultProgram": "search render\nmigration 6\ncamera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nmeshLoader()\n  .meshRender(offset: vec3(0.35, 0.2, 0), rotation: vec3(-20, 30, 0), translation: vec3(0, 0, 0), zoom: 1, specularIntensity: 0.5, shininess: 16)\n  .write(o0)",
+        "defaultProgram": "search render\nmigration 7\ncamera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nmeshLoader()\n  .meshRender(offset: vec3(0.35, 0.2, 0), rotation: vec3(-20, 30, 0), translation: vec3(0, 0, 0), zoom: 1, specularIntensity: 0.5, shininess: 16)\n  .write(o0)",
         "tiling": "none",
         "tilingReason": "reads shared mesh buffers and rasterizes triangles across the full frame",
         "cooperatingGroups": [
@@ -40638,7 +39602,7 @@
         },
         "outputTex3d": "inputTex3d",
         "outputGeo": "screenGeoBuffer",
-        "defaultProgram": "search synth, synth3d, render\nmigration 6\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), colorTex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
+        "defaultProgram": "search synth, synth3d, render\nmigration 7\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), colorTex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
         "tiling": "exact",
         "loopLevel": "exact"
       }
