@@ -36,8 +36,7 @@ const glslSources = fs.readdirSync(effectsDir, { withFileTypes: true })
 
 // The effects whose prng() folds the sign of each component.
 const prngEffects = [
-    'classicNoisedeck/caustic', 'classicNoisedeck/cellNoise', 'classicNoisedeck/moodscape',
-    'classicNoisedeck/noise3d', 'classicNoisedeck/splat',
+    'classicNoisedeck/cellNoise',
     'filter/corrupt', 'filter/lensWarp', 'filter/warp', 'mixer/cellSplit',
     'synth/cell', 'synth/gabor', 'synth/gradient', 'synth/noise', 'synth/perlin', 'synth/shape',
 ]

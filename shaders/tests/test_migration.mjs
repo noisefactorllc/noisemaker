@@ -136,7 +136,7 @@ test('only the rules after a program\'s revision run, and the directive takes th
 })
 
 test('MIGRATION_REVISION is the highest entry revision, the entries are frozen, and both entry points export the module', () => {
-    assert.equal(MIGRATION_REVISION, 6)
+    assert.equal(MIGRATION_REVISION, 7)
     assert.equal(Math.max(...MIGRATION_ENTRIES.map(e => e.revision)), MIGRATION_REVISION)
     assert.ok(Object.isFrozen(MIGRATION_ENTRIES) && MIGRATION_ENTRIES.every(Object.isFrozen))
     for (const index of [langIndex, engineIndex]) {
@@ -738,7 +738,7 @@ test('revision 5 fails renderLit3d migration under M3 for bound or origin-interi
         ['midi component', 'search synth3d, render\nnoise3d().renderLit3d(cameraPosition: vec3(0, midi(channel: 1), 1)).write(o0)\nrender(o0)'],
         ['audio component', 'search synth3d, render\nnoise3d().renderLit3d(cameraPosition: vec3(0, 0.1425, audio(band: audioBand.low))).write(o0)\nrender(o0)'],
         ['origin interior position', 'search synth3d, render\nnoise3d().renderLit3d(cameraPosition: [0, 0, 0]).write(o0)\nrender(o0)'],
-        ['combined with earlier revision rules', 'search synth, classicNoisedeck, synth3d, render\nnoise().kaleido().write(o1)\nnoise3d().renderLit3d(cameraPosition: vec3(osc(), 0.1425, 1)).write(o0)\nrender(o0)']
+        ['combined with earlier revision rules', 'search synth, synth3d, classicNoisedeck, render\nnoise().kaleido().write(o1)\nnoise3d().renderLit3d(cameraPosition: vec3(osc(), 0.1425, 1)).write(o0)\nrender(o0)']
     ]
     for (const [label, src] of casesToFail) {
         const res = migrate(src)
@@ -937,5 +937,119 @@ test('revision 6 fails classicNoisedeck/noise migration under M3 for unsupported
         assert.ok(failed, `${label}: report must include an M3 failure`)
         assert.equal(failed.effect, 'classicNoisedeck/noise')
         assert.equal(failed.input, expectedInput)
+    }
+})
+
+// ----------------------------------------- Revision 7: retired classic effects
+
+test('revision 7 gives each retired classicNoisedeck effect the shaders 1 pragma with no other rewrites', () => {
+    const cases = [
+        [
+            'classicNoisedeck/caustic',
+            'search classicNoisedeck\ncaustic().write(o0)\nrender(o0)',
+        ],
+        [
+            'classicNoisedeck/moodscape',
+            'search classicNoisedeck\nmoodscape().write(o0)\nrender(o0)',
+        ],
+        [
+            'classicNoisedeck/noise3d',
+            'search classicNoisedeck, synth3d\nnoise3d(seed: 1).write(o0)\nrender(o0)',
+        ],
+        [
+            'classicNoisedeck/splat',
+            'search synth, classicNoisedeck\nnoise(seed: 1, scaleX: 50, scaleY: 50).splat().write(o0)\nrender(o0)',
+        ],
+    ]
+
+    for (const [effectId, src] of cases) {
+        const res = migrate(src)
+        const expected = src.replace(/^(search[^\n]*\n)/, '$1shaders 1\n')
+        assert.equal(res.source, expected, `${effectId}: must insert shaders 1 after search and change nothing else`)
+        assert.equal(res.changed, true, `${effectId}: changed must be true`)
+        assert.deepEqual(res.revision, { from: 0, to: 0 }, `${effectId}: revision stays 0 when pragma is added`)
+        assert.doesNotMatch(res.source, /^\s*migration\s+\d/m, `${effectId}: must not write migration directive`)
+        assert.ok(
+            res.report.some(e => e.kind === 'pragma' && e.version === '1' && e.effect === effectId),
+            `${effectId}: report must name retired effect`,
+        )
+        const again = migrate(res.source)
+        assert.equal(again.changed, false, `${effectId}: second migrate() must be a no-op`)
+        assert.equal(again.source, res.source)
+    }
+
+    // Pragma-first: even when a program also has 3D camera, moved effects, discrete float ints,
+    // renamed input textures, and classicNoisedeck/noise, NO other rule runs.
+    const combined = [
+        'search classicNoisedeck, synth, render, mixer',
+        'noise(xScale: 10, yScale: 20, speed: 1.6).kaleido(sides: 6).splat().write(o1)',
+        'noise().pointsRender(viewMode: perspective, rotateX: 1, posX: 4).blendMode(tex: read(o1)).write(o0)',
+        'render(o0)',
+    ].join('\n')
+    const combinedRes = migrate(combined)
+    assert.equal(
+        combinedRes.source,
+        combined.replace(/^(search[^\n]*\n)/, '$1shaders 1\n'),
+        'pragma-first must apply no camera, move, int, inputTexture, or merge rules',
+    )
+    assert.equal(combinedRes.changed, true)
+    assert.deepEqual(combinedRes.revision, { from: 0, to: 0 })
+
+    // A program calling two retired effects receives one shaders 1 line and both effects in the report.
+    const twoRetired = [
+        'search classicNoisedeck, synth',
+        'caustic().write(o1)',
+        'noise3d(seed: 2).splat().write(o0)',
+        'render(o0)',
+    ].join('\n')
+    const twoRes = migrate(twoRetired)
+    assert.equal(twoRes.source, twoRetired.replace(/^(search[^\n]*\n)/, '$1shaders 1\n'))
+    assert.equal(twoRes.source.match(/^shaders 1$/gm)?.length, 1, 'exactly one shaders 1 directive')
+    const reportedEffects = new Set(twoRes.report.filter(e => e.kind === 'pragma').map(e => e.effect))
+    assert.deepEqual(
+        [...reportedEffects].sort(),
+        ['classicNoisedeck/caustic', 'classicNoisedeck/noise3d', 'classicNoisedeck/splat'],
+    )
+})
+
+test('revision 7 keeps synth3d/noise3d on 2.x and catches from(classicNoisedeck, noise3d())', () => {
+    // synth3d first in search resolves bare noise3d() to synth3d/noise3d (NOT retired).
+    const core3d = 'search synth3d, classicNoisedeck, render\nnoise3d(seed: 1).render3d().write(o0)\nrender(o0)'
+    const coreRes = migrate(core3d)
+    assert.equal(coreRes.changed, true)
+    assert.equal(coreRes.revision.to, MIGRATION_REVISION)
+    assert.doesNotMatch(coreRes.source, /^shaders 1$/m)
+    assert.match(coreRes.source, new RegExp(`^migration ${MIGRATION_REVISION}$`, 'm'))
+
+    // Explicit from(synth3d, noise3d()) even when classicNoisedeck is first in search stays on 2.x.
+    const explicitCore = 'search classicNoisedeck, synth3d, render\nfrom(synth3d, noise3d(seed: 1)).render3d().write(o0)\nrender(o0)'
+    const explicitCoreRes = migrate(explicitCore)
+    assert.equal(explicitCoreRes.revision.to, MIGRATION_REVISION)
+    assert.doesNotMatch(explicitCoreRes.source, /^shaders 1$/m)
+
+    // Explicit from(classicNoisedeck, noise3d()) even when synth3d is first in search gets shaders 1.
+    const explicitClassic = 'search synth3d, render\nfrom(classicNoisedeck, noise3d(seed: 1)).write(o0)\nrender(o0)'
+    const explicitClassicRes = migrate(explicitClassic)
+    assert.equal(explicitClassicRes.source, explicitClassic.replace(/^(search[^\n]*\n)/, '$1shaders 1\n'))
+    assert.deepEqual(explicitClassicRes.revision, { from: 0, to: 0 })
+    assert.ok(explicitClassicRes.report.some(e => e.kind === 'pragma' && e.effect === 'classicNoisedeck/noise3d'))
+})
+
+test('revision 7 fails migration under M3 when a program with an earlier 2.x migration marker calls a retired effect', () => {
+    const cases = [
+        ['classicNoisedeck/caustic', 'search classicNoisedeck\nmigration 1\ncaustic().write(o0)\nrender(o0)', 1],
+        ['classicNoisedeck/moodscape', 'search classicNoisedeck\nmigration 3\nmoodscape().write(o0)\nrender(o0)', 3],
+        ['classicNoisedeck/noise3d', 'search classicNoisedeck\nmigration 5\nnoise3d().write(o0)\nrender(o0)', 5],
+        ['classicNoisedeck/splat', 'search synth, classicNoisedeck\nmigration 6\nnoise().splat().write(o0)\nrender(o0)', 6],
+    ]
+    for (const [effectId, src, rev] of cases) {
+        const res = migrate(src)
+        assert.equal(res.source, src, `${effectId}: original program must be preserved verbatim`)
+        assert.equal(res.changed, false, `${effectId}: changed must be false`)
+        assert.deepEqual(res.revision, { from: rev, to: rev }, `${effectId}: revision must not advance`)
+        assert.doesNotMatch(res.source, /^shaders 1$/m, `${effectId}: must not add shaders 1`)
+        const failed = res.report.find(e => e.kind === 'failed')
+        assert.ok(failed, `${effectId}: report must include an M3 failure entry`)
+        assert.equal(failed.effect, effectId, `${effectId}: failure entry must name the retired effect`)
     }
 })

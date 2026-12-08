@@ -231,7 +231,7 @@
     },
     "outputTex3d": "inputTex3d",
     "outputGeo": "screenGeoBuffer",
-    "defaultProgram": "search synth, synth3d, render\nmigration 6\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), colorTex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
+    "defaultProgram": "search synth, synth3d, render\nmigration 7\ncamera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)\n\nnoise(scaleX: 90, scaleY: 90, colorMode: mono, speed: 0).write(o1)\ngradient(type: fourCorners, color1: #006e94, color2: #24e4ff, color3: #bcff46, color4: #efffff).write(o2)\nheightmap3d(heightTex: read(o1), colorTex: read(o2)).renderLandscape3d(rotation: vec3(44.11775, 324.294112, 330.596648), translation: vec3(0, 0, -1), zoom: 1.12, lightDirection: vec3(-0.4, 0.85, 0.6), panY: -0.31, viewMode: perspective).write(o0)\nrender(o0)",
     "capabilities": [
         {
             "id": "noisemaker/program-camera",

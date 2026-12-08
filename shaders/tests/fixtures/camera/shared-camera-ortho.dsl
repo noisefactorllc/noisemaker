@@ -10,7 +10,7 @@
 // - o3: the particles, as in shared-camera.dsl. Their grid is at -10 agent
 //   units in Y, outside the 0 to 1 range that ortho mode treats as 2D.
 search synth, synth3d, points, render
-migration 6
+migration 7
 
 camera(pos: [0, 0, 3], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
 

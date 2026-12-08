@@ -21,7 +21,10 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
         'synth/navierStokes', 'synth/reactionDiffusion', 'synth/remap', 'synth/solid',
         'synth3d/heightmap3d',
     ])
-    assert.deepEqual(retiredIds, ['classicNoisedeck/noise'])
+    assert.deepEqual(retiredIds, [
+        'classicNoisedeck/caustic', 'classicNoisedeck/moodscape', 'classicNoisedeck/noise',
+        'classicNoisedeck/noise3d', 'classicNoisedeck/splat',
+    ])
     assert.deepEqual(movedIds, {
         'filter/cellRefract': 'classicNoisedeck/cellRefract', 'filter/kaleido': 'classicNoisedeck/kaleido',
         'filter/refract': 'classicNoisedeck/refract', 'mixer/coalesce': 'classicNoisedeck/coalesce',

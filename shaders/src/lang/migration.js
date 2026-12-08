@@ -158,7 +158,8 @@ const RULES = Object.freeze({
     discreteInts: (text) => migrateDiscreteInts(text),
     inputTextures: (text, context) => migrateInputTextures(text, context),
     meshAndLitCamera: (text) => migrateMeshAndLitCamera(text),
-    mergeClassicNoise: (text) => migrateMergeClassicNoise(text)
+    mergeClassicNoise: (text) => migrateMergeClassicNoise(text),
+    retireClassicEffects: (text, context) => migrateRetireClassicEffects(text, context)
 })
 
 // ------------------------------------------------------------------ migrate
@@ -194,12 +195,15 @@ export function migrate(source, options = {}) {
 
     let text = source
     const report = []
-    const rules = entries.filter(e => e.kind === 'rule' && e.revision > from)
-        .sort((a, b) => a.revision - b.revision)
+    const applicable = entries.filter(e => e.kind === 'rule' && e.revision > from)
+    const rules = [
+        ...applicable.filter(e => e.pragmaFirst === true).sort((a, b) => a.revision - b.revision),
+        ...applicable.filter(e => e.pragmaFirst !== true).sort((a, b) => a.revision - b.revision)
+    ]
     for (const rule of rules) {
         const apply = rule.apply ?? RULES[rule.name]
         if (!apply) throw new Error(`no migration rule named '${rule.name}'`)
-        const result = apply(text, { entries, revision: rule.revision })
+        const result = apply(text, { entries, revision: rule.revision, from })
         report.push(...result.report)
         text = result.source
         if (result.pragma) {
@@ -324,6 +328,14 @@ export function writeMigrationDirective(source, revision = MIGRATION_REVISION) {
     const at = lineEndAfter(source, tokens[anchor].position.end)
     if (at === -1) return `${source}\nmigration ${revision}\n`
     return `${source.slice(0, at)}migration ${revision}\n${source.slice(at)}`
+}
+
+function writeShadersPragma(source, version = '1') {
+    const header = readHeader(source)
+    if (!header.search) return `shaders ${version}\n${source}`
+    const at = lineEndAfter(source, header.tokens[header.search.last].position.end)
+    if (at === -1) return `${source}\nshaders ${version}\n`
+    return `${source.slice(0, at)}shaders ${version}\n${source.slice(at)}`
 }
 
 // ------------------------------------------------------------ source spans
@@ -3013,6 +3025,97 @@ function migrateMergeClassicNoise(text) {
     }
 
     return { source: applyEdits(parseable, edits, text, header), report }
+}
+
+// ---------------------------------------------- Revision 7: retired classic effects
+
+const RETIRED_CLASSIC_EFFECTS = new Set(['caustic', 'moodscape', 'noise3d', 'splat'])
+
+/**
+ * Give a 1.x program that calls a retired `classicNoisedeck` effect
+ * (`caustic`, `moodscape`, `noise3d`, or `splat`) the `shaders 1` directive
+ * without applying any other migration rule (revision 7, pragma-first).
+ *
+ * - Resolves bare `noise3d` against `search` order so `synth3d/noise3d` stays
+ *   on 2.x while `classicNoisedeck/noise3d` takes `shaders 1`.
+ * - A program that already carries an earlier 2.x `migration` marker (or a
+ *   non-1.x `shaders` pragma) cannot safely take `shaders 1` because it already
+ *   carries 2.x values: it fails migration under M3, preserving original bytes
+ *   and naming each retired effect in the report.
+ *
+ * @param {string} text
+ * @param {{from?: number}} [context]
+ * @returns {{source: string, report: object[], pragma?: boolean, failed?: boolean}}
+ */
+function migrateRetireClassicEffects(text, { from = 0 } = {}) {
+    const header = readHeader(text)
+    const parseable = parseableText(text, header)
+    let ast
+    try {
+        ast = parse(lex(parseable))
+    } catch {
+        return { source: text, report: [] }
+    }
+
+    const src = new Source(parseable)
+    const searchOrder = ast.namespace?.searchOrder ?? []
+    const classicIdx = searchOrder.indexOf('classicNoisedeck')
+    const synth3dIdx = searchOrder.indexOf('synth3d')
+    const hasCustomBeforeClassic = classicIdx !== -1 &&
+        searchOrder.slice(0, classicIdx).some(ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
+
+    const matches = []
+    walkWithLets(ast, (node, lets) => {
+        if (node.type !== 'Call' || !RETIRED_CLASSIC_EFFECTS.has(node.name)) return
+        const callIndex = src.indexAt(node.loc)
+        if (callIndex === undefined) return
+
+        if (node.namespace?.fromOverride || node.namespace?.explicit) {
+            if (node.namespace.name !== 'classicNoisedeck') return
+            matches.push({ effect: `classicNoisedeck/${node.name}`, line: node.loc?.line ?? 1 })
+            return
+        }
+
+        const prevTok = previousSignificant(src.tokens, callIndex)
+        const isChainHead = prevTok?.type !== 'DOT'
+        if (isChainHead && lets.has(node.name)) return
+        if (classicIdx === -1 || hasCustomBeforeClassic) return
+        if (node.name === 'noise3d' && synth3dIdx !== -1 && synth3dIdx < classicIdx) return
+
+        matches.push({ effect: `classicNoisedeck/${node.name}`, line: node.loc?.line ?? 1 })
+    })
+
+    if (!matches.length) return { source: text, report: [] }
+
+    const uniqueEffects = [...new Set(matches.map(m => m.effect))]
+    if (from > 0 || (header.pragma && !header.pragma.legacy)) {
+        const reason = from > 0
+            ? `carries earlier 2.x migration revision ${from}`
+            : `declares non-1.x pragma shaders ${header.pragma.version}`
+        return {
+            source: text,
+            failed: true,
+            report: matches.map(m => ({
+                kind: 'failed',
+                effect: m.effect,
+                line: m.line,
+                note: `Retired effect ${m.effect} cannot be given the shaders 1 pragma because the program ${reason}; the original program is preserved.`
+            }))
+        }
+    }
+
+    return {
+        source: writeShadersPragma(text, '1'),
+        pragma: true,
+        report: matches.map(m => ({
+            kind: 'pragma',
+            version: '1',
+            effect: m.effect,
+            effects: uniqueEffects,
+            line: m.line,
+            note: `Added shaders 1 pragma because the program calls retired effect ${m.effect}; no other migration rules were applied.`
+        }))
+    }
 }
 
 // A name that the camera rules cannot resolve to one let.

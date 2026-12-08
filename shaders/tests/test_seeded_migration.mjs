@@ -101,16 +101,40 @@ test('a corpus program unparses to stable text that keeps its values', () => {
 })
 
 test('pinned shaders 1.0.353 seeded program compiles and draws the exact 1.0.353 golden with full 2.x registry isolation', async () => {
-    // Ensure 2.x synth/noise and classicNoisedeck/splat are registered in 2.x globals.
-    for (const id of ['synth/noise', 'classicNoisedeck/splat']) {
-        const file = path.join(root, 'shaders/effects', id, 'definition.js')
+    // Register live 2.x synth/noise and a 2.x fixture with inheritsSeed on speckSeed
+    // to verify full 2.x vs 1.0.353 registry isolation across the shaders pragma boundary.
+    {
+        const file = path.join(root, 'shaders/effects/synth/noise/definition.js')
         const { default: exported } = await import(pathToFileURL(file))
         const instance = typeof exported === 'function' ? new exported() : exported
-        const namespace = id.slice(0, id.lastIndexOf('/'))
-        const choices = renderer.registerEffectWithRuntime({ namespace, name: instance.name, instance })
+        const choices = renderer.registerEffectWithRuntime({ namespace: 'synth', name: instance.name, instance })
         if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
-        if (namespace === 'synth') registerStarterOps([`${namespace}.${instance.func}`])
+        registerStarterOps(['synth.noise'])
     }
+    const v2SplatFixture = new Effect({
+        name: 'Splat',
+        namespace: 'classicNoisedeck',
+        func: 'splat',
+        globals: {
+            enabled: { type: 'boolean', default: true, uniform: 'enabled' },
+            mode: { type: 'int', default: 2, uniform: 'mode', choices: { color: 0, displace: 1, invert: 2, negative: 3 } },
+            scale: { type: 'float', default: 3, uniform: 'scale', min: 1, max: 5 },
+            seed: { type: 'int', default: 1, uniform: 'seed', min: 1, max: 100 },
+            color: { type: 'color', default: [1, 1, 1], uniform: 'color' },
+            cutoff: { type: 'float', default: 25, uniform: 'cutoff', min: 0, max: 100 },
+            speed: { type: 'int', default: 1, uniform: 'speed', min: 0, max: 5 },
+            useSpecks: { type: 'boolean', default: true, uniform: 'useSpecks' },
+            speckMode: { type: 'int', default: 0, uniform: 'speckMode', choices: { color: 0, displace: 1, invert: 2, negative: 3 } },
+            speckScale: { type: 'float', default: 5, uniform: 'speckScale', min: 1, max: 5 },
+            speckSeed: { type: 'int', default: 1, uniform: 'speckSeed', min: 1, max: 100, inheritsSeed: true },
+            speckColor: { type: 'color', default: [0.8, 0.8, 0.8], uniform: 'speckColor' },
+            speckCutoff: { type: 'float', default: 70, uniform: 'speckCutoff', min: 0, max: 100 },
+            speckSpeed: { type: 'int', default: 1, uniform: 'speckSpeed', min: 0, max: 5 },
+        },
+        passes: [{ name: 'main', program: 'splat', inputs: { inputTex: 'inputTex' }, outputs: { fragColor: 'outputTex' } }],
+    })
+    const fixtureChoices = renderer.registerEffectWithRuntime({ namespace: 'classicNoisedeck', name: 'Splat', instance: v2SplatFixture })
+    if (fixtureChoices && Object.keys(fixtureChoices).length > 0) await mergeIntoEnums(fixtureChoices)
 
     // Exact 1.0.353 (git 7c1ec227) definitions for synth/noise and classicNoisedeck/splat:
     // notably, 1.0.353 splat.speckSeed carries no `inheritsSeed`.

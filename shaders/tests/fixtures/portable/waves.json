@@ -4,7 +4,6 @@
   "added": {},
   "waves": {
     "A": [
-      "classicNoisedeck/noise3d",
       "filter/adjust",
       "filter/feedback",
       "filter/fibers",
@@ -205,18 +204,15 @@
     ],
     "D": [
       "classicNoisedeck/bitEffects",
-      "classicNoisedeck/caustic",
       "classicNoisedeck/cellNoise",
       "classicNoisedeck/colorLab",
       "classicNoisedeck/effects",
       "classicNoisedeck/fractal",
       "classicNoisedeck/glitch",
       "classicNoisedeck/lensDistortion",
-      "classicNoisedeck/moodscape",
       "classicNoisedeck/shapeMixer",
       "classicNoisedeck/shapes",
-      "classicNoisedeck/shapes3d",
-      "classicNoisedeck/splat"
+      "classicNoisedeck/shapes3d"
     ],
     "E": [
       "filter/scratches",

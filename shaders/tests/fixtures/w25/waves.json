@@ -3,8 +3,6 @@
   "through": "F",
   "scopeSets": {
     "noiseRange": [
-      "classicNoisedeck/moodscape",
-      "classicNoisedeck/noise3d",
       "filter/octaveWarp",
       "filter/reverb",
       "synth/curl",
@@ -15,19 +13,15 @@
     ],
     "looping": [
       "classicNoisedeck/bitEffects",
-      "classicNoisedeck/caustic",
       "classicNoisedeck/cellNoise",
       "classicNoisedeck/colorLab",
       "classicNoisedeck/effects",
       "classicNoisedeck/fractal",
       "classicNoisedeck/glitch",
       "classicNoisedeck/lensDistortion",
-      "classicNoisedeck/moodscape",
-      "classicNoisedeck/noise3d",
       "classicNoisedeck/shapeMixer",
       "classicNoisedeck/shapes",
       "classicNoisedeck/shapes3d",
-      "classicNoisedeck/splat",
       "filter/cellRefract",
       "filter/clouds",
       "filter/convolutionFeedback",
@@ -122,19 +116,15 @@
     "integerMath": {
       "effects": [
         "classicNoisedeck/bitEffects",
-        "classicNoisedeck/caustic",
         "classicNoisedeck/cellNoise",
         "classicNoisedeck/colorLab",
         "classicNoisedeck/effects",
         "classicNoisedeck/fractal",
         "classicNoisedeck/glitch",
         "classicNoisedeck/lensDistortion",
-        "classicNoisedeck/moodscape",
-        "classicNoisedeck/noise3d",
         "classicNoisedeck/shapeMixer",
         "classicNoisedeck/shapes",
         "classicNoisedeck/shapes3d",
-        "classicNoisedeck/splat",
         "filter/adjust",
         "filter/bloom",
         "filter/blur",
@@ -294,17 +284,13 @@
       ],
       "floatHashEffects": [
         "classicNoisedeck/bitEffects",
-        "classicNoisedeck/caustic",
         "classicNoisedeck/cellNoise",
         "classicNoisedeck/colorLab",
         "classicNoisedeck/effects",
         "classicNoisedeck/glitch",
-        "classicNoisedeck/moodscape",
-        "classicNoisedeck/noise3d",
         "classicNoisedeck/shapeMixer",
         "classicNoisedeck/shapes",
         "classicNoisedeck/shapes3d",
-        "classicNoisedeck/splat",
         "filter/cellRefract",
         "filter/corrupt",
         "filter/crt",
@@ -388,14 +374,6 @@
         {
           "effectId": "classicNoisedeck/bitEffects",
           "param": "tiles"
-        },
-        {
-          "effectId": "classicNoisedeck/caustic",
-          "param": "interp"
-        },
-        {
-          "effectId": "classicNoisedeck/caustic",
-          "param": "seed"
         },
         {
           "effectId": "classicNoisedeck/cellNoise",
@@ -530,34 +508,6 @@
           "param": "shape"
         },
         {
-          "effectId": "classicNoisedeck/moodscape",
-          "param": "colorMode"
-        },
-        {
-          "effectId": "classicNoisedeck/moodscape",
-          "param": "interp"
-        },
-        {
-          "effectId": "classicNoisedeck/moodscape",
-          "param": "seed"
-        },
-        {
-          "effectId": "classicNoisedeck/noise3d",
-          "param": "colorMode"
-        },
-        {
-          "effectId": "classicNoisedeck/noise3d",
-          "param": "seed"
-        },
-        {
-          "effectId": "classicNoisedeck/noise3d",
-          "param": "speed"
-        },
-        {
-          "effectId": "classicNoisedeck/noise3d",
-          "param": "type"
-        },
-        {
           "effectId": "classicNoisedeck/shapeMixer",
           "param": "animate"
         },
@@ -652,30 +602,6 @@
         {
           "effectId": "classicNoisedeck/shapes3d",
           "param": "spacing"
-        },
-        {
-          "effectId": "classicNoisedeck/splat",
-          "param": "mode"
-        },
-        {
-          "effectId": "classicNoisedeck/splat",
-          "param": "seed"
-        },
-        {
-          "effectId": "classicNoisedeck/splat",
-          "param": "speckMode"
-        },
-        {
-          "effectId": "classicNoisedeck/splat",
-          "param": "speckSeed"
-        },
-        {
-          "effectId": "classicNoisedeck/splat",
-          "param": "speckSpeed"
-        },
-        {
-          "effectId": "classicNoisedeck/splat",
-          "param": "speed"
         },
         {
           "effectId": "filter/adjust",
@@ -2313,19 +2239,15 @@
     },
     "coordinatesAndTiling": [
       "classicNoisedeck/bitEffects",
-      "classicNoisedeck/caustic",
       "classicNoisedeck/cellNoise",
       "classicNoisedeck/colorLab",
       "classicNoisedeck/effects",
       "classicNoisedeck/fractal",
       "classicNoisedeck/glitch",
       "classicNoisedeck/lensDistortion",
-      "classicNoisedeck/moodscape",
-      "classicNoisedeck/noise3d",
       "classicNoisedeck/shapeMixer",
       "classicNoisedeck/shapes",
       "classicNoisedeck/shapes3d",
-      "classicNoisedeck/splat",
       "filter/adjust",
       "filter/bloom",
       "filter/blur",
@@ -2531,11 +2453,8 @@
     ],
     "starters": [
       "classicNoisedeck/bitEffects",
-      "classicNoisedeck/caustic",
       "classicNoisedeck/cellNoise",
       "classicNoisedeck/fractal",
-      "classicNoisedeck/moodscape",
-      "classicNoisedeck/noise3d",
       "classicNoisedeck/shapes",
       "classicNoisedeck/shapes3d",
       "mixer/mashup",
@@ -3002,12 +2921,10 @@
     "dropdowns": {
       "effects": [
         "classicNoisedeck/bitEffects",
-        "classicNoisedeck/caustic",
         "classicNoisedeck/cellNoise",
         "classicNoisedeck/colorLab",
         "classicNoisedeck/effects",
         "classicNoisedeck/fractal",
-        "classicNoisedeck/moodscape",
         "classicNoisedeck/shapeMixer",
         "classicNoisedeck/shapes",
         "classicNoisedeck/shapes3d",
@@ -3045,11 +2962,6 @@
           "choiceCount": 14
         },
         {
-          "effectId": "classicNoisedeck/caustic",
-          "param": "interp",
-          "choiceCount": 9
-        },
-        {
           "effectId": "classicNoisedeck/cellNoise",
           "param": "palette",
           "choiceCount": 56
@@ -3073,11 +2985,6 @@
           "effectId": "classicNoisedeck/fractal",
           "param": "palette",
           "choiceCount": 56
-        },
-        {
-          "effectId": "classicNoisedeck/moodscape",
-          "param": "interp",
-          "choiceCount": 9
         },
         {
           "effectId": "classicNoisedeck/shapeMixer",

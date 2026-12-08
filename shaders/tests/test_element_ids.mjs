@@ -306,11 +306,16 @@ test('compile, unparse and recompile are lossless for every _id:', () => {
 })
 
 const corpus = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/tests/fixtures/wide-gamut/corpus.json'), 'utf8'))
+const deliveryMigrations = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/tests/fixtures/portable/delivery-migrations.json'), 'utf8'))
 const { MIGRATION_ENTRIES, migrate } = await import('../src/lang/migration.js')
+const { extractShadersPragma } = await import('../src/runtime/shaders-pragma.js')
 const EFFECT_RENAMES = new Map(
     MIGRATION_ENTRIES
         .filter(entry => (entry.kind === 'renameEffect' || entry.kind === 'mergeEffect') && entry.from !== entry.to)
         .map(entry => [entry.from.replace('.', '/'), entry.to.replace('.', '/')])
+)
+const RETIRED_TO_PRAGMA = new Set(
+    (deliveryMigrations.retiredReferenceIds || []).filter(id => !EFFECT_RENAMES.has(id))
 )
 const currentEffectId = id => {
     let current = id
@@ -321,10 +326,16 @@ const currentEffectId = id => {
     }
     return current
 }
+const usesRetiredPragmaEffect = entry => (entry.effects || []).some(id => RETIRED_TO_PRAGMA.has(id))
 const executionDsl = entry => (entry.effects || []).some(id => EFFECT_RENAMES.has(id)) ? migrate(entry.dsl).source : entry.dsl
-const corpusCases = corpus.cases.filter(entry => entry.case.endsWith('.json'))
+const allCorpusCases = corpus.cases.filter(entry => entry.case.endsWith('.json'))
     .map(entry => ({ id: entry.id, ...JSON.parse(fs.readFileSync(path.join(repoRoot, entry.case), 'utf8')) }))
     .filter(entry => typeof entry.dsl === 'string')
+const corpusCases = allCorpusCases.filter(entry => {
+    if (!usesRetiredPragmaEffect(entry)) return true
+    assert.equal(extractShadersPragma(migrate(entry.dsl).source), '1', `${entry.id}: retired effect case must migrate to shaders 1`)
+    return false
+})
 for (const entry of corpusCases) for (const id of entry.effects || []) await register(currentEffectId(id))
 
 const ID_OPS = new Set(['_read', '_read3d', '_write', '_write3d'])

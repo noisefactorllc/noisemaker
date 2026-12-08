@@ -6,11 +6,10 @@ import { drawU32, randFrom, randIntFrom } from '../src/lang/draws.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import { compileGraph } from '../src/runtime/compiler.js'
 import noise from '../effects/synth/noise/definition.js'
-import splat from '../effects/classicNoisedeck/splat/definition.js'
 import life from '../effects/points/life/definition.js'
 
 const renderer = new CanvasRenderer()
-for (const [namespace, name, instance] of [['synth', 'Noise', noise], ['classicNoisedeck', 'Splat', splat], ['points', 'Life', life]]) {
+for (const [namespace, name, instance] of [['synth', 'Noise', noise], ['points', 'Life', life]]) {
     const choices = renderer.registerEffectWithRuntime({ namespace, name, instance })
     if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
 }
@@ -57,13 +56,12 @@ test('an oscillator seed does not inherit', () => {
 
 test('parameters marked inheritsSeed inherit over their whole-number range', () => {
     assert.equal(life.globals.matrixSeed.inheritsSeed, true)
-    assert.equal(splat.globals.speckSeed.inheritsSeed, true)
-    const c = compile('search synth, classicNoisedeck\nseed 3\nnoise().splat().write(o0)')
-    const splatStep = c.plans[0].chain.find(s => s.op === 'classicNoisedeck.splat')
-    assert.ok(splatStep, JSON.stringify(c.diagnostics))
-    const { min, max } = splat.globals.speckSeed
-    assert.equal(splatStep.args.speckSeed, randIntFrom(drawU32(3, 'classicNoisedeck.splat@splat_1/speckSeed/inherit'), min, max))
-    assert.equal(splatStep.inheritedSeeds.speckSeed, true)
+    const c = compile('search synth, points\nseed 3\nnoise().life().write(o0)')
+    const lifeStep = c.plans[0].chain.find(s => s.op === 'points.life')
+    assert.ok(lifeStep, JSON.stringify(c.diagnostics))
+    const { min, max } = life.globals.matrixSeed
+    assert.equal(lifeStep.args.matrixSeed, randIntFrom(drawU32(3, 'points.life@life_1/matrixSeed/inherit'), min, max))
+    assert.equal(lifeStep.inheritedSeeds.matrixSeed, true)
 })
 
 test('the definition schema accepts inheritsSeed: true and nothing else', () => {

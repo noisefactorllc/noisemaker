@@ -302,3 +302,26 @@ test('pushSubsetIds is bounded and covers all affected cases and every pragma-is
         assert.ok(p3.pushSubsetSet.has(requiredId), `pushSubsetIds must include ${requiredId}`)
     }
 })
+
+test('migrate() produces the exact P3 shaders 1 pragma DSL for all four retired classicNoisedeck corpus fixtures', () => {
+    const p3 = loadP3Cases(REPO_ROOT)
+    const byId = new Map(p3.corpusCases.map((c) => [c.id, c]))
+    for (const [id, effectId] of [
+        ['parity/classicNoisedeck/caustic', 'classicNoisedeck/caustic'],
+        ['parity/classicNoisedeck/moodscape', 'classicNoisedeck/moodscape'],
+        ['parity/classicNoisedeck/noise3d', 'classicNoisedeck/noise3d'],
+        ['parity/classicNoisedeck/splat', 'classicNoisedeck/splat'],
+        ['basics/noise-3d', 'classicNoisedeck/noise3d'],
+    ]) {
+        const entry = byId.get(id)
+        assert.ok(entry, `missing P3 fixture ${id}`)
+        const migrated = migrate(entry.originalDsl)
+        assert.equal(migrated.changed, true, `${id}: migrate() must insert shaders 1`)
+        assert.equal(extractShadersPragma(migrated.source), '1', `${id}: must declare shaders 1`)
+        assert.equal(migrated.source, entry.pragmaDsl, `${id}: migrated source must match P3 pragma DSL byte-for-byte`)
+        assert.ok(
+            migrated.report.some((r) => r.kind === 'pragma' && r.effect === effectId),
+            `${id}: report must name ${effectId}`,
+        )
+    }
+})

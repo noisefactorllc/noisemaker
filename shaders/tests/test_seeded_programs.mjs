@@ -32,18 +32,18 @@ for (const id of ['filter/tint', 'mixer/blendMode', 'synth/noise', 'synth/solid'
 
 // The programs, in the order the file holds them.
 const PROGRAMS = [
-    ['ids-and-clashes', 'search synth, filter\nmigration 6\nseed 5\nnoise(scaleX: rand(1, 9), _id: "pond").tint(alpha: rand(), _id: "noise_2").write(o0)\nnoise(scaleX: rand(1, 9)).write(o1)\nnoise(_id: "pond").write(o2)\nrender(o0)'],
-    ['part-uses', 'search synth, filter\nmigration 6\nseed 5\npart edge {\n  let a = rand(0, 1)\n  .tint(alpha: a)\n}\nnoise().use(edge).write(o0)\nnoise().use(edge).write(o1)\nrender(o0)'],
-    ['part-use-pick', 'search synth, filter\nmigration 6\nseed 5\npart a1 {\n  .tint(alpha: rand())\n}\npart a2 {\n  .tint(alpha: 0.5)\n}\nnoise().use(pick(a1, a2)).write(o0)\nrender(o0)'],
-    ['part-use-seed-and-id', 'search synth, filter\nmigration 6\nseed 5\npart gen {\n  noise(scaleX: rand(1, 9)).write(o0)\n}\nuse(gen, _seed: 9)\nuse(gen, _id: "g")\nuse(gen)\nrender(o0)'],
-    ['part-with-maybe', 'search synth, filter\nmigration 6\nseed 8\npart scene {\n  let s = rand(1, 9)\n  noise(scaleX: s).write(o0)\n  maybe(0.5) {\n    noise(scaleY: s).write(o1)\n  }\n}\nuse(scene)\nuse(scene)\nrender(o0)'],
-    ['nested-use-with-id', 'search synth, filter\nmigration 6\nseed 5\npart inner {\n  .tint(alpha: rand(0, 1))\n}\npart outer {\n  .use(inner, _id: "x")\n}\nnoise().use(outer).write(o0)\nrender(o0)'],
-    ['maybe-in-chain', 'search synth, filter\nmigration 6\nseed 3\nnoise(scaleX: rand(1, 9)).maybe(0.5) {\n  .tint(alpha: rand())\n}.write(o0)\nmaybe(rand(0.2, 0.8)) {\n  noise(scaleY: rand(1, 9)).write(o1)\n}\nrender(o0)'],
-    ['if-branches', 'search synth, filter\nmigration 6\nseed 5\nif (chance(0.5)) {\n  noise(scaleX: rand(1, 9)).write(o0)\n} elif (chance(rand())) {\n  noise(scaleY: rand(1, 9)).write(o0)\n} else {\n  noise().tint(alpha: rand()).write(o0)\n}\nnoise().write(o1)\nrender(o1)'],
-    ['if-nested-in-maybe', 'search synth\nmigration 6\nseed 5\nmaybe(0.5) {\n  if (chance(0.3)) {\n    if (true) {\n      noise(scaleX: rand(1, 9)).write(o0)\n    }\n  }\n}\nif (randInt(0, 1)) {\n  noise().write(o1)\n}\nrender(o1)'],
-    ['if-in-part-instances', 'search synth\nmigration 6\nseed 5\npart scene {\n  if (chance(0.5)) {\n    noise(scaleX: rand(1, 9)).write(o0)\n  }\n}\nuse(scene)\nuse(scene)\nif (true) {\n  noise().write(o1)\n}\nrender(o1)'],
-    ['duplicate-id', 'search synth\nmigration 6\nseed 2\nnoise(scaleX: rand(1, 9), _id: "a").write(o0)\nnoise(scaleX: rand(1, 9), _id: "a").write(o1)\nrender(o0)'],
-    ['inherited-seeds-and-scopes', 'search synth\nmigration 6\nseed 4\nnoise().write(o0)\nnoise(_seed: 9).write(o1)\nnoise(seed: 3).write(o2)\nnoise(scaleX: rand(1, 9, seed: 12)).write(o3)\nrender(o0)']
+    ['ids-and-clashes', 'search synth, filter\nmigration 7\nseed 5\nnoise(scaleX: rand(1, 9), _id: "pond").tint(alpha: rand(), _id: "noise_2").write(o0)\nnoise(scaleX: rand(1, 9)).write(o1)\nnoise(_id: "pond").write(o2)\nrender(o0)'],
+    ['part-uses', 'search synth, filter\nmigration 7\nseed 5\npart edge {\n  let a = rand(0, 1)\n  .tint(alpha: a)\n}\nnoise().use(edge).write(o0)\nnoise().use(edge).write(o1)\nrender(o0)'],
+    ['part-use-pick', 'search synth, filter\nmigration 7\nseed 5\npart a1 {\n  .tint(alpha: rand())\n}\npart a2 {\n  .tint(alpha: 0.5)\n}\nnoise().use(pick(a1, a2)).write(o0)\nrender(o0)'],
+    ['part-use-seed-and-id', 'search synth, filter\nmigration 7\nseed 5\npart gen {\n  noise(scaleX: rand(1, 9)).write(o0)\n}\nuse(gen, _seed: 9)\nuse(gen, _id: "g")\nuse(gen)\nrender(o0)'],
+    ['part-with-maybe', 'search synth, filter\nmigration 7\nseed 8\npart scene {\n  let s = rand(1, 9)\n  noise(scaleX: s).write(o0)\n  maybe(0.5) {\n    noise(scaleY: s).write(o1)\n  }\n}\nuse(scene)\nuse(scene)\nrender(o0)'],
+    ['nested-use-with-id', 'search synth, filter\nmigration 7\nseed 5\npart inner {\n  .tint(alpha: rand(0, 1))\n}\npart outer {\n  .use(inner, _id: "x")\n}\nnoise().use(outer).write(o0)\nrender(o0)'],
+    ['maybe-in-chain', 'search synth, filter\nmigration 7\nseed 3\nnoise(scaleX: rand(1, 9)).maybe(0.5) {\n  .tint(alpha: rand())\n}.write(o0)\nmaybe(rand(0.2, 0.8)) {\n  noise(scaleY: rand(1, 9)).write(o1)\n}\nrender(o0)'],
+    ['if-branches', 'search synth, filter\nmigration 7\nseed 5\nif (chance(0.5)) {\n  noise(scaleX: rand(1, 9)).write(o0)\n} elif (chance(rand())) {\n  noise(scaleY: rand(1, 9)).write(o0)\n} else {\n  noise().tint(alpha: rand()).write(o0)\n}\nnoise().write(o1)\nrender(o1)'],
+    ['if-nested-in-maybe', 'search synth\nmigration 7\nseed 5\nmaybe(0.5) {\n  if (chance(0.3)) {\n    if (true) {\n      noise(scaleX: rand(1, 9)).write(o0)\n    }\n  }\n}\nif (randInt(0, 1)) {\n  noise().write(o1)\n}\nrender(o1)'],
+    ['if-in-part-instances', 'search synth\nmigration 7\nseed 5\npart scene {\n  if (chance(0.5)) {\n    noise(scaleX: rand(1, 9)).write(o0)\n  }\n}\nuse(scene)\nuse(scene)\nif (true) {\n  noise().write(o1)\n}\nrender(o1)'],
+    ['duplicate-id', 'search synth\nmigration 7\nseed 2\nnoise(scaleX: rand(1, 9), _id: "a").write(o0)\nnoise(scaleX: rand(1, 9), _id: "a").write(o1)\nrender(o0)'],
+    ['inherited-seeds-and-scopes', 'search synth\nmigration 7\nseed 4\nnoise().write(o0)\nnoise(_seed: 9).write(o1)\nnoise(seed: 3).write(o2)\nnoise(scaleX: rand(1, 9, seed: 12)).write(o3)\nrender(o0)']
 ]
 
 // A drawn value as plain data: a let's value, a number, a boolean, a color or

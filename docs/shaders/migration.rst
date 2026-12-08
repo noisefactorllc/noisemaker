@@ -36,13 +36,14 @@ release:
   a rule changes, so the rest stays as written, comments included.
 - **The migration directive.** A program without a ``migration`` directive is
   treated as 1.x and migrated on import. ``migrate()`` writes ``migration <N>``
-  after the ``search`` directive (revision 6 covers the unified camera, moved
+  after the ``search`` directive (revision 7 covers the unified camera, moved
   effect IDs, discrete integer rounding, input-texture renames,
-  ``meshRender`` / ``renderLit3d`` camera migration, and merging classic
-  ``noise`` into ``synth/noise``). A program that carries
-  the current revision comes back unchanged, so migrating a migrated program
-  changes nothing. Every 2.x DSL example below includes ``migration 6`` so a
-  host that migrates on import leaves it unchanged. A program at a later
+  ``meshRender`` / ``renderLit3d`` camera migration, merging classic
+  ``noise`` into ``synth/noise``, and retiring classic ``caustic``,
+  ``moodscape``, ``noise3d``, and ``splat`` to ``shaders 1``). A program that
+  carries the current revision comes back unchanged, so migrating a migrated
+  program changes nothing. Every 2.x DSL example below includes ``migration 7``
+  so a host that migrates on import leaves it unchanged. A program at a later
   revision than the engine's also comes back unchanged, and the report says so.
 - **The report** is plain data for the host to show or keep. Each entry names
   the effect, its line and the input. An entry with ``kind: 'case'`` is one of
@@ -248,7 +249,7 @@ draws stay unchanged. Hand-written 2.x programs may instead add ``filter`` or
 .. code-block:: text
 
    search synth, classicNoisedeck
-   migration 6
+   migration 7
    noise().from(filter, kaleido(sides: 6)).write(o0)
    render(o0)
 
@@ -301,7 +302,7 @@ unchanged.
 .. code-block:: text
 
    search synth, mixer
-   migration 6
+   migration 7
    noise().write(o1)
    solid(color: #336699).blendMode(blendTex: read(o1)).write(o0)
    render(o0)
@@ -447,7 +448,7 @@ DSL programs keep using the same choice names before and after:
 .. code-block:: text
 
    search synth, filter
-   migration 6
+   migration 7
    noise().dither(palette: pico8).write(o0)
    render(o0)
 
@@ -494,7 +495,7 @@ and clamping rule. Dynamic expressions (``osc()``, ``rand()``, ``pick()``,
 .. code-block:: text
 
    search synth
-   migration 6
+   migration 7
    modPattern(repeat1: 4, repeat2: 2).write(o1)
    osc2d(rotation: 0).write(o0)
    render(o0)
@@ -690,7 +691,7 @@ A program built from ``exact`` and ``overlap`` effects tiles automatically:
 .. code-block:: text
 
    search synth, filter
-   migration 6
+   migration 7
    noise().blur(radiusX: 4, radiusY: 4).write(o0)
    render(o0)
 
@@ -744,7 +745,7 @@ downstream particle behavior and both particle renderers
 .. code-block:: text
 
    search synth, points, render
-   migration 6
+   migration 7
    camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
    perlin().write(o1)
    noise(colorMode: rgb).write(o2)
@@ -758,7 +759,7 @@ downstream particle behavior and both particle renderers
 .. code-block:: text
 
    search synth, points, render
-   migration 6
+   migration 7
    perlin().write(o1)
    noise(colorMode: rgb).write(o2)
    solid().pointsEmit(stateSize: x64, heightTex: read(o1), diffuseTex: read(o2)).flow().pointsRender().write(o0)
@@ -830,7 +831,7 @@ camera (:ref:`shader-camera`) alongside ``render/renderLandscape3d``,
 .. code-block:: text
 
    search render
-   migration 6
+   migration 7
    camera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 1.333333)
    meshLoader().meshRender(offset: vec3(0.35, 0.2, 0), rotation: vec3(-20, 30, 0), translation: vec3(0, 0, 0), zoom: 1).write(o0)
    render(o0)
@@ -840,7 +841,7 @@ camera (:ref:`shader-camera`) alongside ``render/renderLandscape3d``,
 .. code-block:: text
 
    search synth3d, render
-   migration 6
+   migration 7
    camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
    noise3d().renderLit3d(rotation: vec3(14.036243, 0, 0), translation: vec3(0, 0, -1.607717), zoom: 1.154701, lightDirection: vec3(0.408248, 0.19803, 0.891133), orbitSpeed: 0).write(o0)
    render(o0)
@@ -975,7 +976,7 @@ Inline Starters
 .. code-block:: text
 
    search synth
-   migration 6
+   migration 7
    noise().cellularAutomata(_id: "ca").write(o0)
    render(o0)
 
@@ -1013,7 +1014,7 @@ Per-Instance State Scopes and ``cooperatingGroups``
 .. code-block:: text
 
    search synth, synth3d
-   migration 6
+   migration 7
    cellularAutomata(_id: "ca2d").cellularAutomata3d(_id: "ca3d", volumeSize: x32).write3d(vol0, geo0)
    solid().write(o0)
    render(o0)
@@ -1131,6 +1132,54 @@ unsupported input in the report.
 .. code-block:: text
 
    search synth, filter, classicNoisedeck
-   migration 6
+   migration 7
    from(synth, noise(type: simplex, scaleX: 40, scaleY: 60, colorMode: mono)).refract(amount: 35).kaleido(sides: 6, metric: hexagon, speed: 0).palette(index: afterimage, rotation: fwd, offset: 13, repeat: 2).write(o0)
+   render(o0)
+
+.. _shader-migration-retired-classic-effects:
+
+Retiring Classic ``caustic``, ``moodscape``, ``noise3d``, and ``splat``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+In 2.x, ``classicNoisedeck/caustic``, ``classicNoisedeck/moodscape``,
+``classicNoisedeck/noise3d``, and ``classicNoisedeck/splat`` leave the 2.x
+catalog. Rather than rewriting programs that call them onto 2.x replacements,
+``migrate()`` (revision 7) keeps them on the 1.x shaders by inserting
+``shaders 1`` after ``search`` without applying any other migration rule or
+writing a ``migration`` directive.
+
+- **Pragma-first short-circuit.** When a 1.x program (no ``migration``
+  directive and no ``shaders`` directive) contains any call that resolves to
+  one of the retired effects — whether via ``search`` order, qualified names,
+  or ``from(classicNoisedeck, …)`` — ``migrate()`` inserts ``shaders 1`` and
+  leaves the rest of the program verbatim, recording each retired effect in the
+  report.
+- **Disambiguation for ``noise3d``.** Calls that resolve to ``synth3d/noise3d``
+  remain on 2.x and migrate normally; only calls that resolve to
+  ``classicNoisedeck/noise3d`` trigger the ``shaders 1`` pragma rule.
+- **Partially migrated programs fail safely.** If a program already carries an
+  earlier ``migration`` directive (for example ``migration 1`` through
+  ``migration 6``) and still calls a retired effect, ``migrate()`` returns
+  ``failed: true``, leaves the source unchanged, and names every retired effect
+  in the report rather than silently mixing 2.x rewrites with ``shaders 1``.
+
+**Before (1.x program using ``classicNoisedeck/caustic``):**
+
+.. migration-example retired-classic-effects-before migrate-to-shaders-pragma-1x
+
+.. code-block:: text
+
+   search classicNoisedeck
+   caustic(scale: 75).write(o0)
+   render(o0)
+
+**After (``migrate()`` output pinned to the 1.x shaders):**
+
+.. migration-example retired-classic-effects-after shaders-pragma-1x-retired
+
+.. code-block:: text
+
+   search classicNoisedeck
+   shaders 1
+   caustic(scale: 75).write(o0)
    render(o0)

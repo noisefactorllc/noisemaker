@@ -16,6 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
     CanvasRenderer,
     DEFAULT_SHADERS_CDN_ORIGIN,
+    Effect,
     compile,
     extractShadersPragma,
     isStarterEffect,
@@ -23,8 +24,14 @@ import {
     parseShadersPragma,
     registerStarterOps,
     resolveShadersPragmaSource,
+    withLegacyEdition,
 } from '../src/index.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
+import {
+    createLegacyEdition,
+    registerLegacyEffectInEdition,
+    registerLegacyManifestStarterOps,
+} from '../src/runtime/shaders-pragma.js'
 import { expand } from '../src/runtime/expander.js'
 import { effectiveLoopLevel, normalizePortableDefinition } from '../src/portable/definition.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
@@ -46,12 +53,15 @@ const REQUIRED_ANCHORS = [
     'shader-migration-shaders-pragma',
     'shader-migration-inline-starters',
     'shader-migration-classic-noise-merge',
+    'shader-migration-retired-classic-effects',
 ]
 
 const VALID_MODES = new Set([
     'compile-2x',
     'migrate-then-compile-2x',
+    'migrate-to-shaders-pragma-1x',
     'shaders-pragma-1x',
+    'shaders-pragma-1x-retired',
     'portable-v2-global',
     'portable-v2-tiling',
     'portable-v2-loop',
@@ -188,6 +198,7 @@ const MIGRATED_DSL_PAIRS = new Map([
     ['mesh-camera-before', 'mesh-camera-after'],
     ['lit3d-camera-before', 'lit3d-camera-after'],
     ['classic-noise-merge-before', 'classic-noise-merge-after'],
+    ['retired-classic-effects-before', 'retired-classic-effects-after'],
 ])
 
 const CATALOG_GLOBAL_EXAMPLES = new Map([
@@ -283,7 +294,27 @@ for (const block of blocks) {
             return
         }
 
-        if (mode === 'shaders-pragma-1x') {
+        if (mode === 'migrate-to-shaders-pragma-1x') {
+            assert.equal(extractShadersPragma(block.body), null, `${id}: before block must not declare shaders pragma`)
+            const migrated = migrate(block.body)
+            assert.equal(migrated.changed, true, `${id}: migrate() must insert shaders 1`)
+            assert.equal(Boolean(migrated.failed), false, `${id}: migrate() must not fail`)
+            assert.equal(extractShadersPragma(migrated.source), '1', `${id}: migrated source must declare shaders 1`)
+            assert.doesNotMatch(migrated.source, /^\s*migration\s+\d/m, `${id}: must not write migration directive alongside shaders 1`)
+            const pairedAfterId = MIGRATED_DSL_PAIRS.get(id)
+            if (pairedAfterId) {
+                const afterBlock = blocksById.get(pairedAfterId)
+                assert.ok(afterBlock, `${id}: missing paired after block ${pairedAfterId}`)
+                assert.equal(
+                    migrated.source.trim(),
+                    afterBlock.body.trim(),
+                    `${id}: migrate(before).source must exactly match ${pairedAfterId}`,
+                )
+            }
+            return
+        }
+
+        if (mode === 'shaders-pragma-1x' || mode === 'shaders-pragma-1x-retired') {
             const version = extractShadersPragma(block.body)
             assert.ok(version, `${id}: expected a shaders 1.x pragma directive`)
             const parsed = parseShadersPragma(version)
@@ -298,6 +329,39 @@ for (const block of blocks) {
             const migrated = migrate(block.body)
             assert.equal(migrated.changed, false, `${id}: migrate() must leave shaders pragma programs unchanged`)
             assert.equal(migrated.source, block.body, `${id}: migrate() must preserve pragma program source verbatim`)
+            if (mode === 'shaders-pragma-1x-retired') {
+                // Retired classic effects are absent from 2.x and compile in an isolated 1.x edition store.
+                const compiled2x = compile(block.body)
+                const errors2x = (compiled2x.diagnostics || []).filter((d) => d.severity === 'error')
+                assert.ok(errors2x.length > 0, `${id}: retired effect must not exist in 2.x catalog`)
+                const edition = createLegacyEdition(version, resolved)
+                edition.manifest = { 'classicNoisedeck/caustic': { starter: true } }
+                registerLegacyManifestStarterOps(edition)
+                const causticStub = new Effect({
+                    name: 'Caustic',
+                    namespace: 'classicNoisedeck',
+                    func: 'caustic',
+                    globals: {
+                        scale: { type: 'float', default: 75, min: 1, max: 200, uniform: 'scale' },
+                    },
+                    passes: [
+                        {
+                            name: 'main',
+                            program: 'main',
+                            inputs: {},
+                            outputs: { fragColor: 'outputTex' },
+                        },
+                    ],
+                })
+                registerLegacyEffectInEdition(edition, {
+                    namespace: 'classicNoisedeck',
+                    name: 'caustic',
+                    instance: causticStub,
+                })
+                const { compiled } = withLegacyEdition(edition, () => compileAndExpand(block.body, id))
+                assert.equal(compiled.shaders, version, `${id}: compiled.shaders must preserve version '${version}'`)
+                return
+            }
             const { compiled } = compileAndExpand(block.body, id)
             assert.equal(compiled.shaders, version, `${id}: compiled.shaders must preserve version '${version}'`)
             if (id === 'shaders-pragma-patch') {

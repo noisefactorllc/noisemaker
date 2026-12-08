@@ -95,15 +95,21 @@ test('each entry carries the namespace and name of its effect ID', () => {
 })
 
 test('the first search namespace that defines a name wins, as in the validator', () => {
+    const collidingManifest = { ...manifest, 'classicNoisedeck/noise3d': { starter: true } }
     const dsl = 'search classicNoisedeck, synth3d\nnoise3d().write(o0)\nrender(o0)'
-    assert.deepEqual(compiledEffectIds(dsl), ['classicNoisedeck/noise3d'])
-    assert.deepEqual(helperEffectIds(dsl), ['classicNoisedeck/noise3d'])
+    assert.deepEqual(
+        extractEffectNamesFromDsl(dsl, collidingManifest).map(e => e.effectId).sort(),
+        ['classicNoisedeck/noise3d'],
+    )
+    const synthFirst = 'search synth3d, classicNoisedeck, render\nnoise3d().render3d().write(o0)\nrender(o0)'
+    assert.deepEqual(compiledEffectIds(synthFirst), ['render/render3d', 'synth3d/noise3d'])
+    assert.deepEqual(helperEffectIds(synthFirst), ['render/render3d', 'synth3d/noise3d'])
 })
 
 test('from(namespace, call()) resolves the call in that namespace only', () => {
-    const dsl = 'search synth3d, filter\nfrom(classicNoisedeck, noise3d()).bloom().write(o0)\nrender(o0)'
-    assert.deepEqual(compiledEffectIds(dsl), ['classicNoisedeck/noise3d', 'filter/bloom'])
-    assert.deepEqual(helperEffectIds(dsl), ['classicNoisedeck/noise3d', 'filter/bloom'])
+    const dsl = 'search synth, filter\nfrom(classicNoisedeck, bitEffects()).bloom().write(o0)\nrender(o0)'
+    assert.deepEqual(compiledEffectIds(dsl), ['classicNoisedeck/bitEffects', 'filter/bloom'])
+    assert.deepEqual(helperEffectIds(dsl), ['classicNoisedeck/bitEffects', 'filter/bloom'])
 })
 
 test('a call through a let name resolves to the bound effect', () => {

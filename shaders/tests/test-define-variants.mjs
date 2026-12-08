@@ -96,14 +96,6 @@ const SUITES = [
         ],
     },
     {
-        effect: 'classicNoisedeck.moodscape',
-        variants: [
-            { param: 'colorMode', values: [0, 1, 2, 3] },
-            // moodscape's noise type is exposed as `interp` in its definition
-            { param: 'interp', values: [0, 1, 2, 3, 4, 5, 6, 10, 11] },
-        ],
-    },
-    {
         effect: 'classicNoisedeck.bitEffects',
         // Coverage note: this walk is additive, not product. `mode` flips to 1
         // in the first sub-walk, and the subsequent FORMULA/COLOR_SCHEME/INTERP

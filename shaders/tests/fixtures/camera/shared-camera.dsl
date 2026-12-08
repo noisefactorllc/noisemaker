@@ -18,7 +18,7 @@
 //   (0, -0.25, 0) in the world, whatever the frame's shape. Its translation
 //   puts it on the point.
 search synth, synth3d, points, render
-migration 6
+migration 7
 
 polygon(sides: 4, radius: 0.053, smooth: 0, rotation: 0, fgColor: #ffffff, bgColor: #000000).write(o4)
 
