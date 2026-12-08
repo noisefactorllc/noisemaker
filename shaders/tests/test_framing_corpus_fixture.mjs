@@ -1339,4 +1339,5 @@ test('surfaceInputs validates retired-generator upstream surface alignment and r
     assert.match(harnessSrc, /surfaceInputProblems\(/, 'test_framing_corpus.mjs must validate surfaceInputs')
     assert.match(harnessSrc, /validateSurfaceCaptureAndBinding\(/, 'test_framing_corpus.mjs must validate lossless surface capture and readback digests')
     assert.match(harnessSrc, /verifySurfaceAlignmentMutations/, 'test_framing_corpus.mjs must verify input-mismatch and 2.x camera/height mutations fail closed')
+    assert.match(harnessSrc, /page\.evaluate\(async \(\{[^}]*\bsurfacePrefix\b[^}]*\}\) =>/, 'openLinePage page.evaluate must destructure surfacePrefix')
 })

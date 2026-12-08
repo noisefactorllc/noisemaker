@@ -352,7 +352,7 @@ try {
         })
         await page.goto(`${baseUrl}/shaders/tests/blank.html`)
         await page.setContent('<div id="framing-stage"></div>')
-        await page.evaluate(async ({ baseUrl, prefix, refCoreRelative, line, backend, width, height }) => {
+        await page.evaluate(async ({ baseUrl, prefix, surfacePrefix, refCoreRelative, line, backend, width, height }) => {
             // In 1.5.0 WebGL2, CPU overlay progress callbacks (filter/fibers) can
             // invoke thousands of full-resolution Canvas2D texImage2D uploads in a
             // single un-flushed Metal command buffer at 1920x1080, exhausting staging
