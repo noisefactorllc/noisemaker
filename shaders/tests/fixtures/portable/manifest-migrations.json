@@ -14,6 +14,69 @@
                     "baseColor": 1
                 }
             }
+        },
+        {
+            "effectId": "filter/fibers",
+            "commit": "ff9e295507ec5697a1c74fc67a46f3f21b67a6ab",
+            "reason": "Port filter/fibers from CPU overlay to a single GPU shader pass, replacing fibersBlend with fibers.",
+            "removed": {
+                "glsl": {
+                    "fibersBlend": "combined"
+                },
+                "wgsl": {
+                    "fibersBlend": 1
+                }
+            },
+            "added": {
+                "glsl": {
+                    "fibers": "combined"
+                },
+                "wgsl": {
+                    "fibers": 1
+                }
+            }
+        },
+        {
+            "effectId": "filter/scratches",
+            "commit": "ff9e295507ec5697a1c74fc67a46f3f21b67a6ab",
+            "reason": "Port filter/scratches from CPU overlay to a single GPU shader pass, replacing scratchesBlend with scratches.",
+            "removed": {
+                "glsl": {
+                    "scratchesBlend": "combined"
+                },
+                "wgsl": {
+                    "scratchesBlend": 1
+                }
+            },
+            "added": {
+                "glsl": {
+                    "scratches": "combined"
+                },
+                "wgsl": {
+                    "scratches": 1
+                }
+            }
+        },
+        {
+            "effectId": "filter/strayHair",
+            "commit": "ff9e295507ec5697a1c74fc67a46f3f21b67a6ab",
+            "reason": "Port filter/strayHair from CPU overlay to a single GPU shader pass, replacing strayHairBlend with strayHair.",
+            "removed": {
+                "glsl": {
+                    "strayHairBlend": "combined"
+                },
+                "wgsl": {
+                    "strayHairBlend": 1
+                }
+            },
+            "added": {
+                "glsl": {
+                    "strayHair": "combined"
+                },
+                "wgsl": {
+                    "strayHair": 1
+                }
+            }
         }
     ]
 }
