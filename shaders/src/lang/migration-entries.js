@@ -11,6 +11,11 @@
  *   another. `from` is the old op, `to` the op that replaces it.
  * - `{ revision, kind: 'renameParam', op, from, to }`: an input of `op`
  *   renamed. `op` is the input's op when the entry was added.
+ * - `{ revision, kind: 'splitParam', fromOp, fromParam, toOp, toParam }`: an
+ *   input of `fromOp` moved onto chained step `toOp` as `toParam`.
+ * - `{ revision, kind: 'splitEffect', fromOp, toOp }`: a chained step `toOp`
+ *   generated from `fromOp` without a moved parameter (preserves draw-key
+ *   origin and occurrence counts across the split).
  *
  * An entry that renames or merges keeps the old name, and an element's draws
  * are keyed by the first name in its chain of names, so a renamed effect or
@@ -81,10 +86,21 @@ export const MIGRATION_ENTRIES = Object.freeze([
     Object.freeze({ revision: 6, kind: 'mergeEffect', from: 'synth.noise', to: 'synth.noise' }),
     Object.freeze({ revision: 6, kind: 'renameParam', op: 'classicNoisedeck.noise', from: 'xScale', to: 'scaleX' }),
     Object.freeze({ revision: 6, kind: 'renameParam', op: 'classicNoisedeck.noise', from: 'yScale', to: 'scaleY' }),
+    Object.freeze({ revision: 6, kind: 'splitParam', fromOp: 'classicNoisedeck.noise', fromParam: 'refractAmt', toOp: 'filter.refract', toParam: 'amount' }),
+    Object.freeze({ revision: 6, kind: 'splitParam', fromOp: 'classicNoisedeck.noise', fromParam: 'kaleido', toOp: 'filter.kaleido', toParam: 'sides' }),
+    Object.freeze({ revision: 6, kind: 'splitParam', fromOp: 'classicNoisedeck.noise', fromParam: 'metric', toOp: 'filter.kaleido', toParam: 'metric' }),
+    Object.freeze({ revision: 6, kind: 'splitParam', fromOp: 'classicNoisedeck.noise', fromParam: 'palette', toOp: 'filter.palette', toParam: 'index' }),
+    Object.freeze({ revision: 6, kind: 'splitParam', fromOp: 'classicNoisedeck.noise', fromParam: 'cyclePalette', toOp: 'filter.palette', toParam: 'rotation' }),
+    Object.freeze({ revision: 6, kind: 'splitParam', fromOp: 'classicNoisedeck.noise', fromParam: 'rotatePalette', toOp: 'filter.palette', toParam: 'offset' }),
+    Object.freeze({ revision: 6, kind: 'splitParam', fromOp: 'classicNoisedeck.noise', fromParam: 'repeatPalette', toOp: 'filter.palette', toParam: 'repeat' }),
     Object.freeze({ revision: 7, kind: 'rule', name: 'retireClassicEffects', pragmaFirst: true }),
     Object.freeze({ revision: 8, kind: 'rule', name: 'mergeClassicShapes' }),
     Object.freeze({ revision: 8, kind: 'mergeEffect', from: 'classicNoisedeck.shapes', to: 'synth.shape' }),
-    Object.freeze({ revision: 8, kind: 'mergeEffect', from: 'synth.shape', to: 'synth.shape' })
+    Object.freeze({ revision: 8, kind: 'mergeEffect', from: 'synth.shape', to: 'synth.shape' }),
+    Object.freeze({ revision: 8, kind: 'splitParam', fromOp: 'classicNoisedeck.shapes', fromParam: 'palette', toOp: 'filter.palette', toParam: 'index' }),
+    Object.freeze({ revision: 8, kind: 'splitParam', fromOp: 'classicNoisedeck.shapes', fromParam: 'cyclePalette', toOp: 'filter.palette', toParam: 'rotation' }),
+    Object.freeze({ revision: 8, kind: 'splitParam', fromOp: 'classicNoisedeck.shapes', fromParam: 'rotatePalette', toOp: 'filter.palette', toParam: 'offset' }),
+    Object.freeze({ revision: 8, kind: 'splitParam', fromOp: 'classicNoisedeck.shapes', fromParam: 'repeatPalette', toOp: 'filter.palette', toParam: 'repeat' })
 ])
 
 /** The current migration revision: the highest revision among the entries. */
@@ -148,4 +164,72 @@ function opChain(op, entries) {
         if (!entry || chain.includes(entry.from)) return chain
         chain.push(entry.from)
     }
+}
+
+/**
+ * Whether `originOp` reaches `op` via `renameEffect` or `mergeEffect` entries.
+ * @param {string} originOp
+ * @param {string} op
+ * @param {object[]} [entries]
+ * @returns {boolean}
+ */
+export function isMergeOrRenameOrigin(originOp, op, entries = MIGRATION_ENTRIES) {
+    if (typeof originOp !== 'string' || !originOp || typeof op !== 'string' || !op) return false
+    const visited = new Set([originOp])
+    const queue = [originOp]
+    while (queue.length > 0) {
+        const current = queue.shift()
+        for (const entry of entries) {
+            if (!renamesEffect(entry) || entry.from !== current) continue
+            if (entry.to === op) return true
+            if (!visited.has(entry.to)) {
+                visited.add(entry.to)
+                queue.push(entry.to)
+            }
+        }
+    }
+    return false
+}
+
+const matchesSplitTarget = (entry, originOp, op, entries) =>
+    (entry.kind === 'splitParam' || entry.kind === 'splitEffect') &&
+    (entry.fromOp === originOp || isMergeOrRenameOrigin(originOp, entry.fromOp, entries)) &&
+    (entry.toOp === op || isMergeOrRenameOrigin(entry.toOp, op, entries))
+
+/**
+ * Whether `op` is a recorded split-step target generated from `originOp`.
+ * @param {string} originOp
+ * @param {string} op
+ * @param {object[]} [entries]
+ * @returns {boolean}
+ */
+export function isValidSplitOrigin(originOp, op, entries = MIGRATION_ENTRIES) {
+    if (typeof originOp !== 'string' || !originOp || typeof op !== 'string' || !op) return false
+    return entries.some(entry => matchesSplitTarget(entry, originOp, op, entries))
+}
+
+/**
+ * Whether `originOp` is a recorded migration predecessor of `op` via
+ * `renameEffect`, `mergeEffect`, `splitParam`, or `splitEffect` entries.
+ * @param {string} originOp - Candidate original fully qualified op name
+ * @param {string} op - Target fully qualified op name
+ * @param {object[]} [entries]
+ * @returns {boolean}
+ */
+export function isValidDrawOrigin(originOp, op, entries = MIGRATION_ENTRIES) {
+    return isMergeOrRenameOrigin(originOp, op, entries) || isValidSplitOrigin(originOp, op, entries)
+}
+
+/**
+ * The original parameter name on `originOp` for a parameter moved onto split
+ * target `op`. Falls back to `drawKeyParamName(originOp, param, entries)`.
+ * @param {string} originOp
+ * @param {string} op
+ * @param {string} param
+ * @param {object[]} [entries]
+ * @returns {string}
+ */
+export function drawKeySplitParamName(originOp, op, param, entries = MIGRATION_ENTRIES) {
+    const entry = entries.find(e => e.kind === 'splitParam' && matchesSplitTarget(e, originOp, op, entries) && e.toParam === param)
+    return entry ? drawKeyParamName(originOp, entry.fromParam, entries) : drawKeyParamName(originOp, param, entries)
 }

@@ -1114,7 +1114,9 @@ to ``synth/noise`` untouched:
 Programs with a dynamic ``colorMode`` binding or explicit non-default
 ``paletteMode`` / palette-coefficient overrides fail migration without
 modifying the source, keeping the original program intact and naming the
-unsupported input in the report.
+unsupported input in the report. Seeded or randomized programs preserve legacy
+``classicNoisedeck.noise`` draw keys via ``_drawOp: "classicNoisedeck.noise"``
+without altering existing ``synth/noise`` draw keys.
 
 **Before (1.x program using ``classicNoisedeck/noise`` with refraction, kaleidoscope, and palette):**
 
@@ -1227,7 +1229,10 @@ Programs with an explicit non-default ``paletteMode`` or explicit
 cosine-palette coefficient overrides (``paletteOffset``, ``paletteAmp``,
 ``paletteFreq``, ``palettePhase``) or an out-of-range numeric ``palette`` fail
 migration without modifying the source, keeping the original program intact and
-naming the unsupported input in the report.
+naming the unsupported input in the report. Seeded or randomized programs
+preserve legacy ``classicNoisedeck.shapes`` draw keys via
+``_drawOp: "classicNoisedeck.shapes"`` without altering existing ``synth/shape``
+draw keys.
 
 **Before (1.x program using ``classicNoisedeck/shapes``):**
 

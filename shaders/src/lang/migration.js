@@ -2621,6 +2621,18 @@ function enumIdentifierOf(node) {
     return null
 }
 
+function programMayDraw(ast) {
+    if (ast?.seed !== undefined) return true
+    let found = false
+    walk(ast, node => {
+        if (found) return
+        if (node.type === 'Random' || node.kwargs?._seed !== undefined) {
+            found = true
+        }
+    })
+    return found
+}
+
 /**
  * Migrate `classicNoisedeck/noise` calls into `synth/noise` with chained
  * `filter/refract`, `filter/kaleido` (static `speed: 0`), and `filter/palette`
@@ -2696,6 +2708,7 @@ function migrateMergeClassicNoise(text) {
     })
 
     if (!targets.length) return { source: text, report }
+    const mayDraw = programMayDraw(ast)
 
     const formatFilterStep = (name, argsList) => {
         const callText = `${name}(${argsList.join(', ')})`
@@ -2788,7 +2801,9 @@ function migrateMergeClassicNoise(text) {
         if (refractAmtEntry) {
             const amtNum = plainNumberValue(src, refractAmtEntry.astArg, refractAmtEntry.item)
             if (amtNum === null || amtNum !== 0) {
-                chainSteps.push(formatFilterStep('refract', [`amount: ${refractAmtEntry.valueText}`]))
+                const refractArgs = [`amount: ${refractAmtEntry.valueText}`]
+                if (mayDraw) refractArgs.push('_drawOp: "classicNoisedeck.noise"')
+                chainSteps.push(formatFilterStep('refract', refractArgs))
                 if (refractModeEntry) {
                     report.push({
                         kind: 'droppedParam',
@@ -2827,6 +2842,7 @@ function migrateMergeClassicNoise(text) {
                     kaleidoArgs.push(`metric: ${mText}`)
                 }
                 kaleidoArgs.push('speed: 0')
+                if (mayDraw) kaleidoArgs.push('_drawOp: "classicNoisedeck.noise"')
                 chainSteps.push(formatFilterStep('kaleido', kaleidoArgs))
             }
         }
@@ -2914,6 +2930,7 @@ function migrateMergeClassicNoise(text) {
                 }
             }
 
+            if (mayDraw) paletteArgs.push('_drawOp: "classicNoisedeck.noise"')
             chainSteps.push(formatFilterStep('palette', paletteArgs))
         }
 
@@ -2989,6 +3006,9 @@ function migrateMergeClassicNoise(text) {
         }
         if (!wroteColorMode) {
             argTexts.push(`colorMode: ${resolvedColorMode}`)
+        }
+        if (mayDraw && !bound.has('_drawOp')) {
+            argTexts.push('_drawOp: "classicNoisedeck.noise"')
         }
 
         const openEnd = src.end(span.open)
@@ -3221,6 +3241,7 @@ function migrateMergeClassicShapes(text) {
     })
 
     if (!targets.length) return { source: text, report }
+    const mayDraw = programMayDraw(ast)
 
     const formatFilterStep = (name, argsList) => {
         const callText = `${name}(${argsList.join(', ')})`
@@ -3347,6 +3368,7 @@ function migrateMergeClassicShapes(text) {
                 }
             }
 
+            if (mayDraw) paletteArgs.push('_drawOp: "classicNoisedeck.shapes"')
             chainSteps.push(formatFilterStep('palette', paletteArgs))
         }
 
@@ -3392,6 +3414,9 @@ function migrateMergeClassicShapes(text) {
             } else {
                 argTexts.push(src.slice(item.lead, item.last))
             }
+        }
+        if (mayDraw && !bound.has('_drawOp')) {
+            argTexts.push('_drawOp: "classicNoisedeck.shapes"')
         }
 
         const openEnd = src.end(span.open)

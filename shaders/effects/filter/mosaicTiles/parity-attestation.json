@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/mosaicTiles",
-  "sourceHash": "bd2c7c2c760bb88c7330706f766a400c55ec1ce628f72b2b3d19c5f7ba8c1c0e",
+  "sourceHash": "885d60c27c17645c72407cd9d9d76eef00c1d2f09d16a409a56879f1e556c57f",
   "caseHash": "c0698d598a8464501ea03b63ea046d3c14d28ea33ac4a23aa7b70de086bc914e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2280
+      "uniqueColors": 2284
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2280
+      "uniqueColors": 2284
     }
   },
   "execution": {

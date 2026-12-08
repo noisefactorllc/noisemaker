@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/prismaticAberration",
-  "sourceHash": "e7a75fd3d4e8f72fadc5480f530911ef2fc1715327174bd20feaf831d65c70f9",
+  "sourceHash": "81562a7b29ea42e33d98785a763c501b0f88bbd8d7910c3a93a33ccdd9440535",
   "caseHash": "a5cd71d249d16b168322727a26dd169cc22582080ae879ccbdef5bbd865bd845",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4067
+      "uniqueColors": 4068
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4067
+      "uniqueColors": 4068
     }
   },
   "execution": {

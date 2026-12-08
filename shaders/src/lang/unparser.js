@@ -1039,6 +1039,12 @@ function unparseCall(call, options = {}) {
         for (const [key, value] of Object.entries(call.kwargs)) {
             // An override of null or undefined removes the id
             if (key === '_id' && (elementId !== undefined || value === null || value === undefined)) continue
+            // Migrated draw-key origin for merged effects stays quoted like _id
+            if (key === '_drawOp') {
+                const origin = elementIdValue(value)
+                if (origin !== undefined) parts.push(`_drawOp: ${formatStringLiteral(origin)}`)
+                continue
+            }
             // Skip _skip: false, unless it overrides a let that skips
             if (key === '_skip' && value === false && !call.writeSkipFalse) continue
 
@@ -2121,6 +2127,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
                     // Skip _skip: false (only include when true)
                     if (key === '_skip' && value !== true) continue
                     if (key === '_id' && asLetCall && step.letCallIdFromLet) continue
+                    if (key === '_drawOp' && asLetCall && step.letCallDrawOpFromLet) continue
                     // The let supplies what is not written where it is called.
                     if (asLetCall && !key.startsWith('_') && !letCallKeys.has(key)) continue
 

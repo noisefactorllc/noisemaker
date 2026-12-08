@@ -207,7 +207,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
 
             if (isRecord(step.args)) {
                 for (const [argName, arg] of Object.entries(step.args)) {
-                    if (argName === '_id' || argName === '_seed' || argName === '_skip') continue
+                    if (argName === '_id' || argName === '_seed' || argName === '_skip' || argName === '_drawOp') continue
                     if (isRecord(arg) && arg.kind === 'temp' && typeof arg.index === 'number') {
                         if (tempRadius.has(arg.index)) {
                             mergeSource(tempRadius.get(arg.index), tempBlockers.get(arg.index))

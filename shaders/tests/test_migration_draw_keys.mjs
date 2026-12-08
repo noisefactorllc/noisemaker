@@ -40,7 +40,12 @@ function drawsOf(src, options) {
     }
     const errors = compiled.diagnostics.filter(d => d.severity === 'error')
     assert.deepEqual(errors, [], src)
-    return { keys: log.map(d => d.key), values: log.map(d => d.u), compiled }
+    const map = {}
+    for (const d of log) {
+        assert.equal(Object.hasOwn(map, d.key), false, `duplicate draw key ${d.key} in:\n${src}`)
+        map[d.key] = d.u
+    }
+    return { keys: log.map(d => d.key), values: log.map(d => d.u), map, compiled }
 }
 
 const NOISE = ops['synth.noise']
@@ -179,10 +184,13 @@ test('all five moved classicNoisedeck effects preserve draw keys, inherited seed
     }
 })
 
-test('revision 6 classic noise merge keeps synth.noise draw keys intact and round-trips migrated chains with refract, kaleido, and palette', () => {
+test('revision 6 classic noise merge preserves legacy classicNoisedeck.noise core and split-filter draws and native synth.noise draws across migrate and unparse', async () => {
     assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 6 && e.kind === 'mergeEffect' && e.from === 'classicNoisedeck.noise' && e.to === 'synth.noise'))
     assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 6 && e.kind === 'renameParam' && e.op === 'classicNoisedeck.noise' && e.from === 'xScale' && e.to === 'scaleX'))
     assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 6 && e.kind === 'renameParam' && e.op === 'classicNoisedeck.noise' && e.from === 'yScale' && e.to === 'scaleY'))
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 6 && e.kind === 'splitParam' && e.fromOp === 'classicNoisedeck.noise' && e.fromParam === 'refractAmt' && e.toOp === 'filter.refract' && e.toParam === 'amount'))
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 6 && e.kind === 'splitParam' && e.fromOp === 'classicNoisedeck.noise' && e.fromParam === 'kaleido' && e.toOp === 'filter.kaleido' && e.toParam === 'sides'))
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 6 && e.kind === 'splitParam' && e.fromOp === 'classicNoisedeck.noise' && e.fromParam === 'rotatePalette' && e.toOp === 'filter.palette' && e.toParam === 'offset'))
     // Two effects merged into synth.noise: synth.noise keeps its own draw keys so existing synth/noise draws do not move.
     assert.equal(drawKeyEffectName('synth.noise'), 'synth.noise')
     assert.equal(drawKeyParamName('synth.noise', 'scaleX'), 'scaleX')
@@ -190,38 +198,310 @@ test('revision 6 classic noise merge keeps synth.noise draw keys intact and roun
     assert.equal(drawKeyParamName('classicNoisedeck.noise', 'scaleX'), 'xScale')
     assert.equal(drawKeyParamName('classicNoisedeck.noise', 'scaleY'), 'yScale')
 
-    const src = 'search synth, filter, classicNoisedeck\nseed 7\nfrom(classicNoisedeck, noise(xScale: rand(10, 80), yScale: rand(10, 80), refractAmt: rand(5, 40), kaleido: 6, metric: randInt(0, 5), colorMode: palette, palette: afterimage, _id: "n1")).write(o0)\nrender(o0)'
-    const migrated = migrate(src)
-    assert.equal(migrated.changed, true)
-    const after = drawsOf(migrated.source)
-    assert.ok(after.keys.includes('synth.noise@n1/scaleX'))
-    assert.ok(after.keys.includes('synth.noise@n1/scaleY'))
-    assert.ok(after.keys.includes('classicNoisedeck.refract@refract_1/amount'))
-    assert.ok(after.keys.includes('classicNoisedeck.kaleido@kaleido_1/metric'))
+    await mergeIntoEnums({
+        classicNoisedeck: {
+            noise: {
+                colorMode: {
+                    mono: { type: 'Number', value: 0 },
+                    linearRgb: { type: 'Number', value: 1 },
+                    srgb: { type: 'Number', value: 2 },
+                    oklab: { type: 'Number', value: 3 },
+                    palette: { type: 'Number', value: 4 },
+                    hsv: { type: 'Number', value: 6 },
+                }
+            }
+        }
+    })
+    const preMergeClassicNoise = {
+        ...NOISE,
+        args: [
+            ...NOISE.args.map(a => {
+                if (a.name === 'scaleX') return { ...a, name: 'xScale' }
+                if (a.name === 'scaleY') return { ...a, name: 'yScale' }
+                if (a.name === 'colorMode') {
+                    return { ...a, enum: 'classicNoisedeck.noise.colorMode', enumPath: 'classicNoisedeck.noise.colorMode', choices: { mono: 0, linearRgb: 1, srgb: 2, oklab: 3, palette: 4, hsv: 6 } }
+                }
+                return a
+            }),
+            { name: 'refractMode', type: 'int', default: 0 },
+            { name: 'refractAmt', type: 'float', default: 0, min: 0, max: 100 },
+            { name: 'kaleido', type: 'int', default: 1, min: 1, max: 32 },
+            { name: 'metric', type: 'int', default: 0, min: 0, max: 5 },
+            { name: 'palette', type: 'member', default: 'palette.fiveG', enum: 'palette', enumPath: 'palette' },
+            { name: 'paletteMode', type: 'int', default: 3 },
+            { name: 'cyclePalette', type: 'int', default: 1, choices: { backward: -1, off: 0, forward: 1 } },
+            { name: 'rotatePalette', type: 'float', default: 0, min: 0, max: 100 },
+            { name: 'repeatPalette', type: 'float', default: 1, min: 1, max: 10 },
+        ]
+    }
 
-    const saved = unparse(after.compiled, {}, { getEffectDef: getEffect })
-    const reparsed = drawsOf(saved)
-    assert.deepEqual(reparsed.keys, after.keys)
-    assert.deepEqual(reparsed.values, after.values)
+    const cases = [
+        {
+            name: 'classicNoisedeck search-order explicit _id with xScale/yScale and explicit seed',
+            src: 'search classicNoisedeck, synth, filter\nseed 7\nnoise(xScale: rand(5, 80), yScale: rand(5, 80), colorMode: mono, seed: 1, _id: "n1").write(o0)\nrender(o0)',
+            expectMap: {
+                'classicNoisedeck.noise@n1/xScale': 3235860949,
+                'classicNoisedeck.noise@n1/yScale': 1264301394,
+            }
+        },
+        {
+            name: 'explicit _id with split refract, kaleido, palette draws and downstream user filters unshifted',
+            src: 'search synth, filter, classicNoisedeck\nseed 7\nfrom(classicNoisedeck, noise(xScale: rand(10, 80), yScale: rand(10, 80), refractAmt: rand(5, 40), kaleido: randInt(2, 8), metric: randInt(0, 5), colorMode: palette, palette: pick(afterimage, fiveG), cyclePalette: pick(0, 1, -1), rotatePalette: rand(0, 50), repeatPalette: randInt(1, 5), _id: "n1")).refract(amount: rand(5, 40)).kaleido(sides: randInt(2, 8)).palette(offset: rand(0, 50)).write(o0)\nrender(o0)',
+            expectMap: {
+                'classicNoisedeck.noise@n1/xScale': 3235860949,
+                'classicNoisedeck.noise@n1/yScale': 1264301394,
+            },
+            expectKeys: [
+                'classicNoisedeck.noise@n1/refractAmt',
+                'classicNoisedeck.noise@n1/kaleido',
+                'classicNoisedeck.noise@n1/metric',
+                'classicNoisedeck.noise@n1/palette',
+                'classicNoisedeck.noise@n1/cyclePalette',
+                'classicNoisedeck.noise@n1/rotatePalette',
+                'classicNoisedeck.noise@n1/repeatPalette',
+                'classicNoisedeck.noise@n1/seed/inherit',
+                'classicNoisedeck.refract@refract_1/amount',
+                'classicNoisedeck.kaleido@kaleido_1/sides',
+                'classicNoisedeck.kaleido@kaleido_1/seed/inherit',
+                'filter.palette@palette_1/offset',
+            ]
+        },
+        {
+            name: 'unnamed occurrence, _seed scope with split params, and let binding',
+            src: 'search synth, filter, classicNoisedeck\nseed 7\nlet base = from(classicNoisedeck, noise(colorMode: hsv))\nbase(octaves: randInt(1, 8)).write(o0)\nfrom(classicNoisedeck, noise(xScale: rand(10, 80), colorMode: palette, rotatePalette: rand(0, 50))).write(o1)\nfrom(classicNoisedeck, noise(xScale: rand(10, 80), refractAmt: rand(5, 40), colorMode: palette, rotatePalette: rand(0, 50), _seed: 9)).write(o2)\nrender(o0)',
+            expectKeys: [
+                'let:base/classicNoisedeck.noise@noise_1/octaves',
+                'let:base/classicNoisedeck.noise@noise_1/seed/inherit',
+                'classicNoisedeck.noise@noise_2/xScale',
+                'classicNoisedeck.noise@noise_2/rotatePalette',
+                'classicNoisedeck.noise@noise_2/seed/inherit',
+                'classicNoisedeck.noise/xScale',
+                'classicNoisedeck.noise/refractAmt',
+                'classicNoisedeck.noise/rotatePalette',
+                'classicNoisedeck.noise/seed/inherit',
+            ]
+        },
+        {
+            name: 'seed-0 rand() without seed directive across split filter',
+            src: 'search synth, filter, classicNoisedeck\nfrom(classicNoisedeck, noise(xScale: rand(10, 80), refractAmt: rand(5, 40), _id: "z1")).write(o0)\nrender(o0)',
+            expectKeys: ['classicNoisedeck.noise@z1/xScale', 'classicNoisedeck.noise@z1/refractAmt']
+        },
+        {
+            name: 'mixed program with both classicNoisedeck/noise and native synth/noise',
+            src: 'search synth, filter, classicNoisedeck\nseed 7\nfrom(classicNoisedeck, noise(xScale: rand(10, 80), yScale: rand(10, 80), _id: "classic1")).write(o0)\nnoise(scaleX: rand(10, 80), scaleY: rand(10, 80), _id: "n1").write(o1)\nfrom(classicNoisedeck, noise(xScale: rand(10, 80))).write(o2)\nnoise(scaleX: rand(10, 80)).write(o3)\nrender(o0)',
+            expectMap: {
+                'synth.noise@n1/scaleX': 1034291935,
+                'synth.noise@n1/scaleY': 3203109633,
+            },
+            expectKeys: [
+                'classicNoisedeck.noise@classic1/xScale',
+                'classicNoisedeck.noise@classic1/yScale',
+                'classicNoisedeck.noise@noise_3/xScale',
+                'synth.noise@noise_4/scaleX',
+            ]
+        }
+    ]
+
+    registerOp('classicNoisedeck.noise', preMergeClassicNoise)
+    registerStarterOps(['classicNoisedeck.noise'])
+    const beforeEntries = MIGRATION_ENTRIES.filter(e => e.revision < 6)
+    const beforeByName = new Map()
+    try {
+        for (const item of cases) {
+            beforeByName.set(item.name, drawsOf(item.src, { migrationEntries: beforeEntries }))
+        }
+    } finally {
+        delete ops['classicNoisedeck.noise']
+    }
+
+    for (const item of cases) {
+        const before = beforeByName.get(item.name)
+        const migrated = migrate(item.src)
+        assert.equal(migrated.changed, true, item.name)
+        assert.ok(migrated.source.includes('_drawOp: "classicNoisedeck.noise"'), `${item.name}: emits _drawOp`)
+        const after = drawsOf(migrated.source)
+        assert.deepEqual(after.map, before.map, `${item.name}: migrated keyed draws match pre-merge`)
+        if (item.expectKeys) {
+            for (const key of item.expectKeys) {
+                assert.ok(Object.hasOwn(after.map, key), `${item.name}: missing ${key} in ${JSON.stringify(Object.keys(after.map))}`)
+            }
+        }
+        if (item.expectMap) {
+            for (const [key, expectedValue] of Object.entries(item.expectMap)) {
+                assert.equal(after.map[key], expectedValue, `${item.name}: draw value for ${key}`)
+            }
+        }
+        const saved = unparse(after.compiled, {}, { getEffectDef: getEffect })
+        const reparsed = drawsOf(saved)
+        assert.deepEqual(reparsed.map, before.map, `${item.name}: saved/unparsed keyed draws match pre-merge`)
+    }
+
+    // Non-seeded classic noise migration does not emit _drawOp on primary or split steps.
+    const plainMigrated = migrate('search synth, filter, classicNoisedeck\nfrom(classicNoisedeck, noise(xScale: 40, yScale: 60, refractAmt: 20, kaleido: 6, colorMode: palette, palette: afterimage)).write(o0)\nrender(o0)')
+    assert.equal(plainMigrated.changed, true)
+    assert.ok(!plainMigrated.source.includes('_drawOp'))
 })
 
-test('revision 8 classic shapes merge keeps synth.shape draw keys intact and round-trips migrated palette chains', () => {
+test('revision 8 classic shapes merge preserves legacy classicNoisedeck.shapes core and split-palette draws and native synth.shape draws across migrate and unparse', () => {
     assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 8 && e.kind === 'mergeEffect' && e.from === 'classicNoisedeck.shapes' && e.to === 'synth.shape'))
     assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 8 && e.kind === 'mergeEffect' && e.from === 'synth.shape' && e.to === 'synth.shape'))
+    assert.ok(MIGRATION_ENTRIES.some(e => e.revision === 8 && e.kind === 'splitParam' && e.fromOp === 'classicNoisedeck.shapes' && e.fromParam === 'rotatePalette' && e.toOp === 'filter.palette' && e.toParam === 'offset'))
     // Two effects merged into synth.shape: synth.shape keeps its own draw keys so existing synth/shape draws do not move.
     assert.equal(drawKeyEffectName('synth.shape'), 'synth.shape')
     assert.equal(drawKeyEffectName('classicNoisedeck.shapes'), 'classicNoisedeck.shapes')
 
-    const src = 'search synth, filter, classicNoisedeck\nseed 7\nshapes(loopAScale: rand(5, 80), loopBScale: rand(5, 80), speedA: 30.4, speedB: -19.6, palette: netOfGems, rotatePalette: rand(0, 50), _id: "sh1").write(o0)\nrender(o0)'
-    const migrated = migrate(src)
-    assert.equal(migrated.changed, true)
-    const after = drawsOf(migrated.source)
-    assert.ok(after.keys.includes('synth.shape@sh1/loopAScale'))
-    assert.ok(after.keys.includes('synth.shape@sh1/loopBScale'))
-    assert.ok(after.keys.includes('filter.palette@palette_1/offset'))
+    const SHAPE = ops['synth.shape']
+    const preMergeClassicShapes = {
+        ...SHAPE,
+        args: [
+            ...SHAPE.args,
+            { name: 'palette', type: 'member', default: 'palette.sulphur', enum: 'palette', enumPath: 'palette' },
+            { name: 'paletteMode', type: 'int', default: 0 },
+            { name: 'cyclePalette', type: 'int', default: 1, choices: { backward: -1, off: 0, forward: 1 } },
+            { name: 'rotatePalette', type: 'float', default: 0, min: 0, max: 100 },
+            { name: 'repeatPalette', type: 'float', default: 1, min: 1, max: 10 },
+        ]
+    }
 
-    const saved = unparse(after.compiled, {}, { getEffectDef: getEffect })
-    const reparsed = drawsOf(saved)
-    assert.deepEqual(reparsed.keys, after.keys)
-    assert.deepEqual(reparsed.values, after.values)
+    const cases = [
+        {
+            name: 'classicNoisedeck search-order explicit _id with explicit seed',
+            src: 'search classicNoisedeck, synth, filter\nseed 7\nshapes(loopAScale: rand(5, 80), loopBScale: rand(5, 80), seed: 1, _id: "sh1").write(o0)\nrender(o0)',
+            expectMap: {
+                'classicNoisedeck.shapes@sh1/loopAScale': 906033530,
+                'classicNoisedeck.shapes@sh1/loopBScale': 2786601048,
+            }
+        },
+        {
+            name: 'explicit _id with split rotatePalette and inherited seed',
+            src: 'search synth, filter, classicNoisedeck\nseed 7\nshapes(loopAScale: rand(5, 80), loopBScale: rand(5, 80), speedA: 30.4, speedB: -19.6, palette: netOfGems, rotatePalette: rand(0, 50), _id: "sh1").write(o0)\nrender(o0)',
+            expectMap: {
+                'classicNoisedeck.shapes@sh1/loopAScale': 906033530,
+                'classicNoisedeck.shapes@sh1/loopBScale': 2786601048,
+                'classicNoisedeck.shapes@sh1/rotatePalette': 706966684,
+            },
+            expectKeys: ['classicNoisedeck.shapes@sh1/seed/inherit']
+        },
+        {
+            name: 'all split palette params randomized plus downstream user palette unshifted',
+            src: 'search synth, filter, classicNoisedeck\nseed 7\nshapes(loopAScale: rand(5, 80), palette: pick(netOfGems, sulphur), cyclePalette: pick(0, 1, -1), rotatePalette: rand(0, 50), repeatPalette: randInt(1, 5), _id: "sh1").palette(offset: rand(0, 50)).write(o0)\nrender(o0)',
+            expectMap: {
+                'classicNoisedeck.shapes@sh1/loopAScale': 906033530,
+                'classicNoisedeck.shapes@sh1/rotatePalette': 706966684,
+            },
+            expectKeys: [
+                'classicNoisedeck.shapes@sh1/palette',
+                'classicNoisedeck.shapes@sh1/cyclePalette',
+                'classicNoisedeck.shapes@sh1/repeatPalette',
+                'classicNoisedeck.shapes@sh1/seed/inherit',
+                'filter.palette@palette_1/offset',
+            ]
+        },
+        {
+            name: 'unnamed occurrence, _seed scope with split rotatePalette, let binding, part/use, and inline surface',
+            src: 'search synth, filter, mixer, classicNoisedeck\nseed 7\npart p {\n  shapes(loopAScale: rand(5, 80), rotatePalette: rand(0, 50)).write(o4)\n}\nlet s = shapes(palette: none)\ns(loopAScale: rand(5, 80)).write(o0)\nshapes(loopAScale: rand(5, 80), rotatePalette: rand(0, 50)).write(o1)\nshapes(loopAScale: rand(5, 80), rotatePalette: rand(0, 50), _seed: 9).write(o2)\nnoise(seed: 1).composite(blendTex: shapes(loopAScale: rand(5, 80), rotatePalette: rand(0, 50)), mix: 50).write(o3)\nuse(p, _id: "u1")\nrender(o0)',
+            expectKeys: [
+                'let:s/classicNoisedeck.shapes@shapes_1/loopAScale',
+                'let:s/classicNoisedeck.shapes@shapes_1/seed/inherit',
+                'classicNoisedeck.shapes@shapes_2/loopAScale',
+                'classicNoisedeck.shapes@shapes_2/rotatePalette',
+                'classicNoisedeck.shapes@shapes_2/seed/inherit',
+                'classicNoisedeck.shapes/loopAScale',
+                'classicNoisedeck.shapes/rotatePalette',
+                'classicNoisedeck.shapes/seed/inherit',
+                'classicNoisedeck.composite@composite_1/tex/e:classicNoisedeck.shapes/loopAScale',
+                'classicNoisedeck.composite@composite_1/tex/e:classicNoisedeck.shapes/rotatePalette',
+                'classicNoisedeck.composite@composite_1/tex/e:classicNoisedeck.shapes/seed/inherit',
+                'use@u1/classicNoisedeck.shapes@shapes_1/loopAScale',
+                'use@u1/classicNoisedeck.shapes@shapes_1/rotatePalette',
+                'use@u1/classicNoisedeck.shapes@shapes_1/seed/inherit',
+            ]
+        },
+        {
+            name: 'seed-0 rand() without seed directive across split palette',
+            src: 'search synth, filter, classicNoisedeck\nshapes(loopAScale: rand(5, 80), rotatePalette: rand(0, 50), _id: "z1").write(o0)\nrender(o0)',
+            expectKeys: ['classicNoisedeck.shapes@z1/loopAScale', 'classicNoisedeck.shapes@z1/rotatePalette']
+        },
+        {
+            name: 'mixed program with both classicNoisedeck/shapes and native synth/shape',
+            src: 'search synth, filter, classicNoisedeck\nseed 7\nshapes(loopAScale: rand(5, 80), loopBScale: rand(5, 80), rotatePalette: rand(0, 50), _id: "classic1").write(o0)\nshape(loopAScale: rand(5, 80), loopBScale: rand(5, 80), _id: "sh1").write(o1)\nshapes(loopAScale: rand(5, 80), rotatePalette: rand(0, 50)).write(o2)\nshape(loopAScale: rand(5, 80)).write(o3)\nrender(o0)',
+            expectMap: {
+                'synth.shape@sh1/loopAScale': 2032477773,
+                'synth.shape@sh1/loopBScale': 2638353725,
+            },
+            expectKeys: [
+                'classicNoisedeck.shapes@classic1/loopAScale',
+                'classicNoisedeck.shapes@classic1/loopBScale',
+                'classicNoisedeck.shapes@classic1/rotatePalette',
+                'classicNoisedeck.shapes@shapes_2/loopAScale',
+                'classicNoisedeck.shapes@shapes_2/rotatePalette',
+                'synth.shape@shape_2/loopAScale',
+            ]
+        }
+    ]
+
+    registerOp('classicNoisedeck.shapes', preMergeClassicShapes)
+    registerStarterOps(['classicNoisedeck.shapes'])
+    const beforeEntries = MIGRATION_ENTRIES.filter(e => e.revision < 8)
+    const beforeByName = new Map()
+    try {
+        for (const item of cases) {
+            beforeByName.set(item.name, drawsOf(item.src, { migrationEntries: beforeEntries }))
+        }
+    } finally {
+        delete ops['classicNoisedeck.shapes']
+    }
+
+    for (const item of cases) {
+        const before = beforeByName.get(item.name)
+        const migrated = migrate(item.src)
+        assert.equal(migrated.changed, true, item.name)
+        assert.ok(migrated.source.includes('_drawOp: "classicNoisedeck.shapes"'), `${item.name}: emits _drawOp`)
+        const after = drawsOf(migrated.source)
+        assert.deepEqual(after.map, before.map, `${item.name}: migrated keyed draws match pre-merge`)
+        if (item.expectKeys) {
+            for (const key of item.expectKeys) {
+                assert.ok(Object.hasOwn(after.map, key), `${item.name}: missing ${key} in ${JSON.stringify(Object.keys(after.map))}`)
+            }
+        }
+        if (item.expectMap) {
+            for (const [key, expectedValue] of Object.entries(item.expectMap)) {
+                assert.equal(after.map[key], expectedValue, `${item.name}: draw value for ${key}`)
+            }
+        }
+        const saved = unparse(after.compiled, {}, { getEffectDef: getEffect })
+        const reparsed = drawsOf(saved)
+        assert.deepEqual(reparsed.map, before.map, `${item.name}: saved/unparsed keyed draws match pre-merge`)
+    }
+
+    // Non-seeded classic shapes migration does not emit _drawOp on primary or split palette steps.
+    const plainMigrated = migrate('search synth, filter, classicNoisedeck\nshapes(loopAScale: 25, loopBScale: 40, palette: netOfGems).write(o0)\nrender(o0)')
+    assert.equal(plainMigrated.changed, true)
+    assert.ok(!plainMigrated.source.includes('_drawOp'))
+})
+
+test('_drawOp validation rejects unrecorded origins, non-strings, random expressions, variables, and supports splitEffect', () => {
+    const invalidOrigin = compile('search synth\nseed 7\nshape(_drawOp: "filter.tint").write(o0)\nrender(o0)')
+    assert.ok(invalidOrigin.diagnostics.some(d => d.severity === 'error' && d.code === 'S001'))
+
+    const nonString = compile('search synth\nseed 7\nshape(_drawOp: 42).write(o0)\nrender(o0)')
+    assert.ok(nonString.diagnostics.some(d => d.severity === 'error' && d.code === 'S001'))
+
+    const randomOrigin = compile('search synth\nseed 7\nshape(_drawOp: pick("classicNoisedeck.shapes")).write(o0)\nrender(o0)')
+    assert.ok(randomOrigin.diagnostics.some(d => d.severity === 'error' && d.code === 'S013'))
+
+    const varOrigin = compile('search synth\nseed 7\nlet origin = "classicNoisedeck.shapes"\nshape(_drawOp: origin).write(o0)\nrender(o0)')
+    assert.ok(varOrigin.diagnostics.some(d => d.severity === 'error' && d.code === 'S001'))
+
+    // A parameterless splitEffect step keeps downstream user occurrence counts unshifted.
+    const splitEntries = [
+        ...MIGRATION_ENTRIES,
+        { revision: 9, kind: 'splitEffect', fromOp: 'classicNoisedeck.shapes', toOp: 'filter.tint' }
+    ]
+    const splitRun = drawsOf(
+        'search synth, filter\nseed 7\nshape(loopAScale: rand(5, 80), _drawOp: "classicNoisedeck.shapes").tint(_drawOp: "classicNoisedeck.shapes").tint(alpha: rand()).write(o0)\nrender(o0)',
+        { migrationEntries: splitEntries }
+    )
+    assert.ok(Object.hasOwn(splitRun.map, 'classicNoisedeck.shapes@shapes_1/loopAScale'))
+    assert.ok(Object.hasOwn(splitRun.map, 'filter.tint@tint_1/alpha'))
 })

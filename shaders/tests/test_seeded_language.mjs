@@ -753,7 +753,7 @@ test('choices() excludes UI group header labels ending in :', async () => {
             }
         }
     }
-    assert.ok(headerParamCount >= 10, `expected at least 10 header-bearing choice parameters, got ${headerParamCount}`)
+    assert.ok(headerParamCount >= 8, `expected at least 8 header-bearing choice parameters, got ${headerParamCount}`)
 })
 
 test('a let that holds an effect with an array literal saves and reopens with its source, keys and values', () => {

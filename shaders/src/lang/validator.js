@@ -10,7 +10,7 @@ import { SURFACE } from '../stability.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
 import { argValueKey } from './argValues.js'
-import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName } from './migration-entries.js'
+import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
 /**
@@ -192,11 +192,19 @@ export function validate(ast, options = {}) {
     const migrationEntries = options.migrationEntries ?? MIGRATION_ENTRIES
     const drawOp = op => drawKeyEffectName(op, migrationEntries)
     const drawParam = (op, param) => drawKeyParamName(op, param, migrationEntries)
-    // The name an element's occurrence is counted under: its op's first name,
+    function validDrawOrigin(call, op) {
+        const node = call?.kwargs?._drawOp
+        if (!node || node.type !== 'String' || node._varRef !== undefined || typeof node.value !== 'string') return null
+        const origin = decodeJsonStringLiteralContent(node.value)
+        return isValidDrawOrigin(origin, op, migrationEntries) ? origin : null
+    }
+    // The name an element's occurrence is counted under: its op's first name
+    // (honoring a validated migrated `_drawOp:` origin when two effects merged),
     // or the name as written when no entry renames its op.
     function occurrenceOf(call) {
         const op = opNameOf(call)
-        const first = op ? drawOp(op) : null
+        const origin = op ? validDrawOrigin(call, op) : null
+        const first = origin ? drawOp(origin) : (op ? drawOp(op) : null)
         return first && first !== op ? first.slice(first.lastIndexOf('.') + 1) : call.name
     }
     // Identifier nodes that already have their S003 for a read before the let
@@ -1005,7 +1013,7 @@ export function validate(ast, options = {}) {
                     // A stored colour still supplies r/g/b when later keywords
                     // override it. Positionals added after a parameter keyword
                     // bind only their indexed slot. Meta keywords bind no slot.
-                    const hasBoundKeyword = Object.keys(val.kwargs || {}).some(key => key !== '_skip' && key !== '_id' && key !== '_seed')
+                    const hasBoundKeyword = Object.keys(val.kwargs || {}).some(key => key !== '_skip' && key !== '_id' && key !== '_seed' && key !== '_drawOp')
                     merged.positionalsByIndex = {
                         colorSplatLimit: hasBoundKeyword
                             ? val.positionalsByIndex?.colorSplatLimit ?? val.args.length
@@ -1022,6 +1030,9 @@ export function validate(ast, options = {}) {
                 // own `_skip:`, so a save can tell a call that un-skips it.
                 if (val.kwargs?._skip?.type === 'Boolean' && val.kwargs._skip.value === true) {
                     Object.defineProperty(merged, 'letSkips', { value: true })
+                }
+                if (val.kwargs?._drawOp !== undefined && call.kwargs?._drawOp === undefined) {
+                    Object.defineProperty(merged, 'letDrawOpFromLet', { value: true })
                 }
                 // The let's call, applied where the let's name is called: its
                 // element is written in the let (see substitute()).
@@ -1565,15 +1576,39 @@ export function validate(ast, options = {}) {
     // while that name is taken.
     // A call of another let's name written in this let is this let's
     // element, counted at the other let.
+    function isSplitContinuationOf(c, splitOrigins) {
+        const op = opNameOf(c)
+        if (!op) return false
+        const origin = validDrawOrigin(c, op)
+        return origin !== null &&
+            !isMergeOrRenameOrigin(origin, op, migrationEntries) &&
+            isValidSplitOrigin(origin, op, migrationEntries) &&
+            splitOrigins.has(origin)
+    }
+    function recordMergeOrigin(c, splitOrigins) {
+        const op = opNameOf(c)
+        if (!op) return
+        const origin = validDrawOrigin(c, op)
+        if (origin !== null && isMergeOrRenameOrigin(origin, op, migrationEntries)) {
+            splitOrigins.add(origin)
+        }
+    }
     function markLetElements(node, marks) {
         const own = []
+        const letSplitOrigins = new Set()
         for (const c of chainCalls(node)) {
             if (c._letKey === undefined) {
-                Object.assign(c, marks, { _letOccurrence: nextOccurrence(occurrenceOf(c)) })
-                own.push(c)
+                if (isSplitContinuationOf(c, letSplitOrigins)) {
+                    Object.assign(c, marks)
+                } else {
+                    Object.assign(c, marks, { _letOccurrence: nextOccurrence(occurrenceOf(c)) })
+                    own.push(c)
+                    recordMergeOrigin(c, letSplitOrigins)
+                }
             } else if (c.letCallName) {
                 Object.assign(c, marks, { _letName: undefined })
                 own.push(c)
+                recordMergeOrigin(c, letSplitOrigins)
             }
             for (const value of effectValuesOf(c)) markLetValue(value)
         }
@@ -1614,10 +1649,14 @@ export function validate(ast, options = {}) {
         pushDiag('S014', at, message)
     }
     function markLetValue(node) {
+        const letSplitOrigins = new Set()
         for (const c of chainCalls(node)) {
             if (!c._letCounted && c._letKey === undefined) {
                 c._letCounted = true
-                nextOccurrence(occurrenceOf(c))
+                if (!isSplitContinuationOf(c, letSplitOrigins)) {
+                    nextOccurrence(occurrenceOf(c))
+                    recordMergeOrigin(c, letSplitOrigins)
+                }
             }
             for (const value of effectValuesOf(c)) markLetValue(value)
         }
@@ -2075,6 +2114,8 @@ export function validate(ast, options = {}) {
 
         function processChain(calls, input, options = {}) {
             const allowStarterless = options.allowStarterless === true
+            const chainSplitOrigins = options.chainSplitOrigins || new Map()
+            const subOptions = { ...options, chainSplitOrigins }
             let current = input
             for (const original of calls) {
                 if (original.type === 'MaybeTail') {
@@ -2084,11 +2125,11 @@ export function validate(ast, options = {}) {
                     keyScope.push(maybeKey)
                     try {
                         if (taken) {
-                            current = processChain(original.body, current, options)
+                            current = processChain(original.body, current, subOptions)
                         } else {
                             // Validated, then dropped.
                             const saved = {chain: chain.length, states: states.length, temp: tempIndex, decisions: compileDecisions.length}
-                            processChain(original.body, current, options)
+                            processChain(original.body, current, subOptions)
                             chain.length = saved.chain
                             states.length = saved.states
                             tempIndex = saved.temp
@@ -2109,7 +2150,7 @@ export function validate(ast, options = {}) {
                             if (item.type === 'VarAssign') {
                                 declare(item)
                             } else if (item.type === 'ChainTail' || (item.chain && !item.write && !item.write3d)) {
-                                current = processChain(item.chain, current, options)
+                                current = processChain(item.chain, current, subOptions)
                             } else {
                                 pushDiag('S005', original, `part '${decl.name}' holds whole chains; use it as a statement, not in a chain`)
                             }
@@ -2304,7 +2345,7 @@ export function validate(ast, options = {}) {
 
                     // Process the subchain body by recursively calling processChain
                     // This reuses all the existing argument resolution and validation logic
-                    current = processChain(original.body, current)
+                    current = processChain(original.body, current, { chainSplitOrigins })
 
                     // Add subchain end marker
                     const endIdx = tempIndex++
@@ -2437,52 +2478,87 @@ export function validate(ast, options = {}) {
                     : outerLet
                         ? joinKey(partScope(), 'outer', call._letScope, call._letKey)
                         : joinKey(call._letScope, call._letKey)
-                const occurrence = heldByLet ? (call._letOccurrence ?? occurrenceOf(call)) : nextOccurrence(occurrenceOf(call))
-                const keyOp = drawOp(opName)
-                const keyName = !heldByLet
-                    ? keyNameFor(occurrence, call.kwargs?._id, original)
-                    : letKey !== undefined ? letKeyName(call, call.kwargs?._id, original) : occurrence
-                if (call.kwargs?._id !== undefined && usePath.some(u => !u.hasId)) {
-                    pushDiag('S001', original, "an _id: inside a part needs an _id: on every use of that part")
-                }
-                // `_seed:` gives the element a scope of its own: its draws
-                // use that seed, and their keys restart at the element.
+                const originOp = validDrawOrigin(call, opName)
+                const isMergeOrigin = originOp !== null && isMergeOrRenameOrigin(originOp, opName, migrationEntries)
+                const isSplitStep = originOp !== null && !isMergeOrigin && isValidSplitOrigin(originOp, opName, migrationEntries)
+                const splitParent = isSplitStep ? chainSplitOrigins.get(originOp) : null
+                const keyOp = originOp ? drawOp(originOp) : drawOp(opName)
+                const paramKeyOp = originOp ?? opName
+                const paramKey = name => isSplitStep
+                    ? drawKeySplitParamName(originOp, opName, name, migrationEntries)
+                    : drawParam(paramKeyOp, name)
+                let occurrence
+                let keyName
                 let elementSeed = null
-                const ownSeed = call.kwargs?._seed
-                if (ownSeed !== undefined) {
-                    if (containsRandom(ownSeed)) {
-                        pushDiag('S013', original, 'A random call cannot set _seed: it must be a literal')
-                    } else if (ownSeed.type !== 'Number' || !Number.isInteger(ownSeed.value) || ownSeed.value < 0 || ownSeed.value > 4294967295) {
-                        pushDiag('S012', ownSeed.loc ? ownSeed : original, '_seed must be a whole number from 0 to 4294967295')
-                    } else {
-                        elementSeed = ownSeed.value
+                let callSeed
+                let restartsKeys
+                let absoluteKey
+                let absoluteKind
+                let elementKey
+                let elementKeyHere
+                let inherits
+                if (splitParent) {
+                    occurrence = splitParent.occurrence
+                    keyName = splitParent.keyName
+                    callSeed = splitParent.callSeed
+                    restartsKeys = splitParent.restartsKeys
+                    absoluteKey = splitParent.absoluteKey
+                    absoluteKind = splitParent.absoluteKind
+                    elementKey = splitParent.elementKey
+                    elementKeyHere = splitParent.elementKeyHere
+                    inherits = false
+                } else {
+                    occurrence = heldByLet ? (call._letOccurrence ?? occurrenceOf(call)) : nextOccurrence(occurrenceOf(call))
+                    keyName = !heldByLet
+                        ? keyNameFor(occurrence, call.kwargs?._id, original)
+                        : letKey !== undefined ? letKeyName(call, call.kwargs?._id, original) : occurrence
+                    if (call.kwargs?._id !== undefined && usePath.some(u => !u.hasId)) {
+                        pushDiag('S001', original, "an _id: inside a part needs an _id: on every use of that part")
+                    }
+                    // `_seed:` gives the element a scope of its own: its draws
+                    // use that seed, and their keys restart at the element.
+                    const ownSeed = call.kwargs?._seed
+                    if (ownSeed !== undefined) {
+                        if (containsRandom(ownSeed)) {
+                            pushDiag('S013', original, 'A random call cannot set _seed: it must be a literal')
+                        } else if (ownSeed.type !== 'Number' || !Number.isInteger(ownSeed.value) || ownSeed.value < 0 || ownSeed.value > 4294967295) {
+                            pushDiag('S012', ownSeed.loc ? ownSeed : original, '_seed must be a whole number from 0 to 4294967295')
+                        } else {
+                            elementSeed = ownSeed.value
+                        }
+                    }
+                    callSeed = elementSeed ?? scopeSeed()
+                    restartsKeys = elementSeed !== null
+                    // A key that already carries its scope: an element of a let,
+                    // a value written inside one, or a value inside an element
+                    // with `_seed:`, whose keys restart there.
+                    const parentAbsolute = valueKeys.length > 0 ? valueAbsolute[valueAbsolute.length - 1] : false
+                    absoluteKey = !restartsKeys && (letKey !== undefined || parentAbsolute === 'seed' ||
+                        (heldByLet && parentAbsolute === 'let'))
+                    absoluteKind = restartsKeys || parentAbsolute === 'seed' ? 'seed' : absoluteKey ? 'let' : false
+                    elementKey = restartsKeys
+                        ? keyOp
+                        : letKey !== undefined
+                            ? joinKey(letKey, `${keyOp}@${keyName}`)
+                            : valueKeys.length
+                                ? `${valueKeys[valueKeys.length - 1]}/e:${keyOp}`
+                                : `${keyOp}@${keyName}`
+                    // The element's key without the scope it is used in, for a
+                    // value written where a let is called: that value draws in the
+                    // scope it is written in.
+                    elementKeyHere = letKey === undefined
+                        ? elementKey
+                        : joinKey(outerLet ? joinKey('outer', call._letScope, call._letKey) : call._letKey, `${keyOp}@${keyName}`)
+                    // Whether unseeded effect seeds inherit here: with a seed
+                    // directive, or inside a `_seed:` scope.
+                    inherits = hasSeedDirective || restartsKeys || inOwnSeed()
+                    if (isMergeOrigin) {
+                        chainSplitOrigins.set(originOp, {
+                            occurrence, keyName, elementKey, elementKeyHere,
+                            callSeed, restartsKeys, absoluteKey, absoluteKind
+                        })
                     }
                 }
-                const callSeed = elementSeed ?? scopeSeed()
-                const restartsKeys = elementSeed !== null
-                // A key that already carries its scope: an element of a let,
-                // a value written inside one, or a value inside an element
-                // with `_seed:`, whose keys restart there.
-                const parentAbsolute = valueKeys.length > 0 ? valueAbsolute[valueAbsolute.length - 1] : false
-                const absoluteKey = !restartsKeys && (letKey !== undefined || parentAbsolute === 'seed' ||
-                    (heldByLet && parentAbsolute === 'let'))
-                const absoluteKind = restartsKeys || parentAbsolute === 'seed' ? 'seed' : absoluteKey ? 'let' : false
-                const elementKey = restartsKeys
-                    ? keyOp
-                    : letKey !== undefined
-                        ? joinKey(letKey, `${keyOp}@${keyName}`)
-                        : valueKeys.length
-                            ? `${valueKeys[valueKeys.length - 1]}/e:${keyOp}`
-                            : `${keyOp}@${keyName}`
-                // The element's key without the scope it is used in, for a
-                // value written where a let is called: that value draws in the
-                // scope it is written in.
-                const elementKeyHere = letKey === undefined
-                    ? elementKey
-                    : joinKey(outerLet ? joinKey('outer', call._letScope, call._letKey) : call._letKey, `${keyOp}@${keyName}`)
-                // Whether unseeded effect seeds inherit here: with a seed
-                // directive, or inside a `_seed:` scope.
-                const inherits = hasSeedDirective || restartsKeys || inOwnSeed()
                 let randomSources = null
                 const authoredSeeds = []
                 const inheritable = []
@@ -2547,7 +2623,7 @@ export function validate(ast, options = {}) {
                     }
                     if (node && containsRandom(node)) {
                         const source = node
-                        node = resolveRandomAt(node, joinKey(elementKey, drawParam(opName, def.name)), callSeed, restartsKeys || absoluteKey)
+                        node = resolveRandomAt(node, joinKey(elementKey, paramKey(def.name)), callSeed, restartsKeys || absoluteKey)
                         if (node !== undefined) {
                             randomSources = randomSources || {}
                             randomSources[argKey] = source
@@ -2604,7 +2680,7 @@ export function validate(ast, options = {}) {
                     if (inlineSurface) {
                         surf = inlineSurface
                     } else if (node && node.type === 'Chain') {
-                        valueKeys.push(joinKey(writtenInLet(node) ? elementKey : elementKeyHere, drawParam(opName, argKey)))
+                        valueKeys.push(joinKey(writtenInLet(node) ? elementKey : elementKeyHere, paramKey(argKey)))
                         valueAbsolute.push(absoluteKind === 'seed' ? 'seed' : writtenInLet(node) && absoluteKind)
                         seedScopes.push(callSeed)
                         seedScopeOwn.push(restartsKeys || inOwnSeed())
@@ -2621,7 +2697,7 @@ export function validate(ast, options = {}) {
                             surf = {kind:'temp', index: idx}
                         }
                     } else if (node && node.type === 'Call') {
-                        valueKeys.push(joinKey(writtenInLet(node) ? elementKey : elementKeyHere, drawParam(opName, argKey)))
+                        valueKeys.push(joinKey(writtenInLet(node) ? elementKey : elementKeyHere, paramKey(argKey)))
                         valueAbsolute.push(absoluteKind === 'seed' ? 'seed' : writtenInLet(node) && absoluteKind)
                         seedScopes.push(callSeed)
                         seedScopeOwn.push(restartsKeys || inOwnSeed())
@@ -3087,8 +3163,8 @@ export function validate(ast, options = {}) {
                 for (const def of inheritable) {
                     if (!Number.isFinite(def.min) || !Number.isFinite(def.max)) continue
                     const key = restartsKeys || absoluteKey
-                        ? joinKey(elementKey, drawParam(opName, def.name), 'inherit')
-                        : joinKey(...keyScope, elementKey, drawParam(opName, def.name), 'inherit')
+                        ? joinKey(elementKey, paramKey(def.name), 'inherit')
+                        : joinKey(...keyScope, elementKey, paramKey(def.name), 'inherit')
                     draws = true
                     args[def.name] = randIntFrom(drawU32(callSeed, key), Math.ceil(def.min), Math.floor(def.max))
                     inheritedSeeds = inheritedSeeds || {}
@@ -3099,6 +3175,24 @@ export function validate(ast, options = {}) {
                 if (kw && kw._id !== undefined) {
                     elementId(kw._id, call, args)
                     seen.add('_id')
+                }
+
+                // Migrated draw-key origin (`_drawOp:` meta-argument)
+                if (kw && kw._drawOp !== undefined) {
+                    const originNode = kw._drawOp
+                    if (containsRandom(originNode)) {
+                        pushDiag('S013', original, 'A random call cannot set _drawOp: it must be a literal string')
+                    } else if (originNode?.type !== 'String' || originNode._varRef !== undefined || typeof originNode.value !== 'string') {
+                        pushDiag('S001', originNode?.loc ? originNode : original, '_drawOp must be a literal string naming a migrated effect op')
+                    } else {
+                        const origin = decodeJsonStringLiteralContent(originNode.value)
+                        if (!isValidDrawOrigin(origin, opName, migrationEntries)) {
+                            pushDiag('S001', originNode.loc ? originNode : original, `_drawOp '${origin}' is not a recorded migration origin for '${opName}'`)
+                        } else {
+                            args._drawOp = origin
+                        }
+                    }
+                    seen.add('_drawOp')
                 }
 
                 // Handle _skip meta-argument (skip this step in the pipeline)
@@ -3178,6 +3272,7 @@ export function validate(ast, options = {}) {
                     const site = new Set(call.letCallSite ?? original.letCallSite ?? [])
                     Object.defineProperty(step, 'letCallKeys', { value: bindings.filter(b => b.node !== undefined && site.has(b.node)).map(b => b.def.name) })
                     if (call.kwargs?._id?._letIdOrigin !== undefined) Object.defineProperty(step, 'letCallIdFromLet', { value: true })
+                    if (call.letDrawOpFromLet ?? original.letDrawOpFromLet) Object.defineProperty(step, 'letCallDrawOpFromLet', { value: true })
                     if (call.letSkips ?? original.letSkips) Object.defineProperty(step, 'letSkips', { value: true })
                 }
                 if (!heldByLet) {
