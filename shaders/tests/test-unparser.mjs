@@ -3,7 +3,7 @@
  * Run with: node --input-type=module shaders/tests/test-unparser.mjs
  */
 
-import { unparse } from '../src/lang/unparser.js';
+import { unparse, applyParameterUpdates } from '../src/lang/unparser.js';
 import assert from 'node:assert/strict';
 import { compile } from '../src/lang/index.js';
 import { registerOp } from '../src/lang/ops.js';
@@ -926,6 +926,23 @@ test('unparse round-trips from(render, ...) overrides cleanly', () => {
     const starterReparsed = compile(starterUnparsed);
     assert.deepEqual(starterReparsed.diagnostics, []);
     assertEqual(starterReparsed.plans[0].chain[0].op, 'render.meshLoader', 'starter round-trip op matches');
+});
+
+test('applyParameterUpdates preserves parsed searchNamespaces across comments, newlines, and semicolons', () => {
+    const cases = [
+        ['trailing-comment', 'search synth, filter // note\nnoise(seed: 1).tint().write(o0)\nrender(o0)'],
+        ['multiline-search', 'search synth,\n  filter\nnoise(seed: 1).tint().write(o0)\nrender(o0)'],
+        ['semicolon-search', 'search synth, filter; noise(seed: 1).tint().write(o0)\nrender(o0)'],
+        ['block-comment-fake-search', '/*\nsearch bogus\n*/\nsearch synth, filter\nnoise(seed: 1).tint().write(o0)\nrender(o0)']
+    ];
+    for (const [label, dsl] of cases) {
+        const updated = applyParameterUpdates(dsl, compile, { 0: { seed: 7 } });
+        assert.match(updated, /^search synth, filter$/m, `${label}: expected clean search header, got:\n${updated}`);
+        assertIncludes(updated, 'seed: 7', `${label}: expected updated parameter`);
+        const reparsed = compile(updated);
+        assert.deepEqual(reparsed.diagnostics, [], `${label}: expected zero diagnostics on reparse`);
+        assert.deepEqual(reparsed.searchNamespaces, ['synth', 'filter'], `${label}: expected parsed searchNamespaces`);
+    }
 });
 
 // Summary

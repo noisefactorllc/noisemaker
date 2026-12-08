@@ -1037,6 +1037,70 @@ console.log('\nTesting ProgramState with shaders 1 legacy editions...')
 }
 
 // ============================================================================
+// Search Directive Preservation in deleteStep and insertStep
+// ============================================================================
+
+console.log('\nTesting ProgramState search directive preservation...')
+
+{
+    const casesWithFilter = [
+        ['trailing-comment', 'search synth, filter // note\nnoise().grade().write(o0)\nrender(o0)'],
+        ['multiline-search', 'search synth,\n  filter\nnoise().grade().write(o0)\nrender(o0)'],
+        ['semicolon-search', 'search synth, filter; noise().grade().write(o0)\nrender(o0)'],
+        ['block-comment-fake-search', '/*\nsearch bogus\n*/\nsearch synth, filter\nnoise().grade().write(o0)\nrender(o0)']
+    ]
+
+    for (const [label, dsl] of casesWithFilter) {
+        // deleteStep preserves parsed searchNamespaces
+        const delRenderer = { _loadedEffects: new Map(), currentDsl: dsl, enums: stdEnums }
+        const delState = new ProgramState({ renderer: delRenderer })
+        delState.fromDsl(dsl)
+        const deleted = delState.deleteStep(1)
+        assert.strictEqual(deleted.success, true, `${label} deleteStep failed: ${deleted.error}`)
+        assert.match(deleted.newDsl, /^search synth, filter$/m, `${label} deleteStep header corrupted:\n${deleted.newDsl}`)
+        const delCompiled = compile(deleted.newDsl)
+        assert.deepStrictEqual(delCompiled.diagnostics || [], [], `${label} deleteStep reparse diagnostics`)
+        assert.deepStrictEqual(delCompiled.searchNamespaces, ['synth', 'filter'], `${label} deleteStep searchNamespaces`)
+
+        // insertStep when namespace is already present does not duplicate or corrupt header
+        const insRenderer = { _loadedEffects: new Map(), currentDsl: dsl, enums: stdEnums }
+        const insState = new ProgramState({ renderer: insRenderer })
+        insState.fromDsl(dsl)
+        const inserted = insState.insertStep(0, 'filter/grade')
+        assert.strictEqual(inserted.success, true, `${label} insertStep (existing ns) failed: ${inserted.error}`)
+        assert.match(inserted.newDsl, /^search synth, filter$/m, `${label} insertStep (existing ns) header corrupted:\n${inserted.newDsl}`)
+        const insCompiled = compile(inserted.newDsl)
+        assert.deepStrictEqual(insCompiled.diagnostics || [], [], `${label} insertStep (existing ns) reparse diagnostics`)
+        assert.deepStrictEqual(insCompiled.searchNamespaces, ['synth', 'filter'], `${label} insertStep (existing ns) searchNamespaces`)
+    }
+
+    const casesAppendingFilter = [
+        ['trailing-comment', 'search synth // note\nnoise().write(o0)\nrender(o0)', ['synth', 'filter']],
+        ['multiline-search', 'search synth,\n  mixer\nnoise().write(o0)\nrender(o0)', ['synth', 'mixer', 'filter']],
+        ['semicolon-search', 'search synth; noise().write(o0)\nrender(o0)', ['synth', 'filter']],
+        ['block-comment-fake-search', '/*\nsearch bogus\n*/\nsearch synth\nnoise().write(o0)\nrender(o0)', ['synth', 'filter']]
+    ]
+
+    for (const [label, dsl, expectedNs] of casesAppendingFilter) {
+        const renderer = { _loadedEffects: new Map(), currentDsl: dsl, enums: stdEnums }
+        const state = new ProgramState({ renderer })
+        state.fromDsl(dsl)
+        const inserted = state.insertStep(0, 'filter/grade')
+        assert.strictEqual(inserted.success, true, `${label} insertStep (append ns) failed: ${inserted.error}`)
+        assert.match(
+            inserted.newDsl,
+            new RegExp(`^search ${expectedNs.join(', ')}$`, 'm'),
+            `${label} insertStep (append ns) header corrupted:\n${inserted.newDsl}`
+        )
+        const reparsed = compile(inserted.newDsl)
+        assert.deepStrictEqual(reparsed.diagnostics || [], [], `${label} insertStep (append ns) reparse diagnostics`)
+        assert.deepStrictEqual(reparsed.searchNamespaces, expectedNs, `${label} insertStep (append ns) searchNamespaces`)
+    }
+
+    console.log('  ✓ deleteStep and insertStep preserve parsed searchNamespaces across comments, newlines, and semicolons')
+}
+
+// ============================================================================
 // Summary
 // ============================================================================
 

@@ -2385,13 +2385,7 @@ export function applyParameterUpdates(originalDsl, compileFn, parameterUpdates) 
         return originalDsl
     }
 
-    // Extract search namespaces from original source
-    const searchMatch = originalDsl.match(/^search\s+(\S.*?)$/m)
-    if (searchMatch) {
-        compiled.searchNamespaces = searchMatch[1].split(/\s*,\s*/)
-    }
-
-    // Generate new source with overrides
+    // Generate new source with overrides using the parser-supplied searchNamespaces
     return unparse(compiled, parameterUpdates, {})
 }
 

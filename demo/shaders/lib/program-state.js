@@ -744,12 +744,6 @@ export class ProgramState extends Emitter {
                 return { success: false, error: 'compilation failed' }
             }
 
-            // Preserve search namespaces
-            const searchMatch = currentDsl.match(/^search\s+(\S.*?)$/m)
-            if (searchMatch) {
-                compiled.searchNamespaces = searchMatch[1].split(/\s*,\s*/)
-            }
-
             let globalStepIndex = 0
             let found = false
             let deletedSurfaceName = null
@@ -856,12 +850,6 @@ export class ProgramState extends Emitter {
                 return { success: false, error: 'compilation failed' }
             }
 
-            // Preserve search namespaces
-            const searchMatch = currentDsl.match(/^search\s+(\S.*?)$/m)
-            if (searchMatch) {
-                compiled.searchNamespaces = searchMatch[1].split(/\s*,\s*/)
-            }
-
             // Parse effect ID to get namespace and name
             const slashIndex = effectId.indexOf('/')
             const namespace = slashIndex > -1 ? effectId.substring(0, slashIndex) : null
@@ -876,10 +864,7 @@ export class ProgramState extends Emitter {
 
             // Ensure namespace is in search directives
             if (namespace && (!compiled.searchNamespaces || !compiled.searchNamespaces.includes(namespace))) {
-                if (!compiled.searchNamespaces) {
-                    compiled.searchNamespaces = []
-                }
-                compiled.searchNamespaces.push(namespace)
+                compiled.searchNamespaces = [...(compiled.searchNamespaces || []), namespace]
             }
 
             // Find the target step location
