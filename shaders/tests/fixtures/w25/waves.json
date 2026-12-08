@@ -537,30 +537,6 @@
           "param": "seed"
         },
         {
-          "effectId": "classicNoisedeck/shapes",
-          "param": "cyclePalette"
-        },
-        {
-          "effectId": "classicNoisedeck/shapes",
-          "param": "loopAOffset"
-        },
-        {
-          "effectId": "classicNoisedeck/shapes",
-          "param": "loopBOffset"
-        },
-        {
-          "effectId": "classicNoisedeck/shapes",
-          "param": "paletteMode"
-        },
-        {
-          "effectId": "classicNoisedeck/shapes",
-          "param": "repeatPalette"
-        },
-        {
-          "effectId": "classicNoisedeck/shapes",
-          "param": "seed"
-        },
-        {
           "effectId": "classicNoisedeck/shapes3d",
           "param": "animation"
         },
@@ -2996,21 +2972,6 @@
           "choiceCount": 56
         },
         {
-          "effectId": "classicNoisedeck/shapes",
-          "param": "loopAOffset",
-          "choiceCount": 25
-        },
-        {
-          "effectId": "classicNoisedeck/shapes",
-          "param": "loopBOffset",
-          "choiceCount": 25
-        },
-        {
-          "effectId": "classicNoisedeck/shapes",
-          "param": "palette",
-          "choiceCount": 56
-        },
-        {
           "effectId": "classicNoisedeck/shapes3d",
           "param": "palette",
           "choiceCount": 56
@@ -3193,7 +3154,8 @@
     ],
     "merge": {
       "classicNoisedeck/cellNoise": "synth/cell",
-      "classicNoisedeck/noise": "synth/noise"
+      "classicNoisedeck/noise": "synth/noise",
+      "classicNoisedeck/shapes": "synth/shape"
     },
     "offload": [
       "classicNoisedeck/bitEffects",
