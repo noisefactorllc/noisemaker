@@ -14,6 +14,7 @@ import { extractEffectsFromDsl } from './dsl-utils.js'
 import { compile, unparse, formatValue } from '../../../shaders/src/lang/index.js'
 import { bindingOf, compiledRecompileKey, pinParameter, setProgramSeed, unpinParameter } from '../../../shaders/src/lang/seeding.js'
 import { getEffect, isStarterEffect } from '../../../shaders/src/renderer/canvas.js'
+import { extractShadersPragma, withLegacyEdition } from '../../../shaders/src/runtime/shaders-pragma.js'
 import { coerceDiscreteInt } from '../../../shaders/src/lang/discrete-int.js'
 
 /** An oscillator, MIDI or audio descriptor, or its parser node. */
@@ -319,40 +320,54 @@ export class ProgramState extends Emitter {
      */
     fromDsl(dslText) {
         const previousStructure = [...this._structure]
+        const previousShaders = this._compiled?.shaders ?? null
 
-        // Cache compiled program for getCompiled()
-        try {
-            this._compiled = compile(dslText)
-        } catch (err) {
-            this._compiled = null
-        }
+        let effects = null
+        let structureChanged = false
 
-        // Parse DSL to extract effects
-        const effects = extractEffectsFromDsl(dslText)
-        if (!effects) {
-            console.warn('[ProgramState] Failed to parse DSL')
-            return
-        }
+        this._withEditionForDsl(dslText, () => {
+            // Cache compiled program for getCompiled()
+            try {
+                this._compiled = compile(dslText)
+            } catch (err) {
+                this._compiled = null
+            }
 
-        // Empty effects array is valid (e.g., just "render(o0)" with no effect chain)
-        // We should still process it to clear any existing structure
+            // Parse DSL to extract effects
+            effects = extractEffectsFromDsl(dslText)
+            if (!effects) {
+                console.warn('[ProgramState] Failed to parse DSL')
+                return
+            }
 
-        // Check if structure changed
-        const structureChanged = !this._structuresMatch(previousStructure, effects)
+            // Empty effects array is valid (e.g., just "render(o0)" with no effect chain)
+            // We should still process it to clear any existing structure
 
-        // Preserve values by occurrence for structure changes
-        const preservedValues = this._preserveValuesByOccurrence()
+            const nextShaders = this._compiled?.shaders ?? null
+            const editionChanged = previousShaders !== nextShaders
 
-        // Update structure
-        this._structure = effects
+            // Check if structure or shader edition changed
+            structureChanged = editionChanged || !this._structuresMatch(previousStructure, effects)
 
-        // Rebuild step states
+            // Preserve values by occurrence for structure changes within the same edition
+            const preservedValues = editionChanged ? new Map() : this._preserveValuesByOccurrence()
+
+            // Update structure
+            this._structure = effects
+
+            // Rebuild step states while the matching edition registry is active
+            if (structureChanged) {
+                this._rebuildStepStates(effects, preservedValues)
+            } else {
+                // Just update values from DSL args
+                this._updateValuesFromDsl(effects)
+            }
+        })
+
+        if (!effects) return
+
         if (structureChanged) {
-            this._rebuildStepStates(effects, preservedValues)
             this.emit('structurechange', { structure: effects, previousStructure })
-        } else {
-            // Just update values from DSL args
-            this._updateValuesFromDsl(effects)
         }
 
         // Apply to pipeline
@@ -377,51 +392,37 @@ export class ProgramState extends Emitter {
      * @private
      */
     _rewriteDsl(edit) {
-        if (!this._renderer?.currentDsl) return ''
+        const currentDsl = this._renderer?.currentDsl
+        if (!currentDsl) return ''
 
         try {
-            const compiled = compile(this._renderer.currentDsl)
-            if (!compiled?.plans) return this._renderer.currentDsl
-            if (edit) edit(compiled)
+            return this._withEditionForDsl(currentDsl, (legacyEdition) => {
+                const compiled = compile(currentDsl)
+                if (!compiled?.plans) return currentDsl
+                if (edit) edit(compiled)
 
-            // Apply parameter overrides from state
-            const overrides = this._buildParameterOverrides()
+                // Apply parameter overrides from state
+                const overrides = this._buildParameterOverrides()
 
-            // Apply routing overrides
-            this._applyRoutingOverridesToCompiled(compiled)
+                // Apply routing overrides
+                this._applyRoutingOverridesToCompiled(compiled)
 
-            // Unparse back to DSL text with custom formatter for arrays/colors/etc.
-            const enums = this._renderer?.enums || {}
+                // Unparse back to DSL text with custom formatter for arrays/colors/etc.
+                const enums = legacyEdition?.enumStore?.frozen || this._renderer?.enums || null
 
-            // Create effect def callback for proper parameter spec lookup
-            const getEffectDefCallback = (effectName, namespace) => {
-                // Try direct lookup first
-                let def = getEffect(effectName)
-                if (def) return def
+                // Create effect def callback for proper parameter spec lookup
+                const getEffectDefCallback = (effectName, namespace) =>
+                    this._resolveEffectDef(effectName, namespace)
 
-                // Try with "/" instead of "." (e.g., "filter/grade")
-                if (effectName.includes('.')) {
-                    def = getEffect(effectName.replace('.', '/'))
-                    if (def) return def
-                }
-
-                // If namespace provided separately, try combining
-                if (namespace) {
-                    def = getEffect(`${namespace}/${effectName}`) ||
-                          getEffect(`${namespace}.${effectName}`)
-                    if (def) return def
-                }
-
-                return null
-            }
-
-            return unparse(compiled, overrides, {
-                customFormatter: (value, spec) => formatValue(value, spec, { enums }),
-                getEffectDef: getEffectDefCallback
+                return unparse(compiled, overrides, {
+                    ...(enums ? { enums } : {}),
+                    customFormatter: (value, spec) => formatValue(value, spec, { enums: enums || {} }),
+                    getEffectDef: getEffectDefCallback
+                })
             })
         } catch (err) {
             console.warn('[ProgramState] Failed to generate DSL:', err)
-            return this._renderer?.currentDsl || ''
+            return currentDsl
         }
     }
 
@@ -437,7 +438,7 @@ export class ProgramState extends Emitter {
         const dsl = this._renderer?.currentDsl
         if (!dsl) return null
         try {
-            return compile(dsl).seed ?? null
+            return this._withEditionForDsl(dsl, () => compile(dsl).seed ?? null)
         } catch {
             return null
         }
@@ -475,7 +476,7 @@ export class ProgramState extends Emitter {
         const dsl = this._renderer?.currentDsl
         if (index === null || !dsl) return null
         try {
-            const binding = bindingOf(compile(dsl), index, paramName)
+            const binding = this._withEditionForDsl(dsl, () => bindingOf(compile(dsl), index, paramName))
             return binding ? { kind: binding.kind, ...(binding.let && { let: binding.let }) } : null
         } catch {
             return null
@@ -519,10 +520,50 @@ export class ProgramState extends Emitter {
         return index
     }
 
+    _resolveLegacyEdition(dslText) {
+        if (!dslText || typeof dslText !== 'string') return null
+        const editions = this._renderer?._legacyEditions
+        if (!editions) return null
+        let version = null
+        try {
+            version = extractShadersPragma(dslText)
+        } catch {
+            return null
+        }
+        if (!version) return null
+        if (editions instanceof Map) return editions.get(version) || null
+        return Object.hasOwn(editions, version) ? editions[version] : null
+    }
+
+    _resolveLegacyEditionForCompiled(compiled) {
+        const version = compiled?.shaders
+        if (typeof version !== 'string' || !version) return null
+        const editions = this._renderer?._legacyEditions
+        if (!editions) return null
+        if (editions instanceof Map) return editions.get(version) || null
+        return Object.hasOwn(editions, version) ? editions[version] : null
+    }
+
+    _withEditionForDsl(dslText, fn) {
+        const edition = this._resolveLegacyEdition(dslText)
+        if (!edition) return fn(null)
+        return withLegacyEdition(edition, () => fn(edition), {
+            userEffects: this._renderer?._loadedEffects || null
+        })
+    }
+
+    _withEditionForCompiled(compiled, fn) {
+        const edition = this._resolveLegacyEditionForCompiled(compiled)
+        if (!edition) return fn(null)
+        return withLegacyEdition(edition, () => fn(edition), {
+            userEffects: this._renderer?._loadedEffects || null
+        })
+    }
+
     _tryCompile(dslText) {
         if (!dslText) return null
         try {
-            return compile(dslText)
+            return this._withEditionForDsl(dslText, () => compile(dslText))
         } catch {
             return null
         }
@@ -546,9 +587,9 @@ export class ProgramState extends Emitter {
 
     _recompileKeyOf(compiled) {
         if (!compiled) return null
-        return compiledRecompileKey(compiled, {
+        return this._withEditionForCompiled(compiled, () => compiledRecompileKey(compiled, {
             getEffect: (op, namespace) => this._resolveEffectDef(op, namespace),
-        })
+        }))
     }
 
     /**
@@ -605,7 +646,15 @@ export class ProgramState extends Emitter {
      * @returns {boolean} True if structure would change
      */
     wouldChangeStructure(dslText) {
-        const effects = extractEffectsFromDsl(dslText)
+        const currentShaders = this._compiled?.shaders ?? null
+        let nextShaders = null
+        try {
+            nextShaders = extractShadersPragma(dslText)
+        } catch {
+            return true
+        }
+        if (currentShaders !== nextShaders) return true
+        const effects = this._withEditionForDsl(dslText, () => extractEffectsFromDsl(dslText))
         if (!effects) return true
         return !this._structuresMatch(this._structure, effects)
     }
@@ -683,100 +732,103 @@ export class ProgramState extends Emitter {
 
         const currentDsl = this._renderer.currentDsl
 
-        let compiled
-        try {
-            compiled = compile(currentDsl)
-        } catch (err) {
-            return { success: false, error: `DSL syntax error: ${err.message}` }
-        }
+        const result = this._withEditionForDsl(currentDsl, (legacyEdition) => {
+            let compiled
+            try {
+                compiled = compile(currentDsl)
+            } catch (err) {
+                return { success: false, error: `DSL syntax error: ${err.message}` }
+            }
 
-        if (!compiled?.plans) {
-            return { success: false, error: 'compilation failed' }
-        }
+            if (!compiled?.plans) {
+                return { success: false, error: 'compilation failed' }
+            }
 
-        // Preserve search namespaces
-        const searchMatch = currentDsl.match(/^search\s+(\S.*?)$/m)
-        if (searchMatch) {
-            compiled.searchNamespaces = searchMatch[1].split(/\s*,\s*/)
-        }
+            // Preserve search namespaces
+            const searchMatch = currentDsl.match(/^search\s+(\S.*?)$/m)
+            if (searchMatch) {
+                compiled.searchNamespaces = searchMatch[1].split(/\s*,\s*/)
+            }
 
-        let globalStepIndex = 0
-        let found = false
-        let deletedSurfaceName = null
+            let globalStepIndex = 0
+            let found = false
+            let deletedSurfaceName = null
 
-        for (let p = 0; p < compiled.plans.length; p++) {
-            const plan = compiled.plans[p]
-            if (!plan.chain) continue
+            for (let p = 0; p < compiled.plans.length; p++) {
+                const plan = compiled.plans[p]
+                if (!plan.chain) continue
 
-            for (let s = 0; s < plan.chain.length; s++) {
-                if (globalStepIndex === stepIndex) {
-                    const deletedStep = plan.chain[s]
+                for (let s = 0; s < plan.chain.length; s++) {
+                    if (globalStepIndex === stepIndex) {
+                        const deletedStep = plan.chain[s]
 
-                    // Deleting a starter effect should remove the entire chain
-                    if (s === 0 && deletedStep && !deletedStep.builtin) {
-                        const namespace = deletedStep.namespace?.namespace || deletedStep.namespace?.resolved || null
-                        const def = getEffect(deletedStep.op) ||
-                                   (namespace ? getEffect(`${namespace}/${deletedStep.op}`) : null)
-                        const deletedIsStarter = !!(def && isStarterEffect({ instance: def }))
+                        // Deleting a starter effect should remove the entire chain
+                        if (s === 0 && deletedStep && !deletedStep.builtin) {
+                            const namespace = deletedStep.namespace?.namespace || deletedStep.namespace?.resolved || null
+                            const def = this._resolveEffectDef(deletedStep.op, namespace)
+                            const deletedIsStarter = !!(def && isStarterEffect({ instance: def }))
 
-                        if (deletedIsStarter) {
+                            if (deletedIsStarter) {
+                                // Track the surface this chain was writing to
+                                if (plan.write) {
+                                    deletedSurfaceName = typeof plan.write === 'object' ? plan.write.name : plan.write
+                                }
+                                compiled.plans.splice(p, 1)
+                                found = true
+                                break
+                            }
+                        }
+
+                        plan.chain.splice(s, 1)
+
+                        if (plan.chain.length === 0) {
                             // Track the surface this chain was writing to
                             if (plan.write) {
                                 deletedSurfaceName = typeof plan.write === 'object' ? plan.write.name : plan.write
                             }
                             compiled.plans.splice(p, 1)
-                            found = true
-                            break
-                        }
-                    }
-
-                    plan.chain.splice(s, 1)
-
-                    if (plan.chain.length === 0) {
-                        // Track the surface this chain was writing to
-                        if (plan.write) {
-                            deletedSurfaceName = typeof plan.write === 'object' ? plan.write.name : plan.write
-                        }
-                        compiled.plans.splice(p, 1)
-                    } else {
-                        // Check if only _write nodes remain - if so, delete the plan
-                        const hasNonWriteStep = plan.chain.some(step =>
-                            !(step.builtin && step.op === '_write')
-                        )
-                        if (!hasNonWriteStep) {
-                            if (plan.write) {
-                                deletedSurfaceName = typeof plan.write === 'object' ? plan.write.name : plan.write
+                        } else {
+                            // Check if only _write nodes remain - if so, delete the plan
+                            const hasNonWriteStep = plan.chain.some(step =>
+                                !(step.builtin && step.op === '_write')
+                            )
+                            if (!hasNonWriteStep) {
+                                if (plan.write) {
+                                    deletedSurfaceName = typeof plan.write === 'object' ? plan.write.name : plan.write
+                                }
+                                compiled.plans.splice(p, 1)
                             }
-                            compiled.plans.splice(p, 1)
                         }
+                        found = true
+                        break
                     }
-                    found = true
-                    break
+                    globalStepIndex++
                 }
-                globalStepIndex++
+                if (found) break
             }
-            if (found) break
-        }
 
-        if (!found) {
-            return { success: false, error: 'step not found' }
-        }
-
-        // Regenerate DSL
-        const newDsl = unparse(compiled, {}, {
-            getEffectDef: (name, ns) => {
-                let def = getEffect(name)
-                if (!def && ns) {
-                    def = getEffect(`${ns}/${name}`) || getEffect(`${ns}.${name}`)
-                }
-                return def
+            if (!found) {
+                return { success: false, error: 'step not found' }
             }
+
+            // Regenerate DSL
+            const enums = legacyEdition?.enumStore?.frozen || this._renderer?.enums || null
+            const newDsl = unparse(compiled, {}, {
+                ...(enums ? { enums } : {}),
+                getEffectDef: (name, ns) => this._resolveEffectDef(name, ns)
+            })
+
+            return { success: true, newDsl, deletedSurfaceName }
         })
 
-        // Update state (this will emit structurechange)
-        this.fromDsl(newDsl)
+        if (!result.success) {
+            return result
+        }
 
-        return { success: true, newDsl, deletedSurfaceName }
+        // Update state (this will emit structurechange)
+        this.fromDsl(result.newDsl)
+
+        return result
     }
 
     /**
@@ -792,132 +844,136 @@ export class ProgramState extends Emitter {
 
         const currentDsl = this._renderer.currentDsl
 
-        let compiled
-        try {
-            compiled = compile(currentDsl)
-        } catch (err) {
-            return { success: false, error: `DSL syntax error: ${err.message}` }
-        }
-
-        if (!compiled?.plans) {
-            return { success: false, error: 'compilation failed' }
-        }
-
-        // Preserve search namespaces
-        const searchMatch = currentDsl.match(/^search\s+(\S.*?)$/m)
-        if (searchMatch) {
-            compiled.searchNamespaces = searchMatch[1].split(/\s*,\s*/)
-        }
-
-        // Parse effect ID to get namespace and name
-        const slashIndex = effectId.indexOf('/')
-        const namespace = slashIndex > -1 ? effectId.substring(0, slashIndex) : null
-        const effectName = slashIndex > -1 ? effectId.substring(slashIndex + 1) : effectId
-
-        // Check if effect is a starter (can only begin chains)
-        const effectDef = getEffect(effectId) || getEffect(effectName) ||
-                         (namespace ? getEffect(`${namespace}.${effectName}`) : null)
-        if (effectDef && isStarterEffect({ instance: effectDef })) {
-            return { success: false, error: `Cannot insert starter effect '${effectId}' mid-chain` }
-        }
-
-        // Ensure namespace is in search directives
-        if (namespace && (!compiled.searchNamespaces || !compiled.searchNamespaces.includes(namespace))) {
-            if (!compiled.searchNamespaces) {
-                compiled.searchNamespaces = []
+        const result = this._withEditionForDsl(currentDsl, (legacyEdition) => {
+            let compiled
+            try {
+                compiled = compile(currentDsl)
+            } catch (err) {
+                return { success: false, error: `DSL syntax error: ${err.message}` }
             }
-            compiled.searchNamespaces.push(namespace)
-        }
 
-        // Find the target step location
-        let globalStepIndex = 0
-        let targetPlanIndex = -1
-        let targetChainIndex = -1
+            if (!compiled?.plans) {
+                return { success: false, error: 'compilation failed' }
+            }
 
-        for (let p = 0; p < compiled.plans.length; p++) {
-            const plan = compiled.plans[p]
-            if (!plan.chain) continue
+            // Preserve search namespaces
+            const searchMatch = currentDsl.match(/^search\s+(\S.*?)$/m)
+            if (searchMatch) {
+                compiled.searchNamespaces = searchMatch[1].split(/\s*,\s*/)
+            }
 
-            for (let s = 0; s < plan.chain.length; s++) {
-                if (globalStepIndex === afterStepIndex) {
-                    targetPlanIndex = p
-                    targetChainIndex = s
-                    break
+            // Parse effect ID to get namespace and name
+            const slashIndex = effectId.indexOf('/')
+            const namespace = slashIndex > -1 ? effectId.substring(0, slashIndex) : null
+            const effectName = slashIndex > -1 ? effectId.substring(slashIndex + 1) : effectId
+
+            // Check if effect is a starter (can only begin chains)
+            const effectDef = this._resolveEffectDef(effectId, namespace) ||
+                              this._resolveEffectDef(effectName, namespace)
+            if (effectDef && isStarterEffect({ instance: effectDef })) {
+                return { success: false, error: `Cannot insert starter effect '${effectId}' mid-chain` }
+            }
+
+            // Ensure namespace is in search directives
+            if (namespace && (!compiled.searchNamespaces || !compiled.searchNamespaces.includes(namespace))) {
+                if (!compiled.searchNamespaces) {
+                    compiled.searchNamespaces = []
                 }
-                globalStepIndex++
+                compiled.searchNamespaces.push(namespace)
             }
-            if (targetPlanIndex >= 0) break
-        }
 
-        if (targetPlanIndex < 0 && afterStepIndex >= 0) {
-            return { success: false, error: `Step index ${afterStepIndex} not found` }
-        }
+            // Find the target step location
+            let globalStepIndex = 0
+            let targetPlanIndex = -1
+            let targetChainIndex = -1
 
-        // Handle special case: afterStepIndex = -1 means insert at beginning
-        if (afterStepIndex < 0) {
-            targetPlanIndex = 0
-            targetChainIndex = -1  // Will insert at position 0
-        }
+            for (let p = 0; p < compiled.plans.length; p++) {
+                const plan = compiled.plans[p]
+                if (!plan.chain) continue
 
-        const targetChain = compiled.plans[targetPlanIndex]?.chain
-        if (!targetChain) {
-            return { success: false, error: 'Target chain not found' }
-        }
+                for (let s = 0; s < plan.chain.length; s++) {
+                    if (globalStepIndex === afterStepIndex) {
+                        targetPlanIndex = p
+                        targetChainIndex = s
+                        break
+                    }
+                    globalStepIndex++
+                }
+                if (targetPlanIndex >= 0) break
+            }
 
-        // Find max temp index for new step
-        let maxTemp = 0
-        for (const plan of compiled.plans) {
-            if (!plan.chain) continue
-            for (const step of plan.chain) {
-                if (typeof step.temp === 'number' && step.temp > maxTemp) {
-                    maxTemp = step.temp
+            if (targetPlanIndex < 0 && afterStepIndex >= 0) {
+                return { success: false, error: `Step index ${afterStepIndex} not found` }
+            }
+
+            // Handle special case: afterStepIndex = -1 means insert at beginning
+            if (afterStepIndex < 0) {
+                targetPlanIndex = 0
+                targetChainIndex = -1  // Will insert at position 0
+            }
+
+            const targetChain = compiled.plans[targetPlanIndex]?.chain
+            if (!targetChain) {
+                return { success: false, error: 'Target chain not found' }
+            }
+
+            // Find max temp index for new step
+            let maxTemp = 0
+            for (const plan of compiled.plans) {
+                if (!plan.chain) continue
+                for (const step of plan.chain) {
+                    if (typeof step.temp === 'number' && step.temp > maxTemp) {
+                        maxTemp = step.temp
+                    }
                 }
             }
-        }
 
-        // Create the new step AST node
-        const newStep = {
-            op: effectName,
-            args: {},
-            temp: maxTemp + 1
-        }
-
-        // Add namespace if present
-        if (namespace) {
-            newStep.namespace = { namespace }
-        }
-
-        // Determine insert position (after target, before any _write)
-        let insertPosition = targetChainIndex + 1
-        if (targetChain[targetChainIndex]?.builtin && targetChain[targetChainIndex]?.op === '_write') {
-            insertPosition = targetChainIndex
-        }
-
-        // Insert the new step
-        targetChain.splice(insertPosition, 0, newStep)
-
-        // Regenerate DSL
-        const newDsl = unparse(compiled, {}, {
-            getEffectDef: (name, ns) => {
-                let def = getEffect(name)
-                if (!def && ns) {
-                    def = getEffect(`${ns}/${name}`) || getEffect(`${ns}.${name}`)
-                }
-                return def
+            // Create the new step AST node
+            const newStep = {
+                op: effectName,
+                args: {},
+                temp: maxTemp + 1
             }
+
+            // Add namespace if present
+            if (namespace) {
+                newStep.namespace = { namespace }
+            }
+
+            // Determine insert position (after target, before any _write)
+            let insertPosition = targetChainIndex + 1
+            if (targetChain[targetChainIndex]?.builtin && targetChain[targetChainIndex]?.op === '_write') {
+                insertPosition = targetChainIndex
+            }
+
+            // Insert the new step
+            targetChain.splice(insertPosition, 0, newStep)
+
+            // Regenerate DSL
+            const enums = legacyEdition?.enumStore?.frozen || this._renderer?.enums || null
+            const newDsl = unparse(compiled, {}, {
+                ...(enums ? { enums } : {}),
+                getEffectDef: (name, ns) => this._resolveEffectDef(name, ns)
+            })
+
+            // Calculate the new step's global index
+            let newStepIndex = 0
+            for (let p = 0; p < targetPlanIndex; p++) {
+                newStepIndex += compiled.plans[p]?.chain?.length || 0
+            }
+            newStepIndex += insertPosition
+
+            return { success: true, newDsl, newStepIndex }
         })
 
-        // Update state (this will emit structurechange)
-        this.fromDsl(newDsl)
-
-        // Calculate the new step's global index
-        let newStepIndex = 0
-        for (let p = 0; p < targetPlanIndex; p++) {
-            newStepIndex += compiled.plans[p]?.chain?.length || 0
+        if (!result.success) {
+            return result
         }
-        newStepIndex += insertPosition
 
-        return { success: true, newDsl, newStepIndex }
+        // Update state (this will emit structurechange)
+        this.fromDsl(result.newDsl)
+
+        return result
     }
 
     // =========================================================================
@@ -1432,11 +1488,19 @@ export class ProgramState extends Emitter {
         if (data.dsl) {
             if (this._renderer && this._renderer.currentDsl !== data.dsl) {
                 const currentDsl = this._renderer.currentDsl || ''
-                const compiled = extractEffectsFromDsl(currentDsl) || []
-                programChanged = !this._structuresMatch(compiled, extractEffectsFromDsl(data.dsl) || [])
+                const compiled = this._withEditionForDsl(currentDsl, () => extractEffectsFromDsl(currentDsl)) || []
+                const nextEffects = this._withEditionForDsl(data.dsl, () => extractEffectsFromDsl(data.dsl)) || []
+                const currentCompiled = this._tryCompile(currentDsl)
+                let nextShaders = null
+                try {
+                    nextShaders = extractShadersPragma(data.dsl)
+                } catch {
+                    nextShaders = null
+                }
+                programChanged = (currentCompiled?.shaders ?? null) !== nextShaders ||
+                    !this._structuresMatch(compiled, nextEffects)
                 if (!programChanged) {
                     definesBefore = this._defineValues()
-                    const currentCompiled = this._tryCompile(currentDsl)
                     recompileKeyBefore = this._recompileKeyOf(currentCompiled)
                 }
                 this._renderer.currentDsl = data.dsl
@@ -1624,7 +1688,7 @@ export class ProgramState extends Emitter {
             const effectKey = effect.effectKey
 
             // Get effect definition
-            const effectDef = getEffect(effectKey)
+            const effectDef = this._resolveEffectDef(effectKey, effect.namespace)
 
             // Track occurrence of this effect type
             const occurrence = occurrenceCounts.get(effectKey) || 0

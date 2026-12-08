@@ -11,6 +11,14 @@ import { extractEffectsFromDsl } from '../demo/shaders/lib/dsl-utils.js'
 import { compile, unparse } from '../shaders/src/lang/index.js'
 import { registerOp } from '../shaders/src/lang/ops.js'
 import { registerStarterOps } from '../shaders/src/lang/validator.js'
+import { stdEnums } from '../shaders/src/lang/std_enums.js'
+import { Effect } from '../shaders/src/runtime/effect.js'
+import { getEffect } from '../shaders/src/runtime/registry.js'
+import {
+    createLegacyEdition,
+    registerLegacyEffectInEdition,
+    withLegacyEdition
+} from '../shaders/src/runtime/shaders-pragma.js'
 
 // ============================================================================
 // Emitter Tests
@@ -841,6 +849,191 @@ console.log('Testing _skip leak on structure change...')
     assert.ok(output.includes('.write(o0)'), `Expected mid-chain .write(o0) preserved, got: ${output}`)
 
     console.log('  ✓ setWriteTarget override on multi-write chain updates only terminal _write')
+}
+
+// ============================================================================
+// Shaders 1 Legacy Edition Isolation Tests
+// ============================================================================
+
+console.log('\nTesting ProgramState with shaders 1 legacy editions...')
+
+{
+    class LegacyCaustic extends Effect {
+        name = 'Caustic'
+        namespace = 'classicNoisedeck'
+        func = 'caustic'
+        starter = true
+        globals = {
+            scale: { type: 'float', default: 25, min: 1, max: 100 },
+            legacyGain: { type: 'float', default: 1.0, min: 0, max: 4 },
+            mode: {
+                type: 'int',
+                default: 0,
+                choices: { soft: 0, sharp: 1 }
+            }
+        }
+        passes = [{ name: 'main', program: 'caustic', inputs: {}, outputs: { fragColor: 'outputTex' } }]
+    }
+
+    class LegacyTint extends Effect {
+        name = 'LegacyTint'
+        namespace = 'classicNoisedeck'
+        func = 'legacyTint'
+        starter = false
+        globals = {
+            legacyMix: { type: 'float', default: 0.5, min: 0, max: 1 }
+        }
+        passes = [{ name: 'main', program: 'legacyTint', inputs: { inputTex: 'inputTex' }, outputs: { fragColor: 'outputTex' } }]
+    }
+
+    const edition = createLegacyEdition('1', { kind: 'host-provider', manifest: {} }, stdEnums)
+    registerLegacyEffectInEdition(edition, {
+        namespace: 'classicNoisedeck',
+        name: 'caustic',
+        instance: new LegacyCaustic()
+    })
+    registerLegacyEffectInEdition(edition, {
+        namespace: 'classicNoisedeck',
+        name: 'legacyTint',
+        instance: new LegacyTint()
+    })
+
+    const dsl = 'search classicNoisedeck\nshaders 1\ncaustic(scale: 40, legacyGain: 2.5, mode: sharp).write(o0)\nrender(o0)'
+
+    // Confirm 2.x global registry does not know the retired 1.x effect beforehand
+    assert.strictEqual(getEffect('caustic'), undefined)
+    assert.strictEqual(getEffect('classicNoisedeck/caustic'), undefined)
+    assert.strictEqual(getEffect('classicNoisedeck.caustic'), undefined)
+
+    const renderer = {
+        _legacyEditions: new Map([['1', edition]]),
+        _loadedEffects: new Map(),
+        currentDsl: dsl,
+        enums: stdEnums
+    }
+    const state = new ProgramState({ renderer })
+
+    // Listeners emitted by fromDsl must run after withLegacyEdition exits
+    let listenerSawLegacyGlobal = null
+    state.on('load', () => {
+        listenerSawLegacyGlobal = Boolean(getEffect('classicNoisedeck/caustic'))
+    })
+
+    state.fromDsl(dsl)
+
+    assert.strictEqual(listenerSawLegacyGlobal, false, 'Event listeners must execute with 2.x globals restored')
+    assert.deepStrictEqual(state.getCompiled()?.diagnostics || [], [])
+    assert.strictEqual(state.getStructure().length, 2, 'Expected caustic + _write steps')
+    assert.strictEqual(state.getStructure()[0].effectKey, 'classicNoisedeck.caustic')
+    assert.strictEqual(state.getStructure()[0].name, 'caustic')
+    assert.strictEqual(state.getEffectDef('step_0')?.func, 'caustic')
+    assert.strictEqual(state.getValue('step_0', 'scale'), 40)
+    assert.strictEqual(state.getValue('step_0', 'legacyGain'), 2.5)
+    assert.strictEqual(state.getValue('step_0', 'mode'), 1)
+
+    // setValue validates and clamps against the 1.x effect definition
+    state.setValue('step_0', 'scale', 65)
+    state.setValue('step_0', 'legacyGain', 10)
+    assert.strictEqual(state.getValue('step_0', 'scale'), 65)
+    assert.strictEqual(state.getValue('step_0', 'legacyGain'), 4, 'legacyGain should clamp to 1.x max')
+
+    // toDsl rewrites against the isolated 1.x edition and preserves shaders 1 + 1.x enum formatting
+    const rewritten = state.toDsl()
+    assert.ok(rewritten.includes('shaders 1'), `Expected shaders 1 pragma in rewritten DSL:\n${rewritten}`)
+    assert.ok(rewritten.includes('scale: 65'), `Expected scale: 65 in rewritten DSL:\n${rewritten}`)
+    assert.ok(rewritten.includes('legacyGain: 4'), `Expected legacyGain: 4 in rewritten DSL:\n${rewritten}`)
+    assert.ok(rewritten.includes('mode: sharp'), `Expected 1.x choice enum formatted as sharp in rewritten DSL:\n${rewritten}`)
+    const recompiled = withLegacyEdition(edition, () => compile(rewritten))
+    assert.deepStrictEqual(recompiled.diagnostics || [], [])
+
+    // wouldChangeStructure, insertStep, deleteStep, getSeed/setSeed, and deserialize use the isolated edition
+    assert.strictEqual(state.wouldChangeStructure(rewritten), false)
+    renderer.currentDsl = rewritten
+
+    const inserted = state.insertStep(0, 'classicNoisedeck/legacyTint')
+    assert.strictEqual(inserted.success, true, `insertStep failed: ${inserted.error}`)
+    assert.ok(inserted.newDsl.includes('shaders 1'))
+    assert.ok(inserted.newDsl.includes('legacyTint'))
+    assert.strictEqual(state.getEffectDef('step_1')?.func, 'legacyTint')
+    const starterInsert = state.insertStep(0, 'classicNoisedeck/caustic')
+    assert.strictEqual(starterInsert.success, false, 'insertStep must reject 1.x starter mid-chain')
+    renderer.currentDsl = inserted.newDsl
+
+    const seededDsl = state.setSeed(42)
+    assert.ok(seededDsl.includes('shaders 1'))
+    assert.strictEqual(state.getSeed(), 42)
+    assert.strictEqual(state.getBinding('step_0', 'scale'), null)
+
+    const snapshot = state.serialize()
+    const deleted = state.deleteStep(1)
+    assert.strictEqual(deleted.success, true, `deleteStep failed: ${deleted.error}`)
+    assert.ok(!deleted.newDsl.includes('legacyTint'))
+    renderer.currentDsl = deleted.newDsl
+
+    let recompileFired = false
+    state.on('recompileNeeded', () => { recompileFired = true })
+    state.deserialize(snapshot)
+    assert.strictEqual(recompileFired, true, 'deserialize restoring added 1.x step must emit recompileNeeded')
+    assert.strictEqual(state.getEffectDef('step_1')?.func, 'legacyTint')
+
+    // Verify 2.x global registries remained completely isolated throughout
+    assert.strictEqual(getEffect('caustic'), undefined)
+    assert.strictEqual(getEffect('classicNoisedeck/caustic'), undefined)
+    assert.strictEqual(getEffect('classicNoisedeck.caustic'), undefined)
+    assert.strictEqual(getEffect('legacyTint'), undefined)
+    assert.strictEqual(getEffect('classicNoisedeck/legacyTint'), undefined)
+    assert.strictEqual(stdEnums.classicNoisedeck?.caustic, undefined)
+    const outsideCompile = compile(dsl)
+    assert.ok(
+        (outsideCompile.diagnostics || []).some(d => d.code === 'S001'),
+        'Compiling shaders 1 DSL outside withLegacyEdition must still not see isolated 1.x effects'
+    )
+
+    console.log('  ✓ fromDsl, setValue, toDsl, step edits, seeds, and deserialize use isolated shaders 1 edition without mutating 2.x globals')
+}
+
+{
+    // Switching between 2.x and shaders 1 editions refreshes effectDef even when effectKey matches
+    class LegacyNoise extends Effect {
+        name = 'LegacyNoise'
+        namespace = 'synth'
+        func = 'noise'
+        starter = true
+        globals = {
+            legacyOnlyParam: { type: 'float', default: 7, min: 0, max: 10 }
+        }
+        passes = [{ name: 'main', program: 'noise', inputs: {}, outputs: { fragColor: 'outputTex' } }]
+    }
+
+    const edition = createLegacyEdition('1', { kind: 'host-provider', manifest: {} }, stdEnums)
+    registerLegacyEffectInEdition(edition, {
+        namespace: 'synth',
+        name: 'noise',
+        instance: new LegacyNoise()
+    })
+
+    const dsl2x = 'search synth\nnoise().write(o0)\nrender(o0)'
+    const dsl1x = 'search synth\nshaders 1\nnoise(legacyOnlyParam: 3).write(o0)\nrender(o0)'
+    const renderer = {
+        _legacyEditions: new Map([['1', edition]]),
+        _loadedEffects: new Map(),
+        currentDsl: dsl2x,
+        enums: stdEnums
+    }
+    const state = new ProgramState({ renderer })
+    state.fromDsl(dsl2x)
+    assert.strictEqual(state.wouldChangeStructure(dsl1x), true, 'Edition change must report structure change')
+
+    renderer.currentDsl = dsl1x
+    state.fromDsl(dsl1x)
+    assert.ok(state.getEffectDef('step_0')?.globals?.legacyOnlyParam, 'Expected 1.x effectDef after switching from 2.x to shaders 1')
+    assert.strictEqual(state.getValue('step_0', 'legacyOnlyParam'), 3)
+
+    // Invalid shaders pragma version falls back cleanly without throwing from edition resolution
+    state.fromDsl('search classicNoisedeck\nshaders 999\nrender(o0)')
+    assert.strictEqual(state.getCompiled(), null)
+
+    console.log('  ✓ switching editions refreshes step effectDef and invalid pragmas fail cleanly')
 }
 
 // ============================================================================
