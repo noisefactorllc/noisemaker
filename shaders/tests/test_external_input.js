@@ -6,7 +6,7 @@
  */
 
 import { MidiState, MidiChannelState, MidiInputManager, AudioInputManager, AudioState } from '../src/runtime/external-input.js'
-import { Pipeline, evaluateAudio } from '../src/runtime/pipeline.js'
+import { Pipeline, evaluateAudio, evaluateMidi } from '../src/runtime/pipeline.js'
 
 let passCount = 0
 let failCount = 0
@@ -2093,6 +2093,63 @@ await asyncTest('AudioInputManager keeps active selected captures open across _s
 
         manager.disable()
     })
+})
+
+test('evaluateMidi modes 3 and 4 clamp decay to [0, 1] on negative elapsed, negative sensitivity, and non-finite inputs', () => {
+    const midi = new MidiState()
+    midi.channels[1].noteOn(64, 100, { time: 5000 })
+
+    // Negative elapsed time (currentTime < note.time) must not overshoot [min, max]
+    assertApprox(evaluateMidi({ channel: 1, mode: 4, min: 0, max: 1, sensitivity: 1 }, midi, 3000), 100 / 127, 1e-12,
+        'mode 4 negative elapsed clamps decay to 0')
+    assertApprox(evaluateMidi({ channel: 1, mode: 3, min: 0, max: 1, sensitivity: 2 }, midi, 4000), 64 / 127, 1e-12,
+        'mode 3 negative elapsed clamps decay to 0')
+
+    // Negative sensitivity must not amplify output past [min, max]
+    assertApprox(evaluateMidi({ channel: 1, mode: 4, min: 0, max: 1, sensitivity: -1 }, midi, 7000), 100 / 127, 1e-12,
+        'mode 4 negative sensitivity clamps decay to 0')
+    assertApprox(evaluateMidi({ channel: 1, mode: 3, min: 10, max: 20, sensitivity: -5 }, midi, 7000), 10 + (64 / 127) * 10, 1e-12,
+        'mode 3 negative sensitivity stays within [min, max]')
+
+    // Non-finite sensitivity or timestamps must stay finite and within [min, max]
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+        for (const mode of [3, 4]) {
+            const vBadSens = evaluateMidi({ channel: 1, mode, min: 0, max: 1, sensitivity: bad }, midi, 6000)
+            assert(Number.isFinite(vBadSens) && vBadSens >= 0 && vBadSens <= 1,
+                `mode ${mode} sensitivity=${bad} must stay finite in [0, 1], got ${vBadSens}`)
+            const vBadTime = evaluateMidi({ channel: 1, mode, min: 0, max: 1, sensitivity: 1 }, midi, bad)
+            assert(Number.isFinite(vBadTime) && vBadTime >= 0 && vBadTime <= 1,
+                `mode ${mode} currentTime=${bad} must stay finite in [0, 1], got ${vBadTime}`)
+        }
+    }
+
+    // Normal positive decay behavior is preserved
+    assertApprox(evaluateMidi({ channel: 1, mode: 4, min: 0, max: 1, sensitivity: 1 }, midi, 5500), (100 / 127) * 0.5, 1e-12,
+        'mode 4 normal positive decay unchanged')
+    assertApprox(evaluateMidi({ channel: 1, mode: 3, min: 0, max: 1, sensitivity: 1 }, midi, 5500), (64 / 127) * 0.5, 1e-12,
+        'mode 3 normal positive decay unchanged')
+    assertEqual(evaluateMidi({ channel: 1, mode: 4, min: 0, max: 1, sensitivity: 1 }, midi, 7000), 0,
+        'mode 4 full decay clamps at min')
+})
+
+test('evaluateAudio guards non-finite and undefined band fields to 0 before mapping to [min, max]', () => {
+    for (const [band, field] of [[0, 'low'], [1, 'mid'], [2, 'high'], [3, 'vol']]) {
+        for (const bad of [Number.NaN, undefined, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+            const audio = new AudioState()
+            audio[field] = bad
+            const val = evaluateAudio({ band, min: 2, max: 10 }, audio)
+            assertEqual(val, 2, `band ${band} (${field}=${String(bad)}) must guard to 0 -> min`)
+        }
+    }
+
+    // Bipolar raw band guards non-finite raw to 0 -> midpoint of [min, max]
+    for (const bad of [Number.NaN, undefined, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+        const audio = new AudioState()
+        audio.rawReady = true
+        audio.raw = bad
+        const val = evaluateAudio({ band: 4, min: 2, max: 10 }, audio)
+        assertEqual(val, 6, `band 4 (raw=${String(bad)}) must guard raw to 0 -> midpoint`)
+    }
 })
 
 // ============================================================================

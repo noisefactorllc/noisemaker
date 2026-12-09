@@ -442,6 +442,15 @@ export function evaluateOscillator(osc, normalizedTime, externalState, depth = 0
     return min + value * (max - min)
 }
 
+function triggerDecay(currentTime, noteTime, sensitivity) {
+    const elapsed = Number.isFinite(currentTime) && Number.isFinite(noteTime)
+        ? Math.max(0, currentTime - noteTime)
+        : 0
+    const rate = Number.isFinite(sensitivity) ? Math.max(0, sensitivity) : 0
+    const product = elapsed * rate * 0.001
+    return Number.isFinite(product) ? Math.min(1, Math.max(0, product)) : 1
+}
+
 /**
  * Evaluate a MIDI automation value based on channel state.
  *
@@ -500,8 +509,7 @@ export function evaluateMidi(config, midiState, currentTime, min = config.min, m
         case 3: // triggerNote - note value with falloff
             if (note.gate === 1) {
                 rawValue = note.key
-                const elapsed = currentTime - note.time
-                const decay = Math.min(1, elapsed * sensitivity * 0.001)
+                const decay = triggerDecay(currentTime, note.time, sensitivity)
                 rawValue = rawValue * (1 - decay)
             }
             break
@@ -530,8 +538,7 @@ export function evaluateMidi(config, midiState, currentTime, min = config.min, m
         default:
             if (note.gate === 1) {
                 rawValue = note.velocity
-                const elapsed = currentTime - note.time
-                const decay = Math.min(1, elapsed * sensitivity * 0.001)
+                const decay = triggerDecay(currentTime, note.time, sensitivity)
                 rawValue = rawValue * (1 - decay)
             }
             break
@@ -603,7 +610,10 @@ export function evaluateAudio(config, audioState, min = config.min, max = config
             break
         case 4: // raw bipolar signal
             if (selectedState.rawReady !== true) return min
-            rawValue = (Math.max(-1, Math.min(1, selectedState.raw || 0)) + 1) * 0.5
+            {
+                const rawSample = Number.isFinite(selectedState.raw) ? selectedState.raw : 0
+                rawValue = (Math.max(-1, Math.min(1, rawSample)) + 1) * 0.5
+            }
             break
         case 3: // vol
             rawValue = selectedState.vol
@@ -614,7 +624,7 @@ export function evaluateAudio(config, audioState, min = config.min, max = config
     }
 
     // rawValue is already 0-1, clamp and map to min-max
-    rawValue = Math.max(0, Math.min(1, rawValue))
+    rawValue = Number.isFinite(rawValue) ? Math.max(0, Math.min(1, rawValue)) : 0
     return min + rawValue * (max - min)
 }
 
