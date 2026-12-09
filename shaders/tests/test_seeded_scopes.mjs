@@ -109,3 +109,16 @@ test('the expanded graph carries no _seed uniform', () => {
     assert.ok(graph.passes.length > 0)
     for (const pass of graph.passes) assert.ok(!('_seed' in (pass.uniforms || {})), JSON.stringify(pass.uniforms))
 })
+
+test('scoped seeding lookups handle null plans, null letBindings, null parts, and cyclic randomSources', async () => {
+    const { bindingOf, partInstanceCount, stepAt, unpinParameter } = await import('../src/lang/seeding.js')
+    assert.equal(stepAt({ plans: [null, { chain: null }] }, 0), null)
+    assert.equal(partInstanceCount({ parts: [null, { name: 'a', body: null }] }, 'missing'), 0)
+    const cycSource = { type: 'BinOp', op: '+' }
+    cycSource.right = cycSource
+    const compiled = {
+        plans: [{ chain: [{ letBindings: null, randomSources: { x: cycSource }, args: {} }] }],
+    }
+    assert.deepEqual(bindingOf(compiled, 0, 'x'), { kind: 'random', source: cycSource })
+    assert.equal(unpinParameter(compiled, 0, 'x', null), false)
+})

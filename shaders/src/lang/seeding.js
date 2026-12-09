@@ -15,9 +15,12 @@ function ownProp(obj, key) {
 /** The step at a top-level index, and its plan's index. */
 export function stepAt(compiled, stepIndex) {
     let index = 0
-    const plans = compiled?.plans || []
+    const plans = Array.isArray(compiled?.plans) ? compiled.plans : []
     for (let planIndex = 0; planIndex < plans.length; planIndex++) {
-        for (const step of plans[planIndex].chain || []) {
+        const plan = plans[planIndex]
+        if (!plan || typeof plan !== 'object' || !Array.isArray(plan.chain)) continue
+        for (const step of plan.chain) {
+            if (!step || typeof step !== 'object') continue
             if (index === stepIndex) return { step, planIndex }
             index++
         }
@@ -27,12 +30,15 @@ export function stepAt(compiled, stepIndex) {
 
 /** Set or remove the program seed. */
 export function setProgramSeed(compiled, seed) {
+    if (seed !== null && seed !== undefined) {
+        if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
+            throw new RangeError(`A seed is a whole number from 0 to 4294967295, got ${seed}`)
+        }
+    }
+    if (!compiled || typeof compiled !== 'object') return
     if (seed === null || seed === undefined) {
         delete compiled.seed
         return
-    }
-    if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
-        throw new RangeError(`A seed is a whole number from 0 to 4294967295, got ${seed}`)
     }
     compiled.seed = seed
 }
@@ -65,17 +71,21 @@ export function bindingOf(compiled, stepIndex, param) {
 // before the plan. Only random lets have a source.
 function letFor(compiled, name, planIndex) {
     let found = null
-    for (const v of compiled.vars || []) {
+    const vars = Array.isArray(compiled?.vars) ? compiled.vars : []
+    for (const v of vars) {
+        if (!v || typeof v !== 'object') continue
         if (v.name === name && (v.planIndex ?? 0) <= planIndex) found = v
     }
-    return found && compiled.letSources?.has(found) ? found : null
+    return found && compiled?.letSources instanceof Map && compiled.letSources.has(found) ? found : null
 }
 
 // The random `let` binding visible to `step` (or to an enclosing let's `scope`),
 // preserving part-local and block-local shadowing.
 function letBindingFor(compiled, step, name, planIndex, scope = null) {
     if (scope instanceof Map) return scope.get(name) || null
-    if (step && Object.hasOwn(step, 'letBindings')) return step.letBindings.get(name) || null
+    if (step && Object.hasOwn(step, 'letBindings')) {
+        return step.letBindings instanceof Map ? (step.letBindings.get(name) || null) : null
+    }
     const v = letFor(compiled, name, planIndex)
     if (!v) return null
     return { decl: v, written: v.expr, drawn: compiled.letSources.get(v), useKey: null, scope: null }
@@ -83,10 +93,11 @@ function letBindingFor(compiled, step, name, planIndex, scope = null) {
 
 // Pairs of (node to write, node that drew) for every random call a value
 // depends on: the calls written in it, and those of the random lets it reads.
-function randomCalls(compiled, step, written, drawn, planIndex, pairs, seenLets, scope = null, useKey = null) {
-    if (!written || typeof written !== 'object') return
+function randomCalls(compiled, step, written, drawn, planIndex, pairs, seenLets, scope = null, useKey = null, seenNodes = new Set()) {
+    if (!written || typeof written !== 'object' || seenNodes.has(written)) return
+    seenNodes.add(written)
     if (Array.isArray(written)) {
-        written.forEach((w, i) => randomCalls(compiled, step, w, drawn?.[i], planIndex, pairs, seenLets, scope, useKey))
+        written.forEach((w, i) => randomCalls(compiled, step, w, drawn?.[i], planIndex, pairs, seenLets, scope, useKey, seenNodes))
         return
     }
     const letName = written.type === 'Ident' ? written.name : drawn?._varRef
@@ -94,7 +105,7 @@ function randomCalls(compiled, step, written, drawn, planIndex, pairs, seenLets,
         const binding = letBindingFor(compiled, step, letName, planIndex, scope)
         if (binding && !seenLets.has(binding)) {
             seenLets.add(binding)
-            randomCalls(compiled, step, binding.written, binding.drawn, planIndex, pairs, seenLets, binding.scope, binding.useKey)
+            randomCalls(compiled, step, binding.written, binding.drawn, planIndex, pairs, seenLets, binding.scope, binding.useKey, seenNodes)
         }
         if (written.type === 'Ident') return
     }
@@ -102,7 +113,7 @@ function randomCalls(compiled, step, written, drawn, planIndex, pairs, seenLets,
     for (const key of Object.keys(written)) {
         if (key === 'loc' || key === '_varRef') continue
         const child = written[key]
-        if (child && typeof child === 'object') randomCalls(compiled, step, child, drawn?.[key], planIndex, pairs, seenLets, scope, useKey)
+        if (child && typeof child === 'object') randomCalls(compiled, step, child, drawn?.[key], planIndex, pairs, seenLets, scope, useKey, seenNodes)
     }
 }
 
@@ -146,14 +157,26 @@ function containsNode(root, target, seen = new Set()) {
     return false
 }
 
-function visitPlanSteps(plans, planIndex, visit) {
-    for (let i = 0; i < (plans || []).length; i++) {
+function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
+    if (!Array.isArray(plans) || seen.has(plans)) return
+    seen.add(plans)
+    for (let i = 0; i < plans.length; i++) {
         const plan = plans[i]
+        if (!plan || typeof plan !== 'object' || seen.has(plan)) continue
+        seen.add(plan)
         const idx = planIndex === null ? i : planIndex
-        for (const step of plan.chain || []) visit(step, idx)
-        if (plan.then) visitPlanSteps(plan.then, idx, visit)
-        for (const branch of plan.elif || []) visitPlanSteps(branch.then, idx, visit)
-        if (plan.else) visitPlanSteps(plan.else, idx, visit)
+        if (Array.isArray(plan.chain)) {
+            for (const step of plan.chain) {
+                if (step && typeof step === 'object') visit(step, idx)
+            }
+        }
+        if (plan.then) visitPlanSteps(plan.then, idx, visit, seen)
+        if (Array.isArray(plan.elif)) {
+            for (const branch of plan.elif) {
+                if (branch && typeof branch === 'object') visitPlanSteps(branch.then, idx, visit, seen)
+            }
+        }
+        if (plan.else) visitPlanSteps(plan.else, idx, visit, seen)
     }
 }
 
@@ -197,8 +220,9 @@ function collectUseCounts(node, partNames, counts, seen = new Set()) {
  * The PartDecl in `compiled.parts` that contains `target`, or null.
  */
 export function owningPart(compiled, target) {
-    if (!target || !compiled?.parts?.length) return null
+    if (!target || !Array.isArray(compiled?.parts) || !compiled.parts.length) return null
     for (const part of compiled.parts) {
+        if (!part || typeof part !== 'object') continue
         if (containsNode(part, target)) return part
     }
     return null
@@ -209,13 +233,17 @@ export function owningPart(compiled, target) {
  * and through conditional (`maybe` / `if`) branches in the program source.
  */
 export function partInstanceCount(compiled, partName) {
-    const parts = compiled?.parts || []
+    const rawParts = Array.isArray(compiled?.parts) ? compiled.parts : []
+    const parts = rawParts.filter(p => p && typeof p === 'object' && typeof p.name === 'string')
     if (!parts.length) return 0
     const partNames = new Set(parts.map(p => p.name))
     if (!partNames.has(partName)) return 0
 
     const topCounts = new Map()
-    const sources = (compiled.planOrder || compiled.plans || []).map(p => p?.source).filter(Boolean)
+    const planList = Array.isArray(compiled.planOrder)
+        ? compiled.planOrder
+        : (Array.isArray(compiled.plans) ? compiled.plans : [])
+    const sources = planList.map(p => p?.source).filter(Boolean)
     collectUseCounts(sources, partNames, topCounts)
 
     const partCounts = new Map()
@@ -321,7 +349,12 @@ export function pinParameter(compiled, stepIndex, param) {
 export function unpinParameter(compiled, stepIndex, param, keep = []) {
     const { pairs } = callsOf(compiled, stepIndex, param)
     const kept = new Set()
-    for (const [index, name] of keep) {
+    const keepItems = (keep != null && typeof keep !== 'string' && typeof keep[Symbol.iterator] === 'function')
+        ? keep
+        : []
+    for (const entry of keepItems) {
+        if (!Array.isArray(entry) || entry.length < 2) continue
+        const [index, name] = entry
         for (const { origin } of callsOf(compiled, index, name).pairs) kept.add(origin)
     }
     let changed = false
@@ -347,110 +380,149 @@ function isAutomationValue(value) {
     ))
 }
 
-function normalizeAstValue(node) {
+function normalizeAstValue(node, active = new Set()) {
     if (!node || typeof node !== 'object') return node
-    if (Array.isArray(node)) return node.map(normalizeAstValue)
-    const out = {}
-    for (const key of Object.keys(node).sort()) {
-        if (key === 'loc' || key === '_origin' || key === '_draw' || key === '_varRef') continue
-        out[key] = normalizeAstValue(node[key])
+    if (active.has(node)) return '[Circular]'
+    active.add(node)
+    try {
+        if (Array.isArray(node)) return node.map(item => normalizeAstValue(item, active))
+        const out = {}
+        for (const key of Object.keys(node).sort()) {
+            if (key === 'loc' || key === '_origin' || key === '_draw' || key === '_varRef') continue
+            out[key] = normalizeAstValue(node[key], active)
+        }
+        return out
+    } finally {
+        active.delete(node)
     }
-    return out
 }
 
-function normalizeAutomation(value) {
+function normalizeAutomation(value, active = new Set()) {
     if (!value || typeof value !== 'object') return value
-    if (Array.isArray(value)) return value.map(normalizeAutomation)
-    const out = {}
-    for (const key of Object.keys(value).sort()) {
-        if (key === '_varRef' || key === 'loc' || key === '_origin' || key === '_draw') continue
-        out[key] = key === '_ast' ? normalizeAstValue(value._ast) : normalizeAutomation(value[key])
+    if (active.has(value)) return '[Circular]'
+    active.add(value)
+    try {
+        if (Array.isArray(value)) return value.map(item => normalizeAutomation(item, active))
+        const out = {}
+        for (const key of Object.keys(value).sort()) {
+            if (key === '_varRef' || key === 'loc' || key === '_origin' || key === '_draw') continue
+            out[key] = key === '_ast'
+                ? normalizeAstValue(value._ast, active)
+                : normalizeAutomation(value[key], active)
+        }
+        return out
+    } finally {
+        active.delete(value)
     }
-    return out
 }
 
-function summarizeSteps(steps, getEffect) {
+function summarizeSteps(steps, getEffect, active = new Set()) {
+    if (!Array.isArray(steps) || active.has(steps)) return []
+    active.add(steps)
     const out = []
-    for (const step of steps || []) {
-        if (!step || typeof step !== 'object') continue
-        const args = step.args || {}
-        const automations = []
-        const subchains = []
-        for (const key of Object.keys(args).sort()) {
-            const val = args[key]
-            // A vector with a bound component is an automation binding too:
-            // a change to its binding needs a recompile, as a scalar's does.
-            if (isAutomationValue(val) || (Array.isArray(val) && val.some(isAutomationValue))) {
-                automations.push([key, normalizeAutomation(val)])
-            } else if (val && typeof val === 'object' && val.type === 'subchain' && Array.isArray(val.steps)) {
-                subchains.push([key, summarizeSteps(val.steps, getEffect)])
-            }
-        }
-        const defines = []
-        if (typeof getEffect === 'function' && !step.builtin) {
-            const namespace = step.namespace?.resolved ?? step.namespace?.name ?? step.namespace?.namespace ?? null
-            const effectDef = getEffect(step.op, namespace)
-            if (effectDef?.globals) {
-                for (const name of Object.keys(effectDef.globals).sort()) {
-                    const spec = effectDef.globals[name]
-                    if (!spec?.define) continue
-                    const raw = Object.prototype.hasOwnProperty.call(args, name) && args[name] !== undefined
-                        ? args[name]
-                        : spec.default
-                    defines.push([name, normalizeAutomation(raw)])
+    try {
+        for (const step of steps) {
+            if (!step || typeof step !== 'object' || active.has(step)) continue
+            active.add(step)
+            try {
+                const args = (step.args && typeof step.args === 'object') ? step.args : {}
+                const automations = []
+                const subchains = []
+                for (const key of Object.keys(args).sort()) {
+                    const val = args[key]
+                    // A vector with a bound component is an automation binding too:
+                    // a change to its binding needs a recompile, as a scalar's does.
+                    if (isAutomationValue(val) || (Array.isArray(val) && val.some(isAutomationValue))) {
+                        automations.push([key, normalizeAutomation(val)])
+                    } else if (val && typeof val === 'object' && val.type === 'subchain' && Array.isArray(val.steps)) {
+                        subchains.push([key, summarizeSteps(val.steps, getEffect, active)])
+                    }
                 }
+                const defines = []
+                if (typeof getEffect === 'function' && !step.builtin) {
+                    const namespace = step.namespace?.resolved ?? step.namespace?.name ?? step.namespace?.namespace ?? null
+                    const effectDef = getEffect(step.op, namespace)
+                    if (effectDef?.globals) {
+                        for (const name of Object.keys(effectDef.globals).sort()) {
+                            const spec = effectDef.globals[name]
+                            if (!spec?.define) continue
+                            const raw = Object.prototype.hasOwnProperty.call(args, name) && args[name] !== undefined
+                                ? args[name]
+                                : spec.default
+                            defines.push([name, normalizeAutomation(raw)])
+                        }
+                    }
+                }
+                const entry = {
+                    op: step.op,
+                    builtin: step.builtin === true,
+                    id: args._id ?? null,
+                    skip: args._skip === true,
+                    defines,
+                    automations,
+                    subchains,
+                }
+                if (step.builtin) {
+                    entry.tex = args.tex ?? null
+                    entry.tex3d = args.tex3d ?? null
+                    entry.geo = args.geo ?? null
+                }
+                if (step.op === '_scene.scene' && args._ast !== undefined) {
+                    entry.scene = normalizeAstValue(args._ast)
+                }
+                out.push(entry)
+            } finally {
+                active.delete(step)
             }
         }
-        const entry = {
-            op: step.op,
-            builtin: step.builtin === true,
-            id: args._id ?? null,
-            skip: args._skip === true,
-            defines,
-            automations,
-            subchains,
-        }
-        if (step.builtin) {
-            entry.tex = args.tex ?? null
-            entry.tex3d = args.tex3d ?? null
-            entry.geo = args.geo ?? null
-        }
-        if (step.op === '_scene.scene' && args._ast !== undefined) {
-            entry.scene = normalizeAstValue(args._ast)
-        }
-        out.push(entry)
+        return out
+    } finally {
+        active.delete(steps)
     }
-    return out
 }
 
-function summarizeActivePlans(plans, getEffect) {
+function summarizeActivePlans(plans, getEffect, active = new Set()) {
+    if (!Array.isArray(plans) || active.has(plans)) return []
+    active.add(plans)
     const out = []
-    for (const plan of plans || []) {
-        if (!plan || typeof plan !== 'object') continue
-        if (plan.type === 'Branch') {
-            const reachable = []
-            const arms = [
-                [plan.cond, plan.then],
-                ...(plan.elif || []).map(branch => [branch.cond, branch.then]),
-                [true, plan.else],
-            ]
-            for (const [cond, body] of arms) {
-                if (cond === false) continue
-                reachable.push(summarizeActivePlans(body, getEffect))
-                if (cond === true) break
+    try {
+        for (const plan of plans) {
+            if (!plan || typeof plan !== 'object' || active.has(plan)) continue
+            active.add(plan)
+            try {
+                if (plan.type === 'Branch') {
+                    const reachable = []
+                    const elifArms = Array.isArray(plan.elif)
+                        ? plan.elif.filter(branch => branch && typeof branch === 'object').map(branch => [branch.cond, branch.then])
+                        : []
+                    const arms = [
+                        [plan.cond, plan.then],
+                        ...elifArms,
+                        [true, plan.else],
+                    ]
+                    for (const [cond, body] of arms) {
+                        if (cond === false) continue
+                        reachable.push(summarizeActivePlans(body, getEffect, active))
+                        if (cond === true) break
+                    }
+                    out.push({ type: 'Branch', active: reachable })
+                    continue
+                }
+                if (Array.isArray(plan.chain)) {
+                    out.push({
+                        write: plan.write ?? null,
+                        write3d: plan.write3d ?? null,
+                        chain: summarizeSteps(plan.chain, getEffect, active),
+                    })
+                }
+            } finally {
+                active.delete(plan)
             }
-            out.push({ type: 'Branch', active: reachable })
-            continue
         }
-        if (Array.isArray(plan.chain)) {
-            out.push({
-                write: plan.write ?? null,
-                write3d: plan.write3d ?? null,
-                chain: summarizeSteps(plan.chain, getEffect),
-            })
-        }
+        return out
+    } finally {
+        active.delete(plans)
     }
-    return out
 }
 
 /**
@@ -459,8 +531,9 @@ function summarizeActivePlans(plans, getEffect) {
  * Changes between two compiled programs indicate that a pipeline recompile is
  * required even when top-level effect names and scalar uniforms stay the same.
  */
-export function compiledRecompileKey(compiled, { getEffect } = {}) {
+export function compiledRecompileKey(compiled, options = {}) {
     if (!compiled || typeof compiled !== 'object') return null
+    const getEffect = (options && typeof options === 'object') ? options.getEffect : undefined
     return JSON.stringify({
         decisions: compiled.compileDecisions ?? [],
         render: compiled.render ?? null,

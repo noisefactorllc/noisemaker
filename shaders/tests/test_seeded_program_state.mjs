@@ -1015,3 +1015,72 @@ test('compiledRecompileKey distinguishes shaders pragma, scene automation, and c
         'top-level camera() binding changes must alter compiledRecompileKey'
     )
 })
+
+test('seeding helpers handle null inputs, malformed plans/parts/letBindings, and cyclic AST or automation graphs without throwing', async () => {
+    const seeding = await import('../src/lang/seeding.js')
+
+    // compiledRecompileKey treats null options as {} and matches default key
+    assert.equal(
+        seeding.compiledRecompileKey({ plans: [] }, null),
+        seeding.compiledRecompileKey({ plans: [] }, {}),
+        'compiledRecompileKey(compiled, null) should match default options'
+    )
+    assert.equal(seeding.compiledRecompileKey(null, null), null)
+
+    // setProgramSeed handles null compiled safely while still rejecting invalid seeds
+    assert.doesNotThrow(() => seeding.setProgramSeed(null, 1))
+    assert.doesNotThrow(() => seeding.setProgramSeed(null, null))
+    assert.throws(() => seeding.setProgramSeed(null, -1), RangeError)
+
+    // stepAt and partInstanceCount skip null plan/part entries
+    assert.equal(seeding.stepAt({ plans: [null] }, 0), null)
+    const realStep = { op: 'synth.noise', args: {} }
+    assert.deepEqual(
+        seeding.stepAt({ plans: [null, { chain: [null, realStep] }] }, 0),
+        { step: realStep, planIndex: 1 }
+    )
+    assert.equal(seeding.partInstanceCount({ parts: [null] }, 'x'), 0)
+
+    // unpinParameter treats null keep as empty
+    assert.equal(
+        seeding.unpinParameter({ plans: [{ chain: [{ args: {} }] }] }, 0, 'p', null),
+        false
+    )
+
+    // bindingOf guards non-Map step.letBindings
+    assert.deepEqual(
+        seeding.bindingOf({
+            plans: [{ chain: [{ letBindings: null, randomSources: { p: { type: 'Ident', name: 'x' } }, args: {} }] }],
+        }, 0, 'p'),
+        { kind: 'random', source: { type: 'Ident', name: 'x' } }
+    )
+
+    // Cyclic AST in cameraStatement and cyclic automation descriptor terminate cleanly
+    const cycAst = { type: 'Call', args: [] }
+    cycAst.args.push(cycAst)
+    const cycCamKey = seeding.compiledRecompileKey({ cameraStatement: cycAst, plans: [] })
+    assert.equal(typeof cycCamKey, 'string')
+    assert.match(cycCamKey, /\[Circular\]/)
+
+    const cycAuto = { type: 'Oscillator' }
+    cycAuto.self = cycAuto
+    const cycAutoKey = seeding.compiledRecompileKey({ plans: [{ chain: [{ op: 'x', args: { p: cycAuto } }] }] })
+    assert.equal(typeof cycAutoKey, 'string')
+    assert.match(cycAutoKey, /\[Circular\]/)
+
+    // Non-cyclic shared object references (DAG) must preserve full structure at both sites
+    const sharedArg = { type: 'Number', value: 42 }
+    const dagKey = seeding.compiledRecompileKey({
+        cameraStatement: { type: 'Call', args: [sharedArg, sharedArg] },
+        plans: [],
+    })
+    assert.doesNotMatch(dagKey, /\[Circular\]/)
+
+    // Cyclic randomSources AST in pinParameter terminates without stack overflow
+    const cycW = { type: 'BinOp' }
+    cycW.left = cycW
+    assert.equal(
+        seeding.pinParameter({ plans: [{ chain: [{ randomSources: { p: cycW }, args: {} }] }] }, 0, 'p'),
+        false
+    )
+})
