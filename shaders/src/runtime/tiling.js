@@ -8,6 +8,7 @@
 
 import { compile } from '../lang/index.js'
 import stdEnums from '../lang/enums.js'
+import { compileScene } from '../rendering/scene-compiler.js'
 import { getEffect } from './registry.js'
 import { extractShadersPragma, isLegacy1xEdition } from './shaders-pragma.js'
 import {
@@ -242,6 +243,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
     const surfaceBlockers = new Map()
     const planTailRadii = []
     const planTailBlockers = []
+    let activeSceneCount = 0
 
     for (let planIndex = 0; planIndex < plans.length; planIndex++) {
         const plan = plans[planIndex]
@@ -356,7 +358,110 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             }
 
             if (step.scene) {
-                const { maxUpstream, inheritedBlockers } = collectInputState(step, prevTemp)
+                const { maxUpstream: baseUpstream, inheritedBlockers } = collectInputState(step, prevTemp)
+                let maxUpstream = baseUpstream
+                const stepOp = step.op || '_scene.scene'
+
+                activeSceneCount += 1
+                if (activeSceneCount > 1) {
+                    const dupBlocker = {
+                        step: temp ?? null,
+                        op: stepOp,
+                        reason: 'Only one scene() per program is supported'
+                    }
+                    addBlocker(inheritedBlockers, dupBlocker)
+                    addBlocker(blockers, dupBlocker)
+                } else if (stepOp !== '_scene.scene') {
+                    const unknownBlocker = {
+                        step: temp ?? null,
+                        op: stepOp,
+                        reason: `unknown scene step '${stepOp}'`
+                    }
+                    addBlocker(inheritedBlockers, unknownBlocker)
+                    addBlocker(blockers, unknownBlocker)
+                } else if (!isRecord(step.args?._ast)) {
+                    const missingAstBlocker = {
+                        step: temp ?? null,
+                        op: stepOp,
+                        reason: 'scene() step is missing AST metadata'
+                    }
+                    addBlocker(inheritedBlockers, missingAstBlocker)
+                    addBlocker(blockers, missingAstBlocker)
+                } else {
+                    let sceneIR = null
+                    try {
+                        sceneIR = compileScene({ plans: [{ chain: [step] }] })
+                    } catch (err) {
+                        const compileBlocker = {
+                            step: temp ?? null,
+                            op: stepOp,
+                            reason: (err && typeof err.message === 'string' && err.message.length > 0)
+                                ? err.message
+                                : 'scene() compilation failed'
+                        }
+                        addBlocker(inheritedBlockers, compileBlocker)
+                        addBlocker(blockers, compileBlocker)
+                    }
+
+                    if (sceneIR) {
+                        const envSurface = sceneIR.environment?.surface
+                        if (typeof envSurface === 'string' && envSurface.length > 0) {
+                            addBlocker(inheritedBlockers, {
+                                step: temp ?? null,
+                                op: stepOp,
+                                reason: `scene environment(${envSurface}) samples full-frame 2D surface '${envSurface}'`
+                            })
+                            if (surfaceRadius.has(envSurface)) {
+                                for (const b of surfaceBlockers.get(envSurface) || []) addBlocker(inheritedBlockers, b)
+                            } else {
+                                addBlocker(inheritedBlockers, {
+                                    step: temp ?? null,
+                                    op: stepOp,
+                                    reason: `reads surface '${envSurface}' before it is written in the current frame`
+                                })
+                            }
+                        }
+
+                        const seenAlbedoSurfaces = new Set()
+                        const seenVolumeSurfaces = new Set()
+                        for (const node of sceneIR.nodes || []) {
+                            if (node?.type === 'mesh' && node.material) {
+                                const albedoSurface = sceneIR.materials?.[node.material]?.albedoSurface
+                                if (typeof albedoSurface === 'string' && albedoSurface.length > 0 && !seenAlbedoSurfaces.has(albedoSurface)) {
+                                    seenAlbedoSurfaces.add(albedoSurface)
+                                    addBlocker(inheritedBlockers, {
+                                        step: temp ?? null,
+                                        op: stepOp,
+                                        reason: `scene material surface(${albedoSurface}) samples full-frame 2D surface '${albedoSurface}'`
+                                    })
+                                    if (surfaceRadius.has(albedoSurface)) {
+                                        for (const b of surfaceBlockers.get(albedoSurface) || []) addBlocker(inheritedBlockers, b)
+                                    } else {
+                                        addBlocker(inheritedBlockers, {
+                                            step: temp ?? null,
+                                            op: stepOp,
+                                            reason: `reads surface '${albedoSurface}' before it is written in the current frame`
+                                        })
+                                    }
+                                }
+                            } else if (node?.type === 'volume' && typeof node.surface === 'string' && node.surface.length > 0 && !seenVolumeSurfaces.has(node.surface)) {
+                                seenVolumeSurfaces.add(node.surface)
+                                if (surfaceRadius.has(node.surface)) {
+                                    const volRadius = surfaceRadius.get(node.surface)
+                                    if (volRadius > maxUpstream) maxUpstream = volRadius
+                                    for (const b of surfaceBlockers.get(node.surface) || []) addBlocker(inheritedBlockers, b)
+                                } else {
+                                    addBlocker(inheritedBlockers, {
+                                        step: temp ?? null,
+                                        op: stepOp,
+                                        reason: `reads surface '${node.surface}' before it is written in the current frame`
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
+
                 tempRadius.set(temp, maxUpstream)
                 tempBlockers.set(temp, inheritedBlockers)
                 prevTemp = temp
@@ -434,6 +539,15 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             if (targetKey && !targetKey.startsWith('feedback:')) {
                 surfaceRadius.set(targetKey, tempRadius.get(finalTemp))
                 surfaceBlockers.set(targetKey, [...(tempBlockers.get(finalTemp) || [])])
+            }
+        }
+        if (isRecord(plan.write3d) && finalTemp !== null && tempRadius.has(finalTemp)) {
+            for (const field of ['tex3d', 'geo']) {
+                const targetKey = surfaceKeyForRef(plan.write3d[field])
+                if (targetKey && !targetKey.startsWith('feedback:')) {
+                    surfaceRadius.set(targetKey, tempRadius.get(finalTemp))
+                    surfaceBlockers.set(targetKey, [...(tempBlockers.get(finalTemp) || [])])
+                }
             }
         }
     }

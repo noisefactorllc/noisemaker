@@ -44,11 +44,14 @@ const FIXTURE_EFFECTS = [
     'filter/degauss',
     'filter/normalize',
     'filter/fibers',
+    'filter/pixelSort',
     'filter/scratches',
     'filter/strayHair',
     'mixer/blendMode',
     'mixer/distortion',
     'synth3d/noise3d',
+    'synth3d/heightmap3d',
+    'synth3d/reactionDiffusion3d',
     'render/renderLit3d',
 ]
 
@@ -523,6 +526,267 @@ test('computeProgramOverlap fails closed on compile error diagnostics without bl
         overlap: 10,
         blockers: [],
     })
+})
+
+test('computeProgramOverlap tracks scene() surface, environment, and volume reads and invalid scenes', () => {
+    // Positive controls: self-contained solid-color scene and downstream overlap filter
+    const solidScene = computeProgramOverlap([
+        'search synth',
+        'scene(mesh("sphere").material(solid(color: [1, 0.4, 0.2]))).write(o0)',
+        'render(o0)',
+    ].join('\n'))
+    assert.deepEqual({ canTile: solidScene.canTile, overlap: solidScene.overlap, blockers: solidScene.blockers }, {
+        canTile: true,
+        overlap: 0,
+        blockers: [],
+    })
+
+    const solidSceneBlur = computeProgramOverlap([
+        'search synth, filter',
+        'scene(mesh("sphere").material(solid(color: [1, 0.4, 0.2]))).blur(radiusX: 12, radiusY: 12).write(o0)',
+        'render(o0)',
+    ].join('\n'))
+    assert.deepEqual({ canTile: solidSceneBlur.canTile, overlap: solidSceneBlur.overlap, blockers: solidSceneBlur.blockers }, {
+        canTile: true,
+        overlap: 12,
+        blockers: [],
+    })
+
+    // scene material surface(oN): direct, group-inherited, nested group, and let-bound must all fail closed
+    const surfaceCases = [
+        {
+            label: 'direct mesh surface(o0)',
+            dsl: [
+                'search synth',
+                'noise().write(o0)',
+                'scene(mesh("sphere").material(surface(o0))).write(o1)',
+                'render(o1)',
+            ].join('\n'),
+        },
+        {
+            label: 'group-inherited surface(o0)',
+            dsl: [
+                'search synth',
+                'noise().write(o0)',
+                'scene(group(mesh("sphere")).material(surface(o0))).write(o1)',
+                'render(o1)',
+            ].join('\n'),
+        },
+        {
+            label: 'nested-group-inherited surface(o0)',
+            dsl: [
+                'search synth',
+                'noise().write(o0)',
+                'scene(group(group(mesh("sphere"))).material(surface(o0))).write(o1)',
+                'render(o1)',
+            ].join('\n'),
+        },
+        {
+            label: 'let-bound mesh surface(o0)',
+            dsl: [
+                'search synth',
+                'let textured = mesh("sphere").material(surface(o0))',
+                'noise().write(o0)',
+                'scene(textured).write(o1)',
+                'render(o1)',
+            ].join('\n'),
+        },
+        {
+            label: 'surface(o0) followed by downstream blur',
+            dsl: [
+                'search synth, filter',
+                'noise().write(o0)',
+                'scene(mesh("sphere").material(surface(o0))).blur(radiusX: 8, radiusY: 8).write(o1)',
+                'render(o1)',
+            ].join('\n'),
+        },
+    ]
+    for (const c of surfaceCases) {
+        const res = computeProgramOverlap(c.dsl)
+        assert.equal(res.canTile, false, `${c.label} must fail closed`)
+        assert.equal(res.overlap, null)
+        assert.ok(res.blockers.some(b => /surface\(o0\)/.test(b.reason)), `${c.label} blocker must name surface(o0): ${JSON.stringify(res.blockers)}`)
+    }
+
+    // surface(o0) with non-tileable upstream producer preserves upstream blocker AND surface blocker
+    const surfaceNonTileable = computeProgramOverlap([
+        'search synth, filter',
+        'noise().pixelSort().write(o0)',
+        'scene(mesh("sphere").material(surface(o0))).write(o1)',
+        'render(o1)',
+    ].join('\n'))
+    assert.equal(surfaceNonTileable.canTile, false)
+    assert.equal(surfaceNonTileable.overlap, null)
+    assert.ok(surfaceNonTileable.blockers.some(b => /surface\(o0\)/.test(b.reason)))
+    assert.ok(surfaceNonTileable.blockers.some(b => b.op === 'filter.pixelSort'))
+
+    // surface(o0) reading unwritten surface reports read-before-write as well
+    const surfaceBeforeWrite = computeProgramOverlap([
+        'search synth',
+        'scene(mesh("sphere").material(surface(o0))).write(o1)',
+        'noise().write(o0)',
+        'render(o1)',
+    ].join('\n'))
+    assert.equal(surfaceBeforeWrite.canTile, false)
+    assert.ok(surfaceBeforeWrite.blockers.some(b => /surface\(o0\)/.test(b.reason)))
+    assert.ok(surfaceBeforeWrite.blockers.some(b => /before it is written/.test(b.reason)))
+
+    // environment(o0) from tileable, non-tileable, and unwritten producers must fail closed
+    const envTileable = computeProgramOverlap([
+        'search synth',
+        'noise().write(o0)',
+        'scene(environment(o0), mesh("sphere").material(solid(color: [1, 1, 1]).pbr(metallic: 1, roughness: 0))).write(o1)',
+        'render(o1)',
+    ].join('\n'))
+    assert.equal(envTileable.canTile, false)
+    assert.equal(envTileable.overlap, null)
+    assert.ok(envTileable.blockers.some(b => /environment\(o0\)/.test(b.reason)))
+
+    const envNonTileable = computeProgramOverlap([
+        'search synth, filter',
+        'noise().pixelSort().write(o0)',
+        'scene(environment(o0), mesh("sphere")).write(o1)',
+        'render(o1)',
+    ].join('\n'))
+    assert.equal(envNonTileable.canTile, false)
+    assert.ok(envNonTileable.blockers.some(b => /environment\(o0\)/.test(b.reason)))
+    assert.ok(envNonTileable.blockers.some(b => b.op === 'filter.pixelSort'))
+
+    const envUnwritten = computeProgramOverlap([
+        'search synth',
+        'scene(environment(o0), mesh("sphere")).write(o1)',
+        'render(o1)',
+    ].join('\n'))
+    assert.equal(envUnwritten.canTile, false)
+    assert.ok(envUnwritten.blockers.some(b => /environment\(o0\)/.test(b.reason)))
+    assert.ok(envUnwritten.blockers.some(b => /before it is written/.test(b.reason)))
+
+    // volume(vol0): tileable producer before scene remains tileable (top-level and nested in group)
+    for (const sceneLine of [
+        'scene(volume(vol0)).write(o1)',
+        'scene(group(volume(vol0))).write(o1)',
+    ]) {
+        const res = computeProgramOverlap([
+            'search synth3d',
+            'noise3d(volumeSize: x64).write3d(vol0, geo0)',
+            sceneLine,
+            'render(o1)',
+        ].join('\n'))
+        assert.deepEqual({ canTile: res.canTile, overlap: res.overlap, blockers: res.blockers }, {
+            canTile: true,
+            overlap: 0,
+            blockers: [],
+        }, `tileable volume producer must remain tileable for ${sceneLine}`)
+    }
+
+    // volume(vol0): non-tileable producers (reactionDiffusion3d, heightmap3d) must fail closed
+    const rdVol = computeProgramOverlap([
+        'search synth3d',
+        'reactionDiffusion3d().write3d(vol0, geo0)',
+        'scene(volume(vol0)).write(o1)',
+        'render(o1)',
+    ].join('\n'))
+    assert.equal(rdVol.canTile, false)
+    assert.equal(rdVol.overlap, null)
+    assert.ok(rdVol.blockers.some(b => b.op === 'synth3d.reactionDiffusion3d'))
+
+    const hmVol = computeProgramOverlap([
+        'search synth, synth3d',
+        'noise().write(o0)',
+        'heightmap3d(heightTex: read(o0), volumeSize: x64).write3d(vol0, geo0)',
+        'scene(volume(vol0)).write(o1)',
+        'render(o1)',
+    ].join('\n'))
+    assert.equal(hmVol.canTile, false)
+    assert.equal(hmVol.overlap, null)
+    assert.ok(hmVol.blockers.some(b => b.op === 'synth3d.heightmap3d'))
+
+    // volume(vol0): read-before-write or unwritten volume fails closed
+    for (const dsl of [
+        'search synth3d\nscene(volume(vol0)).write(o1)\nnoise3d(volumeSize: x64).write3d(vol0, geo0)\nrender(o1)',
+        'search synth3d\nscene(volume(vol0)).write(o1)\nrender(o1)',
+    ]) {
+        const res = computeProgramOverlap(dsl)
+        assert.equal(res.canTile, false)
+        assert.equal(res.overlap, null)
+        assert.ok(res.blockers.some(b => /vol0/.test(b.reason) && /before it is written/.test(b.reason)))
+    }
+
+    // volume(vol0): multi-writer ordering tracks the writer preceding scene()
+    const volGoodThenBad = computeProgramOverlap([
+        'search synth3d',
+        'noise3d(volumeSize: x64).write3d(vol0, geo0)',
+        'scene(volume(vol0)).write(o1)',
+        'reactionDiffusion3d().write3d(vol0, geo0)',
+        'render(o1)',
+    ].join('\n'))
+    assert.deepEqual({ canTile: volGoodThenBad.canTile, overlap: volGoodThenBad.overlap, blockers: volGoodThenBad.blockers }, {
+        canTile: true,
+        overlap: 0,
+        blockers: [],
+    })
+
+    const volBadThenGood = computeProgramOverlap([
+        'search synth3d',
+        'reactionDiffusion3d().write3d(vol0, geo0)',
+        'scene(volume(vol0)).write(o1)',
+        'noise3d(volumeSize: x64).write3d(vol0, geo0)',
+        'render(o1)',
+    ].join('\n'))
+    assert.equal(volBadThenGood.canTile, false)
+    assert.ok(volBadThenGood.blockers.some(b => b.op === 'synth3d.reactionDiffusion3d'))
+
+    // Invalid scene ASTs and duplicate scene() fail closed instead of returning canTile: true
+    for (const dsl of [
+        'search synth\nscene(unknownChild()).write(o0)\nrender(o0)',
+        'search synth\nnoise().write(o0)\nscene(unknownChild()).write(o1)\nrender(o0)',
+        'search synth\nscene(volume(vol9)).write(o0)\nrender(o0)',
+        'search synth\nscene(mesh("sphere")).write(o0)\nscene(mesh("box")).write(o1)\nrender(o1)',
+        'search synth\nscene(mesh("sphere")).write(o0)\nscene(mesh("box")).write(o1)\nrender(o0)',
+    ]) {
+        const res = computeProgramOverlap(dsl)
+        assert.equal(res.canTile, false, `invalid scene must fail closed: ${dsl}`)
+        assert.equal(res.overlap, null)
+        assert.ok(res.blockers.length > 0 && res.blockers[0].reason.length > 0)
+    }
+
+    // Pre-compiled object input preserves scene surface/environment/volume analysis
+    const compiledSurface = compile([
+        'search synth',
+        'noise().write(o0)',
+        'scene(mesh("sphere").material(surface(o0))).write(o1)',
+        'render(o1)',
+    ].join('\n'))
+    const fromCompiledSurface = computeProgramOverlap(compiledSurface)
+    assert.equal(fromCompiledSurface.canTile, false)
+    assert.equal(fromCompiledSurface.overlap, null)
+    assert.ok(fromCompiledSurface.blockers.some(b => /surface\(o0\)/.test(b.reason)))
+
+    const compiledVol = compile([
+        'search synth3d',
+        'noise3d(volumeSize: x64).write3d(vol0, geo0)',
+        'scene(volume(vol0)).write(o1)',
+        'render(o1)',
+    ].join('\n'))
+    const fromCompiledVol = computeProgramOverlap(compiledVol)
+    assert.deepEqual({ canTile: fromCompiledVol.canTile, overlap: fromCompiledVol.overlap, blockers: fromCompiledVol.blockers }, {
+        canTile: true,
+        overlap: 0,
+        blockers: [],
+    })
+
+    // Synthetic compiled scene step missing _ast fails closed
+    const missingAst = computeProgramOverlap({
+        plans: [{
+            write: { kind: 'output', name: 'o0' },
+            final: 0,
+            chain: [{ op: '_scene.scene', args: {}, from: null, temp: 0, scene: true }],
+        }],
+        render: 'o0',
+    })
+    assert.equal(missingAst.canTile, false)
+    assert.equal(missingAst.overlap, null)
+    assert.ok(missingAst.blockers.length > 0)
 })
 
 test('computeClampedTileLayout pads interior tile joins and clamps all outer image borders', () => {
