@@ -19,4 +19,20 @@ arraysClose(samplePalette('hypercolor', 0.5), [0.0577177227653477, 0.20208660251
 
 assert.throws(() => samplePalette('bogus', 0))
 
+for (const key of ['toString', 'constructor', 'valueOf', '__proto__']) {
+  assert.throws(
+    () => samplePalette(key, 0.5),
+    err => err instanceof Error && !(err instanceof TypeError) && err.message === `Unknown palette ${key}`,
+    `samplePalette must reject prototype key '${key}' as unknown palette`
+  )
+}
+
+for (const badT of [NaN, Infinity, -Infinity, undefined, null, '0.5']) {
+  assert.throws(
+    () => samplePalette('blueSkies', badT),
+    RangeError,
+    `samplePalette must throw RangeError for non-finite or non-numeric t (${String(badT)})`
+  )
+}
+
 console.log('Palette tests passed')

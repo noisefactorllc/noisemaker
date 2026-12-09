@@ -20,8 +20,13 @@ export default PALETTES
  * @returns {number[]} RGB values
  */
 export function samplePalette(name, t) {
+  if (typeof name !== 'string' || !Object.hasOwn(PALETTES, name)) {
+    throw new Error(`Unknown palette ${name}`)
+  }
+  if (typeof t !== 'number' || !Number.isFinite(t)) {
+    throw new RangeError(`Palette sample position t must be a finite number, got ${t}`)
+  }
   const p = PALETTES[name]
-  if (!p) throw new Error(`Unknown palette ${name}`)
   return [0, 1, 2].map(i =>
     p.offset[i] + p.amp[i] * Math.cos(TAU * (p.freq[i] * t * 0.875 + 0.0625 + p.phase[i]))
   )
