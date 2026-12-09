@@ -3358,13 +3358,7 @@
       "filter/strayHair"
     ]
   },
-  "awaiting": [
-    "filter/cellRefract",
-    "filter/fibers",
-    "filter/kaleido",
-    "filter/scratches",
-    "filter/strayHair"
-  ],
+  "awaiting": [],
   "expectedFailures": {
     "dropdowns": [
       "classicNoisedeck/bitEffects",
