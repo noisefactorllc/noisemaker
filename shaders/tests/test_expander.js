@@ -5,7 +5,7 @@ import { registerOp } from '../src/lang/ops.js'
 import { registerEffect } from '../src/runtime/registry.js'
 import { expand } from '../src/runtime/expander.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
-import { compileGraph } from '../src/runtime/compiler.js'
+import { compileGraph, compileGraphFor, recompile, swapGraph } from '../src/runtime/compiler.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import Noise3d from '../effects/synth3d/noise3d/definition.js'
 
@@ -169,5 +169,87 @@ await testAsync('Plan final_blit without inline _write registers blit program an
     await new Pipeline(graph, backend).compilePrograms(graph)
     if (!backend.programs.has('blit')) {
         throw new Error('Expected Pipeline.compilePrograms() to compile builtin blit program')
+    }
+})
+
+await testAsync('swapGraph and formatError handle thrown null, undefined, primitives, and cyclic objects safely', async () => {
+    const cyc = { label: 'loop' }
+    cyc.self = cyc
+    const nullProtoCyc = Object.create(null)
+    nullProtoCyc.self = nullProtoCyc
+
+    for (const [label, thrown] of [
+        ['null', null],
+        ['undefined', undefined],
+        ['string', 'plain failure'],
+        ['cyclic object', cyc],
+        ['cyclic null-prototype object', nullProtoCyc],
+    ]) {
+        const p = {
+            width: 64,
+            height: 64,
+            runPendingLifecycleInits() { throw thrown }
+        }
+        const ok = swapGraph(p, {})
+        if (ok !== false) {
+            throw new Error(`${label}: expected swapGraph to return false, got ${ok}`)
+        }
+        if (p.swapRefusal !== thrown) {
+            throw new Error(`${label}: expected pipeline.swapRefusal to record thrown value`)
+        }
+    }
+
+    // Later rebuild failure throwing a cyclic object completes rollback cleanly and returns false
+    let restoredSurfaces = false
+    const rollbackPipeline = {
+        width: 64,
+        height: 64,
+        graph: { id: 'prev' },
+        previousStepStateKeys: { kept: true },
+        createSurfaces() {
+            if (!this._failedOnce) {
+                this._failedOnce = true
+                throw cyc
+            }
+            restoredSurfaces = true
+        },
+        collectDefaultUniforms() { return {} },
+        recreateTextures() {},
+        initAsyncEffects() {},
+    }
+    const swapped = swapGraph(rollbackPipeline, { id: 'next' })
+    if (swapped !== false || !restoredSurfaces || rollbackPipeline.graph.id !== 'prev') {
+        throw new Error('Expected rollback swapGraph on cyclic throw to restore previous graph and return false')
+    }
+})
+
+await testAsync('expand, compileGraph, compileGraphFor, and recompile accept null options and guard prototype plan types', async () => {
+    const expandedEmpty = expand({ plans: [], render: { kind: 'output', name: 'o0' } }, null)
+    if (!Array.isArray(expandedEmpty.passes) || expandedEmpty.errors.length !== 0) {
+        throw new Error(`Expected expand({ plans: [], render: o0 }, null) to succeed cleanly, got ${JSON.stringify(expandedEmpty)}`)
+    }
+
+    for (const badType of ['toString', 'constructor', 'valueOf']) {
+        const res = expand({ plans: [{ type: badType }] })
+        const msg = res.errors?.[0]?.message || ''
+        if (!msg.includes(`('${badType}')`) || msg.includes('[native code]')) {
+            throw new Error(`Expected clean control-flow error for ${badType}, got ${JSON.stringify(msg)}`)
+        }
+    }
+
+    const compiledNullOpts = compileGraph('search synth\nosc(10).write(o0)', null)
+    if (!compiledNullOpts || compiledNullOpts.passes.length !== 2) {
+        throw new Error('Expected compileGraph(src, null) to compile cleanly')
+    }
+
+    const stubPipeline = { width: 64, height: 64 }
+    const graphForNull = compileGraphFor(stubPipeline, 'search synth\nosc(10).write(o0)', null)
+    if (!graphForNull || graphForNull.passes.length !== 2) {
+        throw new Error('Expected compileGraphFor(pipeline, src, null) to compile cleanly')
+    }
+
+    const recompileBad = recompile(stubPipeline, 'search synth\nnot_a_real_op().write(o0)', null)
+    if (recompileBad !== null) {
+        throw new Error('Expected recompile with invalid source and null options to return null')
     }
 })

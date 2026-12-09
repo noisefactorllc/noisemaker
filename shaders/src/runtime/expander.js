@@ -7,7 +7,12 @@ import { isLegacy1xEdition } from './shaders-pragma.js'
 const SURFACE_REF_PATTERN = /^(?:o|vol|geo|xyz|vel|rgba)[0-7]$/
 const TEXTURE_ARG_KINDS = new Set(['temp', 'output', 'source', 'feedback', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'pipeline'])
 // Compiled control-flow plan type -> DSL keyword
-const CONTROL_FLOW_KEYWORDS = { Branch: 'if', Break: 'break', Continue: 'continue', Return: 'return' }
+const CONTROL_FLOW_KEYWORDS = Object.assign(Object.create(null), {
+    Branch: 'if',
+    Break: 'break',
+    Continue: 'continue',
+    Return: 'return'
+})
 
 function isTextureArg(arg) {
     return arg !== null && typeof arg === 'object' && TEXTURE_ARG_KINDS.has(arg.kind)
@@ -344,7 +349,8 @@ export function elementIdentity(step) {
 }
 
 export function expand(compilationResult, options = {}) {
-    const shaderOverrides = options.shaderOverrides || {}
+    const opts = options && typeof options === 'object' ? options : {}
+    const shaderOverrides = opts.shaderOverrides || {}
     const legacy1x = isLegacy1xEdition(compilationResult)
     const passes = []
     const errors = []
@@ -371,16 +377,19 @@ export function expand(compilationResult, options = {}) {
 
     // Helper to resolve enum paths
     const resolveEnum = (path) => {
+        if (typeof path !== 'string') return null
         const parts = path.split('.')
         let node = stdEnums
         for (const part of parts) {
-            if (node && node[part]) {
+            if (node && typeof node === 'object' && Object.hasOwn(node, part) && node[part]) {
                 node = node[part]
             } else {
                 return null
             }
         }
-        return node && node.value !== undefined ? node.value : null
+        return node && typeof node === 'object' && Object.hasOwn(node, 'value') && node.value !== undefined
+            ? node.value
+            : null
     }
 
     // 1. Expand each plan into passes
@@ -388,7 +397,9 @@ export function expand(compilationResult, options = {}) {
         // Branch, Break, Continue and Return plans have no chain. The parser
         // and validator accept them, but the runtime does not execute them.
         if (!Array.isArray(plan.chain)) {
-            const keyword = CONTROL_FLOW_KEYWORDS[plan.type] ?? plan.type
+            const keyword = (typeof plan.type === 'string' && Object.hasOwn(CONTROL_FLOW_KEYWORDS, plan.type))
+                ? CONTROL_FLOW_KEYWORDS[plan.type]
+                : plan.type
             errors.push({ message: `The runtime does not yet execute control flow ('${keyword}')` })
             continue
         }

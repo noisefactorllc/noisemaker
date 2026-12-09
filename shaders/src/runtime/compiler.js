@@ -9,6 +9,10 @@ import { allocateResources } from './resources.js'
 import { createPipeline } from './pipeline.js'
 import { compileScene, compileProgramCamera, SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 
+function normalizeOptions(options) {
+    return options && typeof options === 'object' ? options : {}
+}
+
 /**
  * Compile DSL source into an executable graph
  * @param {string} source - DSL source code
@@ -17,6 +21,7 @@ import { compileScene, compileProgramCamera, SCENE_COLOR_TEXTURE } from '../rend
  * @returns {object} Compiled graph ready for execution
  */
 export function compileGraph(source, options = {}) {
+    const opts = normalizeOptions(options)
     // Stage 1: Parse and validate DSL
     const compilationResult = compile(source)
 
@@ -45,7 +50,7 @@ export function compileGraph(source, options = {}) {
     // Stage 2: Expand logical graph into render passes
     const { passes, errors: expandErrors, programs, textureSpecs, renderSurface, mediaSteps, elementKeys, stepStateKeys } = expand(
         compilationResult,
-        { shaderOverrides: options.shaderOverrides }
+        { shaderOverrides: opts.shaderOverrides }
     )
 
     if (expandErrors?.length > 0) {
@@ -75,7 +80,7 @@ export function compileGraph(source, options = {}) {
         passes,
         programs,
         allocations,
-        textures: extractTextureSpecs(passes, options, textureSpecs),
+        textures: extractTextureSpecs(passes, opts, textureSpecs),
         renderSurface, // Which surface to present to screen (e.g., 'o0', 'o2')
         _isScene: sceneIR !== null,
         sceneIR,
@@ -107,11 +112,12 @@ export function compileGraph(source, options = {}) {
  * @returns {Promise<Pipeline>} Initialized pipeline ready to render
  */
 export async function createRuntime(source, options = {}) {
+    const opts = normalizeOptions(options)
     // Callers that have already compiled the source — CanvasRenderer.compile()
     // builds a graph to detect scene programs — pass it in rather than paying
     // for a second parse, validate, expand and allocation pass on every edit.
-    const graph = options.graph ?? compileGraph(source, options)
-    const pipeline = await createPipeline(graph, options)
+    const graph = opts.graph ?? compileGraph(source, opts)
+    const pipeline = await createPipeline(graph, opts)
     return pipeline
 }
 
@@ -365,9 +371,12 @@ function hashSource(source) {
  * Format a compilation error object as readable text.
  */
 function formatError(err) {
+    if (err === null || err === undefined || typeof err !== 'object') {
+        return String(err)
+    }
     if (err.code === 'ERR_COMPILATION_FAILED' && Array.isArray(err.diagnostics)) {
         return err.diagnostics
-            .filter(d => d.severity === 'error')
+            .filter(d => d && d.severity === 'error')
             .map(d => {
                 let msg = d.message || 'Unknown error'
                 if (d.location) msg += ` (line ${d.location.line}, col ${d.location.column})`
@@ -377,12 +386,22 @@ function formatError(err) {
     }
     if ((err.code === 'ERR_EXPANSION_FAILED' || err.code === 'ERR_VOLUME_ATLAS_SIZE')
         && Array.isArray(err.errors)) {
-        return err.errors.map(e => e.message || String(e)).join('; ')
+        return err.errors.map(e => (e && e.message) || String(e)).join('; ')
     }
     if (err.code === 'ERR_SHADER_COMPILE') {
         return err.detail || 'Shader compile error'
     }
-    return err.message || err.detail || (typeof err === 'object' ? JSON.stringify(err) : String(err))
+    if (err.message) return String(err.message)
+    if (err.detail) return String(err.detail)
+    try {
+        return JSON.stringify(err)
+    } catch {
+        try {
+            return String(err)
+        } catch {
+            return '[Unformattable error]'
+        }
+    }
 }
 
 /**
@@ -395,7 +414,8 @@ function formatError(err) {
  * @returns {object} New graph (pipeline will update on next frame)
  */
 export function recompile(pipeline, newSource, options = {}) {
-    const newGraph = compileGraphFor(pipeline, newSource, options)
+    const opts = normalizeOptions(options)
+    const newGraph = compileGraphFor(pipeline, newSource, opts)
     return newGraph && swapGraph(pipeline, newGraph) ? newGraph : null
 }
 
@@ -411,14 +431,15 @@ export function recompile(pipeline, newSource, options = {}) {
  * @returns {object|null} The graph, or null when the source does not compile
  */
 export function compileGraphFor(pipeline, newSource, options = {}) {
+    const opts = normalizeOptions(options)
     try {
         // Same handoff as createRuntime: CanvasRenderer.compile() has already
         // compiled this source to detect a scene program, and a live edit is
         // one keystroke, so re-parsing it here doubles the cost of every one.
-        return options.graph ?? compileGraph(newSource, {
+        return opts.graph ?? compileGraph(newSource, {
             width: pipeline.width,
             height: pipeline.height,
-            shaderOverrides: options.shaderOverrides
+            shaderOverrides: opts.shaderOverrides
         })
     } catch (error) {
         console.error('Recompilation failed:', formatError(error))
