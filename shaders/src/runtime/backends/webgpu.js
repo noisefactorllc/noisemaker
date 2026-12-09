@@ -1483,6 +1483,49 @@ export class WebGPUBackend extends Backend {
         }
     }
 
+    _skipBalancedParens(source, openIndex) {
+        if (source[openIndex] !== '(') return -1
+        let depth = 1
+        for (let i = openIndex + 1; i < source.length; i++) {
+            if (source[i] === '(') depth++
+            else if (source[i] === ')' && --depth === 0) return i + 1
+        }
+        return -1
+    }
+
+    _scanWgslEntryPoints(strippedSource) {
+        const entries = []
+        const stageRegex = /@(vertex|fragment|compute)\b/g
+        let match
+        while ((match = stageRegex.exec(strippedSource)) !== null) {
+            const stage = match[1]
+            let pos = stageRegex.lastIndex
+            while (pos < strippedSource.length) {
+                while (pos < strippedSource.length && /\s/.test(strippedSource[pos])) pos++
+                if (strippedSource[pos] !== '@') break
+                pos++
+                const attrStart = pos
+                while (pos < strippedSource.length && /\w/.test(strippedSource[pos])) pos++
+                if (pos === attrStart) {
+                    pos = -1
+                    break
+                }
+                while (pos < strippedSource.length && /\s/.test(strippedSource[pos])) pos++
+                if (strippedSource[pos] === '(') {
+                    pos = this._skipBalancedParens(strippedSource, pos)
+                    if (pos < 0) break
+                }
+            }
+            if (pos < 0) continue
+            const fnMatch = /^fn\s+(\w+)\b/.exec(strippedSource.slice(pos))
+            if (!fnMatch) continue
+            const afterName = pos + fnMatch[0].length
+            entries.push({ stage, name: fnMatch[1], index: match.index, afterName })
+            stageRegex.lastIndex = afterName
+        }
+        return entries
+    }
+
     /**
      * Detect entry point names from WGSL source.
      * Looks for @vertex fn name and @fragment fn name patterns.
@@ -1490,25 +1533,11 @@ export class WebGPUBackend extends Backend {
     detectEntryPoints(source) {
         const result = { vertex: null, fragment: null, compute: null }
         const stripped = this.stripWGSLComments(source)
-
-        // Match @vertex fn name
-        const vertexMatch = /@vertex\b\s*(?:@\w+(?:\s*\([^)]*\))?\s*)*\bfn\s+(\w+)/.exec(stripped)
-        if (vertexMatch) {
-            result.vertex = vertexMatch[1]
+        for (const entry of this._scanWgslEntryPoints(stripped)) {
+            if (result[entry.stage] === null) {
+                result[entry.stage] = entry.name
+            }
         }
-
-        // Match @fragment fn name
-        const fragmentMatch = /@fragment\b\s*(?:@\w+(?:\s*\([^)]*\))?\s*)*\bfn\s+(\w+)/.exec(stripped)
-        if (fragmentMatch) {
-            result.fragment = fragmentMatch[1]
-        }
-
-        // Match @compute fn name
-        const computeMatch = /@compute\b\s*(?:@\w+(?:\s*\([^)]*\))?\s*)*\bfn\s+(\w+)/.exec(stripped)
-        if (computeMatch) {
-            result.compute = computeMatch[1]
-        }
-
         return result
     }
 
@@ -1622,12 +1651,16 @@ export class WebGPUBackend extends Backend {
         }
 
         // Find all entry points with their function bodies
-        const entryPointRegex = /@(?:compute|vertex|fragment)\b\s*(?:@\w+(?:\s*\([^)]*\))?\s*)*\bfn\s+(\w+)\s*\([^)]*\)[^{]*\{/g
-        let match
-
-        while ((match = entryPointRegex.exec(source)) !== null) {
-            const entryPoint = match[1]
-            const startIdx = match.index + match[0].length
+        for (const entry of this._scanWgslEntryPoints(source)) {
+            const entryPoint = entry.name
+            let pos = entry.afterName
+            while (pos < source.length && /\s/.test(source[pos])) pos++
+            if (source[pos] !== '(') continue
+            const paramsEnd = this._skipBalancedParens(source, pos)
+            if (paramsEnd < 0) continue
+            const openBrace = source.indexOf('{', paramsEnd)
+            if (openBrace < 0) continue
+            const startIdx = openBrace + 1
 
             // Find the matching closing brace (simple brace counting)
             let braceCount = 1
@@ -1682,13 +1715,10 @@ export class WebGPUBackend extends Backend {
         const bindings = this.parseShaderBindings(source)
 
         // Detect all compute entry points in the shader
-        const entryPoints = []
         const strippedSource = this.stripWGSLComments(source)
-        const entryPointRegex = /@compute\b\s*(?:@\w+(?:\s*\([^)]*\))?\s*)*\bfn\s+(\w+)/g
-        let match
-        while ((match = entryPointRegex.exec(strippedSource)) !== null) {
-            entryPoints.push(match[1])
-        }
+        const entryPoints = this._scanWgslEntryPoints(strippedSource)
+            .filter(entry => entry.stage === 'compute')
+            .map(entry => entry.name)
 
         // Parse which bindings each entry point uses (for multi-entry-point shaders)
         const entryPointBindings = this.parseEntryPointBindings(source, bindings)

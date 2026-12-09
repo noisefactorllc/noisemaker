@@ -546,3 +546,45 @@ fn sim_main() {
         throw new Error(`unexpected compiled compute program entry points: default=${compiled.entryPoint}, all=${JSON.stringify(compiled.entryPoints)}, created=${JSON.stringify(createdEntryPoints)}`)
     }
 })
+
+await testAsync('entry-point scanners handle nested parentheses inside WGSL attribute argument lists', async () => {
+    const backend = new WebGPUBackend({ addEventListener() {} }, {}, {})
+    backend.device = {
+        createShaderModule: () => ({
+            getCompilationInfo: async () => ({ messages: [] })
+        }),
+        createComputePipeline: ({ compute }) => ({ entryPoint: compute.entryPoint })
+    }
+
+    const workgroupCases = [
+        '@compute @workgroup_size((8), 8)',
+        '@compute @workgroup_size(u32(8), 8)',
+        '@compute @workgroup_size(max(1, 8), 8)',
+        '@compute @workgroup_size(max(u32(1), (8)), 8)'
+    ]
+
+    for (const attrs of workgroupCases) {
+        const src = `
+@group(0) @binding(0) var outTex: texture_storage_2d<rgba8unorm, write>;
+${attrs}
+fn sim_main(@builtin(global_invocation_id) id: vec3<u32>) {
+    textureStore(outTex, vec2<i32>(id.xy), vec4<f32>(1.0));
+}
+`
+        const detected = backend.detectEntryPoints(src)
+        if (detected.compute !== 'sim_main') {
+            throw new Error(`detectEntryPoints failed for "${attrs}": got ${JSON.stringify(detected)}`)
+        }
+        const bindings = backend.parseShaderBindings(src)
+        const entryBindings = backend.parseEntryPointBindings(src, bindings)
+        if (!entryBindings.has('sim_main') || !entryBindings.get('sim_main').has(0)) {
+            throw new Error(`parseEntryPointBindings failed for "${attrs}": got ${JSON.stringify([...entryBindings.entries()].map(([k, v]) => [k, [...v]]))}`)
+        }
+        const compiled = await backend.compileComputeProgram('sim_nested', src, {})
+        if (compiled.entryPoint !== 'sim_main' ||
+            compiled.entryPoints.length !== 1 ||
+            compiled.entryPoints[0] !== 'sim_main') {
+            throw new Error(`compileComputeProgram failed for "${attrs}": got ${JSON.stringify(compiled.entryPoints)}`)
+        }
+    }
+})
