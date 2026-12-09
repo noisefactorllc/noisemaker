@@ -367,6 +367,44 @@ await testAsync('CanvasRenderer guards Object.prototype keys, null parameter map
     }
 })
 
+// GAP-363: Symbol and null-prototype inputs give a RangeError for int and NaN
+// for float components, never a coercion TypeError.
+test('convertParameterForUniform refuses Symbol and null-prototype int values with a RangeError and parses them as NaN elsewhere', () => {
+    const renderer = Object.create(CanvasRenderer.prototype)
+    for (const bad of [Symbol('i'), Object.create(null)]) {
+        let thrown = null
+        try {
+            renderer.convertParameterForUniform(bad, { type: 'int' })
+        } catch (err) {
+            thrown = err
+        }
+        if (!(thrown instanceof RangeError)) {
+            throw new Error(`int ${typeof bad}: expected RangeError, got ${thrown?.constructor?.name ?? 'no error'}`)
+        }
+        const f = renderer.convertParameterForUniform(bad, { type: 'float' })
+        if (!Number.isNaN(f)) throw new Error(`float ${typeof bad}: expected NaN, got ${String(f)}`)
+        for (const type of ['color', 'vec3', 'vec4']) {
+            const v = renderer.convertParameterForUniform([bad, 0, 0], { type })
+            if (!Array.isArray(v) || !Number.isNaN(v[0]) || v[1] !== 0 || v[2] !== 0) {
+                throw new Error(`${type} [${typeof bad}, 0, 0]: expected [NaN, 0, 0]`)
+            }
+        }
+    }
+    if (renderer.convertParameterForUniform('2.5', { type: 'float' }) !== 2.5) throw new Error('float string still parses')
+    assertArrayClose(renderer.convertParameterForUniform(['0.5', 1, '2'], { type: 'vec3' }), [0.5, 1, 2], 'vec3 strings still parse')
+})
+
+test('getLoadedEffectIdsByNamespace returns [] for a non-string namespace', () => {
+    const renderer = Object.create(CanvasRenderer.prototype)
+    renderer._loadedEffects = new Map([['synth/noise', {}], ['filter/warp', {}]])
+    for (const bad of [Symbol('ns'), Object.create(null), null, undefined, 42]) {
+        const ids = renderer.getLoadedEffectIdsByNamespace(bad)
+        if (!Array.isArray(ids) || ids.length !== 0) throw new Error(`${typeof bad}: expected [], got ${JSON.stringify(ids)}`)
+    }
+    const synth = renderer.getLoadedEffectIdsByNamespace('synth')
+    if (synth.length !== 1 || synth[0] !== 'synth/noise') throw new Error(`synth: got ${JSON.stringify(synth)}`)
+})
+
 console.log()
 console.log(`${passed} passed, ${failed} failed`)
 process.exit(failed > 0 ? 1 : 0)

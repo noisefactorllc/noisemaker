@@ -637,4 +637,93 @@ function packGLB(gltf, binData) {
   }
 }
 
+// GAP-363: over-length attributes in _mergeGeometries, malformed buffers in
+// _resolveGLTFBuffers, and non-Error throws in the OBJ and glTF loaders.
+{
+  const renderer = Object.create(CanvasRenderer.prototype)
+
+  // 1. Attributes longer than vertexCount * stride merge without a RangeError
+  // and without writing into the next primitive's range.
+  const triangle = (z, uvLength) => new Geometry({
+    positions: [0, 0, z, 1, 0, z, 0, 1, z],
+    normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 9, 9, 9],
+    uvs: Array.from({ length: uvLength }, (_, i) => i + 1),
+    indices: [0, 1, 2]
+  })
+  const merged = renderer._mergeGeometries([triangle(0, 10), triangle(1, 10)], Geometry)
+  assert.strictEqual(merged.vertexCount, 6, 'merged vertex count')
+  assert.strictEqual(merged.uvs.length, 12, 'merged uv length')
+  assert.strictEqual(merged.normals.length, 18, 'merged normal length')
+  assert.deepStrictEqual(Array.from(merged.uvs), [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6], 'each primitive keeps its own uvs')
+  assert.deepStrictEqual(Array.from(merged.normals.subarray(9, 12)), [0, 0, 1], 'the extra normal does not reach the second primitive')
+  assert.deepStrictEqual(Array.from(merged.positions.subarray(9, 12)), [0, 0, 1], 'second primitive positions start at its own base')
+  assert.deepStrictEqual(Array.from(merged.indices), [0, 1, 2, 3, 4, 5], 'indices rebased')
+
+  // 2. Malformed glTF JSON and buffers give validation errors, not raw
+  // property-read TypeErrors or an ArrayBuffer RangeError.
+  const rejects = async (json, pattern, label) => {
+    let thrown = null
+    try {
+      await renderer._resolveGLTFBuffers(json, null)
+    } catch (err) {
+      thrown = err
+    }
+    assert.ok(thrown instanceof Error, `${label}: throws an Error`)
+    assert.match(thrown.message, pattern, `${label}: ${thrown.message}`)
+  }
+  await rejects(null, /glTF JSON must be an object/, 'null json')
+  await rejects([], /glTF JSON must be an object/, 'array json')
+  await rejects({ buffers: 42 }, /glTF buffers must be an array/, 'non-array buffers')
+  await rejects({ buffers: [null] }, /glTF buffer 0 must be an object/, 'null buffer entry')
+  await rejects({ buffers: [{ uri: 123 }] }, /glTF buffer 0 uri must be a string/, 'non-string uri')
+  await rejects({ buffers: [{ byteLength: -1 }] }, /glTF buffer 0 byteLength must be a non-negative safe integer/, 'negative byteLength')
+  await rejects({ buffers: [{ byteLength: 1.5 }] }, /glTF buffer 0 byteLength must be a non-negative safe integer/, 'fractional byteLength')
+  await rejects({ buffers: [{ byteLength: '4' }] }, /glTF buffer 0 byteLength must be a non-negative safe integer/, 'string byteLength')
+  const ok = await renderer._resolveGLTFBuffers({ buffers: [{ byteLength: 8 }, {}] }, null)
+  assert.deepStrictEqual(ok.map((b) => b.byteLength), [8, 0], 'uri-less buffers still zero-fill')
+  assert.deepStrictEqual(await renderer._resolveGLTFBuffers({}, null), [], 'absent buffers still resolve to none')
+
+  // 3. A backend that throws a non-Error value still gives a string error.
+  const objText = 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n'
+  const throwing = (value) => {
+    const r = Object.create(CanvasRenderer.prototype)
+    r._meshCache = new Map()
+    r._pipeline = { backend: { uploadMeshData() { throw value } } }
+    return r
+  }
+  const nullProto = Object.create(null)
+  const originalConsoleError = console.error
+  console.error = () => {}
+  try {
+    for (const [value, expected] of [
+      [null, 'null'], [undefined, 'undefined'], ['gpu boom', 'gpu boom'], [42, '42'],
+      [Symbol('s'), 'Symbol(s)'], [nullProto, null], [new Error('real'), 'real']
+    ]) {
+      for (const load of ['loadOBJFromString', 'loadGLTFFromString']) {
+        const source = load === 'loadOBJFromString' ? objText : buildMinimalGLB()
+        const result = await throwing(value)[load](source, 'mesh0')
+        assert.strictEqual(result.success, false, `${load} ${String(expected)}: fails`)
+        assert.strictEqual(result.vertexCount, 0, `${load} ${String(expected)}: no vertices`)
+        assert.strictEqual(typeof result.error, 'string', `${load} ${String(expected)}: string error`)
+        if (expected !== null) assert.strictEqual(result.error, expected, `${load}: error text`)
+      }
+      // The URL loaders format a rejected fetch the same way.
+      const originalFetch = globalThis.fetch
+      globalThis.fetch = async () => { throw value }
+      try {
+        for (const load of ['loadOBJFromURL', 'loadGLTFFromURL']) {
+          const result = await throwing(value)[load]('https://example.invalid/mesh', 'mesh0')
+          assert.strictEqual(result.success, false, `${load} ${String(expected)}: fails`)
+          assert.strictEqual(typeof result.error, 'string', `${load} ${String(expected)}: string error`)
+          if (expected !== null) assert.strictEqual(result.error, expected, `${load}: error text`)
+        }
+      } finally {
+        globalThis.fetch = originalFetch
+      }
+    }
+  } finally {
+    console.error = originalConsoleError
+  }
+}
+
 console.log('glTF loader tests passed')

@@ -327,6 +327,62 @@ export function isStarterEffect(effect) {
 }
 
 /**
+ * Text for any value, without throwing on a Symbol, a null-prototype object
+ * or a throwing toString/valueOf.
+ * @param {*} value
+ * @returns {string}
+ */
+function formatValueSafely(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            const serialized = JSON.stringify(value)
+            if (typeof serialized === 'string') return serialized
+        } catch {
+            // Fall through to the fixed text.
+        }
+        return '[unformattable value]'
+    }
+}
+
+/**
+ * The message of a caught value: an Error's non-empty message, otherwise the
+ * value itself as text. A thrown value need not be an Error.
+ * @param {*} err
+ * @returns {string}
+ */
+function formatThrownValue(err) {
+    try {
+        if (err !== null && (typeof err === 'object' || typeof err === 'function')) {
+            const message = err.message
+            if (typeof message === 'string' && message.length > 0) return message
+        }
+    } catch {
+        // A throwing message getter: format the value itself.
+    }
+    return formatValueSafely(err)
+}
+
+/**
+ * parseFloat for any value: NaN where parseFloat would throw (a Symbol, a
+ * null-prototype object).
+ * @param {*} value
+ * @returns {number}
+ */
+function parseFloatSafely(value) {
+    if (typeof value === 'number') return value
+    if (typeof value === 'symbol') return NaN
+    try {
+        return parseFloat(value)
+    } catch {
+        return NaN
+    }
+}
+
+/**
  * CanvasRenderer class - manages shader rendering pipeline
  */
 export class CanvasRenderer {
@@ -3785,6 +3841,7 @@ export class CanvasRenderer {
      * @returns {string[]}
      */
     getLoadedEffectIdsByNamespace(namespace) {
+        if (typeof namespace !== 'string') return []
         const prefix = `${namespace}/`
         return Array.from(this._loadedEffects.keys())
             .filter(id => id.startsWith(prefix))
@@ -3907,7 +3964,7 @@ export class CanvasRenderer {
             return { success: true, vertexCount: result.vertexCount }
         } catch (err) {
             console.error('[Canvas] Failed to load OBJ:', err)
-            return { success: false, vertexCount: 0, error: err.message }
+            return { success: false, vertexCount: 0, error: formatThrownValue(err) }
         }
     }
 
@@ -3931,7 +3988,7 @@ export class CanvasRenderer {
             return { success: true, vertexCount: result.vertexCount }
         } catch (err) {
             console.error('[Canvas] Failed to parse OBJ:', err)
-            return { success: false, vertexCount: 0, error: err.message }
+            return { success: false, vertexCount: 0, error: formatThrownValue(err) }
         }
     }
 
@@ -3967,12 +4024,15 @@ export class CanvasRenderer {
         const uvs = new Float32Array(totalVerts * 2)
         const indices = new Uint32Array(totalIndices)
 
+        // A Geometry pads short attributes but keeps long ones (a VEC3
+        // TEXCOORD_0, for one), so copy only each primitive's own vertices.
         let vertexBase = 0
         let indexBase = 0
         for (const geo of geometries) {
-            positions.set(geo.positions, vertexBase * 3)
-            normals.set(geo.normals, vertexBase * 3)
-            uvs.set(geo.uvs, vertexBase * 2)
+            const count = geo.vertexCount
+            positions.set(geo.positions.subarray(0, count * 3), vertexBase * 3)
+            normals.set(geo.normals.subarray(0, count * 3), vertexBase * 3)
+            uvs.set(geo.uvs.subarray(0, count * 2), vertexBase * 2)
             for (let i = 0; i < geo.indices.length; i++) {
                 indices[indexBase + i] = geo.indices[i] + vertexBase
             }
@@ -3994,16 +4054,33 @@ export class CanvasRenderer {
      * @returns {Promise<ArrayBuffer[]>}
      */
     async _resolveGLTFBuffers(json, baseUrl) {
-        const buffers = json.buffers || []
+        if (json === null || typeof json !== 'object' || Array.isArray(json)) {
+            throw new TypeError('glTF JSON must be an object')
+        }
+        const buffers = json.buffers === undefined ? [] : json.buffers
+        if (!Array.isArray(buffers)) {
+            throw new TypeError('glTF buffers must be an array')
+        }
         const resolved = []
 
-        for (const buffer of buffers) {
+        for (let index = 0; index < buffers.length; index++) {
+            const buffer = buffers[index]
+            if (buffer === null || typeof buffer !== 'object' || Array.isArray(buffer)) {
+                throw new TypeError(`glTF buffer ${index} must be an object`)
+            }
             const uri = buffer.uri
+            if (uri !== undefined && typeof uri !== 'string') {
+                throw new TypeError(`glTF buffer ${index} uri must be a string`)
+            }
             if (!uri) {
                 // A uri-less buffer is the GLB BIN chunk, which a JSON glTF
                 // does not have. Zero-fill so accessors read as zeros rather
                 // than throwing on a null chunk.
-                resolved.push(new ArrayBuffer(buffer.byteLength || 0))
+                const byteLength = buffer.byteLength === undefined ? 0 : buffer.byteLength
+                if (!Number.isSafeInteger(byteLength) || byteLength < 0) {
+                    throw new RangeError(`glTF buffer ${index} byteLength must be a non-negative safe integer`)
+                }
+                resolved.push(new ArrayBuffer(byteLength))
                 continue
             }
 
@@ -4093,7 +4170,7 @@ export class CanvasRenderer {
             return { success: true, vertexCount: result.vertexCount }
         } catch (err) {
             console.error('[Canvas] Failed to load glTF:', err)
-            return { success: false, vertexCount: 0, error: err.message }
+            return { success: false, vertexCount: 0, error: formatThrownValue(err) }
         }
     }
 
@@ -4117,7 +4194,7 @@ export class CanvasRenderer {
             return { success: true, vertexCount: result.vertexCount }
         } catch (err) {
             console.error('[Canvas] Failed to parse glTF:', err)
-            return { success: false, vertexCount: 0, error: err.message }
+            return { success: false, vertexCount: 0, error: formatThrownValue(err) }
         }
     }
 
@@ -4197,20 +4274,18 @@ export class CanvasRenderer {
                 const coerced = coerceDiscreteInt(raw, { min: spec.min, max: spec.max })
                 if (!coerced.ok) {
                     throw new RangeError(
-                        `Integer parameter must be a finite number with |round(value)| < ${DISCRETE_INT_LIMIT} (got ${value})`
+                        `Integer parameter must be a finite number with |round(value)| < ${DISCRETE_INT_LIMIT} (got ${formatValueSafely(value)})`
                     )
                 }
                 return coerced.value
             }
             case 'float':
-                return typeof value === 'number' ? value : parseFloat(value)
+                return parseFloatSafely(value)
             case 'color': {
                 // Color type: convert hex strings to vec3 array, pass arrays through
                 if (Array.isArray(value)) {
                     // Already an array - ensure it's a vec3 (take first 3 components)
-                    const result = value.slice(0, 3).map((component) =>
-                        typeof component === 'number' ? component : parseFloat(component)
-                    )
+                    const result = value.slice(0, 3).map(parseFloatSafely)
                     // Pad to 3 components if needed
                     while (result.length < 3) result.push(0)
                     return result
@@ -4252,7 +4327,7 @@ export class CanvasRenderer {
             case 'vec3':
             case 'vec4':
                 if (Array.isArray(value)) {
-                    return value.map((component) => (typeof component === 'number' ? component : parseFloat(component)))
+                    return value.map((component) => parseFloatSafely(component))
                 }
                 break
             default:
