@@ -2287,12 +2287,12 @@ export class WebGPUBackend extends Backend {
         const VECS = { vec2: [8, 8, 2], vec3: [12, 16, 3], vec4: [16, 16, 4] }
         const MATS = { mat3x3: [48, 16, 12], mat4x4: [64, 16, 16] }
         const resolvePrimitive = (expr) => {
-            if (SCALARS[expr]) {
+            if (Object.hasOwn(SCALARS, expr)) {
                 const [kind, size, align] = SCALARS[expr]
                 return { kind, size, align, count: 1 }
             }
             const vecMatch = /^(vec[234])(?:<(f32|i32|u32)>|(f|i|u))$/.exec(expr)
-            if (vecMatch && VECS[vecMatch[1]]) {
+            if (vecMatch && Object.hasOwn(VECS, vecMatch[1])) {
                 const [size, align, count] = VECS[vecMatch[1]]
                 const elem = vecMatch[2] || vecMatch[3]
                 const kind = elem === 'i32' || elem === 'i'
@@ -2301,7 +2301,7 @@ export class WebGPUBackend extends Backend {
                 return { kind, size, align, count }
             }
             const matMatch = /^(mat[34]x[34])(?:<f32>|f)$/.exec(expr)
-            if (matMatch && MATS[matMatch[1]]) {
+            if (matMatch && Object.hasOwn(MATS, matMatch[1])) {
                 const [size, align, count] = MATS[matMatch[1]]
                 return { kind: 'floats', size, align, count }
             }
@@ -2421,7 +2421,11 @@ export class WebGPUBackend extends Backend {
     packBindingStruct(layout, uniforms) {
         const buffer = new ArrayBuffer(Math.max(layout.structSize, 16))
         const view = new DataView(buffer)
+        if (!uniforms || typeof uniforms !== 'object') {
+            return new Uint8Array(buffer)
+        }
         for (const entry of layout.entries) {
+            if (!Object.hasOwn(uniforms, entry.name)) continue
             const value = uniforms[entry.name]
             if (value === undefined || value === null) continue
             if (entry.kind === 'i32') {

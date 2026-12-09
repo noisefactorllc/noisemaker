@@ -675,3 +675,46 @@ test('WebGPUBackend.resolveWorkgroups infers dimensions from pass.storageTexture
         unregisterEffect('synth.computeStorageWorkgroups')
     }
 })
+
+test('WebGPUBackend _layoutStructBody rejects prototype type names and packBindingStruct reads only own uniforms', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+
+    for (const member of [
+        'x: toString,',
+        'x: constructor,',
+        'x: valueOf,',
+        'x: __proto__,',
+        'x: array<toString, 4>,',
+        'x: array<constructor, 4>,'
+    ]) {
+        const wgsl = `struct U { ${member} }`
+        const layout = backend._layoutStructBody(member, wgsl, '')
+        if (layout !== null) {
+            throw new Error(`expected null layout for prototype type "${member}", got ${JSON.stringify(layout)}`)
+        }
+    }
+
+    const protoFieldWgsl = 'struct U { toString: f32, constructor: f32, valueOf: i32, }'
+    const layout = backend._layoutStructBody('toString: f32, constructor: f32, valueOf: i32,', protoFieldWgsl, '')
+    if (!layout) {
+        throw new Error('expected valid layout for prototype-named scalar fields')
+    }
+
+    for (const missingUniforms of [{}, null, undefined]) {
+        const bytes = backend.packBindingStruct(layout, missingUniforms)
+        const dv = new DataView(bytes.buffer)
+        if (dv.getFloat32(0, true) !== 0 || dv.getFloat32(4, true) !== 0 || dv.getInt32(8, true) !== 0) {
+            throw new Error(
+                `expected zero-filled buffer for missing prototype-named uniforms, got [${dv.getFloat32(0, true)}, ${dv.getFloat32(4, true)}, ${dv.getInt32(8, true)}]`
+            )
+        }
+    }
+
+    const ownBytes = backend.packBindingStruct(layout, { toString: 2.5, constructor: -1.5, valueOf: 7 })
+    const ownDv = new DataView(ownBytes.buffer)
+    if (ownDv.getFloat32(0, true) !== 2.5 || ownDv.getFloat32(4, true) !== -1.5 || ownDv.getInt32(8, true) !== 7) {
+        throw new Error(
+            `expected own prototype-named uniforms to pack accurately, got [${ownDv.getFloat32(0, true)}, ${ownDv.getFloat32(4, true)}, ${ownDv.getInt32(8, true)}]`
+        )
+    }
+})
