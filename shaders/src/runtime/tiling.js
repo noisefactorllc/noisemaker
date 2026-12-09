@@ -666,6 +666,19 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
  * @param {number} [overlap=0]
  */
 export function computeClampedTileLayout(fullWidth, fullHeight, tileWidth, tileHeight, overlap = 0) {
+    for (const [name, value] of [
+        ['fullWidth', fullWidth],
+        ['fullHeight', fullHeight],
+        ['tileWidth', tileWidth],
+        ['tileHeight', tileHeight],
+    ]) {
+        if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+            throw new RangeError(`computeClampedTileLayout: ${name} must be a positive finite number (got ${value})`)
+        }
+    }
+    if (typeof overlap !== 'number' || !Number.isFinite(overlap)) {
+        throw new RangeError(`computeClampedTileLayout: overlap must be a finite number (got ${overlap})`)
+    }
     const pad = Math.max(0, Math.ceil(overlap))
     const tiles = []
     for (let ry = 0; ry < fullHeight; ry += tileHeight) {

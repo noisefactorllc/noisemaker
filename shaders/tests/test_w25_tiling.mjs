@@ -927,6 +927,48 @@ test('computeClampedTileLayout pads interior tile joins and clamps all outer ima
     })
 })
 
+test('computeClampedTileLayout rejects non-positive or non-finite dimensions and non-finite overlap', () => {
+    // Check non-hanging invalid cases first so unpatched code fails fast instead of hanging.
+    for (const [label, args] of [
+        ['fullWidth=0', [0, 64, 32, 32, 0]],
+        ['fullWidth=-64', [-64, 64, 32, 32, 0]],
+        ['fullHeight=0', [64, 0, 32, 32, 0]],
+        ['fullHeight=-64', [64, -64, 32, 32, 0]],
+        ['fullWidth=NaN', [Number.NaN, 64, 32, 32, 0]],
+        ['fullHeight=Infinity', [64, Number.POSITIVE_INFINITY, 32, 32, 0]],
+        ['tileWidth=NaN', [64, 64, Number.NaN, 32, 0]],
+        ['tileHeight=NaN', [64, 64, 32, Number.NaN, 0]],
+        ['tileWidth=Infinity', [64, 64, Number.POSITIVE_INFINITY, 32, 0]],
+        ['tileHeight=-Infinity', [64, 64, 32, Number.NEGATIVE_INFINITY, 0]],
+        ['overlap=NaN', [64, 64, 32, 32, Number.NaN]],
+        ['overlap=Infinity', [64, 64, 32, 32, Number.POSITIVE_INFINITY]],
+        ['overlap=-Infinity', [64, 64, 32, 32, Number.NEGATIVE_INFINITY]],
+        ['tileWidth=0', [64, 64, 0, 32, 0]],
+        ['tileWidth=-16', [64, 64, -16, 32, 0]],
+        ['tileHeight=0', [64, 64, 32, 0, 0]],
+        ['tileHeight=-16', [64, 64, 32, -16, 0]],
+    ]) {
+        assert.throws(
+            () => computeClampedTileLayout(...args),
+            RangeError,
+            `expected RangeError for ${label}`
+        )
+    }
+
+    // Negative finite overlap clamps cleanly to 0 with finite non-negative coordinates.
+    const negOverlap = computeClampedTileLayout(64, 64, 32, 32, -4)
+    assert.equal(negOverlap.length, 4)
+    for (const tile of negOverlap) {
+        for (const [field, value] of Object.entries(tile)) {
+            assert.ok(Number.isFinite(value) && value >= 0, `expected finite non-negative ${field}, got ${value}`)
+        }
+        assert.equal(tile.cropX, 0)
+        assert.equal(tile.cropY, 0)
+        assert.equal(tile.renderWidth, tile.regionWidth)
+        assert.equal(tile.renderHeight, tile.regionHeight)
+    }
+})
+
 test('catalog static tiling declaration and inference check passes across all catalog effects', async () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/manifest.json'), 'utf8'))
     const report = await checkCatalogTilingDeclarations(REPO_ROOT)
