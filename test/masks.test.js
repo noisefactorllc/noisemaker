@@ -780,4 +780,14 @@ const atlas1 = loadGlyphs([2, 2, 1])
 const atlas2 = loadGlyphs([2, 2, 1])
 assert.strictEqual(atlas1, atlas2)
 
+// Own-property validation in maskShape and null options in maskValues
+for (const badMask of ['toString', 'constructor', 999999, Object.create(null), Symbol('m')]) {
+  assert.throws(
+    () => maskShape(badMask),
+    (err) => err instanceof Error && !(err instanceof TypeError) && /Unknown mask/.test(err.message),
+  )
+}
+const [mvNullOpts] = maskValues(ValueMask.chess, null, null)
+assert.deepStrictEqual(mvNullOpts.shape, [2, 2, 1])
+
 console.log('masks ok')

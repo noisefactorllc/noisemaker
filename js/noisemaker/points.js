@@ -1,4 +1,4 @@
-import { PointDistribution, ValueMask } from './constants.js'
+import { PointDistribution, ValueMask, isValueMaskProcedural } from './constants.js'
 import { Masks, maskShape } from './masks.js'
 import { random as simplexRandom } from './simplex.js'
 import { random as seededRandom, setSeed as setUtilSeed } from './util.js'
@@ -170,10 +170,9 @@ class PendingPoints {
   }
 }
 
-export function pointCloud(
-  freq,
-  {
-    distrib = PointDistribution.random,
+export function pointCloud(freq, opts = {}) {
+  const {
+    distrib: initialDistrib = PointDistribution.random,
     shape = null,
     corners = false,
     generations = 1,
@@ -181,8 +180,8 @@ export function pointCloud(
     time = 0,
     speed = 1,
     seed,
-  } = {}
-) {
+  } = opts && typeof opts === 'object' ? opts : {}
+  let distrib = initialDistrib
   if (!freq) return [[], []]
 
   if (seed !== undefined) setUtilSeed(seed)
@@ -195,19 +194,29 @@ export function pointCloud(
     width = 1
     height = 1
   } else {
+    if (!Array.isArray(shape) || shape.length < 2) {
+      throw new TypeError('pointCloud shape must be a [height, width] array')
+    }
     height = shape[0]
     width = shape[1]
+    if (!Number.isFinite(height) || height <= 0 || !Number.isFinite(width) || width <= 0) {
+      throw new RangeError(`pointCloud shape dimensions must be positive finite numbers, received [${height}, ${width}]`)
+    }
   }
 
   if (typeof distrib === 'string') {
-    if (PointDistribution[distrib] !== undefined) {
+    if (Object.hasOwn(PointDistribution, distrib)) {
       distrib = PointDistribution[distrib]
-    } else if (ValueMask[distrib] !== undefined) {
+    } else if (Object.hasOwn(ValueMask, distrib)) {
       distrib = ValueMask[distrib]
     }
   }
 
   const isMask = Object.values(ValueMask).includes(distrib)
+
+  if (isMask && isValueMaskProcedural(distrib)) {
+    throw new Error("Procedural ValueMask can't be used as a PointDistribution.")
+  }
 
   const rangeX = width * 0.5
   const rangeY = height * 0.5
@@ -315,21 +324,23 @@ export function pointCloud(
   return [x, y]
 }
 
-export function cloudPoints(count, { seed } = {}) {
+export function cloudPoints(count, opts = {}) {
+  const { seed } = opts && typeof opts === 'object' ? opts : {}
   // RNG: count^2 * 2 calls via rand (x then y)
   return pointCloud(count, { distrib: PointDistribution.random, seed })
 }
 
-export function rand({
-  freq = 2,
-  centerX = 0.5,
-  centerY = 0.5,
-  rangeX = 0.5,
-  rangeY = 0.5,
-  width = 1,
-  height = 1,
-  seed,
-} = {}) {
+export function rand(opts = {}) {
+  const {
+    freq = 2,
+    centerX = 0.5,
+    centerY = 0.5,
+    rangeX = 0.5,
+    rangeY = 0.5,
+    width = 1,
+    height = 1,
+    seed,
+  } = opts && typeof opts === 'object' ? opts : {}
   if (seed !== undefined) setUtilSeed(seed)
   const x = []
   const y = []

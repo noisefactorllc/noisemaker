@@ -1,6 +1,6 @@
 import assert from 'assert'
 import { PointDistribution, ValueMask } from '../js/noisemaker/constants.js'
-import { pointCloud } from '../js/noisemaker/points.js'
+import { pointCloud, rand, cloudPoints } from '../js/noisemaker/points.js'
 import { setSeed as setSimplexSeed } from '../js/noisemaker/simplex.js'
 import { setSeed as setUtilSeed } from '../js/noisemaker/util.js'
 
@@ -69,5 +69,34 @@ let sx1, sy1, sx2, sy2;
 [sx2, sy2] = pointCloud(2, { distrib: PointDistribution.spiral, shape: [64, 64], seed: 123 })
 assert.deepStrictEqual(sx1, sx2)
 assert.deepStrictEqual(sy1, sy2)
+
+// Procedural ValueMask rejection, null options, invalid shape, and prototype distrib isolation
+assert.throws(
+  () => pointCloud(2, { distrib: ValueMask.matrix }),
+  (err) => err instanceof Error && !(err instanceof TypeError) && /Procedural ValueMask/.test(err.message),
+)
+assert.throws(
+  () => pointCloud(2, { shape: [0, 0] }),
+  RangeError,
+)
+assert.throws(
+  () => pointCloud(2, { shape: [-4, 8] }),
+  RangeError,
+)
+assert.throws(
+  () => pointCloud(2, { shape: [4] }),
+  TypeError,
+)
+const [nx, ny] = pointCloud(2, null)
+assert.strictEqual(nx.length, ny.length)
+assert.ok(nx.every(Number.isFinite) && ny.every(Number.isFinite))
+const [rx, ry] = rand(null)
+assert.strictEqual(rx.length, 4)
+assert.strictEqual(ry.length, 4)
+const [cx, cy] = cloudPoints(2, null)
+assert.strictEqual(cx.length, cy.length)
+const [px, py] = pointCloud(2, { distrib: 'toString', shape: [32, 32], seed: 1 })
+const [bx, by] = pointCloud(2, { distrib: PointDistribution.random, shape: [32, 32], seed: 1 })
+assert.deepStrictEqual([px, py], [bx, by])
 
 console.log('All points tests passed')

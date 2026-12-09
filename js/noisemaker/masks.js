@@ -391,12 +391,29 @@ const ProceduralShapes = {
 
 export const maskAtlas = new Map()
 
+function formatMaskId(mask) {
+  if (typeof mask === 'symbol') return mask.toString()
+  try {
+    return String(mask)
+  } catch {
+    try {
+      return Object.prototype.toString.call(mask)
+    } catch {
+      return '[unformattable mask]'
+    }
+  }
+}
+
 export function maskShape(mask) {
-  if (ProceduralShapes[mask]) {
+  const validKey = typeof mask === 'number' || typeof mask === 'string'
+  if (validKey && Object.hasOwn(ProceduralShapes, mask)) {
     const shape = ProceduralShapes[mask]
     return typeof shape === 'function' ? shape() : [...shape]
   }
-  const m = Masks[mask]
+  const m = validKey && Object.hasOwn(Masks, mask) ? Masks[mask] : undefined
+  if (!Array.isArray(m) || m.length === 0 || !Array.isArray(m[0])) {
+    throw new Error(`Unknown mask: ${formatMaskId(mask)}`)
+  }
   const height = m.length
   const width = m[0].length
   const channels = Array.isArray(m[0][0]) ? m[0][0].length : 1
@@ -465,7 +482,7 @@ export function maskValues(mask, glyphShape = null, opts = {}) {
     time = 0,
     speed = 1,
     uvNoise: uvNoiseOverride = null,
-  } = opts
+  } = opts && typeof opts === 'object' ? opts : {}
   const shape = maskShape(mask)
   if (!glyphShape) glyphShape = [...shape]
   if (shape.length === 3) glyphShape[2] = shape[2]

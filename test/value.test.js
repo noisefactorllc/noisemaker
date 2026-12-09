@@ -1,7 +1,8 @@
 import assert from 'assert'
-import { values, valueNoise, downsample, upsample, blend, sobel, valueMap, hsvToRgb, rgbToHsv, warp, fft, ifft, refract, convolution, ridge, rotate, zoom, fxaa, gaussianBlur, freqForShape, normalize } from '../js/noisemaker/value.js'
+import { values, valueNoise, downsample, upsample, blend, sobel, valueMap, hsvToRgb, rgbToHsv, warp, fft, ifft, refract, convolution, ridge, rotate, zoom, fxaa, gaussianBlur, freqForShape, normalize, distance, resample } from '../js/noisemaker/value.js'
+import { pow32 } from '../js/noisemaker/float32.js'
 import { rgbToOklab, oklabToRgb } from '../js/noisemaker/oklab.js'
-import { ValueDistribution, ValueMask, InterpolationType } from '../js/noisemaker/constants.js'
+import { ValueDistribution, ValueMask, InterpolationType, DistanceMetric } from '../js/noisemaker/constants.js'
 import { Tensor } from '../js/noisemaker/tensor.js'
 
 function arraysClose(a, b, eps = 1e-6) {
@@ -456,5 +457,29 @@ assert.throws(() => downsample(dsInput, -2), RangeError)
 assert.throws(() => downsample(dsInput, 1.5), RangeError)
 assert.throws(() => downsample(dsInput, Infinity), RangeError)
 assert.throws(() => downsample(dsInput, NaN), RangeError)
+
+// pow32 overflow/underflow on large finite float32 inputs
+assert.strictEqual(pow32(1e38, 1e38), Infinity)
+assert.strictEqual(pow32(1e38, -1e38), 0)
+assert.strictEqual(pow32(1e-30, 1e38), 0)
+assert.strictEqual(pow32(1e10, 1e38), Infinity)
+assert.strictEqual(pow32(-1e38, 3), -Infinity)
+assert.strictEqual(pow32(-1e38, 2), Infinity)
+assert.strictEqual(pow32(2, 3), 8)
+
+// valueNoise Symbol/null-proto formatting, freqForShape overflow/null, distance sdfSides, and null tensor guards
+assert.throws(() => valueNoise(Symbol('x')), RangeError)
+assert.throws(() => valueNoise(4, Symbol('x')), RangeError)
+assert.throws(() => valueNoise(Object.create(null)), RangeError)
+assert.throws(() => freqForShape(1e308, [1, 2]), RangeError)
+assert.throws(() => freqForShape(2, null), (err) => err instanceof TypeError && /shape/i.test(err.message))
+assert.deepStrictEqual(freqForShape(3, [3, 2]), [4, 3])
+assert.throws(() => values(2, null), (err) => err instanceof TypeError && /shape/i.test(err.message))
+assert.throws(() => resample(null, [4, 4, 1]), (err) => err instanceof TypeError && /Tensor/i.test(err.message))
+assert.throws(() => normalize(null), (err) => err instanceof TypeError && /Tensor/i.test(err.message))
+assert.throws(() => distance(1, 0, DistanceMetric.sdf, 0), RangeError)
+assert.throws(() => distance(1, 0, DistanceMetric.sdf, -3), RangeError)
+assert.throws(() => distance(1, 0, DistanceMetric.sdf, NaN), RangeError)
+assert.ok(Number.isFinite(distance(1, 0, DistanceMetric.sdf, 5)))
 
 console.log('Value tests passed')

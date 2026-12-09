@@ -246,12 +246,25 @@ function generateCenterDistribution(
   return finalize(resized)
 }
 
+function formatValueArg(value) {
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable value]'
+    }
+  }
+}
+
 export function valueNoise(count, freq = 8) {
   if (!Number.isInteger(count) || count < 0) {
-    throw new RangeError(`Invalid count: ${count}. Count must be a non-negative integer.`)
+    throw new RangeError(`Invalid count: ${formatValueArg(count)}. Count must be a non-negative integer.`)
   }
   if (!Number.isFinite(freq) || freq <= 0) {
-    throw new RangeError(`Invalid frequency: ${freq}. Frequency must be a positive finite number.`)
+    throw new RangeError(`Invalid frequency: ${formatValueArg(freq)}. Frequency must be a positive finite number.`)
   }
   if (count === 0) {
     return new Float32Array(0)
@@ -272,26 +285,39 @@ export function valueNoise(count, freq = 8) {
 }
 
 export function freqForShape(freq, shape) {
+  if (!Array.isArray(shape) || shape.length < 2) {
+    throw new TypeError('freqForShape requires a [height, width] shape array')
+  }
   const [height, width] = shape
 
   // Validate inputs to prevent NaN
   if (!Number.isFinite(freq) || freq <= 0) {
-    throw new Error(`Invalid frequency: ${freq}. Frequency must be a positive finite number.`)
+    throw new Error(`Invalid frequency: ${formatValueArg(freq)}. Frequency must be a positive finite number.`)
   }
   if (!Number.isFinite(height) || height <= 0) {
-    throw new Error(`Invalid height: ${height}. Height must be a positive finite number.`)
+    throw new Error(`Invalid height: ${formatValueArg(height)}. Height must be a positive finite number.`)
   }
   if (!Number.isFinite(width) || width <= 0) {
-    throw new Error(`Invalid width: ${width}. Width must be a positive finite number.`)
+    throw new Error(`Invalid width: ${formatValueArg(width)}. Width must be a positive finite number.`)
   }
 
   if (height === width) {
     return [freq, freq]
   }
   if (height < width) {
-    return [freq, Math.floor((freq * width) / height)]
+    const prod = freq * width
+    const scaled = Number.isFinite(prod) ? Math.floor(prod / height) : Math.floor(freq * (width / height))
+    if (!Number.isFinite(scaled)) {
+      throw new RangeError(`Scaled frequency overflowed for freq=${freq} and shape=[${height}, ${width}]`)
+    }
+    return [freq, scaled]
   }
-  return [Math.floor((freq * height) / width), freq]
+  const prod = freq * height
+  const scaled = Number.isFinite(prod) ? Math.floor(prod / width) : Math.floor(freq * (height / width))
+  if (!Number.isFinite(scaled)) {
+    throw new RangeError(`Scaled frequency overflowed for freq=${freq} and shape=[${height}, ${width}]`)
+  }
+  return [scaled, freq]
 }
 
 /**
@@ -313,19 +339,22 @@ export function freqForShape(freq, shape) {
  * @returns {Tensor} Generated tensor.
  */
 export function values(freq, shape, opts = {}) {
+  if (!Array.isArray(shape) || shape.length < 2) {
+    throw new TypeError('values requires a [height, width, channels?] shape array')
+  }
   const [height, width, channels = 1] = shape
   let freqX, freqY
   if (Array.isArray(freq)) {
     // Python's freq argument is [height, width]; mirror that here
     [freqY, freqX] = freq
     if (!Number.isFinite(freqY) || freqY <= 0 || !Number.isFinite(freqX) || freqX <= 0) {
-      throw new Error(`Invalid frequency: [${freqY}, ${freqX}]. Frequency must be positive finite numbers.`)
+      throw new Error(`Invalid frequency: [${formatValueArg(freqY)}, ${formatValueArg(freqX)}]. Frequency must be positive finite numbers.`)
     }
     if (!Number.isFinite(height) || height <= 0) {
-      throw new Error(`Invalid height: ${height}. Height must be a positive finite number.`)
+      throw new Error(`Invalid height: ${formatValueArg(height)}. Height must be a positive finite number.`)
     }
     if (!Number.isFinite(width) || width <= 0) {
-      throw new Error(`Invalid width: ${width}. Width must be a positive finite number.`)
+      throw new Error(`Invalid width: ${formatValueArg(width)}. Width must be a positive finite number.`)
     }
   } else {
     // Match Python's freq_for_shape behavior for scalar input
@@ -551,6 +580,12 @@ export function values(freq, shape, opts = {}) {
  * @returns {Tensor|Promise<Tensor>}
  */
 export function resample(tensor, shape, splineOrder = InterpolationType.bicubic) {
+  if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape)) {
+    throw new TypeError('resample requires a Tensor with a valid shape')
+  }
+  if (!Array.isArray(shape) || shape.length < 2) {
+    throw new TypeError('resample requires a target [height, width, channels?] shape array')
+  }
   const [h, w, c] = tensor.shape
   const [nh, nw, nc = c] = shape
 
@@ -954,6 +989,9 @@ export function normalize(tensor) {
   if (tensor && typeof tensor.then === 'function') {
     return tensor.then(normalize)
   }
+  if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape)) {
+    throw new TypeError('normalize requires a Tensor with a valid shape')
+  }
   const [h, w, c] = tensor.shape
   const ctx = tensor.ctx
   const compute = (src) => {
@@ -1025,6 +1063,9 @@ export function distance(
         Math.max(Math.abs(dx) + dy * 0.5, -dy)
       )
     case DistanceMetric.sdf: {
+      if (!Number.isFinite(sdfSides) || sdfSides <= 0) {
+        throw new RangeError(`distance SDF metric requires positive finite sdfSides, received ${formatValueArg(sdfSides)}`)
+      }
       const arctan = Math.atan2(dx, -dy) + Math.PI
       const r = (Math.PI * 2) / sdfSides
       return (

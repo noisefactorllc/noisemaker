@@ -196,6 +196,13 @@ export function pow32(base, exponent) {
   ;[pHi, pLo] = dwFastTwoSum32(LOG2_C0_HI, LOG2_C0_LO, pHi, pLo)
   const [rxHi, rxLo] = dwTwoProd32(pHi, pLo, t)
   // y * log2(x) as a double word, split into integer and fraction.
+  const approxLog2 = y * (e + rxHi)
+  if (approxLog2 > 130) {
+    return x < 0 && yIsOddInt ? -Infinity : Infinity
+  }
+  if (approxLog2 < -152) {
+    return x < 0 && yIsOddInt ? -0 : 0
+  }
   const [f1Hi, f1Lo] = twoProd32(e, y)
   const [f2Hi, f2Lo] = dwTwoProd32(rxHi, rxLo, y)
   const [fHi, fLo] = dwFastTwoSum32(f1Hi, f1Lo, f2Hi, f2Lo)
