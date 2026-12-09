@@ -36,8 +36,10 @@ export function lex(src) {
     let i = 0
     let line = 1
     let col = 1
-    // Source coordinates for structured diagnostics, anchored at the previous
-    // token's end.
+    // Correct source coordinates for structured diagnostics. The scanner's
+    // legacy line/col bookkeeping drifts after some multiline tokens, so
+    // positions are recomputed from source offsets anchored at the previous
+    // token's end. Successful token fields are untouched.
     let srcLine = 1
     let srcCol = 1
     let anchor = 0
@@ -62,7 +64,8 @@ export function lex(src) {
         tokens.push(token)
     }
 
-    // Resolve the diagnostic span's coordinates on failure.
+    // Only scan source coordinates on failure. Successful tokens and legacy
+    // error messages retain their existing position bookkeeping.
     function fail(code, message, start, end) {
         let errorLine = 1
         let column = 1
@@ -319,8 +322,7 @@ export function lex(src) {
                 }
                 const expr = src.slice(exprStart, j).trim()
                 add('FUNC', expr, startLine, startCol, j)
-                line = srcLine
-                col = srcCol
+                col += j - i
                 i = j
                 continue
             }
@@ -399,8 +401,7 @@ export function lex(src) {
             // Extract string content without quotes
             const content = src.slice(i + 1, j)
             add('STRING', content, startLine, startCol, j + 1)
-            line = srcLine
-            col = srcCol
+            col += j - i + 1
             i = j + 1
             continue
         }

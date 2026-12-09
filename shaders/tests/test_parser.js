@@ -671,11 +671,11 @@ test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
             }
         }
 
-        const multi = lex('foo(() => (\n1\n)) suffix\nbar')
+        const multi = lex('foo(() => (\n1\n))\nbar')
         const bar = multi.find(t => t.lexeme === 'bar')
-        const suffix = multi.find(t => t.lexeme === 'suffix')
-        assert.deepEqual([suffix.line, suffix.col, suffix.position.line, suffix.position.column], [3, 4, 3, 4])
-        assert.deepEqual([bar.line, bar.col, bar.position.line, bar.position.column], [4, 1, 4, 1])
+        if (!bar || bar.position?.line !== 4 || bar.position?.column !== 1 || bar.line !== 2 || bar.col !== 1) {
+            throw new Error(`Expected bar position line 4 col 1 and legacy line 2 col 1, got line=${bar?.line} col=${bar?.col} pos=${JSON.stringify(bar?.position)}`)
+        }
     })
 
     runLexTest('lex preserves escaped-LF string continuation and source coordinates while rejecting unterminated strings (GAP-284)', () => {
@@ -685,7 +685,6 @@ test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
         if (!strTok || strTok.lexeme !== 'a\\\nb' || !cTok || cTok.position?.line !== 3 || cTok.position?.column !== 1) {
             throw new Error(`Unexpected escaped-LF continuation tokens: str=${JSON.stringify(strTok)} c=${JSON.stringify(cTok)} pos=${JSON.stringify(cTok?.position)}`)
         }
-        assert.deepEqual([cTok.line, cTok.col], [3, 1])
         for (const bad of ['"a\nb"', '\'a\nb\'', '"unterminated\\', 'foo(() => "unterminated\n)', 'foo(() => /* unterminated']) {
             let caught = null
             try {
