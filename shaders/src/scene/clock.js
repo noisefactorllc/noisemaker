@@ -37,8 +37,7 @@ export class Clock {
     // the wrap frame instead.
     const delta = diffSeconds(timeMs, this._lastTime)
     this.delta = delta > 0 ? delta : 0
-    const elapsed = diffSeconds(timeMs, this._startTime)
-    this.elapsed = elapsed > 0 ? elapsed : 0
+    this.elapsed = diffSeconds(timeMs, this._startTime)
     this._lastTime = timeMs
     this.frame++
   }
