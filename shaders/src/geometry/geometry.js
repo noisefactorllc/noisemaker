@@ -45,7 +45,8 @@ export class Geometry {
    *   would write undefined (NaN) into the packed uv texture.
    * @param {ArrayLike<number>} attrs.indices
    */
-  constructor({ positions, normals, uvs, indices }) {
+  constructor(attrs = {}) {
+    const { positions, normals, uvs, indices } = attrs && typeof attrs === 'object' ? attrs : {}
     this.positions = positions ? (positions instanceof Float32Array ? positions : new Float32Array(positions)) : new Float32Array(0)
     const vertexCount = Math.floor(this.positions.length / 3)
     this.normals = padFloat32Attribute(normals, vertexCount * 3)
@@ -54,11 +55,11 @@ export class Geometry {
   }
 
   get vertexCount() {
-    return this.positions.length / 3
+    return Math.floor(this.positions.length / 3)
   }
 
   get triangleCount() {
-    return this.indices.length / 3
+    return Math.floor(this.indices.length / 3)
   }
 
   /**

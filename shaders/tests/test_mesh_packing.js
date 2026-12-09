@@ -533,6 +533,17 @@ function assertSameFloats(actual, expected, label) {
     assert.throws(() => validGeo.toPackedTextures(w, h), RangeError,
       `toPackedTextures(${String(w)}, ${String(h)}) rejects invalid grid dimensions`)
   }
+
+  for (const emptyGeo of [new Geometry(), new Geometry(null)]) {
+    assert.equal(emptyGeo.vertexCount, 0)
+    assert.equal(emptyGeo.triangleCount, 0)
+    assert.equal(emptyGeo.positions.length, 0)
+    assert.equal(emptyGeo.indices.length, 0)
+  }
+
+  const partialGeo = new Geometry({ positions: [1, 2, 3, 4, 5], indices: [0, 1, 2, 3] })
+  assert.equal(partialGeo.vertexCount, 1, 'vertexCount floors incomplete trailing coordinates')
+  assert.equal(partialGeo.triangleCount, 1, 'triangleCount floors incomplete trailing indices')
 }
 
 /** Encode an ArrayBuffer as the base64 data: URI a JSON glTF embeds. */

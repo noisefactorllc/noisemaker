@@ -497,6 +497,36 @@ function assertTextureWhole(geo, label, partOf = () => 'surface') {
     assertGeometry(geo, label)
     assert.ok(geo.indices.length > 0, `${label}: indices must be non-empty`)
   }
+
+  // Verify null options normalize to defaults across all primitive builders.
+  const nullOptionCases = [
+    ['sphere-null', () => createSphere(null)],
+    ['box-null', () => createBox(null)],
+    ['plane-null', () => createPlane(null)],
+    ['cylinder-null', () => createCylinder(null)],
+    ['torus-null', () => createTorus(null)],
+    ['cone-null', () => createCone(null)],
+    ['capsule-null', () => createCapsule(null)],
+    ['icosphere-null', () => createIcosphere(null)]
+  ]
+  for (const [label, build] of nullOptionCases) {
+    const geo = build()
+    assertGeometry(geo, label)
+    assert.ok(geo.indices.length > 0, `${label}: indices must be non-empty`)
+  }
+
+  // Verify createTorus emits unit-length normals at large finite scales where
+  // nx*nx + ny*ny + nz*nz overflows float64.
+  const hugeTorus = createTorus({ radius: 1e200, tube: 1e200, segments: 4, tubeSegments: 4 })
+  assert.ok(hugeTorus.normals.length > 0, 'huge-torus: normals must be non-empty')
+  for (let i = 0; i < hugeTorus.normals.length; i += 3) {
+    const nx = hugeTorus.normals[i]
+    const ny = hugeTorus.normals[i + 1]
+    const nz = hugeTorus.normals[i + 2]
+    assert.ok(Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz), 'huge-torus: normals must be finite')
+    const mag = Math.hypot(nx, ny, nz)
+    assert.ok(Math.abs(mag - 1) < 1e-4, `huge-torus: normal ${i / 3} must be unit-length, got ${mag}`)
+  }
 }
 
 console.log('Geometry primitives tests passed')
