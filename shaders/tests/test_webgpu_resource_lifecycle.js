@@ -815,6 +815,77 @@ test('copyTextureScaled destroys dimsBuffer when writeBuffer, createBindGroup, o
     }
 })
 
+test('executeRenderPass normalizes shorthand output format and honors pass.clear === false on 3D depthLoadOp', async () => {
+    const prevUsage = globalThis.GPUTextureUsage
+    globalThis.GPUTextureUsage = {
+        COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16
+    }
+    try {
+        const descriptors = []
+        const pipelineDescriptors = []
+        const device = {
+            addEventListener() {},
+            createTexture(desc) { return { desc, createView() { return {} }, destroy() {} } },
+            createRenderPipeline(desc) { pipelineDescriptors.push(desc); return {} },
+            createShaderModule() { return {} },
+            queue: { submit() {}, onSubmittedWorkDone: () => Promise.resolve() }
+        }
+        const backend = new WebGPUBackend(device, null)
+        backend.commandEncoder = {
+            beginRenderPass(desc) {
+                descriptors.push(desc)
+                return { setPipeline() {}, setBindGroup() {}, setViewport() {}, draw() {}, end() {} }
+            }
+        }
+        backend.createBindGroup = () => ({})
+        backend.textures.set('meshTarget', {
+            handle: {}, view: {}, width: 64, height: 64, format: 'rgba16f'
+        })
+
+        const program = { module: {}, pipelineCache: new Map(), outputFormat: 'rgba16float' }
+
+        // 1. Omitted clear defaults depthLoadOp to 'clear' and normalizes shorthand format 'rgba16f' -> 'rgba16float'
+        backend.executeRenderPass(
+            { id: 'mesh_batch_1', drawMode: 'triangles', count: 3, outputs: { color: 'meshTarget' } },
+            program,
+            {}
+        )
+        assertEqual(descriptors[0].depthStencilAttachment.depthLoadOp, 'clear', 'omitted pass.clear must clear depth')
+        assertEqual(pipelineDescriptors[0].fragment.targets[0].format, 'rgba16float', 'shorthand outputTex.format must normalize via resolveFormat')
+
+        // 2. Explicit clear: true clears depth
+        backend.executeRenderPass(
+            { id: 'mesh_batch_clear', drawMode: 'triangles', count: 3, clear: true, outputs: { color: 'meshTarget' } },
+            program,
+            {}
+        )
+        assertEqual(descriptors[1].depthStencilAttachment.depthLoadOp, 'clear', 'pass.clear === true must clear depth')
+
+        // 3. Explicit clear: false preserves accumulated depth with depthLoadOp: 'load'
+        backend.executeRenderPass(
+            { id: 'mesh_batch_2', drawMode: 'triangles', count: 3, clear: false, outputs: { color: 'meshTarget' } },
+            program,
+            {}
+        )
+        assertEqual(descriptors[2].depthStencilAttachment.depthLoadOp, 'load', 'pass.clear === false must preserve depth with load')
+
+        // 4. Non-3D pass also normalizes shorthand format without gpuFormat
+        const program2d = { module: {}, pipelineCache: new Map(), outputFormat: 'rgba8' }
+        backend.textures.set('plainTarget', {
+            handle: {}, view: {}, width: 64, height: 64, format: 'rgba8'
+        })
+        backend.executeRenderPass(
+            { id: 'pass_2d', outputs: { color: 'plainTarget' } },
+            program2d,
+            {}
+        )
+        assertEqual(pipelineDescriptors[1].fragment.targets[0].format, 'rgba8unorm', '2D pass shorthand format must normalize via resolveFormat')
+    } finally {
+        if (prevUsage === undefined) delete globalThis.GPUTextureUsage
+        else globalThis.GPUTextureUsage = prevUsage
+    }
+})
+
 async function runTests() {
     console.log('\n=== Running WebGPU Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

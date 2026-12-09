@@ -2887,7 +2887,7 @@ export class WebGPUBackend extends Backend {
         }
 
         // Get or create pipeline for this output format - do this BEFORE creating bind group
-        const resolvedFormat = outputTex.gpuFormat || outputTex.format || program.outputFormat
+        const resolvedFormat = outputTex.gpuFormat || this.resolveFormat(outputTex.format || program.outputFormat || 'rgba16float')
 
         // Check if this is a 3D triangles pass - needs depth buffer and back-face culling
         const is3DPass = pass.drawMode === 'triangles'
@@ -2904,7 +2904,7 @@ export class WebGPUBackend extends Backend {
                 depthStencilAttachment: {
                     view: depthTex.createView(),
                     depthClearValue: 1.0,
-                    depthLoadOp: 'clear',
+                    depthLoadOp: pass.clear !== false ? 'clear' : 'load',
                     depthStoreOp: 'store'
                 }
             }
