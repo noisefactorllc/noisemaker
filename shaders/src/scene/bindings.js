@@ -30,20 +30,29 @@ function bindingValue(binding, normalizedTime, externalState, nowMs) {
     switch (binding.descriptor.type) {
         case 'Midi':
             {
-                const aggregateState = externalState?.midi ?? null
-                const selectedState = aggregateState?.getPortState
+                const aggregateState = (externalState && typeof externalState === 'object')
+                    ? (externalState.midi ?? null)
+                    : null
+                const selectedState = (aggregateState && typeof aggregateState.getPortState === 'function')
                     ? aggregateState.getPortState(binding.descriptor)
                     : aggregateState
                 percentage = evaluateMidi(binding.descriptor, selectedState, nowMs)
             }
             break
         case 'Audio':
-            percentage = evaluateAudio(binding.descriptor, externalState?.audio ?? null)
+            {
+                const audioState = (externalState && typeof externalState === 'object')
+                    ? (externalState.audio ?? null)
+                    : null
+                percentage = evaluateAudio(binding.descriptor, audioState)
+            }
             break
         default:
             percentage = evaluateOscillator(binding.descriptor, normalizedTime)
     }
-    if (!binding.range) return percentage
+    if (!binding.range || typeof binding.range !== 'object' || !Number.isFinite(binding.range.min) || !Number.isFinite(binding.range.max)) {
+        return percentage
+    }
     return binding.range.min + percentage * (binding.range.max - binding.range.min)
 }
 
@@ -56,12 +65,16 @@ function bindingValue(binding, normalizedTime, externalState, nowMs) {
  */
 export function collectBindings(tree) {
     const bindings = []
+    if (!tree || typeof tree !== 'object') return bindings
     const now = Date.now()
+    const visited = new Set()
 
     const scanNode = (node) => {
+        if (!node || typeof node !== 'object' || visited.has(node)) return
+        visited.add(node)
         for (const channel of TRANSFORM_CHANNELS) {
             const arr = node[`_${channel}`]
-            if (!arr) continue
+            if (!Array.isArray(arr)) continue
             for (let i = 0; i < arr.length; i++) {
                 if (isAnimationDescriptor(arr[i])) {
                     const binding = {
@@ -76,21 +89,28 @@ export function collectBindings(tree) {
                 }
             }
         }
-        for (const child of node.children) scanNode(child)
+        const children = node.children
+        if (children && typeof children === 'object' && typeof children[Symbol.iterator] === 'function') {
+            for (const child of children) scanNode(child)
+        }
     }
     scanNode(tree.root)
 
-    for (const light of tree.lights || []) {
-        if (isAnimationDescriptor(light.intensity)) {
-            const binding = {
-                target: light,
-                channel: 'intensity',
-                index: null,
-                descriptor: light.intensity,
-                range: null
+    const lights = tree.lights
+    if (lights && typeof lights === 'object' && typeof lights[Symbol.iterator] === 'function') {
+        for (const light of lights) {
+            if (!light || typeof light !== 'object') continue
+            if (isAnimationDescriptor(light.intensity)) {
+                const binding = {
+                    target: light,
+                    channel: 'intensity',
+                    index: null,
+                    descriptor: light.intensity,
+                    range: null
+                }
+                bindings.push(binding)
+                light.intensity = bindingValue(binding, 0, null, now)
             }
-            bindings.push(binding)
-            light.intensity = bindingValue(binding, 0, null, now)
         }
     }
 
@@ -110,18 +130,27 @@ export function collectBindings(tree) {
  *   descriptor minimum.
  */
 export function evaluateBindings(bindings, normalizedTime, externalState = null) {
+    if (!bindings || typeof bindings === 'string') return
     // One timestamp for the whole frame: the pipeline reads Date.now() per
     // MIDI uniform, but a frame is a single instant and sharing it keeps every
     // trigger falloff in a scene consistent with itself.
     const now = Date.now()
-    for (let i = 0; i < bindings.length; i++) {
-        const b = bindings[i]
-        const value = bindingValue(b, normalizedTime, externalState, now)
-        if (b.channel === 'intensity') {
-            b.target.intensity = value
-        } else {
-            b.target[`_${b.channel}`][b.index] = value
-            b.target._markDirty()
+    const applyBinding = (b) => {
+        if (!b || typeof b !== 'object' || !b.target || typeof b.target !== 'object' || !b.descriptor || typeof b.descriptor !== 'object') {
+            return
         }
+        if (b.channel === 'intensity') {
+            b.target.intensity = bindingValue(b, normalizedTime, externalState, now)
+        } else if (typeof b.channel === 'string' && TRANSFORM_CHANNELS.includes(b.channel)) {
+            const arr = b.target[`_${b.channel}`]
+            if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
+            arr[b.index] = bindingValue(b, normalizedTime, externalState, now)
+            if (typeof b.target._markDirty === 'function') b.target._markDirty()
+        }
+    }
+    if (Array.isArray(bindings)) {
+        for (let i = 0; i < bindings.length; i++) applyBinding(bindings[i])
+    } else if (typeof bindings[Symbol.iterator] === 'function') {
+        for (const b of bindings) applyBinding(b)
     }
 }

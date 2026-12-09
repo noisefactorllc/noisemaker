@@ -387,4 +387,57 @@ for (const selector of [
   assert.throws(() => build(`search synth\nscene(mesh("box", pos: [${selector}, 0, 0])).write(o0)`), /must be|requires/, `invalid selector ${selector} is rejected`)
 }
 
+// Defensive handling for null/malformed trees, cyclic node graphs, and
+// null/malformed bindings passed to collectBindings / evaluateBindings.
+{
+  assert.deepStrictEqual(collectBindings(null), [], 'collectBindings(null) returns empty list')
+  assert.deepStrictEqual(collectBindings(undefined), [], 'collectBindings(undefined) returns empty list')
+  assert.deepStrictEqual(collectBindings({}), [], 'collectBindings({}) returns empty list')
+  assert.deepStrictEqual(
+    collectBindings({ root: { children: [null, undefined, 42] }, lights: [null, 'bad'] }),
+    [],
+    'collectBindings skips null and non-object child nodes and lights'
+  )
+
+  // Cyclic child graph must terminate without stack overflow and still collect valid bindings
+  const oscDesc = { type: 'Oscillator', oscType: 2, min: 0, max: 1, speed: 1, offset: 0, seed: 1 }
+  const cycRoot = { _position: [oscDesc, 0, 0], children: [], _dirty: false, _markDirty() { this._dirty = true } }
+  const cycChild = { _rotation: [0, { ...oscDesc }, 0], children: [cycRoot], _dirty: false, _markDirty() { this._dirty = true } }
+  cycRoot.children.push(cycChild, cycRoot)
+  const cycBindings = collectBindings({ root: cycRoot, lights: [] })
+  assert.strictEqual(cycBindings.length, 2, 'cyclic tree collects each reachable node binding once without stack overflow')
+  assert.strictEqual(cycRoot._position[0], 0, 'root binding sanitized to loop start')
+  assert.strictEqual(cycChild._rotation[1], 0, 'child rotation binding sanitized to loop start')
+  evaluateBindings(cycBindings, 0.5)
+  assert.strictEqual(cycRoot._position[0], 0.5, 'root binding updates cleanly')
+  assert.strictEqual(cycChild._rotation[1], 180, 'child rotation binding updates cleanly')
+  assert.strictEqual(cycRoot._dirty, true, 'root marked dirty')
+  assert.strictEqual(cycChild._dirty, true, 'child marked dirty')
+
+  // evaluateBindings handles null/non-iterable bindings and malformed entries without throwing
+  assert.doesNotThrow(() => evaluateBindings(null, 0), 'evaluateBindings(null, 0) does not throw')
+  assert.doesNotThrow(() => evaluateBindings(undefined, 0), 'evaluateBindings(undefined, 0) does not throw')
+  assert.doesNotThrow(() => evaluateBindings('not-a-list', 0), 'evaluateBindings string does not throw')
+  assert.doesNotThrow(() => evaluateBindings(123, 0), 'evaluateBindings number does not throw')
+
+  const validTarget = { _position: [0, 0, 0], _dirty: false, _markDirty() { this._dirty = true } }
+  const noMarkDirtyTarget = { _position: [0, 0, 0] }
+  assert.doesNotThrow(() => evaluateBindings([
+    null,
+    undefined,
+    {},
+    { target: null, channel: 'position', index: 0, descriptor: oscDesc },
+    { target: {}, channel: 'position', index: 0, descriptor: oscDesc },
+    { target: { _position: [0] }, channel: 'position', index: 5, descriptor: oscDesc },
+    { target: { _position: [0] }, channel: 'position', index: -1, descriptor: oscDesc },
+    { target: { _position: [0] }, channel: 'proto__', index: 0, descriptor: oscDesc },
+    { target: { _position: [0] }, channel: 'position', index: 0, descriptor: null },
+    { target: noMarkDirtyTarget, channel: 'position', index: 0, descriptor: oscDesc, range: null },
+    { target: validTarget, channel: 'position', index: 0, descriptor: oscDesc, range: null }
+  ], 0.25), 'malformed entries skipped while valid entries still evaluate')
+  assert.strictEqual(noMarkDirtyTarget._position[0], 0.25, 'target without _markDirty still updates without throwing')
+  assert.strictEqual(validTarget._position[0], 0.25, 'valid binding after malformed entries still updates')
+  assert.strictEqual(validTarget._dirty, true, 'valid binding marks target dirty')
+}
+
 console.log('Scene bindings tests passed')
