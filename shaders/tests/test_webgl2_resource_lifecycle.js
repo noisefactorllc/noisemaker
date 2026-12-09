@@ -2236,6 +2236,32 @@ test('swapGraph parks and reclaims MRT FBOs by exact attachment IDs across refus
     assertAllReleased(live, doubleDeletes, 'swapGraph MRT parking + destroy')
 })
 
+test('resolveBlendFactor and resolveFormat ignore Object.prototype keys (GAP-231)', () => {
+    const { gl } = createTrackingGL()
+    gl.ZERO = 0
+    gl.ONE = 1
+    gl.SRC_ALPHA = 0x0302
+    gl.ONE_MINUS_SRC_ALPHA = 0x0303
+    const backend = new WebGL2Backend(gl, null)
+
+    const protoKeys = ['toString', 'constructor', 'valueOf', '__proto__']
+    for (const key of protoKeys) {
+        assertEqual(backend.resolveBlendFactor(key), gl.ONE, `resolveBlendFactor('${key}') must fall back to gl.ONE`)
+        const resolved = backend.resolveFormat(key)
+        assertEqual(resolved.internalFormat, gl.RGBA8, `resolveFormat('${key}') must fall back to rgba8 internalFormat`)
+        assertEqual(resolved.format, gl.RGBA, `resolveFormat('${key}') must fall back to rgba8 format`)
+        assertEqual(resolved.type, gl.UNSIGNED_BYTE, `resolveFormat('${key}') must fall back to rgba8 type`)
+    }
+    const unknownDiags = backend.diagnostics.records.filter(d => d.code === 'ERR_UNKNOWN_FORMAT_FALLBACK')
+    assertEqual(unknownDiags.length, protoKeys.length, 'each prototype key triggers unknown-format fallback diagnostic')
+
+    // Valid blend factors and formats/aliases still resolve cleanly
+    assertEqual(backend.resolveBlendFactor('SRC_ALPHA'), gl.SRC_ALPHA, 'valid uppercase blend factor')
+    assertEqual(backend.resolveBlendFactor('one-minus-src-alpha'), gl.ONE_MINUS_SRC_ALPHA, 'valid lowercase blend factor')
+    assertEqual(backend.resolveFormat('rgba16float').internalFormat, gl.RGBA16F, 'valid format alias')
+    backend.destroy()
+})
+
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

@@ -3741,7 +3741,12 @@ ${MEDIA_DISPLAY_P3_GLSL}
             'r32float': 'r32f'
         }
 
-        const resolved = formats[aliases[format] ?? format]
+        const canonical = typeof format === 'string' && Object.hasOwn(aliases, format)
+            ? aliases[format]
+            : format
+        const resolved = typeof canonical === 'string' && Object.hasOwn(formats, canonical)
+            ? formats[canonical]
+            : undefined
         if (resolved) return resolved
 
         // Unknown formats keep the historical silent rgba8 fallback (no new
@@ -3804,7 +3809,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             'one-minus-dst-alpha': gl.ONE_MINUS_DST_ALPHA
         }
 
-        return factors[factor] ?? gl.ONE
+        return typeof factor === 'string' && Object.hasOwn(factors, factor) ? factors[factor] : gl.ONE
     }
 
     getName() {

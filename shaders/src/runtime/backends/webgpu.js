@@ -5682,7 +5682,10 @@ export class WebGPUBackend extends Backend {
             'bgra8unorm': 'bgra8unorm'
         }
 
-        return formats[format] || format || 'rgba8unorm'
+        const resolved = typeof format === 'string' && Object.hasOwn(formats, format)
+            ? formats[format]
+            : null
+        return resolved || (typeof format === 'string' ? format : '') || 'rgba8unorm'
     }
 
     resolveUsage(usageArray) {

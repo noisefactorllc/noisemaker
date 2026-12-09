@@ -962,6 +962,24 @@ test('copyTexture falls back to copyTextureScaled on format/usage mismatch and c
     }
 })
 
+test('resolveFormat ignores Object.prototype keys and never returns functions or prototypes (GAP-231)', () => {
+    const { device } = createTrackingDevice()
+    const backend = new WebGPUBackend(device, null)
+
+    for (const key of ['toString', 'constructor', 'valueOf', '__proto__']) {
+        const resolved = backend.resolveFormat(key)
+        assertEqual(typeof resolved, 'string', `resolveFormat('${key}') must return a string, not ${typeof resolved}`)
+        assertEqual(resolved, key, `resolveFormat('${key}') passes through unknown string without prototype lookup`)
+    }
+
+    assertEqual(backend.resolveFormat('rgba8'), 'rgba8unorm', 'known shorthand format maps cleanly')
+    assertEqual(backend.resolveFormat('rgba16f'), 'rgba16float', 'known float format maps cleanly')
+    assertEqual(backend.resolveFormat('bgra8unorm'), 'bgra8unorm', 'known native format passes through')
+    assertEqual(backend.resolveFormat(undefined), 'rgba8unorm', 'undefined defaults to rgba8unorm')
+    assertEqual(backend.resolveFormat(null), 'rgba8unorm', 'null defaults to rgba8unorm')
+    backend.destroy()
+})
+
 async function runTests() {
     console.log('\n=== Running WebGPU Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {
