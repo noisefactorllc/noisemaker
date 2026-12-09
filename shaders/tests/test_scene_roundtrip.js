@@ -635,5 +635,76 @@ render(o0)`, 'no comments')
     assert.ok(out.includes('\n  camera(fov: 60, pos: [0, 0, 5]),\n  mesh("box", size: [1, 1, 1])\n'), out)
 })
 
+test('scene() and let Object strings with quotes, newlines, and escapes round-trip', () => {
+    const cases = [
+        [
+            'scene mesh id and audio name/id with embedded double quotes',
+            `search synth
+scene(
+  mesh("sphere", id: 'hero "1"', pos: [0, 0, 0], rot: [audio(audioBand.low, name: 'Mic "A"', id: 'dev "1"', channel: 1), 0, 0])
+).write(o0)
+render(o0)`
+        ],
+        [
+            'scene mesh id with triple-quoted multiline string',
+            `search synth
+scene(
+  mesh("sphere", id: """line1
+line2""")
+).write(o0)
+render(o0)`
+        ],
+        [
+            'scene mesh id with escaped quote and backslash',
+            `search synth
+scene(
+  mesh("sphere", id: "hero \\"1\\" \\\\ path")
+).write(o0)
+render(o0)`
+        ],
+        [
+            'let Object literal with embedded quotes, multiline, and escaped strings',
+            `search synth
+let meta = { title: 'hero "1"', note: """line1
+line2""", escaped: "a \\"b\\"" }
+scene(
+  mesh("sphere", id: 'item "2"')
+).write(o0)
+render(o0)`
+        ],
+    ]
+    for (const [label, src] of cases) {
+        const compiled1 = compile(src)
+        assert.deepStrictEqual(compiled1.diagnostics, [], `${label}: initial compile diagnostics`)
+        const out1 = unparse(compiled1)
+        const compiled2 = compile(out1)
+        assert.deepStrictEqual(compiled2.diagnostics, [], `${label}: reparse diagnostics\n${out1}`)
+        const out2 = unparse(compiled2)
+        assert.strictEqual(out2, out1, `${label}: second unparse must be idempotent\n--- first ---\n${out1}\n--- second ---\n${out2}`)
+    }
+
+    // Verify the exact decoded/raw AST string values survive compile -> unparse -> compile.
+    const quotedDsl = `search synth
+let meta = { title: 'hero "1"', note: """line1
+line2""", escaped: "a \\"b\\"" }
+scene(
+  mesh("sphere", id: 'hero "1"', rot: [audio(audioBand.low, name: 'Mic "A"', id: 'dev "1"', channel: 1), 0, 0])
+).write(o0)
+render(o0)`
+    const c1 = compile(quotedDsl)
+    const c2 = compile(unparse(c1))
+    assert.deepStrictEqual(c2.diagnostics, [])
+    const objProps1 = c1.vars[0].expr.properties
+    const objProps2 = c2.vars[0].expr.properties
+    assert.strictEqual(objProps2.title.value, objProps1.title.value)
+    assert.strictEqual(objProps2.note.value, objProps1.note.value)
+    assert.strictEqual(objProps2.escaped.value, objProps1.escaped.value)
+    const mesh1 = c1.plans[0].chain[0].args._ast.args[0]
+    const mesh2 = c2.plans[0].chain[0].args._ast.args[0]
+    assert.strictEqual(mesh2.kwargs.id.value, mesh1.kwargs.id.value)
+    assert.strictEqual(mesh2.kwargs.rot.elements[0].name.value, mesh1.kwargs.rot.elements[0].name.value)
+    assert.strictEqual(mesh2.kwargs.rot.elements[0].id.value, mesh1.kwargs.rot.elements[0].id.value)
+})
+
 console.log(`\nScene round-trip: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

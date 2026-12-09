@@ -273,10 +273,7 @@ function formatSceneAst(node, indent = null) {
         case 'XyzRef':
             return node.name
         case 'String':
-            // The lexer stores the raw slice between the quotes and never
-            // decodes escapes, so re-escaping here would double every
-            // backslash on each pass through the unparser.
-            return `"${node.value}"`
+            return formatStringLiteral(node.value)
         case 'Boolean':
             return node.value ? 'true' : 'false'
         case 'Number':
