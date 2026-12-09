@@ -50,7 +50,7 @@ async function deflate(bytes) {
     const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))
     return new Uint8Array(await new Response(stream).arrayBuffer())
 }
-async function zip(entries) {
+async function zip(entries, options = {}) {
     const encoder = new TextEncoder()
     const parts = []
     const central = []
@@ -58,6 +58,8 @@ async function zip(entries) {
     const placed = []
     for (const entry of entries) {
         const name = encoder.encode(entry.name)
+        const extra = entry.extra ?? new Uint8Array()
+        const comment = typeof entry.comment === 'string' ? encoder.encode(entry.comment) : (entry.comment ?? new Uint8Array())
         const content = typeof entry.content === 'string' ? encoder.encode(entry.content) : (entry.content ?? new Uint8Array())
         const method = entry.method ?? 8
         const body = entry.body ?? (method === 8 ? await deflate(content) : content)
@@ -90,19 +92,22 @@ async function zip(entries) {
         record.setUint32(16, crc, true)
         record.setUint32(20, body.length, true)
         record.setUint32(24, entry.size ?? content.length, true)
-        record.setUint16(28, name.length, true)
+        record.setUint16(28, entry.nameLength ?? name.length, true)
+        record.setUint16(30, entry.extraLength ?? extra.length, true)
+        record.setUint16(32, entry.commentLength ?? comment.length, true)
         record.setUint32(38, (entry.mode ?? 0o100644) << 16 >>> 0, true)
         record.setUint32(42, localOffset, true)
-        central.push(new Uint8Array(record.buffer), name)
+        central.push(new Uint8Array(record.buffer), name, extra, comment)
     }
-    const centralSize = central.reduce((sum, part) => sum + part.length, 0)
+    const centralTrailing = options.centralTrailing ?? new Uint8Array()
+    const centralSize = central.reduce((sum, part) => sum + part.length, 0) + centralTrailing.length
     const end = new DataView(new ArrayBuffer(22))
     end.setUint32(0, 0x06054b50, true)
     end.setUint16(8, entries.length, true)
     end.setUint16(10, entries.length, true)
-    end.setUint32(12, centralSize, true)
+    end.setUint32(12, options.centralSize ?? centralSize, true)
     end.setUint32(16, offset, true)
-    const all = [...parts, ...central, new Uint8Array(end.buffer)]
+    const all = [...parts, ...central, centralTrailing, new Uint8Array(end.buffer)]
     const out = new Uint8Array(all.reduce((sum, part) => sum + part.length, 0))
     let at = 0
     for (const part of all) { out.set(part, at); at += part.length }
@@ -261,9 +266,33 @@ test('a ZIP archive is refused for encryption, ZIP64, traversal, duplicate paths
     await refusedZip([definition, shader, { ...shader, method: 0 }], 'duplicate-path')
     await refusedZip([definition, shader, { name: 'glsl\\main.glsl', content: FRAGMENT }], 'duplicate-path')
     await refusedZip([definition, { name: 'glsl/main.glsl', content: 'definition.json', mode: 0o120777, method: 0 }], 'link-entry')
+    await refusedZip([definition, { name: 'glsl/main.glsl', content: 'definition.json', madeBy: 19, mode: 0o120755, method: 0 }], 'link-entry')
+    await refusedZip([definition, { ...shader, extraLength: 50000 }], 'damaged-archive')
+    await refusedZip([definition, { ...shader, commentLength: 50000 }], 'damaged-archive')
+    await refusedZip([definition, { ...shader, nameLength: 50000 }], 'damaged-archive')
     await refusedZip([definition, { ...shader, method: 12 }], 'unsupported-compression')
     await refusedZip([definition, { ...shader, crc: 1 }], 'damaged-archive')
     await refusedZip([definition, shader], 'damaged-archive', bytes => bytes.subarray(0, bytes.length - 5))
+    {
+        const zeroCentral = await fileMapFromZip(await zip([definition], { centralSize: 0 }))
+        assert.equal(zeroCentral.files, null, 'zero centralSize')
+        assert.ok(zeroCentral.diagnostics.some(entry => entry.code === 'damaged-archive'))
+
+        const shortCentral = await fileMapFromZip(await zip([definition], { centralSize: 46 + definition.name.length - 1 }))
+        assert.equal(shortCentral.files, null, 'centralSize 1 byte shorter than record')
+        assert.ok(shortCentral.diagnostics.some(entry => entry.code === 'damaged-archive'))
+
+        const trailingCentral = await fileMapFromZip(await zip([definition], { centralTrailing: new Uint8Array([0, 0, 0, 0]) }))
+        assert.equal(trailingCentral.files, null, 'oversized centralSize with trailing bytes')
+        assert.ok(trailingCentral.diagnostics.some(entry => entry.code === 'damaged-archive'))
+
+        const darwinRegular = await fileMapFromZip(await zip([
+            { ...definition, madeBy: 19, mode: 0o100644, extra: new Uint8Array([1, 2, 3, 4]), comment: 'ok' },
+            { ...shader, madeBy: 19, mode: 0o100644 },
+        ]))
+        assert.deepEqual(darwinRegular.diagnostics, [])
+        assert.deepEqual([...darwinRegular.files.keys()], ['definition.json', 'glsl/main.glsl'])
+    }
     const read = await fileMapFromZip('not bytes')
     assert.equal(read.diagnostics[0].code, 'not-an-archive')
 })

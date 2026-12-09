@@ -514,7 +514,8 @@ export async function fileMapFromZip(bytes) {
     if (disk !== 0 || centralDisk !== 0 || diskEntries !== entries) {
         return refuse('unsupported-archive', '', 'multi-disk archives are not read')
     }
-    if (centralOffset + centralSize > eocd) return refuse('damaged-archive', '', 'the central directory lies outside the archive')
+    const centralEnd = centralOffset + centralSize
+    if (centralEnd > eocd) return refuse('damaged-archive', '', 'the central directory lies outside the archive')
 
     // First every record is read and checked, then the data, so that no data
     // is inflated from an archive that a later record refuses.
@@ -522,7 +523,7 @@ export async function fileMapFromZip(bytes) {
     const records = []
     let offset = centralOffset
     for (let index = 0; index < entries; index++) {
-        if (offset + 46 > eocd || u32(offset) !== CENTRAL) return refuse('damaged-archive', '', `central directory entry ${index} is damaged`)
+        if (offset + 46 > centralEnd || u32(offset) !== CENTRAL) return refuse('damaged-archive', '', `central directory entry ${index} is damaged`)
         const madeBy = u16(offset + 4) >> 8
         const flags = u16(offset + 8)
         const method = u16(offset + 10)
@@ -534,6 +535,8 @@ export async function fileMapFromZip(bytes) {
         const commentLength = u16(offset + 32)
         const external = u32(offset + 38)
         const localOffset = u32(offset + 42)
+        const nextOffset = offset + 46 + nameLength + extraLength + commentLength
+        if (nextOffset > centralEnd) return refuse('damaged-archive', '', `central directory entry ${index} extends past the central directory`)
         const centralName = data.subarray(offset + 46, offset + 46 + nameLength)
         let name
         try {
@@ -541,12 +544,12 @@ export async function fileMapFromZip(bytes) {
         } catch {
             return refuse('invalid-path', `entry ${index}`, `the name of entry ${index} is not UTF-8`)
         }
-        offset += 46 + nameLength + extraLength + commentLength
+        offset = nextOffset
         if (compressedSize === 0xffffffff || size === 0xffffffff || localOffset === 0xffffffff) {
             return refuse('unsupported-archive', name, 'ZIP64 archives are not read')
         }
         if (flags & 0x1) return refuse('encrypted-entry', name, `${name} is encrypted`)
-        if (madeBy === 3 && (external >>> 16 & S_IFMT) === S_IFLNK) return refuse('link-entry', name, `${name} is a link, not a file`)
+        if ((madeBy === 3 || madeBy === 19) && (external >>> 16 & S_IFMT) === S_IFLNK) return refuse('link-entry', name, `${name} is a link, not a file`)
         if (name.endsWith('/')) continue
         if (method !== STORED && method !== DEFLATED) return refuse('unsupported-compression', name, `${name} uses compression method ${method}; only stored and deflated entries are read`)
         if (localOffset + 30 > centralOffset || u32(localOffset) !== LOCAL) return refuse('damaged-archive', name, `the local header of ${name} is damaged`)
@@ -564,6 +567,7 @@ export async function fileMapFromZip(bytes) {
         }
         records.push({ name, method, crc, compressedSize, size, localOffset, start })
     }
+    if (offset !== centralEnd) return refuse('damaged-archive', '', 'the central directory size does not match its entries')
     // No two entries share bytes: shared data would let a small archive give
     // many large files. Sorted by offset, each entry must end before the next begins.
     const byOffset = [...records].sort((a, b) => a.localOffset - b.localOffset)
