@@ -229,23 +229,23 @@ function located(node, fallback) {
  * A midi() call must mean the same thing in a scene transform as in an effect
  * uniform, or the DSL has two dialects.
  */
-const DESCRIPTOR_FUNCTION = Object.freeze({
+const DESCRIPTOR_FUNCTION = Object.freeze(Object.assign(Object.create(null), {
     Oscillator: 'osc',
     Midi: 'midi',
     Audio: 'audio'
-})
+}))
 
 /** A value source is accepted in a scene only if the stability registry lists it. */
 function isSceneValueSource(type) {
-    return Object.hasOwn(SURFACE.sceneValues, DESCRIPTOR_FUNCTION[type])
+    return Object.hasOwn(DESCRIPTOR_FUNCTION, type) && Object.hasOwn(SURFACE.sceneValues, DESCRIPTOR_FUNCTION[type])
 }
 
 /** The canonical field each descriptor kind is identified by once compiled. */
-const DESCRIPTOR_DISCRIMINANT = Object.freeze({
+const DESCRIPTOR_DISCRIMINANT = Object.freeze(Object.assign(Object.create(null), {
     Oscillator: 'oscType',
     Midi: 'channel',
     Audio: 'band'
-})
+}))
 
 /**
  * Is this compiled value one of the three animation descriptors?
@@ -261,8 +261,9 @@ const DESCRIPTOR_DISCRIMINANT = Object.freeze({
 export function isAnimationDescriptor(value) {
     if (value === null || typeof value !== 'object') return false
     if (value.type === 'Midi' && Number.isFinite(value.zone)) return true
+    if (!Object.hasOwn(DESCRIPTOR_DISCRIMINANT, value.type)) return false
     const discriminant = DESCRIPTOR_DISCRIMINANT[value.type]
-    return discriminant !== undefined && Number.isFinite(value[discriminant])
+    return Number.isFinite(value[discriminant])
 }
 
 function descriptorNumber(node, name, fallback, descriptorNode) {
@@ -418,7 +419,9 @@ function litValue(node, anchor) {
             for (const [key, val] of Object.entries(node.properties)) {
                 out[key] = litValue(val, here)
             }
-            const impostor = DESCRIPTOR_FUNCTION[out.type]
+            const impostor = Object.hasOwn(out, 'type') && Object.hasOwn(DESCRIPTOR_FUNCTION, out.type)
+                ? DESCRIPTOR_FUNCTION[out.type]
+                : undefined
             if (impostor) {
                 throw sceneError(
                     `${out.type} object literals are invalid; use ${impostor}()`,

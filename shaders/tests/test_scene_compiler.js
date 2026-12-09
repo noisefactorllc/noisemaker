@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { compile } from '../src/lang/index.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
-import { compileProgramCamera, compileScene } from '../src/rendering/scene-compiler.js'
+import { compileProgramCamera, compileScene, isAnimationDescriptor } from '../src/rendering/scene-compiler.js'
 
 function irFor(src) {
   return compileScene(compile(src))
@@ -1988,6 +1988,47 @@ scene(
   const validIr = irFor('search synth\nscene(light(type: "directional", dir: [1, -1, 0]), light(type: "spot", pos: [0, 3, 3], dir: [0, -1, -1]), mesh("sphere")).write(o0)\nrender(o0)')
   assert.deepStrictEqual(validIr.lights[0].direction, [1, -1, 0])
   assert.deepStrictEqual(validIr.lights[1].direction, [0, -1, -1])
+}
+
+// isAnimationDescriptor and litValue ignore Object.prototype keys on descriptor maps (GAP-224).
+{
+  const protoKeys = ['toString', 'constructor', 'valueOf', '__proto__']
+  for (const key of protoKeys) {
+    const fake = { type: key }
+    const inherited = ({})[key]
+    if (inherited !== undefined) {
+      fake[String(inherited)] = 1
+    }
+    assert.strictEqual(
+      isAnimationDescriptor(fake),
+      false,
+      `isAnimationDescriptor must reject prototype type '${key}'`
+    )
+
+    assert.throws(
+      () => irFor(`search synth\nscene(mesh("sphere", radius: { type: "${key}" })).write(o0)\nrender(o0)`),
+      err => err instanceof SyntaxError && !/object literals are invalid|\[native code\]/.test(err.message),
+      `mesh radius with { type: "${key}" } must report normal validation error, not impostor`
+    )
+    assert.throws(
+      () => irFor(`search synth\nscene(light(type: "point", pos: { type: "${key}" })).write(o0)\nrender(o0)`),
+      err => err instanceof SyntaxError && !/object literals are invalid|\[native code\]/.test(err.message),
+      `light pos with { type: "${key}" } must report normal validation error, not impostor`
+    )
+  }
+
+  // Real animation descriptors and real descriptor impostors keep their existing behavior.
+  assert.strictEqual(isAnimationDescriptor({ type: 'Oscillator', oscType: 0 }), true)
+  assert.strictEqual(isAnimationDescriptor({ type: 'Midi', channel: 1 }), true)
+  assert.strictEqual(isAnimationDescriptor({ type: 'Midi', zone: 0 }), true)
+  assert.strictEqual(isAnimationDescriptor({ type: 'Audio', band: 2 }), true)
+  for (const [kind, fn] of [['Oscillator', 'osc'], ['Midi', 'midi'], ['Audio', 'audio']]) {
+    assert.throws(
+      () => irFor(`search synth\nscene(mesh("sphere", radius: { type: "${kind}" })).write(o0)\nrender(o0)`),
+      err => err instanceof SyntaxError && err.message.includes(`${kind} object literals are invalid; use ${fn}()`),
+      `real ${kind} object literal still triggers impostor error`
+    )
+  }
 }
 
 console.log('Scene compiler tests passed')
