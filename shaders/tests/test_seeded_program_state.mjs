@@ -1084,3 +1084,56 @@ test('seeding helpers handle null inputs, malformed plans/parts/letBindings, and
         false
     )
 })
+
+test('seeding validation formats Symbol/null-prototype inputs in RangeError and compiledRecompileKey handles BigInt and cyclic fields', async () => {
+    const seeding = await import('../src/lang/seeding.js')
+    const nullProto = Object.create(null)
+    const unformattable = Object.create(null)
+    Object.defineProperty(unformattable, Symbol.toStringTag, { get() { throw new Error('no tag') } })
+
+    for (const [bad, pattern] of [
+        [Symbol('s'), /Symbol\(s\)/],
+        [nullProto, /\[object Object\]/],
+        [unformattable, /\[unformattable\]/],
+    ]) {
+        assert.throws(() => seeding.setProgramSeed({}, bad), (err) => err instanceof RangeError && pattern.test(err.message))
+        assert.throws(() => seeding.pinParameter({}, bad, 'a'), (err) => err instanceof RangeError && pattern.test(err.message))
+        assert.throws(() => seeding.unpinParameter({}, bad, 'a'), (err) => err instanceof RangeError && pattern.test(err.message))
+    }
+
+    // BigInt values in compileDecisions, render, cameraStatement, and plans serialize deterministically without throwing
+    const key1n = seeding.compiledRecompileKey({ compileDecisions: [1n] })
+    const key2n = seeding.compiledRecompileKey({ compileDecisions: [2n] })
+    const key1 = seeding.compiledRecompileKey({ compileDecisions: [1] })
+    assert.equal(typeof key1n, 'string')
+    assert.notEqual(key1n, key2n, 'distinct BigInt values must produce distinct recompile keys')
+    assert.notEqual(key1n, key1, 'BigInt 1n must not collide with Number 1')
+
+    assert.equal(typeof seeding.compiledRecompileKey({
+        render: { width: 10n },
+        cameraStatement: { type: 'Call', value: 42n },
+        plans: [{ chain: [{ op: 'x', args: { p: { type: 'Oscillator', seed: 7n } } }] }],
+    }), 'string')
+
+    // Cyclic objects across compileDecisions, render, and null-prototype graphs serialize cleanly
+    const cyc = {}
+    cyc.self = cyc
+    const cycKey = seeding.compiledRecompileKey({ compileDecisions: [cyc] })
+    assert.equal(typeof cycKey, 'string')
+    assert.match(cycKey, /\[Circular\]/)
+
+    const cycNull = Object.create(null)
+    cycNull.self = cycNull
+    const cycRenderKey = seeding.compiledRecompileKey({ render: cycNull })
+    assert.equal(typeof cycRenderKey, 'string')
+    assert.match(cycRenderKey, /\[Circular\]/)
+
+    // Throwing toJSON does not crash compiledRecompileKey
+    const badJson = { toJSON() { throw new Error('boom') } }
+    assert.equal(typeof seeding.compiledRecompileKey({ compileDecisions: [badJson] }), 'string')
+
+    // Non-cyclic shared object references (DAG) inside compileDecisions still preserve full structure
+    const shared = { id: 'a' }
+    const dagDecisionsKey = seeding.compiledRecompileKey({ compileDecisions: [shared, shared] })
+    assert.doesNotMatch(dagDecisionsKey, /\[Circular\]/)
+})

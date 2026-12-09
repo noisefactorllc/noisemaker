@@ -268,3 +268,24 @@ test('randColorFrom treats null or non-object options as empty defaults', () => 
     assert.equal(randColorFrom(0, null), randColorFrom(0))
     assert.equal(randColorFrom(0x12345678, null), randColorFrom(0x12345678))
 })
+
+test('drawU32, pinSeed, and randIntFrom format Symbol and null-prototype inputs in RangeError, and colorComponentDraw validates string name', () => {
+    const nullProto = Object.create(null)
+    const unformattable = Object.create(null)
+    Object.defineProperty(unformattable, Symbol.toStringTag, { get() { throw new Error('no tag') } })
+
+    for (const [bad, pattern] of [
+        [Symbol('s'), /Symbol\(s\)/],
+        [nullProto, /\[object Object\]/],
+        [unformattable, /\[unformattable\]/],
+    ]) {
+        assert.throws(() => drawU32(bad, 'k'), (err) => err instanceof RangeError && pattern.test(err.message))
+        assert.throws(() => pinSeed(bad), (err) => err instanceof RangeError && pattern.test(err.message))
+        assert.throws(() => randIntFrom(0, bad, 1), (err) => err instanceof RangeError && pattern.test(err.message))
+        assert.throws(() => randIntFrom(0, 0, bad), (err) => err instanceof RangeError && pattern.test(err.message))
+    }
+
+    for (const badName of [Symbol('h'), nullProto, 42, null, undefined]) {
+        assert.throws(() => colorComponentDraw(0, badName), (err) => err instanceof TypeError && /string/i.test(err.message))
+    }
+})

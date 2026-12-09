@@ -21,9 +21,22 @@ export const PIN_KEY = 'pin'
 
 const encoder = new TextEncoder()
 
+function formatValue(value) {
+    if (typeof value === 'string') return value
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 function assertUint32(value, what) {
     if (!Number.isInteger(value) || value < 0 || value >= TWO_32) {
-        throw new RangeError(`${what} must be an integer from 0 to 4294967295, got ${value}`)
+        throw new RangeError(`${what} must be an integer from 0 to 4294967295, got ${formatValue(value)}`)
     }
 }
 
@@ -113,10 +126,10 @@ export function pinSeed(u) {
 
 function assertInt32Bound(value, what) {
     if (!Number.isInteger(value)) {
-        throw new RangeError(`randInt(min, max) requires whole-number bounds, got ${what} ${value}`)
+        throw new RangeError(`randInt(min, max) requires whole-number bounds, got ${what} ${formatValue(value)}`)
     }
     if (value < INT32_MIN || value > INT32_MAX) {
-        throw new RangeError(`randInt(min, max) bounds must be from -2147483648 to 2147483647, got ${what} ${value}`)
+        throw new RangeError(`randInt(min, max) bounds must be from -2147483648 to 2147483647, got ${what} ${formatValue(value)}`)
     }
 }
 
@@ -186,6 +199,9 @@ export function chanceFrom(u, p, what = 'chance(p)') {
 /** The draw of one randColor component, derived from the call's one draw. */
 export function colorComponentDraw(u, name) {
     assertUint32(u, 'draw')
+    if (typeof name !== 'string') {
+        throw new TypeError('a color component name must be a string')
+    }
     return mix32((u ^ fnv1a32(name)) >>> 0)
 }
 

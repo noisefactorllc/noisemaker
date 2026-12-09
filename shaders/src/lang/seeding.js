@@ -8,8 +8,22 @@
  */
 import { pinSeed } from './draws.js'
 
+function formatValue(value) {
+    if (typeof value === 'string') return value
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 function ownProp(obj, key) {
-    return obj != null && Object.hasOwn(obj, key) ? obj[key] : undefined
+    if (obj == null || (typeof key !== 'string' && typeof key !== 'symbol')) return undefined
+    return Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 /** The step at a top-level index, and its plan's index. */
@@ -32,7 +46,7 @@ export function stepAt(compiled, stepIndex) {
 export function setProgramSeed(compiled, seed) {
     if (seed !== null && seed !== undefined) {
         if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
-            throw new RangeError(`A seed is a whole number from 0 to 4294967295, got ${seed}`)
+            throw new RangeError(`A seed is a whole number from 0 to 4294967295, got ${formatValue(seed)}`)
         }
     }
     if (!compiled || typeof compiled !== 'object') return
@@ -134,7 +148,7 @@ function stepCallsOf(compiled, step, planIndex, param) {
 
 function callsOf(compiled, stepIndex, param) {
     const found = stepAt(compiled, stepIndex)
-    if (!found) throw new RangeError(`No step ${stepIndex}`)
+    if (!found) throw new RangeError(`No step ${formatValue(stepIndex)}`)
     const { step, planIndex } = found
     return { step, pairs: stepCallsOf(compiled, step, planIndex, param) }
 }
@@ -313,7 +327,7 @@ export function pinParameter(compiled, stepIndex, param) {
         if (!ownProp(step.inheritedSeeds, param)) return false
         const sourceCall = step.sourceCall
         if (sourceCall && sharedByUses(compiled, sourceCall)) {
-            throw new Error(`'${param}' draws in a part that is used more than once; pin it at the use instead`)
+            throw new Error(`'${formatValue(param)}' draws in a part that is used more than once; pin it at the use instead`)
         }
         delete step.inheritedSeeds[param]
         step.authoredSeeds = [...(step.authoredSeeds || []), param]
@@ -326,12 +340,12 @@ export function pinParameter(compiled, stepIndex, param) {
     }
     for (const { origin } of pairs) {
         if (sharedByUses(compiled, origin)) {
-            throw new Error(`'${param}' draws in a part that is used more than once; pin it at the use instead`)
+            throw new Error(`'${formatValue(param)}' draws in a part that is used more than once; pin it at the use instead`)
         }
     }
     for (const { written, drawn, origin } of pairs) {
         if (written.kwargs?.seed !== undefined) continue
-        if (drawn._draw === undefined) throw new Error(`'${param}' has a random call that has not drawn`)
+        if (drawn._draw === undefined) throw new Error(`'${formatValue(param)}' has a random call that has not drawn`)
         // Written both where the compiled step keeps it and in the source
         // statement, which the unparser writes for parts and maybes.
         for (const node of new Set([written, origin])) {
@@ -531,10 +545,38 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
  * Changes between two compiled programs indicate that a pipeline recompile is
  * required even when top-level effect names and scalar uniforms stay the same.
  */
+function sanitizeForKey(value, active = new Set()) {
+    if (typeof value === 'bigint') return { $bigint: value.toString() }
+    if (!value || typeof value !== 'object') return value
+    if (active.has(value)) return '[Circular]'
+    active.add(value)
+    try {
+        let target = value
+        try {
+            if (typeof value.toJSON === 'function') {
+                target = value.toJSON()
+            }
+        } catch {
+            return '[Unserializable]'
+        }
+        if (target !== value) return sanitizeForKey(target, active)
+        if (Array.isArray(target)) {
+            return target.map(item => sanitizeForKey(item, active))
+        }
+        const out = {}
+        for (const key of Object.keys(target)) {
+            out[key] = sanitizeForKey(target[key], active)
+        }
+        return out
+    } finally {
+        active.delete(value)
+    }
+}
+
 export function compiledRecompileKey(compiled, options = {}) {
     if (!compiled || typeof compiled !== 'object') return null
     const getEffect = (options && typeof options === 'object') ? options.getEffect : undefined
-    return JSON.stringify({
+    return JSON.stringify(sanitizeForKey({
         decisions: compiled.compileDecisions ?? [],
         render: compiled.render ?? null,
         gamut: compiled.gamut ?? null,
@@ -543,5 +585,5 @@ export function compiledRecompileKey(compiled, options = {}) {
             ? normalizeAstValue(compiled.cameraStatement.call)
             : (compiled.cameraStatement ? normalizeAstValue(compiled.cameraStatement) : null),
         plans: summarizeActivePlans(compiled.plans, getEffect),
-    })
+    }))
 }
