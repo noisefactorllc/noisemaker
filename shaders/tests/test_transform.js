@@ -7,7 +7,7 @@ import { parse } from '../src/lang/parser.js'
 import { validate, registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerParamAliases } from '../src/lang/paramAliases.js'
-import { replaceEffect, listSteps, getCompatibleReplacements } from '../src/lang/transform.js'
+import { replaceEffect, listSteps, getCompatibleReplacements, predictReplacement } from '../src/lang/transform.js'
 import { unparse } from '../src/lang/unparser.js'
 import { expand } from '../src/runtime/expander.js'
 
@@ -893,6 +893,168 @@ test('replaceEffect - canonicalizes registered param aliases for expand and unpa
     assertTrue(both.success, 'Replacement passing both alias and canonical arg should succeed')
     assertEqual(both.program.plans[0].chain[1].args.radius, 7, 'Explicit canonical arg must win over alias')
     assertEqual(Object.hasOwn(both.program.plans[0].chain[1].args, 'blurRadius'), false, 'Raw alias key must not remain when canonical is also passed')
+})
+
+registerOp('filter.typedProbe', {
+    name: 'typedProbe',
+    args: [
+        { name: 'gain', type: 'float', default: 1 },
+        { name: 'count', type: 'int', default: 2 },
+        { name: 'offset', type: 'vec2', default: [0, 0] },
+        { name: 'axis', type: 'vec3', default: [0, 0, 1] },
+        { name: 'bounds', type: 'vec4', default: [0, 0, 1, 1] },
+        { name: 'color', type: 'color', default: [1, 1, 1] }
+    ]
+})
+registerEffect('filter.typedProbe', {
+    namespace: 'filter',
+    name: 'typedProbe',
+    func: 'typedProbe',
+    globals: {
+        gain: { type: 'float', default: 1 },
+        count: { type: 'int', default: 2 },
+        offset: { type: 'vec2', default: [0, 0] },
+        axis: { type: 'vec3', default: [0, 0, 1] },
+        bounds: { type: 'vec4', default: [0, 0, 1, 1] },
+        color: { type: 'color', default: [1, 1, 1] }
+    },
+    passes: [
+        {
+            name: 'typedProbe',
+            program: 'typedProbe',
+            inputs: { inputTex: 'inputTex' },
+            outputs: { color: 'outputTex' }
+        }
+    ]
+})
+
+registerParamAliases('filter.typedProbe', { tint: 'color' })
+
+test('replaceEffect - rejects Object.prototype op names as unknown effects', () => {
+    const compiled = compile('search synth, filter\nnoise(10).kaleid(6).write(o0)')
+    const steps = listSteps(compiled)
+
+    for (const protoName of ['toString', 'constructor', 'valueOf', 'filter.toString']) {
+        const res = replaceEffect(compiled, steps[1].stepIndex, protoName)
+        assertFalse(res.success, `Prototype op '${protoName}' must fail`)
+        assertEqual(res.error, `Effect '${protoName}' not found`, `Unexpected error for '${protoName}': ${res.error}`)
+    }
+})
+
+test('predictReplacement - guards alias and manifest/program lookups with own-property checks', () => {
+    const compiled = compile('search synth, filter\nnoise(10).kaleid(6).write(o0)')
+    const steps = listSteps(compiled)
+
+    const protoArg = replaceEffect(compiled, steps[1].stepIndex, 'filter.typedProbe', { toString: 1 }, { preflight: true })
+    assertFalse(protoArg.success, 'Prototype key argument name must fail preflight as unknown argument')
+    assertTrue(protoArg.prediction.arguments.unknown.includes('toString'), 'toString must be reported as unknown argument')
+
+    const protoProgInstance = {
+        namespace: 'filter',
+        name: 'protoProg',
+        func: 'protoProg',
+        passes: [{ name: 'p', program: 'toString', inputs: {}, outputs: { color: 'outputTex' } }]
+    }
+    registerEffect('filter.protoProg', protoProgInstance)
+    const pred = predictReplacement(
+        'filter.protoProg',
+        { name: 'protoProg', args: [] },
+        {},
+        null,
+        { manifest: { 'filter/protoProg': { glsl: {}, wgsl: {} } } }
+    )
+    assertEqual(pred.backendSupport.webgl2, false, 'Inherited toString in manifest.glsl must not count as supported')
+    assertEqual(pred.backendSupport.webgpu, false, 'Inherited toString in manifest.wgsl must not count as supported')
+
+    const protoManifestEntry = {
+        namespace: 'toString',
+        name: 'protoEntry',
+        func: 'protoEntry',
+        passes: [{ name: 'p', program: 'main', inputs: {}, outputs: { color: 'outputTex' } }]
+    }
+    const protoManifestPred = predictReplacement(
+        'constructor',
+        { name: 'constructor', args: [] },
+        {},
+        null,
+        { manifest: Object.create({ 'toString/protoEntry': { glsl: { main: 'combined' }, wgsl: { main: 1 } } }) }
+    )
+    assertEqual(protoManifestPred.backendSupport, undefined, 'Unregistered instance has undefined backendSupport')
+    registerEffect('toString.protoEntry', protoManifestEntry)
+    const inheritedManifestPred = predictReplacement(
+        'toString.protoEntry',
+        { name: 'protoEntry', args: [] },
+        {},
+        null,
+        { manifest: Object.create({ 'toString/protoEntry': { glsl: { main: 'combined' }, wgsl: { main: 1 } } }) }
+    )
+    assertEqual(inheritedManifestPred.backendSupport.webgl2, false, 'Inherited manifest entry must not be accepted')
+    assertEqual(inheritedManifestPred.backendSupport.webgpu, false, 'Inherited manifest entry must not be accepted')
+})
+
+test('replaceEffect - preflight rejects non-finite numbers, fractional ints, invalid vectors, and invalid colors while accepting canonical colors', () => {
+    const compiled = compile('search synth, filter\nnoise(10).kaleid(6).write(o0)')
+    const steps = listSteps(compiled)
+
+    // Non-finite numbers on bounded and unbounded numeric parameters
+    for (const bad of [
+        ['filter.grain', { amount: Number.NaN }, 'NaN bounded float'],
+        ['filter.grain', { amount: Number.POSITIVE_INFINITY }, '+Infinity bounded float'],
+        ['filter.grain', { amount: Number.NEGATIVE_INFINITY }, '-Infinity bounded float'],
+        ['filter.typedProbe', { gain: Number.POSITIVE_INFINITY }, '+Infinity unbounded float'],
+        ['filter.typedProbe', { gain: Number.NaN }, 'NaN unbounded float'],
+        ['filter.typedProbe', { count: 1.5 }, 'fractional int'],
+        ['filter.typedProbe', { count: Number.NaN }, 'NaN int'],
+        ['filter.typedProbe', { offset: 'not-a-vec' }, 'string for vec2'],
+        ['filter.typedProbe', { offset: [1] }, 'short vec2'],
+        ['filter.typedProbe', { offset: [1, Number.NaN] }, 'NaN component in vec2'],
+        ['filter.typedProbe', { axis: [1, 2] }, 'short vec3'],
+        ['filter.typedProbe', { axis: [1, 2, Number.POSITIVE_INFINITY] }, 'Infinity component in vec3'],
+        ['filter.typedProbe', { bounds: [0, 0, 1] }, 'short vec4'],
+        ['filter.typedProbe', { bounds: [0, 0, 1, '1'] }, 'non-number component in vec4'],
+        ['filter.typedProbe', { color: '#zzzzzz' }, 'non-hex # string'],
+        ['filter.typedProbe', { color: '#12' }, '2-digit hex string'],
+        ['filter.typedProbe', { color: '#12345' }, '5-digit hex string'],
+        ['filter.typedProbe', { color: [1, 0] }, '2-element color array'],
+        ['filter.typedProbe', { color: [1, Number.NaN, 0] }, 'NaN in color array'],
+        ['filter.typedProbe', { color: [1, 0, 0, 1, 1] }, '5-element color array']
+    ]) {
+        const [effect, args, label] = bad
+        const res = replaceEffect(compiled, steps[1].stepIndex, effect, args, { preflight: true })
+        assertFalse(res.success, `${label} must fail preflight`)
+        assertTrue(res.prediction.types.length > 0, `${label} must report a type mismatch`)
+    }
+
+    // Valid values across numeric, vector, and color formats
+    for (const [args, label] of [
+        [{ gain: 2.5, count: 3, offset: [0.5, -0.5], axis: [1, 0, 0], bounds: [0, 0, 1, 1], color: '#f0a' }, '3-digit hex'],
+        [{ color: '#f0af' }, '4-digit hex'],
+        [{ color: '#ff00aa' }, '6-digit hex'],
+        [{ color: '#ff00aaff' }, '8-digit hex'],
+        [{ color: [1, 0, 0] }, 'RGB color array'],
+        [{ color: [1, 0, 0, 0.5] }, 'RGBA color array']
+    ]) {
+        const res = replaceEffect(compiled, steps[1].stepIndex, 'filter.typedProbe', args, { preflight: true })
+        assertTrue(res.success, `${label} should pass preflight: ${res.error || ''}`)
+    }
+})
+
+test('replaceEffect - clones caller array arguments so post-call mutation cannot alias returned program', () => {
+    const compiled = compile('search synth, filter\nnoise(10).kaleid(6).write(o0)')
+    const steps = listSteps(compiled)
+
+    const offset = [0.25, 0.5]
+    const tint = [0.1, 0.2, 0.3]
+    const res = replaceEffect(compiled, steps[1].stepIndex, 'filter.typedProbe', { offset, tint }, { preflight: true })
+    assertTrue(res.success, `Replacement should succeed: ${res.error || ''}`)
+
+    offset[0] = 999
+    tint[1] = 888
+
+    const stepArgs = res.program.plans[0].chain[1].args
+    assertEqual(stepArgs.offset[0], 0.25, 'Mutating caller canonical array must not mutate returned program')
+    assertEqual(stepArgs.offset[1], 0.5, 'Canonical array element must remain intact')
+    assertEqual(stepArgs.color[1], 0.2, 'Mutating caller aliased array must not mutate returned program')
 })
 
 console.log('\nAll transform tests completed!')

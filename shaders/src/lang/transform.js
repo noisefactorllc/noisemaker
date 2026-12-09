@@ -132,13 +132,13 @@ function checkIsStarter(effectName, searchOrder = []) {
  */
 function getEffectSpec(effectName, searchOrder = []) {
     // Direct lookup
-    if (ops[effectName]) return ops[effectName]
+    if (Object.hasOwn(ops, effectName)) return ops[effectName]
 
     // Try with namespace prefixes
     if (!effectName.includes('.') && searchOrder.length > 0) {
         for (const ns of searchOrder) {
             const namespacedName = `${ns}.${effectName}`
-            if (ops[namespacedName]) return ops[namespacedName]
+            if (Object.hasOwn(ops, namespacedName)) return ops[namespacedName]
         }
     }
 
@@ -177,15 +177,32 @@ function runtimeRegistryPopulated() {
  * @param {string} type - Declared type ('float', 'int', 'color', 'bool', 'surface', ...)
  * @returns {boolean} True if the value is compatible with the type
  */
+const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
+
+function isFiniteNumberArray(value, minLength, maxLength = minLength) {
+    return Array.isArray(value)
+        && value.length >= minLength
+        && value.length <= maxLength
+        && value.every(v => typeof v === 'number' && Number.isFinite(v))
+}
+
 function typeMatches(value, type) {
     if (value === null || value === undefined) return true
     switch (type) {
         case 'float':
-        case 'int':
         case 'number':
-            return typeof value === 'number'
+            return typeof value === 'number' && Number.isFinite(value)
+        case 'int':
+            return typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value)
+        case 'vec2':
+            return isFiniteNumberArray(value, 2)
+        case 'vec3':
+            return isFiniteNumberArray(value, 3)
+        case 'vec4':
+            return isFiniteNumberArray(value, 4)
         case 'color':
-            return typeof value === 'string' && value.startsWith('#')
+            return (typeof value === 'string' && HEX_COLOR_RE.test(value))
+                || isFiniteNumberArray(value, 3, 4)
         case 'bool':
         case 'boolean':
             return typeof value === 'boolean'
@@ -241,8 +258,9 @@ function predictBackendSupport(instance, resolvedName, manifest) {
     const candidates = [instance.name, instance.func, resolvedName.split('.').pop()]
     let entry = null
     for (const displayName of candidates) {
-        if (displayName && manifest[`${namespace}/${displayName}`]) {
-            entry = manifest[`${namespace}/${displayName}`]
+        const manifestKey = displayName ? `${namespace}/${displayName}` : ''
+        if (displayName && Object.hasOwn(manifest, manifestKey) && manifest[manifestKey]) {
+            entry = manifest[manifestKey]
             break
         }
     }
@@ -251,7 +269,7 @@ function predictBackendSupport(instance, resolvedName, manifest) {
     const cover = (table) => {
         if (!table) return false
         if (programs.length === 0) return undefined
-        const hits = programs.filter(p => p in table).length
+        const hits = programs.filter(p => Object.hasOwn(table, p)).length
         if (hits === 0) return false
         return hits === programs.length ? true : 'partial'
     }
@@ -343,9 +361,10 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
     const accepted = collectAcceptedArgNames(spec, instance, aliases)
 
     const provided = newArgs || {}
-    const providedCanonical = new Set(Object.keys(provided).map(key => aliases[key] || key))
+    const resolveAlias = (key) => (Object.hasOwn(aliases, key) ? aliases[key] : key)
+    const providedCanonical = new Set(Object.keys(provided).map(resolveAlias))
     for (const key of Object.keys(provided)) {
-        const canonical = aliases[key] || key
+        const canonical = resolveAlias(key)
         if (!accepted.has(canonical)) {
             prediction.arguments.unknown.push(key)
         }
@@ -371,14 +390,14 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
 
     // Type and range checks
     for (const [key, value] of Object.entries(provided)) {
-        const canonical = aliases[key] || key
+        const canonical = resolveAlias(key)
         const def = knownDefs.get(canonical)
         if (!def) continue
         const declaredType = def.type === 'color' ? 'color' : def.type
         if (!typeMatches(value, declaredType)) {
             prediction.types.push({ arg: key, expected: declaredType, actual: typeof value })
         }
-        if (typeof value === 'number') {
+        if (typeof value === 'number' && Number.isFinite(value)) {
             if (def.min !== undefined && value < def.min) {
                 prediction.ranges.push({ arg: canonical, value, min: def.min, max: def.max })
             }
@@ -386,7 +405,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
                 prediction.ranges.push({ arg: canonical, value, min: def.min, max: def.max })
             }
         }
-        if (def.choices && typeof value === 'number') {
+        if (def.choices && typeof value === 'number' && Number.isFinite(value)) {
             const allowed = Object.values(def.choices)
             if (!allowed.includes(value)) {
                 prediction.ranges.push({ arg: canonical, value, choices: allowed })
@@ -525,14 +544,14 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         const parts = newEffectName.split('.')
         effectNamespace = parts[0]
         // Verify it exists
-        if (!ops[newEffectName]) {
+        if (!Object.hasOwn(ops, newEffectName)) {
             return { success: false, error: `Effect '${newEffectName}' not found` }
         }
     } else {
         // Try to find the namespaced version
         for (const ns of searchOrder) {
             const namespacedName = `${ns}.${newEffectName}`
-            if (ops[namespacedName]) {
+            if (Object.hasOwn(ops, namespacedName)) {
                 resolvedNewName = namespacedName
                 effectNamespace = ns
                 break
@@ -589,9 +608,15 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     // and unparse() see canonical keys. Explicit canonical args win over aliases.
     const aliases = aliasMapFor(resolvedNewName)
     const providedArgs = newArgs || {}
-    const roundArgValue = (value) => (typeof value === 'number' && !Number.isInteger(value))
-        ? Math.round(value * 1000) / 1000
-        : value
+    const roundArgValue = (value) => {
+        if (typeof value === 'number' && !Number.isInteger(value)) {
+            return Math.round(value * 1000) / 1000
+        }
+        if (Array.isArray(value)) {
+            return value.slice()
+        }
+        return value
+    }
     for (const [key, value] of Object.entries(providedArgs)) {
         const canonical = Object.hasOwn(aliases, key) ? aliases[key] : null
         if (!canonical || Object.hasOwn(providedArgs, canonical)) continue
