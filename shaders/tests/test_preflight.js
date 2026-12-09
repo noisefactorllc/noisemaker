@@ -438,6 +438,60 @@ await test('WebGPUBackend.resolveWGSLSource rejects GLSL spec.source and falls t
     assert.equal(report.backends.webgpu.authorable, true)
 })
 
+await test('preflightEffect ignores string/array pass.outputs, isolates Object.prototype shader buckets, and ignores non-positive/non-finite limits', () => {
+    // 1. Primitive string or array pass.outputs must not be counted as MRT attachments or texture IDs
+    const strOut = preflightEffect(
+        {
+            passes: [{ name: 'main', program: 'main', outputs: 'color' }],
+            textures: { c: { format: 'rgba32f' }, o: { format: 'rgba32f' }, l: { format: 'rgba32f' }, r: { format: 'rgba32f' } }
+        },
+        { maxDrawBuffers: 4, maxColorBytesPerSample: 16 }
+    )
+    assert.equal(strOut.backends.webgl2.authorable, true, `string pass.outputs should not reject webgl2: ${JSON.stringify(strOut.backends.webgl2)}`)
+    assert.equal(strOut.backends.webgpu.authorable, true, `string pass.outputs should not reject webgpu: ${JSON.stringify(strOut.backends.webgpu)}`)
+    assert.deepEqual(strOut.formatChanges, [], 'string pass.outputs must not trigger MRT format demotion')
+
+    const arrOut = preflightEffect(
+        { passes: [{ name: 'main', program: 'main', outputs: ['a', 'b', 'c', 'd', 'e'] }] },
+        { maxDrawBuffers: 4 }
+    )
+    assert.equal(arrOut.backends.webgl2.authorable, true, 'array pass.outputs must not count as MRT attachments')
+    assert.equal(arrOut.backends.webgpu.authorable, true, 'array pass.outputs must not count as MRT attachments')
+
+    // 2. Shader bucket lookup must use Object.hasOwn so inherited prototype entries are ignored
+    const inheritedProto = {
+        main: { glsl: '#version 300 es\nvoid main() {}', wgsl: '@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }' }
+    }
+    const inheritedBuckets = Object.create(inheritedProto)
+    inheritedBuckets.other = { glsl: '#version 300 es\nvoid main() {}', wgsl: '@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }' }
+    const protoReport = preflightEffect(
+        { passes: [{ name: 'main', program: 'main' }, { name: 'p2', program: 'toString' }] },
+        {},
+        inheritedBuckets
+    )
+    assert.equal(protoReport.backends.webgl2.authorable, false, 'inherited shader bucket must not count as GLSL source')
+    assert.equal(protoReport.backends.webgpu.authorable, false, 'inherited shader bucket must not count as WGSL source')
+    assert.equal(protoReport.backends.webgl2.reasons.length, 2)
+    assert.equal(protoReport.backends.webgpu.reasons.length, 2)
+
+    // 3. Non-positive or non-finite capability limits must not emit spurious rejections, demotions, or clamps
+    const mrtDef = {
+        passes: [{ name: 'main', program: 'main', outputs: { a: 't0', b: 't1' } }],
+        textures: { t0: { format: 'rgba32f', width: 512, height: 512 }, t1: { format: 'rgba32f', width: 512, height: 512 } }
+    }
+    for (const invalidLimit of [-16, -1, 0, NaN, Infinity, -Infinity]) {
+        const res = preflightEffect(mrtDef, {
+            maxDrawBuffers: invalidLimit,
+            maxColorBytesPerSample: invalidLimit,
+            maxTextureSize: invalidLimit
+        })
+        assert.equal(res.backends.webgl2.authorable, true, `invalid maxDrawBuffers=${invalidLimit} must not reject webgl2`)
+        assert.equal(res.backends.webgpu.authorable, true, `invalid maxDrawBuffers=${invalidLimit} must not reject webgpu`)
+        assert.deepEqual(res.formatChanges, [], `invalid maxColorBytesPerSample=${invalidLimit} must not demote formats`)
+        assert.deepEqual(res.clamps, [], `invalid maxTextureSize=${invalidLimit} must not clamp textures`)
+    }
+})
+
 // ---------------------------------------------------------------------------
 
 console.log(`\n${passed} passed, ${failed} failed`)

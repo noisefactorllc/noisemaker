@@ -118,7 +118,7 @@ export function isGLSLSource(text) {
 // backend that selects source in the other language fails to compile it.
 
 function isWGSLBucket(bucket) {
-    if (!bucket) return false
+    if (!bucket || typeof bucket !== 'object') return false
     // WebGPU resolveWGSLSource(): wgsl, then non-GLSL source, then non-GLSL fragment.
     if (bucket.wgsl) return true
     if (bucket.source && !isGLSLSource(bucket.source)) return true
@@ -126,12 +126,20 @@ function isWGSLBucket(bucket) {
 }
 
 function isGLSLBucket(bucket) {
-    if (!bucket) return false
+    if (!bucket || typeof bucket !== 'object') return false
     // WebGL2 compileProgram(): source, then glsl, then fragment. A vertex
     // shader alone is not a program source.
     if (bucket.source) return isGLSLSource(bucket.source)
     if (bucket.glsl) return true
     return !!bucket.fragment && isGLSLSource(bucket.fragment)
+}
+
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isPositiveFinite(value) {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0
 }
 
 function definitionPasses(definition) {
@@ -183,9 +191,9 @@ function definitionTextures(definition) {
  * @returns {{ backends: {webgl2: {authorable: boolean, reasons: string[]}, webgpu: {authorable: boolean, reasons: string[]}}, formatChanges: Array, clamps: Array }}
  */
 export function preflightEffect(definition, capabilities, shaders) {
-    const caps = capabilities || {}
+    const caps = isPlainRecord(capabilities) ? capabilities : {}
     const shadersArg = shaders || (definition && definition.shaders)
-    const hasShaderInfo = shadersArg && typeof shadersArg === 'object' && Object.keys(shadersArg).length > 0
+    const hasShaderInfo = isPlainRecord(shadersArg) && Object.keys(shadersArg).length > 0
     const buckets = hasShaderInfo ? shadersArg : {}
     const passes = definitionPasses(definition)
     const textures = definitionTextures(definition)
@@ -194,9 +202,9 @@ export function preflightEffect(definition, capabilities, shaders) {
     const webgpuReasons = []
     const formatChanges = []
     const clamps = []
-    const budget = caps.maxColorBytesPerSample
-    const maxDrawBuffers = caps.maxDrawBuffers
-    const maxTextureSize = caps.maxTextureSize
+    const budget = isPositiveFinite(caps.maxColorBytesPerSample) ? caps.maxColorBytesPerSample : null
+    const maxDrawBuffers = isPositiveFinite(caps.maxDrawBuffers) ? caps.maxDrawBuffers : null
+    const maxTextureSize = isPositiveFinite(caps.maxTextureSize) ? caps.maxTextureSize : null
     const effectiveFormats = new Map()
     const formatOf = (texId, spec) => (
         effectiveFormats.has(texId) ? effectiveFormats.get(texId) : (spec && spec.format)
@@ -205,7 +213,7 @@ export function preflightEffect(definition, capabilities, shaders) {
     for (const pass of passes) {
         const program = pass && pass.program
         if (!program) continue
-        const bucket = buckets[program]
+        const bucket = Object.hasOwn(buckets, program) ? buckets[program] : undefined
 
         // Source availability per backend (only when shader info is provided).
         if (hasShaderInfo) {
@@ -218,8 +226,9 @@ export function preflightEffect(definition, capabilities, shaders) {
         }
 
         // MRT draw-buffer limit.
-        const outputCount = pass.outputs ? Object.keys(pass.outputs).length : 0
-        if (typeof maxDrawBuffers === 'number' && outputCount > maxDrawBuffers) {
+        const outputs = isPlainRecord(pass.outputs) ? pass.outputs : null
+        const outputCount = outputs ? Object.keys(outputs).length : 0
+        if (maxDrawBuffers !== null && outputCount > maxDrawBuffers) {
             const reason = `pass '${pass.name || program}' writes ${outputCount} color attachments, device allows ${maxDrawBuffers}`
             webgl2Reasons.push(reason)
             webgpuReasons.push(reason)
@@ -228,8 +237,8 @@ export function preflightEffect(definition, capabilities, shaders) {
         // Predict the applyMrtFormatBudget() demotion for this pass, tracking
         // earlier-pass demotions locally so shared attachments stay in lockstep
         // with Pipeline.applyMrtFormatBudget() without mutating definitions.
-        if (budget && outputCount > 1) {
-            const entries = Object.values(pass.outputs).map((texId) => ({
+        if (budget !== null && outputCount > 1) {
+            const entries = Object.values(outputs).map((texId) => ({
                 texId,
                 spec: textures ? textures.get(texId) : undefined
             }))
@@ -256,7 +265,7 @@ export function preflightEffect(definition, capabilities, shaders) {
     }
 
     // Predict maxTextureSize clamps for explicit texture dimensions.
-    if (textures && typeof maxTextureSize === 'number') {
+    if (textures && maxTextureSize !== null) {
         for (const [texId, spec] of textures) {
             if (!spec || typeof spec !== 'object') continue
             for (const field of ['width', 'height', 'depth']) {
