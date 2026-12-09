@@ -12,11 +12,13 @@
  * input * 0.5 + 0.25 shows that extraTex read transparent black.
  *
  * The paired read3d(vol0, geo0) form is a starter form, not a parameter value:
- * the validator rejects it for a volume parameter and falls back to the
- * parameter's default. The synth3d cases therefore seed cellularAutomata3d and
- * reactionDiffusion3d with the documented parameter forms and verify that both
- * backends render them identically at weight 100: seeded from the chain
- * (read3d(vol0)) and with the seed disabled (seedVol: none).
+ * the validator rejects it for a volume parameter (S001). The synth3d cases
+ * therefore use the documented forms: a bound seed (seedVol: vol0, written by
+ * the noise3d step) and an unbound seed (seedVol: vol5, a volume no step
+ * writes). The unbound case keeps seedTex out of the bound textures, so the
+ * declared-sampler rule above decides what it reads; the bound case renders
+ * the seeded chain normally. Both must match across the backends at weight
+ * 100.
  */
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -62,10 +64,10 @@ ${effect}(volumeSize: x32, seedVol: ${source}, weight: 100).render3d().write(o0)
 render(o0)`
 const CASES = [
     ['fixture', fixtureDsl, 2],
-    ['cellularAutomata3d seeded from the chain', volumeDsl('cellularAutomata3d', 'read3d(vol0)'), 3],
-    ['cellularAutomata3d seedVol none', volumeDsl('cellularAutomata3d', 'none'), 3],
-    ['reactionDiffusion3d seeded from the chain', volumeDsl('reactionDiffusion3d', 'read3d(vol0)'), 3],
-    ['reactionDiffusion3d seedVol none', volumeDsl('reactionDiffusion3d', 'none'), 3],
+    ['cellularAutomata3d unbound seedTex', volumeDsl('cellularAutomata3d', 'vol5'), 3],
+    ['cellularAutomata3d bound seedTex', volumeDsl('cellularAutomata3d', 'vol0'), 3],
+    ['reactionDiffusion3d unbound seedTex', volumeDsl('reactionDiffusion3d', 'vol5'), 3],
+    ['reactionDiffusion3d bound seedTex', volumeDsl('reactionDiffusion3d', 'vol0'), 3],
 ]
 
 const base = await acquireServer(undefined, root, effects)
@@ -78,9 +80,9 @@ try {
         const messages = []
         page.on('console', (m) => {
             if (!['warning', 'error'].includes(m.type())) return
-            // GL driver performance advisories fired by this test's own readbacks
-            // (toDataURL) are not defects; see test_simple_aberration_glsl_y_orientation.mjs
-            if (m.type() === 'warning' && m.text().includes('GL Driver Message (OpenGL, Performance')) return
+            // The test's own toDataURL readbacks fire a ReadPixels stall advisory
+            // on CI GL stacks; any other driver warning is still a failure
+            if (m.type() === 'warning' && m.text().includes('GPU stall due to ReadPixels')) return
             messages.push(m.text())
         })
         page.on('pageerror', (e) => messages.push(e.message))
