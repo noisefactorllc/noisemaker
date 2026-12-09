@@ -492,6 +492,7 @@ export function swapGraph(pipeline, newGraph) {
         return false
     }
     let parkSeq = 0
+    const parkedMrtAttachments = parked ? new Map() : null
     if (parked) {
         backend.destroyTexture = (texId) => {
             if (!previousTextureIds.has(texId) || parked.has(texId)) {
@@ -501,7 +502,6 @@ export function swapGraph(pipeline, newGraph) {
             if (!record) return realDestroyTexture(texId)
             const textureKey = `__swapped_out_${parkSeq++}`
             const fboKeys = new Map()
-            const parkedAttachments = new Map()
             if (fbos) {
                 if (fbos.has(texId)) fboKeys.set(texId, `__swapped_out_${parkSeq++}`)
                 for (const fboId of Array.from(fbos.keys())) {
@@ -513,14 +513,14 @@ export function swapGraph(pipeline, newGraph) {
                     fbos.set(parkedKey, fbos.get(originalKey))
                     fbos.delete(originalKey)
                     if (mrtAttachments?.has(originalKey)) {
-                        parkedAttachments.set(originalKey, mrtAttachments.get(originalKey))
+                        parkedMrtAttachments.set(originalKey, mrtAttachments.get(originalKey))
                         mrtAttachments.delete(originalKey)
                     }
                 }
             }
             backendTextures.set(textureKey, record)
             backendTextures.delete(texId)
-            parked.set(texId, { record, textureKey, fboKeys, parkedAttachments })
+            parked.set(texId, { record, textureKey, fboKeys })
         }
     }
     const restoreParked = () => {
@@ -538,11 +538,13 @@ export function swapGraph(pipeline, newGraph) {
                 const fbo = fbos.get(parkedKey)
                 fbos.delete(parkedKey)
                 if (fbo !== undefined) fbos.set(originalKey, fbo)
-                if (mrtAttachments && entry.parkedAttachments.has(originalKey)) {
-                    mrtAttachments.set(originalKey, entry.parkedAttachments.get(originalKey))
+                if (mrtAttachments && parkedMrtAttachments.has(originalKey)) {
+                    mrtAttachments.set(originalKey, parkedMrtAttachments.get(originalKey))
+                    parkedMrtAttachments.delete(originalKey)
                 }
             }
         }
+        parkedMrtAttachments.clear()
         parked.clear()
     }
     const destroyParked = () => {
@@ -564,6 +566,7 @@ export function swapGraph(pipeline, newGraph) {
             else realDestroyTexture(entry.textureKey)
             for (const parkedKey of entry.fboKeys.values()) realDestroyTexture(parkedKey)
         }
+        parkedMrtAttachments.clear()
         parked.clear()
     }
 
@@ -662,6 +665,7 @@ export function swapGraph(pipeline, newGraph) {
                     for (const parkedKey of entry.fboKeys.values()) fbos.delete(parkedKey)
                 }
             }
+            parkedMrtAttachments.clear()
             parked.clear()
         }
     }
