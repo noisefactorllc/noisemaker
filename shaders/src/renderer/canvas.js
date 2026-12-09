@@ -349,8 +349,8 @@ function formatValueSafely(value) {
 }
 
 /**
- * The message of a caught value: an Error's non-empty message, otherwise the
- * value itself as text. A thrown value need not be an Error.
+ * The message of a caught value: its string `message` as is, even when empty,
+ * otherwise the value itself as text. A thrown value need not be an Error.
  * @param {*} err
  * @returns {string}
  */
@@ -358,7 +358,7 @@ function formatThrownValue(err) {
     try {
         if (err !== null && (typeof err === 'object' || typeof err === 'function')) {
             const message = err.message
-            if (typeof message === 'string' && message.length > 0) return message
+            if (typeof message === 'string') return message
         }
     } catch {
         // A throwing message getter: format the value itself.

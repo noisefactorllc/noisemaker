@@ -697,7 +697,7 @@ function packGLB(gltf, binData) {
   try {
     for (const [value, expected] of [
       [null, 'null'], [undefined, 'undefined'], ['gpu boom', 'gpu boom'], [42, '42'],
-      [Symbol('s'), 'Symbol(s)'], [nullProto, null], [new Error('real'), 'real']
+      [Symbol('s'), 'Symbol(s)'], [nullProto, null], [new Error('real'), 'real'], [new Error(''), '']
     ]) {
       for (const load of ['loadOBJFromString', 'loadGLTFFromString']) {
         const source = load === 'loadOBJFromString' ? objText : buildMinimalGLB()
