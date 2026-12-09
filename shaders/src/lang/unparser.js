@@ -163,12 +163,14 @@ function sceneChildren(node) {
  * Whether a comment is written anywhere inside a node: before one of its
  * entries, after its last entry, or before a link of a chain within it.
  */
-function hasSceneComments(node) {
+function hasSceneComments(node, seen = new Set()) {
+    if (!node || typeof node !== 'object' || seen.has(node)) return false
+    seen.add(node)
     if (commentsAtEnd(node).length) return true
     const children = sceneChildren(node)
     return children.some((child, index) => commentsBefore(child).length > 0 ||
         (node.type === 'Chain' && index > 0 && (child?.leadingComments ?? []).length > 0) ||
-        hasSceneComments(child))
+        hasSceneComments(child, seen))
 }
 
 /**
@@ -192,108 +194,117 @@ function blockLines(entries, container, inner) {
  *   a block (one argument per line); null emits everything inline, which is
  *   what array and object literals outside a scene want.
  */
-function formatSceneAst(node, indent = null) {
+function formatSceneAst(node, indent = null, active = new Set()) {
     if (node === null || node === undefined) return 'null'
+    if (typeof node !== 'object') return String(node)
     // A let binding that reached this arg was inlined by the validator's
     // substitute(), which tags the copy with the name it came from. Emitting
     // the literal instead dissolves the binding the user wrote; the 2D path
     // has honoured this tag all along.
     if (typeof node._varRef === 'string') return node._varRef
-    switch (node.type) {
-        case 'Call': {
-            const positionals = node.args ?? []
-            const keywords = Object.entries(node.kwargs ?? {})
-            if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node).length > 0 &&
-                (SCENE_BLOCK_CALLS.has(node.name) || hasSceneComments(node))) {
-                // Settings first, then children, one per line. Positional and
-                // keyword arguments are stored apart, so their interleaving in
-                // the source is not recoverable; this order reads naturally.
-                // Any other call with a comment inside it is laid out the same
-                // way, because a line comment cannot share a line with code.
-                const inner = `${indent}  `
-                const entries = keywords.map(([key, value]) =>
-                    ({ node: value, text: `${key}: ${formatSceneAst(value, inner)}` }))
-                for (const arg of positionals) {
-                    entries.push({ node: arg, text: formatSceneAst(arg, inner) })
+    if (active.has(node)) {
+        throw new Error('unparse: cyclic scene AST detected')
+    }
+    active.add(node)
+    try {
+        switch (node.type) {
+            case 'Call': {
+                const positionals = node.args ?? []
+                const keywords = Object.entries(node.kwargs ?? {})
+                if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node).length > 0 &&
+                    (SCENE_BLOCK_CALLS.has(node.name) || hasSceneComments(node))) {
+                    // Settings first, then children, one per line. Positional and
+                    // keyword arguments are stored apart, so their interleaving in
+                    // the source is not recoverable; this order reads naturally.
+                    // Any other call with a comment inside it is laid out the same
+                    // way, because a line comment cannot share a line with code.
+                    const inner = `${indent}  `
+                    const entries = keywords.map(([key, value]) =>
+                        ({ node: value, text: `${key}: ${formatSceneAst(value, inner, active)}` }))
+                    for (const arg of positionals) {
+                        entries.push({ node: arg, text: formatSceneAst(arg, inner, active) })
+                    }
+                    return `${node.name}(\n${blockLines(entries, node, inner)}\n${indent})`
                 }
-                return `${node.name}(\n${blockLines(entries, node, inner)}\n${indent})`
+                const parts = positionals.map(arg => formatSceneAst(arg, null, active))
+                for (const [key, value] of keywords) {
+                    parts.push(`${key}: ${formatSceneAst(value, null, active)}`)
+                }
+                return `${node.name}(${parts.join(', ')})`
             }
-            const parts = positionals.map(arg => formatSceneAst(arg))
-            for (const [key, value] of keywords) {
-                parts.push(`${key}: ${formatSceneAst(value)}`)
+            case 'Chain':
+                // A comment before a link of the chain goes on its own line, with
+                // the link on the next.
+                return (node.chain ?? []).map((el, index) => {
+                    const text = formatSceneAst(el, indent, active)
+                    const comments = index > 0 && indent !== null ? (el?.leadingComments ?? []) : []
+                    if (!comments.length) return index > 0 ? `.${text}` : text
+                    const inner = `${indent}  `
+                    return `\n${comments.map(comment => `${inner}${comment}`).join('\n')}\n${inner}.${text}`
+                }).join('')
+            case 'ArrayLiteral': {
+                const elements = node.elements ?? []
+                if (indent !== null && hasSceneComments(node)) {
+                    const inner = `${indent}  `
+                    const entries = elements.map(element => ({ node: element, text: formatSceneAst(element, inner, active) }))
+                    return `[\n${blockLines(entries, node, inner)}\n${indent}]`
+                }
+                return `[${elements.map(element => formatSceneAst(element, null, active)).join(', ')}]`
             }
-            return `${node.name}(${parts.join(', ')})`
+            case 'Object': {
+                const properties = Object.entries(node.properties ?? {})
+                if (indent !== null && hasSceneComments(node)) {
+                    const inner = `${indent}  `
+                    const entries = properties.map(([key, value]) => ({ node: value, text: `${key}: ${formatSceneAst(value, inner, active)}` }))
+                    return `{\n${blockLines(entries, node, inner)}\n${indent}}`
+                }
+                const entries = properties.map(([key, value]) => `${key}: ${formatSceneAst(value, null, active)}`)
+                return `{${entries.join(', ')}}`
+            }
+            case 'Oscillator':
+            case 'Audio':
+            case 'Midi': {
+                // Field order matches the parser's parameter order so the emitted
+                // call reparses to the same node. A comment inside lays the call
+                // out one field per line, each after its comments.
+                const { name, fields } = valueNodeFields(node)
+                if (indent !== null && hasSceneComments(node)) {
+                    const inner = `${indent}  `
+                    const entries = fields.map(([key, value]) => ({ node: value, text: `${key}: ${formatSceneAst(value, inner, active)}` }))
+                    return `${name}(\n${blockLines(entries, node, inner)}\n${indent})`
+                }
+                return `${name}(${fields.map(([key, value]) => `${key}: ${formatSceneAst(value, null, active)}`).join(', ')})`
+            }
+            case 'Member':
+                return (node.path ?? []).join('.')
+            case 'Ident':
+                return node.name
+            case 'OutputRef':
+            case 'VolRef':
+            case 'GeoRef':
+            case 'SourceRef':
+            case 'MeshRef':
+            case 'RgbaRef':
+            case 'VelRef':
+            case 'XyzRef':
+                return node.name
+            case 'String':
+                return formatStringLiteral(node.value)
+            case 'Boolean':
+                return node.value ? 'true' : 'false'
+            case 'Number':
+                return formatNumber(node.value)
+            case 'Color':
+                return formatColorLiteral(node.value)
+            default:
+                // Returning '' here spliced the node out of the emitted source —
+                // `intensity: audio(...)` became `intensity: )` — silently
+                // corrupting the user's program. A loud failure is strictly
+                // better than a mangled round-trip.
+                throw new Error(`unparse: no scene emitter for AST node type '${node.type}'`)
         }
-        case 'Chain':
-            // A comment before a link of the chain goes on its own line, with
-            // the link on the next.
-            return (node.chain ?? []).map((el, index) => {
-                const text = formatSceneAst(el, indent)
-                const comments = index > 0 && indent !== null ? (el.leadingComments ?? []) : []
-                if (!comments.length) return index > 0 ? `.${text}` : text
-                const inner = `${indent}  `
-                return `\n${comments.map(comment => `${inner}${comment}`).join('\n')}\n${inner}.${text}`
-            }).join('')
-        case 'ArrayLiteral': {
-            const elements = node.elements ?? []
-            if (indent !== null && hasSceneComments(node)) {
-                const inner = `${indent}  `
-                const entries = elements.map(element => ({ node: element, text: formatSceneAst(element, inner) }))
-                return `[\n${blockLines(entries, node, inner)}\n${indent}]`
-            }
-            return `[${elements.map(element => formatSceneAst(element)).join(', ')}]`
-        }
-        case 'Object': {
-            const properties = Object.entries(node.properties ?? {})
-            if (indent !== null && hasSceneComments(node)) {
-                const inner = `${indent}  `
-                const entries = properties.map(([key, value]) => ({ node: value, text: `${key}: ${formatSceneAst(value, inner)}` }))
-                return `{\n${blockLines(entries, node, inner)}\n${indent}}`
-            }
-            const entries = properties.map(([key, value]) => `${key}: ${formatSceneAst(value)}`)
-            return `{${entries.join(', ')}}`
-        }
-        case 'Oscillator':
-        case 'Audio':
-        case 'Midi': {
-            // Field order matches the parser's parameter order so the emitted
-            // call reparses to the same node. A comment inside lays the call
-            // out one field per line, each after its comments.
-            const { name, fields } = valueNodeFields(node)
-            if (indent !== null && hasSceneComments(node)) {
-                const inner = `${indent}  `
-                const entries = fields.map(([key, value]) => ({ node: value, text: `${key}: ${formatSceneAst(value, inner)}` }))
-                return `${name}(\n${blockLines(entries, node, inner)}\n${indent})`
-            }
-            return `${name}(${fields.map(([key, value]) => `${key}: ${formatSceneAst(value)}`).join(', ')})`
-        }
-        case 'Member':
-            return (node.path ?? []).join('.')
-        case 'Ident':
-            return node.name
-        case 'OutputRef':
-        case 'VolRef':
-        case 'GeoRef':
-        case 'SourceRef':
-        case 'MeshRef':
-        case 'RgbaRef':
-        case 'VelRef':
-        case 'XyzRef':
-            return node.name
-        case 'String':
-            return formatStringLiteral(node.value)
-        case 'Boolean':
-            return node.value ? 'true' : 'false'
-        case 'Number':
-            return formatNumber(node.value)
-        case 'Color':
-            return formatColorLiteral(node.value)
-        default:
-            // Returning '' here spliced the node out of the emitted source —
-            // `intensity: audio(...)` became `intensity: )` — silently
-            // corrupting the user's program. A loud failure is strictly
-            // better than a mangled round-trip.
-            throw new Error(`unparse: no scene emitter for AST node type '${node.type}'`)
+    } finally {
+        active.delete(node)
     }
 }
 
@@ -523,13 +534,14 @@ function formatStringLiteral(value) {
  * @returns {string} Formatted string representation
  */
 function formatValue(value, spec, options = {}, sourceForm) {
-    // Temporary surfaces represent nested effect chains, not named surfaces.
-    if (value?.kind === 'temp' && options.formatTemp) {
-        return options.formatTemp(value.index)
-    }
-    const { customFormatter, enums = {} } = typeof options === 'function'
+    const safeOptions = typeof options === 'function'
         ? { customFormatter: options } // Legacy: 3rd arg was customFormatter
-        : options
+        : (options && typeof options === 'object' ? options : {})
+    // Temporary surfaces represent nested effect chains, not named surfaces.
+    if (value?.kind === 'temp' && safeOptions.formatTemp) {
+        return safeOptions.formatTemp(value.index)
+    }
+    const { customFormatter, enums = {} } = safeOptions
 
     // Try custom formatter first if provided
     if (customFormatter) {
@@ -560,7 +572,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
     // touched.
     if (sourceForm === 'array' && (Array.isArray(value) || ArrayBuffer.isView(value))) {
         const arr = Array.isArray(value) ? value : Array.from(value)
-        return `[${arr.map(v => formatValue(v, null, options)).join(', ')}]`
+        return `[${arr.map(v => formatValue(v, null, safeOptions)).join(', ')}]`
     }
 
     // Handle variable reference marker - output just the variable name
@@ -575,7 +587,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
     // Arrow-function arguments compile to {fn} objects that keep their
     // parser Func node, which carries the let name when one was used.
     if (value?._ast?.type === 'Func') {
-        return formatLetExpr(value._ast, options)
+        return formatLetExpr(value._ast, safeOptions)
     }
 
     if (typeof value === 'boolean') {
@@ -1500,18 +1512,22 @@ function buildSourceCallEdits(compiled, overrides, options) {
     }
     const visitBranchPlans = (branchPlans) => {
         for (const sub of branchPlans || []) {
-            if (sub.chain) {
+            if (!sub || typeof sub !== 'object') continue
+            if (Array.isArray(sub.chain)) {
                 for (const step of sub.chain) recordStep(step, null, true)
             } else {
                 visitBranchPlans(sub.then)
-                for (const b of sub.elif || []) visitBranchPlans(b.then)
+                for (const b of sub.elif || []) {
+                    if (b && typeof b === 'object') visitBranchPlans(b.then)
+                }
                 visitBranchPlans(sub.else)
             }
         }
     }
     let stepIndex = 0
-    for (const plan of compiled.plans || []) {
-        if (plan.chain) {
+    for (const plan of Array.isArray(compiled?.plans) ? compiled.plans : []) {
+        if (!plan || typeof plan !== 'object') continue
+        if (Array.isArray(plan.chain)) {
             const structured = hasStructure(plan.source)
             for (const step of plan.chain) {
                 recordStep(step, stepIndex, structured)
@@ -1519,7 +1535,9 @@ function buildSourceCallEdits(compiled, overrides, options) {
             }
         } else {
             visitBranchPlans(plan.then)
-            for (const b of plan.elif || []) visitBranchPlans(b.then)
+            for (const b of plan.elif || []) {
+                if (b && typeof b === 'object') visitBranchPlans(b.then)
+            }
             visitBranchPlans(plan.else)
         }
     }
@@ -1749,13 +1767,17 @@ function unparseControlFlow(plan, searchNamespaces, options) {
  * @returns {string} Complete DSL source
  */
 export function unparse(compiled, overrides = {}, options = {}) {
+    if (!compiled || typeof compiled !== 'object') return ''
+    const safeOverrides = (overrides && typeof overrides === 'object') ? overrides : {}
+    const rawOptions = (options && typeof options === 'object') ? options : {}
+    overrides = safeOverrides
     // Ensure enum definitions are available for formatting
-    const visibleLets = new Set(options.visibleLets)
+    const visibleLets = new Set(rawOptions.visibleLets)
     // In a program that draws, an element from a let draws under the let's
     // key, so a save writes each use of a let by name: written inline, it
     // would draw as an element of the body.
-    const keepLetNames = options.keepLetNames ?? programDraws(compiled)
-    options = { ...options, enums: options.enums || stdEnums, visibleLets, keepLetNames }
+    const keepLetNames = rawOptions.keepLetNames ?? programDraws(compiled)
+    options = { ...rawOptions, enums: rawOptions.enums || stdEnums, visibleLets, keepLetNames }
     const sourceCallEdits = buildSourceCallEdits(compiled, overrides, options)
     if (sourceCallEdits.size > 0) {
         options = { ...options, sourceCallEdits }
@@ -1794,11 +1816,14 @@ export function unparse(compiled, overrides = {}, options = {}) {
     // plan that followed it in the source. A let's `planIndex` points into
     // `compiled.planOrder`, the plans in source order. Without them, every
     // let comes before the plans.
-    const plans = compiled.plans || []
-    const planOrder = compiled.planOrder || plans
+    const plans = Array.isArray(compiled.plans) ? compiled.plans : []
+    const planOrder = Array.isArray(compiled.planOrder) ? compiled.planOrder : plans
     const remaining = new Set(plans)
     const varsBefore = new Map()
-    const declarations = [...(compiled.vars || []), ...(compiled.parts || [])]
+    const declarations = [
+        ...(Array.isArray(compiled.vars) ? compiled.vars : []),
+        ...(Array.isArray(compiled.parts) ? compiled.parts : [])
+    ].filter(v => v && typeof v === 'object')
         .sort((a, b) => (a.planIndex ?? 0) - (b.planIndex ?? 0))
     const placeAt = (planIndex) => {
         if (plans.length === 0) return 0
@@ -1860,13 +1885,14 @@ export function unparse(compiled, overrides = {}, options = {}) {
     for (let planIndex = 0; planIndex < plans.length; planIndex++) {
         const plan = plans[planIndex]
         if (planIndex > 0) emitVars(planIndex)
+        if (!plan || typeof plan !== 'object') continue
         if (hasStructure(plan.source)) {
             lines.push(formatSourceStatement(plan.source, options))
             if (planIndex < plans.length - 1) lines.push('')
-            globalStepIndex += plan.chain?.length || 0
+            globalStepIndex += Array.isArray(plan.chain) ? plan.chain.length : 0
             continue
         }
-        if (!plan.chain) {
+        if (!Array.isArray(plan.chain)) {
             if (plan.type === 'VarAssign') visibleLets.add(plan.name)
             const statement = unparseControlFlow(plan, searchNamespaces, options)
             if (statement !== null) {
@@ -1879,9 +1905,14 @@ export function unparse(compiled, overrides = {}, options = {}) {
 
         // The compiler flattens inline surface producers into the plan. Rebuild
         // those dependency chains as arguments, retaining each producer's edits.
-        const stepsByTemp = new Map(plan.chain.map((step, index) => [step.temp, {
-            step, override: overrides[globalStepIndex + index] || {}
-        }]))
+        const stepsByTemp = new Map()
+        for (let index = 0; index < plan.chain.length; index++) {
+            const step = plan.chain[index]
+            if (!step || typeof step !== 'object') continue
+            stepsByTemp.set(step.temp, {
+                step, override: overrides[globalStepIndex + index] || {}
+            })
+        }
         const collectDependencies = (index, collected) => {
             if (collected.has(index)) return
             const entry = stepsByTemp.get(index)
@@ -1949,6 +1980,10 @@ export function unparse(compiled, overrides = {}, options = {}) {
         let inSubchain = false  // Track subchain context for proper indentation
 
         for (const step of plan.chain) {
+            if (!step || typeof step !== 'object') {
+                globalStepIndex++
+                continue
+            }
             if (inlineTemps.has(step.temp)) {
                 globalStepIndex++
                 continue

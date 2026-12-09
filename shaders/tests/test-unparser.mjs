@@ -3,7 +3,7 @@
  * Run with: node --input-type=module shaders/tests/test-unparser.mjs
  */
 
-import { unparse, applyParameterUpdates } from '../src/lang/unparser.js';
+import { unparse, applyParameterUpdates, formatValue } from '../src/lang/unparser.js';
 import assert from 'node:assert/strict';
 import { compile } from '../src/lang/index.js';
 import { ops, registerOp } from '../src/lang/ops.js';
@@ -1124,6 +1124,47 @@ test('unparse preserves prototype-named arguments and ignores prototype properti
     assertIncludes(withProtoEnum, 'mode: 0', 'inherited enum path must not resolve prototype properties');
     assertNotIncludes(withProtoEnum, 'badName', 'inherited enum entry must not leak');
     assertIncludes(withProtoEnum, 'protoMode: 0', 'prototype enum path must leave numeric value intact');
+});
+
+test('unparse and formatValue handle null compiled, overrides, options, and plans and reject cyclic scene ASTs cleanly', () => {
+    assertEqual(unparse(null), '', 'unparse(null) returns empty string');
+    assertEqual(unparse(undefined), '', 'unparse(undefined) returns empty string');
+
+    const withNullOverrides = unparse({ plans: [{ chain: [{ op: 'user.x', temp: 0, args: {} }] }] }, null);
+    assertIncludes(withNullOverrides, 'user.x()', 'unparse(compiled, null) normalizes null overrides');
+
+    const withNullOptions = unparse({ plans: [] }, {}, null);
+    assertEqual(withNullOptions, '', 'unparse(compiled, {}, null) normalizes null options');
+
+    const withNullPlans = unparse({
+        plans: [null, undefined, { chain: [null, { op: 'user.x', temp: 0, args: {} }] }]
+    }, null, null);
+    assertIncludes(withNullPlans, 'user.x()', 'unparse skips null plan and step entries');
+
+    assertEqual(formatValue(1, { type: 'float' }, null), '1', 'formatValue(..., null) normalizes null options');
+
+    // Cyclic scene AST throws a descriptive Error rather than RangeError stack overflow
+    const cyc = { type: 'Call', name: 'scene', args: [] };
+    cyc.args.push(cyc);
+    let caught = null;
+    try {
+        unparse({ plans: [{ chain: [{ op: '_scene.scene', scene: true, args: { _ast: cyc } }] }] });
+    } catch (err) {
+        caught = err;
+    }
+    assert.ok(caught instanceof Error, 'cyclic scene AST must throw an Error');
+    assert.ok(!(caught instanceof RangeError), `cyclic scene AST must not overflow stack, got ${caught}`);
+    assertIncludes(caught.message, 'cyclic', 'cyclic scene AST error message should describe cycle');
+
+    // Non-cyclic shared AST node (DAG) inside scene() still formats cleanly without false cycle error
+    const sharedNum = { type: 'Number', value: 1 };
+    const sharedScene = {
+        type: 'Call',
+        name: 'scene',
+        args: [{ type: 'Call', name: 'mesh', args: [{ type: 'String', value: 'box' }], kwargs: { pos: { type: 'ArrayLiteral', elements: [sharedNum, sharedNum, sharedNum] } } }]
+    };
+    const dagOut = unparse({ plans: [{ chain: [{ op: '_scene.scene', scene: true, args: { _ast: sharedScene } }] }] });
+    assertIncludes(dagOut, '[1, 1, 1]', 'non-cyclic shared scene AST nodes must format normally');
 });
 
 // Summary
