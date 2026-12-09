@@ -636,3 +636,81 @@ test('dynamic definition corpus: every tracked effect validates with explicit de
     assert.equal(failures.length, 0, 'every tracked definition must validate cleanly')
     assert.equal(passed, expected)
 })
+
+test('GAP-285: validator never throws on cyclic enabledBy, cyclic/BigInt feature, Symbol/null-proto enum values, or string textures', () => {
+    // 1. Cyclic enabledBy via not and and/or produces a cycle diagnostic without throwing; shared DAG stays valid.
+    const cycNot = {}
+    cycNot.not = cycNot
+    const defCycNot = validDefinition()
+    defCycNot.globals.amount.ui.enabledBy = cycNot
+    const errCycNot = validate(defCycNot)
+    assert.ok(errCycNot.some(e => /cycle/i.test(e)), `expected cycle diagnostic, got: ${errCycNot.join(' | ')}`)
+
+    const cycA = {}
+    const cycB = { or: [cycA] }
+    cycA.and = [cycB]
+    const defCycAnd = validDefinition()
+    defCycAnd.globals.amount.ui.enabledBy = cycA
+    const errCycAnd = validate(defCycAnd)
+    assert.ok(errCycAnd.some(e => /cycle/i.test(e)), `expected cycle diagnostic, got: ${errCycAnd.join(' | ')}`)
+
+    const sharedCond = { param: 'mode', eq: 1 }
+    const defDag = validDefinition()
+    defDag.globals.amount.ui.enabledBy = { or: [sharedCond, sharedCond] }
+    assert.deepEqual(validate(defDag), [])
+
+    // 2. Cyclic, BigInt, Symbol, and null-prototype feature values diagnose cleanly without throwing.
+    const cycFeat = {}
+    cycFeat.self = cycFeat
+    for (const badFeature of [cycFeat, 1n, Symbol('feat'), Object.create(null)]) {
+        const def = validDefinition()
+        def.feature = badFeature
+        const errs = validate(def)
+        assert.ok(errs.some(e => /"feature"/.test(e)), `expected feature diagnostic for ${typeof badFeature}`)
+    }
+
+    // 3. Symbol and null-prototype values across control, type, format, filter, pass.type, pass.drawMode, unset default, cooperatingGroups role.
+    for (const badVal of [Symbol('bad'), Object.create(null)]) {
+        const d1 = validDefinition()
+        d1.globals.amount.ui.control = badVal
+        assert.ok(validate(d1).some(e => /unknown control/.test(e)))
+
+        const d2 = validDefinition()
+        d2.globals.amount.type = badVal
+        assert.ok(validate(d2).some(e => /Unknown type/.test(e)))
+
+        const d3 = validDefinition()
+        d3.textures = { work: { width: 8, height: 8, format: badVal } }
+        assert.ok(validate(d3).some(e => /unknown format/.test(e)))
+
+        const d4 = validDefinition()
+        d4.textures3d = { vol: { width: 8, height: 8, depth: 8, filter: badVal } }
+        assert.ok(validate(d4).some(e => /unknown filter/.test(e)))
+
+        const d5 = validDefinition()
+        d5.passes[0].type = badVal
+        assert.ok(validate(d5).some(e => /unknown pass type/.test(e)))
+
+        const d6 = validDefinition()
+        d6.passes[0].drawMode = badVal
+        assert.ok(validate(d6).some(e => /unknown drawMode/.test(e)))
+
+        const d7 = validDefinition()
+        d7.globals.texIn = { type: 'surface', default: badVal, unset: 'black' }
+        assert.ok(validate(d7).some(e => /unset "black"/.test(e)))
+
+        const d8 = validDefinition()
+        d8.cooperatingGroups = [{ group: 'grp', role: 'emitter', resources: { global_state: badVal } }]
+        assert.ok(validate(d8).some(e => /global_state/.test(e)))
+    }
+
+    // 4. Non-object string textures/textures3d must not register numeric string indices as declared textures.
+    const dStrTex = validDefinition()
+    dStrTex.textures = 'abc'
+    dStrTex.textures3d = 'xyz'
+    dStrTex.passes[0].inputs = { src: '0' }
+    dStrTex.passes[0].outputs = { color: '1' }
+    const strTexErrs = validate(dStrTex)
+    assert.ok(strTexErrs.some(e => /inputs\['src'\] references unsupported texture '0'/.test(e)), strTexErrs.join(' | '))
+    assert.ok(strTexErrs.some(e => /outputs\['color'\] references unsupported output '1'/.test(e)), strTexErrs.join(' | '))
+})

@@ -64,6 +64,32 @@ function isFiniteNumber(value) {
     return typeof value === 'number' && Number.isFinite(value)
 }
 
+function formatDiagnosticValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') {
+        return String(value)
+    }
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
+function formatFeatureValue(value) {
+    if (typeof value === 'bigint') return `${value}n`
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        const json = JSON.stringify(value)
+        if (json !== undefined) return json
+    } catch {
+        // Fall through to safe string representation for circular or non-serializable objects.
+    }
+    return formatDiagnosticValue(value)
+}
+
 /**
  * Resolve a std enum path. Returns { kind: 'table' | 'leaf', ... } or null.
  */
@@ -323,9 +349,9 @@ function checkLayoutConflicts(entries, errors, label) {
             if (a.slot !== b.slot) continue
             const overlap = [...a.components].some(c => b.components.includes(c))
             if (a.components === b.components) {
-                errors.push(`${label}: duplicate layout entries '${a.name}' and '${b.name}' claim slot ${a.slot} components '${a.components}'`)
+                errors.push(`${label}: duplicate layout entries '${formatDiagnosticValue(a.name)}' and '${formatDiagnosticValue(b.name)}' claim slot ${a.slot} components '${a.components}'`)
             } else if (overlap) {
-                errors.push(`${label}: layout conflict at slot ${a.slot}: '${a.name}' (${a.components}) overlaps '${b.name}' (${b.components})`)
+                errors.push(`${label}: layout conflict at slot ${a.slot}: '${formatDiagnosticValue(a.name)}' (${a.components}) overlaps '${formatDiagnosticValue(b.name)}' (${b.components})`)
             }
         }
     }
@@ -336,7 +362,7 @@ function checkLayoutConflicts(entries, errors, label) {
  * {and: [...]}/{or: [...]} groups, or {not: condition}. References must name
  * declared globals.
  */
-function validateEnabledBy(cond, errors, label, context) {
+function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
     if (typeof cond === 'string') {
         if (!context.globalKeys.has(cond)) {
             errors.push(`${label}: enabledBy references unknown global '${cond}'`)
@@ -347,52 +373,61 @@ function validateEnabledBy(cond, errors, label, context) {
         errors.push(`${label}: "enabledBy" must be a global name or condition object`)
         return
     }
-    if (cond.not !== undefined) {
-        for (const key of Object.keys(cond)) {
-            if (key !== 'not') errors.push(`${label}: unknown enabledBy field '${key}'`)
-        }
-        validateEnabledBy(cond.not, errors, label, context)
+    if (visited.has(cond)) {
+        errors.push(`${label}: "enabledBy" contains a cycle`)
         return
     }
-    if (cond.and !== undefined || cond.or !== undefined) {
-        for (const key of Object.keys(cond)) {
-            if (key !== 'and' && key !== 'or') {
-                errors.push(`${label}: unknown enabledBy field '${key}'`)
+    visited.add(cond)
+    try {
+        if (cond.not !== undefined) {
+            for (const key of Object.keys(cond)) {
+                if (key !== 'not') errors.push(`${label}: unknown enabledBy field '${key}'`)
             }
+            validateEnabledBy(cond.not, errors, label, context, visited)
+            return
         }
-        for (const branch of ['and', 'or']) {
-            if (cond[branch] !== undefined) {
-                if (!Array.isArray(cond[branch])) {
-                    errors.push(`${label}: "enabledBy.${branch}" must be an array`)
-                } else {
-                    for (const sub of cond[branch]) {
-                        validateEnabledBy(sub, errors, label, context)
+        if (cond.and !== undefined || cond.or !== undefined) {
+            for (const key of Object.keys(cond)) {
+                if (key !== 'and' && key !== 'or') {
+                    errors.push(`${label}: unknown enabledBy field '${key}'`)
+                }
+            }
+            for (const branch of ['and', 'or']) {
+                if (cond[branch] !== undefined) {
+                    if (!Array.isArray(cond[branch])) {
+                        errors.push(`${label}: "enabledBy.${branch}" must be an array`)
+                    } else {
+                        for (const sub of cond[branch]) {
+                            validateEnabledBy(sub, errors, label, context, visited)
+                        }
                     }
                 }
             }
+            return
         }
-        return
-    }
-    for (const key of Object.keys(cond)) {
-        if (key !== 'param' && !ENABLED_BY_OPS.includes(key)) {
-            errors.push(`${label}: unknown enabledBy field '${key}'`)
+        for (const key of Object.keys(cond)) {
+            if (key !== 'param' && !ENABLED_BY_OPS.includes(key)) {
+                errors.push(`${label}: unknown enabledBy field '${key}'`)
+            }
         }
-    }
-    if (typeof cond.param !== 'string' || !cond.param) {
-        errors.push(`${label}: "enabledBy" requires a "param" string`)
-        return
-    }
-    if (!context.globalKeys.has(cond.param)) {
-        errors.push(`${label}: enabledBy references unknown global '${cond.param}'`)
-    }
-    if (!ENABLED_BY_OPS.some(op => cond[op] !== undefined)) {
-        errors.push(`${label}: "enabledBy" requires one of eq/neq/lt/gt/in/notIn`)
-    }
-    if (cond.in !== undefined && !Array.isArray(cond.in)) {
-        errors.push(`${label}: "enabledBy.in" must be an array`)
-    }
-    if (cond.notIn !== undefined && !Array.isArray(cond.notIn)) {
-        errors.push(`${label}: "enabledBy.notIn" must be an array`)
+        if (typeof cond.param !== 'string' || !cond.param) {
+            errors.push(`${label}: "enabledBy" requires a "param" string`)
+            return
+        }
+        if (!context.globalKeys.has(cond.param)) {
+            errors.push(`${label}: enabledBy references unknown global '${cond.param}'`)
+        }
+        if (!ENABLED_BY_OPS.some(op => cond[op] !== undefined)) {
+            errors.push(`${label}: "enabledBy" requires one of eq/neq/lt/gt/in/notIn`)
+        }
+        if (cond.in !== undefined && !Array.isArray(cond.in)) {
+            errors.push(`${label}: "enabledBy.in" must be an array`)
+        }
+        if (cond.notIn !== undefined && !Array.isArray(cond.notIn)) {
+            errors.push(`${label}: "enabledBy.notIn" must be an array`)
+        }
+    } finally {
+        visited.delete(cond)
     }
 }
 
@@ -410,7 +445,7 @@ function validateUi(ui, errors, label, context) {
         errors.push(`${label}: "label" must be a non-empty string`)
     }
     if (ui.control !== undefined && ui.control !== false && !UI_CONTROLS.includes(ui.control)) {
-        errors.push(`${label}: unknown control '${ui.control}'`)
+        errors.push(`${label}: unknown control '${formatDiagnosticValue(ui.control)}'`)
     }
     if (ui.category !== undefined && (typeof ui.category !== 'string' || !ui.category)) {
         errors.push(`${label}: "category" must be a non-empty string`)
@@ -684,7 +719,7 @@ function validateGlobals(globals, errors, context) {
         if (!spec.type) {
             errors.push(`${label}: Missing "type"`)
         } else if (typeof spec.type !== 'string' || !GLOBAL_TYPES.includes(spec.type)) {
-            errors.push(`${label}: Unknown type '${String(spec.type)}'`)
+            errors.push(`${label}: Unknown type '${formatDiagnosticValue(spec.type)}'`)
         }
 
         if (spec.default !== undefined) {
@@ -744,7 +779,7 @@ function validateGlobals(globals, errors, context) {
                 }
             } else if (spec.unset === 'black' || spec.unset === 'own') {
                 if (spec.default !== undefined && spec.default !== 'none') {
-                    errors.push(`${label}: unset "${spec.unset}" requires default "none" (got '${String(spec.default)}')`)
+                    errors.push(`${label}: unset "${spec.unset}" requires default "none" (got '${formatDiagnosticValue(spec.default)}')`)
                 }
             } else if (spec.unset === 'chain') {
                 const directChain = spec.default === 'inputTex'
@@ -837,7 +872,7 @@ function validateTextureMap(textures, errors, containerName) {
         }
         if (spec.format !== undefined) {
             if (typeof spec.format !== 'string' || !FORMATS.includes(spec.format)) {
-                errors.push(`${label}: unknown format '${spec.format}'`)
+                errors.push(`${label}: unknown format '${formatDiagnosticValue(spec.format)}'`)
             }
         }
         if (spec.is3D !== undefined && typeof spec.is3D !== 'boolean') {
@@ -847,7 +882,7 @@ function validateTextureMap(textures, errors, containerName) {
             if (containerName !== 'textures3d') {
                 errors.push(`${label}: "filter" is only supported on 3D texture specs ("textures3d")`)
             } else if (!TEXTURE_FILTERS.includes(spec.filter)) {
-                errors.push(`${label}: unknown filter '${spec.filter}' (expected 'nearest' or 'linear')`)
+                errors.push(`${label}: unknown filter '${formatDiagnosticValue(spec.filter)}' (expected 'nearest' or 'linear')`)
             }
         }
         if (spec.mipmaps !== undefined) {
@@ -895,10 +930,10 @@ function validatePass(source, pass, index, errors, context) {
         errors.push(`${label}: "entryPoint" must be a non-empty string`)
     }
     if (pass.type !== undefined && !PASS_TYPES.includes(pass.type)) {
-        errors.push(`${label}: unknown pass type '${pass.type}'`)
+        errors.push(`${label}: unknown pass type '${formatDiagnosticValue(pass.type)}'`)
     }
     if (pass.drawMode !== undefined && !DRAW_MODES.includes(pass.drawMode)) {
-        errors.push(`${label}: unknown drawMode '${pass.drawMode}'`)
+        errors.push(`${label}: unknown drawMode '${formatDiagnosticValue(pass.drawMode)}'`)
     }
     if (pass.drawBuffers !== undefined &&
         (!Number.isInteger(pass.drawBuffers) || pass.drawBuffers < 1)) {
@@ -1053,8 +1088,8 @@ function validatePass(source, pass, index, errors, context) {
     }
 
     const declaredTextures = new Set([
-        ...Object.keys(source.textures || {}),
-        ...Object.keys(source.textures3d || {})
+        ...(isObj(source.textures) ? Object.keys(source.textures) : []),
+        ...(isObj(source.textures3d) ? Object.keys(source.textures3d) : [])
     ])
 
     if (pass.inputs !== undefined) {
@@ -1163,7 +1198,7 @@ export function validateEffectDefinition(def) {
         errors.push('"description" must be a string')
     }
     if (source.feature !== undefined && !(typeof source.feature === 'string' && Object.hasOwn(FEATURES, source.feature))) {
-        errors.push(`"feature" must be a feature ID of the stability registry, got ${JSON.stringify(source.feature)}`)
+        errors.push(`"feature" must be a feature ID of the stability registry, got ${formatFeatureValue(source.feature)}`)
     }
     if (source.tags !== undefined) {
         if (!Array.isArray(source.tags)) {
@@ -1278,7 +1313,7 @@ export function validateEffectDefinition(def) {
                             errors.push(`${label}: resource '${texName}' must be a global_* texture name`)
                         }
                         if (!COOPERATING_RESOURCE_ROLES.includes(access)) {
-                            errors.push(`${label}: resource '${texName}' role '${String(access)}' must be one of ${COOPERATING_RESOURCE_ROLES.join(', ')}`)
+                            errors.push(`${label}: resource '${texName}' role '${formatDiagnosticValue(access)}' must be one of ${COOPERATING_RESOURCE_ROLES.join(', ')}`)
                         }
                     }
                 }
