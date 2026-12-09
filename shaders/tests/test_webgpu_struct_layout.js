@@ -222,5 +222,143 @@ struct SelfRef { selfField: SelfRef, x: vec4f }
         'cyclic struct references must terminate safely without stack overflow')
 })
 
+test('getBindingStructLayout and packBindingStruct pack signed and unsigned integer vectors accurately', () => {
+    const wgsl = `
+struct IntVecs {
+    signed4: vec4<i32>,
+    unsigned4: vec4<u32>,
+    signed2: vec2i,
+    unsigned3: vec3u,
+    uScalar: u32,
+}
+`
+    const b = backend()
+    const layout = b.getBindingStructLayout(programWith(wgsl), 'IntVecs')
+    assert.ok(layout, 'integer vector struct must lay out cleanly')
+    assert.strictEqual(layout.entries.find(e => e.name === 'signed4').kind, 'i32s')
+    assert.strictEqual(layout.entries.find(e => e.name === 'unsigned4').kind, 'u32s')
+    assert.strictEqual(layout.entries.find(e => e.name === 'signed2').kind, 'i32s')
+    assert.strictEqual(layout.entries.find(e => e.name === 'unsigned3').kind, 'u32s')
+    assert.strictEqual(layout.entries.find(e => e.name === 'uScalar').kind, 'u32')
+
+    const packed = b.packBindingStruct(layout, {
+        signed4: [-1, 2, -3, 4],
+        unsigned4: [0, 1, 2, 0xffffffff],
+        signed2: [-10, 20],
+        unsigned3: [7, 8, 9],
+        uScalar: 0x80000001
+    })
+    const dv = new DataView(packed.buffer, packed.byteOffset, packed.byteLength)
+    const s4 = layout.entries.find(e => e.name === 'signed4').offset
+    const u4 = layout.entries.find(e => e.name === 'unsigned4').offset
+    const s2 = layout.entries.find(e => e.name === 'signed2').offset
+    const u3 = layout.entries.find(e => e.name === 'unsigned3').offset
+    const us = layout.entries.find(e => e.name === 'uScalar').offset
+
+    assert.deepStrictEqual(
+        [dv.getInt32(s4, true), dv.getInt32(s4 + 4, true), dv.getInt32(s4 + 8, true), dv.getInt32(s4 + 12, true)],
+        [-1, 2, -3, 4],
+        'vec4<i32> must pack as little-endian int32 values'
+    )
+    assert.deepStrictEqual(
+        [dv.getUint32(u4, true), dv.getUint32(u4 + 4, true), dv.getUint32(u4 + 8, true), dv.getUint32(u4 + 12, true)],
+        [0, 1, 2, 0xffffffff],
+        'vec4<u32> must pack as little-endian uint32 values'
+    )
+    assert.deepStrictEqual([dv.getInt32(s2, true), dv.getInt32(s2 + 4, true)], [-10, 20])
+    assert.deepStrictEqual([dv.getUint32(u3, true), dv.getUint32(u3 + 4, true), dv.getUint32(u3 + 8, true)], [7, 8, 9])
+    assert.strictEqual(dv.getUint32(us, true), 0x80000001)
+})
+
+test('getBindingStructLayout and packBindingStruct size and pack matrix arrays with exact strides', () => {
+    const wgslMat4 = `
+struct TestParams {
+    grid: vec4<i32>,
+    mats: array<mat4x4f, 2>,
+}
+`
+    const b = backend()
+    const layout4 = b.getBindingStructLayout(programWith(wgslMat4), 'TestParams')
+    assert.ok(layout4, 'mat4x4 array struct must lay out')
+    assert.strictEqual(layout4.structSize, 144, 'grid (16) + 2 * mat4x4f (128) = 144')
+    const m0 = layout4.entries.find(e => e.name === 'mats[0]')
+    const m1 = layout4.entries.find(e => e.name === 'mats[1]')
+    assert.strictEqual(m0.offset, 16)
+    assert.strictEqual(m0.count, 16)
+    assert.strictEqual(m1.offset, 80)
+    assert.strictEqual(m1.count, 16)
+
+    const matA = Array.from({ length: 16 }, (_, i) => i + 1)
+    const matB = Array.from({ length: 16 }, (_, i) => (i + 1) * 10)
+    const packed4 = b.packBindingStruct(layout4, { grid: [1, 2, 3, 4], 'mats[0]': matA, 'mats[1]': matB })
+    const dv4 = new DataView(packed4.buffer, packed4.byteOffset, packed4.byteLength)
+    assert.strictEqual(dv4.getInt32(0, true), 1)
+    assert.strictEqual(dv4.getFloat32(16 + 15 * 4, true), 16)
+    assert.strictEqual(dv4.getFloat32(80, true), 10)
+    assert.strictEqual(dv4.getFloat32(80 + 15 * 4, true), 160)
+
+    const wgslMat3 = `
+struct Mat3Params {
+    mats: array<mat3x3f, 2>,
+}
+`
+    const layout3 = b.getBindingStructLayout(programWith(wgslMat3), 'Mat3Params')
+    assert.ok(layout3, 'mat3x3 array struct must lay out')
+    assert.strictEqual(layout3.structSize, 96, '2 * mat3x3f (48 each) = 96')
+    assert.strictEqual(layout3.entries[0].offset, 0)
+    assert.strictEqual(layout3.entries[0].count, 12)
+    assert.strictEqual(layout3.entries[1].offset, 48)
+    assert.strictEqual(layout3.entries[1].count, 12)
+
+    const packed3 = b.packBindingStruct(layout3, { 'mats[1]': [1, 2, 3, 4, 5, 6, 7, 8, 9] })
+    const dv3 = new DataView(packed3.buffer, packed3.byteOffset, packed3.byteLength)
+    assert.strictEqual(dv3.getFloat32(48 + 0, true), 1)
+    assert.strictEqual(dv3.getFloat32(48 + 12, true), 0, 'column 0 padding slot must stay 0')
+    assert.strictEqual(dv3.getFloat32(48 + 16, true), 4)
+    assert.strictEqual(dv3.getFloat32(48 + 40, true), 9)
+})
+
+test('getBindingStructLayout resolves direct nested structs and rejects cyclic structs safely', () => {
+    const wgsl = `
+struct Light {
+    pos: vec4f,
+    color: vec4f,
+}
+struct SceneLights {
+    count: i32,
+    primary: Light,
+    tail: f32,
+}
+`
+    const b = backend()
+    const layout = b.getBindingStructLayout(programWith(wgsl), 'SceneLights')
+    assert.ok(layout, 'direct nested struct must lay out cleanly')
+    assert.deepStrictEqual(entryNames(layout), ['count', 'primary.pos', 'primary.color', 'tail'])
+    assert.strictEqual(layout.entries.find(e => e.name === 'count').offset, 0)
+    assert.strictEqual(layout.entries.find(e => e.name === 'primary.pos').offset, 16)
+    assert.strictEqual(layout.entries.find(e => e.name === 'primary.color').offset, 32)
+    assert.strictEqual(layout.entries.find(e => e.name === 'tail').offset, 48)
+    assert.strictEqual(layout.structSize, 64)
+
+    const packed = b.packBindingStruct(layout, {
+        count: 3,
+        'primary.pos': [1, 2, 3, 1],
+        'primary.color': [0.5, 0.25, 0.75, 1],
+        tail: 9.5
+    })
+    const dv = new DataView(packed.buffer, packed.byteOffset, packed.byteLength)
+    assert.strictEqual(dv.getInt32(0, true), 3)
+    assert.strictEqual(dv.getFloat32(16, true), 1)
+    assert.strictEqual(dv.getFloat32(32 + 4, true), 0.25)
+    assert.strictEqual(dv.getFloat32(48, true), 9.5)
+
+    const cycWgsl = 'struct Cycle { selfRef: Cycle, x: f32 }'
+    let cycLayout
+    captureWarnings(() => {
+        cycLayout = b.getBindingStructLayout(programWith(cycWgsl), 'Cycle')
+    })
+    assert.strictEqual(cycLayout, null, 'cyclic struct must bail to null without stack overflow')
+})
+
 console.log(`\nWebGPU struct layout: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

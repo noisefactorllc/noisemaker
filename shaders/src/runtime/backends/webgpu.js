@@ -2087,7 +2087,7 @@ export class WebGPUBackend extends Backend {
             console.warn(`[webgpu] uniform struct '${typeDecl}' is not declared in this program's WGSL; ` +
                 'falling back to the shared program-wide uniform buffer, which cannot represent scene structs')
         } else {
-            layout = this._layoutStructBody(structBody, structSource, '')
+            layout = this._layoutStructBody(structBody, structSource, '', new Set([typeDecl]))
             if (!layout) {
                 console.warn(`[webgpu] uniform struct '${typeDecl}' is declared but could not be laid out ` +
                     '(unresolvable member type); falling back to the shared program-wide uniform buffer, ' +
@@ -2099,8 +2099,8 @@ export class WebGPUBackend extends Backend {
     }
 
     /** @private Recursive worker for getBindingStructLayout. */
-    _layoutStructBody(body, source, prefix) {
-        const cleaned = body.replace(/\/\/[^\n]*/g, '')
+    _layoutStructBody(body, source, prefix, visiting = new Set()) {
+        const cleaned = stripWgslComments(body)
         // Split fields at top-level commas (commas inside <> must not split)
         const fields = []
         let depth = 0, start = 0
@@ -2117,9 +2117,35 @@ export class WebGPUBackend extends Backend {
         const tail = cleaned.slice(start).trim()
         if (tail) fields.push(tail)
 
-        const SCALARS = { f32: ['f32', 4, 4], i32: ['i32', 4, 4], u32: ['i32', 4, 4], bool: ['i32', 4, 4] }
+        const SCALARS = {
+            f32: ['f32', 4, 4],
+            i32: ['i32', 4, 4],
+            u32: ['u32', 4, 4],
+            bool: ['i32', 4, 4]
+        }
         const VECS = { vec2: [8, 8, 2], vec3: [12, 16, 3], vec4: [16, 16, 4] }
         const MATS = { mat3x3: [48, 16, 12], mat4x4: [64, 16, 16] }
+        const resolvePrimitive = (expr) => {
+            if (SCALARS[expr]) {
+                const [kind, size, align] = SCALARS[expr]
+                return { kind, size, align, count: 1 }
+            }
+            const vecMatch = /^(vec[234])(?:<(f32|i32|u32)>|(f|i|u))$/.exec(expr)
+            if (vecMatch && VECS[vecMatch[1]]) {
+                const [size, align, count] = VECS[vecMatch[1]]
+                const elem = vecMatch[2] || vecMatch[3]
+                const kind = elem === 'i32' || elem === 'i'
+                    ? 'i32s'
+                    : (elem === 'u32' || elem === 'u' ? 'u32s' : 'floats')
+                return { kind, size, align, count }
+            }
+            const matMatch = /^(mat[34]x[34])(?:<f32>|f)$/.exec(expr)
+            if (matMatch && MATS[matMatch[1]]) {
+                const [size, align, count] = MATS[matMatch[1]]
+                return { kind: 'floats', size, align, count }
+            }
+            return null
+        }
 
         const entries = []
         let offset = 0
@@ -2136,10 +2162,14 @@ export class WebGPUBackend extends Backend {
             if (arrayMatch) {
                 const elemType = arrayMatch[1]
                 const count = parseInt(arrayMatch[2], 10)
-                // Resolve element: scalar/vec stride 16, or a nested struct
-                const elemBody = extractWgslStructBody(source, elemType)
+                // Resolve element: nested struct, or scalar/vector/matrix with 16-byte uniform stride
+                const elemBody = /^[A-Za-z_]\w*$/.test(elemType) && !visiting.has(elemType)
+                    ? extractWgslStructBody(source, elemType)
+                    : null
                 if (elemBody !== null) {
-                    const elemLayout = this._layoutStructBody(elemBody, source, '')
+                    const nextVisiting = new Set(visiting)
+                    nextVisiting.add(elemType)
+                    const elemLayout = this._layoutStructBody(elemBody, source, '', nextVisiting)
                     if (!elemLayout) return null
                     // Array element stride rounds up to 16
                     const stride = Math.ceil(elemLayout.structSize / 16) * 16
@@ -2160,43 +2190,63 @@ export class WebGPUBackend extends Backend {
                     maxAlign = Math.max(maxAlign, 16)
                     continue
                 }
-                // Array of scalars/vectors: stride 16 per uniform rules
+                const elemPrim = resolvePrimitive(elemType)
+                if (!elemPrim) return null
+                const stride = Math.ceil(elemPrim.size / 16) * 16
                 offset = Math.ceil(offset / 16) * 16
                 if (!isPad) {
                     for (let i = 0; i < count; i++) {
-                        entries.push({ name: `${prefix}${name}[${i}]`, offset: offset + i * 16, kind: 'floats', count: 4 })
+                        entries.push({
+                            name: `${prefix}${name}[${i}]`,
+                            offset: offset + i * stride,
+                            kind: elemPrim.kind,
+                            count: elemPrim.count
+                        })
                     }
                 }
-                offset += 16 * count
+                offset += stride * count
                 maxAlign = Math.max(maxAlign, 16)
                 continue
             }
 
-            let size, align, kind, count
-            if (SCALARS[typeExpr]) {
-                ;[kind, size, align] = SCALARS[typeExpr]
-                count = 1
-            } else {
-                const vecMatch = /^(vec[234])(?:<(?:f32|i32|u32)>|f|i|u)$/.exec(typeExpr)
-                const matMatch = /^(mat[34]x[34])(?:<f32>|f)$/.exec(typeExpr)
-                if (vecMatch && VECS[vecMatch[1]]) {
-                    ;[size, align, count] = VECS[vecMatch[1]]
-                    kind = 'floats'
-                } else if (matMatch && MATS[matMatch[1]]) {
-                    ;[size, align, count] = MATS[matMatch[1]]
-                    kind = 'floats'
-                } else {
-                    // Unresolvable member type — bail so callers fall back
-                    return null
+            const prim = resolvePrimitive(typeExpr)
+            if (prim) {
+                offset = Math.ceil(offset / prim.align) * prim.align
+                if (!isPad) {
+                    entries.push({ name: `${prefix}${name}`, offset, kind: prim.kind, count: prim.count })
                 }
+                offset += prim.size
+                maxAlign = Math.max(maxAlign, prim.align)
+                continue
             }
 
-            offset = Math.ceil(offset / align) * align
-            if (!isPad) {
-                entries.push({ name: `${prefix}${name}`, offset, kind, count })
+            // Direct nested struct member
+            const nestedBody = /^[A-Za-z_]\w*$/.test(typeExpr) && !visiting.has(typeExpr)
+                ? extractWgslStructBody(source, typeExpr)
+                : null
+            if (nestedBody !== null) {
+                const nextVisiting = new Set(visiting)
+                nextVisiting.add(typeExpr)
+                const nestedLayout = this._layoutStructBody(nestedBody, source, '', nextVisiting)
+                if (!nestedLayout) return null
+                offset = Math.ceil(offset / 16) * 16
+                if (!isPad) {
+                    for (const e of nestedLayout.entries) {
+                        entries.push({
+                            name: `${prefix}${name}.${e.name}`,
+                            offset: offset + e.offset,
+                            kind: e.kind,
+                            count: e.count
+                        })
+                    }
+                }
+                offset += Math.ceil(nestedLayout.structSize / 16) * 16
+                maxAlign = Math.max(maxAlign, 16)
+                continue
             }
-            offset += size
-            maxAlign = Math.max(maxAlign, align)
+
+            // Unresolvable member type — bail so callers fall back
+            return null
         }
 
         return { entries, structSize: Math.ceil(offset / maxAlign) * maxAlign }
@@ -2215,8 +2265,20 @@ export class WebGPUBackend extends Backend {
             if (value === undefined || value === null) continue
             if (entry.kind === 'i32') {
                 view.setInt32(entry.offset, typeof value === 'boolean' ? (value ? 1 : 0) : Math.round(value), true)
+            } else if (entry.kind === 'u32') {
+                view.setUint32(entry.offset, (typeof value === 'boolean' ? (value ? 1 : 0) : Math.round(value)) >>> 0, true)
             } else if (entry.kind === 'f32') {
                 view.setFloat32(entry.offset, +value, true)
+            } else if (entry.kind === 'i32s' || entry.kind === 'u32s') {
+                const arr = typeof value === 'number' ? [value] : value
+                const n = Math.min(entry.count, arr.length)
+                for (let i = 0; i < n; i++) {
+                    if (entry.kind === 'u32s') {
+                        view.setUint32(entry.offset + i * 4, Math.round(arr[i]) >>> 0, true)
+                    } else {
+                        view.setInt32(entry.offset + i * 4, Math.round(arr[i]), true)
+                    }
+                }
             } else {
                 let arr = value
                 if (typeof value === 'number') arr = [value]
