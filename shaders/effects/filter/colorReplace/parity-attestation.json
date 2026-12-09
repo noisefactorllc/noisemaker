@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/colorReplace",
-  "sourceHash": "366320e6b02e9f8904cb100ddae1fbfedb13efae491a37037538fdb34a0c2ba3",
+  "sourceHash": "f587d1dd56a629522e5804f45dba220af2283f12df34931343883bfec22ef5aa",
   "caseHash": "33e4042684a8192834f276c35383d073a0d199796676c98309db56d8832a25ae",
   "resolution": [
     64,
