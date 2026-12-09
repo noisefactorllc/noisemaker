@@ -401,23 +401,25 @@ function evaluateAutomation(config, normalizedTime, range, externalState, depth 
  */
 export function evaluateOscillator(osc, normalizedTime, externalState, depth = 0, stack = new Set(), context) {
     const { oscType } = osc
+    const safeTime = Number.isFinite(normalizedTime) ? normalizedTime : 0
     const min = resolveAutomationField(
-        osc.min, normalizedTime, AUTOMATION_FIELD_RANGES.unit, externalState, depth, stack, 0, context)
+        osc.min, safeTime, AUTOMATION_FIELD_RANGES.unit, externalState, depth, stack, 0, context)
     const max = resolveAutomationField(
-        osc.max, normalizedTime, AUTOMATION_FIELD_RANGES.unit, externalState, depth, stack, 1, context)
+        osc.max, safeTime, AUTOMATION_FIELD_RANGES.unit, externalState, depth, stack, 1, context)
     const offset = resolveAutomationField(
-        osc.offset, normalizedTime, AUTOMATION_FIELD_RANGES.oscillatorOffset, externalState, depth, stack, 0, context)
+        osc.offset, safeTime, AUTOMATION_FIELD_RANGES.oscillatorOffset, externalState, depth, stack, 0, context)
     const seed = resolveAutomationField(
-        osc.seed, normalizedTime, AUTOMATION_FIELD_RANGES.oscillatorSeed, externalState, depth, stack, 1, context)
+        osc.seed, safeTime, AUTOMATION_FIELD_RANGES.oscillatorSeed, externalState, depth, stack, 1, context)
 
     // A modulated rate is frequency modulation, so phase is the integral of
     // rate. Literal rates keep the existing closed form exactly.
-    const phase = isAutomationValue(osc.speed)
+    const rawPhase = isAutomationValue(osc.speed)
         ? integrateAutomation(
-            osc.speed, normalizedTime, AUTOMATION_FIELD_RANGES.oscillatorSpeed,
+            osc.speed, safeTime, AUTOMATION_FIELD_RANGES.oscillatorSpeed,
             externalState, depth, stack, context)
-        : normalizedTime * (Number.isFinite(osc.speed) ? osc.speed : 1)
-    const t = phase + offset
+        : safeTime * (Number.isFinite(osc.speed) ? osc.speed : 1)
+    const phase = Number.isFinite(rawPhase) ? rawPhase : 0
+    const t = Number.isFinite(phase + offset) ? phase + offset : 0
 
     // Get raw oscillator value (0..1)
     let value
@@ -430,16 +432,19 @@ export function evaluateOscillator(osc, normalizedTime, externalState, depth = 0
         case 5: value = oscNoise(t, seed); break
         case 6: {
             const speed = resolveAutomationField(
-                osc.speed, normalizedTime, AUTOMATION_FIELD_RANGES.oscillatorSpeed,
+                osc.speed, safeTime, AUTOMATION_FIELD_RANGES.oscillatorSpeed,
                 externalState, depth, stack, 1, context)
-            value = oscNoise2d(normalizedTime + offset, Number.isFinite(speed) ? speed : 1, seed)
+            const noiseTime = Number.isFinite(safeTime + offset) ? safeTime + offset : 0
+            value = oscNoise2d(noiseTime, Number.isFinite(speed) ? speed : 1, seed)
             break
         }
         default: value = 0
     }
 
     // Map to min..max range
-    return min + value * (max - min)
+    const unitValue = Number.isFinite(value) ? value : 0
+    const result = min + unitValue * (max - min)
+    return Number.isFinite(result) ? result : min
 }
 
 function triggerDecay(currentTime, noteTime, sensitivity) {
@@ -473,17 +478,19 @@ function triggerDecay(currentTime, noteTime, sensitivity) {
  */
 export function evaluateMidi(config, midiState, currentTime, min = config.min, max = config.max,
     sensitivity = config.sensitivity) {
-    if (config._invalid || !midiState) return min
+    const safeMin = Number.isFinite(min) ? min : 0
+    const safeMax = Number.isFinite(max) ? max : 1
+    if (config._invalid || !midiState) return safeMin
 
     const { mode } = config
     const hasZone = config.zone !== undefined
-    if (hasZone && (config.channel !== undefined || (config.zone !== 0 && config.zone !== 1))) return min
+    if (hasZone && (config.channel !== undefined || (config.zone !== 0 && config.zone !== 1))) return safeMin
     if (config.members !== undefined && (!hasZone || !Number.isInteger(config.members) ||
-        config.members < 1 || config.members > 15)) return min
+        config.members < 1 || config.members > 15)) return safeMin
     if (!hasZone && mode >= 5 &&
-        (!Number.isInteger(config.channel) || config.channel < 1 || config.channel > 16)) return min
+        (!Number.isInteger(config.channel) || config.channel < 1 || config.channel > 16)) return safeMin
     const voice = hasZone ? midiState.getZoneVoice?.(config) : null
-    if (hasZone && !voice) return min
+    if (hasZone && !voice) return safeMin
     const channel = hasZone ? voice.channel : midiState.getChannel(config.channel)
     const note = voice ? { ...voice, gate: 1 } : channel
 
@@ -517,22 +524,22 @@ export function evaluateMidi(config, midiState, currentTime, min = config.min, m
         case 5: // 7-bit control change
         case 6: { // paired 14-bit control change
             const cc = config.cc ?? 1
-            if (!Number.isInteger(cc) || cc < 0 || cc > (mode === 6 ? 31 : 127)) return min
+            if (!Number.isInteger(cc) || cc < 0 || cc > (mode === 6 ? 31 : 127)) return safeMin
             const normalized = mode === 6
                 ? (channel.cc14?.[cc] ?? 0) / 16383
                 : (channel.cc?.[cc] ?? 0) / 127
-            return min + normalized * (max - min)
+            return safeMin + normalized * (safeMax - safeMin)
         }
 
         case 7:
-            if (!Number.isInteger(config.nrpn) || config.nrpn < 0 || config.nrpn > 16382) return min
-            return min + (channel.nrpn?.get(config.nrpn) ?? 0) / 16383 * (max - min)
+            if (!Number.isInteger(config.nrpn) || config.nrpn < 0 || config.nrpn > 16382) return safeMin
+            return safeMin + (channel.nrpn?.get(config.nrpn) ?? 0) / 16383 * (safeMax - safeMin)
         case 8:
-            return min + (channel.pitchBend ?? 8192) / 16383 * (max - min)
+            return safeMin + (channel.pitchBend ?? 8192) / 16383 * (safeMax - safeMin)
         case 9:
-            return min + (channel.pressure ?? 0) / 127 * (max - min)
+            return safeMin + (channel.pressure ?? 0) / 127 * (safeMax - safeMin)
         case 10:
-            return min + (channel.polyPressure?.[note.key] ?? 0) / 127 * (max - min)
+            return safeMin + (channel.polyPressure?.[note.key] ?? 0) / 127 * (safeMax - safeMin)
 
         case 4: // velocity (default) - velocity with falloff
         default:
@@ -546,7 +553,7 @@ export function evaluateMidi(config, midiState, currentTime, min = config.min, m
 
     // Map 0-127 MIDI range to min-max output range
     const normalized = rawValue / 127
-    return min + normalized * (max - min)
+    return safeMin + normalized * (safeMax - safeMin)
 }
 
 function hasAudioSelectorIntent(config) {
@@ -585,16 +592,18 @@ function isValidAudioSelector(config) {
  * @returns {number} The evaluated value in min..max range
  */
 export function evaluateAudio(config, audioState, min = config.min, max = config.max) {
-    if (config._invalid) return min
-    if (!audioState) return min
+    const safeMin = Number.isFinite(min) ? min : 0
+    const safeMax = Number.isFinite(max) ? max : 1
+    if (config._invalid) return safeMin
+    if (!audioState) return safeMin
 
     const { band } = config
     const hasSelector = hasAudioSelectorIntent(config)
-    if (hasSelector && !isValidAudioSelector(config)) return min
+    if (hasSelector && !isValidAudioSelector(config)) return safeMin
     const selectedState = hasSelector
         ? audioState.getDeviceChannelState?.(config)
         : audioState
-    if (!selectedState) return min
+    if (!selectedState) return safeMin
 
     let rawValue = 0
 
@@ -609,7 +618,7 @@ export function evaluateAudio(config, audioState, min = config.min, max = config
             rawValue = selectedState.high
             break
         case 4: // raw bipolar signal
-            if (selectedState.rawReady !== true) return min
+            if (selectedState.rawReady !== true) return safeMin
             {
                 const rawSample = Number.isFinite(selectedState.raw) ? selectedState.raw : 0
                 rawValue = (Math.max(-1, Math.min(1, rawSample)) + 1) * 0.5
@@ -625,7 +634,7 @@ export function evaluateAudio(config, audioState, min = config.min, max = config
 
     // rawValue is already 0-1, clamp and map to min-max
     rawValue = Number.isFinite(rawValue) ? Math.max(0, Math.min(1, rawValue)) : 0
-    return min + rawValue * (max - min)
+    return safeMin + rawValue * (safeMax - safeMin)
 }
 
 /**

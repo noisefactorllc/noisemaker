@@ -5,7 +5,7 @@
  */
 
 import { compile } from '../src/lang/index.js'
-import { Pipeline } from '../src/runtime/pipeline.js'
+import { Pipeline, evaluateOscillator, evaluateMidi, evaluateAudio } from '../src/runtime/pipeline.js'
 import { MidiState, AudioState } from '../src/runtime/external-input.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
@@ -376,6 +376,73 @@ test('compiled out-of-range bounds produce normalized runtime endpoints', () => 
         audioState.low = 0
         assertApprox(pipeline.resolveUniformValue(descriptor, 0), 0, 0.001,
             `${descriptor.type} compiled lower endpoint stays normalized`)
+    }
+})
+
+test('evaluateOscillator guards non-finite normalizedTime across modes 0..6 (GAP-225)', () => {
+    for (let oscType = 0; oscType <= 6; oscType++) {
+        const osc = { oscType, min: 0.2, max: 0.8, speed: 2, offset: 0.1, seed: 3 }
+        const atZero = evaluateOscillator(osc, 0)
+        for (const badTime of [NaN, Infinity, -Infinity, undefined]) {
+            const val = evaluateOscillator(osc, badTime)
+            if (!Number.isFinite(val)) {
+                throw new Error(`oscType ${oscType} at ${String(badTime)} returned non-finite ${val}`)
+            }
+            assertEqual(val, atZero, `oscType ${oscType} at ${String(badTime)} should match normalizedTime=0`)
+            if (val < 0.2 - 1e-9 || val > 0.8 + 1e-9) {
+                throw new Error(`oscType ${oscType} at ${String(badTime)} out of [0.2, 0.8]: ${val}`)
+            }
+        }
+        const overflowed = evaluateOscillator({ oscType, min: 0.2, max: 0.8, speed: 1e308, offset: 0, seed: 3 }, 10)
+        if (!Number.isFinite(overflowed) || overflowed < 0.2 - 1e-9 || overflowed > 0.8 + 1e-9) {
+            throw new Error(`oscType ${oscType} with overflowing phase returned invalid ${overflowed}`)
+        }
+    }
+})
+
+test('evaluateMidi normalizes omitted or non-finite min and max to [0, 1] (GAP-225)', () => {
+    const midiState = new MidiState()
+    midiState.getChannel(1).noteOn(64, 127)
+    midiState.getChannel(1).controlChange(1, 64)
+    midiState.getChannel(1).pitchBend = 8192
+    midiState.getChannel(1).pressure = 64
+
+    assertEqual(evaluateMidi({ channel: 1, mode: 0 }, null, 0), 0, 'null midiState with omitted min returns 0')
+    assertEqual(evaluateMidi({ channel: 1, mode: 0, _invalid: true, min: NaN, max: Infinity }, midiState, 0), 0, '_invalid with non-finite min returns 0')
+
+    for (const mode of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+        const omitted = evaluateMidi({ channel: 1, mode, cc: 1, nrpn: 0 }, midiState, Date.now())
+        if (!Number.isFinite(omitted) || omitted < 0 || omitted > 1) {
+            throw new Error(`evaluateMidi mode ${mode} omitted min/max returned invalid ${omitted}`)
+        }
+        const nonFinite = evaluateMidi({ channel: 1, mode, cc: 1, nrpn: 0, min: NaN, max: Infinity }, midiState, Date.now(), -Infinity, NaN)
+        if (!Number.isFinite(nonFinite) || nonFinite < 0 || nonFinite > 1) {
+            throw new Error(`evaluateMidi mode ${mode} non-finite min/max returned invalid ${nonFinite}`)
+        }
+    }
+})
+
+test('evaluateAudio normalizes omitted or non-finite min and max to [0, 1] (GAP-225)', () => {
+    const audioState = new AudioState()
+    audioState.low = 0.5
+    audioState.mid = 0.25
+    audioState.high = 0.75
+    audioState.vol = 0.5
+    audioState.raw = 0
+    audioState.rawReady = true
+
+    assertEqual(evaluateAudio({ band: 0 }, null), 0, 'null audioState with omitted min returns 0')
+    assertEqual(evaluateAudio({ band: 0, _invalid: true, min: NaN, max: Infinity }, audioState), 0, '_invalid with non-finite min returns 0')
+
+    for (const band of [0, 1, 2, 3, 4]) {
+        const omitted = evaluateAudio({ band }, audioState)
+        if (!Number.isFinite(omitted) || omitted < 0 || omitted > 1) {
+            throw new Error(`evaluateAudio band ${band} omitted min/max returned invalid ${omitted}`)
+        }
+        const nonFinite = evaluateAudio({ band, min: NaN, max: Infinity }, audioState, -Infinity, NaN)
+        if (!Number.isFinite(nonFinite) || nonFinite < 0 || nonFinite > 1) {
+            throw new Error(`evaluateAudio band ${band} non-finite min/max returned invalid ${nonFinite}`)
+        }
     }
 })
 
