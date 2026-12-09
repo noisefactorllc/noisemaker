@@ -95,3 +95,36 @@ test('ratchet evaluation accepts listed expectedFailures.camera and rejects unex
     assert.deepEqual(unexpected.unexpected, ['render/renderLit3d'])
     assert.deepEqual(unexpected.expected, ['render/meshRender'])
 })
+
+test('camera-contract helpers reject null/invalid camera or matrix arguments with explicit TypeError (GAP-301)', async () => {
+    const {
+        ProgramCamera,
+        viewMatrix,
+        projectionMatrix,
+        toWebGPUClip,
+        commitProgramCamera,
+        programCameraWrites,
+        clearProgramCameraWrites,
+        programCameraState,
+    } = await import('../src/scene/camera-contract.js')
+
+    const out = new Float32Array(16)
+    const cam = new ProgramCamera()
+    const dv = new DataView(new ArrayBuffer(64))
+    const isExplicitTypeError = (fnName) => (err) =>
+        err instanceof TypeError && err.message.includes(fnName) && !err.message.includes('Cannot read properties')
+
+    assert.throws(() => viewMatrix(out, null), isExplicitTypeError('viewMatrix'))
+    assert.throws(() => viewMatrix(null, cam), isExplicitTypeError('viewMatrix'))
+    assert.throws(() => viewMatrix(dv, cam), isExplicitTypeError('viewMatrix'))
+    assert.throws(() => projectionMatrix(out, null, { width: 100, height: 100 }), isExplicitTypeError('projectionMatrix'))
+    assert.throws(() => projectionMatrix(null, cam, { width: 100, height: 100 }), isExplicitTypeError('projectionMatrix'))
+    assert.throws(() => projectionMatrix(dv, cam, { width: 100, height: 100 }), isExplicitTypeError('projectionMatrix'))
+    assert.throws(() => toWebGPUClip(null), isExplicitTypeError('toWebGPUClip'))
+    assert.throws(() => toWebGPUClip(dv), isExplicitTypeError('toWebGPUClip'))
+    assert.throws(() => toWebGPUClip(new Float32Array(4)), isExplicitTypeError('toWebGPUClip'))
+    assert.throws(() => commitProgramCamera(null, {}), isExplicitTypeError('commitProgramCamera'))
+    assert.throws(() => programCameraWrites(null), isExplicitTypeError('programCameraWrites'))
+    assert.throws(() => clearProgramCameraWrites(null), isExplicitTypeError('clearProgramCameraWrites'))
+    assert.throws(() => programCameraState(null), isExplicitTypeError('programCameraState'))
+})

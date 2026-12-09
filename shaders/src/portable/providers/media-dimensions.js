@@ -27,14 +27,23 @@ export const MEDIA_DIMENSIONS_DESCRIPTOR = Object.freeze({
     methods: ['setMediaDimensions'],
 })
 
+function sanitizeDimension(value) {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1
+}
+
 /**
  * The provider: create() runs once per registered effect, and gives the
  * effect its onInit, onUpdate and setMediaDimensions.
  * @param {{bindings: object, uniforms: {size: string}}} input - uniforms names the
  *   shader uniform of each bound parameter role
  */
-export function createMediaDimensions({ uniforms }) {
-    const size = uniforms.size
+export function createMediaDimensions(input) {
+    const size = input && typeof input === 'object' && input.uniforms && typeof input.uniforms === 'object'
+        ? input.uniforms.size
+        : null
+    if (typeof size !== 'string' || !size) {
+        throw new TypeError('createMediaDimensions requires an options object with uniforms.size')
+    }
     return {
         onInit() {
             this.state.imageWidth = 1
@@ -42,7 +51,7 @@ export function createMediaDimensions({ uniforms }) {
         },
         onUpdate() {
             return {
-                [size]: [this.state.imageWidth || 1, this.state.imageHeight || 1]
+                [size]: [sanitizeDimension(this.state.imageWidth), sanitizeDimension(this.state.imageHeight)]
             }
         },
         methods: {

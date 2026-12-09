@@ -438,6 +438,9 @@ function applyCameraFields(camera, fields) {
  * @returns {ProgramCamera} camera
  */
 export function commitProgramCamera(camera, fields) {
+    if (!camera || typeof camera !== 'object' || !camera._state) {
+        throw new TypeError('commitProgramCamera requires a ProgramCamera instance')
+    }
     applyCameraFields(camera, fields)
     return camera
 }
@@ -449,6 +452,9 @@ export function commitProgramCamera(camera, fields) {
  * @returns {Set<string>}
  */
 export function programCameraWrites(camera) {
+    if (!camera || typeof camera !== 'object' || !camera._written) {
+        throw new TypeError('programCameraWrites requires a ProgramCamera instance')
+    }
     return camera._written
 }
 
@@ -457,6 +463,9 @@ export function programCameraWrites(camera) {
  * @param {ProgramCamera} camera
  */
 export function clearProgramCameraWrites(camera) {
+    if (!camera || typeof camera !== 'object' || !camera._written) {
+        throw new TypeError('clearProgramCameraWrites requires a ProgramCamera instance')
+    }
     camera._written.clear()
 }
 
@@ -483,6 +492,9 @@ for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
  *   height: number, near: number, far: number}}
  */
 export function programCameraState(camera) {
+    if (!camera || typeof camera !== 'object' || !camera._state) {
+        throw new TypeError('programCameraState requires a ProgramCamera instance')
+    }
     return camera._state
 }
 
@@ -493,6 +505,12 @@ export function programCameraState(camera) {
  * @returns {Float32Array} out
  */
 export function viewMatrix(out, camera) {
+    if (!out || typeof out !== 'object' || !(out.length >= 16)) {
+        throw new TypeError('viewMatrix requires a 16-element output matrix')
+    }
+    if (!camera || typeof camera !== 'object') {
+        throw new TypeError('viewMatrix requires a camera object')
+    }
     return lookAtMatrix(out, camera.pos, camera.target, camera.up)
 }
 
@@ -515,6 +533,12 @@ export function viewMatrix(out, camera) {
  * @returns {Float32Array} out
  */
 export function projectionMatrix(out, camera, output, options = {}) {
+    if (!out || typeof out !== 'object' || !(out.length >= 16)) {
+        throw new TypeError('projectionMatrix requires a 16-element output matrix')
+    }
+    if (!camera || typeof camera !== 'object') {
+        throw new TypeError('projectionMatrix requires a camera object')
+    }
     const { projection = 'perspective', backend = 'webgl2' } =
         options && typeof options === 'object' ? options : {}
     if (!(Number.isFinite(output?.width) && Number.isFinite(output?.height) && output.width > 0 && output.height > 0)) {
@@ -545,6 +569,9 @@ export function projectionMatrix(out, camera, output, options = {}) {
  * @returns {Float32Array} m
  */
 export function toWebGPUClip(m) {
+    if (!m || typeof m !== 'object' || !(m.length >= 16)) {
+        throw new TypeError('toWebGPUClip requires a 16-element matrix')
+    }
     for (let column = 0; column < 4; column++) {
         const i = column * 4
         m[i + 1] = -m[i + 1]

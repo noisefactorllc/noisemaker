@@ -1490,3 +1490,32 @@ test('worm-overlay rejects incomplete recipes and null recipe, and tolerates Sym
         assert.ok(uploads >= 1, 'expected overlay upload to succeed with sanitized seed/density')
     }
 })
+
+test('media-dimensions sanitizes negative/non-finite dimensions and guards null input (GAP-301)', async () => {
+    const { createMediaDimensions } = await import('../src/portable/providers/media-dimensions.js')
+    for (const bad of [null, undefined, {}, { uniforms: null }, { uniforms: { size: '' } }]) {
+        assert.throws(
+            () => createMediaDimensions(bad),
+            err => err instanceof TypeError && err.message.includes('createMediaDimensions')
+        )
+    }
+    const md = createMediaDimensions({ uniforms: { size: 'imageSize' } })
+    const eff = { state: {} }
+    md.onInit.call(eff)
+    assert.deepEqual(md.onUpdate.call(eff), { imageSize: [1, 1] })
+
+    for (const [w, h, ew, eh] of [
+        [-5, Infinity, 1, 1],
+        [0, NaN, 1, 1],
+        [-Infinity, -1, 1, 1],
+        [640, -10, 640, 1],
+        [NaN, 480, 1, 480],
+        [1920, 1080, 1920, 1080],
+    ]) {
+        md.methods.setMediaDimensions.call(eff, w, h)
+        assert.deepEqual(md.onUpdate.call(eff), { imageSize: [ew, eh] })
+    }
+    eff.state.imageWidth = -12
+    eff.state.imageHeight = Infinity
+    assert.deepEqual(md.onUpdate.call(eff), { imageSize: [1, 1] })
+})
