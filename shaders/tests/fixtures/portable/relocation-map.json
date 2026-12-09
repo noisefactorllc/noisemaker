@@ -723,6 +723,10 @@
         },
         "shaders/tests/test_w25_starters.mjs": {
             "role": "fixture"
+        },
+        "shaders/tests/test_legacy_statesize_audit.mjs": {
+            "role": "generated-module",
+            "note": "loads generated effect definitions when testing legacy 1.x stateSize reference preservation and audit checks"
         }
     }
 }
