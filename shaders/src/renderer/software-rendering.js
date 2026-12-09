@@ -32,10 +32,13 @@ const MASKED_RENDERERS = /^(webkit webgl|mozilla)$/i
  * @param {string|null} probe.renderer - The (unmasked, when available) renderer string
  * @returns {{software: boolean, webgl2: boolean, renderer: string|null, caveatProbe: string|null, reasons: string[]}}
  */
-export function classifySoftwareRendering({ webgl2, caveatPassed, renderer }) {
-    const name = typeof renderer === 'string' ? renderer.trim() : ''
+export function classifySoftwareRendering(probe = {}) {
+    const { webgl2 = false, caveatPassed = false, renderer = null } =
+        probe && typeof probe === 'object' ? probe : {}
+    const rendererStr = typeof renderer === 'string' ? renderer : null
+    const name = rendererStr ? rendererStr.trim() : ''
     const caveatProbe = webgl2 ? (caveatPassed ? 'passed' : 'failed') : null
-    const report = { software: false, webgl2: Boolean(webgl2), renderer: renderer ?? null, caveatProbe, reasons: [] }
+    const report = { software: false, webgl2: Boolean(webgl2), renderer: rendererStr, caveatProbe, reasons: [] }
     if (!webgl2) {
         report.reasons.push('WebGL2 is unavailable')
         return report
@@ -68,7 +71,20 @@ function rendererName(gl) {
 }
 
 function release(gl) {
-    gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    if (!gl) return
+    try {
+        gl.getExtension?.('WEBGL_lose_context')?.loseContext?.()
+    } catch {
+        // Ignore probe teardown errors so sibling probe contexts still release.
+    }
+}
+
+function formatMode(value) {
+    try {
+        return JSON.stringify(value)
+    } catch {
+        return String(value)
+    }
 }
 
 /**
@@ -86,11 +102,12 @@ export function resolveSoftwareRendering(mode = 'off', detect = detectSoftwareRe
         }
     }
     if (mode === 'auto') {
-        const report = detect()
-        return { mode, active: report.software, report }
+        const rawReport = typeof detect === 'function' ? detect() : null
+        const report = rawReport && typeof rawReport === 'object' ? rawReport : null
+        return { mode, active: Boolean(report?.software), report }
     }
     if (mode !== 'off') {
-        console.warn(`[CanvasRenderer] Unknown softwareRendering value ${JSON.stringify(mode)}; using 'off'. Use 'off', 'auto' or 'on'.`)
+        console.warn(`[CanvasRenderer] Unknown softwareRendering value ${formatMode(mode)}; using 'off'. Use 'off', 'auto' or 'on'.`)
     }
     return { mode: 'off', active: false, report: null }
 }
@@ -102,7 +119,10 @@ export function resolveSoftwareRendering(mode = 'off', detect = detectSoftwareRe
  * @param {function(): (HTMLCanvasElement|OffscreenCanvas|null)} [options.createCanvas] - Canvas factory
  * @returns {ReturnType<typeof classifySoftwareRendering>}
  */
-export function detectSoftwareRendering({ createCanvas = defaultCreateCanvas } = {}) {
+export function detectSoftwareRendering(options = {}) {
+    const createCanvas = options && typeof options === 'object' && typeof options.createCanvas === 'function'
+        ? options.createCanvas
+        : defaultCreateCanvas
     let caveatContext = null
     let plainContext = null
     try {

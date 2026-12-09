@@ -12,7 +12,8 @@ import assert from 'node:assert/strict'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import {
     classifySoftwareRendering,
-    detectSoftwareRendering
+    detectSoftwareRendering,
+    resolveSoftwareRendering
 } from '../src/renderer/software-rendering.js'
 import * as engine from '../src/index.js'
 
@@ -324,6 +325,65 @@ test('stepFrame does nothing while the animation loop runs', () => {
     assert.equal(result, null)
     assert.deepEqual(pipeline.renders, [])
     assert.ok(warnings.length === 1, warnings.join('\n'))
+})
+
+test('detectSoftwareRendering releases plainContext even when releasing caveatContext throws', () => {
+    let plainReleased = false
+    let calls = 0
+    const createCanvas = () => ({
+        getContext() {
+            calls++
+            if (calls === 1) {
+                return {
+                    RENDERER,
+                    getExtension(name) {
+                        if (name === 'WEBGL_lose_context') throw new Error('boom')
+                        return null
+                    },
+                    getParameter() { return APPLE_M4 }
+                }
+            }
+            return {
+                RENDERER,
+                getExtension(name) {
+                    if (name === 'WEBGL_lose_context') return { loseContext() { plainReleased = true } }
+                    return null
+                },
+                getParameter() { return APPLE_M4 }
+            }
+        }
+    })
+    const report = detectSoftwareRendering({ createCanvas })
+    assert.equal(plainReleased, true, 'plainContext must be released when caveatContext release throws')
+    assert.equal(report.webgl2, true)
+    assert.equal(report.software, false)
+})
+
+test('software-rendering exports guard null, missing, non-string, and cyclic inputs', () => {
+    for (const probe of [undefined, null, 'bad']) {
+        const verdict = classifySoftwareRendering(probe)
+        assert.equal(verdict.software, false)
+        assert.equal(verdict.webgl2, false)
+        assert.equal(verdict.renderer, null)
+    }
+
+    const numericRenderer = classifySoftwareRendering({ webgl2: true, caveatPassed: true, renderer: 42 })
+    assert.equal(numericRenderer.renderer, null, 'non-string renderer must coerce to null')
+    assert.equal(numericRenderer.software, false)
+
+    assert.deepEqual(resolveSoftwareRendering('auto', () => null), { mode: 'auto', active: false, report: null })
+    assert.deepEqual(resolveSoftwareRendering('auto', null), { mode: 'auto', active: false, report: null })
+
+    const cyclic = {}
+    cyclic.self = cyclic
+    const { result: cyclicRes, warnings } = captureWarnings(() => resolveSoftwareRendering(cyclic))
+    assert.deepEqual(cyclicRes, { mode: 'off', active: false, report: null })
+    assert.ok(warnings.length === 1, 'cyclic unknown mode must warn without throwing')
+
+    const nullOptReport = detectSoftwareRendering(null)
+    assert.equal(nullOptReport.software, false)
+    const nullFactoryReport = detectSoftwareRendering({ createCanvas: null })
+    assert.equal(nullFactoryReport.software, false)
 })
 
 for (const { name, fn } of tests) {
