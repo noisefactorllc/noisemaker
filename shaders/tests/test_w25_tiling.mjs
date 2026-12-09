@@ -969,6 +969,74 @@ test('computeClampedTileLayout rejects non-positive or non-finite dimensions and
     }
 })
 
+test('tiling-spec viewport coverage and feedback inference handle storageTextures alongside outputs', () => {
+    // Full-coverage viewport on storageTextures with empty outputs: {} must not be treated as partial write
+    assert.deepEqual(
+        validateTilingDeclaration({
+            tiling: 'exact',
+            textures: { texA: { width: 128, height: 128 } },
+            passes: [
+                {
+                    name: 'c0',
+                    program: 'p',
+                    viewport: { x: 0, y: 0, width: 128, height: 128 },
+                    outputs: {},
+                    storageTextures: { out: 'texA' },
+                },
+            ],
+        }),
+        []
+    )
+
+    // Partial viewport covering outputs target but not storageTextures target must flag partial write
+    const mixedPartial = validateTilingDeclaration({
+        tiling: 'exact',
+        textures: {
+            texA: { width: 128, height: 128 },
+            texB: { width: 256, height: 256 },
+        },
+        passes: [
+            {
+                name: 'c0',
+                program: 'p',
+                viewport: { x: 0, y: 0, width: 128, height: 128 },
+                outputs: { color: 'texA' },
+                storageTextures: { out: 'texB' },
+            },
+        ],
+    })
+    assert.ok(mixedPartial.length > 0 && mixedPartial.some(d => /texB/.test(d.message)), JSON.stringify(mixedPartial))
+
+    // feedback_* written via storageTextures must trigger feedback restriction (even with outputs: {})
+    const feedbackStorage = inferEffectTilingRestrictions({
+        textures: { feedback_state: { width: 'screen', height: 'screen' } },
+        passes: [
+            {
+                name: 'c0',
+                program: 'p',
+                outputs: {},
+                storageTextures: { out: 'feedback_state' },
+            },
+        ],
+    })
+    assert.equal(feedbackStorage.requiresNone, true)
+    assert.ok(feedbackStorage.reasons.some(r => /feedback_state/.test(r)), JSON.stringify(feedbackStorage.reasons))
+
+    const feedbackDiags = validateTilingDeclaration({
+        tiling: 'exact',
+        textures: { feedback_state: { width: 'screen', height: 'screen' } },
+        passes: [
+            {
+                name: 'c0',
+                program: 'p',
+                outputs: {},
+                storageTextures: { out: 'feedback_state' },
+            },
+        ],
+    })
+    assert.ok(feedbackDiags.length > 0 && feedbackDiags.some(d => /feedback_state/.test(d.message)), JSON.stringify(feedbackDiags))
+})
+
 test('catalog static tiling declaration and inference check passes across all catalog effects', async () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/manifest.json'), 'utf8'))
     const report = await checkCatalogTilingDeclarations(REPO_ROOT)

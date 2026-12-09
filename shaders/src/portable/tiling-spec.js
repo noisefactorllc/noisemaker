@@ -335,7 +335,10 @@ function viewportCoversOutputs(pass, textures) {
     const widthSpec = viewport.width ?? viewport.w
     const heightSpec = viewport.height ?? viewport.h
     if (widthSpec === undefined || heightSpec === undefined) return false
-    const outputs = Object.values(pass.outputs || pass.storageTextures || {})
+    const outputs = [
+        ...(isRecord(pass.outputs) ? Object.values(pass.outputs) : []),
+        ...(isRecord(pass.storageTextures) ? Object.values(pass.storageTextures) : [])
+    ]
     if (outputs.length === 0) return false
     return outputs.every(id => {
         if (typeof id !== 'string') return false
@@ -406,8 +409,9 @@ export function inferEffectTilingRestrictions(effectDef) {
                 }
             }
         }
-        if (isRecord(pass.outputs)) {
-            for (const ref of Object.values(pass.outputs)) {
+        for (const map of [pass.outputs, pass.storageTextures]) {
+            if (!isRecord(map)) continue
+            for (const ref of Object.values(map)) {
                 if (typeof ref === 'string' && ref.startsWith('feedback_')) {
                     feedbackInputs.add(ref)
                 }
