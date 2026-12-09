@@ -10,6 +10,9 @@ import { describe, test } from 'node:test'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { compile, getEffect, registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums } from '../src/index.js'
 import { expand } from '../src/runtime/expander.js'
+import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
+import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
+import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 
 mergeIntoEnums(stdEnums)
@@ -84,5 +87,74 @@ describe('pass-level uniform aliases', () => {
         state.fromDsl(DSL)
         state.setValue('step_1', 'layout', 4)
         assert.equal(init.uniforms.layoutMode, 4)
+    })
+})
+
+describe('byte-form uniformLayout and TypedArray packing', () => {
+    test('WebGPUBackend and WebGL2Backend pack validator-accepted byte layouts, booleans, arrays, and TypedArrays identically', () => {
+        const def = {
+            name: 'TestByte',
+            passes: [{ program: 'main' }],
+            uniformLayout: {
+                type: 'byte',
+                layout: [
+                    { name: 'color', offset: 0, size: 12, type: 'vec3' },
+                    { name: 'enabled', offset: 12, size: 4, type: 'int' },
+                    { name: 'flagFloat', offset: 16, size: 4, type: 'float' },
+                    { name: 'mask', offset: 20, size: 4, type: 'uint' },
+                    { name: 'bounds', offset: 32, size: 16, type: 'vec4' },
+                    { name: 'ints', offset: 48, size: 8, type: 'ivec2' },
+                ]
+            }
+        }
+        assert.deepEqual(validateEffectDefinition(def), [])
+
+        const gpu = new WebGPUBackend({ addEventListener() {} }, {}, {})
+        const gl = new WebGL2Backend({ getParameter: () => 16 }, {}, {})
+
+        assert.equal(gl.getPackedUniformLayoutSize(def.uniformLayout), 64)
+
+        const valuesArray = {
+            color: [0.25, 0.5, 0.75],
+            enabled: true,
+            flagFloat: true,
+            mask: 7,
+            bounds: [1, 2, 3, 4],
+            ints: [-3, 9],
+        }
+        const valuesTyped = {
+            color: new Float32Array([0.25, 0.5, 0.75]),
+            enabled: true,
+            flagFloat: true,
+            mask: 7,
+            bounds: new Float32Array([1, 2, 3, 4]),
+            ints: new Int32Array([-3, 9]),
+        }
+
+        const gpuArray = gpu.packUniformsWithLayout(valuesArray, def.uniformLayout)
+        const gpuTyped = gpu.packUniformsWithLayout(valuesTyped, def.uniformLayout)
+        const glArray = gl.packUniformsWithLayout(valuesArray, def.uniformLayout)
+        const glTyped = gl.packUniformsWithLayout(valuesTyped, def.uniformLayout)
+
+        assert.equal(gpuArray.byteLength, 64)
+        assert.equal(glArray.byteLength, 64)
+        assert.deepEqual(Array.from(gpuTyped), Array.from(gpuArray), 'WebGPU TypedArray must match Array bytes')
+        assert.deepEqual(Array.from(glArray), Array.from(gpuArray), 'WebGL2 Array must match WebGPU bytes')
+        assert.deepEqual(Array.from(glTyped), Array.from(gpuArray), 'WebGL2 TypedArray must match WebGPU bytes')
+
+        const dv = new DataView(gpuArray.buffer, gpuArray.byteOffset, gpuArray.byteLength)
+        assert.deepEqual([dv.getFloat32(0, true), dv.getFloat32(4, true), dv.getFloat32(8, true)], [0.25, 0.5, 0.75])
+        assert.equal(dv.getInt32(12, true), 1)
+        assert.equal(dv.getFloat32(16, true), 1.0)
+        assert.equal(dv.getUint32(20, true), 7)
+        assert.deepEqual([dv.getFloat32(32, true), dv.getFloat32(36, true), dv.getFloat32(40, true), dv.getFloat32(44, true)], [1, 2, 3, 4])
+        assert.deepEqual([dv.getInt32(48, true), dv.getInt32(52, true)], [-3, 9])
+
+        // Slot-based layout also accepts Float32Array values identically on both backends
+        const slotLayout = [{ name: 'color', slot: 0, components: 'xyz' }]
+        const gpuSlot = gpu.packUniformsWithLayout({ color: new Float32Array([0.25, 0.5, 0.75]) }, slotLayout)
+        const glSlot = gl.packUniformsWithLayout({ color: new Float32Array([0.25, 0.5, 0.75]) }, slotLayout)
+        assert.deepEqual(Array.from(new Float32Array(gpuSlot.buffer, gpuSlot.byteOffset, 3)), [0.25, 0.5, 0.75])
+        assert.deepEqual(Array.from(glSlot), Array.from(gpuSlot))
     })
 })

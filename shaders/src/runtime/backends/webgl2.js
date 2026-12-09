@@ -2322,6 +2322,15 @@ ${MEDIA_DISPLAY_P3_GLSL}
     }
 
     getPackedUniformLayoutSize(layout) {
+        if (layout && !Array.isArray(layout) && layout.type === 'byte' && Array.isArray(layout.layout)) {
+            let totalSize = layout.layout.structSize || layout.structSize || 0
+            if (!totalSize) {
+                for (const entry of layout.layout) {
+                    totalSize = Math.max(totalSize, entry.offset + entry.size)
+                }
+            }
+            return Math.max(Math.ceil(totalSize / 16) * 16, 16)
+        }
         const layoutArray = this.normalizePackedUniformLayout(layout)
         let maxSlot = 0
         for (const entry of layoutArray) {
@@ -2955,6 +2964,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
     }
 
     packUniformsWithLayout(uniforms, layout, minSize = 0) {
+        if (layout && !Array.isArray(layout) && layout.type === 'byte' && Array.isArray(layout.layout)) {
+            return this.packUniformsWithByteLayout(uniforms, layout.layout, minSize)
+        }
+
         const layoutArray = this.normalizePackedUniformLayout(layout)
         let maxSlot = 0
         for (const entry of layoutArray) {
@@ -2978,6 +2991,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             const value = this._resolveUniformAlias(entry.name, uniforms)
             if (value === undefined || value === null) continue
 
+            const isArrayLike = Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
             const slotOffset = entry.slot * 16
             if (entry.components.length === 1) {
                 const offset = slotOffset + componentOffset[entry.components]
@@ -2988,7 +3002,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 }
             } else if (entry.components.length === 2) {
                 const offset = slotOffset + componentOffset[entry.components[0]]
-                if (Array.isArray(value)) {
+                if (isArrayLike) {
                     for (let i = 0; i < Math.min(value.length, 2); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
@@ -2997,7 +3011,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 }
             } else if (entry.components.length === 3) {
                 const offset = slotOffset + componentOffset[entry.components[0]]
-                if (Array.isArray(value)) {
+                if (isArrayLike) {
                     for (let i = 0; i < Math.min(value.length, 3); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
@@ -3006,11 +3020,103 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 }
             } else if (entry.components.length === 4) {
                 const offset = slotOffset
-                if (Array.isArray(value)) {
+                if (isArrayLike) {
                     for (let i = 0; i < Math.min(value.length, 4); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
                 } else if (typeof value === 'number') {
+                    view.setFloat32(offset, value, true)
+                }
+            }
+        }
+
+        return bytes.subarray(0, bufferSize)
+    }
+
+    packUniformsWithByteLayout(uniforms, layout, minSize = 0) {
+        let totalSize = layout.structSize || 0
+        if (!totalSize) {
+            for (const entry of layout) {
+                totalSize = Math.max(totalSize, entry.offset + entry.size)
+            }
+        }
+
+        const bufferSize = Math.max(minSize, Math.ceil(totalSize / 16) * 16, 16)
+        if (bufferSize > this._packedUniformBuffer.byteLength) {
+            this._packedUniformBuffer = new ArrayBuffer(bufferSize)
+            this._packedUniformView = new DataView(this._packedUniformBuffer)
+            this._packedUniformBytes = new Uint8Array(this._packedUniformBuffer)
+        }
+
+        const bytes = this._packedUniformBytes
+        const view = this._packedUniformView
+        bytes.fill(0, 0, bufferSize)
+
+        for (const entry of layout) {
+            const value = this._resolveUniformAlias(entry.name, uniforms)
+            if (value === undefined || value === null) continue
+
+            const { offset, type } = entry
+            const components = Number.isInteger(entry.components) && entry.components > 0
+                ? entry.components
+                : (type === 'vec2' || type === 'vec2f' || type === 'vec2i' || type === 'vec2u' || type === 'ivec2' || type === 'uvec2'
+                    ? 2
+                    : type === 'vec3' || type === 'vec3f' || type === 'vec3i' || type === 'vec3u' || type === 'ivec3' || type === 'uvec3'
+                        ? 3
+                        : type === 'vec4' || type === 'vec4f' || type === 'vec4i' || type === 'vec4u' || type === 'ivec4' || type === 'uvec4' || type === 'mat2' || type === 'mat2x2' || type === 'mat2x2f'
+                            ? 4
+                            : type === 'mat3' || type === 'mat3x3' || type === 'mat3x3f'
+                                ? 9
+                                : type === 'mat4' || type === 'mat4x4' || type === 'mat4x4f'
+                                    ? 16
+                                    : Math.max(1, Math.floor((entry.size || 4) / 4)))
+            const isInt = type === 'int' || type === 'i32' || type === 'ivec2' || type === 'ivec3' || type === 'ivec4' || type === 'vec2i' || type === 'vec3i' || type === 'vec4i'
+            const isUint = type === 'uint' || type === 'u32' || type === 'uvec2' || type === 'uvec3' || type === 'uvec4' || type === 'vec2u' || type === 'vec3u' || type === 'vec4u'
+            const isArrayLike = Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+
+            if (components === 1) {
+                if (typeof value === 'boolean') {
+                    if (isInt) {
+                        view.setInt32(offset, value ? 1 : 0, true)
+                    } else if (isUint) {
+                        view.setUint32(offset, value ? 1 : 0, true)
+                    } else {
+                        view.setFloat32(offset, value ? 1.0 : 0.0, true)
+                    }
+                } else if (typeof value === 'number') {
+                    if (isInt) {
+                        view.setInt32(offset, Math.round(value), true)
+                    } else if (isUint) {
+                        view.setUint32(offset, Math.round(value), true)
+                    } else {
+                        view.setFloat32(offset, value, true)
+                    }
+                }
+            } else if (isArrayLike) {
+                for (let i = 0; i < Math.min(value.length, components); i++) {
+                    const compOffset = offset + i * 4
+                    if (isInt) {
+                        view.setInt32(compOffset, Math.round(value[i]), true)
+                    } else if (isUint) {
+                        view.setUint32(compOffset, Math.round(value[i]), true)
+                    } else {
+                        view.setFloat32(compOffset, value[i], true)
+                    }
+                }
+            } else if (typeof value === 'boolean') {
+                if (isInt) {
+                    view.setInt32(offset, value ? 1 : 0, true)
+                } else if (isUint) {
+                    view.setUint32(offset, value ? 1 : 0, true)
+                } else {
+                    view.setFloat32(offset, value ? 1.0 : 0.0, true)
+                }
+            } else if (typeof value === 'number') {
+                if (isInt) {
+                    view.setInt32(offset, Math.round(value), true)
+                } else if (isUint) {
+                    view.setUint32(offset, Math.round(value), true)
+                } else {
                     view.setFloat32(offset, value, true)
                 }
             }

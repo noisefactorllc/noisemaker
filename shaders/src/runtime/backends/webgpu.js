@@ -4632,7 +4632,7 @@ export class WebGPUBackend extends Backend {
                 const startComp = entry.components[0]
                 const offset = slotOffset + componentOffset[startComp]
 
-                if (Array.isArray(value)) {
+                if (Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))) {
                     for (let i = 0; i < Math.min(value.length, 2); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
@@ -4644,7 +4644,7 @@ export class WebGPUBackend extends Backend {
                 const startComp = entry.components[0]
                 const offset = slotOffset + componentOffset[startComp]
 
-                if (Array.isArray(value)) {
+                if (Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))) {
                     for (let i = 0; i < Math.min(value.length, 3); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
@@ -4655,7 +4655,7 @@ export class WebGPUBackend extends Backend {
                 // Four components (xyzw)
                 const offset = slotOffset
 
-                if (Array.isArray(value)) {
+                if (Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))) {
                     for (let i = 0; i < Math.min(value.length, 4); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
@@ -4696,42 +4696,68 @@ export class WebGPUBackend extends Backend {
                 continue
             }
 
-            const { offset, type, components } = entry
+            const { offset, type } = entry
+            const components = Number.isInteger(entry.components) && entry.components > 0
+                ? entry.components
+                : (type === 'vec2' || type === 'vec2f' || type === 'vec2i' || type === 'vec2u' || type === 'ivec2' || type === 'uvec2'
+                    ? 2
+                    : type === 'vec3' || type === 'vec3f' || type === 'vec3i' || type === 'vec3u' || type === 'ivec3' || type === 'uvec3'
+                        ? 3
+                        : type === 'vec4' || type === 'vec4f' || type === 'vec4i' || type === 'vec4u' || type === 'ivec4' || type === 'uvec4' || type === 'mat2' || type === 'mat2x2' || type === 'mat2x2f'
+                            ? 4
+                            : type === 'mat3' || type === 'mat3x3' || type === 'mat3x3f'
+                                ? 9
+                                : type === 'mat4' || type === 'mat4x4' || type === 'mat4x4f'
+                                    ? 16
+                                    : Math.max(1, Math.floor((entry.size || 4) / 4)))
+            const isInt = type === 'int' || type === 'i32' || type === 'ivec2' || type === 'ivec3' || type === 'ivec4' || type === 'vec2i' || type === 'vec3i' || type === 'vec4i'
+            const isUint = type === 'uint' || type === 'u32' || type === 'uvec2' || type === 'uvec3' || type === 'uvec4' || type === 'vec2u' || type === 'vec3u' || type === 'vec4u'
+            const isArrayLike = Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
 
             if (components === 1) {
                 // Scalar value
                 if (typeof value === 'boolean') {
-                    if (type === 'int' || type === 'uint') {
+                    if (isInt) {
                         view.setInt32(offset, value ? 1 : 0, true)
+                    } else if (isUint) {
+                        view.setUint32(offset, value ? 1 : 0, true)
                     } else {
                         view.setFloat32(offset, value ? 1.0 : 0.0, true)
                     }
                 } else if (typeof value === 'number') {
-                    if (type === 'int') {
+                    if (isInt) {
                         view.setInt32(offset, Math.round(value), true)
-                    } else if (type === 'uint') {
+                    } else if (isUint) {
                         view.setUint32(offset, Math.round(value), true)
                     } else {
                         view.setFloat32(offset, value, true)
                     }
                 }
-            } else if (Array.isArray(value)) {
-                // Vector value
+            } else if (isArrayLike) {
+                // Vector or matrix value (Array or TypedArray)
                 for (let i = 0; i < Math.min(value.length, components); i++) {
                     const compOffset = offset + i * 4
-                    if (type === 'int') {
+                    if (isInt) {
                         view.setInt32(compOffset, Math.round(value[i]), true)
-                    } else if (type === 'uint') {
+                    } else if (isUint) {
                         view.setUint32(compOffset, Math.round(value[i]), true)
                     } else {
                         view.setFloat32(compOffset, value[i], true)
                     }
                 }
+            } else if (typeof value === 'boolean') {
+                if (isInt) {
+                    view.setInt32(offset, value ? 1 : 0, true)
+                } else if (isUint) {
+                    view.setUint32(offset, value ? 1 : 0, true)
+                } else {
+                    view.setFloat32(offset, value ? 1.0 : 0.0, true)
+                }
             } else if (typeof value === 'number') {
                 // Scalar assigned to vector - fill first component
-                if (type === 'int') {
+                if (isInt) {
                     view.setInt32(offset, Math.round(value), true)
-                } else if (type === 'uint') {
+                } else if (isUint) {
                     view.setUint32(offset, Math.round(value), true)
                 } else {
                     view.setFloat32(offset, value, true)
