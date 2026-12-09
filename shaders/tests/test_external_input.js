@@ -2152,6 +2152,56 @@ test('evaluateAudio guards non-finite and undefined band fields to 0 before mapp
     }
 })
 
+test('MidiState.getChannel rejects prototype keys and AudioState/AudioInputManager reject non-finite and short-FFT inputs', () => {
+    const midi = new MidiState()
+    const ch1 = midi.getChannel(1)
+    assertEqual(midi.getChannel('toString'), ch1, 'prototype key toString must fall back to channel 1')
+    assertEqual(midi.getChannel('constructor'), ch1, 'prototype key constructor must fall back to channel 1')
+    assertEqual(midi.getChannel('__proto__'), ch1, 'prototype key __proto__ must fall back to channel 1')
+    assertEqual(midi.getChannel(0), ch1, 'channel 0 must fall back to channel 1')
+    assertEqual(midi.getChannel(17), ch1, 'channel 17 must fall back to channel 1')
+    assertEqual(midi.getChannel(1.5), ch1, 'non-integer channel must fall back to channel 1')
+    assertEqual(midi.getChannel(NaN), ch1, 'NaN channel must fall back to channel 1')
+    assertEqual(midi.getChannel(2), midi.channels[2], 'valid integer channel 2 must resolve')
+
+    const audio = new AudioState()
+    audio.setBands(NaN, 0.5, 0.25)
+    assertEqual(audio.low, 0, 'NaN low band must coerce to 0')
+    assertEqual(audio.mid, 0.5, 'finite mid band must be preserved')
+    assertEqual(audio.high, 0.25, 'finite high band must be preserved')
+    assert(Math.abs(audio.vol - 0.25) < 1e-6, 'vol must remain finite after NaN band input')
+    audio.setBands(Infinity, -Infinity, undefined)
+    assertEqual(audio.low, 0, 'Infinity low band must coerce to 0')
+    assertEqual(audio.mid, 0, '-Infinity mid band must coerce to 0')
+    assertEqual(audio.high, 0, 'undefined high band must coerce to 0')
+    assertEqual(audio.vol, 0, 'vol must remain 0 after non-finite band inputs')
+
+    const audio2 = new AudioState()
+    const shortAnalyser = { frequencyBinCount: 8, getByteFrequencyData(b) { b.fill(128) } }
+    audio2.updateFromAnalyser(shortAnalyser, NaN)
+    assertEqual(audio2._maxBufferLength, 5, 'non-finite smoothing must fall back to default 5')
+    assert(Math.abs(audio2.fft[0] - 128 / 255) < 1e-6, 'populated FFT bin must match analyser byte')
+    assertEqual(audio2.fft[8], 0, 'FFT bins beyond short frequencyBinCount must be 0')
+    assertEqual(audio2.fft[15], 0, 'last FFT bin beyond short frequencyBinCount must be 0')
+    assert(Number.isFinite(audio2.vol) && audio2.vol > 0, 'vol must be finite for short FFT analyser')
+    for (let i = 0; i < 15; i++) {
+        audio2.updateFromAnalyser(shortAnalyser, NaN)
+    }
+    assertEqual(audio2._smoothingBuffers.low.length, 5, 'smoothing buffer must remain capped at 5 across repeated NaN calls')
+    audio2.updateFromAnalyser(shortAnalyser, 2)
+    assertEqual(audio2._smoothingBuffers.low.length, 2, 'reducing smoothing window must shrink rolling buffer to new cap')
+
+    const mgr = new AudioInputManager(null)
+    const mockAnalyser = { smoothingTimeConstant: 0.4 }
+    mgr._analyser = mockAnalyser
+    mgr.smoothing = 0.4
+    mgr.smoothing = NaN
+    assertEqual(mgr._smoothing, 0.4, 'AudioInputManager.smoothing must ignore NaN')
+    assertEqual(mockAnalyser.smoothingTimeConstant, 0.4, 'analyser smoothingTimeConstant must stay finite on NaN')
+    mgr.smoothing = Infinity
+    assertEqual(mgr._smoothing, 0.4, 'AudioInputManager.smoothing must ignore Infinity')
+})
+
 // ============================================================================
 // Summary
 // ============================================================================

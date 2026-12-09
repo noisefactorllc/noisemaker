@@ -326,8 +326,9 @@ export class MidiState {
      * @returns {MidiChannelState} The channel state
      */
     getChannel(n) {
-        const channel = this.channels[n]
-        if (channel) return channel
+        if (Number.isInteger(n) && n >= 1 && n <= 16) {
+            return this.channels[n]
+        }
         // Fallback to channel 1 for invalid channel numbers
         return this.channels[1]
     }
@@ -659,10 +660,15 @@ export class AudioState {
     updateFromAnalyser(analyser, smoothing = 5) {
         if (!analyser) return
 
-        this._maxBufferLength = Math.max(1, Math.min(10, smoothing))
+        this._maxBufferLength = Number.isFinite(smoothing)
+            ? Math.max(1, Math.min(10, Math.floor(smoothing)))
+            : 5
 
-        if (!this._frequencyData || this._frequencyData.length !== analyser.frequencyBinCount) {
-            this._frequencyData = new Uint8Array(analyser.frequencyBinCount)
+        const binCount = Number.isInteger(analyser.frequencyBinCount) && analyser.frequencyBinCount >= 0
+            ? analyser.frequencyBinCount
+            : 0
+        if (!this._frequencyData || this._frequencyData.length !== binCount) {
+            this._frequencyData = new Uint8Array(binCount)
         }
         const buf = this._frequencyData
         analyser.getByteFrequencyData(buf)
@@ -685,7 +691,8 @@ export class AudioState {
         const step = Math.max(1, Math.floor(buf.length / 16))
         let sum = 0
         for (let i = 0; i < 16; i++) {
-            const v = buf[i * step] / 255
+            const idx = i * step
+            const v = idx < buf.length ? buf[idx] / 255 : 0
             this.fft[i] = v
             sum += v
         }
@@ -701,9 +708,9 @@ export class AudioState {
      * @param {number} high - High band level (0-1)
      */
     setBands(low, mid, high) {
-        this.low = Math.max(0, Math.min(1, low))
-        this.mid = Math.max(0, Math.min(1, mid))
-        this.high = Math.max(0, Math.min(1, high))
+        this.low = Number.isFinite(low) ? Math.max(0, Math.min(1, low)) : 0
+        this.mid = Number.isFinite(mid) ? Math.max(0, Math.min(1, mid)) : 0
+        this.high = Number.isFinite(high) ? Math.max(0, Math.min(1, high)) : 0
         this.vol = (this.low + this.mid + this.high) / 3
     }
 
@@ -876,7 +883,7 @@ export class AudioState {
     _smooth(band, value) {
         const buffer = this._smoothingBuffers[band]
         buffer.push(value)
-        if (buffer.length > this._maxBufferLength) {
+        while (buffer.length > this._maxBufferLength) {
             buffer.shift()
         }
         return buffer.reduce((a, b) => a + b, 0) / buffer.length
@@ -1483,6 +1490,7 @@ export class AudioInputManager {
      * @param {number} value
      */
     set smoothing(value) {
+        if (!Number.isFinite(value)) return
         this._smoothing = Math.max(0, Math.min(1, value))
         if (this._analyser) {
             this._analyser.smoothingTimeConstant = this._smoothing
