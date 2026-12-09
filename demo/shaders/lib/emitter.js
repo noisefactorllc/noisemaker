@@ -9,6 +9,7 @@
 
 export class Emitter {
     #listeners = new Map()
+    #onceOriginals = new WeakMap()
 
     /**
      * Subscribe to an event
@@ -29,8 +30,15 @@ export class Emitter {
      */
     off(event, callback) {
         const handlers = this.#listeners.get(event)
-        if (handlers) {
-            handlers.delete(callback)
+        if (!handlers) return
+        handlers.delete(callback)
+        for (const handler of [...handlers]) {
+            if (this.#onceOriginals.get(handler) === callback) {
+                handlers.delete(handler)
+            }
+        }
+        if (handlers.size === 0) {
+            this.#listeners.delete(event)
         }
     }
 
@@ -44,6 +52,7 @@ export class Emitter {
             this.off(event, wrapper)
             callback(data)
         }
+        this.#onceOriginals.set(wrapper, callback)
         this.on(event, wrapper)
     }
 
@@ -54,13 +63,15 @@ export class Emitter {
      */
     emit(event, data) {
         const handlers = this.#listeners.get(event)
-        if (handlers) {
-            for (const handler of handlers) {
-                try {
-                    handler(data)
-                } catch (err) {
-                    console.error(`[Emitter] Error in ${event} handler:`, err)
-                }
+        if (!handlers) return
+        const snapshot = [...handlers]
+        for (const handler of snapshot) {
+            const current = this.#listeners.get(event)
+            if (current !== handlers || !current.has(handler)) continue
+            try {
+                handler(data)
+            } catch (err) {
+                console.error(`[Emitter] Error in ${event} handler:`, err)
             }
         }
     }
@@ -70,7 +81,7 @@ export class Emitter {
      * @param {string} [event] - Event name (omit to clear all)
      */
     removeAllListeners(event) {
-        if (event) {
+        if (event !== undefined) {
             this.#listeners.delete(event)
         } else {
             this.#listeners.clear()
