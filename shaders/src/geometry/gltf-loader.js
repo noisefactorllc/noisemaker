@@ -164,6 +164,9 @@ export function parseGLB(data) {
  * Internal shared implementation for both parseGLB and parseGLTF.
  */
 function parseGLTFInternal(jsonChunk, bufferChunks) {
+  if (!jsonChunk || typeof jsonChunk !== 'object' || Array.isArray(jsonChunk)) {
+    throw new TypeError('glTF JSON must be a non-null plain object')
+  }
   const normalizedBuffers = bufferChunks.map((chunk, i) => normalizeBuffer(chunk, i))
 
   // Helper: read an accessor's data as a typed array
@@ -277,8 +280,8 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
    * attribute rather than only for uvs.
    */
   function readAttributeAsFloat(accessorIndex) {
-    const accessor = jsonChunk.accessors[accessorIndex]
     const raw = readAccessor(accessorIndex)
+    const accessor = jsonChunk.accessors[accessorIndex]
     const divisor = accessor.normalized && Object.hasOwn(NORMALIZE_DIVISOR, accessor.componentType)
       ? NORMALIZE_DIVISOR[accessor.componentType]
       : 0
@@ -297,9 +300,11 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
   // Extract meshes from all primitives
   const meshes = []
 
-  if (jsonChunk.meshes) {
+  if (Array.isArray(jsonChunk.meshes)) {
     for (const mesh of jsonChunk.meshes) {
+      if (!mesh || typeof mesh !== 'object' || !Array.isArray(mesh.primitives)) continue
       for (const primitive of mesh.primitives) {
+        if (!primitive || typeof primitive !== 'object') continue
         const entry = {
           positions: null,
           normals: null,
@@ -307,7 +312,7 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
           indices: null,
         }
 
-        const attributes = primitive?.attributes || {}
+        const attributes = primitive.attributes && typeof primitive.attributes === 'object' ? primitive.attributes : {}
 
         // Positions (required)
         if (attributes.POSITION !== undefined) {
@@ -379,6 +384,7 @@ function generateIndices(vertexCount) {
  */
 function generateNormals(positions, indices) {
   const vertexCount = Math.floor(positions.length / 3)
+  const accum = new Float64Array(vertexCount * 3)
   const normals = new Float32Array(vertexCount * 3)
 
   for (let i = 0; i + 2 < indices.length; i += 3) {
@@ -399,23 +405,31 @@ function generateNormals(positions, indices) {
     const cx = positions[i2 * 3], cy = positions[i2 * 3 + 1], cz = positions[i2 * 3 + 2]
 
     // Edge vectors
-    const e1x = bx - ax, e1y = by - ay, e1z = bz - az
-    const e2x = cx - ax, e2y = cy - ay, e2z = cz - az
+    let e1x = bx - ax, e1y = by - ay, e1z = bz - az
+    let e2x = cx - ax, e2y = cy - ay, e2z = cz - az
+    const maxEdge = Math.max(
+      Math.abs(e1x), Math.abs(e1y), Math.abs(e1z),
+      Math.abs(e2x), Math.abs(e2y), Math.abs(e2z)
+    )
+    if (maxEdge > 0 && Number.isFinite(maxEdge) && (maxEdge > 1e150 || maxEdge < 1e-150)) {
+      e1x /= maxEdge; e1y /= maxEdge; e1z /= maxEdge
+      e2x /= maxEdge; e2y /= maxEdge; e2z /= maxEdge
+    }
 
-    // Cross product (face normal, not normalized yet -- area-weighted)
+    // Cross product (face normal, area-weighted in Float64 to avoid Float32 overflow/underflow)
     const nx = e1y * e2z - e1z * e2y
     const ny = e1z * e2x - e1x * e2z
     const nz = e1x * e2y - e1y * e2x
 
     // Accumulate into each vertex of this face
-    normals[i0 * 3] += nx; normals[i0 * 3 + 1] += ny; normals[i0 * 3 + 2] += nz
-    normals[i1 * 3] += nx; normals[i1 * 3 + 1] += ny; normals[i1 * 3 + 2] += nz
-    normals[i2 * 3] += nx; normals[i2 * 3 + 1] += ny; normals[i2 * 3 + 2] += nz
+    accum[i0 * 3] += nx; accum[i0 * 3 + 1] += ny; accum[i0 * 3 + 2] += nz
+    accum[i1 * 3] += nx; accum[i1 * 3 + 1] += ny; accum[i1 * 3 + 2] += nz
+    accum[i2 * 3] += nx; accum[i2 * 3 + 1] += ny; accum[i2 * 3 + 2] += nz
   }
 
   // Normalize
   for (let i = 0; i < normals.length; i += 3) {
-    const x = normals[i], y = normals[i + 1], z = normals[i + 2]
+    const x = accum[i], y = accum[i + 1], z = accum[i + 2]
     const len = Math.hypot(x, y, z)
     if (Number.isFinite(len) && len > 0) {
       normals[i] = x / len

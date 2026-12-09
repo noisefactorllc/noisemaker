@@ -493,4 +493,44 @@ function packGLB(gltf, binData) {
   )
 }
 
+// GAP-286: null/invalid root JSON, missing accessors, null mesh/primitive entries,
+// and overflow-safe normal generation on large Float32 triangles.
+{
+  // 1. parseGLTF rejects null, undefined, primitives, and arrays with descriptive TypeError.
+  for (const badJson of [null, undefined, 42, 'gltf', []]) {
+    assert.throws(
+      () => parseGLTF(badJson),
+      (err) => err instanceof TypeError && /glTF JSON/i.test(err.message),
+      `parseGLTF must reject ${String(badJson)} with descriptive TypeError`
+    )
+  }
+
+  // 2. Missing accessors array reports glTF accessor 0 not found instead of TypeError on undefined[0].
+  assert.throws(
+    () => parseGLTF({ meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }] }),
+    (err) => err instanceof Error && !(err instanceof TypeError) && /glTF accessor 0 not found/.test(err.message),
+    'missing accessors must report glTF accessor 0 not found'
+  )
+
+  // 3. Null or non-object meshes and primitive entries are safely ignored without crashing.
+  assert.deepStrictEqual(parseGLTF({ meshes: [null, 42, {}] }).meshes, [])
+  assert.deepStrictEqual(parseGLTF({ meshes: [{ primitives: [null, 'bad'] }] }).meshes, [])
+  assert.deepStrictEqual(parseGLTF({ meshes: 'not-an-array' }).meshes, [])
+
+  // 4. generateNormals produces accurate unit normals on large (1e20) and tiny (1e-20) finite Float32 triangles.
+  for (const scale of [1e20, 1e-20]) {
+    const pos = new Float32Array([0, 0, 0, scale, 0, 0, 0, scale, 0])
+    const geo = parseGLTF({
+      accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+      bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: pos.byteLength }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+    }, pos.buffer).toGeometries()[0]
+    assert.deepStrictEqual(
+      Array.from(geo.normals.subarray(0, 9)),
+      [0, 0, 1, 0, 0, 1, 0, 0, 1],
+      `scale=${scale} triangle must generate [0, 0, 1] normals instead of overflowing`
+    )
+  }
+}
+
 console.log('glTF loader tests passed')
