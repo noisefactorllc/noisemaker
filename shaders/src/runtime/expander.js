@@ -5,7 +5,16 @@ import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 import { isLegacy1xEdition } from './shaders-pragma.js'
 
 const SURFACE_REF_PATTERN = /^(?:o|vol|geo|xyz|vel|rgba)[0-7]$/
+const OUTPUT_SURFACE_REF_PATTERN = /^o[0-7]$/
 const TEXTURE_ARG_KINDS = new Set(['temp', 'output', 'source', 'feedback', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'pipeline'])
+
+function hasOwn(obj, key) {
+    return obj != null && typeof obj === 'object' && Object.hasOwn(obj, key)
+}
+
+function ownProp(obj, key) {
+    return hasOwn(obj, key) ? obj[key] : undefined
+}
 // Compiled control-flow plan type -> DSL keyword
 const CONTROL_FLOW_KEYWORDS = Object.assign(Object.create(null), {
     Branch: 'if',
@@ -47,7 +56,7 @@ function registerPassthrough(nodeId, textureMap, currentInput, currentInput3d, c
 
 /** Ensure the blit copy program is registered */
 function ensureBlitProgram(programs) {
-    if (programs['blit']) return
+    if (hasOwn(programs, 'blit')) return
     programs['blit'] = {
         fragment: `#version 300 es
             precision highp float;
@@ -91,7 +100,7 @@ function resolveGlobalSurfaceRef(name) {
  */
 function collectGlobalTextureUsers(chain) {
     const users = new Map()
-    const effects = new Set(chain.filter(step => !step.builtin && step.args?._skip !== true)
+    const effects = new Set(chain.filter(step => step && typeof step === 'object' && !step.builtin && step.args?._skip !== true)
         .map(step => getEffect(step.op)).filter(Boolean))
     for (const effect of effects) {
         const refs = [
@@ -234,7 +243,7 @@ const LEGACY_PARTICLE_TEX_RE = /^global_(xyz|vel|rgba|points_trail|life_data|[a-
 function collectChainCooperatingGroups(chain, chainScopeId) {
     const groups = new Map()
     for (const step of chain) {
-        if (step.builtin || step.args?._skip === true || step.scene) continue
+        if (!step || typeof step !== 'object' || step.builtin || step.args?._skip === true || step.scene) continue
         const effectDef = getEffect(step.op)
         const effectGroups = cooperatingGroupsForEffect(effectDef)
         if (!effectGroups) continue
@@ -351,7 +360,6 @@ export function elementIdentity(step) {
 export function expand(compilationResult, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
     const shaderOverrides = opts.shaderOverrides || {}
-    const legacy1x = isLegacy1xEdition(compilationResult)
     const passes = []
     const errors = []
     const programs = {}
@@ -375,6 +383,23 @@ export function expand(compilationResult, options = {}) {
     const mediaStepIds = new Set()
     let lastWrittenSurface = null // Track the last surface written to
 
+    if (!compilationResult || typeof compilationResult !== 'object') {
+        errors.push({ message: 'Invalid compilation result: expected an object' })
+        return {
+            passes,
+            errors,
+            programs,
+            textureSpecs,
+            renderSurface: null,
+            mediaSteps,
+            elementKeys,
+            stepStateKeys,
+            cooperatingBindings
+        }
+    }
+
+    const legacy1x = isLegacy1xEdition(compilationResult)
+
     // Helper to resolve enum paths
     const resolveEnum = (path) => {
         if (typeof path !== 'string') return null
@@ -393,7 +418,13 @@ export function expand(compilationResult, options = {}) {
     }
 
     // 1. Expand each plan into passes
-    for (const plan of compilationResult.plans) {
+    const plans = Array.isArray(compilationResult.plans) ? compilationResult.plans : []
+    for (let planIndex = 0; planIndex < plans.length; planIndex++) {
+        const plan = plans[planIndex]
+        if (!plan || typeof plan !== 'object') {
+            errors.push({ message: 'Invalid plan entry: expected an object' })
+            continue
+        }
         // Branch, Break, Continue and Return plans have no chain. The parser
         // and validator accept them, but the runtime does not execute them.
         if (!Array.isArray(plan.chain)) {
@@ -429,8 +460,8 @@ export function expand(compilationResult, options = {}) {
 
         // Pipeline uniforms accumulate from upstream effects for downstream consumption
         // Example: noise3d sets volumeSize, cellularAutomata3d uses it without declaring it
-        const pipelineUniforms = {}
-        const chainScopeId = `chain_${compilationResult.plans.indexOf(plan)}`
+        const pipelineUniforms = Object.create(null)
+        const chainScopeId = `chain_${planIndex}`
         const volumeSizeParam = `volumeSize_${chainScopeId}`
         let currentVolumeSizeParam = volumeSizeParam
         const chainCooperatingGroups = legacy1x ? new Map() : collectChainCooperatingGroups(plan.chain, chainScopeId)
@@ -447,6 +478,7 @@ export function expand(compilationResult, options = {}) {
         const sizeParamOwners = new Map() // chain-scoped sizing param -> first node that sizes from it
 
         for (const step of plan.chain) {
+            if (!step || typeof step !== 'object') continue
             // Handle builtin read operations - these just set the current input
             if (step.builtin && step.op === '_read') {
                 const tex = step.args?.tex
@@ -843,11 +875,12 @@ export function expand(compilationResult, options = {}) {
 
             // Determine whether this step owns its own volumeSize scope (3D producer /
             // inline 3D starter that is not inheriting an upstream 3D chain).
-            const declaresVolumeSize = Boolean(effectDef.globals?.volumeSize)
+            const declaresVolumeSize = Boolean(ownProp(effectDef.globals, 'volumeSize'))
             const inheritsUpstreamVolumeSize = Boolean(
                 declaresVolumeSize &&
                 currentInput3d &&
                 !step.inlineStarter &&
+                hasOwn(pipelineUniforms, 'volumeSize') &&
                 pipelineUniforms['volumeSize'] !== undefined
             )
             const ownsVolumeSize = Boolean(declaresVolumeSize && !inheritsUpstreamVolumeSize)
@@ -939,7 +972,7 @@ export function expand(compilationResult, options = {}) {
 
             // Collect programs - check for per-step shader overrides first
             // Overrides are keyed by step.temp (the unique step index)
-            const stepOverrides = shaderOverrides[step.temp]
+            const stepOverrides = ownProp(shaderOverrides, step.temp)
             const shadersSource = stepOverrides || effectDef.shaders
 
             if (shadersSource) {
@@ -949,10 +982,10 @@ export function expand(compilationResult, options = {}) {
                     // Append compile-time-define suffix so each variant has its own cache entry.
                     const uniqueProgName = `${nodeId}_${progName}${programDefineSuffix}`
 
-                    if (!programs[uniqueProgName]) {
+                    if (!hasOwn(programs, uniqueProgName)) {
                         // Support both per-program layouts (uniformLayouts) and legacy single layout (uniformLayout)
                         // Per-program layouts take precedence
-                        const programLayout = effectDef.uniformLayouts?.[progName] || effectDef.uniformLayout
+                        const programLayout = ownProp(effectDef.uniformLayouts, progName) || effectDef.uniformLayout
                         programs[uniqueProgName] = {
                             ...shaders,
                             uniformLayout: programLayout,
@@ -1116,7 +1149,7 @@ export function expand(compilationResult, options = {}) {
                         if (canonical === paramName && Object.prototype.hasOwnProperty.call(rawKw, alias)) return true
                     }
                 }
-                const globalDef = effectDef.globals?.[paramName]
+                const globalDef = ownProp(effectDef.globals, paramName)
                 const arg = step.args[paramName]
                 const defVal = globalDef?.default
                 if (defVal === 'none') {
@@ -1132,12 +1165,13 @@ export function expand(compilationResult, options = {}) {
                 Boolean(currentParticlePipelineId) &&
                 !createsParticleTextures &&
                 (paramName === 'heightTex' || paramName === 'diffuseTex') &&
-                effectDef.globals?.[paramName]?.type === 'surface' &&
+                ownProp(effectDef.globals, paramName)?.type === 'surface' &&
                 !isExplicitSurfaceArg(paramName)
 
             const inheritsUpstreamStateSize = Boolean(
                 currentParticlePipelineId &&
                 !createsParticleTextures &&
+                hasOwn(pipelineUniforms, 'stateSize') &&
                 pipelineUniforms['stateSize'] !== undefined
             )
 
@@ -1153,7 +1187,7 @@ export function expand(compilationResult, options = {}) {
                         const resetOwnVolumeSize = def.uniform === 'volumeSize' && ownsVolumeSize
                         const resetOwnStateSize = def.uniform === 'stateSize' && Boolean(createsParticleTextures)
                         // Skip if already set from upstream (preserve pipeline inheritance)
-                        if (!resetOwnVolumeSize && !resetOwnStateSize && pipelineUniforms[def.uniform] !== undefined) {
+                        if (!resetOwnVolumeSize && !resetOwnStateSize && hasOwn(pipelineUniforms, def.uniform) && pipelineUniforms[def.uniform] !== undefined) {
                             continue
                         }
                         let val = def.default
@@ -1199,7 +1233,7 @@ export function expand(compilationResult, options = {}) {
             if (step.args) {
                 for (const [argName, arg] of Object.entries(step.args)) {
                     if (shouldInheritParticleSurface(argName)) {
-                        const globalDef = effectDef.globals?.[argName]
+                        const globalDef = ownProp(effectDef.globals, argName)
                         if (globalDef?.colorModeUniform) {
                             colorModeControlledUniforms.add(globalDef.colorModeUniform)
                         }
@@ -1207,9 +1241,9 @@ export function expand(compilationResult, options = {}) {
                     }
                     // Handle surface arguments that may resolve to 'none'
                     // If the global has a colorModeUniform, set it based on whether surface is 'none'
-                    if (isTextureArg(arg) || (typeof arg === 'string' && effectDef.globals?.[argName]?.type === 'surface')) {
+                    if (isTextureArg(arg) || (typeof arg === 'string' && ownProp(effectDef.globals, argName)?.type === 'surface')) {
                         // Check if this global has a colorModeUniform property
-                        const globalDef = effectDef.globals?.[argName]
+                        const globalDef = ownProp(effectDef.globals, argName)
                         if (globalDef?.colorModeUniform) {
                             // Set colorMode: 0 if surface is 'none', 1 otherwise (inline-bound inputs are active)
                             const isNone = !inlineBoundInputs.has(argName) && (arg === 'none' || arg?.name === 'none')
@@ -1239,8 +1273,9 @@ export function expand(compilationResult, options = {}) {
 
                     // Resolve uniform name from globals
                     let uniformName = argName
-                    if (effectDef.globals && effectDef.globals[argName] && effectDef.globals[argName].uniform) {
-                        uniformName = effectDef.globals[argName].uniform
+                    const argGlobalDef = ownProp(effectDef.globals, argName)
+                    if (argGlobalDef && argGlobalDef.uniform) {
+                        uniformName = argGlobalDef.uniform
                     }
 
                     // Skip if this uniform is controlled by a surface's colorModeUniform
@@ -1290,12 +1325,12 @@ export function expand(compilationResult, options = {}) {
                 if (passDef.defines) {
                     // Conditional passes can select precompiled variants without
                     // freezing an animated selector into a global define.
-                    const baseProgram = programs[programName]
+                    const baseProgram = ownProp(programs, programName)
                     const passDefineSuffix = Object.entries(passDef.defines)
                         .sort(([a], [b]) => a.localeCompare(b))
                         .map(([key, value]) => `__${key}_${value}`).join('')
                     programName += passDefineSuffix
-                    if (baseProgram && !programs[programName]) {
+                    if (baseProgram && !hasOwn(programs, programName)) {
                         programs[programName] = {
                             ...baseProgram,
                             defines: { ...compileTimeDefines, ...passDef.defines }
@@ -1370,7 +1405,7 @@ export function expand(compilationResult, options = {}) {
                     for (const def of Object.values(effectDef.globals)) {
                         if (def.uniform && def.default !== undefined) {
                             // Skip if already set from upstream (preserve pipeline inheritance)
-                            if (pass.uniforms[def.uniform] !== undefined) {
+                            if (hasOwn(pass.uniforms, def.uniform) && pass.uniforms[def.uniform] !== undefined) {
                                 continue
                             }
                             let val = def.default
@@ -1438,8 +1473,9 @@ export function expand(compilationResult, options = {}) {
 
                         // Resolve uniform name from globals
                         let uniformName = argName
-                        if (effectDef.globals && effectDef.globals[argName] && effectDef.globals[argName].uniform) {
-                            uniformName = effectDef.globals[argName].uniform
+                        const passArgGlobalDef = ownProp(effectDef.globals, argName)
+                        if (passArgGlobalDef && passArgGlobalDef.uniform) {
+                            uniformName = passArgGlobalDef.uniform
                         }
 
                         // Skip colorMode uniforms that are controlled by a surface's colorModeUniform
@@ -1503,22 +1539,22 @@ export function expand(compilationResult, options = {}) {
                             // A renamed vec3 uniform keeps its parameter's
                             // component ranges, so its bound components scale
                             // as they do under the parameter's own name.
-                            const globalDef = effectDef.globals?.[globalRef]
-                            const existingSpec = pass.uniformSpecs?.[globalDef?.uniform || globalRef]
-                            if (existingSpec && (globalDef?.type === 'vec3' || (globalDef?.type === 'int' && !pass.uniformSpecs[uniformName]))) {
+                            const globalDef = ownProp(effectDef.globals, globalRef)
+                            const existingSpec = ownProp(pass.uniformSpecs, globalDef?.uniform || globalRef)
+                            if (existingSpec && (globalDef?.type === 'vec3' || (globalDef?.type === 'int' && !hasOwn(pass.uniformSpecs, uniformName)))) {
                                 pass.uniformSpecs[uniformName] = existingSpec
                             }
                         }
                         // Look up the value from pipelineUniforms (includes defaults and DSL args)
-                        if (pipelineUniforms[uniformName] !== undefined) {
+                        if (hasOwn(pipelineUniforms, uniformName) && pipelineUniforms[uniformName] !== undefined) {
                             pass.uniforms[uniformName] = pipelineUniforms[uniformName]
-                        } else if (pipelineUniforms[globalRef] !== undefined) {
+                        } else if (hasOwn(pipelineUniforms, globalRef) && pipelineUniforms[globalRef] !== undefined) {
                             // Value stored under param name (e.g. "mix") not shader var (e.g. "mixAmt")
                             pass.uniforms[uniformName] = pipelineUniforms[globalRef]
-                        } else if (effectDef.globals && effectDef.globals[globalRef]) {
+                        } else if (hasOwn(effectDef.globals, globalRef)) {
                             // Try looking up by the global param name and use its default
                             const globalDef = effectDef.globals[globalRef]
-                            if (globalDef.default !== undefined) {
+                            if (globalDef && globalDef.default !== undefined) {
                                 let val = globalDef.default
                                 if (globalDef.type === 'member' && typeof val === 'string') {
                                     const resolved = resolveEnum(val)
@@ -1540,12 +1576,12 @@ export function expand(compilationResult, options = {}) {
                     for (const [argName, globalDef] of Object.entries(effectDef.globals)) {
                         if (globalDef.type !== 'palette') continue
                         const uniformName = globalDef.uniform || argName
-                        const index = pass.uniforms[uniformName]
+                        const index = ownProp(pass.uniforms, uniformName)
                         if (typeof index !== 'number') continue
                         const expanded = expandPalette(index)
                         if (!expanded) continue
                         for (const [uName, uValue] of Object.entries(expanded)) {
-                            if (uName in pass.uniforms) {
+                            if (hasOwn(pass.uniforms, uName)) {
                                 pass.uniforms[uName] = Array.isArray(uValue) ? uValue.slice() : uValue
                                 pipelineUniforms[uName] = pass.uniforms[uName]
                             }
@@ -1559,7 +1595,7 @@ export function expand(compilationResult, options = {}) {
                         // Handle standard and legacy pipeline inputs (2D)
                         const isPipelineInput =
                             texRef === 'inputTex' ||
-                            (texRef.startsWith('o') && !isNaN(parseInt(texRef.slice(1))))
+                            OUTPUT_SURFACE_REF_PATTERN.test(texRef)
 
                         // Handle 3D pipeline input
                         const isPipelineInput3d = texRef === 'inputTex3d'
@@ -1653,7 +1689,7 @@ export function expand(compilationResult, options = {}) {
                                 // "none" binds to blank/default texture
                                 pass.inputs[uniformName] = resolveGlobalSurfaceRef(arg)
                             }
-                        } else if (effectDef.globals && effectDef.globals[texRef] && effectDef.globals[texRef].default !== undefined) {
+                        } else if (hasOwn(effectDef.globals, texRef) && effectDef.globals[texRef] && effectDef.globals[texRef].default !== undefined) {
                             // Parameter with default value - resolve the default
                             const defaultVal = effectDef.globals[texRef].default
                             // "none" binds to blank/default texture
@@ -1797,7 +1833,7 @@ export function expand(compilationResult, options = {}) {
                 // 'zoom' -> 'zoom_chain_0'). We need to copy the uniform value to the scoped
                 // name so resolveDimension() can find it.
                 for (const [originalParam, scopedParam] of scopedParamMap) {
-                    if (pass.uniforms[originalParam] !== undefined) {
+                    if (hasOwn(pass.uniforms, originalParam) && pass.uniforms[originalParam] !== undefined) {
                         pass.uniforms[scopedParam] = pass.uniforms[originalParam]
                         pipelineUniforms[scopedParam] = pass.uniforms[originalParam]
                     }
@@ -2039,7 +2075,7 @@ export function expand(compilationResult, options = {}) {
     }
     for (const pass of passes) {
         for (const [param, source] of resolvedVolumes) {
-            if (!(param in pass.uniforms)) continue
+            if (!hasOwn(pass.uniforms, param)) continue
             delete pass.uniforms[param]
             pass.uniforms[source.param] = source.value
             pass.uniforms.volumeSize = source.value

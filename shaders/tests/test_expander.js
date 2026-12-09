@@ -253,3 +253,71 @@ await testAsync('expand, compileGraph, compileGraphFor, and recompile accept nul
         throw new Error('Expected recompile with invalid source and null options to return null')
     }
 })
+
+await testAsync('expand matches exact o[0-7] surfaces, isolates Object.prototype uniforms/globals, and guards null results or plans', async () => {
+    const { registerEffect, unregisterEffect } = await import('../src/runtime/registry.js')
+
+    // 1. expand(null) and expand({ plans: [null] }) return structured graph results without throwing
+    const nullRes = expand(null)
+    if (!nullRes || !Array.isArray(nullRes.passes) || nullRes.passes.length !== 0 || !Array.isArray(nullRes.errors) || nullRes.errors.length === 0) {
+        throw new Error(`Expected structured error graph for expand(null), got ${JSON.stringify(nullRes)}`)
+    }
+    const nullPlanRes = expand({ plans: [null] })
+    if (!nullPlanRes || !Array.isArray(nullPlanRes.passes) || !Array.isArray(nullPlanRes.errors) || nullPlanRes.errors.length === 0) {
+        throw new Error(`Expected structured error graph for expand({ plans: [null] }), got ${JSON.stringify(nullPlanRes)}`)
+    }
+
+    // 2. Internal texture o1_blur is NOT hijacked as pipeline input, toString global keeps default 5,
+    //    and pass uniform alias 'valueOf' does NOT copy Object.prototype.valueOf
+    registerEffect('user.expGap290', {
+        name: 'expGap290',
+        namespace: 'user',
+        globals: {
+            toString: { type: 'float', default: 5, uniform: 'toString' }
+        },
+        textures: {
+            o1_blur: { width: 64, height: 64 }
+        },
+        passes: [{
+            program: 'main',
+            inputs: { u_blur: 'o1_blur', u_in: 'o0' },
+            outputs: { color: 'outputTex' },
+            uniforms: { aliased: 'valueOf' }
+        }],
+        shaders: { main: { glsl: 'void main(){}' } }
+    })
+    registerEffect('user.srcGap290', {
+        name: 'srcGap290',
+        namespace: 'user',
+        passes: [{ program: 'main', outputs: { color: 'outputTex' } }],
+        shaders: { main: { glsl: 'void main(){}' } }
+    })
+    try {
+        const g = expand({
+            plans: [{
+                chain: [
+                    null,
+                    { op: 'user.srcGap290', temp: 0, from: null, args: {} },
+                    { op: 'user.expGap290', temp: 1, from: 0, args: {} }
+                ],
+                write: { kind: 'output', name: 'o0' }
+            }]
+        })
+        const p1 = g.passes[1]
+        if (p1.inputs.u_blur !== 'node_1_o1_blur') {
+            throw new Error(`Expected internal texture o1_blur to resolve to node_1_o1_blur, got ${p1.inputs.u_blur}`)
+        }
+        if (p1.inputs.u_in !== 'node_0_out') {
+            throw new Error(`Expected canonical surface o0 to resolve to pipeline input node_0_out, got ${p1.inputs.u_in}`)
+        }
+        if (!Object.hasOwn(p1.uniforms, 'toString') || p1.uniforms.toString !== 5) {
+            throw new Error(`Expected own toString uniform default 5, got hasOwn=${Object.hasOwn(p1.uniforms, 'toString')} val=${typeof p1.uniforms.toString}`)
+        }
+        if (Object.hasOwn(p1.uniforms, 'aliased')) {
+            throw new Error(`Expected pass uniform alias 'valueOf' not to leak Object.prototype.valueOf, got ${typeof p1.uniforms.aliased}`)
+        }
+    } finally {
+        unregisterEffect('user.expGap290')
+        unregisterEffect('user.srcGap290')
+    }
+})
