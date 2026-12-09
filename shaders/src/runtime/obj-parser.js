@@ -195,8 +195,28 @@ function computeFaceNormals(positions, normals, hasExplicitNormal = null) {
         const cx = positions[i2], cy = positions[i2 + 1], cz = positions[i2 + 2]
 
         // Edge vectors for CCW winding: (v2-v0) × (v1-v0) = (b-a) × (c-a)
-        const e1x = bx - ax, e1y = by - ay, e1z = bz - az
-        const e2x = cx - ax, e2y = cy - ay, e2z = cz - az
+        let e1x = bx - ax, e1y = by - ay, e1z = bz - az
+        let e2x = cx - ax, e2y = cy - ay, e2z = cz - az
+        if (!Number.isFinite(e1x) || !Number.isFinite(e1y) || !Number.isFinite(e1z) ||
+            !Number.isFinite(e2x) || !Number.isFinite(e2y) || !Number.isFinite(e2z)) {
+            const cScale = Math.max(
+                Math.abs(ax), Math.abs(ay), Math.abs(az),
+                Math.abs(bx), Math.abs(by), Math.abs(bz),
+                Math.abs(cx), Math.abs(cy), Math.abs(cz)
+            )
+            if (cScale > 0) {
+                e1x = (bx / cScale) - (ax / cScale)
+                e1y = (by / cScale) - (ay / cScale)
+                e1z = (bz / cScale) - (az / cScale)
+                e2x = (cx / cScale) - (ax / cScale)
+                e2y = (cy / cScale) - (ay / cScale)
+                e2z = (cz / cScale) - (az / cScale)
+            }
+        }
+        const eMax1 = Math.max(Math.abs(e1x), Math.abs(e1y), Math.abs(e1z))
+        const eMax2 = Math.max(Math.abs(e2x), Math.abs(e2y), Math.abs(e2z))
+        if (eMax1 > 1e100) { e1x /= eMax1; e1y /= eMax1; e1z /= eMax1 }
+        if (eMax2 > 1e100) { e2x /= eMax2; e2y /= eMax2; e2z /= eMax2 }
 
         // Cross product: e1 × e2 gives outward normal for CCW
         let nx = e1y * e2z - e1z * e2y
@@ -221,9 +241,11 @@ function computeFaceNormals(positions, normals, hasExplicitNormal = null) {
     }
 
     // Step 2: Build position → accumulated normal map
-    // Use a string key for position (rounded to avoid float precision issues)
+    // Use a string key for position (rounded to avoid float precision issues;
+    // skip * 10000 scaling for large magnitudes where float64 ULP exceeds 1e-4
+    // or multiplying would overflow to Infinity)
     const posToNormal = new Map()
-    const round = (v) => Math.round(v * 10000) / 10000
+    const round = (v) => (!Number.isFinite(v) || Math.abs(v) >= 1e11 ? v : Math.round(v * 10000) / 10000)
 
     for (let v = 0; v < vertexCount; v++) {
         const px = positions[v * 3]

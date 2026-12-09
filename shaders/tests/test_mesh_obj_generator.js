@@ -201,4 +201,46 @@ try {
   }
 }
 
+// computeFaceNormals preserves true unit normals on large finite triangles and avoids Infinity rounding key collisions
+{
+  const unitXZ = parseOBJ('v 0 0 0\nv 0 0 1\nv 1 0 0\nf 1 2 3\n')
+  const hugeXZ = parseOBJ('v 0 0 0\nv 0 0 1e200\nv 1e200 0 0\nf 1 2 3\n')
+  assert.deepStrictEqual(
+    Array.from(hugeXZ.normals),
+    Array.from(unitXZ.normals),
+    '1e200 XZ triangle should produce the same [0, -1, 0] normals as unit XZ triangle'
+  )
+
+  const extremeTri = parseOBJ('v -1e305 0 0\nv -1e305 0 1e305\nv 1e305 0 0\nf 1 2 3\n')
+  assert.deepStrictEqual(
+    Array.from(extremeTri.normals),
+    [0, -1, 0, 0, -1, 0, 0, -1, 0],
+    'extreme 1e305 triangle should rescale edges without overflow'
+  )
+
+  // Two distinct vertices at x=1e305 and x=2e305 belonging to opposite-facing triangles must not
+  // collapse onto the same Infinity rounding key in posToNormal
+  const sepOBJ = [
+    'v 1e305 0 0',
+    'v 1e305 0 1e305',
+    'v 1.5e305 0 0',
+    'v 2e305 0 0',
+    'v 2.5e305 0 0',
+    'v 2e305 0 1e305',
+    'f 1 2 3', // normal [0, -1, 0]
+    'f 4 5 6'  // opposite winding -> normal [0, 1, 0]
+  ].join('\n') + '\n'
+  const sep = parseOBJ(sepOBJ)
+  assert.deepStrictEqual(
+    Array.from(sep.normals.slice(0, 3)),
+    [0, -1, 0],
+    'first triangle vertex at x=1e305 keeps [0, -1, 0] without colliding with x=2e305'
+  )
+  assert.deepStrictEqual(
+    Array.from(sep.normals.slice(9, 12)),
+    [0, 1, 0],
+    'second triangle vertex at x=2e305 keeps [0, 1, 0] without colliding with x=1e305'
+  )
+}
+
 console.log('Mesh OBJ generator tests passed')
