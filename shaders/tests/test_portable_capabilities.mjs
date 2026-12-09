@@ -1187,3 +1187,14 @@ test('instantiatePortableEffect handles null options, rejects array definitions,
     })
     assert.equal(events.creates[0].signal.aborted, true, 'prior provider controller must still abort when next provider throws null')
 })
+
+test('createCapabilityRegistry().register refuses null and non-object providers with structured diagnostics', () => {
+    const registry = createCapabilityRegistry()
+    for (const invalid of [null, 'provider', 42]) {
+        assert.throws(() => registry.register(invalid), error => {
+            assert.ok(Array.isArray(error.diagnostics) && error.diagnostics.length > 0, JSON.stringify(error))
+            assert.notEqual(error.name, 'TypeError')
+            return true
+        })
+    }
+})

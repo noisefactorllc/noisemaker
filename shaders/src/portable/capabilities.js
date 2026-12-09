@@ -55,7 +55,8 @@ const keyOf = (id, version) => `${id}@${version}`
 export function createCapabilityRegistry() {
     const providers = new Map()
     return Object.freeze({
-        register({ id, version, descriptor, create } = {}) {
+        register(providerRecord = {}) {
+            const { id, version, descriptor, create } = providerRecord && typeof providerRecord === 'object' ? providerRecord : {}
             const read = normalizeCapabilityDescriptor(descriptor)
             if (!read.descriptor) throw refuse(read.diagnostics.map(entry => ({ ...entry, path: entry.path ? `descriptor.${entry.path}` : 'descriptor' })))
             const diagnostics = []

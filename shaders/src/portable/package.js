@@ -119,7 +119,8 @@ function decodeText(bytes) {
  *   bytes that nothing else holds
  * @returns {{files: Map<string, Uint8Array>|null, diagnostics: Array}}
  */
-export function readFileMap(files, { copy = true } = {}) {
+export function readFileMap(files, options = {}) {
+    const { copy = true } = options && typeof options === 'object' ? options : {}
     const entries = files instanceof Map ? [...files] : (files && typeof files === 'object' ? Object.entries(files) : null)
     if (!entries) return { files: null, diagnostics: [diagnostic('not-a-file-map', '', 'a package is a map of paths to file contents')] }
     const diagnostics = []
@@ -183,7 +184,8 @@ function complete(language, stages) {
  *   assets: Map<string, Uint8Array>|null, help: string|null, files: Map<string, Uint8Array>|null,
  *   diagnostics: Array<{code: string, path: string, message: string}>}}
  */
-export function loadPortablePackage(files, { backend, capabilityDescriptors = [] } = {}) {
+export function loadPortablePackage(files, options = {}) {
+    const { backend, capabilityDescriptors = [] } = options && typeof options === 'object' ? options : {}
     const failed = (diagnostics, profile = null) => ({
         profile, definition: null, shaders: null, assets: null, help: null, files: null,
         capabilities: null, capabilityDescriptors: null, diagnostics,

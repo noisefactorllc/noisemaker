@@ -109,7 +109,8 @@ export function validateDeclaredIncludes(includes, diagnostics) {
             continue
         }
         const lang = includeLanguageOf(entry)
-        if (!lang || entry.length <= SHARED_DIRECTORY.length + lang.length + 1) {
+        const basename = entry.slice(entry.lastIndexOf('/') + 1)
+        if (!lang || basename.length <= lang.length + 1) {
             diagnostics.push(diagnostic('invalid-include-path', itemPath, `${itemPath}: ${JSON.stringify(entry)} must end with .glsl or .wgsl under shared/`))
             continue
         }

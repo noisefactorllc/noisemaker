@@ -10,7 +10,9 @@ import test from 'node:test'
 import { CanvasRenderer, getEffect } from '../src/index.js'
 import * as grammar from '../src/portable/grammar.js'
 import { normalizeCapabilityDescriptor } from '../src/portable/descriptor.js'
-import { fileMapFromZip, loadPortablePackage, normalizePackagePath, packageFiles } from '../src/portable/package.js'
+import { validateDeclaredIncludes } from '../src/portable/includes.js'
+import { instantiatePortableEffect } from '../src/portable/instantiate.js'
+import { fileMapFromZip, loadPortablePackage, normalizePackagePath, packageFiles, readFileMap } from '../src/portable/package.js'
 import { readPackage } from '../../demo/shaders/lib/portable-host.js'
 
 const { INERT_PASS_KEYS, PASS_KEYS, RESOURCE_FORMS } = grammar
@@ -891,4 +893,46 @@ test('Portable viewer readPackage deduplicates includes, refuses traversal/inval
     assert.equal(stamps.get('http://127.0.0.1/pkg/shared/common.glsl'), '"inc-1"')
     assert.equal(stamps.has('http://127.0.0.1/pkg/shared/missing.glsl'), true)
     assert.equal(stamps.get('http://127.0.0.1/pkg/shared/missing.glsl'), null)
+})
+
+test('readFileMap, loadPortablePackage, and instantiatePortableEffect normalize null or non-object options', () => {
+    const mapResult = readFileMap({}, null)
+    assert.deepEqual(mapResult.diagnostics, [])
+    assert.equal(mapResult.files.size, 0)
+
+    const loadedEmpty = loadPortablePackage({}, null)
+    assert.equal(loadedEmpty.definition, null)
+    assert.ok(loadedEmpty.diagnostics.some(entry => entry.code === 'missing-file' && entry.path === 'definition.json'))
+
+    const loadedValid = loadPortablePackage(files({
+        'definition.json': v2('nullOptionsDemo'),
+        'glsl/main.glsl': FRAGMENT,
+    }), null)
+    assert.deepEqual(loadedValid.diagnostics, [])
+
+    assert.throws(() => instantiatePortableEffect({}, null), error => {
+        assert.ok(Array.isArray(error.diagnostics) && error.diagnostics.some(entry => entry.code === 'not-an-object'))
+        return true
+    })
+    const instantiated = instantiatePortableEffect(loadedValid, null)
+    assert.equal(instantiated.func, 'nullOptionsDemo')
+})
+
+test('validateDeclaredIncludes rejects empty-stem dotfiles at any subdirectory depth', () => {
+    const diagnostics = []
+    const valid = validateDeclaredIncludes([
+        'shared/.glsl',
+        'shared/sub/.glsl',
+        'shared/a/b/.wgsl',
+        'shared/sub/ok.glsl',
+    ], diagnostics)
+    assert.deepEqual(valid, ['shared/sub/ok.glsl'])
+    assert.deepEqual(
+        diagnostics.map(entry => [entry.code, entry.path]),
+        [
+            ['invalid-include-path', 'includes.0'],
+            ['invalid-include-path', 'includes.1'],
+            ['invalid-include-path', 'includes.2'],
+        ],
+    )
 })
