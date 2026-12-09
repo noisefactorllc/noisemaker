@@ -1,5 +1,5 @@
 import assert from 'assert'
-import { values, downsample, upsample, blend, sobel, valueMap, hsvToRgb, rgbToHsv, warp, fft, ifft, refract, convolution, ridge, rotate, zoom, fxaa, gaussianBlur, freqForShape, normalize } from '../js/noisemaker/value.js'
+import { values, valueNoise, downsample, upsample, blend, sobel, valueMap, hsvToRgb, rgbToHsv, warp, fft, ifft, refract, convolution, ridge, rotate, zoom, fxaa, gaussianBlur, freqForShape, normalize } from '../js/noisemaker/value.js'
 import { rgbToOklab, oklabToRgb } from '../js/noisemaker/oklab.js'
 import { ValueDistribution, ValueMask, InterpolationType } from '../js/noisemaker/constants.js'
 import { Tensor } from '../js/noisemaker/tensor.js'
@@ -427,5 +427,34 @@ arraysClose(
     0, 0, 0.018315639, 0.13533528, 0.018315639,
   ]),
 )
+
+// valueNoise validation and fractional frequency lattice sizing
+const vnFrac = valueNoise(4, 1.5)
+assert.strictEqual(vnFrac.length, 4)
+assert.ok(Array.from(vnFrac).every((v) => Number.isFinite(v)), 'fractional freq valueNoise must be finite')
+assert.strictEqual(valueNoise(0, 4).length, 0)
+assert.throws(() => valueNoise(4, 0), RangeError)
+assert.throws(() => valueNoise(4, -2), RangeError)
+assert.throws(() => valueNoise(4, NaN), RangeError)
+assert.throws(() => valueNoise(4, Infinity), RangeError)
+assert.throws(() => valueNoise(-1, 4), RangeError)
+assert.throws(() => valueNoise(1.5, 4), RangeError)
+
+// values null options and array frequency validation
+const vNullOpts = values(2, [4, 4, 3], null)
+assert.deepStrictEqual(vNullOpts.shape, [4, 4, 3])
+assert.ok(Array.from(vNullOpts.read()).every((v) => Number.isFinite(v)))
+assert.throws(() => values([0, 2], [4, 4, 1]), Error)
+assert.throws(() => values([2, -1], [4, 4, 1]), Error)
+assert.throws(() => values([Infinity, 2], [4, 4, 1]), Error)
+assert.throws(() => values([2, NaN], [4, 4, 1]), Error)
+
+// downsample factor validation
+const dsInput = Tensor.fromArray(null, new Float32Array(16).fill(1), [4, 4, 1])
+assert.throws(() => downsample(dsInput, 0), RangeError)
+assert.throws(() => downsample(dsInput, -2), RangeError)
+assert.throws(() => downsample(dsInput, 1.5), RangeError)
+assert.throws(() => downsample(dsInput, Infinity), RangeError)
+assert.throws(() => downsample(dsInput, NaN), RangeError)
 
 console.log('Value tests passed')

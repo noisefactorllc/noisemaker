@@ -247,15 +247,26 @@ function generateCenterDistribution(
 }
 
 export function valueNoise(count, freq = 8) {
-  // RNG: freq+1 calls to random for lattice points 0..freq
-  const lattice = Array.from({ length: freq + 1 }, () => random())
+  if (!Number.isInteger(count) || count < 0) {
+    throw new RangeError(`Invalid count: ${count}. Count must be a non-negative integer.`)
+  }
+  if (!Number.isFinite(freq) || freq <= 0) {
+    throw new RangeError(`Invalid frequency: ${freq}. Frequency must be a positive finite number.`)
+  }
+  if (count === 0) {
+    return new Float32Array(0)
+  }
+  // RNG: Math.ceil(freq)+1 calls to random for lattice points 0..Math.ceil(freq)
+  const latticeLen = Math.ceil(freq) + 1
+  const lattice = Array.from({ length: latticeLen }, () => random())
   const out = new Float32Array(count)
   for (let i = 0; i < count; i++) {
     const x = (i / count) * freq
     const xi = Math.floor(x)
+    const x1 = Math.min(xi + 1, latticeLen - 1)
     const xf = x - xi
     const t = xf * xf * (3 - 2 * xf)
-    out[i] = lattice[xi] * (1 - t) + lattice[xi + 1] * t
+    out[i] = lattice[xi] * (1 - t) + lattice[x1] * t
   }
   return out
 }
@@ -307,10 +318,20 @@ export function values(freq, shape, opts = {}) {
   if (Array.isArray(freq)) {
     // Python's freq argument is [height, width]; mirror that here
     [freqY, freqX] = freq
+    if (!Number.isFinite(freqY) || freqY <= 0 || !Number.isFinite(freqX) || freqX <= 0) {
+      throw new Error(`Invalid frequency: [${freqY}, ${freqX}]. Frequency must be positive finite numbers.`)
+    }
+    if (!Number.isFinite(height) || height <= 0) {
+      throw new Error(`Invalid height: ${height}. Height must be a positive finite number.`)
+    }
+    if (!Number.isFinite(width) || width <= 0) {
+      throw new Error(`Invalid width: ${width}. Width must be a positive finite number.`)
+    }
   } else {
     // Match Python's freq_for_shape behavior for scalar input
     [freqY, freqX] = freqForShape(freq, [height, width])
   }
+  const options = opts && typeof opts === 'object' ? opts : {}
   const {
     ctx = null,
     distrib = ValueDistribution.simplex,
@@ -322,7 +343,7 @@ export function values(freq, shape, opts = {}) {
     time = 0,
     seed,
     speed = 1,
-  } = opts
+  } = options
   const chainTensor = (maybeTensor, fn) => {
     if (maybeTensor && typeof maybeTensor.then === 'function') {
       return maybeTensor.then(fn)
@@ -647,6 +668,9 @@ export function resample(tensor, shape, splineOrder = InterpolationType.bicubic)
   return cpuResample(srcMaybe)
 }
 export function downsample(tensor, factor) {
+  if (!Number.isInteger(factor) || factor <= 0) {
+    throw new RangeError(`Invalid downsample factor: ${factor}. Factor must be a positive integer.`)
+  }
   const [h, w, c] = tensor.shape
   const ctx = tensor.ctx
   const nh = Math.floor(h / factor)
