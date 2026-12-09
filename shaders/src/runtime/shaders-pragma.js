@@ -204,12 +204,31 @@ function normalizeBundledBaseHooks(instance) {
     }
 }
 
+const USER_PIPELINE_INPUTS = new Set([
+    'inputTex', 'inputTex3d',
+    'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7',
+])
+
+function assertValidEdition(edition, caller) {
+    if (!edition || typeof edition !== 'object'
+        || !(edition.effects instanceof Map)
+        || !edition.ops || typeof edition.ops !== 'object'
+        || !edition.paramAliases || typeof edition.paramAliases !== 'object'
+        || !edition.effectAliases || typeof edition.effectAliases !== 'object'
+        || !(edition.starterOps instanceof Set)
+        || !edition.enumStore || typeof edition.enumStore !== 'object'
+        || !edition.enumStore.mutable || typeof edition.enumStore.mutable !== 'object') {
+        throw new TypeError(`${caller}: edition must be a valid legacy edition object`)
+    }
+}
+
 /**
  * Execute `fn()` synchronously with `edition`'s isolated registries active,
  * optionally exposing user-registered Portable effects (`user.*`) without
  * mutating 2.x's global registries.
  */
 export function withLegacyEdition(edition, fn, options = {}) {
+    assertValidEdition(edition, 'withLegacyEdition')
     const { userEffects = null } = options && typeof options === 'object' ? options : {}
     const addedUserKeys = []
     const addedUserOps = []
@@ -219,77 +238,74 @@ export function withLegacyEdition(edition, fn, options = {}) {
         : undefined
     const prevFrozenEnums = edition.enumStore.frozen
     let touchedUserEnum = false
-    if (userEffects instanceof Map) {
-        if (globalEnums?.user && !Object.prototype.hasOwnProperty.call(edition.enumStore.mutable, 'user')) {
-            edition.enumStore.mutable.user = globalEnums.user
-            edition.enumStore.frozen = { ...prevFrozenEnums, user: globalEnums.user }
-            touchedUserEnum = true
-        }
-        for (const [id, effect] of userEffects) {
-            if (!id.startsWith('user/')) continue
-            const inst = effect?.instance
-            if (!inst) continue
-            const func = inst.func || effect.name
-            for (const key of [`user.${func}`, `user/${func}`, `user.${effect.name}`, `user/${effect.name}`]) {
-                if (!edition.effects.has(key)) {
-                    edition.effects.set(key, inst)
-                    addedUserKeys.push(key)
-                }
+
+    try {
+        if (userEffects instanceof Map) {
+            if (globalEnums?.user && !Object.prototype.hasOwnProperty.call(edition.enumStore.mutable, 'user')) {
+                edition.enumStore.mutable.user = globalEnums.user
+                edition.enumStore.frozen = { ...prevFrozenEnums, user: globalEnums.user }
+                touchedUserEnum = true
             }
-            const opKey = `user.${func}`
-            if (!(opKey in edition.ops)) {
-                const userArgs = []
-                const userGlobals = inst.globals && typeof inst.globals === 'object'
-                    ? Object.entries(inst.globals)
-                    : []
-                for (const [name, spec] of userGlobals) {
-                    if (!spec || typeof spec !== 'object') continue
-                    let enumPath = spec.enum || spec.enumPath
-                    const hasChoices = spec.choices && typeof spec.choices === 'object' && !Array.isArray(spec.choices)
-                    if (hasChoices && !enumPath) enumPath = `user.${func}.${name}`
-                    userArgs.push({
-                        name,
-                        type: spec.type === 'vec4' ? 'color' : spec.type,
-                        default: spec.default,
-                        min: spec.min,
-                        max: spec.max,
-                        step: spec.step,
-                        uniform: spec.uniform,
-                        choices: hasChoices ? spec.choices : undefined,
-                        enum: enumPath,
-                        enumPath,
-                        ...(spec.inheritsSeed && { inheritsSeed: true }),
-                    })
+            for (const [id, effect] of userEffects) {
+                if (typeof id !== 'string' || !id.startsWith('user/')) continue
+                const inst = effect?.instance
+                if (!inst || typeof inst !== 'object') continue
+                const func = inst.func || effect.name
+                for (const key of [`user.${func}`, `user/${func}`, `user.${effect.name}`, `user/${effect.name}`]) {
+                    if (!edition.effects.has(key)) {
+                        edition.effects.set(key, inst)
+                        addedUserKeys.push(key)
+                    }
                 }
-                edition.ops[opKey] = {
-                    name: func,
-                    args: userArgs,
+                const opKey = `user.${func}`
+                if (!(opKey in edition.ops)) {
+                    const userArgs = []
+                    const userGlobals = inst.globals && typeof inst.globals === 'object'
+                        ? Object.entries(inst.globals)
+                        : []
+                    for (const [name, spec] of userGlobals) {
+                        if (!spec || typeof spec !== 'object') continue
+                        let enumPath = spec.enum || spec.enumPath
+                        const hasChoices = spec.choices && typeof spec.choices === 'object' && !Array.isArray(spec.choices)
+                        if (hasChoices && !enumPath) enumPath = `user.${func}.${name}`
+                        userArgs.push({
+                            name,
+                            type: spec.type === 'vec4' ? 'color' : spec.type,
+                            default: spec.default,
+                            min: spec.min,
+                            max: spec.max,
+                            step: spec.step,
+                            uniform: spec.uniform,
+                            choices: hasChoices ? spec.choices : undefined,
+                            enum: enumPath,
+                            enumPath,
+                            ...(spec.inheritsSeed && { inheritsSeed: true }),
+                        })
+                    }
+                    edition.ops[opKey] = {
+                        name: func,
+                        args: userArgs,
+                    }
+                    addedUserOps.push(opKey)
                 }
-                addedUserOps.push(opKey)
-            }
-            const USER_PIPELINE_INPUTS = new Set([
-                'inputTex', 'inputTex3d',
-                'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7',
-            ])
-            const isUserStarter = inst.starter === false
-                ? false
-                : (inst.starter === true
-                    || isStarterOp(opKey)
-                    || !Array.isArray(inst.passes)
-                    || inst.passes.length === 0
-                    || !inst.passes.some((p) => p?.inputs && Object.values(p.inputs).some((v) => USER_PIPELINE_INPUTS.has(v))))
-            if (isUserStarter) {
-                for (const sKey of [opKey, func]) {
-                    if (!edition.starterOps.has(sKey)) {
-                        edition.starterOps.add(sKey)
-                        addedUserStarters.push(sKey)
+                const isUserStarter = inst.starter === false
+                    ? false
+                    : (inst.starter === true
+                        || isStarterOp(opKey)
+                        || !Array.isArray(inst.passes)
+                        || inst.passes.length === 0
+                        || !inst.passes.some((p) => p?.inputs && Object.values(p.inputs).some((v) => USER_PIPELINE_INPUTS.has(v))))
+                if (isUserStarter) {
+                    for (const sKey of [opKey, func]) {
+                        if (!edition.starterOps.has(sKey)) {
+                            edition.starterOps.add(sKey)
+                            addedUserStarters.push(sKey)
+                        }
                     }
                 }
             }
         }
-    }
 
-    try {
         return withEffectsMap(edition.effects, () =>
             withOpsMap(edition.ops, () =>
                 withParamAliasRegistry(edition.paramAliases, () =>
@@ -323,7 +339,14 @@ function sanitizeLegacyEnumName(name) {
  * inside `edition`'s isolated registries (zero writes to 2.x global state).
  */
 export function registerLegacyEffectInEdition(edition, effect) {
+    assertValidEdition(edition, 'registerLegacyEffectInEdition')
+    if (!effect || typeof effect !== 'object') {
+        throw new TypeError('registerLegacyEffectInEdition: effect must be an object')
+    }
     const { namespace, name: effectName, instance } = effect
+    if (!instance || typeof instance !== 'object') {
+        throw new TypeError('registerLegacyEffectInEdition: effect.instance must be an object')
+    }
     normalizeBundledBaseHooks(instance)
     const choicesToRegister = Object.create(null)
 

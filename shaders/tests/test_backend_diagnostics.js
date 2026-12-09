@@ -790,3 +790,32 @@ test('ShaderDiagnostic, parseWebGPUCompilationMessages, and toDiagnostic guard m
         { severity: 'error', line: 9, column: undefined, message: 'boom' }
     ])
 })
+
+test('GAP-321: toDiagnostic stringifies null-prototype objects, symbols, throwing toString, and primitives without throwing', () => {
+    const nullProto = Object.create(null)
+    const dNullProto = toDiagnostic(nullProto, { backend: 'webgl2', stage: 'compile' })
+    assert.ok(dNullProto instanceof ShaderDiagnostic)
+    assert.equal(dNullProto.backend, 'webgl2')
+    assert.equal(dNullProto.stage, 'compile')
+    assert.equal(typeof dNullProto.detail, 'string')
+    assert.ok(dNullProto.detail.length > 0)
+
+    const nullProtoWithMsg = Object.assign(Object.create(null), { message: 'explicit msg' })
+    const dNullProtoMsg = toDiagnostic(nullProtoWithMsg, { backend: 'webgpu', stage: 'compile' })
+    assert.equal(dNullProtoMsg.detail, 'explicit msg')
+
+    const throwingToString = { toString() { throw new Error('cannot stringify') } }
+    const dThrowing = toDiagnostic(throwingToString, { backend: 'webgl2', stage: 'link' })
+    assert.ok(dThrowing instanceof ShaderDiagnostic)
+    assert.equal(typeof dThrowing.detail, 'string')
+
+    const dSym = toDiagnostic(Symbol('gpu-err'), { backend: 'webgpu', stage: 'bind' })
+    assert.ok(dSym instanceof ShaderDiagnostic)
+    assert.equal(dSym.detail, 'Symbol(gpu-err)')
+
+    for (const [val, expected] of [[null, 'null'], [undefined, 'undefined'], [42, '42'], ['plain', 'plain']]) {
+        const d = toDiagnostic(val, { backend: 'webgl2', stage: 'compile' })
+        assert.ok(d instanceof ShaderDiagnostic)
+        assert.equal(d.detail, expected)
+    }
+})

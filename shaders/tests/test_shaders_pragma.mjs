@@ -794,5 +794,85 @@ test('resolveShadersPragmaSource, withLegacyEdition, and registerLegacyEffectInE
     }
 })
 
+test('GAP-321: withLegacyEdition validates edition, skips non-string userEffects keys, and rolls back on setup/callback failure', async () => {
+    const { createLegacyEdition, withLegacyEdition, registerLegacyEffectInEdition } = await import('../src/runtime/shaders-pragma.js')
+    for (const badEdition of [null, undefined, 42, {}, { enumStore: null }]) {
+        assert.throws(
+            () => withLegacyEdition(badEdition, () => 'never'),
+            { name: 'TypeError', message: /edition/ }
+        )
+    }
+
+    const ed = createLegacyEdition('1.0.353', 'https://example.test/1.0.353')
+
+    // Non-string userEffects keys are skipped cleanly without throwing or leaking
+    const mixedUserEffects = new Map([
+        ['user/good', { namespace: 'user', name: 'good', instance: { func: 'good', passes: [] } }],
+        [123, { namespace: 'user', name: 'bad', instance: { func: 'bad', passes: [] } }],
+        [null, { namespace: 'user', name: 'badNull', instance: { func: 'badNull', passes: [] } }],
+    ])
+    let sawGoodInside = false
+    assert.equal(
+        withLegacyEdition(ed, () => {
+            sawGoodInside = ed.effects.has('user.good') && 'user.good' in ed.ops
+            return 'ok'
+        }, { userEffects: mixedUserEffects }),
+        'ok'
+    )
+    assert.equal(sawGoodInside, true)
+    assert.equal(ed.effects.has('user.good'), false)
+    assert.equal(ed.effects.has('user/good'), false)
+    assert.equal('user.good' in ed.ops, false)
+    assert.equal(ed.starterOps.has('user.good'), false)
+
+    // Throwing during userEffects population rolls back all earlier temporary entries in finally
+    const throwingEffect = {
+        namespace: 'user',
+        name: 'boom',
+        get instance() {
+            throw new Error('getter explosion')
+        },
+    }
+    const throwingUserEffects = new Map([
+        ['user/first', { namespace: 'user', name: 'first', instance: { func: 'first', passes: [] } }],
+        ['user/boom', throwingEffect],
+    ])
+    assert.throws(
+        () => withLegacyEdition(ed, () => 'never', { userEffects: throwingUserEffects }),
+        /getter explosion/
+    )
+    assert.equal(ed.effects.has('user.first'), false, 'must roll back edition.effects on setup throw')
+    assert.equal(ed.effects.has('user/first'), false, 'must roll back edition.effects slash key on setup throw')
+    assert.equal('user.first' in ed.ops, false, 'must roll back edition.ops on setup throw')
+    assert.equal(ed.starterOps.has('user.first'), false, 'must roll back edition.starterOps on setup throw')
+    assert.equal(ed.starterOps.has('first'), false, 'must roll back bare starter op on setup throw')
+
+    // registerLegacyEffectInEdition validates edition, effect, and effect.instance explicitly
+    const beforeEffectsSize = ed.effects.size
+    for (const badEdition of [null, undefined, {}]) {
+        assert.throws(
+            () => registerLegacyEffectInEdition(badEdition, { namespace: 'synth', name: 'x', instance: { func: 'x' } }),
+            { name: 'TypeError', message: /edition/ }
+        )
+    }
+    for (const badEffect of [null, undefined, 42, 'bad']) {
+        assert.throws(
+            () => registerLegacyEffectInEdition(ed, badEffect),
+            { name: 'TypeError', message: /effect/ }
+        )
+    }
+    for (const badInstanceEffect of [
+        { namespace: 'synth', name: 'x', instance: null },
+        { namespace: 'synth', name: 'x', instance: undefined },
+        { namespace: 'synth', name: 'x', instance: 42 },
+    ]) {
+        assert.throws(
+            () => registerLegacyEffectInEdition(ed, badInstanceEffect),
+            { name: 'TypeError', message: /instance/ }
+        )
+    }
+    assert.equal(ed.effects.size, beforeEffectsSize)
+})
+
 // Keep import referenced even if no test adds a global effect directly.
 assert.equal(typeof registerEffect, 'function')

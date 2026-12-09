@@ -205,13 +205,25 @@ export function parseDiagnosticText(text) {
  * @param {{ backend: string, stage: string, program?: string }} context
  * @returns {ShaderDiagnostic}
  */
+function safeToString(value) {
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[Unformattable error]'
+        }
+    }
+}
+
 export function toDiagnostic(err, context) {
     if (err instanceof ShaderDiagnostic) return err
 
     const ctx = context && typeof context === 'object' ? context : {}
     const detail = err && typeof err === 'object' && typeof err.message === 'string'
         ? err.message
-        : String(err)
+        : safeToString(err)
     const parsed = parseDiagnosticText(detail)
 
     return new ShaderDiagnostic({
