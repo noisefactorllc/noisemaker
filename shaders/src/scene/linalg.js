@@ -1,18 +1,27 @@
 // Column-major linear algebra for scene transforms.
 const multiplyScratch = new Float64Array(16)
 const inverseScratch = new Float64Array(32)
+const normalizeScratch = new Float64Array(3)
 
-function normalize3(vx, vy, vz) {
+function normalize3Into(out, vx, vy, vz) {
   const sq = vx * vx + vy * vy + vz * vz
   if (sq > 0 && Number.isFinite(sq)) {
     const inv = 1 / Math.sqrt(sq)
-    return [vx * inv, vy * inv, vz * inv]
+    out[0] = vx * inv; out[1] = vy * inv; out[2] = vz * inv
+    return
   }
   const max = Math.max(Math.abs(vx), Math.abs(vy), Math.abs(vz))
-  if (max === 0 || !Number.isFinite(max)) return [0, 0, 0]
+  if (max === 0 || !Number.isFinite(max)) {
+    out[0] = 0; out[1] = 0; out[2] = 0
+    return
+  }
   const sx = vx / max, sy = vy / max, sz = vz / max
   const len = Math.hypot(sx, sy, sz)
-  return len > 0 ? [sx / len, sy / len, sz / len] : [0, 0, 0]
+  if (len > 0) {
+    out[0] = sx / len; out[1] = sy / len; out[2] = sz / len
+  } else {
+    out[0] = 0; out[1] = 0; out[2] = 0
+  }
 }
 
 export const vec3 = {
@@ -217,16 +226,20 @@ export const mat4 = {
   lookAt(out, eye, center, up) {
     let zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2]
     if (Math.abs(zx) < 1e-6 && Math.abs(zy) < 1e-6 && Math.abs(zz) < 1e-6) return mat4.identity(out)
-    ;[zx, zy, zz] = normalize3(zx, zy, zz)
+    normalize3Into(normalizeScratch, zx, zy, zz)
+    zx = normalizeScratch[0]; zy = normalizeScratch[1]; zz = normalizeScratch[2]
     let ux = up[0], uy = up[1], uz = up[2]
     const upMax = Math.max(Math.abs(ux), Math.abs(uy), Math.abs(uz))
     if (upMax > 1e150 || (upMax > 0 && upMax < 1e-150)) {
-      ;[ux, uy, uz] = normalize3(ux, uy, uz)
+      normalize3Into(normalizeScratch, ux, uy, uz)
+      ux = normalizeScratch[0]; uy = normalizeScratch[1]; uz = normalizeScratch[2]
     }
     let xx = uy * zz - uz * zy, xy = uz * zx - ux * zz, xz = ux * zy - uy * zx
-    ;[xx, xy, xz] = normalize3(xx, xy, xz)
+    normalize3Into(normalizeScratch, xx, xy, xz)
+    xx = normalizeScratch[0]; xy = normalizeScratch[1]; xz = normalizeScratch[2]
     let yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx
-    ;[yx, yy, yz] = normalize3(yx, yy, yz)
+    normalize3Into(normalizeScratch, yx, yy, yz)
+    yx = normalizeScratch[0]; yy = normalizeScratch[1]; yz = normalizeScratch[2]
     out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0
     out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0
     out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0
