@@ -588,24 +588,25 @@ jobs:
           exit 0
         fi
         head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/2.x | cut -f1)
-        title="Shaders 2.x deep @ ${head}"
-        before=$(printf '%s\n' "$runs" | awk -v t="$title" '{ id = $1; $1 = ""; $2 = ""; sub(/^ +/, ""); if ($0 == t) print id }' | sort)
-        listed() {
-          TITLE="$title" gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
-            --jq '.workflow_runs[] | select(.display_title == env.TITLE) | .id' | sort
-        }
-        gh workflow run shaders-2x.yml --repo "$GITHUB_REPOSITORY" --ref 2.x -f mode=deep -f sha="$head"
-        # GitHub is polled no faster than every two minutes, for at most ten.
-        for _ in $(seq 1 "${LISTED_TRIES:-5}"); do
-          sleep "${LISTED_WAIT:-120}"
-          new=$(comm -13 <(printf '%s\n' "$before") <(listed))
-          if [ -n "$new" ]; then
-            echo "Dispatched a deep run for ${head}."
-            exit 0
-          fi
-        done
-        echo "::error::The deep run dispatched for ${head} is not in the run list yet, so the next decision could not see it."
-        exit 1
+        # The dispatch returns its run's id, so the decision holds its group
+        # until the run exists, with one confirming read and no polling.
+        if ! dispatched=$(gh api --method POST -H "X-GitHub-Api-Version: 2026-03-10" "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/dispatches" -f ref=2.x -f "inputs[mode]=deep" -f "inputs[sha]=${head}" --jq '.workflow_run_id // empty'); then
+          echo "::error::The dispatch of a deep run for ${head} failed."
+          exit 1
+        fi
+        if ! [[ "$dispatched" =~ ^[0-9]+$ ]]; then
+          echo "::error::The dispatch of a deep run for ${head} returned no workflow_run_id."
+          exit 1
+        fi
+        if ! run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${dispatched}" --jq '"\(.event) \(.display_title)"'); then
+          echo "::error::Deep run ${dispatched} for ${head} could not be read."
+          exit 1
+        fi
+        if [ "$run" != "workflow_dispatch Shaders 2.x deep @ ${head}" ]; then
+          echo "::error::Run ${dispatched} is '${run}', not the deep run dispatched for ${head}."
+          exit 1
+        fi
+        echo "Dispatched a deep run for ${head}: run ${dispatched}."
 
   # The last job of a deep run, whatever the other jobs concluded. It records
   # the commits the run covers, as the suspect range when the run failed. Then,
@@ -688,21 +689,22 @@ jobs:
           echo "Another deep run is waiting or running; it carries the chain."
           exit 0
         fi
-        title="Shaders 2.x deep @ ${head}"
-        before=$(printf '%s\n' "$runs" | awk -v t="$title" '{ id = $1; $1 = ""; $2 = ""; sub(/^ +/, ""); if ($0 == t) print id }' | sort)
-        listed() {
-          TITLE="$title" gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
-            --jq '.workflow_runs[] | select(.display_title == env.TITLE) | .id' | sort
-        }
-        gh workflow run shaders-2x.yml --repo "$GITHUB_REPOSITORY" --ref 2.x -f mode=deep -f sha="$head"
-        # GitHub is polled no faster than every two minutes, for at most ten.
-        for _ in $(seq 1 "${LISTED_TRIES:-5}"); do
-          sleep "${LISTED_WAIT:-120}"
-          new=$(comm -13 <(printf '%s\n' "$before") <(listed))
-          if [ -n "$new" ]; then
-            echo "2.x moved from ${SHA} to ${head}; dispatched the next deep run."
-            exit 0
-          fi
-        done
-        echo "::error::The deep run dispatched for ${head} is not in the run list yet, so the next decision could not see it."
-        exit 1
+        # The dispatch returns its run's id, so the decision holds its group
+        # until the run exists, with one confirming read and no polling.
+        if ! dispatched=$(gh api --method POST -H "X-GitHub-Api-Version: 2026-03-10" "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/dispatches" -f ref=2.x -f "inputs[mode]=deep" -f "inputs[sha]=${head}" --jq '.workflow_run_id // empty'); then
+          echo "::error::The dispatch of a deep run for ${head} failed."
+          exit 1
+        fi
+        if ! [[ "$dispatched" =~ ^[0-9]+$ ]]; then
+          echo "::error::The dispatch of a deep run for ${head} returned no workflow_run_id."
+          exit 1
+        fi
+        if ! run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${dispatched}" --jq '"\(.event) \(.display_title)"'); then
+          echo "::error::Deep run ${dispatched} for ${head} could not be read."
+          exit 1
+        fi
+        if [ "$run" != "workflow_dispatch Shaders 2.x deep @ ${head}" ]; then
+          echo "::error::Run ${dispatched} is '${run}', not the deep run dispatched for ${head}."
+          exit 1
+        fi
+        echo "2.x moved from ${SHA} to ${head}; dispatched the next deep run."

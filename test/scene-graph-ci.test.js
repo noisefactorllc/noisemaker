@@ -171,7 +171,7 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
     'the run name records the mode and the SHA, which the gates and the chain read')
   assert.match(text, /\n {6}mode:\n[\s\S]*?\n {8}type: choice\n {8}default: prerelease\n {8}options:\n {10}- prerelease\n {10}- deep\n/,
     'the dispatch mode is prerelease by default, or deep')
-  assert.doesNotMatch(text, /STATIC_SITE_RELEASE_WORKFLOW|EXPORT_KIT_RELEASE_WORKFLOW|QUEUE_REPOSITORY|-f site=|\/dispatches\b/,
+  assert.doesNotMatch(text, /STATIC_SITE_RELEASE_WORKFLOW|EXPORT_KIT_RELEASE_WORKFLOW|QUEUE_REPOSITORY|-f site=|(?<!actions\/workflows\/shaders-2x\.yml)\/dispatches\b/,
     'shaders-2x.yml dispatches no site, docs, export-kit or downstream release')
   const prerelease = jobBlock(text, 'prerelease')
   assert.match(prerelease, /\n {4}needs: \[bundle, gpu-bundles, gpu-pragma-p3, docs\]\n/, 'no prerelease without bundle and full pragma parity checks')
@@ -276,37 +276,43 @@ const stubDir = t => {
   // git: answers ls-remote for 2.x with the fixture head.
   tool('git', '[ "$1" = ls-remote ] && [ "$3" = refs/heads/2.x ] && { printf \'%s\\trefs/heads/2.x\\n\' "$STUB_HEAD"; exit 0; }\nexit 2')
   // gh api: the runs as "id status title", as the decision's --jq program
-  // prints them, or the ids of runs titled $TITLE for the listed-run program.
-  // gh workflow run: records the dispatch and lists its run as queued, unless
-  // the fixture hides it.
+  // prints them. A POST to the dispatches endpoint records the dispatch, lists
+  // its run as queued and prints its workflow_run_id, unless the fixture's
+  // STUB_RUN_ID is "none". A read of /actions/runs/<id> prints "event title",
+  // as the confirming --jq program does, unless STUB_CONFIRM is "fail".
   tool('gh', [
     'echo "$*" >> "$STUB_DIR/calls"',
-    'if [ "$1" = api ]; then',
-    '  case "$*" in',
-    '    *env.TITLE*) while read -r id status rest; do [ "$rest" = "$TITLE" ] && echo "$id"; done < "$STUB_DIR/active" ;;',
-    '    *) cat "$STUB_DIR/active" ;;',
-    '  esac',
-    '  exit 0',
-    'fi',
-    'if [ "$1" = workflow ] && [ "$2" = run ]; then',
-    '  for a; do last=$a; done',
-    '  [ "$STUB_LISTED" = no ] || echo "$((900 + $(wc -l < "$STUB_DIR/active"))) queued Shaders 2.x deep @ ${last#sha=}" >> "$STUB_DIR/active"',
-    '  exit 0',
-    'fi',
-    'exit 2'].join('\n'))
+    '[ "$1" = api ] || exit 2',
+    'case "$*" in',
+    '  *"--method POST"*/actions/workflows/shaders-2x.yml/dispatches*)',
+    '    [ "$STUB_DISPATCH" = fail ] && { echo "HTTP 422" >&2; exit 1; }',
+    '    ref=; mode=; sha=',
+    '    for a; do case "$a" in ref=*) ref=${a#ref=} ;; "inputs[mode]="*) mode=${a#*=} ;; "inputs[sha]="*) sha=${a#*=} ;; esac; done',
+    '    id=$((900 + $(wc -l < "$STUB_DIR/active")))',
+    '    echo "dispatch ref=$ref mode=$mode sha=$sha" >> "$STUB_DIR/calls"',
+    '    echo "$id queued Shaders 2.x $mode @ $sha" >> "$STUB_DIR/active"',
+    '    [ "$STUB_RUN_ID" = none ] || echo "$id"',
+    '    exit 0 ;;',
+    '  *"/actions/runs/"[0-9]*)',
+    '    [ "$STUB_CONFIRM" = fail ] && { echo "HTTP 404" >&2; exit 1; }',
+    '    for a; do case "$a" in */actions/runs/*) id=${a##*/} ;; esac; done',
+    '    while read -r rid status rest; do [ "$rid" = "$id" ] && echo "workflow_dispatch ${STUB_TITLE:-$rest}"; done < "$STUB_DIR/active"',
+    '    exit 0 ;;',
+    '  *) cat "$STUB_DIR/active"; exit 0 ;;',
+    'esac'].join('\n'))
   writeFileSync(join(dir, 'active'), '')
   writeFileSync(join(dir, 'calls'), '')
   return dir
 }
-const runDispatchScript = (t, script, { head, active = [], env = {}, dir = null, listed = true }) => {
+const runDispatchScript = (t, script, { head, active = [], env = {}, dir = null }) => {
   dir ??= stubDir(t)
   if (active.length) writeFileSync(join(dir, 'active'), active.map(([id, title, status = 'queued']) => `${id} ${status} ${title}\n`).join(''), { flag: 'a' })
   const before = readFileSync(join(dir, 'calls'), 'utf8').split('\n').filter(Boolean).length
   const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', timeout: 20000,
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, STUB_DIR: dir, STUB_HEAD: head, STUB_LISTED: listed ? 'yes' : 'no',
-      GITHUB_REPOSITORY: 'owner/repository', GITHUB_RUN_ID: '500', GITHUB_SHA: 'f'.repeat(40), GH_TOKEN: 'token', LISTED_WAIT: '0', ...env } })
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, STUB_DIR: dir, STUB_HEAD: head,
+      GITHUB_REPOSITORY: 'owner/repository', GITHUB_RUN_ID: '500', GITHUB_SHA: 'f'.repeat(40), GH_TOKEN: 'token', ...env } })
   const calls = readFileSync(join(dir, 'calls'), 'utf8').split('\n').filter(Boolean).slice(before)
-  return { ...result, why: `${result.stdout}${result.stderr}`, dispatches: calls.filter(call => call.startsWith('workflow run')) }
+  return { ...result, why: `${result.stdout}${result.stderr}`, dispatches: calls.filter(call => call.startsWith('dispatch ')) }
 }
 
 test('shaders-2x.yml runs a quick tier on every push and the GPU tier only in dispatch runs, and cancels no run', () => {
@@ -331,15 +337,16 @@ test('shaders-2x.yml runs a quick tier on every push and the GPU tier only in di
   for (const file of workflowFiles()) {
     for (const job of jobNames(workflowFile(file))) {
       const block = jobBlock(workflowFile(file), job)
-      if (/gh workflow run shaders-2x\.yml/.test(block)) dispatchers.push(`${file}/${job}`)
+      if (/gh workflow run shaders-2x\.yml|actions\/workflows\/shaders-2x\.yml\/dispatches/.test(block)) dispatchers.push(`${file}/${job}`)
     }
   }
   assert.deepEqual(dispatchers.sort(), ['shaders-2x.yml/chain', 'shaders-2x.yml/deep-kick'])
   for (const job of ['chain', 'deep-kick']) {
     const block = jobBlock(line, job)
-    for (const call of block.match(/gh workflow run [^\n]*/g)) {
-      assert.equal(call, 'gh workflow run shaders-2x.yml --repo "$GITHUB_REPOSITORY" --ref 2.x -f mode=deep -f sha="$head"', `${job} dispatches only a deep run of the head`)
-    }
+    assert.doesNotMatch(block, /gh workflow run/, `${job} dispatches through the API, which returns the run id`)
+    const calls = block.match(/[^\n]*\/dispatches[^\n]*/g)
+    assert.deepEqual(calls.map(call => call.trim()), ['if ! dispatched=$(gh api --method POST -H "X-GitHub-Api-Version: 2026-03-10" "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/dispatches" -f ref=2.x -f "inputs[mode]=deep" -f "inputs[sha]=${head}" --jq \'.workflow_run_id // empty\'); then'],
+      `${job} dispatches only a deep run of the head`)
     assert.match(block, /\n {4}permissions:\n(?: {6}contents: read\n)? {6}actions: write\n/, `${job} holds actions: write and nothing broader`)
   }
   const kick = jobBlock(line, 'deep-kick')
@@ -369,7 +376,7 @@ test('the chain dispatches the next deep run only when 2.x has moved and no othe
   assert.match(stopped.stdout, /the chain stops/)
   const moved = runDispatchScript(t, script, { head, env: { SHA: sha } })
   assert.equal(moved.status, 0, moved.why)
-  assert.deepEqual(moved.dispatches, [`workflow run shaders-2x.yml --repo owner/repository --ref 2.x -f mode=deep -f sha=${head}`])
+  assert.deepEqual(moved.dispatches, [`dispatch ref=2.x mode=deep sha=${head}`])
   const self = runDispatchScript(t, script, { head, active: [['500', `Shaders 2.x deep @ ${sha}`]], env: { SHA: sha } })
   assert.equal(self.dispatches.length, 1, 'the chain does not count its own run')
   const busy = runDispatchScript(t, script, { head, active: [['7', `Shaders 2.x deep @ ${head}`]], env: { SHA: sha } })
@@ -430,25 +437,39 @@ test('three decisions that queue together dispatch exactly one deep run', t => {
   const results = decisions.map(([name, script, id]) => ({ name, ...runDispatchScript(t, script, { head, dir: shared, env: { SHA: sha, GITHUB_RUN_ID: id } }) }))
   for (const result of results) assert.equal(result.status, 0, `${result.name}: ${result.why}`)
   const dispatches = results.flatMap(result => result.dispatches)
-  assert.deepEqual(dispatches, [`workflow run shaders-2x.yml --repo owner/repository --ref 2.x -f mode=deep -f sha=${head}`])
+  assert.deepEqual(dispatches, [`dispatch ref=2.x mode=deep sha=${head}`])
   assert.match(results[0].stdout, /Dispatched a deep run/)
   for (const result of results.slice(1)) assert.match(result.stdout, /waiting or running/, `${result.name} sees the listed run as active`)
 })
 
-test('a decision polls GitHub no faster than every two minutes, for a bounded time', () => {
+test('a decision reads its run id from the dispatch, confirms it once, and never polls', () => {
   for (const job of ['deep-kick', 'chain']) {
     const block = jobBlock(workflow('shaders-2x'), job)
-    assert.match(block, /for _ in \$\(seq 1 "\$\{LISTED_TRIES:-5\}"\); do\n {10}sleep "\$\{LISTED_WAIT:-120\}"\n/, `${job} sleeps two minutes before each poll, at most five times`)
-    assert.equal((block.match(/\bgh api\b/g) ?? []).length, job === 'chain' ? 3 : 2, `${job} lists runs once to decide, and once per poll`)
+    assert.doesNotMatch(block, /^\s*(?:for|while|until)\s|\bsleep\s/m, `${job} has no loop and no sleep`)
+    assert.equal((block.match(/\bgh api\b/g) ?? []).length, job === 'chain' ? 4 : 3,
+      `${job} lists runs once, dispatches once and confirms once${job === 'chain' ? ', after its summary step\'s one listing' : ''}`)
   }
 })
 
-test('a decision that cannot see its dispatched run fails loudly', t => {
+test('a decision fails loudly when the dispatch gives no run id or its run cannot be confirmed', t => {
   const script = stepScript(jobBlock(workflow('shaders-2x'), 'deep-kick'), 'Dispatch a deep run unless one is waiting or running')
-  const hidden = runDispatchScript(t, script, { head: 'c'.repeat(40), listed: false })
-  assert.equal(hidden.status, 1, hidden.why)
-  assert.equal(hidden.dispatches.length, 1)
-  assert.match(hidden.stdout, /::error::The deep run dispatched for c{40} is not in the run list yet/)
+  const head = 'c'.repeat(40)
+  const confirmed = runDispatchScript(t, script, { head })
+  assert.equal(confirmed.status, 0, confirmed.why)
+  assert.match(confirmed.stdout, /Dispatched a deep run for c{40}: run 900\./)
+  const refused = runDispatchScript(t, script, { head, env: { STUB_DISPATCH: 'fail' } })
+  assert.equal(refused.status, 1, refused.why)
+  assert.match(refused.stdout, /::error::The dispatch of a deep run for c{40} failed\./)
+  for (const [name, env, error] of [
+    ['no run id', { STUB_RUN_ID: 'none' }, /::error::The dispatch of a deep run for c{40} returned no workflow_run_id\./],
+    ['an unreadable run', { STUB_CONFIRM: 'fail' }, /::error::Deep run 900 for c{40} could not be read\./],
+    ['a run for another commit', { STUB_TITLE: `Shaders 2.x deep @ ${'d'.repeat(40)}` }, /::error::Run 900 is 'workflow_dispatch Shaders 2\.x deep @ d{40}', not the deep run dispatched for c{40}\./],
+  ]) {
+    const failed = runDispatchScript(t, script, { head, env })
+    assert.equal(failed.status, 1, `${name}: ${failed.why}`)
+    assert.equal(failed.dispatches.length, 1, name)
+    assert.match(failed.stdout, error, name)
+  }
 })
 
 test('the kick dispatches a deep run for the head of 2.x unless a deep run is waiting or running', t => {
@@ -457,7 +478,7 @@ test('the kick dispatches a deep run for the head of 2.x unless a deep run is wa
   const head = 'c'.repeat(40)
   const idle = runDispatchScript(t, script, { head })
   assert.equal(idle.status, 0, idle.why)
-  assert.deepEqual(idle.dispatches, [`workflow run shaders-2x.yml --repo owner/repository --ref 2.x -f mode=deep -f sha=${head}`])
+  assert.deepEqual(idle.dispatches, [`dispatch ref=2.x mode=deep sha=${head}`])
   for (const status of ['requested', 'queued', 'pending', 'waiting', 'in_progress']) {
     const busy = runDispatchScript(t, script, { head, active: [['9', `Shaders 2.x deep @ ${'d'.repeat(40)}`, status]] })
     assert.equal(busy.status, 0, `${status}: ${busy.why}`)
