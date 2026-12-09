@@ -78,7 +78,7 @@ class Preset:
 
         # Build a flat list of parent preset names, in topological order.
         self.flattened_layers: list[str] = []
-        _flatten_ancestors(self.name, presets, {}, self.flattened_layers, layer_cache)
+        _flatten_ancestors(self.name, presets, {}, self.flattened_layers, layer_cache, [])
 
         # self.settings provides overridable args which can be consumed by generator, octaves, post, ai, and final.
         # SettingsDict is a custom dict class that enforces no unused extra keys, to minimize human error.
@@ -264,10 +264,16 @@ def _resolve_preset_layers(preset_name: str, presets: dict[str, Any], cache: dic
     return result
 
 
-def _flatten_ancestors(preset_name: str, presets: dict[str, Any], unique: dict[str, bool], ancestors: list[str], layer_cache: dict[str, Any]) -> None:
+def _flatten_ancestors(
+    preset_name: str, presets: dict[str, Any], unique: dict[str, bool], ancestors: list[str], layer_cache: dict[str, Any], path: list[str]
+) -> None:
+    path.append(preset_name)
     for ancestor_name in _resolve_preset_layers(preset_name, presets, layer_cache):
         if ancestor_name not in presets:
             raise ValueError(f'"{ancestor_name}" was not found among the available presets.')
+        if ancestor_name in path:
+            cycle = " -> ".join(path[path.index(ancestor_name) :] + [ancestor_name])
+            raise ValueError(f"Cycle detected in preset layers: {cycle}")
 
         # "unique" layers may only be inherited once
         if ancestor_name in unique:
@@ -276,8 +282,9 @@ def _flatten_ancestors(preset_name: str, presets: dict[str, Any], unique: dict[s
         if presets[ancestor_name].get("unique"):
             unique[ancestor_name] = True
 
-        _flatten_ancestors(ancestor_name, presets, unique, ancestors, layer_cache)
+        _flatten_ancestors(ancestor_name, presets, unique, ancestors, layer_cache, path)
 
+    path.pop()
     ancestors.append(preset_name)
 
 
@@ -462,7 +469,7 @@ def random_member(*collections: Any) -> Any:
         A randomly selected member from the merged collections.
 
     Raises:
-        ValueError: If any argument is not iterable.
+        ValueError: If any argument is not iterable or the merged collection is empty.
     """
 
     collection: list[Any] = []
@@ -471,16 +478,20 @@ def random_member(*collections: Any) -> Any:
         if not hasattr(c, "__iter__"):
             raise ValueError("random_member(arg) should be iterable (collection, enum list, or enum)")
 
+        items = list(c)
         if isinstance(c, EnumMeta):
-            collection += list(c)
+            collection += items
 
         # maybe it's a list of enum members
-        elif isinstance(next(iter(c), None), Enum):
-            collection += [s[1] for s in sorted([(m.name if m is not None else "", m) for m in c])]
+        elif items and isinstance(items[0], Enum):
+            collection += [s[1] for s in sorted([(m.name if m is not None else "", m) for m in items])]
 
         else:
             # make sure order is deterministic
-            collection += sorted(c)
+            collection += sorted(items)
+
+    if not collection:
+        raise ValueError("random_member requires at least one member")
 
     return collection[rng.random_int(0, len(collection) - 1)]
 
