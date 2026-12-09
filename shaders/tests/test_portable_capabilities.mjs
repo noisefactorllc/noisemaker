@@ -66,7 +66,10 @@ import { Pipeline } from '../src/runtime/pipeline.js'
 import { CATALOG_CONTEXT } from '../src/portable/instantiate.js'
 import { capabilityUseOf } from '../src/portable/capabilities.js'
 import { isStarterOp, registerStarterOps } from '../src/lang/validator.js'
-import { exportReferenceSource, providerCases, PROVIDERS_RELATIVE } from '../../scripts/audit-portable-migration.mjs'
+import {
+    exportReferenceSource, pinPath, providerCases, providerPinPath,
+    PROVIDER_PINS_RELATIVE, PROVIDERS_RELATIVE,
+} from '../../scripts/audit-portable-migration.mjs'
 import { pinCaseErrors } from '../scripts/pin-baselines.mjs'
 import { loadPortablePackage, packageFiles } from '../src/portable/package.js'
 import { toPortablePackage, PACKAGE_KEYS } from '../src/portable/definition.js'
@@ -705,6 +708,43 @@ test('each provider fixture is its effect\'s declaration with the provider, and 
         const keys = new Set(graph.passes.map(pass => pass.effectKey).filter(Boolean))
         assert.ok(keys.has(packageId.replace('/', '.')), `${effectId}: the program runs ${packageId}: ${[...keys]}`)
         assert.ok(!keys.has(effectId.replace('/', '.')), `${effectId}: and not the catalog's effect`)
+    }
+})
+
+test('providerPinPath resolves dedicated worm-overlay provider pins for GPU-ported overlays and catalog pin for synth/media', () => {
+    for (const effectId of ['filter/fibers', 'filter/scratches', 'filter/strayHair']) {
+        const resolved = providerPinPath(REPO_ROOT, effectId)
+        const expectedDedicated = path.join(REPO_ROOT, PROVIDER_PINS_RELATIVE, `${effectId}.pin.json`)
+        assert.equal(resolved, expectedDedicated, `${effectId}: resolves to dedicated provider pin`)
+        assert.ok(fs.existsSync(resolved), `${effectId}: dedicated provider pin exists`)
+        const providerPin = JSON.parse(fs.readFileSync(resolved, 'utf8'))
+        const catalogPin = JSON.parse(fs.readFileSync(pinPath(REPO_ROOT, effectId), 'utf8'))
+        const gpus = Object.keys(providerPin.baselines || {})
+        assert.ok(gpus.length > 0, `${effectId}: provider pin has at least one GPU baseline`)
+        for (const gpu of gpus) {
+            assert.notEqual(
+                providerPin.baselines[gpu]?.webgl2?.sha256,
+                catalogPin.baselines?.[gpu]?.webgl2?.sha256,
+                `${effectId}: worm-overlay provider pin stays distinct from GPU-ported catalog pin`
+            )
+        }
+    }
+
+    assert.equal(
+        providerPinPath(REPO_ROOT, 'synth/media'),
+        pinPath(REPO_ROOT, 'synth/media'),
+        'synth/media still uses its catalog pin baseline'
+    )
+
+    const emptyRepo = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'portable-provider-pin-fallback-'))
+    try {
+        assert.equal(
+            providerPinPath(emptyRepo, 'filter/fibers'),
+            pinPath(emptyRepo, 'filter/fibers'),
+            'falls back to catalog pin path when no dedicated provider pin exists'
+        )
+    } finally {
+        fs.rmSync(emptyRepo, { recursive: true, force: true })
     }
 })
 

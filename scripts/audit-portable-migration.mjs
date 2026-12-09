@@ -1481,9 +1481,28 @@ export async function pins(repo, { mode, listed, log = () => {} }) {
 }
 
 // The provider fixtures: for each effect whose lifecycle a capability
-// provider now carries, a Portable package that declares the provider with
+// provider carries, a Portable package that declares the provider with
 // that effect's recipe, in the directory <namespace>-<name>.
 export const PROVIDERS_RELATIVE = 'shaders/tests/fixtures/portable/providers'
+
+// Dedicated pin baselines for provider fixtures whose catalog effect has moved
+// off that provider (e.g. GPU-ported overlays retaining the legacy worm-overlay
+// capability provider). Fixtures whose catalog effect still uses the provider
+// compare against the catalog effect's own pin under PINS_RELATIVE.
+export const PROVIDER_PINS_RELATIVE = 'shaders/tests/fixtures/portable/provider-pins'
+
+/**
+ * Pin baseline path for a capability-provider fixture: its dedicated file under
+ * `provider-pins/<namespace>/<name>.pin.json` when present, or the catalog
+ * effect's own pin under `pins/<namespace>/<name>.pin.json` otherwise.
+ * @param {string} repo
+ * @param {string} id
+ * @returns {string}
+ */
+export function providerPinPath(repo, id) {
+    const dedicated = path.join(repo, PROVIDER_PINS_RELATIVE, `${id}.pin.json`)
+    return fs.existsSync(dedicated) ? dedicated : pinPath(repo, id)
+}
 
 // The fields of a render case that a provider case renders as they are.
 const PROVIDER_CASE_FIELDS = ['dsl', 'surface', 'resolution', 'settleMs', 'textureInputs', 'meshInputs', 'timeline', 'midiMessages', 'midiInputs', 'audio']
@@ -1491,8 +1510,9 @@ const PROVIDER_CASE_FIELDS = ['dsl', 'surface', 'resolution', 'settleMs', 'textu
 /**
  * The render case of each provider fixture: its effect's render case, with
  * the package registered in the user namespace and found first, in place of
- * the catalog's effect. Its frames must equal the effect's pins, which the
- * inline implementation produced.
+ * the catalog's effect. Its frames must equal the provider pin baseline (the
+ * catalog effect's own pin while the catalog effect uses the provider, or its
+ * dedicated pin under `provider-pins/` after the catalog effect moves off it).
  * @param {string} repo
  * @returns {Array<{effectId: string, packageId: string, renderCase: object}>}
  */
@@ -1519,8 +1539,9 @@ export function providerCases(repo) {
 
 /**
  * `--pins --check --providers`: render each provider fixture's case on both
- * backends, and compare each backend's frame with the pin of the effect the
- * provider replaces, for this GPU.
+ * backends, and compare each backend's frame with its provider pin baseline
+ * (dedicated `provider-pins/` baseline when the catalog effect has moved off
+ * the provider, or the catalog effect's pin otherwise), for this GPU.
  * @returns {Promise<{rendered: string[], problems: string[]}>}
  */
 export async function providerPins(repo, { log = () => {} } = {}) {
@@ -1531,7 +1552,7 @@ export async function providerPins(repo, { log = () => {} } = {}) {
         for (const { effectId, packageId, renderCase } of providerCases(repo)) {
             const casesFile = path.join(scratch, `${effectId.replace('/', '__')}.json`)
             writeJson(casesFile, { cases: { [packageId]: renderCase } })
-            const file = pinPath(repo, effectId)
+            const file = providerPinPath(repo, effectId)
             if (!fs.existsSync(file)) { problems.push(`${effectId}: it has no pin baseline`); log(`FAILED ${effectId}`); continue }
             const checked = runPinTool(repo, casesFile, packageId, '--check', file)
             if (!checked.ok) { problems.push(`${effectId} through its provider: ${checked.detail}`); log(`FAILED ${effectId}`); continue }
