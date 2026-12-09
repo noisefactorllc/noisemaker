@@ -508,3 +508,58 @@ test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
         process.exitCode = 1
     }
 }
+
+{
+    console.log('Running test: parse() rejects null/non-array/malformed tokens with structured SyntaxError and normalizes missing EOF')
+    try {
+        for (const bad of [null, undefined, 'search synth', 123, [null], [undefined], [42], [{}]]) {
+            let caught = null
+            try {
+                parse(bad)
+            } catch (err) {
+                caught = err
+            }
+            if (!(caught instanceof SyntaxError) || caught.diagnostic?.code !== 'P001') {
+                throw new Error(`Expected P001 SyntaxError for ${JSON.stringify(bad)}, got ${caught?.constructor?.name}: ${caught?.message} (${JSON.stringify(caught?.diagnostic)})`)
+            }
+        }
+
+        // Empty token array synthesizes EOF and produces the same P004 missing-search SyntaxError as parse(lex(''))
+        let emptyErr = null
+        try {
+            parse([])
+        } catch (err) {
+            emptyErr = err
+        }
+        if (!(emptyErr instanceof SyntaxError) || emptyErr.diagnostic?.code !== 'P004') {
+            throw new Error(`Expected P004 SyntaxError for parse([]), got ${emptyErr?.constructor?.name}: ${emptyErr?.message}`)
+        }
+
+        // Truncated token stream without trailing EOF produces structured P004 SyntaxError rather than TypeError
+        let truncErr = null
+        try {
+            parse([{ type: 'SEARCH', lexeme: 'search', line: 1, col: 1 }])
+        } catch (err) {
+            truncErr = err
+        }
+        if (!(truncErr instanceof SyntaxError) || truncErr.diagnostic?.code !== 'P004') {
+            throw new Error(`Expected P004 SyntaxError for truncated search tokens, got ${truncErr?.constructor?.name}: ${truncErr?.message}`)
+        }
+
+        // Valid token stream omitting trailing EOF still parses cleanly
+        const noEofAst = parse([
+            { type: 'SEARCH', lexeme: 'search', line: 1, col: 1 },
+            { type: 'IDENT', lexeme: 'synth', line: 1, col: 8 }
+        ])
+        if (!noEofAst || !Array.isArray(noEofAst.plans)) {
+            throw new Error(`Expected valid AST for valid tokens without trailing EOF, got ${JSON.stringify(noEofAst)}`)
+        }
+
+        console.log('PASS: parse() rejects null/non-array/malformed tokens with structured SyntaxError and normalizes missing EOF')
+    } catch (e) {
+        failed++
+        console.error('FAIL: parse() rejects null/non-array/malformed tokens with structured SyntaxError and normalizes missing EOF')
+        console.error(e)
+        process.exitCode = 1
+    }
+}

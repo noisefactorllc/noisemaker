@@ -95,6 +95,8 @@ function ownProp(obj, key) {
     return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+const SYNTHETIC_EOF = Object.freeze({ type: 'EOF', lexeme: '', line: 1, col: 1 })
+
 export function parse(tokens, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
     let current = 0
@@ -114,8 +116,6 @@ export function parse(tokens, options = {}) {
         default: null
     }
 
-    const peek = () => tokens[current]
-    const advance = () => tokens[current++]
     const parserError = (code, message, token, severityOverride) => {
         const error = new SyntaxError(message)
         // Prefer the lexer's non-enumerable source-derived position when the
@@ -145,6 +145,25 @@ export function parse(tokens, options = {}) {
         })
         return error
     }
+
+    if (!Array.isArray(tokens)) {
+        throw parserError('P001', 'Expected token array', null)
+    }
+    for (let i = 0; i < tokens.length; i++) {
+        const tok = tokens[i]
+        if (!tok || typeof tok !== 'object' || typeof tok.type !== 'string') {
+            throw parserError('P001', `Invalid token at index ${i}`, null)
+        }
+    }
+    if (tokens.length === 0) {
+        tokens = [SYNTHETIC_EOF]
+    } else if (tokens[tokens.length - 1].type !== 'EOF') {
+        const last = tokens[tokens.length - 1]
+        tokens = [...tokens, { type: 'EOF', lexeme: '', line: last.line ?? 1, col: last.col ?? 1 }]
+    }
+    const eofToken = tokens[tokens.length - 1]
+    const peek = () => tokens[current] ?? eofToken
+    const advance = () => (current < tokens.length ? tokens[current++] : eofToken)
     const expect = (type, msg) => {
         const token = peek()
         if (token.type === type) return advance()
