@@ -10,6 +10,7 @@ import tint from '../effects/filter/tint/definition.js'
 import blendMode from '../effects/mixer/blendMode/definition.js'
 import { Effect } from '../src/runtime/effect.js'
 import { pinParameter, setProgramSeed } from '../src/lang/seeding.js'
+import { argValueKey } from '../src/lang/argValues.js'
 import { RandomCallError, containsRandom, resolveRandom } from '../src/lang/randomize.js'
 
 const renderer = new CanvasRenderer()
@@ -900,4 +901,76 @@ test('resolveRandom validates binary ops, resolves vector kwargs, and guards loo
     const protoNode = { type: 'toString' }
     assert.equal(containsRandom(protoNode), false)
     assert.equal(resolveRandom(protoNode, ctx), protoNode)
+})
+
+test('argValueKey, containsRandom, and resolveRandom handle cycles, BigInt values, and null contexts cleanly', () => {
+    // 1. argValueKey handles cyclic objects, arrays, Maps, Sets, and BigInt values deterministically
+    const cycA = { a: 1 }
+    cycA.self = cycA
+    const cycB = { a: 1 }
+    cycB.self = cycB
+    const cycDiff = { a: 2 }
+    cycDiff.self = cycDiff
+    assert.equal(typeof argValueKey(cycA), 'string')
+    assert.equal(argValueKey(cycA), argValueKey(cycB))
+    assert.notEqual(argValueKey(cycA), argValueKey(cycDiff))
+
+    const cycArr = []
+    cycArr.push(cycArr)
+    assert.equal(typeof argValueKey(cycArr), 'string')
+
+    const cycMap = new Map()
+    cycMap.set('self', cycMap)
+    assert.equal(typeof argValueKey(cycMap), 'string')
+
+    const cycSet = new Set()
+    cycSet.add(cycSet)
+    assert.equal(typeof argValueKey(cycSet), 'string')
+
+    // Non-cyclic shared DAG references still compare identically to unshared values
+    const shared = { k: 1, z: 2 }
+    assert.equal(argValueKey({ x: shared, y: shared }), argValueKey({ y: { z: 2, k: 1 }, x: { k: 1, z: 2 } }))
+
+    // BigInt values encode cleanly and distinctly from numbers and strings
+    assert.equal(typeof argValueKey(1n), 'string')
+    assert.notEqual(argValueKey(1n), argValueKey(1))
+    assert.notEqual(argValueKey(1n), argValueKey('1'))
+    assert.equal(argValueKey({ b: 2n, a: 1n }), argValueKey({ a: 1n, b: 2n }))
+
+    // 2. containsRandom terminates cleanly on cyclic ASTs
+    const cycBin = { type: 'Binary', op: '+', right: { type: 'Number', value: 1 } }
+    cycBin.left = cycBin
+    assert.equal(containsRandom(cycBin), false)
+
+    const cycWithRand = { type: 'Binary', op: '+', right: { type: 'Random', fn: 'rand', args: [] } }
+    cycWithRand.left = cycWithRand
+    assert.equal(containsRandom(cycWithRand), true)
+
+    const cycArrNode = { type: 'ArrayLiteral', elements: [] }
+    cycArrNode.elements.push(cycArrNode)
+    assert.equal(containsRandom(cycArrNode), false)
+
+    const cycOsc = { type: 'Oscillator' }
+    cycOsc.min = cycOsc
+    assert.equal(containsRandom(cycOsc), false)
+
+    // 3. resolveRandom rejects cyclic ASTs with RandomCallError (not RangeError) while keeping non-cyclic DAGs working
+    const ctx = { seed: 7, key: 'cyc' }
+    assert.throws(() => resolveRandom(cycBin, ctx), err => err instanceof RandomCallError && !(err instanceof RangeError))
+    assert.throws(() => resolveRandom(cycArrNode, ctx), err => err instanceof RandomCallError && !(err instanceof RangeError))
+    assert.throws(() => resolveRandom(cycOsc, ctx), err => err instanceof RandomCallError && !(err instanceof RangeError))
+
+    const sharedLit = { type: 'Number', value: 2 }
+    const dagSum = { type: 'Binary', op: '+', left: sharedLit, right: sharedLit }
+    assert.equal(resolveRandom(dagSum, ctx).value, 4)
+
+    // 4. resolveRandom handles null/undefined ctx cleanly without null-dereference TypeError on ctx.isShadowed
+    assert.throws(() => resolveRandom({ type: 'Random', fn: 'rand', args: [] }, null), RandomCallError)
+    assert.throws(() => resolveRandom({ type: 'Random', fn: 'rand', args: [] }, undefined), RandomCallError)
+    const pinnedWithNullCtx = resolveRandom(
+        { type: 'Random', fn: 'rand', args: [], kwargs: { seed: { type: 'Number', value: 1 } } },
+        null
+    )
+    assert.equal(pinnedWithNullCtx.type, 'Number')
+    assert.equal(pinnedWithNullCtx.value, randFrom(drawU32(1, PIN_KEY)))
 })

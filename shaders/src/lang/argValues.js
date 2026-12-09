@@ -6,20 +6,67 @@
  * validator records it for the values a let call compiled to, and the
  * unparser compares it to find a value a host changed in place.
  */
+function serializeArgValue(raw, key, active) {
+    if (raw === null) return 'null'
+    if (raw && typeof raw === 'object') {
+        if (active.has(raw)) return JSON.stringify(`\u0000circular:${active.get(raw)}`)
+        active.set(raw, active.size)
+        try {
+            const v = typeof raw.toJSON === 'function' ? raw.toJSON(key) : raw
+            if (v !== raw) return serializeArgValue(v, key, active)
+            if (Array.isArray(v)) {
+                const items = v.map((item, index) => {
+                    const encoded = serializeArgValue(item, String(index), active)
+                    return encoded === undefined ? 'null' : encoded
+                })
+                return `[${items.join(',')}]`
+            }
+            if (v instanceof Map) {
+                const entries = [...v].map(([entryKey, entryVal]) => {
+                    const k = serializeArgValue(entryKey, '0', active)
+                    const val = serializeArgValue(entryVal, '1', active)
+                    return `[${k === undefined ? 'null' : k},${val === undefined ? 'null' : val}]`
+                })
+                return `{${JSON.stringify('\u0000map')}:[${entries.join(',')}]}`
+            }
+            if (v instanceof Set) {
+                const items = [...v].map((item, index) => {
+                    const encoded = serializeArgValue(item, String(index), active)
+                    return encoded === undefined ? 'null' : encoded
+                })
+                return `{${JSON.stringify('\u0000set')}:[${items.join(',')}]}`
+            }
+            const parts = []
+            for (const k of Object.keys(v).sort()) {
+                const encoded = serializeArgValue(v[k], k, active)
+                if (encoded !== undefined) parts.push(`${JSON.stringify(k)}:${encoded}`)
+            }
+            return `{${parts.join(',')}}`
+        } finally {
+            active.delete(raw)
+        }
+    }
+    switch (typeof raw) {
+        case 'undefined':
+        case 'function':
+        case 'symbol':
+            return undefined
+        case 'boolean':
+        case 'string':
+            return JSON.stringify(raw)
+        case 'bigint':
+            return JSON.stringify(`\u0000bigint:${raw.toString()}`)
+        case 'number':
+            if (Number.isNaN(raw)) return JSON.stringify('\u0000NaN')
+            if (raw === Infinity) return JSON.stringify('\u0000Infinity')
+            if (raw === -Infinity) return JSON.stringify('\u0000-Infinity')
+            if (Object.is(raw, -0)) return JSON.stringify('\u0000-0')
+            return JSON.stringify(raw)
+        default:
+            return undefined
+    }
+}
+
 export function argValueKey(value) {
-    return JSON.stringify(value === undefined ? null : value, (key, v) => {
-        if (typeof v === 'number') {
-            if (Number.isNaN(v)) return '\u0000NaN'
-            if (v === Infinity) return '\u0000Infinity'
-            if (v === -Infinity) return '\u0000-Infinity'
-            if (Object.is(v, -0)) return '\u0000-0'
-            return v
-        }
-        if (v instanceof Map) return { '\u0000map': [...v] }
-        if (v instanceof Set) return { '\u0000set': [...v] }
-        if (v && typeof v === 'object' && !Array.isArray(v)) {
-            return Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]]))
-        }
-        return v
-    })
+    return serializeArgValue(value === undefined ? null : value, '', new Map())
 }

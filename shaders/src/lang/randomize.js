@@ -55,27 +55,36 @@ function isVectorCall(node) {
  * Whether a value contains a random call. An effect passed as a value is
  * compiled as its own element, so the walk stops there.
  */
-export function containsRandom(node) {
+export function containsRandom(node, active = new Set()) {
     if (!node || typeof node !== 'object') return false
-    if (Array.isArray(node)) return node.some(containsRandom)
-    switch (node.type) {
-        case 'Random':
-            return true
-        case 'Binary':
-            return containsRandom(node.left) || containsRandom(node.right)
-        case 'Unary':
-            return containsRandom(node.arg)
-        case 'ArrayLiteral':
-            return containsRandom(node.elements)
-        case 'Chain':
-            return false
-        case 'Call':
-            return isVectorCall(node) && (containsRandom(node.args) || containsRandom(Object.values(node.kwargs || {})))
-        default:
-            if (Object.hasOwn(AUTOMATION_ARGUMENTS, node.type)) {
-                return Object.keys(AUTOMATION_ARGUMENTS[node.type]).some(field => containsRandom(node[field]))
-            }
-            return false
+    if (active.has(node)) return false
+    active.add(node)
+    try {
+        if (Array.isArray(node)) return node.some(item => containsRandom(item, active))
+        switch (node.type) {
+            case 'Random':
+                return true
+            case 'Binary':
+                return containsRandom(node.left, active) || containsRandom(node.right, active)
+            case 'Unary':
+                return containsRandom(node.arg, active)
+            case 'ArrayLiteral':
+                return containsRandom(node.elements, active)
+            case 'Chain':
+                return false
+            case 'Call':
+                return isVectorCall(node) && (
+                    containsRandom(node.args, active) ||
+                    containsRandom(Object.values(node.kwargs || {}), active)
+                )
+            default:
+                if (Object.hasOwn(AUTOMATION_ARGUMENTS, node.type)) {
+                    return Object.keys(AUTOMATION_ARGUMENTS[node.type]).some(field => containsRandom(node[field], active))
+                }
+                return false
+        }
+    } finally {
+        active.delete(node)
     }
 }
 
@@ -143,7 +152,11 @@ function drawFor(node, ctx, path) {
         }
         return drawU32(own.value, PIN_KEY)
     }
-    return drawU32(ctx.seed, joinKey(ctx.key, ...path))
+    try {
+        return drawU32(ctx.seed, joinKey(ctx.key ?? '', ...path))
+    } catch (error) {
+        throw rangeError(node, error)
+    }
 }
 
 // The draw of a call, kept on its node (not enumerable) so that a pin can
@@ -180,75 +193,85 @@ function resolveChoices(node, ctx) {
  * @param {string[]} [path] the path of `node` inside the value
  * @returns {object} the value with literal nodes in place of random calls
  */
-export function resolveRandom(node, ctx, path = []) {
+export function resolveRandom(node, ctx, path = [], active = new Set()) {
     if (!node || typeof node !== 'object') return node
-    switch (node.type) {
-        case 'Random':
-            return resolveCall(node, ctx, path)
-        case 'Binary': {
-            const left = numberOf(resolveRandom(node.left, ctx, [...path, pathSegment.operand(0)]), `'${node.op}'`)
-            const right = numberOf(resolveRandom(node.right, ctx, [...path, pathSegment.operand(1)]), `'${node.op}'`)
-            let value
-            switch (node.op) {
-                case '+': value = left + right; break
-                case '-': value = left - right; break
-                case '*': value = left * right; break
-                case '/':
-                    if (right === 0) {
-                        const err = new RandomCallError(node, 'division by zero')
-                        err.nonFinite = true
-                        throw err
-                    }
-                    value = left / right
-                    break
-                default:
-                    throw new RandomCallError(node, `unsupported operator '${node.op}'`)
-            }
-            if (!Number.isFinite(value)) {
-                const err = new RandomCallError(node, `'${node.op}' produced a non-finite number`)
-                err.nonFinite = true
-                throw err
-            }
-            return withLoc({ type: 'Number', value }, node)
-        }
-        case 'Unary':
-            return withLoc({ type: 'Number', value: -numberOf(resolveRandom(node.arg, ctx, [...path, pathSegment.operand(0)]), "'-'") }, node)
-        case 'ArrayLiteral': {
-            const resolved = { ...node, elements: node.elements.map((e, i) => resolveRandom(e, ctx, [...path, pathSegment.component(i)])) }
-            if (node.position) Object.defineProperty(resolved, 'position', { value: node.position, enumerable: false })
-            return resolved
-        }
-        case 'Call': {
-            if (!isVectorCall(node)) return node
-            const resolved = {
-                ...node,
-                args: (node.args || []).map((a, i) => resolveRandom(a, ctx, [...path, pathSegment.component(i)]))
-            }
-            if (node.kwargs) {
-                resolved.kwargs = Object.fromEntries(
-                    Object.entries(node.kwargs).map(([key, value]) => [
-                        key,
-                        resolveRandom(value, ctx, [...path, pathSegment.named(key)])
-                    ])
-                )
-            }
-            return resolved
-        }
-        default: {
-            const fields = Object.hasOwn(AUTOMATION_ARGUMENTS, node.type) ? AUTOMATION_ARGUMENTS[node.type] : null
-            if (!fields) return node
-            const resolved = { ...node }
-            for (const [field, name] of Object.entries(fields)) {
-                if (node[field] !== undefined) {
-                    resolved[field] = resolveRandom(node[field], ctx, [...path, pathSegment.named(name)])
+    if (active.has(node)) {
+        throw new RandomCallError(node, 'cyclic expression cannot be resolved')
+    }
+    const safeCtx = ctx && typeof ctx === 'object' ? ctx : {}
+    const safePath = Array.isArray(path) ? path : []
+    active.add(node)
+    try {
+        switch (node.type) {
+            case 'Random':
+                return resolveCall(node, safeCtx, safePath, active)
+            case 'Binary': {
+                const left = numberOf(resolveRandom(node.left, safeCtx, [...safePath, pathSegment.operand(0)], active), `'${node.op}'`)
+                const right = numberOf(resolveRandom(node.right, safeCtx, [...safePath, pathSegment.operand(1)], active), `'${node.op}'`)
+                let value
+                switch (node.op) {
+                    case '+': value = left + right; break
+                    case '-': value = left - right; break
+                    case '*': value = left * right; break
+                    case '/':
+                        if (right === 0) {
+                            const err = new RandomCallError(node, 'division by zero')
+                            err.nonFinite = true
+                            throw err
+                        }
+                        value = left / right
+                        break
+                    default:
+                        throw new RandomCallError(node, `unsupported operator '${node.op}'`)
                 }
+                if (!Number.isFinite(value)) {
+                    const err = new RandomCallError(node, `'${node.op}' produced a non-finite number`)
+                    err.nonFinite = true
+                    throw err
+                }
+                return withLoc({ type: 'Number', value }, node)
             }
-            return resolved
+            case 'Unary':
+                return withLoc({ type: 'Number', value: -numberOf(resolveRandom(node.arg, safeCtx, [...safePath, pathSegment.operand(0)], active), "'-'") }, node)
+            case 'ArrayLiteral': {
+                const resolved = { ...node, elements: (node.elements || []).map((e, i) => resolveRandom(e, safeCtx, [...safePath, pathSegment.component(i)], active)) }
+                if (node.position) Object.defineProperty(resolved, 'position', { value: node.position, enumerable: false })
+                return resolved
+            }
+            case 'Call': {
+                if (!isVectorCall(node)) return node
+                const resolved = {
+                    ...node,
+                    args: (node.args || []).map((a, i) => resolveRandom(a, safeCtx, [...safePath, pathSegment.component(i)], active))
+                }
+                if (node.kwargs) {
+                    resolved.kwargs = Object.fromEntries(
+                        Object.entries(node.kwargs).map(([key, value]) => [
+                            key,
+                            resolveRandom(value, safeCtx, [...safePath, pathSegment.named(key)], active)
+                        ])
+                    )
+                }
+                return resolved
+            }
+            default: {
+                const fields = Object.hasOwn(AUTOMATION_ARGUMENTS, node.type) ? AUTOMATION_ARGUMENTS[node.type] : null
+                if (!fields) return node
+                const resolved = { ...node }
+                for (const [field, name] of Object.entries(fields)) {
+                    if (node[field] !== undefined) {
+                        resolved[field] = resolveRandom(node[field], safeCtx, [...safePath, pathSegment.named(name)], active)
+                    }
+                }
+                return resolved
+            }
         }
+    } finally {
+        active.delete(node)
     }
 }
 
-function resolveCall(node, ctx, path) {
+function resolveCall(node, ctx, path, active) {
     if (ctx.isShadowed?.(node.fn)) {
         throw new RandomCallError(node, `'${node.fn}' is a variable here and cannot be called`)
     }
@@ -256,7 +279,7 @@ function resolveCall(node, ctx, path) {
         resolveChoices(node, ctx)
         throw new RandomCallError(node, 'choices() produced a list where a single value was expected. Wrap it in pick()')
     }
-    if (node.fn === 'pick') return resolvePick(node, ctx, path)
+    if (node.fn === 'pick') return resolvePick(node, ctx, path, active)
 
     const names = Object.hasOwn(SIGNATURES, node.fn) ? SIGNATURES[node.fn] : null
     if (!names) {
@@ -266,7 +289,7 @@ function resolveCall(node, ctx, path) {
     const value = {}
     for (const name of names) {
         if (bound[name] !== undefined) {
-            value[name] = resolveRandom(bound[name], ctx, [...path, pathSegment.named(name)])
+            value[name] = resolveRandom(bound[name], ctx, [...path, pathSegment.named(name)], active)
         }
     }
     const u = drawFor(node, ctx, path)
@@ -305,7 +328,7 @@ function resolveCall(node, ctx, path) {
     }
 }
 
-function resolvePick(node, ctx, path) {
+function resolvePick(node, ctx, path, active) {
     const kwargNames = Object.keys(node.kwargs || {}).filter(k => k !== 'seed')
     if (kwargNames.length) {
         throw new RandomCallError(node, `pick() has no argument '${kwargNames[0]}'`)
@@ -318,7 +341,7 @@ function resolvePick(node, ctx, path) {
             }
             items.push(...resolveChoices(arg, ctx))
         } else {
-            items.push(resolveRandom(arg, ctx, [...path, pathSegment.arg(i)]))
+            items.push(resolveRandom(arg, ctx, [...path, pathSegment.arg(i)], active))
         }
     })
     if (items.length === 0) {
