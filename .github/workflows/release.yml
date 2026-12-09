@@ -28,7 +28,8 @@ jobs:
     # workflow. It refuses a release whose commit has no passed shaders-2x.yml
     # prerelease-mode dispatch run on 2.x at exactly that commit, which is the
     # only run that holds every prerelease gate, and waits, bounded, for such a
-    # run that is still finishing.
+    # run that is still finishing. It lists runs no faster than every two
+    # minutes, for at most ten.
     - name: Require a passed shaders-2x.yml run on 2.x for the release commit
       env:
         GH_TOKEN: ${{ github.token }}
@@ -52,7 +53,7 @@ jobs:
             echo "::error::shaders-2x.yml on 2.x for $sha did not finish within the wait."
             exit 1
           fi
-          sleep 15
+          sleep 120
         done
 
   build-js-bundles:

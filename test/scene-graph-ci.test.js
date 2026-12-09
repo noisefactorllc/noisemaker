@@ -665,7 +665,7 @@ test('a 2.x release needs a passed shaders-2x.yml prerelease run on 2.x at its c
   const late = runGate(t, [[run('2.x', 'workflow_dispatch', 'in_progress', null)]])
   assert.equal(late.status, 1, `a run that does not finish within the wait is refused: ${late.why}`)
   assert.match(late.stdout, /did not finish within the wait/)
-  assert.equal(late.calls.length, 41, 'the gate asks every 15 seconds and gives up after 600')
+  assert.equal(late.calls.length, 6, 'the gate asks every 120 seconds and gives up after 600')
 })
 
 // The downstream notice goes out only for a 1.x tree: a 2.x tree pushed to main by mistake queues no port work.
