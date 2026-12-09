@@ -413,14 +413,35 @@ export class ControlFactory {
      * Helper to compare values for equality (handles objects, arrays, null)
      * @private
      */
-    _valuesEqual(a, b) {
+    _valuesEqual(a, b, seen = null) {
         if (a === b) return true
         if (a == null || b == null) return false
         if (typeof a !== typeof b) return false
-        if (typeof a === 'object') {
-            return JSON.stringify(a) === JSON.stringify(b)
+        if (typeof a !== 'object') return false
+        if (Array.isArray(a) !== Array.isArray(b)) return false
+        const pairs = seen || new WeakMap()
+        let matched = pairs.get(a)
+        if (matched && matched.has(b)) return true
+        if (!matched) {
+            matched = new WeakSet()
+            pairs.set(a, matched)
         }
-        return false
+        matched.add(b)
+        if (Array.isArray(a)) {
+            if (a.length !== b.length) return false
+            for (let i = 0; i < a.length; i++) {
+                if (!this._valuesEqual(a[i], b[i], pairs)) return false
+            }
+            return true
+        }
+        const keysA = Object.keys(a)
+        const keysB = Object.keys(b)
+        if (keysA.length !== keysB.length) return false
+        for (const key of keysA) {
+            if (!Object.hasOwn(b, key)) return false
+            if (!this._valuesEqual(a[key], b[key], pairs)) return false
+        }
+        return true
     }
 }
 

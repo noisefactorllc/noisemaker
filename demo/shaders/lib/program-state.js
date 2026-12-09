@@ -147,6 +147,7 @@ export class ProgramState extends Emitter {
      * @returns {*} Parameter value or undefined
      */
     getValue(stepKey, paramName) {
+        if (typeof paramName !== 'string') return undefined
         const stepState = this._stepStates.get(stepKey)
         if (!stepState || !stepState.values || !Object.hasOwn(stepState.values, paramName)) return undefined
         const value = stepState.values[paramName]
@@ -164,6 +165,7 @@ export class ProgramState extends Emitter {
      * @param {*} value - New value
      */
     setValue(stepKey, paramName, value) {
+        if (typeof paramName !== 'string') return
         let stepState = this._stepStates.get(stepKey)
         if (!stepState) {
             stepState = this._createEmptyStepState(stepKey)

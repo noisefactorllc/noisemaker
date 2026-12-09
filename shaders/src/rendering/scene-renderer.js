@@ -1476,7 +1476,9 @@ export class SceneRenderer {
         uniforms[keys.position] = light.position || DEFAULT_LIGHT_POSITION
         uniforms[keys.color] = light.color || DEFAULT_LIGHT_COLOR
         uniforms[keys.intensity] = Number.isFinite(light.intensity) ? light.intensity : 1
-        uniforms[keys.lightType] = Object.hasOwn(LIGHT_TYPE_CODE, light.lightType) ? LIGHT_TYPE_CODE[light.lightType] : 0
+        uniforms[keys.lightType] = typeof light.lightType === 'string' && Object.hasOwn(LIGHT_TYPE_CODE, light.lightType)
+          ? LIGHT_TYPE_CODE[light.lightType]
+          : 0
         uniforms[keys.direction] = safeLightDirection(light.direction)
         const rawAngle = Number.isFinite(light.angle) ? light.angle : 45
         const rawPenumbra = Number.isFinite(light.penumbra) ? light.penumbra : 0.1

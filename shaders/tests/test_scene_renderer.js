@@ -3237,4 +3237,29 @@ function recordingBackend() {
   assert.strictEqual(sr2._lightingPassState.pass.uniforms['u_lights[0].lightType'], 1, 'null light entry should default to inert directional light')
 }
 
+// GAP-354: SceneRenderer._buildLightingUniforms falls back to 0 on non-string lightType (e.g. null-prototype object, Symbol)
+{
+  const sr = new SceneRenderer()
+  const state = { pass: { uniforms: {} }, lightCount: 4 }
+  sr._buildLightingUniforms(
+    state,
+    [0, 0, 1],
+    [
+      { lightType: Object.create(null) },
+      { lightType: Symbol('spot') },
+      { lightType: 123 },
+      { lightType: 'spot' }
+    ],
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+    0,
+    0
+  )
+  assert.strictEqual(state.pass.uniforms['u_lights[0].lightType'], 0)
+  assert.strictEqual(state.pass.uniforms['u_lights[1].lightType'], 0)
+  assert.strictEqual(state.pass.uniforms['u_lights[2].lightType'], 0)
+  assert.strictEqual(state.pass.uniforms['u_lights[3].lightType'], 2)
+}
+
 console.log('Scene renderer tests passed')

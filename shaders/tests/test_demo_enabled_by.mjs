@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { UIController } from '../../demo/shaders/lib/demo-ui.js'
+import { ProgramState } from '../../demo/shaders/lib/program-state.js'
+import { ControlFactory } from '../../demo/shaders/lib/control-factory.js'
+import { HandfishControlFactory } from '../../demo/shaders/lib/handfish-control-factory.js'
 
 // A condition on a parameter that an oscillator, MIDI, audio or a variable
 // drives has no single value to test, so the gate stays open while the
@@ -74,5 +77,67 @@ assert.equal(typeof enabled(cycOr, {}), 'boolean', 'cyclic or condition must ter
 const shared = { param: 'a', eq: 1 }
 assert.equal(enabled({ and: [shared, shared] }, { a: 0 }), false, 'shared DAG sub-condition must not false-positive as cycle')
 assert.equal(enabled({ and: [shared, shared] }, { a: 1 }), true, 'shared DAG sub-condition evaluates true when satisfied')
+
+// GAP-354: ProgramState non-string paramName guards and a safe ControlFactory _valuesEqual
+{
+    const ps = new ProgramState()
+    ps.setValue('step_0', 'x', 1)
+    assert.equal(ps.getValue('step_0', 'x'), 1)
+    const np = Object.create(null)
+    assert.equal(ps.getValue('step_0', np), undefined)
+    assert.equal(ps.getValue('step_0', Symbol('x')), undefined)
+    assert.equal(ps.getValue('step_0', 123), undefined)
+    assert.doesNotThrow(() => ps.setValue('step_0', np, 2))
+    assert.doesNotThrow(() => ps.setValue('step_0', Symbol('y'), 3))
+    assert.doesNotThrow(() => ps.setValue('step_0', 123, 4))
+    assert.equal(ps.getValue('step_0', 'x'), 1)
+
+    const prevDoc = globalThis.document
+    globalThis.document = {
+        createElement(tag) {
+            return {
+                tagName: tag,
+                type: '',
+                className: '',
+                value: '',
+                dataset: {},
+                setAttribute(k, v) { this[k] = v },
+                addEventListener() {}
+            }
+        }
+    }
+    try {
+        const cf = new ControlFactory()
+        const hcf = new HandfishControlFactory()
+
+        const c1 = cf.createColorPicker({ value: [0, 0.5, 1] })
+        assert.equal(c1.element.value, '#0080ff')
+
+        const h1 = hcf.createColorPicker({ value: [0, 0.5, 1] })
+        assert.equal(h1.element.value, '#0080ff')
+
+        const cycA = { label: 'loop' }
+        cycA.self = cycA
+        const cycB = { label: 'loop' }
+        cycB.self = cycB
+        const cycDiff = { label: 'other' }
+        cycDiff.self = cycDiff
+
+        assert.equal(cf._valuesEqual(cycA, {}), false)
+        assert.equal(cf._valuesEqual(cycA, cycB), true)
+        assert.equal(cf._valuesEqual(cycA, cycDiff), false)
+        assert.equal(cf._valuesEqual({ a: 1n }, { a: 1n }), true)
+        assert.equal(cf._valuesEqual({ a: 1n }, { a: 2n }), false)
+        assert.equal(cf._valuesEqual([1, 2n], [1, 2n]), true)
+        assert.equal(cf._valuesEqual([1, 2n], [1, 3n]), false)
+        assert.equal(cf._valuesEqual(Object.create(null), Object.create(null)), true)
+    } finally {
+        if (prevDoc === undefined) {
+            delete globalThis.document
+        } else {
+            globalThis.document = prevDoc
+        }
+    }
+}
 
 console.log('PASS demo enabledBy gates stay open while an automation drives their condition')

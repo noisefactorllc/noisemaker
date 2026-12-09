@@ -2030,6 +2030,12 @@ scene(
       `real ${kind} object literal still triggers impostor error`
     )
   }
+
+  // Non-string type values (including null-prototype objects and Symbols) must return false without throwing.
+  assert.strictEqual(isAnimationDescriptor({ type: Object.create(null) }), false)
+  assert.strictEqual(isAnimationDescriptor({ type: Symbol('Oscillator') }), false)
+  assert.strictEqual(isAnimationDescriptor({ type: 123 }), false)
+  assert.strictEqual(isAnimationDescriptor({ type: null }), false)
 }
 
 // GAP-289: scene-compiler guards null plans/steps/AST/camera calls and cyclic ASTs;
