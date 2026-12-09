@@ -590,3 +590,43 @@ console.log('Scene math tests passed')
     [0, 0, 1]
   )
 }
+
+// GAP-361: planeFromWorldMatrix preserves unit normals on intermediate small scales
+// and projection matrices avoid intermediate (far + near) and bound-sum overflow.
+{
+  for (const s of [1e-5, 1e-6, 1e-10, 1e-200, 1e150]) {
+    const m = new Float64Array([s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 1, 2, 3, 1])
+    const p = [0, 0, 0]
+    const n = [0, 0, 0]
+    planeFromWorldMatrix(p, n, m)
+    const len = Math.hypot(n[0], n[1], n[2])
+    assert.ok(Math.abs(len - 1) < 1e-12, `planeFromWorldMatrix(${s}) normal length must be 1, got ${len}`)
+    assert.ok(Math.abs(n[1] - 1) < 1e-12, `planeFromWorldMatrix(${s}) normal must be [0, 1, 0], got ${n}`)
+  }
+
+  const pMat = mat4.perspective(new Float64Array(16), Math.PI / 2, 1, 0.4e308, 1.4e308)
+  assert.ok(Number.isFinite(pMat[10]) && Math.abs(pMat[10] - (-1.8)) < 1e-12, `mat4.perspective m10 expected -1.8, got ${pMat[10]}`)
+  assert.ok(Number.isFinite(pMat[14]) && Math.abs(pMat[14] - (-1.12e308)) < 1e296, `mat4.perspective m14 expected -1.12e308, got ${pMat[14]}`)
+
+  const fMat = mat4.frustum(new Float64Array(16), -0.4e308, 0.4e308, -0.4e308, 0.4e308, 0.4e308, 1.4e308)
+  assert.ok(Number.isFinite(fMat[10]) && Math.abs(fMat[10] - (-1.8)) < 1e-12, `mat4.frustum m10 expected -1.8, got ${fMat[10]}`)
+
+  const pm64 = perspectiveMatrix(new Float64Array(16), 90, 1, 0.4e308, 1.4e308)
+  assert.ok(Number.isFinite(pm64[10]) && Math.abs(pm64[10] - (-1.8)) < 1e-12, `perspectiveMatrix m10 expected -1.8, got ${pm64[10]}`)
+
+  const tile = { x: 0, y: 0, width: 50, height: 50, fullWidth: 100, fullHeight: 100 }
+  const tfm64 = tileFrustumMatrix(new Float64Array(16), 90, 0.4e308, 1.4e308, tile)
+  assert.ok(Number.isFinite(tfm64[10]) && Math.abs(tfm64[10] - (-1.8)) < 1e-12, `tileFrustumMatrix m10 expected -1.8, got ${tfm64[10]}`)
+
+  const om64 = orthographicMatrix(new Float64Array(16), 2, 1, 0.4e308, 1.4e308)
+  assert.ok(Number.isFinite(om64[14]) && Math.abs(om64[14] - (-1.8)) < 1e-12, `orthographicMatrix m14 expected -1.8, got ${om64[14]}`)
+
+  const tom64 = tileOrthographicMatrix(new Float64Array(16), 2, 0.4e308, 1.4e308, tile)
+  assert.ok(Number.isFinite(tom64[14]) && Math.abs(tom64[14] - (-1.8)) < 1e-12, `tileOrthographicMatrix m14 expected -1.8, got ${tom64[14]}`)
+
+  // Off-center tile bound sum (tileRight + left) overflow with finite span
+  const offsetTile = { x: 140, y: 140, width: 10, height: 10, fullWidth: 100, fullHeight: 100 }
+  const tomOffset = tileOrthographicMatrix(new Float64Array(16), 1.0e308, 0.1, 100, offsetTile)
+  assert.ok(Number.isFinite(tomOffset[12]) && Math.abs(tomOffset[12] - (-19)) < 1e-12, `tileOrthographicMatrix m12 expected -19, got ${tomOffset[12]}`)
+  assert.ok(Number.isFinite(tomOffset[13]) && Math.abs(tomOffset[13] - (-19)) < 1e-12, `tileOrthographicMatrix m13 expected -19, got ${tomOffset[13]}`)
+}

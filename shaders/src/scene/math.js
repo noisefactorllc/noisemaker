@@ -277,6 +277,16 @@ function assertProjectionEntries(out, nonZeroEntries, finiteEntries, label) {
  * @param {number} far - Far plane distance
  * @returns {Float32Array} out
  */
+function sumScaled(a, b, inv) {
+  const raw = (a + b) * inv
+  return Number.isFinite(raw) ? raw : a * inv + b * inv
+}
+
+function negSumDiv(a, b, span) {
+  const raw = -(a + b) / span
+  return Number.isFinite(raw) ? raw : -(a / span + b / span)
+}
+
 export function perspectiveMatrix(out, fovDeg, aspect, near, far) {
   assertPerspectiveFov(fovDeg)
   assertPositiveFinite(aspect, 'aspect')
@@ -286,7 +296,7 @@ export function perspectiveMatrix(out, fovDeg, aspect, near, far) {
   let m10 = -1, m14 = -2 * near
   if (far != null && far !== Infinity) {
     const inv = 1 / (near - far)
-    m10 = (far + near) * inv
+    m10 = sumScaled(far, near, inv)
     const rawM14 = 2 * far * near * inv
     m14 = Number.isFinite(rawM14) ? rawM14 : 2 * near * (far * inv)
   }
@@ -355,8 +365,8 @@ export function tileFrustumMatrix(out, fovDeg, near, far, tile) {
   const m14 = Number.isFinite(rawM14) ? rawM14 : 2 * near * (far * nf)
   assertProjectionEntries(
     out,
-    [2 * near * rl, 2 * near * tb, (far + near) * nf, m14],
-    [(tileRight + left) * rl, (tileTop + bottom) * tb],
+    [2 * near * rl, 2 * near * tb, sumScaled(far, near, nf), m14],
+    [sumScaled(tileRight, left, rl), sumScaled(tileTop, bottom, tb)],
     'tileFrustumMatrix'
   )
 
@@ -384,7 +394,7 @@ export function orthographicMatrix(out, height, aspect, near, far) {
   const m0 = 1 / right
   const m5 = 1 / top
   const m10 = -2 / (far - near)
-  const m14 = -(far + near) / (far - near)
+  const m14 = negSumDiv(far, near, far - near)
   assertProjectionEntries(out, [m0, m5, m10], [m14], 'orthographicMatrix')
   out.fill(0)
   out[0] = m0
@@ -428,9 +438,9 @@ export function tileOrthographicMatrix(out, height, near, far, tile) {
   const m0 = 2 / (tileRight - left)
   const m5 = 2 / (tileTop - bottom)
   const m10 = -2 / (far - near)
-  const m12 = -(tileRight + left) / (tileRight - left)
-  const m13 = -(tileTop + bottom) / (tileTop - bottom)
-  const m14 = -(far + near) / (far - near)
+  const m12 = negSumDiv(tileRight, left, tileRight - left)
+  const m13 = negSumDiv(tileTop, bottom, tileTop - bottom)
+  const m14 = negSumDiv(far, near, far - near)
   assertProjectionEntries(out, [m0, m5, m10], [m12, m13, m14], 'tileOrthographicMatrix')
 
   out.fill(0)
@@ -477,10 +487,10 @@ export function planeFromWorldMatrix(pointOut, normalOut, worldMatrix) {
   let z0 = worldMatrix[8], z1 = worldMatrix[9], z2 = worldMatrix[10]
   const maxX = Math.max(Math.abs(x0), Math.abs(x1), Math.abs(x2))
   const maxZ = Math.max(Math.abs(z0), Math.abs(z1), Math.abs(z2))
-  if (maxX > 0 && Number.isFinite(maxX) && (maxX > 1e100 || maxX < 1e-100)) {
+  if (maxX > 0 && Number.isFinite(maxX)) {
     x0 /= maxX; x1 /= maxX; x2 /= maxX
   }
-  if (maxZ > 0 && Number.isFinite(maxZ) && (maxZ > 1e100 || maxZ < 1e-100)) {
+  if (maxZ > 0 && Number.isFinite(maxZ)) {
     z0 /= maxZ; z1 /= maxZ; z2 /= maxZ
   }
   const nx = z1 * x2 - z2 * x1

@@ -285,6 +285,11 @@ export function checkWormOverlayRecipe(recipe) {
     if (!Number.isInteger(recipe.layers) || recipe.layers < 1) {
         problems.push('layers must be a positive integer')
     }
+    for (const key of ['densityDefault', 'stride', 'strideDeviation']) {
+        if (typeof recipe[key] !== 'number' || !Number.isFinite(recipe[key])) {
+            problems.push(`${key} must be a finite number`)
+        }
+    }
     const { layerSeed, density, color, behavior } = recipe
     if (!layerSeed || typeof layerSeed !== 'object' || Array.isArray(layerSeed)) {
         problems.push('layerSeed must be an object')
@@ -321,7 +326,12 @@ export function checkWormOverlayRecipe(recipe) {
                 }
             }
         }
-        if (hasRgb && (!Array.isArray(color.rgb) || color.rgb.length !== 3)) problems.push('color.rgb holds red, green and blue')
+        if (hasRgb && (!Array.isArray(color.rgb) || color.rgb.length !== 3 || !color.rgb.every(c => typeof c === 'number' && Number.isFinite(c)))) {
+            problems.push('color.rgb holds three finite numbers for red, green and blue')
+        }
+        if (typeof color.alpha !== 'number' || !Number.isFinite(color.alpha) || color.alpha < 0 || color.alpha > 1) {
+            problems.push('color.alpha must be a finite number between 0 and 1')
+        }
     }
     if (!behavior || typeof behavior !== 'object' || Array.isArray(behavior)) {
         problems.push('behavior must be an object')
@@ -332,19 +342,41 @@ export function checkWormOverlayRecipe(recipe) {
         if (behavior.name !== undefined && (behavior.even !== undefined || behavior.odd !== undefined)) {
             problems.push('behavior gives a name or even and odd, not both')
         }
+        if (behavior.name !== undefined && !BEHAVIORS.includes(behavior.name)) {
+            problems.push(`behavior.name must be one of ${BEHAVIORS.join(', ')}`)
+        }
+        if (behavior.even !== undefined && !BEHAVIORS.includes(behavior.even)) {
+            problems.push(`behavior.even must be one of ${BEHAVIORS.join(', ')}`)
+        }
+        if (behavior.odd !== undefined && !BEHAVIORS.includes(behavior.odd)) {
+            problems.push(`behavior.odd must be one of ${BEHAVIORS.join(', ')}`)
+        }
     }
     for (const field of ['kink', 'duration', 'flowFreq']) {
         const spec = recipe[field]
         if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
             problems.push(`${field} must be an object`)
-        } else if (spec.divide !== undefined && (typeof spec.divide !== 'number' || !Number.isFinite(spec.divide) || spec.divide <= 0)) {
-            problems.push(`${field}.divide must be a positive finite number`)
+        } else {
+            if (typeof spec.base !== 'number' || !Number.isFinite(spec.base)) {
+                problems.push(`${field}.base must be a finite number`)
+            }
+            if (spec.modulus !== undefined && (!Number.isInteger(spec.modulus) || spec.modulus < 1)) {
+                problems.push(`${field}.modulus must be a positive integer`)
+            }
+            if (spec.divide !== undefined && (typeof spec.divide !== 'number' || !Number.isFinite(spec.divide) || spec.divide <= 0)) {
+                problems.push(`${field}.divide must be a positive finite number`)
+            }
         }
     }
     if (!recipe.lineWidth || typeof recipe.lineWidth !== 'object' || Array.isArray(recipe.lineWidth)) {
         problems.push('lineWidth must be an object')
-    } else if (typeof recipe.lineWidth.divide !== 'number' || !Number.isFinite(recipe.lineWidth.divide) || recipe.lineWidth.divide <= 0) {
-        problems.push('lineWidth.divide must be a positive finite number')
+    } else {
+        if (typeof recipe.lineWidth.minimum !== 'number' || !Number.isFinite(recipe.lineWidth.minimum)) {
+            problems.push('lineWidth.minimum must be a finite number')
+        }
+        if (typeof recipe.lineWidth.divide !== 'number' || !Number.isFinite(recipe.lineWidth.divide) || recipe.lineWidth.divide <= 0) {
+            problems.push('lineWidth.divide must be a positive finite number')
+        }
     }
     if (problems.length) throw new Error(`the worm overlay recipe is refused: ${problems.join('; ')}`)
 }

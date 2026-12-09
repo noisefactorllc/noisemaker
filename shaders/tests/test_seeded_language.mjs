@@ -991,6 +991,11 @@ test('argValueKey bounds recursive toJSON chains and decodeJsonStringLiteralCont
         assert.throws(() => decodeJsonStringLiteralContent(nonString), TypeError)
     }
     assert.equal(decodeJsonStringLiteralContent('hello\\nworld'), 'hello\nworld')
+
+    // GAP-361: fallback decoder expands \uXXXX (including surrogate pairs) and \/ consistently with JSON.parse
+    assert.equal(decodeJsonStringLiteralContent('say "hi" \\u0041 \\/ ok'), 'say "hi" A / ok')
+    assert.equal(decodeJsonStringLiteralContent('caf\\u00e9 "bar" \\uD83D\\uDE00'), 'café "bar" 😀')
+    assert.equal(decodeJsonStringLiteralContent('keep \\u123Z and \\u12 verbatim "x"'), 'keep \\u123Z and \\u12 verbatim "x"')
 })
 
 test('containsRandom, resolveRandom, and sourceCallsRandom handle Symbol and null-prototype invalid arguments safely (GAP-345)', () => {

@@ -892,5 +892,65 @@ test('parseShadersPragma formats Symbol, null-prototype, and unformattable versi
     }
 })
 
+test('shaders-pragma skips null choice headers, validates effect names, ignores array providers/non-string manifestUrl, and guards registerLegacyManifestStarterOps (GAP-361)', async () => {
+    const {
+        createLegacyEdition,
+        registerLegacyEffectInEdition,
+        registerLegacyManifestStarterOps,
+    } = await import('../src/runtime/shaders-pragma.js')
+
+    // 1. Null-valued dropdown section headers without trailing ':' are omitted from the enum store
+    const ed = createLegacyEdition('1', 'cdn')
+    registerLegacyEffectInEdition(ed, {
+        namespace: 'synth',
+        name: 'hdr361',
+        instance: {
+            func: 'hdr361',
+            globals: {
+                mode: { type: 'int', default: 1, choices: { 'Section Header': null, 'Group:': null, fast: 1 } }
+            }
+        }
+    })
+    assert.deepEqual(Object.keys(ed.enumStore.frozen.synth.hdr361.mode), ['fast'])
+    assert.equal(ed.enumStore.frozen.synth.hdr361.mode.fast.value, 1)
+
+    // 2. Invalid namespace, name, or func throws explicit TypeError without Symbol/null-prototype coercion crashes
+    const np = Object.create(null)
+    for (const bad of [
+        { namespace: Symbol('ns'), name: 'x', instance: { func: 'x' } },
+        { namespace: np, name: 'x', instance: { func: 'x' } },
+        { namespace: '', name: 'x', instance: { func: 'x' } },
+        { namespace: 'synth', name: Symbol('n'), instance: { func: 'x' } },
+        { namespace: 'synth', name: 'x', instance: { func: Symbol('f') } },
+        { namespace: 'synth', name: 'x', instance: { func: np } },
+    ]) {
+        assert.throws(
+            () => registerLegacyEffectInEdition(ed, bad),
+            (err) => err instanceof TypeError && !/Cannot convert a Symbol/.test(err.message)
+        )
+    }
+
+    // 3. Array provider return falls back to CDN; non-string or blank manifestUrl falls back to baseUrl
+    assert.equal(resolveShadersPragmaSource('1', { legacyShadersProvider: () => [] }).kind, 'cdn')
+    const badManifestUrl = resolveShadersPragmaSource('1', {
+        legacyShadersProvider: () => ({ baseUrl: 'https://x.test/', manifestUrl: 123 })
+    })
+    assert.equal(badManifestUrl.manifestUrl, 'https://x.test/effects/manifest.json')
+    const blankManifestUrl = resolveShadersPragmaSource('1', {
+        legacyShadersProvider: () => ({ baseUrl: 'https://x.test/', manifestUrl: '   ' })
+    })
+    assert.equal(blankManifestUrl.manifestUrl, 'https://x.test/effects/manifest.json')
+    const noBaseBadManifest = resolveShadersPragmaSource('1', {
+        legacyShadersProvider: () => ({ manifestUrl: 123 })
+    })
+    assert.equal(noBaseBadManifest.manifestUrl, null)
+
+    // 4. registerLegacyManifestStarterOps safely ignores non-plain manifest or non-Set starterOps
+    assert.doesNotThrow(() => registerLegacyManifestStarterOps(null))
+    assert.doesNotThrow(() => registerLegacyManifestStarterOps({ manifest: 'bad', manifestStartersRegistered: false, starterOps: new Set() }))
+    assert.doesNotThrow(() => registerLegacyManifestStarterOps({ manifest: [], manifestStartersRegistered: false, starterOps: new Set() }))
+    assert.doesNotThrow(() => registerLegacyManifestStarterOps({ manifest: { 'a/b': { starter: true } }, manifestStartersRegistered: false, starterOps: null }))
+})
+
 // Keep import referenced even if no test adds a global effect directly.
 assert.equal(typeof registerEffect, 'function')

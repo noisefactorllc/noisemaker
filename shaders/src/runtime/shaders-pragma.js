@@ -98,14 +98,17 @@ export function resolveShadersPragmaSource(version, options = {}) {
             effectBundleUrl: (namespace, name) => `${baseUrl}/effects/${namespace}/${name}.js`,
         }
     }
-    if (supplied && typeof supplied === 'object') {
+    if (supplied && typeof supplied === 'object' && !Array.isArray(supplied)) {
         const baseUrl = typeof supplied.baseUrl === 'string' ? supplied.baseUrl.replace(/\/+$/, '') : null
+        const manifestUrl = typeof supplied.manifestUrl === 'string' && supplied.manifestUrl.trim()
+            ? supplied.manifestUrl
+            : (baseUrl ? `${baseUrl}/effects/manifest.json` : null)
         return {
             ...parsed,
             kind: 'host-provider',
             baseUrl,
             manifest: supplied.manifest ?? null,
-            manifestUrl: supplied.manifestUrl ?? (baseUrl ? `${baseUrl}/effects/manifest.json` : null),
+            manifestUrl,
             loadEffect: typeof supplied.loadEffect === 'function' ? supplied.loadEffect : null,
             effectBundleUrl: typeof supplied.effectBundleUrl === 'function'
                 ? supplied.effectBundleUrl
@@ -165,7 +168,12 @@ export function createLegacyEdition(version, source, baseEnums = baseStdEnums) {
  * starter set (zero mutation of 2.x globals).
  */
 export function registerLegacyManifestStarterOps(edition) {
-    if (!edition?.manifest || edition.manifestStartersRegistered) return
+    if (!edition || typeof edition !== 'object'
+        || !edition.manifest || typeof edition.manifest !== 'object' || Array.isArray(edition.manifest)
+        || !(edition.starterOps instanceof Set)
+        || edition.manifestStartersRegistered) {
+        return
+    }
     const starterNames = []
     for (const [effectId, entry] of Object.entries(edition.manifest)) {
         if (!entry?.starter) continue
@@ -360,15 +368,28 @@ export function registerLegacyEffectInEdition(edition, effect) {
     if (!instance || typeof instance !== 'object') {
         throw new TypeError('registerLegacyEffectInEdition: effect.instance must be an object')
     }
+    if (typeof namespace !== 'string' || !namespace) {
+        throw new TypeError('registerLegacyEffectInEdition: effect.namespace must be a non-empty string')
+    }
+    if (effectName !== undefined && (typeof effectName !== 'string' || !effectName)) {
+        throw new TypeError('registerLegacyEffectInEdition: effect.name must be a non-empty string')
+    }
+    if (instance.func !== undefined && (typeof instance.func !== 'string' || !instance.func)) {
+        throw new TypeError('registerLegacyEffectInEdition: effect.instance.func must be a non-empty string')
+    }
+    const func = instance.func || effectName
+    if (typeof func !== 'string' || !func) {
+        throw new TypeError('registerLegacyEffectInEdition: effect must provide a non-empty name or instance.func')
+    }
+    const resolvedEffectName = effectName || func
     normalizeBundledBaseHooks(instance)
     const choicesToRegister = Object.create(null)
 
     withLegacyEdition(edition, () => {
-        const func = instance.func || effectName
         registerEffect(func, instance)
         registerEffect(`${namespace}.${func}`, instance)
-        registerEffect(`${namespace}/${effectName}`, instance)
-        registerEffect(`${namespace}.${effectName}`, instance)
+        registerEffect(`${namespace}/${resolvedEffectName}`, instance)
+        registerEffect(`${namespace}.${resolvedEffectName}`, instance)
 
         const args = []
         const globalEntries = instance.globals && typeof instance.globals === 'object'
@@ -384,7 +405,7 @@ export function registerLegacyEffectInEdition(edition, effect) {
                 if (!Object.hasOwn(choicesToRegister[namespace], func)) choicesToRegister[namespace][func] = Object.create(null)
                 const enumObj = Object.create(null)
                 for (const [choiceName, choiceVal] of Object.entries(spec.choices)) {
-                    if (choiceName.endsWith(':')) continue
+                    if (choiceVal === null || choiceName.endsWith(':')) continue
                     enumObj[choiceName] = { type: 'Number', value: choiceVal }
                     const sanitized = sanitizeLegacyEnumName(choiceName)
                     if (sanitized && sanitized !== choiceName) {

@@ -215,7 +215,8 @@ export const mat4 = {
     out.fill(0); out[0] = f / aspect; out[5] = f; out[11] = -1
     if (far != null && far !== Infinity) {
       const inv = 1 / (near - far)
-      out[10] = (far + near) * inv
+      const m10 = (far + near) * inv
+      out[10] = Number.isFinite(m10) ? m10 : far * inv + near * inv
       const m14 = 2 * far * near * inv
       out[14] = Number.isFinite(m14) ? m14 : 2 * near * (far * inv)
     }
@@ -224,9 +225,18 @@ export const mat4 = {
   },
   frustum(out, left, right, bottom, top, near, far) {
     const rl = 1 / (right - left), tb = 1 / (top - bottom), nf = 1 / (near - far)
-    out.fill(0); out[0] = 2 * near * rl; out[5] = 2 * near * tb; out[8] = (right + left) * rl; out[9] = (top + bottom) * tb
+    const m8 = (right + left) * rl
+    const m9 = (top + bottom) * tb
+    const m10 = (far + near) * nf
+    out.fill(0)
+    out[0] = 2 * near * rl
+    out[5] = 2 * near * tb
+    out[8] = Number.isFinite(m8) ? m8 : right * rl + left * rl
+    out[9] = Number.isFinite(m9) ? m9 : top * tb + bottom * tb
+    out[10] = Number.isFinite(m10) ? m10 : far * nf + near * nf
+    out[11] = -1
     const m14 = 2 * far * near * nf
-    out[10] = (far + near) * nf; out[11] = -1; out[14] = Number.isFinite(m14) ? m14 : 2 * near * (far * nf)
+    out[14] = Number.isFinite(m14) ? m14 : 2 * near * (far * nf)
     return out
   },
   lookAt(out, eye, center, up) {

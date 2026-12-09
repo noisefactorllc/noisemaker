@@ -1566,3 +1566,35 @@ test('capabilities helpers guard null declarations, null registry, and null inpu
     assert.deepEqual(dependencyGlobals(null, null), [])
     assert.deepEqual(dependencyTextures(null, null), [])
 })
+
+test('checkWormOverlayRecipe rejects invalid formula modulus, non-finite numeric fields, and unknown behaviors (GAP-361)', async () => {
+    const { checkWormOverlayRecipe, WORM_OVERLAY_RECIPES } = await import('../src/portable/providers/worm-overlay.js')
+
+    for (const recipe of Object.values(WORM_OVERLAY_RECIPES)) {
+        assert.doesNotThrow(() => checkWormOverlayRecipe(recipe))
+    }
+
+    const clone = (name = 'fibers') => structuredClone(WORM_OVERLAY_RECIPES[name])
+    const badCases = [
+        ['kink.modulus=0', r => { r.kink.modulus = 0 }, /kink\.modulus/],
+        ['kink.modulus=-3', r => { r.kink.modulus = -3 }, /kink\.modulus/],
+        ['duration.modulus=1.5', r => { r.duration.modulus = 1.5 }, /duration\.modulus/],
+        ['flowFreq.modulus=NaN', r => { r.flowFreq.modulus = Number.NaN }, /flowFreq\.modulus/],
+        ['kink.base=NaN', r => { r.kink.base = Number.NaN }, /kink\.base/],
+        ['stride=NaN', r => { r.stride = Number.NaN }, /stride/],
+        ['strideDeviation=Infinity', r => { r.strideDeviation = Number.POSITIVE_INFINITY }, /strideDeviation/],
+        ['densityDefault=NaN', r => { r.densityDefault = Number.NaN }, /densityDefault/],
+        ['lineWidth.minimum=NaN', r => { r.lineWidth.minimum = Number.NaN }, /lineWidth\.minimum/],
+        ['color.alpha=NaN', r => { r.color.alpha = Number.NaN }, /color\.alpha/],
+        ['color.alpha=2', r => { r.color.alpha = 2 }, /color\.alpha/],
+        ['color.rgb NaN', r => { r.color = { rgb: [Number.NaN, 0, 0], alpha: 1 } }, /color\.rgb/],
+        ['behavior.name bogus', r => { r.behavior = { name: 'bogus' } }, /behavior\.name/],
+        ['behavior.even bogus', r => { r.behavior = { even: 'bogus', odd: 'unruly' } }, /behavior\.even/],
+        ['behavior.odd bogus', r => { r.behavior = { even: 'obedient', odd: 'bogus' } }, /behavior\.odd/],
+    ]
+    for (const [label, mutate, pattern] of badCases) {
+        const recipe = clone('fibers')
+        mutate(recipe)
+        assert.throws(() => checkWormOverlayRecipe(recipe), pattern, `expected refusal for ${label}`)
+    }
+})

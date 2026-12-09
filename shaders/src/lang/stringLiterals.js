@@ -23,9 +23,20 @@ export function decodeJsonStringLiteralContent(raw) {
                 continue
             }
             const next = raw[++i]
+            if (next === 'u') {
+                const hex = raw.slice(i + 1, i + 5)
+                if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+                    decoded += String.fromCharCode(parseInt(hex, 16))
+                    i += 4
+                } else {
+                    decoded += '\\u'
+                }
+                continue
+            }
             const escapes = {
                 "'": "'",
                 '"': '"',
+                '/': '/',
                 '\\': '\\',
                 n: '\n',
                 r: '\r',
