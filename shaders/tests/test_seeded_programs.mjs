@@ -16,6 +16,7 @@ register(new URL('./seeded-draw-log-hooks.mjs', import.meta.url))
 const { CanvasRenderer, compile, registerStarterOps } = await import('../src/index.js')
 const { mergeIntoEnums } = await import('../src/lang/enums.js')
 const { drawU32 } = await import('../src/lang/draws.js')
+const { bindingOf, pinParameter, unpinParameter } = await import('../src/lang/seeding.js')
 
 const fixtureUrl = new URL('./fixtures/seeded-draws.json', import.meta.url)
 const vectors = JSON.parse(readFileSync(fixtureUrl, 'utf8'))
@@ -106,4 +107,82 @@ if (process.argv.includes('--record')) {
             for (const { seed, key, u } of program.draws) assert.equal(drawU32(seed, key), u, key)
         })
     }
+
+    test('bindingOf, pinParameter, and unpinParameter ignore Object.prototype keys', () => {
+        const protoKeys = ['toString', 'constructor', 'valueOf', '__proto__']
+        for (const key of protoKeys) {
+            const withRandomSources = {
+                plans: [{
+                    chain: [{
+                        op: 'noise',
+                        args: {},
+                        randomSources: {},
+                        inheritedSeeds: {},
+                        sourceCall: { kwargs: {} },
+                    }],
+                }],
+            }
+            const stepWith = withRandomSources.plans[0].chain[0]
+            assert.equal(bindingOf(withRandomSources, 0, key), null, `bindingOf with randomSources (${key})`)
+            assert.equal(pinParameter(withRandomSources, 0, key), false, `pinParameter with randomSources (${key})`)
+            assert.equal(unpinParameter(withRandomSources, 0, key), false, `unpinParameter with randomSources (${key})`)
+            assert.equal(unpinParameter(withRandomSources, 0, key, [[0, key]]), false, `unpinParameter keep with randomSources (${key})`)
+            assert.equal(stepWith.authoredSeeds, undefined, `authoredSeeds unmutated with randomSources (${key})`)
+            assert.equal(stepWith.pinnedSeeds, undefined, `pinnedSeeds unmutated with randomSources (${key})`)
+            assert.deepEqual(Object.keys(stepWith.sourceCall.kwargs), [], `sourceCall.kwargs unmutated with randomSources (${key})`)
+
+            const withoutRandomSources = {
+                plans: [{
+                    chain: [{
+                        op: 'noise',
+                        args: {},
+                        inheritedSeeds: {},
+                        sourceCall: { kwargs: {} },
+                    }],
+                }],
+            }
+            const stepWithout = withoutRandomSources.plans[0].chain[0]
+            assert.equal(bindingOf(withoutRandomSources, 0, key), null, `bindingOf without randomSources (${key})`)
+            assert.equal(pinParameter(withoutRandomSources, 0, key), false, `pinParameter without randomSources (${key})`)
+            assert.equal(unpinParameter(withoutRandomSources, 0, key), false, `unpinParameter without randomSources (${key})`)
+            assert.equal(unpinParameter(withoutRandomSources, 0, key, [[0, key]]), false, `unpinParameter keep without randomSources (${key})`)
+            assert.equal(stepWithout.authoredSeeds, undefined, `authoredSeeds unmutated without randomSources (${key})`)
+            assert.equal(stepWithout.pinnedSeeds, undefined, `pinnedSeeds unmutated without randomSources (${key})`)
+            assert.deepEqual(Object.keys(stepWithout.sourceCall.kwargs), [], `sourceCall.kwargs unmutated without randomSources (${key})`)
+        }
+    })
+
+    test('own args varRef matching Object.prototype key is resolved and tracked across shared part uses', () => {
+        const makeSharedCompiled = (twoUses) => {
+            const randNode = { type: 'Random', _draw: 7 }
+            const binding = { written: randNode, drawn: randNode, useKey: null, scope: null }
+            const makeStep = (partUseKey) => ({
+                op: 'noise',
+                partUseKey,
+                args: { toString: { _varRef: 'r' } },
+                randomSources: {},
+                letBindings: new Map([['r', binding]]),
+            })
+            return {
+                randNode,
+                compiled: {
+                    parts: [{ type: 'PartDecl', name: 'p', body: [randNode] }],
+                    plans: [{
+                        chain: twoUses ? [makeStep('u1'), makeStep('u2')] : [makeStep('u1')],
+                    }],
+                },
+            }
+        }
+
+        const shared = makeSharedCompiled(true)
+        assert.deepEqual(bindingOf(shared.compiled, 0, 'toString'), { kind: 'random', let: 'r' })
+        assert.throws(() => pinParameter(shared.compiled, 0, 'toString'), /used more than once/)
+
+        const single = makeSharedCompiled(false)
+        assert.deepEqual(bindingOf(single.compiled, 0, 'toString'), { kind: 'random', let: 'r' })
+        assert.equal(pinParameter(single.compiled, 0, 'toString'), true)
+        assert.equal(single.randNode.kwargs?.seed?.type, 'Number')
+        assert.equal(unpinParameter(single.compiled, 0, 'toString'), true)
+        assert.equal(single.randNode.kwargs, undefined)
+    })
 }

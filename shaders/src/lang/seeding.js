@@ -8,6 +8,10 @@
  */
 import { pinSeed } from './draws.js'
 
+function ownProp(obj, key) {
+    return obj != null && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /** The step at a top-level index, and its plan's index. */
 export function stepAt(compiled, stepIndex) {
     let index = 0
@@ -42,18 +46,18 @@ export function bindingOf(compiled, stepIndex, param) {
     const found = stepAt(compiled, stepIndex)
     if (!found) return null
     const { step, planIndex } = found
-    const source = step.randomSources?.[param]
+    const source = ownProp(step.randomSources, param)
     if (source) {
         if (source.type === 'Ident' && letBindingFor(compiled, step, source.name, planIndex)) {
             return { kind: 'random', let: source.name, source }
         }
         return { kind: 'random', source }
     }
-    const value = step.args?.[param]
+    const value = ownProp(step.args, param)
     if (value && typeof value === 'object' && value._varRef && letBindingFor(compiled, step, value._varRef, planIndex)) {
         return { kind: 'random', let: value._varRef }
     }
-    if (step.inheritedSeeds?.[param]) return { kind: 'inherited-seed' }
+    if (ownProp(step.inheritedSeeds, param)) return { kind: 'inherited-seed' }
     return null
 }
 
@@ -105,11 +109,11 @@ function randomCalls(compiled, step, written, drawn, planIndex, pairs, seenLets,
 function stepCallsOf(compiled, step, planIndex, param) {
     const pairs = []
     const stepUseKey = step.partUseKey ?? null
-    const source = step.randomSources?.[param]
+    const source = ownProp(step.randomSources, param)
     if (source) {
         randomCalls(compiled, step, source, source, planIndex, pairs, new Set(), null, stepUseKey)
     } else {
-        const value = step.args?.[param]
+        const value = ownProp(step.args, param)
         if (value && typeof value === 'object' && value._varRef) {
             randomCalls(compiled, step, { type: 'Ident', name: value._varRef }, null, planIndex, pairs, new Set(), null, stepUseKey)
         }
@@ -256,7 +260,7 @@ function sharedByUses(compiled, origin) {
             }
         }
         for (const [param, value] of Object.entries(step.args || {})) {
-            if (step.randomSources?.[param]) continue
+            if (ownProp(step.randomSources, param)) continue
             if (value && typeof value === 'object' && value._varRef) {
                 const found = []
                 randomCalls(compiled, step, { type: 'Ident', name: value._varRef }, null, planIndex, found, new Set(), null, stepUseKey)
@@ -278,7 +282,7 @@ function sharedByUses(compiled, origin) {
 export function pinParameter(compiled, stepIndex, param) {
     const { step, pairs } = callsOf(compiled, stepIndex, param)
     if (pairs.length === 0) {
-        if (!step.inheritedSeeds?.[param]) return false
+        if (!ownProp(step.inheritedSeeds, param)) return false
         const sourceCall = step.sourceCall
         if (sourceCall && sharedByUses(compiled, sourceCall)) {
             throw new Error(`'${param}' draws in a part that is used more than once; pin it at the use instead`)
@@ -288,7 +292,7 @@ export function pinParameter(compiled, stepIndex, param) {
         // Pinned here, on this element: a save writes it where a let is called.
         step.pinnedSeeds = [...(step.pinnedSeeds || []), param]
         if (sourceCall) {
-            sourceCall.kwargs = { ...(sourceCall.kwargs || {}), [param]: { type: 'Number', value: step.args[param] } }
+            sourceCall.kwargs = { ...(sourceCall.kwargs || {}), [param]: { type: 'Number', value: ownProp(step.args, param) } }
         }
         return true
     }
