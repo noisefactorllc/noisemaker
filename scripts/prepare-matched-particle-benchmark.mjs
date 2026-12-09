@@ -57,14 +57,18 @@ assert.equal(config.revisions?.A, baselineRevision, 'Expected the pinned particl
 const corpus = readFileSync(config.programs)
 assert.equal(sha256(corpus), corpusHash, 'Expected the pinned curated corpus')
 const originalPrograms = JSON.parse(corpus).programs
-const fixture = readFileSync(new URL('../shaders/tests/fixtures/w25/matched-particle-programs.json', import.meta.url))
-const copies = JSON.parse(fixture).programs
-for (const [id, copy] of Object.entries(copies)) {
-    assert.equal(copy.dsl, originalPrograms[id]?.dsl.replaceAll('\r\n', '\n'), `Expected the original DSL for ${id}`)
-    assert.equal(sha256(copy.dsl), copy.dslSha256, `Unexpected DSL hash for ${id}`)
-    const [emitter] = copy.dsl.matchAll(/\.pointsEmit\(stateSize:\s*x(\d+)\)/g)
-    assert.equal(Number(emitter?.[1]), copy.matchedParticleStateSize, `Unexpected authored particle size for ${id}`)
-}
+const fixture = new URL('../shaders/tests/fixtures/w25/matched-particle-programs.json', import.meta.url)
+const { programs: fixturePrograms } = JSON.parse(readFileSync(fixture, 'utf8'))
+const copies = Object.fromEntries(Object.entries(fixturePrograms).map(([id, { dslSha256, matchedParticleStateSize }]) => {
+    const original = originalPrograms[id]
+    assert.equal(typeof original?.dsl, 'string', `Expected the original DSL for ${id}`)
+    const { title, author, license } = original
+    const dsl = original.dsl.replaceAll('\r\n', '\n')
+    assert.equal(sha256(dsl), dslSha256, `Unexpected DSL hash for ${id}`)
+    const sizes = Array.from(dsl.matchAll(/\.pointsEmit\(stateSize:\s*x(\d+)\)/g), ([, size]) => Number(size))
+    assert.deepEqual(sizes, [matchedParticleStateSize], `Unexpected authored particle size for ${id}`)
+    return [id, { title, author, license, dslSha256, matchedParticleStateSize, dsl }]
+}))
 
 const tools = Object.fromEntries(Object.entries(toolHashes).map(([file, hash]) => {
     const source = readFileSync(join(config.tool, file), 'utf8')
@@ -82,7 +86,7 @@ const programs = join(dir, 'programs.json')
 mkdirSync(dir, { mode: 0o700 })
 mkdirSync(tool, { mode: 0o700 })
 for (const [file, source] of Object.entries(tools)) writeFileSync(join(tool, file), source)
-writeFileSync(programs, fixture)
+writeFileSync(programs, `${JSON.stringify({ programs: copies }, null, 2)}\n`)
 const matched = {
     ...config,
     tool,
