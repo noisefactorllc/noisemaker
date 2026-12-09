@@ -374,4 +374,23 @@ test('traceWorms validates ctx/colorFn upfront, bounds density/duration/flowFreq
     assert.equal(highDuration.strokes, 10160, 'duration=127 at 6400x6400 must trace all 10160 iterations')
     const highDensity = await hashRun({ width: 12800, height: 1, density: 8, duration: 1 })
     assert.equal(highDensity.strokes, 102400, 'density=8 at 12800x1 must trace all 102400 worms')
+
+    // 5. GAP-343: Symbol, null-prototype, and unformattable dimensions reject with RangeError rather than coercion TypeError
+    const np = Object.create(null)
+    const unformattable = Object.create(null)
+    Object.defineProperty(unformattable, Symbol.toStringTag, { get() { throw new Error('no tag') } })
+    for (const [bad, pattern] of [
+        [Symbol('w'), /Symbol\(w\)/],
+        [np, /\[object Object\]/],
+        [unformattable, /\[unformattable\]/],
+    ]) {
+        await assert.rejects(
+            () => tracer.traceWorms({}, { width: bad, height: 10, colorFn: () => ({}) }),
+            (err) => err instanceof RangeError && pattern.test(err.message)
+        )
+        await assert.rejects(
+            () => tracer.traceWorms({}, { width: 10, height: bad, colorFn: () => ({}) }),
+            (err) => err instanceof RangeError && pattern.test(err.message)
+        )
+    }
 })

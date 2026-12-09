@@ -37,9 +37,22 @@ const normalize = (v) => {
   return [v[0] / l, v[1] / l, v[2] / l]
 }
 
+function formatValue(value) {
+  if (typeof value === 'string') return value
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable]'
+    }
+  }
+}
+
 function assertValidFace(face) {
   if (!Number.isInteger(face) || face < 0 || face >= CUBE_FACES.length) {
-    throw new RangeError(`Cube face index must be an integer in 0..5, got ${String(face)}`)
+    throw new RangeError(`Cube face index must be an integer in 0..5, got ${formatValue(face)}`)
   }
   return CUBE_FACES[face]
 }
@@ -53,7 +66,7 @@ export function faceRight(face) {
 export function faceDirection(face, u, v) {
   const f = assertValidFace(face)
   if (typeof u !== 'number' || !Number.isFinite(u) || typeof v !== 'number' || !Number.isFinite(v)) {
-    throw new RangeError(`faceDirection u and v must be finite numbers, got (${String(u)}, ${String(v)})`)
+    throw new RangeError(`faceDirection u and v must be finite numbers, got (${formatValue(u)}, ${formatValue(v)})`)
   }
   const r = faceRight(face)
   return normalize([

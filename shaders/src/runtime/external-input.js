@@ -14,6 +14,33 @@ let midiNoteOrder = 0
 const unscopedMidiOrigin = Symbol('unscoped MIDI input')
 const retainedResetControllers = new Set([0, 32, 7, 10, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 91, 92, 93, 94, 95])
 
+function formatErrorValue(value) {
+    if (typeof value === 'string') return value
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
+function sampleBand(fftData, indices) {
+    if (!fftData || !fftData.length) return 0
+    let sum = 0
+    let count = 0
+    for (let i = 0; i < indices.length; i++) {
+        const idx = indices[i]
+        if (idx < fftData.length) {
+            sum += fftData[idx]
+            count++
+        }
+    }
+    return count > 0 ? (sum / count) / 255 : 0
+}
+
 export class MidiChannelState {
     constructor() {
         /** @type {number} Last note number (0-127) */
@@ -1239,7 +1266,7 @@ export class MidiInputManager {
                 state: 'error',
                 deviceCount: this.getPorts().filter(candidate => candidate.connected).length,
                 port,
-                error: err?.message || String(err)
+                error: err?.message ? formatErrorValue(err.message) : formatErrorValue(err)
             })
             return false
         }
@@ -1802,9 +1829,9 @@ export class AudioInputManager {
         // Low: bins 0-3 (~0-200Hz at 44.1kHz)
         // Mid: bins 4-15 (~200-2000Hz)
         // High: bins 16-31 (~2000-4000Hz)
-        const low = (this._fftData[0] + this._fftData[1] + this._fftData[2] + this._fftData[3]) / 4 / 255
-        const mid = (this._fftData[4] + this._fftData[6] + this._fftData[8] + this._fftData[10]) / 4 / 255
-        const high = (this._fftData[16] + this._fftData[20] + this._fftData[24] + this._fftData[28]) / 4 / 255
+        const low = sampleBand(this._fftData, [0, 1, 2, 3])
+        const mid = sampleBand(this._fftData, [4, 6, 8, 10])
+        const high = sampleBand(this._fftData, [16, 20, 24, 28])
         const vol = (low + mid + high) / 3
 
         // Update audio state
@@ -1817,7 +1844,7 @@ export class AudioInputManager {
         // mean; 128 is silence in the unsigned byte domain.
         let timeSum = 0
         for (let i = 0; i < this._timeDomainData.length; i++) timeSum += this._timeDomainData[i]
-        this._audioState.setRaw((timeSum / this._timeDomainData.length - 128) / 127.5)
+        this._audioState.setRaw(this._timeDomainData.length > 0 ? (timeSum / this._timeDomainData.length - 128) / 127.5 : 0)
 
         // Update every captured device channel, including the browser-selected
         // stream's default-input channels.
@@ -1825,12 +1852,12 @@ export class AudioInputManager {
             for (const channel of capture.channels) {
                 channel.analyser.getByteFrequencyData(channel.fftData)
                 channel.analyser.getByteTimeDomainData(channel.timeDomainData)
-                const channelLow = (channel.fftData[0] + channel.fftData[1] + channel.fftData[2] + channel.fftData[3]) / 4 / 255
-                const channelMid = (channel.fftData[4] + channel.fftData[6] + channel.fftData[8] + channel.fftData[10]) / 4 / 255
-                const channelHigh = (channel.fftData[16] + channel.fftData[20] + channel.fftData[24] + channel.fftData[28]) / 4 / 255
+                const channelLow = sampleBand(channel.fftData, [0, 1, 2, 3])
+                const channelMid = sampleBand(channel.fftData, [4, 6, 8, 10])
+                const channelHigh = sampleBand(channel.fftData, [16, 20, 24, 28])
                 let channelTimeSum = 0
                 for (let i = 0; i < channel.timeDomainData.length; i++) channelTimeSum += channel.timeDomainData[i]
-                const channelRaw = (channelTimeSum / channel.timeDomainData.length - 128) / 127.5
+                const channelRaw = channel.timeDomainData.length > 0 ? (channelTimeSum / channel.timeDomainData.length - 128) / 127.5 : 0
                 if (channel.defaultState) {
                     channel.defaultState.setBands(channelLow, channelMid, channelHigh)
                     channel.defaultState.setRaw(channelRaw)

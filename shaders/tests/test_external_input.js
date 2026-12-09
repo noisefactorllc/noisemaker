@@ -2295,6 +2295,79 @@ test('MidiState, MidiChannelState, and AudioState guard null inputs, noteOn boun
     assertEqual(audioGuard.waveform[6], 0.5, 'non-numeric waveform entry becomes 0.5')
 })
 
+await asyncTest('GAP-343: MidiInputManager._openInput reports null-prototype/Symbol rejections and AudioInputManager._updateLoop handles short FFT buffers', async () => {
+    const unformattable = Object.create(null)
+    Object.defineProperty(unformattable, Symbol.toStringTag, { get() { throw new Error('no tag') } })
+
+    for (const [reason, expected] of [
+        [Object.create(null), '[object Object]'],
+        [Symbol('open-fail'), 'Symbol(open-fail)'],
+        [unformattable, '[unformattable]'],
+    ]) {
+        const mgr = new MidiInputManager({ setMidiState: () => null })
+        const fakeInput = {
+            id: 'p1',
+            name: 'Port 1',
+            state: 'connected',
+            connection: 'closed',
+            open: () => Promise.reject(reason)
+        }
+        mgr._midiAccess = { inputs: new Map([['p1', fakeInput]]) }
+        const statusEvents = []
+        mgr.onStatusChange((msg, detail) => statusEvents.push({ msg, detail }))
+        const ok = await mgr._connectInput(fakeInput)
+        assertEqual(ok, false, 'failed open returns false')
+        assertEqual(statusEvents.length, 1, 'failed open emits error status notification')
+        assertEqual(statusEvents[0].detail.state, 'error', 'status state is error')
+        assertEqual(statusEvents[0].detail.error, expected, 'formatted error matches rejection reason')
+    }
+
+    const origRAF = globalThis.requestAnimationFrame
+    globalThis.requestAnimationFrame = () => 1
+    try {
+        for (const [fftLen, timeLen] of [[16, 32], [20, 32], [0, 0]]) {
+            const amgr = new AudioInputManager({})
+            amgr._enabled = true
+            amgr._audioState = new AudioState()
+            amgr._fftData = new Uint8Array(fftLen).fill(128)
+            amgr._timeDomainData = new Uint8Array(timeLen).fill(128)
+            amgr._analyser = { getByteFrequencyData() {}, getByteTimeDomainData() {} }
+            const chState = new AudioState()
+            amgr._captures.set('dev', {
+                channels: [{
+                    analyser: { getByteFrequencyData() {}, getByteTimeDomainData() {} },
+                    fftData: new Uint8Array(fftLen).fill(128),
+                    timeDomainData: new Uint8Array(timeLen).fill(128),
+                    defaultState: chState,
+                    deviceState: null,
+                }]
+            })
+            amgr._updateLoop()
+            for (const [label, val] of [
+                ['low', amgr._audioState.low],
+                ['mid', amgr._audioState.mid],
+                ['high', amgr._audioState.high],
+                ['vol', amgr._audioState.vol],
+                ['raw', amgr._audioState.raw],
+                ['ch.low', chState.low],
+                ['ch.mid', chState.mid],
+                ['ch.high', chState.high],
+                ['ch.vol', chState.vol],
+                ['ch.raw', chState.raw],
+            ]) {
+                assert(Number.isFinite(val), `fftLen=${fftLen} ${label} must be finite, got ${val}`)
+            }
+            if (fftLen === 16) {
+                assertApprox(amgr._audioState.low, 128 / 255, 1e-6, 'fft16 low')
+                assertApprox(amgr._audioState.mid, 128 / 255, 1e-6, 'fft16 mid')
+                assertEqual(amgr._audioState.high, 0, 'fft16 high defaults to 0 when bins >= 16 absent')
+            }
+        }
+    } finally {
+        globalThis.requestAnimationFrame = origRAF
+    }
+})
+
 // ============================================================================
 // Summary
 // ============================================================================

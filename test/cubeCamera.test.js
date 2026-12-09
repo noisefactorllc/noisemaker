@@ -118,4 +118,20 @@ for (const badDir of [
   assert.throws(() => directionToFaceUV(badDir), RangeError, `directionToFaceUV(${String(badDir)}) throws RangeError`)
 }
 
+// GAP-343: null-prototype, Symbol, and unformattable face/u/v inputs throw RangeError rather than coercion TypeError
+const nullProtoFace = Object.create(null)
+const unformattableFace = Object.create(null)
+Object.defineProperty(unformattableFace, Symbol.toStringTag, { get() { throw new Error('no tag') } })
+for (const [bad, pattern] of [
+  [nullProtoFace, /\[object Object\]/],
+  [Symbol('f'), /Symbol\(f\)/],
+  [unformattableFace, /\[unformattable\]/],
+]) {
+  assert.throws(() => faceRight(bad), (err) => err instanceof RangeError && pattern.test(err.message))
+  assert.throws(() => faceBasisMat3(bad), (err) => err instanceof RangeError && pattern.test(err.message))
+  assert.throws(() => faceDirection(bad, 0, 0), (err) => err instanceof RangeError && pattern.test(err.message))
+  assert.throws(() => faceDirection(0, bad, 0), (err) => err instanceof RangeError && pattern.test(err.message))
+  assert.throws(() => faceDirection(0, 0, bad), (err) => err instanceof RangeError && pattern.test(err.message))
+}
+
 console.log('All cubeCamera tests passed')

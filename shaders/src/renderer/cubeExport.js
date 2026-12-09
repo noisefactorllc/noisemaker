@@ -26,6 +26,19 @@ export const CROSS_CELL = [
   [3, 1], // -Z
 ]
 
+function formatValue(value) {
+  if (typeof value === 'string') return value
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable]'
+    }
+  }
+}
+
 export function crossLayout(faces) {
   if (!Array.isArray(faces)) {
     throw new TypeError('crossLayout requires an array of 6 faces')
@@ -39,7 +52,7 @@ export function crossLayout(faces) {
   }
   const size = first.width
   if (!Number.isInteger(size) || size <= 0) {
-    throw new RangeError(`crossLayout face size must be a positive integer, got ${String(size)}`)
+    throw new RangeError(`crossLayout face size must be a positive integer, got ${formatValue(size)}`)
   }
   const expectedBytes = size * size * 4
   for (let f = 0; f < 6; f++) {
@@ -49,7 +62,7 @@ export function crossLayout(faces) {
     }
     if (face.width !== size || face.height !== size) {
       throw new RangeError(
-        `crossLayout face ${f} dimensions (${String(face.width)}x${String(face.height)}) must match ${size}x${size}`
+        `crossLayout face ${f} dimensions (${formatValue(face.width)}x${formatValue(face.height)}) must match ${size}x${size}`
       )
     }
     if (!(face.data instanceof Uint8Array)) {

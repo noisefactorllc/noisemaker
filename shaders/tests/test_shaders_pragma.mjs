@@ -874,5 +874,23 @@ test('GAP-321: withLegacyEdition validates edition, skips non-string userEffects
     assert.equal(ed.effects.size, beforeEffectsSize)
 })
 
+test('parseShadersPragma formats Symbol, null-prototype, and unformattable versions in Error without TypeError (GAP-343)', async () => {
+    const { parseShadersPragma } = await import('../src/runtime/shaders-pragma.js')
+    const np = Object.create(null)
+    const unformattable = Object.create(null)
+    Object.defineProperty(unformattable, Symbol.toStringTag, { get() { throw new Error('no tag') } })
+
+    for (const [bad, pattern] of [
+        [Symbol('v'), /Symbol\(v\)/],
+        [np, /\[object Object\]/],
+        [unformattable, /\[unformattable\]/],
+    ]) {
+        assert.throws(
+            () => parseShadersPragma(bad),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /Invalid shaders pragma version/.test(err.message) && pattern.test(err.message)
+        )
+    }
+})
+
 // Keep import referenced even if no test adds a global effect directly.
 assert.equal(typeof registerEffect, 'function')

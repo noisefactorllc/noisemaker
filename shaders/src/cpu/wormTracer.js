@@ -9,6 +9,19 @@ const MAX_FLOW_FREQ = 4096
 const MAX_WORM_COUNT = 1000000
 const MAX_WORM_ITERATIONS = 1000000
 
+function formatValue(value) {
+    if (typeof value === 'string') return value
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 /**
  * Longest stretch, in milliseconds, that the tracer draws before it gives the
  * event loop a turn. A worm is never split, so a slice can run one worm past
@@ -141,7 +154,7 @@ export async function traceWorms(ctx, opts) {
         throw new TypeError('traceWorms: colorFn must be a function')
     }
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-        throw new RangeError(`traceWorms: width and height must be positive finite numbers (got ${width}x${height})`)
+        throw new RangeError(`traceWorms: width and height must be positive finite numbers (got ${formatValue(width)}x${formatValue(height)})`)
     }
     const checkCancelled = typeof isCancelled === 'function' ? isCancelled : () => false
     const reportProgress = typeof onProgress === 'function' ? onProgress : null

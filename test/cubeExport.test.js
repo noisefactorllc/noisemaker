@@ -121,4 +121,27 @@ assert.throws(
   'crossLayout rejects truncated face data buffer'
 )
 
+// GAP-343: null-prototype, Symbol, and unformattable dimensions throw RangeError instead of coercion TypeError
+const nullProtoSize = Object.create(null)
+const unformattableSize = Object.create(null)
+Object.defineProperty(unformattableSize, Symbol.toStringTag, { get() { throw new Error('no tag') } })
+for (const [bad, pattern] of [
+  [nullProtoSize, /\[object Object\]/],
+  [Symbol('w'), /Symbol\(w\)/],
+  [unformattableSize, /\[unformattable\]/],
+]) {
+  assert.throws(
+    () => crossLayout(Array.from({ length: 6 }, () => ({ width: bad, height: 1, data: new Uint8Array(4) }))),
+    (err) => err instanceof RangeError && pattern.test(err.message)
+  )
+  assert.throws(
+    () => crossLayout([
+      face(2, 2, 0),
+      { width: 2, height: bad, data: new Uint8Array(16) },
+      ...faces.slice(2),
+    ]),
+    (err) => err instanceof RangeError && pattern.test(err.message)
+  )
+}
+
 console.log('All cubeExport tests passed')

@@ -35,13 +35,26 @@ export function isLegacy1xEdition(versionOrGraph) {
     return typeof version === 'string' && SHADERS_PRAGMA_PATTERN.test(version)
 }
 
+function formatValue(value) {
+    if (typeof value === 'string') return value
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 /**
  * Parse and classify a 1.x `shaders` pragma version string.
  * Accepts major (`1`), minor (`1.0`), or exact patch (`1.0.353`) with no leading zeros.
  */
 export function parseShadersPragma(version) {
     if (typeof version !== 'string' || !SHADERS_PRAGMA_PATTERN.test(version)) {
-        throw new Error(`Invalid shaders pragma version '${version}': expected 1, 1.0, or 1.0.353`)
+        throw new Error(`Invalid shaders pragma version '${formatValue(version)}': expected 1, 1.0, or 1.0.353`)
     }
     const parts = version.split('.')
     const precision = parts.length === 1 ? 'major' : parts.length === 2 ? 'minor' : 'patch'
