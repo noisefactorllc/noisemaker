@@ -17,7 +17,7 @@ import test from 'node:test'
 
 import { CanvasRenderer, getEffect } from '../src/index.js'
 import { normalizePortableDefinition } from '../src/portable/definition.js'
-import { checkCapabilityDeclarations, normalizeCapabilityDescriptor } from '../src/portable/descriptor.js'
+import { checkCapabilityDeclarations, normalizeCapabilityDescriptor, sameDescriptor } from '../src/portable/descriptor.js'
 import { loadPortablePackage } from '../src/portable/package.js'
 import { PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
@@ -370,4 +370,52 @@ test('a legacy package and a JS definition are unchanged: capabilities belong to
 
     const errors = validateEffectDefinition({ name: 'Plain', func: 'plain', passes: [{ program: 'p', inputs: {}, outputs: { fragColor: 'outputTex' } }], capabilities: [] })
     assert.ok(errors.includes("Unknown definition field 'capabilities'"), `a JS definition declares no capabilities: ${JSON.stringify(errors)}`)
+})
+
+test('sameDescriptor and checkCapabilityDeclarations handle cyclic objects and null capability declarations without throwing', () => {
+    // 1. Cyclic descriptors terminate cleanly in sameDescriptor without stack overflow
+    const cycA = { id: 'a/b' }
+    cycA.self = cycA
+    const cycB = { id: 'a/b' }
+    cycB.self = cycB
+    const cycDiff = { id: 'a/c' }
+    cycDiff.self = cycDiff
+    assert.equal(sameDescriptor(cycA, cycB), true, 'isomorphic cyclic descriptors compare equal without overflowing')
+    assert.equal(sameDescriptor(cycA, cycDiff), false, 'distinct cyclic descriptors compare unequal')
+    assert.equal(sameDescriptor(cycA, { id: 'a/b', self: '<Circular:0>' }), false, 'cyclic marker does not collide with literal string')
+
+    // Non-cyclic shared DAG references still compare identically by value
+    const shared = { k: 1 }
+    assert.equal(sameDescriptor({ a: shared, b: shared }, { b: { k: 1 }, a: { k: 1 } }), true)
+
+    // 2. Null / non-object entries in definition.capabilities produce diagnostics instead of TypeError
+    const nullDecl = checkCapabilityDeclarations({ capabilities: [null, 42] }, [])
+    assert.equal(nullDecl.complete, false)
+    assert.equal(nullDecl.diagnostics.length, 2)
+    assert.equal(nullDecl.diagnostics[0].path, 'capabilities.0')
+    assert.equal(nullDecl.diagnostics[1].path, 'capabilities.1')
+
+    // 3. Cyclic declaration.options against enum, nested properties, or array items emits a diagnostic without stack overflow
+    const cycOpt = {}
+    cycOpt.self = cycOpt
+    const enumDesc = [{ id: 'a/b', version: 1, options: { x: { type: 'object', enum: [{}] } } }]
+    const enumCheck = checkCapabilityDeclarations({ capabilities: [{ id: 'a/b', version: 1, options: { x: cycOpt } }] }, enumDesc)
+    assert.equal(enumCheck.complete, false)
+    assert.ok(enumCheck.diagnostics.length > 0, 'cyclic option with enum should produce diagnostics')
+
+    const nestedProp = { type: 'object', properties: {} }
+    nestedProp.properties.self = { type: 'object', properties: { self: { type: 'object', properties: {} } } }
+    const propDesc = [{ id: 'a/b', version: 1, options: { x: nestedProp } }]
+    const propCheck = checkCapabilityDeclarations({ capabilities: [{ id: 'a/b', version: 1, options: { x: cycOpt } }] }, propDesc)
+    assert.equal(propCheck.complete, false)
+    assert.ok(propCheck.diagnostics.some(d => d.code === 'circular-value'),
+        `cyclic option with nested properties should produce circular-value diagnostic: ${JSON.stringify(propCheck.diagnostics)}`)
+
+    const cycArr = []
+    cycArr.push(cycArr)
+    const arrDesc = [{ id: 'a/b', version: 1, options: { x: { type: 'array', items: { type: 'array', items: { type: 'array' } } } } }]
+    const arrCheck = checkCapabilityDeclarations({ capabilities: [{ id: 'a/b', version: 1, options: { x: cycArr } }] }, arrDesc)
+    assert.equal(arrCheck.complete, false)
+    assert.ok(arrCheck.diagnostics.some(d => d.code === 'circular-value'),
+        `cyclic array option should produce circular-value diagnostic: ${JSON.stringify(arrCheck.diagnostics)}`)
 })

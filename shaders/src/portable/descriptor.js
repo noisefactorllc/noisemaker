@@ -182,9 +182,25 @@ function readObject(value, path, diagnostics, state, depth) {
 
 // A value's JSON form with object keys in sorted order, so that two values
 // compare equal whatever order their keys were written in.
-function canonical(value) {
-    if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
-    if (isRecord(value)) return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`
+function canonical(value, active = new Map()) {
+    if (Array.isArray(value)) {
+        if (active.has(value)) return `<Circular:${active.get(value)}>`
+        active.set(value, active.size)
+        try {
+            return `[${value.map(item => canonical(item, active)).join(',')}]`
+        } finally {
+            active.delete(value)
+        }
+    }
+    if (isRecord(value)) {
+        if (active.has(value)) return `<Circular:${active.get(value)}>`
+        active.set(value, active.size)
+        try {
+            return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key], active)}`).join(',')}}`
+        } finally {
+            active.delete(value)
+        }
+    }
     return JSON.stringify(value)
 }
 
@@ -452,7 +468,7 @@ export function normalizeCapabilityDescriptors(list, pathOf = 'capabilityDescrip
     return { descriptors, diagnostics }
 }
 
-function checkOptionValue(value, schema, path, diagnostics) {
+function checkOptionValue(value, schema, path, diagnostics, active = new Set()) {
     if (!typeMatches(value, schema.type)) {
         diagnostics.push(diagnostic('invalid-option', path, `${path} must be ${schema.type === 'integer' || schema.type === 'object' || schema.type === 'array' ? 'an' : 'a'} ${schema.type}`))
         return
@@ -466,24 +482,42 @@ function checkOptionValue(value, schema, path, diagnostics) {
     if (schema.maximum !== undefined && value > schema.maximum) {
         diagnostics.push(diagnostic('invalid-option', path, `${path} must be at most ${schema.maximum}`))
     }
-    if (schema.type === 'object') checkOptionObject(value, schema.properties ?? {}, path, diagnostics)
+    if (schema.type === 'object') checkOptionObject(value, schema.properties ?? {}, path, diagnostics, active)
     if (schema.type === 'array' && schema.items) {
-        value.forEach((item, index) => checkOptionValue(item, schema.items, `${path}.${index}`, diagnostics))
+        if (active.has(value)) {
+            diagnostics.push(diagnostic('circular-value', path, `${path} references itself`))
+            return
+        }
+        active.add(value)
+        try {
+            value.forEach((item, index) => checkOptionValue(item, schema.items, `${path}.${index}`, diagnostics, active))
+        } finally {
+            active.delete(value)
+        }
     }
 }
 
-function checkOptionObject(value, properties, path, diagnostics) {
-    for (const key of Object.keys(value)) {
-        if (!Object.hasOwn(properties, key)) {
-            diagnostics.push(diagnostic('unknown-option', `${path}.${key}`, `${path}.${key} is not an option of this capability`))
-        }
+function checkOptionObject(value, properties, path, diagnostics, active = new Set()) {
+    if (active.has(value)) {
+        diagnostics.push(diagnostic('circular-value', path, `${path} references itself`))
+        return
     }
-    for (const [key, schema] of Object.entries(properties)) {
-        if (Object.hasOwn(value, key)) {
-            checkOptionValue(value[key], schema, `${path}.${key}`, diagnostics)
-        } else if (schema.required) {
-            diagnostics.push(diagnostic('missing-option', `${path}.${key}`, `${path}.${key} is required by this capability`))
+    active.add(value)
+    try {
+        for (const key of Object.keys(value)) {
+            if (!Object.hasOwn(properties, key)) {
+                diagnostics.push(diagnostic('unknown-option', `${path}.${key}`, `${path}.${key} is not an option of this capability`))
+            }
         }
+        for (const [key, schema] of Object.entries(properties)) {
+            if (Object.hasOwn(value, key)) {
+                checkOptionValue(value[key], schema, `${path}.${key}`, diagnostics, active)
+            } else if (schema.required) {
+                diagnostics.push(diagnostic('missing-option', `${path}.${key}`, `${path}.${key} is required by this capability`))
+            }
+        }
+    } finally {
+        active.delete(value)
     }
 }
 
@@ -530,6 +564,10 @@ export function checkCapabilityDeclarations(definition, descriptors = [], pathOf
     const declarations = Array.isArray(definition?.capabilities) ? definition.capabilities : []
     declarations.forEach((declaration, index) => {
         const path = `capabilities.${index}`
+        if (!isRecord(declaration)) {
+            diagnostics.push(diagnostic('invalid-value', path, `${path} must be a capability declaration object`))
+            return
+        }
         const sameId = read.descriptors.filter(entry => entry.id === declaration.id)
         const match = sameId.find(entry => entry.version === declaration.version)
         if (!match) {
