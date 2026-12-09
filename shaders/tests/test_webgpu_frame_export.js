@@ -692,3 +692,142 @@ test('a display-p3 slot resolves through the Display P3 conversion in its own pi
     backend.gamutOf = () => null
     assert.equal((await pipelineOf(p3)).pipeline, clampedPipeline)
 })
+
+test('WebGPUBackend.readPixels computes bytesPerRow and decodes r8unorm, rg8unorm, rg16float, rg32float, and bgra8unorm', async () => {
+    const prevBufferUsage = globalThis.GPUBufferUsage
+    const prevMapMode = globalThis.GPUMapMode
+    globalThis.GPUBufferUsage = GPU.GPUBufferUsage
+    globalThis.GPUMapMode = GPU.GPUMapMode
+    try {
+        const runRead = async ({ width, height, gpuFormat, format, rowOrder, fillBuffer }) => {
+            let copyRecord = null
+            const device = {
+                addEventListener() {},
+                createBuffer({ size }) {
+                    const buffer = new ArrayBuffer(size)
+                    fillBuffer(buffer, size)
+                    return {
+                        mapAsync: async () => {},
+                        getMappedRange: () => buffer,
+                        unmap: () => {},
+                        destroy: () => {}
+                    }
+                },
+                createCommandEncoder: () => ({
+                    copyTextureToBuffer(src, dst, extent) {
+                        copyRecord = { src, dst, extent }
+                    },
+                    finish: () => ({})
+                })
+            }
+            const backend = new WebGPUBackend(device, {}, {})
+            backend.queue = { submit() {} }
+            backend.textures.set('target', { handle: {}, width, height, gpuFormat, format, rowOrder })
+            const result = await backend.readPixels('target')
+            return { result, copyRecord }
+        }
+
+        // r8unorm: 1 byte/pixel -> greyscale [v, v, v, 255] + bottom-up row flip by default.
+        const r8 = await runRead({
+            width: 2,
+            height: 2,
+            gpuFormat: 'r8unorm',
+            fillBuffer: buf => {
+                const u8 = new Uint8Array(buf)
+                u8[0] = 10
+                u8[1] = 200
+                u8[256] = 50
+                u8[257] = 125
+            }
+        })
+        assert.equal(r8.copyRecord.dst.bytesPerRow, 256)
+        assert.deepEqual(Array.from(r8.result.data), [
+            50, 50, 50, 255, 125, 125, 125, 255,
+            10, 10, 10, 255, 200, 200, 200, 255
+        ])
+        const r8Wide = await runRead({
+            width: 257,
+            height: 1,
+            gpuFormat: 'r8unorm',
+            fillBuffer: () => {}
+        })
+        assert.equal(r8Wide.copyRecord.dst.bytesPerRow, 512)
+
+        // rg8unorm: 2 bytes/pixel -> [r, g, 0, 255].
+        const rg8 = await runRead({
+            width: 2,
+            height: 1,
+            gpuFormat: 'rg8unorm',
+            fillBuffer: buf => {
+                new Uint8Array(buf).set([12, 34, 240, 128])
+            }
+        })
+        assert.equal(rg8.copyRecord.dst.bytesPerRow, 256)
+        assert.deepEqual(Array.from(rg8.result.data), [
+            12, 34, 0, 255, 240, 128, 0, 255
+        ])
+        const rg8Wide = await runRead({
+            width: 129,
+            height: 1,
+            gpuFormat: 'rg8unorm',
+            fillBuffer: () => {}
+        })
+        assert.equal(rg8Wide.copyRecord.dst.bytesPerRow, 512)
+
+        // rg16float: 4 bytes/pixel -> [r, g, 0, 255] clamped to [0, 255].
+        // IEEE-754 half: 0x3c00 = 1.0, 0x3800 = 0.5, 0x0000 = 0.0, 0x4000 = 2.0 (clamped).
+        const rg16f = await runRead({
+            width: 2,
+            height: 1,
+            gpuFormat: 'rg16float',
+            fillBuffer: buf => {
+                new Uint16Array(buf).set([0x3c00, 0x3800, 0x0000, 0x4000])
+            }
+        })
+        assert.equal(rg16f.copyRecord.dst.bytesPerRow, 256)
+        assert.deepEqual(Array.from(rg16f.result.data), [
+            255, 128, 0, 255, 0, 255, 0, 255
+        ])
+        const rg16fWide = await runRead({
+            width: 65,
+            height: 1,
+            gpuFormat: 'rg16float',
+            fillBuffer: () => {}
+        })
+        assert.equal(rg16fWide.copyRecord.dst.bytesPerRow, 512)
+
+        // rg32float: 8 bytes/pixel -> 64x1 requires bytesPerRow >= 512 and decodes [r, g, 0, 255].
+        const rg32f = await runRead({
+            width: 64,
+            height: 1,
+            gpuFormat: 'rg32float',
+            fillBuffer: buf => {
+                new Float32Array(buf).set([0.5, 1.0, -0.25, 2.0])
+            }
+        })
+        assert.equal(rg32f.copyRecord.dst.bytesPerRow, 512)
+        assert.deepEqual(Array.from(rg32f.result.data.subarray(0, 8)), [
+            128, 255, 0, 255, 0, 255, 0, 255
+        ])
+
+        // bgra8unorm: 4 bytes/pixel -> swizzle B/R to [r, g, b, a], honoring rowOrder.
+        const bgra = await runRead({
+            width: 2,
+            height: 1,
+            gpuFormat: 'bgra8unorm',
+            rowOrder: 'top-down',
+            fillBuffer: buf => {
+                new Uint8Array(buf).set([10, 20, 30, 40, 90, 80, 70, 255])
+            }
+        })
+        assert.equal(bgra.copyRecord.dst.bytesPerRow, 256)
+        assert.deepEqual(Array.from(bgra.result.data), [
+            30, 20, 10, 40, 70, 80, 90, 255
+        ])
+    } finally {
+        if (prevBufferUsage === undefined) delete globalThis.GPUBufferUsage
+        else globalThis.GPUBufferUsage = prevBufferUsage
+        if (prevMapMode === undefined) delete globalThis.GPUMapMode
+        else globalThis.GPUMapMode = prevMapMode
+    }
+})

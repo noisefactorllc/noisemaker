@@ -5400,18 +5400,27 @@ export class WebGPUBackend extends Backend {
             throw new Error(`Texture ${textureId} not found`)
         }
 
-        const { handle, width, height, gpuFormat } = tex
+        const { handle, width, height, gpuFormat, format } = tex
+        const resolvedFormat = this.resolveFormat(gpuFormat || format)
 
         // Determine bytes per pixel based on format
-        let bytesPerPixel = 4 // Default for rgba8unorm
-        if (gpuFormat === 'rgba16float') {
+        let bytesPerPixel = 4 // Default for rgba8unorm / bgra8unorm
+        if (resolvedFormat === 'rgba16float') {
             bytesPerPixel = 8 // 2 bytes per channel * 4 channels
-        } else if (gpuFormat === 'rgba32float') {
+        } else if (resolvedFormat === 'rgba32float') {
             bytesPerPixel = 16 // 4 bytes per channel * 4 channels
-        } else if (gpuFormat === 'r32float') {
-            bytesPerPixel = 4 // 4 bytes per channel * 1 channel
-        } else if (gpuFormat === 'r16float') {
+        } else if (resolvedFormat === 'r8unorm') {
+            bytesPerPixel = 1 // 1 byte per channel * 1 channel
+        } else if (resolvedFormat === 'r16float') {
             bytesPerPixel = 2 // 2 bytes per channel * 1 channel
+        } else if (resolvedFormat === 'r32float') {
+            bytesPerPixel = 4 // 4 bytes per channel * 1 channel
+        } else if (resolvedFormat === 'rg8unorm') {
+            bytesPerPixel = 2 // 1 byte per channel * 2 channels
+        } else if (resolvedFormat === 'rg16float') {
+            bytesPerPixel = 4 // 2 bytes per channel * 2 channels
+        } else if (resolvedFormat === 'rg32float') {
+            bytesPerPixel = 8 // 4 bytes per channel * 2 channels
         }
 
         const bytesPerRow = Math.ceil(width * bytesPerPixel / 256) * 256 // Align to 256 bytes
@@ -5444,7 +5453,7 @@ export class WebGPUBackend extends Backend {
             const data = new Uint8Array(width * height * 4)
             const outRow = tex.rowOrder === 'top-down' ? row => row : row => height - 1 - row
 
-            if (gpuFormat === 'rgba16float') {
+            if (resolvedFormat === 'rgba16float') {
                 // Read as float16 and convert to uint8
                 const srcData = new Uint16Array(mappedRange)
                 for (let row = 0; row < height; row++) {
@@ -5460,7 +5469,7 @@ export class WebGPUBackend extends Backend {
                         }
                     }
                 }
-            } else if (gpuFormat === 'rgba32float') {
+            } else if (resolvedFormat === 'rgba32float') {
                 // Read as float32 and convert to uint8
                 const srcData = new Float32Array(mappedRange)
                 for (let row = 0; row < height; row++) {
@@ -5474,11 +5483,24 @@ export class WebGPUBackend extends Backend {
                         }
                     }
                 }
-            } else if (gpuFormat === 'r32float' || gpuFormat === 'r16float') {
+            } else if (resolvedFormat === 'r8unorm') {
+                const srcData = new Uint8Array(mappedRange)
+                for (let row = 0; row < height; row++) {
+                    const srcRowOffset = row * bytesPerRow
+                    for (let col = 0; col < width; col++) {
+                        const v = srcData[srcRowOffset + col]
+                        const dstPixel = (outRow(row) * width + col) * 4
+                        data[dstPixel] = v
+                        data[dstPixel + 1] = v
+                        data[dstPixel + 2] = v
+                        data[dstPixel + 3] = 255
+                    }
+                }
+            } else if (resolvedFormat === 'r32float' || resolvedFormat === 'r16float') {
                 // Single-channel float: ONE value per pixel, not four. Falling
                 // through to the rgba8unorm branch below reinterpreted the float's
                 // raw bytes as four unorm channels.
-                const isHalf = gpuFormat === 'r16float'
+                const isHalf = resolvedFormat === 'r16float'
                 const bytesPerElement = isHalf ? 2 : 4
                 const srcData = isHalf ? new Uint16Array(mappedRange) : new Float32Array(mappedRange)
                 const elementsPerRow = bytesPerRow / bytesPerElement
@@ -5493,6 +5515,52 @@ export class WebGPUBackend extends Backend {
                         data[dstPixel + 1] = v
                         data[dstPixel + 2] = v
                         data[dstPixel + 3] = 255
+                    }
+                }
+            } else if (resolvedFormat === 'rg8unorm') {
+                const srcData = new Uint8Array(mappedRange)
+                for (let row = 0; row < height; row++) {
+                    const srcRowOffset = row * bytesPerRow
+                    for (let col = 0; col < width; col++) {
+                        const srcPixel = srcRowOffset + col * 2
+                        const dstPixel = (outRow(row) * width + col) * 4
+                        data[dstPixel] = srcData[srcPixel]
+                        data[dstPixel + 1] = srcData[srcPixel + 1]
+                        data[dstPixel + 2] = 0
+                        data[dstPixel + 3] = 255
+                    }
+                }
+            } else if (resolvedFormat === 'rg32float' || resolvedFormat === 'rg16float') {
+                const isHalf = resolvedFormat === 'rg16float'
+                const bytesPerChannel = isHalf ? 2 : 4
+                const srcData = isHalf ? new Uint16Array(mappedRange) : new Float32Array(mappedRange)
+                const elementsPerRow = bytesPerRow / bytesPerChannel
+                for (let row = 0; row < height; row++) {
+                    const srcRowOffset = row * elementsPerRow
+                    for (let col = 0; col < width; col++) {
+                        const srcPixel = srcRowOffset + col * 2
+                        const rRaw = srcData[srcPixel]
+                        const gRaw = srcData[srcPixel + 1]
+                        const rF32 = isHalf ? float16ToFloat32(rRaw) : rRaw
+                        const gF32 = isHalf ? float16ToFloat32(gRaw) : gRaw
+                        const dstPixel = (outRow(row) * width + col) * 4
+                        data[dstPixel] = Math.max(0, Math.min(255, Math.round(rF32 * 255)))
+                        data[dstPixel + 1] = Math.max(0, Math.min(255, Math.round(gF32 * 255)))
+                        data[dstPixel + 2] = 0
+                        data[dstPixel + 3] = 255
+                    }
+                }
+            } else if (resolvedFormat === 'bgra8unorm') {
+                const srcData = new Uint8Array(mappedRange)
+                for (let row = 0; row < height; row++) {
+                    const srcRowOffset = row * bytesPerRow
+                    for (let col = 0; col < width; col++) {
+                        const srcPixel = srcRowOffset + col * 4
+                        const dstPixel = (outRow(row) * width + col) * 4
+                        data[dstPixel] = srcData[srcPixel + 2]
+                        data[dstPixel + 1] = srcData[srcPixel + 1]
+                        data[dstPixel + 2] = srcData[srcPixel]
+                        data[dstPixel + 3] = srcData[srcPixel + 3]
                     }
                 }
             } else {
