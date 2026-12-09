@@ -293,7 +293,10 @@ export class MeshRenderer {
       const modelMatrix = node.getWorldMatrix()
 
       // Resolve material
-      const mat = (node.materialId && materials[node.materialId]) || EMPTY_MATERIAL
+      const rawMaterial = (node.materialId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
+        ? materials[node.materialId]
+        : undefined
+      const mat = (rawMaterial && typeof rawMaterial === 'object') ? rawMaterial : EMPTY_MATERIAL
       const pbr = mat.pbr || EMPTY_PBR
       const baseColor = finiteVector(mat.baseColor, 3, DEFAULT_COLOR)
       const uvScale = finiteVector(mat.uvScale, 2, DEFAULT_UV_SCALE)

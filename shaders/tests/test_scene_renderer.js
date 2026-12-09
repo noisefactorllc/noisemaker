@@ -6,6 +6,7 @@ import { VolumeRenderer } from '../src/rendering/volume-renderer.js'
 
 import { SceneTree } from '../src/scene/tree.js'
 import { CameraNode } from '../src/scene/camera.js'
+import { MeshNode } from '../src/scene/mesh-node.js'
 import { VolumeNode } from '../src/scene/volume-node.js'
 import { mat4, vec3, lookAtMatrix, perspectiveMatrix } from '../src/scene/math.js'
 import { CUBE_FACES, faceBasisMat3 } from '../src/renderer/cubeCamera.js'
@@ -2922,6 +2923,59 @@ function recordingBackend() {
   assert.deepStrictEqual(u['u_lights[2].direction'], [0, -1, 0], 'float32-underflow dir falls back to default')
   assert.deepStrictEqual(u['u_lights[3].direction'], [1, 0, 0], 'float32-overflow dir normalizes safely')
   assert.deepStrictEqual(u['u_lights[4].direction'], [1, -1, 0], 'valid non-zero dir preserved')
+}
+
+// VolumeRenderer and MeshRenderer own-property mode/materialId lookups and null materials tolerance.
+{
+  const meshRenderer = new MeshRenderer(null)
+  const volumeRenderer = new VolumeRenderer(meshRenderer)
+  const cam = new CameraNode()
+
+  for (const protoKey of ['toString', 'constructor', 'valueOf']) {
+    const volNode = new VolumeNode({ surface: 'vol0', mode: protoKey, material: protoKey, threshold: 0.5 })
+    const pass = volumeRenderer.buildVolumePasses([volNode], {}, cam, 64, 64)[0]
+    assert.strictEqual(pass.uniforms.u_mode, 0, `VolumeRenderer prototype mode '${protoKey}' must fall back to 0`)
+    assert.strictEqual(pass.uniforms.u_hasMaterial, 0, `VolumeRenderer prototype materialId '${protoKey}' must leave u_hasMaterial at 0`)
+    assert.deepStrictEqual(Array.from(pass.uniforms.u_baseColor), [1, 1, 1, 1], 'VolumeRenderer must fall back to EMPTY_MATERIAL baseColor')
+  }
+
+  const inheritedMats = Object.create({
+    mat1: { baseColor: [0.2, 0.4, 0.6], pbr: { metallic: 0.9, roughness: 0.2 }, emission: 2 }
+  })
+  const volInherited = new VolumeNode({ surface: 'vol0', mode: 'voxel', material: 'mat1', threshold: 0.5 })
+  const vInheritedPass = volumeRenderer.buildVolumePasses([volInherited], inheritedMats, cam, 64, 64)[0]
+  assert.strictEqual(vInheritedPass.uniforms.u_mode, 1, 'valid voxel mode preserved')
+  assert.strictEqual(vInheritedPass.uniforms.u_hasMaterial, 0, 'VolumeRenderer must ignore inherited material properties')
+
+  const vNullPass = volumeRenderer.buildVolumePasses([volInherited], null, cam, 64, 64)[0]
+  assert.strictEqual(vNullPass.uniforms.u_hasMaterial, 0, 'VolumeRenderer tolerates null materials')
+
+  const ownMats = {
+    mat1: { baseColor: [0.2, 0.4, 0.6], pbr: { metallic: 0.8, roughness: 0.25 }, emission: 1.5 }
+  }
+  const vOwnPass = volumeRenderer.buildVolumePasses([volInherited], ownMats, cam, 64, 64)[0]
+  assert.strictEqual(vOwnPass.uniforms.u_hasMaterial, 1, 'VolumeRenderer resolves own material record')
+  assert.strictEqual(vOwnPass.uniforms.u_metallic, 0.8)
+
+  const meshNode = new MeshNode({ meshType: 'box', material: 'mat1' })
+  for (const badMaterials of [null, undefined, inheritedMats]) {
+    const mPass = meshRenderer.buildMeshPasses([meshNode], badMaterials, cam, 64, 64)[0]
+    assert.deepStrictEqual(Array.from(mPass.uniforms.u_baseColor), [1, 1, 1, 1], 'MeshRenderer must fall back to EMPTY_MATERIAL for null/undefined/inherited materials')
+    assert.strictEqual(mPass.uniforms.u_metallic, 0)
+    assert.strictEqual(mPass.uniforms.u_roughness, 1)
+  }
+
+  for (const protoKey of ['toString', 'constructor', 'valueOf']) {
+    const protoMesh = new MeshNode({ meshType: 'box', material: protoKey })
+    const mPass = meshRenderer.buildMeshPasses([protoMesh], {}, cam, 64, 64)[0]
+    assert.deepStrictEqual(Array.from(mPass.uniforms.u_baseColor), [1, 1, 1, 1], `MeshRenderer prototype materialId '${protoKey}' must fall back to EMPTY_MATERIAL`)
+    assert.strictEqual(mPass.uniforms.u_metallic, 0)
+  }
+
+  const mOwnPass = meshRenderer.buildMeshPasses([meshNode], ownMats, cam, 64, 64)[0]
+  assert.deepStrictEqual(Array.from(mOwnPass.uniforms.u_baseColor), [0.2, 0.4, 0.6, 1], 'MeshRenderer resolves own material record')
+  assert.strictEqual(mOwnPass.uniforms.u_metallic, 0.8)
+  assert.strictEqual(mOwnPass.uniforms.u_roughness, 0.25)
 }
 
 console.log('Scene renderer tests passed')

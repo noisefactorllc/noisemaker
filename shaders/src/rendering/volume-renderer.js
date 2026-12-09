@@ -54,7 +54,7 @@ const VOLUME_ATLAS_SIZE = 64
  * mode with a located error, so this only guards a hand-built tree — but an
  * out-of-range int would leave the shader's branch to chance.
  */
-const VOLUME_MODES = Object.freeze({ smooth: 0, voxel: 1 })
+const VOLUME_MODES = Object.freeze(Object.assign(Object.create(null), { smooth: 0, voxel: 1 }))
 const DEFAULT_VOLUME_MODE = 0
 
 function finiteVector(value, length, fallback) {
@@ -266,7 +266,10 @@ export class VolumeRenderer {
       const node = volumeNodes[i]
       const modelMatrix = node.getWorldMatrix()
 
-      const materialRecord = node.materialId ? materials?.[node.materialId] : undefined
+      const rawMaterial = (node.materialId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
+        ? materials[node.materialId]
+        : undefined
+      const materialRecord = rawMaterial && typeof rawMaterial === 'object' ? rawMaterial : undefined
       const mat = materialRecord || EMPTY_MATERIAL
       const pbr = mat.pbr || EMPTY_PBR
       const baseColor = finiteVector(mat.baseColor, 3, DEFAULT_COLOR)
@@ -311,7 +314,7 @@ export class VolumeRenderer {
       // Rewritten every frame like every other uniform here: the pass state is
       // reused in place, so a mode written only at construction would pin the
       // node to whatever it was built with.
-      uniforms.u_mode = VOLUME_MODES[node.mode] ?? DEFAULT_VOLUME_MODE
+      uniforms.u_mode = Object.hasOwn(VOLUME_MODES, node.mode) ? VOLUME_MODES[node.mode] : DEFAULT_VOLUME_MODE
       // A material replaces the atlas-derived albedo outright; without one the
       // shader falls back to the volume's own RGB. surface() albedo is rejected
       // at compile time (an isosurface has no UVs), so there is never a texture.
