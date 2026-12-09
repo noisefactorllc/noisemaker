@@ -49,6 +49,167 @@ function mipLevelSize(dim, level) {
     return Math.max(1, Math.floor(dim / Math.pow(2, level)))
 }
 
+/**
+ * Advance past a WGSL nested block comment starting at `index`.
+ * Returns the index immediately after the matching closing delimiter, or `-1`
+ * if the comment is unterminated.
+ * @param {string} source
+ * @param {number} index
+ * @returns {number}
+ */
+function skipWgslBlockComment(source, index) {
+    const len = source.length
+    let i = index + 2
+    let depth = 1
+    while (i < len && depth > 0) {
+        if (source[i] === '/' && i + 1 < len && source[i + 1] === '*') {
+            depth++
+            i += 2
+        } else if (source[i] === '*' && i + 1 < len && source[i + 1] === '/') {
+            depth--
+            i += 2
+        } else {
+            i++
+        }
+    }
+    return depth === 0 ? i : -1
+}
+
+/**
+ * Find the offset immediately after any leading WGSL global directives
+ * (`enable`, `requires`, `diagnostic`) so injected `const` declarations are
+ * placed after them. Returns `0` when no leading global directive is present.
+ * @param {string} source
+ * @returns {number}
+ */
+function findWgslDirectiveInsertOffset(source) {
+    const len = source.length
+    let i = 0
+    let lastDirectiveEnd = 0
+
+    const skipTrivia = (pos) => {
+        let p = pos
+        while (p < len) {
+            const ch = source[p]
+            if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n' || ch === '\f' || ch === '\v') {
+                p++
+                continue
+            }
+            if (ch === '/' && p + 1 < len) {
+                if (source[p + 1] === '/') {
+                    p += 2
+                    while (p < len && source[p] !== '\n') {
+                        p++
+                    }
+                    continue
+                }
+                if (source[p + 1] === '*') {
+                    const after = skipWgslBlockComment(source, p)
+                    if (after === -1) {
+                        return -1
+                    }
+                    p = after
+                    continue
+                }
+            }
+            break
+        }
+        return p
+    }
+
+    while (i < len) {
+        const next = skipTrivia(i)
+        if (next === -1 || next >= len) {
+            break
+        }
+        i = next
+
+        let matched = null
+        for (const kw of ['enable', 'requires', 'diagnostic']) {
+            if (
+                source.startsWith(kw, i)
+                && (i + kw.length === len || !/[A-Za-z0-9_]/.test(source[i + kw.length]))
+            ) {
+                matched = kw
+                break
+            }
+        }
+        if (!matched) {
+            break
+        }
+
+        let j = i + matched.length
+        let foundSemi = false
+        while (j < len) {
+            const ch = source[j]
+            if (ch === '/' && j + 1 < len) {
+                if (source[j + 1] === '/') {
+                    j += 2
+                    while (j < len && source[j] !== '\n') {
+                        j++
+                    }
+                    continue
+                }
+                if (source[j + 1] === '*') {
+                    const after = skipWgslBlockComment(source, j)
+                    if (after === -1) {
+                        return lastDirectiveEnd
+                    }
+                    j = after
+                    continue
+                }
+            }
+            if (ch === ';') {
+                j++
+                foundSemi = true
+                break
+            }
+            j++
+        }
+        if (!foundSemi) {
+            break
+        }
+
+        let lineEnd = j
+        while (lineEnd < len) {
+            const ch = source[lineEnd]
+            if (ch === ' ' || ch === '\t' || ch === '\f' || ch === '\v') {
+                lineEnd++
+                continue
+            }
+            if (ch === '/' && lineEnd + 1 < len && source[lineEnd + 1] === '/') {
+                lineEnd += 2
+                while (lineEnd < len && source[lineEnd] !== '\n' && source[lineEnd] !== '\r') {
+                    lineEnd++
+                }
+                break
+            }
+            if (ch === '/' && lineEnd + 1 < len && source[lineEnd + 1] === '*') {
+                const after = skipWgslBlockComment(source, lineEnd)
+                if (after === -1 || source.slice(lineEnd, after).includes('\n')) {
+                    break
+                }
+                lineEnd = after
+                continue
+            }
+            break
+        }
+
+        if (lineEnd < len && source[lineEnd] === '\r' && lineEnd + 1 < len && source[lineEnd + 1] === '\n') {
+            lastDirectiveEnd = lineEnd + 2
+            i = lastDirectiveEnd
+        } else if (lineEnd < len && source[lineEnd] === '\n') {
+            lastDirectiveEnd = lineEnd + 1
+            i = lastDirectiveEnd
+        } else {
+            lastDirectiveEnd = j
+            i = j
+        }
+    }
+
+    return lastDirectiveEnd
+}
+
 // Shared resample shader: a fullscreen triangle that reads the source texture
 // with textureLoad (works for filterable and unfilterable float formats alike).
 // fsMip downsamples the bound single-mip source view with a nearest blit into
@@ -2920,7 +3081,15 @@ export class WebGPUBackend extends Backend {
             }
         }
 
-        return injected + source
+        const insertAt = findWgslDirectiveInsertOffset(source)
+        if (insertAt === 0) {
+            return injected + source
+        }
+
+        const prefix = source.slice(0, insertAt)
+        const suffix = source.slice(insertAt)
+        const sep = prefix.endsWith('\n') ? '' : '\n'
+        return prefix + sep + injected + suffix
     }
 
     executePass(pass, state) {

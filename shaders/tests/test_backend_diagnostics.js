@@ -665,3 +665,62 @@ test('structured diagnostics serialize their legacy fields', () => {
     assert.equal(json.backend, 'webgl2')
     assert.equal(json.stage, 'compile')
 })
+
+test('WebGL2Backend.injectDefines strips active #version directives without corrupting comments', () => {
+    const gl2 = Object.create(WebGL2Backend.prototype)
+
+    const spaced = gl2.injectDefines('#  version 300 es\nvoid main() {}', { FOO: 1 })
+    assert.equal((spaced.match(/#\s*version\b/g) || []).length, 1)
+    assert.ok(spaced.startsWith('#version 300 es\nprecision highp float;\nprecision highp int;\n#define FOO 1\n'))
+    assert.ok(spaced.endsWith('\nvoid main() {}'))
+
+    const multilineComment = gl2.injectDefines(
+        '/* note\n#version 300 es */\n#version 300 es\nvoid main() {}',
+        { FOO: 1 }
+    )
+    assert.ok(multilineComment.includes('/* note\n#version 300 es */'), 'multiline block comment stays intact and closed')
+    assert.equal(
+        multilineComment,
+        '#version 300 es\nprecision highp float;\nprecision highp int;\n#define FOO 1\n/* note\n#version 300 es */\n\nvoid main() {}'
+    )
+
+    const inlineComment = gl2.injectDefines('/* header */ #version 300 es\nvoid main() {}', { FOO: 1 })
+    assert.ok(inlineComment.includes('/* header */'), 'leading inline block comment stays intact')
+    assert.equal((inlineComment.match(/#\s*version\b/g) || []).length, 1)
+
+    const lineComment = gl2.injectDefines('// #version 300 es\n#\t/* c */ version 300 es // keep\nvoid main() {}', { FOO: 1 })
+    assert.ok(lineComment.includes('// #version 300 es\n'), 'line comment stays untouched')
+    assert.ok(lineComment.includes('// keep\n'), 'trailing line comment stays untouched')
+    assert.equal(
+        lineComment.replace(/^\/\/.*$/gm, '').match(/#\s*version\b/g)?.length,
+        1
+    )
+})
+
+test('WebGPUBackend.injectDefines places injected consts after leading WGSL global directives', () => {
+    const gpu = Object.create(WebGPUBackend.prototype)
+
+    const withDirectives = gpu.injectDefines(
+        'enable f16;\ndiagnostic(off, derivative_uniformity);\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }',
+        { MODE: 2 }
+    )
+    assert.equal(
+        withDirectives,
+        'enable f16;\ndiagnostic(off, derivative_uniformity);\nconst MODE: i32 = 2;\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }'
+    )
+
+    const withCommentsAndRequires = gpu.injectDefines(
+        '/* outer /* nested */ comment */\n// header\nrequires readonly_and_readwrite_storage_textures; // ext\nenable /* half */ f16;\n/* body */\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }',
+        { FLAG: true }
+    )
+    assert.equal(
+        withCommentsAndRequires,
+        '/* outer /* nested */ comment */\n// header\nrequires readonly_and_readwrite_storage_textures; // ext\nenable /* half */ f16;\nconst FLAG: bool = true;\n/* body */\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }'
+    )
+
+    const noDirectives = gpu.injectDefines(
+        '@diagnostic(off, derivative_uniformity)\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }',
+        { MODE: 1 }
+    )
+    assert.ok(noDirectives.startsWith('const MODE: i32 = 1;\n@diagnostic('))
+})

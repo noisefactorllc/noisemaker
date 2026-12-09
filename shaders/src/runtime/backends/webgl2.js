@@ -61,6 +61,125 @@ function mipLevelSize(dim, level) {
     return Math.max(1, Math.floor(dim / Math.pow(2, level)))
 }
 
+/**
+ * Remove the active GLSL `#version` preprocessor directive without altering
+ * `//` or `/* ... *\/` comments. Handles horizontal whitespace or inline
+ * block comments between `#` and `version`, as well as leading comments
+ * before `#version` on the same line.
+ * @param {string} source
+ * @returns {string}
+ */
+function stripGlslVersionDirective(source) {
+    const len = source.length
+    let i = 0
+    let lineStart = true
+    let lineWsStart = 0
+    let onlyWsOnLine = true
+
+    while (i < len) {
+        const ch = source[i]
+
+        if (ch === '\n') {
+            i++
+            lineStart = true
+            onlyWsOnLine = true
+            lineWsStart = i
+            continue
+        }
+
+        if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\f' || ch === '\v') {
+            i++
+            continue
+        }
+
+        if (ch === '/' && i + 1 < len) {
+            const next = source[i + 1]
+            if (next === '/') {
+                i += 2
+                while (i < len && source[i] !== '\n') {
+                    i++
+                }
+                onlyWsOnLine = false
+                continue
+            }
+            if (next === '*') {
+                const close = source.indexOf('*/', i + 2)
+                if (close === -1) {
+                    return source
+                }
+                i = close + 2
+                onlyWsOnLine = false
+                continue
+            }
+        }
+
+        if (lineStart && ch === '#') {
+            const dirStart = onlyWsOnLine ? lineWsStart : i
+            let j = i + 1
+            let unterminated = false
+            while (j < len) {
+                const c = source[j]
+                if (c === ' ' || c === '\t' || c === '\f' || c === '\v') {
+                    j++
+                    continue
+                }
+                if (c === '/' && j + 1 < len && source[j + 1] === '*') {
+                    const close = source.indexOf('*/', j + 2)
+                    if (close === -1) {
+                        unterminated = true
+                        break
+                    }
+                    j = close + 2
+                    continue
+                }
+                break
+            }
+
+            if (unterminated) {
+                return source
+            }
+
+            if (
+                source.startsWith('version', j)
+                && (j + 7 === len || !/[A-Za-z0-9_]/.test(source[j + 7]))
+            ) {
+                let k = j + 7
+                let directiveEnd = k
+                while (k < len) {
+                    const c = source[k]
+                    if (c === '\n' || (c === '\r' && k + 1 < len && source[k + 1] === '\n')) {
+                        break
+                    }
+                    if (c === ' ' || c === '\t' || c === '\f' || c === '\v' || c === '\r') {
+                        k++
+                        continue
+                    }
+                    if (c === '/' && k + 1 < len && source[k + 1] === '/') {
+                        break
+                    }
+                    if (c === '/' && k + 1 < len && source[k + 1] === '*') {
+                        const close = source.indexOf('*/', k + 2)
+                        if (close === -1 || source.slice(k + 2, close).includes('\n')) {
+                            break
+                        }
+                        k = close + 2
+                        continue
+                    }
+                    k++
+                    directiveEnd = k
+                }
+                return source.slice(0, dirStart) + source.slice(directiveEnd)
+            }
+        }
+
+        lineStart = false
+        onlyWsOnLine = false
+        i++
+    }
+
+    return source
+}
+
 export class WebGL2Backend extends Backend {
     /**
      * @param {WebGL2RenderingContext} context
@@ -2237,12 +2356,12 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
         let injected = '#version 300 es\nprecision highp float;\nprecision highp int;\n'
 
-        for (const [key, value] of Object.entries(defines)) {
+        for (const [key, value] of Object.entries(defines || {})) {
             injected += `#define ${key} ${value}\n`
         }
 
-        // Remove any existing version directive from source
-        const cleaned = source.replace(/^\s*#version.*$/m, '')
+        // Remove any existing active version directive from source without altering comments
+        const cleaned = stripGlslVersionDirective(source)
 
         return injected + cleaned
     }
