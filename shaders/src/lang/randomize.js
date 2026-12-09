@@ -24,19 +24,19 @@ import {
 export const RANDOM_FUNCTIONS = new Set(['rand', 'randInt', 'pick', 'chance', 'randColor', 'choices'])
 
 /** Arguments by position and name, for the calls with a fixed signature. */
-const SIGNATURES = {
+const SIGNATURES = Object.freeze(Object.assign(Object.create(null), {
     rand: ['min', 'max'],
     randInt: ['min', 'max'],
     chance: ['p'],
     randColor: ['h', 's', 'v']
-}
+}))
 
 /** Automation nodes keep their arguments as fields of these names. */
-const AUTOMATION_ARGUMENTS = {
+const AUTOMATION_ARGUMENTS = Object.freeze(Object.assign(Object.create(null), {
     Oscillator: { oscType: 'type', min: 'min', max: 'max', speed: 'speed', offset: 'offset', seed: 'seed' },
     Midi: { channel: 'channel', mode: 'mode', cc: 'cc', nrpn: 'nrpn', zone: 'zone', members: 'members', min: 'min', max: 'max', sensitivity: 'sensitivity' },
     Audio: { band: 'band', min: 'min', max: 'max', channel: 'channel' }
-}
+}))
 
 /** An error in a random call, reported with the node it concerns. */
 export class RandomCallError extends Error {
@@ -72,7 +72,7 @@ export function containsRandom(node) {
         case 'Call':
             return isVectorCall(node) && (containsRandom(node.args) || containsRandom(Object.values(node.kwargs || {})))
         default:
-            if (AUTOMATION_ARGUMENTS[node.type]) {
+            if (Object.hasOwn(AUTOMATION_ARGUMENTS, node.type)) {
                 return Object.keys(AUTOMATION_ARGUMENTS[node.type]).some(field => containsRandom(node[field]))
             }
             return false
@@ -112,7 +112,7 @@ function hexToColor(hex, from) {
  * keywords. `seed` is the call-level seed and is not an argument.
  */
 function bindArguments(node, names) {
-    const bound = {}
+    const bound = Object.create(null)
     const args = node.args || []
     if (args.length > names.length) {
         throw new RandomCallError(node, `${node.fn}() takes at most ${names.length} argument${names.length === 1 ? '' : 's'}`)
@@ -136,7 +136,7 @@ function bindArguments(node, names) {
  * or from the scope's seed under the call's key.
  */
 function drawFor(node, ctx, path) {
-    const own = node.kwargs?.seed
+    const own = node.kwargs && Object.hasOwn(node.kwargs, 'seed') ? node.kwargs.seed : undefined
     if (own !== undefined) {
         if (own.type !== 'Number' || !Number.isInteger(own.value) || own.value < 0 || own.value > 4294967295) {
             throw new RandomCallError(own, `${node.fn}(seed:) must be a whole number from 0 to 4294967295`, own.type === 'Random' ? 'S013' : 'S012')
@@ -193,7 +193,21 @@ export function resolveRandom(node, ctx, path = []) {
                 case '+': value = left + right; break
                 case '-': value = left - right; break
                 case '*': value = left * right; break
-                default: value = left / right
+                case '/':
+                    if (right === 0) {
+                        const err = new RandomCallError(node, 'division by zero')
+                        err.nonFinite = true
+                        throw err
+                    }
+                    value = left / right
+                    break
+                default:
+                    throw new RandomCallError(node, `unsupported operator '${node.op}'`)
+            }
+            if (!Number.isFinite(value)) {
+                const err = new RandomCallError(node, `'${node.op}' produced a non-finite number`)
+                err.nonFinite = true
+                throw err
             }
             return withLoc({ type: 'Number', value }, node)
         }
@@ -204,11 +218,24 @@ export function resolveRandom(node, ctx, path = []) {
             if (node.position) Object.defineProperty(resolved, 'position', { value: node.position, enumerable: false })
             return resolved
         }
-        case 'Call':
+        case 'Call': {
             if (!isVectorCall(node)) return node
-            return { ...node, args: (node.args || []).map((a, i) => resolveRandom(a, ctx, [...path, pathSegment.component(i)])) }
+            const resolved = {
+                ...node,
+                args: (node.args || []).map((a, i) => resolveRandom(a, ctx, [...path, pathSegment.component(i)]))
+            }
+            if (node.kwargs) {
+                resolved.kwargs = Object.fromEntries(
+                    Object.entries(node.kwargs).map(([key, value]) => [
+                        key,
+                        resolveRandom(value, ctx, [...path, pathSegment.named(key)])
+                    ])
+                )
+            }
+            return resolved
+        }
         default: {
-            const fields = AUTOMATION_ARGUMENTS[node.type]
+            const fields = Object.hasOwn(AUTOMATION_ARGUMENTS, node.type) ? AUTOMATION_ARGUMENTS[node.type] : null
             if (!fields) return node
             const resolved = { ...node }
             for (const [field, name] of Object.entries(fields)) {
@@ -231,7 +258,10 @@ function resolveCall(node, ctx, path) {
     }
     if (node.fn === 'pick') return resolvePick(node, ctx, path)
 
-    const names = SIGNATURES[node.fn]
+    const names = Object.hasOwn(SIGNATURES, node.fn) ? SIGNATURES[node.fn] : null
+    if (!names) {
+        throw new RandomCallError(node, `unknown random function '${node.fn}'`)
+    }
     const bound = bindArguments(node, names)
     const value = {}
     for (const name of names) {

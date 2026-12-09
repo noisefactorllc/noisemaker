@@ -598,12 +598,13 @@ export function validate(ast, options = {}) {
 
     // Resolve the random calls in a value written at `key`. Returns the
     // resolved value, or undefined after reporting an error.
-    function resolveRandomAt(node, key, seed, absolute) {
+    function resolveRandomAt(node, key, seed, absolute, nonFiniteCode = null) {
         try {
             return resolveRandom(node, randomContext(key, seed, absolute))
         } catch (error) {
             if (!(error instanceof RandomCallError)) throw error
-            pushDiag(error.code, error.node || node, error.message)
+            const code = nonFiniteCode && error.nonFinite ? nonFiniteCode : error.code
+            pushDiag(code, error.node || node, error.message)
             return undefined
         }
     }
@@ -2623,7 +2624,7 @@ export function validate(ast, options = {}) {
                     }
                     if (node && containsRandom(node)) {
                         const source = node
-                        node = resolveRandomAt(node, joinKey(elementKey, paramKey(def.name)), callSeed, restartsKeys || absoluteKey)
+                        node = resolveRandomAt(node, joinKey(elementKey, paramKey(def.name)), callSeed, restartsKeys || absoluteKey, def.type === 'int' ? 'S016' : null)
                         if (node !== undefined) {
                             randomSources = randomSources || {}
                             randomSources[argKey] = source

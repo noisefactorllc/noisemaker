@@ -10,6 +10,7 @@ import tint from '../effects/filter/tint/definition.js'
 import blendMode from '../effects/mixer/blendMode/definition.js'
 import { Effect } from '../src/runtime/effect.js'
 import { pinParameter, setProgramSeed } from '../src/lang/seeding.js'
+import { RandomCallError, containsRandom, resolveRandom } from '../src/lang/randomize.js'
 
 const renderer = new CanvasRenderer()
 for (const [namespace, name, instance] of [['synth', 'Noise', noise], ['synth', 'SacredGeometry', sacredGeometry], ['filter', 'Tint', tint], ['mixer', 'BlendMode', blendMode]]) {
@@ -849,4 +850,54 @@ test('audio(channel: ...) resolves seeded random calls deterministically and pre
     assert.equal(withArg._invalid, false)
     assert.ok(withArg.channel === 1 || withArg.channel === 2)
     assert.equal(withArg.min, allSteps(withoutChannel.plans)[0].args.scaleX.min)
+})
+
+test('resolveRandom validates binary ops, resolves vector kwargs, and guards lookup tables', () => {
+    const ctx = { seed: 7, key: 'test' }
+
+    assert.throws(
+        () => resolveRandom(
+            { type: 'Binary', op: '/', left: { type: 'Number', value: 1 }, right: { type: 'Number', value: 0 } },
+            ctx
+        ),
+        RandomCallError
+    )
+    assert.throws(
+        () => resolveRandom(
+            { type: 'Binary', op: '*', left: { type: 'Number', value: 1e308 }, right: { type: 'Number', value: 10 } },
+            ctx
+        ),
+        RandomCallError
+    )
+    assert.throws(
+        () => resolveRandom(
+            { type: 'Binary', op: '%', left: { type: 'Number', value: 7 }, right: { type: 'Number', value: 3 } },
+            ctx
+        ),
+        RandomCallError
+    )
+
+    const vecKw = {
+        type: 'Call',
+        name: 'vec3',
+        args: [{ type: 'Random', fn: 'rand', args: [] }],
+        kwargs: { y: { type: 'Random', fn: 'rand', args: [] } }
+    }
+    assert.equal(containsRandom(vecKw), true)
+    const resolvedVec = resolveRandom(vecKw, ctx)
+    assert.equal(resolvedVec.args[0].type, 'Number')
+    assert.equal(resolvedVec.kwargs.y.type, 'Number')
+    assert.equal(resolvedVec.kwargs.y.value, randFrom(drawU32(7, 'test/k:y')))
+    assert.equal(containsRandom(resolvedVec), false)
+
+    for (const protoFn of ['toString', 'constructor', 'valueOf', 'unknownFn']) {
+        assert.throws(
+            () => resolveRandom({ type: 'Random', fn: protoFn, args: [] }, ctx),
+            RandomCallError
+        )
+    }
+
+    const protoNode = { type: 'toString' }
+    assert.equal(containsRandom(protoNode), false)
+    assert.equal(resolveRandom(protoNode, ctx), protoNode)
 })
