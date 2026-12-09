@@ -246,16 +246,41 @@ function componentRange(range, index) {
 // are values of their own. NaN equals nothing, as it never compared equal
 // before dependencies were declared, so a NaN value regenerates each time.
 let nanKeys = 0
-function dependencyValueKey(value) {
+function dependencyValueKey(value, active = new Map()) {
     if (typeof value === 'number') {
         if (Number.isNaN(value)) return `NaN#${nanKeys++}`
         return Number.isFinite(value) ? `n:${value}` : `n:${value > 0 ? 'Infinity' : '-Infinity'}`
     }
-    if (Array.isArray(value)) return `[${value.map(dependencyValueKey).join(',')}]`
+    if (Array.isArray(value)) {
+        if (active.has(value)) return `<Circular:${active.get(value)}>`
+        active.set(value, active.size)
+        try {
+            return `[${value.map(item => dependencyValueKey(item, active)).join(',')}]`
+        } finally {
+            active.delete(value)
+        }
+    }
     if (value && typeof value === 'object') {
-        return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${dependencyValueKey(value[key])}`).join(',')}}`
+        if (active.has(value)) return `<Circular:${active.get(value)}>`
+        active.set(value, active.size)
+        try {
+            return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${dependencyValueKey(value[key], active)}`).join(',')}}`
+        } finally {
+            active.delete(value)
+        }
     }
     return `${typeof value}:${String(value)}`
+}
+
+function lerpRange(safeMin, safeMax, t) {
+    const unit = Number.isFinite(t) ? t : 0
+    const span = safeMax - safeMin
+    if (Number.isFinite(span)) {
+        const result = safeMin + unit * span
+        if (Number.isFinite(result)) return result
+    }
+    const blended = safeMin * (1 - unit) + safeMax * unit
+    return Number.isFinite(blended) ? blended : safeMin
 }
 
 function scaleAutomationValue(value, range) {
@@ -400,6 +425,7 @@ function evaluateAutomation(config, normalizedTime, range, externalState, depth 
  * @returns {number} The evaluated oscillator value
  */
 export function evaluateOscillator(osc, normalizedTime, externalState, depth = 0, stack = new Set(), context) {
+    if (!osc || typeof osc !== 'object') return 0
     const { oscType } = osc
     const safeTime = Number.isFinite(normalizedTime) ? normalizedTime : 0
     const min = resolveAutomationField(
@@ -443,8 +469,9 @@ export function evaluateOscillator(osc, normalizedTime, externalState, depth = 0
 
     // Map to min..max range
     const unitValue = Number.isFinite(value) ? value : 0
-    const result = min + unitValue * (max - min)
-    return Number.isFinite(result) ? result : min
+    const safeMin = Number.isFinite(min) ? min : 0
+    const safeMax = Number.isFinite(max) ? max : 1
+    return lerpRange(safeMin, safeMax, unitValue)
 }
 
 function triggerDecay(currentTime, noteTime, sensitivity) {
@@ -476,11 +503,11 @@ function triggerDecay(currentTime, noteTime, sensitivity) {
  * @param {number} currentTime - Current time (Date.now())
  * @returns {number} The evaluated value in min..max range
  */
-export function evaluateMidi(config, midiState, currentTime, min = config.min, max = config.max,
-    sensitivity = config.sensitivity) {
+export function evaluateMidi(config, midiState, currentTime, min = config?.min, max = config?.max,
+    sensitivity = config?.sensitivity) {
     const safeMin = Number.isFinite(min) ? min : 0
     const safeMax = Number.isFinite(max) ? max : 1
-    if (config._invalid || !midiState) return safeMin
+    if (!config || typeof config !== 'object' || config._invalid || !midiState) return safeMin
 
     const { mode } = config
     const hasZone = config.zone !== undefined
@@ -491,8 +518,9 @@ export function evaluateMidi(config, midiState, currentTime, min = config.min, m
         (!Number.isInteger(config.channel) || config.channel < 1 || config.channel > 16)) return safeMin
     const voice = hasZone ? midiState.getZoneVoice?.(config) : null
     if (hasZone && !voice) return safeMin
-    const channel = hasZone ? voice.channel : midiState.getChannel(config.channel)
+    const channel = hasZone ? voice.channel : midiState.getChannel?.(config.channel)
     const note = voice ? { ...voice, gate: 1 } : channel
+    if (!note || typeof note !== 'object') return safeMin
 
     let rawValue = 0
 
@@ -523,23 +551,28 @@ export function evaluateMidi(config, midiState, currentTime, min = config.min, m
 
         case 5: // 7-bit control change
         case 6: { // paired 14-bit control change
+            if (!channel || typeof channel !== 'object') return safeMin
             const cc = config.cc ?? 1
             if (!Number.isInteger(cc) || cc < 0 || cc > (mode === 6 ? 31 : 127)) return safeMin
             const normalized = mode === 6
                 ? (channel.cc14?.[cc] ?? 0) / 16383
                 : (channel.cc?.[cc] ?? 0) / 127
-            return safeMin + normalized * (safeMax - safeMin)
+            return lerpRange(safeMin, safeMax, normalized)
         }
 
         case 7:
+            if (!channel || typeof channel !== 'object') return safeMin
             if (!Number.isInteger(config.nrpn) || config.nrpn < 0 || config.nrpn > 16382) return safeMin
-            return safeMin + (channel.nrpn?.get(config.nrpn) ?? 0) / 16383 * (safeMax - safeMin)
+            return lerpRange(safeMin, safeMax, (channel.nrpn?.get(config.nrpn) ?? 0) / 16383)
         case 8:
-            return safeMin + (channel.pitchBend ?? 8192) / 16383 * (safeMax - safeMin)
+            if (!channel || typeof channel !== 'object') return safeMin
+            return lerpRange(safeMin, safeMax, (channel.pitchBend ?? 8192) / 16383)
         case 9:
-            return safeMin + (channel.pressure ?? 0) / 127 * (safeMax - safeMin)
+            if (!channel || typeof channel !== 'object') return safeMin
+            return lerpRange(safeMin, safeMax, (channel.pressure ?? 0) / 127)
         case 10:
-            return safeMin + (channel.polyPressure?.[note.key] ?? 0) / 127 * (safeMax - safeMin)
+            if (!channel || typeof channel !== 'object') return safeMin
+            return lerpRange(safeMin, safeMax, (channel.polyPressure?.[note.key] ?? 0) / 127)
 
         case 4: // velocity (default) - velocity with falloff
         default:
@@ -552,8 +585,8 @@ export function evaluateMidi(config, midiState, currentTime, min = config.min, m
     }
 
     // Map 0-127 MIDI range to min-max output range
-    const normalized = rawValue / 127
-    return safeMin + normalized * (safeMax - safeMin)
+    const normalized = (Number.isFinite(rawValue) ? rawValue : 0) / 127
+    return lerpRange(safeMin, safeMax, normalized)
 }
 
 function hasAudioSelectorIntent(config) {
@@ -591,11 +624,11 @@ function isValidAudioSelector(config) {
  * @param {import('./external-input.js').AudioState} audioState - Current audio state
  * @returns {number} The evaluated value in min..max range
  */
-export function evaluateAudio(config, audioState, min = config.min, max = config.max) {
+export function evaluateAudio(config, audioState, min = config?.min, max = config?.max) {
     const safeMin = Number.isFinite(min) ? min : 0
     const safeMax = Number.isFinite(max) ? max : 1
-    if (config._invalid) return safeMin
-    if (!audioState) return safeMin
+    if (!config || typeof config !== 'object' || config._invalid) return safeMin
+    if (!audioState || typeof audioState !== 'object') return safeMin
 
     const { band } = config
     const hasSelector = hasAudioSelectorIntent(config)
@@ -634,7 +667,7 @@ export function evaluateAudio(config, audioState, min = config.min, max = config
 
     // rawValue is already 0-1, clamp and map to min-max
     rawValue = Number.isFinite(rawValue) ? Math.max(0, Math.min(1, rawValue)) : 0
-    return safeMin + rawValue * (safeMax - safeMin)
+    return lerpRange(safeMin, safeMax, rawValue)
 }
 
 /**
@@ -648,6 +681,7 @@ function reportSinkError(error, sink) {
 
 export class Pipeline {
     constructor(graph, backend, options = {}) {
+        const opts = options && typeof options === 'object' ? options : {}
         this.graph = graph
         // The per-step state of the graph that this one replaced (swapGraph()),
         // for a move from a position key (isRenameOf()). A new pipeline has none.
@@ -657,12 +691,12 @@ export class Pipeline {
         // The view context effect passes take their view globals from. A
         // renderer passes its own, which its scene renderer also reads; a
         // pipeline made alone views through a default camera.
-        this.viewContext = options.viewContext ?? new ViewContext()
+        this.viewContext = opts.viewContext ?? new ViewContext()
         // Opt-in consumption of the analyzer's physical allocation plan
         // (graph.allocations): pooled virtual textures share one backend
         // texture. Default off preserves the historical one-texture-per-virtual
         // behavior for every existing program.
-        this.texturePooling = options.texturePooling === true
+        this.texturePooling = opts.texturePooling === true
         // virtualId -> storageId for pooled textures (rebuilt per recreateTextures)
         this._textureAliases = new Map()
         this.sinkManager = new SinkManager({ onError: reportSinkError })
@@ -4722,10 +4756,11 @@ export class Pipeline {
  *   globals from; a default one when omitted
  */
 export async function createPipeline(graph, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {}
     let backend
 
     // Determine backend
-    if (options.preferWebGPU && await WebGPUBackend.isAvailable()) {
+    if (opts.preferWebGPU && await WebGPUBackend.isAvailable()) {
         const adapter = await navigator.gpu.requestAdapter()
         // Request higher limits for MRT with high-precision textures
         // Default maxColorAttachmentBytesPerSample is 32, but we need 40+
@@ -4750,8 +4785,8 @@ export async function createPipeline(graph, options = {}) {
         })
         let context = null
         let canvasOptions = {}
-        if (options.canvas) {
-            context = options.canvas.getContext('webgpu')
+        if (opts.canvas) {
+            context = opts.canvas.getContext('webgpu')
             if (context) {
                 const configuration = {
                     device: device,
@@ -4759,7 +4794,7 @@ export async function createPipeline(graph, options = {}) {
                     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
                     alphaMode: 'premultiplied'
                 }
-                const requested = options.colorOutput ?? SRGB
+                const requested = opts.colorOutput ?? SRGB
                 const configured = configureWebGPUCanvas(context, configuration, { requested })
                 canvasOptions = {
                     canvasConfiguration: configured.configuration,
@@ -4769,21 +4804,21 @@ export async function createPipeline(graph, options = {}) {
             }
         }
         backend = new WebGPUBackend(device, context, canvasOptions)
-    } else if (options.canvas) {
-        const gl = options.canvas.getContext('webgl2', { preserveDrawingBuffer: true })
+    } else if (opts.canvas) {
+        const gl = opts.canvas.getContext('webgl2', { preserveDrawingBuffer: true })
         if (!gl) {
             throw new Error('WebGL2 not available')
         }
-        const requested = options.colorOutput ?? SRGB
+        const requested = opts.colorOutput ?? SRGB
         const colorOutput = configureWebGL2Canvas(gl, { requested })
-        backend = new WebGL2Backend(gl, options.canvas, { colorOutput, colorRequest: { requested } })
+        backend = new WebGL2Backend(gl, opts.canvas, { colorOutput, colorRequest: { requested } })
     } else {
         throw new Error('No backend available or canvas not provided')
     }
 
-    const pipeline = new Pipeline(graph, backend, options)
+    const pipeline = new Pipeline(graph, backend, opts)
     try {
-        await pipeline.init(options.width || 800, options.height || 600)
+        await pipeline.init(opts.width || 800, opts.height || 600)
     } catch (error) {
         // The caller drops a pipeline that fails here: dispose any GPU
         // resources and display listeners allocated during partial init

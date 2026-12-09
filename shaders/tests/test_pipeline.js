@@ -3,7 +3,7 @@
  * Tests the pipeline executor with mock backends
  */
 
-import { Pipeline } from '../src/runtime/pipeline.js'
+import { Pipeline, createPipeline, evaluateOscillator, evaluateMidi, evaluateAudio } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
 import { FrameExportQueue } from '../src/runtime/frame-export.js'
 import { setCapabilityUse } from '../src/portable/capabilities.js'
@@ -1820,6 +1820,91 @@ test('Pipeline - setTileRegion, resolveDimension, and renderCubemap guard null a
     if (!Array.isArray(faces) || faces.length !== 6) {
         throw new Error(`Expected renderCubemap(null) to return 6 faces, got ${faces?.length}`)
     }
+})
+
+test('Pipeline - automation evaluators guard wide bounds and null inputs, options normalize null, and dependencyValueKey handles cycles', async () => {
+    // 1. Wide finite bounds [-1e308, 1e308] never emit NaN/Infinity in evaluateMidi or evaluateAudio
+    const midiCh = { key: 0, velocity: 0, gate: 1, cc: { 1: 0 }, cc14: { 1: 0 }, nrpn: new Map([[1, 0]]), pitchBend: 8192, pressure: 0, polyPressure: { 0: 0 } }
+    const midiState = { getChannel: () => midiCh }
+    for (const mode of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+        const val = evaluateMidi({ channel: 1, mode, cc: 1, nrpn: 1, min: -1e308, max: 1e308 }, midiState, 0)
+        if (!Number.isFinite(val)) {
+            throw new Error(`evaluateMidi mode ${mode} on [-1e308, 1e308] returned non-finite ${val}`)
+        }
+    }
+    const midiMin = evaluateMidi({ channel: 1, mode: 0, min: -1e308, max: 1e308 }, { getChannel: () => ({ key: 0, velocity: 0, gate: 0 }) }, 0)
+    if (midiMin !== -1e308) {
+        throw new Error(`evaluateMidi at key=0 expected -1e308, got ${midiMin}`)
+    }
+    const midiMax = evaluateMidi({ channel: 1, mode: 0, min: -1e308, max: 1e308 }, { getChannel: () => ({ key: 127, velocity: 0, gate: 0 }) }, 0)
+    if (midiMax !== 1e308) {
+        throw new Error(`evaluateMidi at key=127 expected 1e308, got ${midiMax}`)
+    }
+
+    for (const [band, audioState] of [
+        [0, { low: 0 }],
+        [1, { mid: 0.5 }],
+        [2, { high: 1 }],
+        [3, { vol: 0 }],
+        [4, { rawReady: true, raw: 0 }]
+    ]) {
+        const val = evaluateAudio({ band, min: -1e308, max: 1e308 }, audioState)
+        if (!Number.isFinite(val)) {
+            throw new Error(`evaluateAudio band ${band} on [-1e308, 1e308] returned non-finite ${val}`)
+        }
+    }
+    if (evaluateAudio({ band: 0, min: -1e308, max: 1e308 }, { low: 0 }) !== -1e308) {
+        throw new Error('evaluateAudio at low=0 expected -1e308')
+    }
+    if (evaluateAudio({ band: 1, min: -1e308, max: 1e308 }, { mid: 0.5 }) !== 0) {
+        throw new Error('evaluateAudio at mid=0.5 expected 0')
+    }
+
+    // 2. Null inputs to automation evaluators, Pipeline constructor, and createPipeline
+    if (evaluateOscillator(null, 0.5) !== 0) throw new Error('evaluateOscillator(null) should return 0')
+    if (evaluateMidi(null, null, 0) !== 0) throw new Error('evaluateMidi(null) should return 0')
+    if (evaluateMidi({ channel: 99, mode: 0, min: 0.25, max: 1 }, { getChannel: () => null }, 0) !== 0.25) {
+        throw new Error('evaluateMidi with null channel lookup should return safeMin')
+    }
+    if (evaluateAudio(null, null) !== 0) throw new Error('evaluateAudio(null) should return 0')
+
+    const backend = new MockBackend()
+    const pNullOpts = new Pipeline({ passes: [], textures: new Map() }, backend, null)
+    if (!pNullOpts.viewContext || pNullOpts.texturePooling !== false) {
+        throw new Error('new Pipeline(graph, backend, null) should initialize default options cleanly')
+    }
+
+    let createErr = null
+    try {
+        await createPipeline({}, null)
+    } catch (err) {
+        createErr = err
+    }
+    if (!createErr || !/No backend available or canvas not provided/.test(createErr.message)) {
+        throw new Error(`createPipeline({}, null) should throw missing-backend error, got ${createErr?.constructor?.name}: ${createErr?.message}`)
+    }
+
+    // 3. dependencyValueKey handles cyclic objects and arrays without overflowing stack
+    let regenStarts = 0
+    const depEffect = { name: 'depTest', asyncInit: async () => {} }
+    setCapabilityUse(depEffect, { dependencies: ['cfg'], resourceDependencies: [] })
+    pNullOpts._getEffect = () => depEffect
+    pNullOpts._startAsyncInit = () => { regenStarts++ }
+
+    const cycObj = { a: 1 }
+    cycObj.self = cycObj
+    pNullOpts.checkAsyncRegen('node_0', 'depTest', { cfg: cycObj })
+    if (regenStarts !== 1) throw new Error(`Expected 1 regen start for first cyclic object, got ${regenStarts}`)
+
+    const cycObjSame = { a: 1 }
+    cycObjSame.self = cycObjSame
+    pNullOpts.checkAsyncRegen('node_0', 'depTest', { cfg: cycObjSame })
+    if (regenStarts !== 1) throw new Error(`Isomorphic cyclic object should hit cache without extra regen, got ${regenStarts}`)
+
+    const cycArr = []
+    cycArr.push(cycArr)
+    pNullOpts.checkAsyncRegen('node_0', 'depTest', { cfg: cycArr })
+    if (regenStarts !== 2) throw new Error(`Cyclic array change should trigger regen cleanly, got ${regenStarts}`)
 })
 
 runTests()
