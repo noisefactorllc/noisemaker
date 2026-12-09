@@ -310,4 +310,23 @@ import { presentShader, tonemapPresentShader } from '../src/rendering/post-shade
     'WGSL deferred lighting must fall back to step(cosInner, cosAngle) on equal cone edges')
 }
 
+// Deferred lighting skips zero-intensity lights and guards zero-length light
+// and half-vector normalizations in both GLSL and WGSL so zero-light scenes or
+// coincident fragment/light positions never evaluate normalize(vec3(0.0)).
+{
+  const config = new GBufferConfig(800, 600)
+  const glsl = config.getDeferredLightingShader('glsl', 1)
+  const wgsl = config.getDeferredLightingShader('wgsl', 1)
+  assert.ok(glsl.includes('if (u_lights[i].intensity <= 0.0) continue;'), 'GLSL skips zero-intensity lights')
+  assert.ok(wgsl.includes('if (light.intensity <= 0.0) { continue; }'), 'WGSL skips zero-intensity lights')
+  assert.ok(glsl.includes('if (dist <= 0.0) continue;'), 'GLSL guards zero-length point/spot light vector')
+  assert.ok(wgsl.includes('if (dist <= 0.0) { continue; }'), 'WGSL guards zero-length point/spot light vector')
+  assert.ok(glsl.includes('if (dirLen <= 0.0) continue;'), 'GLSL guards zero-length light direction')
+  assert.ok(wgsl.includes('if (dirLen <= 0.0) { continue; }'), 'WGSL guards zero-length light direction')
+  assert.ok(glsl.includes('float halfLen = length(halfVec);'), 'GLSL guards zero-length half-vector')
+  assert.ok(wgsl.includes('let halfLen = length(halfVec);'), 'WGSL guards zero-length half-vector')
+  assert.ok(!glsl.includes('normalize(u_lights[i].position - worldPos)'), 'GLSL avoids unguarded point-light normalize')
+  assert.ok(!wgsl.includes('normalize(light.position - worldPos)'), 'WGSL avoids unguarded point-light normalize')
+}
+
 console.log('G-buffer tests passed')

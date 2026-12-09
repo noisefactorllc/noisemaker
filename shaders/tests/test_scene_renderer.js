@@ -2492,6 +2492,85 @@ function recordingBackend() {
   assert.deepStrictEqual(
     backend.passes.find(p => p.id === 'scene_lighting').uniforms['u_lights[1].color'],
     [0.4, 0.6, 1], 'and comes back when the light does')
+
+  // Dropping from 2 lights directly to 0 lights overwrites slot 0 with an inert
+  // zero-intensity directional light and removes slot 1.
+  tree.lights = []
+  backend.passes.length = 0
+  await renderer.render(tree, { elapsed: 0.048 }, 'scene_color')
+  const zeroAfterTwo = backend.passes.find(p => p.id === 'scene_lighting').uniforms
+  assert.strictEqual(zeroAfterTwo['u_lights[0].intensity'], 0, 'slot 0 intensity is explicitly zeroed')
+  assert.deepStrictEqual(zeroAfterTwo['u_lights[0].color'], [0, 0, 0], 'slot 0 color is explicitly zeroed')
+  assert.strictEqual(zeroAfterTwo['u_lights[0].lightType'], 1, 'slot 0 uses directional type so origin fragments skip point-light math')
+  assert.deepStrictEqual(zeroAfterTwo['u_lights[0].direction'], [0, -1, 0], 'slot 0 direction stays unit-length')
+  assert.deepStrictEqual(zeroAfterTwo['u_lights[0].position'], [0, 0, 0], 'slot 0 position is explicitly populated')
+  assert.strictEqual(zeroAfterTwo['u_lights[0].cosInner'], 1, 'slot 0 cosInner is explicitly populated')
+  assert.strictEqual(zeroAfterTwo['u_lights[0].cosOuter'], 1, 'slot 0 cosOuter is explicitly populated')
+  assert.strictEqual(zeroAfterTwo['u_lights[0].falloff'], 0, 'slot 0 falloff is explicitly populated')
+  for (const suffix of ['position', 'color', 'intensity', 'lightType', 'direction', 'cosInner', 'cosOuter', 'falloff']) {
+    assert.ok(!(`u_lights[1].${suffix}` in zeroAfterTwo),
+      `dropping from 2 lights to 0 removes u_lights[1].${suffix}`)
+  }
+}
+
+// Transitioning from 1 light to 0 lights reuses the NUM_LIGHTS=1 lighting
+// shader, so slot 0 uniforms must be explicitly overwritten on WebGL2 rather
+// than deleted, and initial 0-light scenes must populate the same inert slot 0.
+{
+  const glUniformState = new Map()
+  let lightingCompiles = 0
+  const backend = stubBackend()
+  const baseCompile = backend.compileProgram.bind(backend)
+  backend.compileProgram = async (id, spec) => {
+    if (id === 'scene_lighting') {
+      lightingCompiles++
+      glUniformState.clear()
+    }
+    return baseCompile(id, spec)
+  }
+  const baseExecute = backend.executePass.bind(backend)
+  backend.executePass = (pass, state) => {
+    if (pass.program === 'scene_lighting') {
+      for (const [k, v] of Object.entries(pass.uniforms || {})) {
+        glUniformState.set(k, Array.isArray(v) ? [...v] : v)
+      }
+    }
+    return baseExecute(pass, state)
+  }
+
+  const renderer = new SceneRenderer(backend, null)
+  await renderer.initialize(64, 64)
+  const clock = { elapsed: 0 }
+  const tree = treeWithLights([
+    { type: 'point', position: [2, 3, 4], color: [1, 0.5, 0.25], intensity: 4.0, falloff: 0.5 }
+  ])
+  await renderer.render(tree, clock, 'scene_color')
+  assert.strictEqual(lightingCompiles, 1, '1-light render compiles scene_lighting once')
+  assert.strictEqual(glUniformState.get('u_lights[0].intensity'), 4.0)
+  assert.deepStrictEqual(glUniformState.get('u_lights[0].color'), [1, 0.5, 0.25])
+  assert.strictEqual(glUniformState.get('u_lights[0].lightType'), 0)
+
+  tree.lights = []
+  backend.passes.length = 0
+  await renderer.render(tree, { elapsed: 0.016 }, 'scene_color')
+  assert.strictEqual(lightingCompiles, 1, '1-to-0 light transition reuses NUM_LIGHTS=1 shader')
+  assert.strictEqual(glUniformState.get('u_lights[0].intensity'), 0, 'persistent GL slot 0 intensity is overwritten to 0')
+  assert.deepStrictEqual(glUniformState.get('u_lights[0].color'), [0, 0, 0], 'persistent GL slot 0 color is overwritten to black')
+  assert.strictEqual(glUniformState.get('u_lights[0].lightType'), 1, 'persistent GL slot 0 lightType is overwritten to directional')
+  assert.deepStrictEqual(glUniformState.get('u_lights[0].direction'), [0, -1, 0], 'persistent GL slot 0 direction is unit-length')
+  assert.deepStrictEqual(glUniformState.get('u_lights[0].position'), [0, 0, 0], 'persistent GL slot 0 position is reset')
+  assert.strictEqual(glUniformState.get('u_lights[0].falloff'), 0, 'persistent GL slot 0 falloff is reset')
+
+  // Fresh renderer starting directly at 0 lights populates the same inert slot 0.
+  const freshBackend = stubBackend()
+  const freshRenderer = new SceneRenderer(freshBackend, null)
+  await freshRenderer.initialize(64, 64)
+  await freshRenderer.render(treeWithLights([]), clock, 'scene_color')
+  const freshUniforms = freshBackend.passes.find(p => p.id === 'scene_lighting').uniforms
+  assert.strictEqual(freshUniforms['u_lights[0].intensity'], 0)
+  assert.deepStrictEqual(freshUniforms['u_lights[0].color'], [0, 0, 0])
+  assert.strictEqual(freshUniforms['u_lights[0].lightType'], 1)
+  assert.deepStrictEqual(freshUniforms['u_lights[0].direction'], [0, -1, 0])
 }
 
 // =============================================================================

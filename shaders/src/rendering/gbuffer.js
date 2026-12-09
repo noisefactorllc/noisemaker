@@ -378,20 +378,27 @@ void main() {
   vec3 Lo = vec3(0.0);
 
   for (int i = 0; i < NUM_LIGHTS; i++) {
+    if (u_lights[i].intensity <= 0.0) continue;
     vec3 L;
     float attenuation;
     if (u_lights[i].lightType > 0.5 && u_lights[i].lightType < 1.5) {
       // Directional: no distance falloff
-      L = normalize(-u_lights[i].direction);
+      float dirLen = length(u_lights[i].direction);
+      if (dirLen <= 0.0) continue;
+      L = -u_lights[i].direction / dirLen;
       attenuation = u_lights[i].intensity;
     } else {
       // Point and spot: inverse-square falloff from a position
-      L = normalize(u_lights[i].position - worldPos);
-      float dist = length(u_lights[i].position - worldPos);
+      vec3 toLight = u_lights[i].position - worldPos;
+      float dist = length(toLight);
+      if (dist <= 0.0) continue;
+      L = toLight / dist;
       attenuation = u_lights[i].intensity / (1.0 + max(u_lights[i].falloff, 0.0) * dist * dist);
       if (u_lights[i].lightType > 1.5) {
         // Spot: cone factor between outer and inner cosines
-        float cosAngle = dot(normalize(worldPos - u_lights[i].position), normalize(u_lights[i].direction));
+        float dirLen = length(u_lights[i].direction);
+        if (dirLen <= 0.0) continue;
+        float cosAngle = dot(-L, u_lights[i].direction / dirLen);
         if (u_lights[i].cosOuter < u_lights[i].cosInner) {
           attenuation *= smoothstep(u_lights[i].cosOuter, u_lights[i].cosInner, cosAngle);
         } else {
@@ -399,7 +406,9 @@ void main() {
         }
       }
     }
-    vec3 H = normalize(V + L);
+    vec3 halfVec = V + L;
+    float halfLen = length(halfVec);
+    vec3 H = halfLen > 0.0 ? halfVec / halfLen : normal;
     vec3 radiance = u_lights[i].color * attenuation;
 
     // Cook-Torrance BRDF
@@ -1273,20 +1282,27 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
 
   for (var i: u32 = 0u; i < NUM_LIGHTS; i++) {
     let light = scene.u_lights[i];
+    if (light.intensity <= 0.0) { continue; }
     var L: vec3f;
     var attenuation: f32;
     if (light.lightType > 0.5 && light.lightType < 1.5) {
       // Directional: no distance falloff
-      L = normalize(-light.direction);
+      let dirLen = length(light.direction);
+      if (dirLen <= 0.0) { continue; }
+      L = -light.direction / dirLen;
       attenuation = light.intensity;
     } else {
       // Point and spot: inverse-square falloff from a position
-      L = normalize(light.position - worldPos);
-      let dist = length(light.position - worldPos);
+      let toLight = light.position - worldPos;
+      let dist = length(toLight);
+      if (dist <= 0.0) { continue; }
+      L = toLight / dist;
       attenuation = light.intensity / (1.0 + max(light.falloff, 0.0) * dist * dist);
       if (light.lightType > 1.5) {
         // Spot: cone factor between outer and inner cosines
-        let cosAngle = dot(normalize(worldPos - light.position), normalize(light.direction));
+        let dirLen = length(light.direction);
+        if (dirLen <= 0.0) { continue; }
+        let cosAngle = dot(-L, light.direction / dirLen);
         if (light.cosOuter < light.cosInner) {
           attenuation *= smoothstep(light.cosOuter, light.cosInner, cosAngle);
         } else {
@@ -1294,7 +1310,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
         }
       }
     }
-    let H = normalize(V + L);
+    let halfVec = V + L;
+    let halfLen = length(halfVec);
+    var H = normal;
+    if (halfLen > 0.0) {
+      H = halfVec / halfLen;
+    }
     let radiance = light.color * attenuation;
 
     let NDF = distributionGGX(normal, H, roughness);

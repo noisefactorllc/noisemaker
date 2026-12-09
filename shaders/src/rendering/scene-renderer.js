@@ -246,6 +246,7 @@ const DEFAULT_TARGET = Object.freeze([0, 0, 0])
 const DEFAULT_UP = Object.freeze([0, 1, 0])
 const DEFAULT_LIGHT_POSITION = Object.freeze([0, 0, 0])
 const DEFAULT_LIGHT_COLOR = Object.freeze([1, 1, 1])
+const ZERO_LIGHT_COLOR = Object.freeze([0, 0, 0])
 const DEFAULT_LIGHT_DIRECTION = Object.freeze([0, -1, 0])
 
 /** The main G-buffer's targets, for the nothing-drew clear. */
@@ -1398,21 +1399,39 @@ export class SceneRenderer {
     uniforms.u_probeEnabled = probeEnabled
     uniforms.u_probeCapture = probeCapture
     // Per-light uniforms. lightType: 0 = point, 1 = directional, 2 = spot.
-    for (let i = 0; i < lights.length; i++) {
-      const light = lights[i]
-      const keys = lightUniformKeys(i)
-      uniforms[keys.position] = light.position || DEFAULT_LIGHT_POSITION
-      uniforms[keys.color] = light.color || DEFAULT_LIGHT_COLOR
-      uniforms[keys.intensity] = light.intensity ?? 1
-      uniforms[keys.lightType] = LIGHT_TYPE_CODE[light.lightType] ?? 0
-      uniforms[keys.direction] = light.direction || DEFAULT_LIGHT_DIRECTION
-      const angleRad = Math.min(Math.max(light.angle ?? 45, 0), 180) * Math.PI / 180
-      const outerRad = Math.min(angleRad * (1 + Math.max(light.penumbra ?? 0.1, 0)), Math.PI)
-      uniforms[keys.cosInner] = Math.cos(angleRad)
-      uniforms[keys.cosOuter] = Math.cos(outerRad)
-      uniforms[keys.falloff] = light.falloff ?? 0
+    // _ensureLightingShader clamps NUM_LIGHTS to at least 1 because neither
+    // GLSL nor WGSL allows zero-length uniform arrays. When a scene has no
+    // lights, explicitly populate slot 0 with an inert zero-intensity
+    // directional light so WebGL2 overwrites any previous light's uniforms
+    // and WebGPU never evaluates a zeroed point-light slot at the origin.
+    if (lights.length === 0) {
+      const keys = lightUniformKeys(0)
+      uniforms[keys.position] = DEFAULT_LIGHT_POSITION
+      uniforms[keys.color] = ZERO_LIGHT_COLOR
+      uniforms[keys.intensity] = 0
+      uniforms[keys.lightType] = LIGHT_TYPE_CODE.directional
+      uniforms[keys.direction] = DEFAULT_LIGHT_DIRECTION
+      uniforms[keys.cosInner] = 1
+      uniforms[keys.cosOuter] = 1
+      uniforms[keys.falloff] = 0
+    } else {
+      for (let i = 0; i < lights.length; i++) {
+        const light = lights[i]
+        const keys = lightUniformKeys(i)
+        uniforms[keys.position] = light.position || DEFAULT_LIGHT_POSITION
+        uniforms[keys.color] = light.color || DEFAULT_LIGHT_COLOR
+        uniforms[keys.intensity] = light.intensity ?? 1
+        uniforms[keys.lightType] = LIGHT_TYPE_CODE[light.lightType] ?? 0
+        uniforms[keys.direction] = light.direction || DEFAULT_LIGHT_DIRECTION
+        const angleRad = Math.min(Math.max(light.angle ?? 45, 0), 180) * Math.PI / 180
+        const outerRad = Math.min(angleRad * (1 + Math.max(light.penumbra ?? 0.1, 0)), Math.PI)
+        uniforms[keys.cosInner] = Math.cos(angleRad)
+        uniforms[keys.cosOuter] = Math.cos(outerRad)
+        uniforms[keys.falloff] = light.falloff ?? 0
+      }
     }
-    for (let i = lights.length; i < state.lightCount; i++) {
+    const slotCount = Math.max(lights.length, 1)
+    for (let i = slotCount; i < state.lightCount; i++) {
       const keys = lightUniformKeys(i)
       delete uniforms[keys.position]
       delete uniforms[keys.color]
@@ -1423,7 +1442,7 @@ export class SceneRenderer {
       delete uniforms[keys.cosOuter]
       delete uniforms[keys.falloff]
     }
-    state.lightCount = lights.length
+    state.lightCount = slotCount
   }
 
   async _ensureLightingShader(numLights) {
