@@ -116,6 +116,20 @@ test('coerceDiscreteInt enforces binary64 rounding, exact f32 integer bounds, cl
         const res = coerceDiscreteInt(bad, { min: -10, max: 10 })
         assert.equal(res.ok, false, `expected rejection for ${bad}`)
     }
+
+    // Null / non-object bounds normalize to {} without throwing TypeError.
+    assert.deepEqual(coerceDiscreteInt(1, null), { ok: true, rounded: 1, value: 1, outOfRange: false })
+    assert.deepEqual(coerceDiscreteInt(2.6, 'bad-bounds'), { ok: true, rounded: 3, value: 3, outOfRange: false })
+
+    // Invalid fractional or out-of-precision bounds (>= 2^24) are never applied,
+    // so value always stays an exact discrete integer strictly inside |n| < 2^24.
+    assert.deepEqual(coerceDiscreteInt(10, { max: 5.5 }), { ok: true, rounded: 10, value: 10, outOfRange: false })
+    assert.deepEqual(coerceDiscreteInt(0, { min: 2.5 }), { ok: true, rounded: 0, value: 0, outOfRange: false })
+    assert.deepEqual(coerceDiscreteInt(0, { min: 1e20 }), { ok: true, rounded: 0, value: 0, outOfRange: false })
+    assert.deepEqual(coerceDiscreteInt(0, { min: DISCRETE_INT_LIMIT }), { ok: true, rounded: 0, value: 0, outOfRange: false })
+    assert.deepEqual(coerceDiscreteInt(0, { max: -DISCRETE_INT_LIMIT }), { ok: true, rounded: 0, value: 0, outOfRange: false })
+    // Valid bound still applies when paired with an invalid bound on the opposite side.
+    assert.deepEqual(coerceDiscreteInt(0, { min: 2, max: 5.5 }), { ok: true, rounded: 0, value: 2, outOfRange: true })
 })
 
 test('validator rounds literals and let variables, preserves _varRef, and rejects non-finite or >= 2^24 with error S016', () => {
