@@ -54,12 +54,13 @@ on:
 permissions:
   contents: read
 
-# A push run's group is its own commit, so pushes never wait on or replace one
-# another. Dispatches queue per mode; a deep run starts only when no other deep
-# run is waiting or running, so no waiting run is replaced.
+# A push run's group is its own commit, so pushes never wait on one another.
+# Dispatches queue per mode, and queue: max keeps every waiting run: the
+# default (queue: single) would cancel a waiting run when the next one arrives.
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && format('shaders-2x-dispatch-{0}', inputs.mode) || format('shaders-2x-push-{0}', github.sha) }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   test:
@@ -559,10 +560,16 @@ jobs:
   deep-kick:
     name: Start the deep tier
     runs-on: ubuntu-latest
-    needs: test
+    needs: [test, docs]
     if: github.event_name == 'push' && github.ref == 'refs/heads/2.x'
     permissions:
       actions: write
+    # The kick and the chain decide one at a time, across all runs, and no
+    # waiting decision is replaced.
+    concurrency:
+      group: shaders-2x-deep-decision
+      cancel-in-progress: false
+      queue: max
 
     steps:
     - name: Dispatch a deep run unless one is waiting or running
@@ -570,6 +577,7 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
+        # Any status but completed is active: requested, queued, pending, waiting, in_progress.
         active=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
             --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.display_title)"' \
           | awk -v self="${GITHUB_RUN_ID}" '$1 != self && $2 == "Shaders" && $3 == "2.x" && $4 == "deep" { n++ } END { print n + 0 }')
@@ -578,8 +586,23 @@ jobs:
           exit 0
         fi
         head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/2.x | cut -f1)
+        title="Shaders 2.x deep @ ${head}"
+        listed() {
+          TITLE="$title" gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
+            --jq '.workflow_runs[] | select(.display_title == env.TITLE) | .id' | sort
+        }
+        before=$(listed)
         gh workflow run shaders-2x.yml --repo "$GITHUB_REPOSITORY" --ref 2.x -f mode=deep -f sha="$head"
-        echo "Dispatched a deep run for ${head}."
+        for _ in $(seq 1 "${LISTED_TRIES:-60}"); do
+          new=$(comm -13 <(printf '%s\n' "$before") <(listed))
+          if [ -n "$new" ]; then
+            echo "Dispatched a deep run for ${head}."
+            exit 0
+          fi
+          sleep "${LISTED_WAIT:-5}"
+        done
+        echo "::error::The deep run dispatched for ${head} is not in the run list yet, so the next decision could not see it."
+        exit 1
 
   # The last job of a deep run, whatever the other jobs concluded. It records
   # the commits the run covers, as the suspect range when the run failed. Then,
@@ -594,6 +617,12 @@ jobs:
     permissions:
       contents: read
       actions: write
+    # The kick and the chain decide one at a time, across all runs, and no
+    # waiting decision is replaced.
+    concurrency:
+      group: shaders-2x-deep-decision
+      cancel-in-progress: false
+      queue: max
 
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -646,6 +675,7 @@ jobs:
           echo "2.x is still at ${SHA}; the chain stops."
           exit 0
         fi
+        # Any status but completed is active: requested, queued, pending, waiting, in_progress.
         active=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
             --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.display_title)"' \
           | awk -v self="${GITHUB_RUN_ID}" '$1 != self && $2 == "Shaders" && $3 == "2.x" && $4 == "deep" { n++ } END { print n + 0 }')
@@ -653,5 +683,20 @@ jobs:
           echo "Another deep run is waiting or running; it carries the chain."
           exit 0
         fi
+        title="Shaders 2.x deep @ ${head}"
+        listed() {
+          TITLE="$title" gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
+            --jq '.workflow_runs[] | select(.display_title == env.TITLE) | .id' | sort
+        }
+        before=$(listed)
         gh workflow run shaders-2x.yml --repo "$GITHUB_REPOSITORY" --ref 2.x -f mode=deep -f sha="$head"
-        echo "2.x moved from ${SHA} to ${head}; dispatched the next deep run."
+        for _ in $(seq 1 "${LISTED_TRIES:-60}"); do
+          new=$(comm -13 <(printf '%s\n' "$before") <(listed))
+          if [ -n "$new" ]; then
+            echo "2.x moved from ${SHA} to ${head}; dispatched the next deep run."
+            exit 0
+          fi
+          sleep "${LISTED_WAIT:-5}"
+        done
+        echo "::error::The deep run dispatched for ${head} is not in the run list yet, so the next decision could not see it."
+        exit 1
