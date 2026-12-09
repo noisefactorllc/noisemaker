@@ -497,4 +497,38 @@ scene(
   }), RangeError)
 }
 
+// SceneTree.fromIR preserves parent-child links wired via desc.children even when
+// child IR entries omit desc.parent, attaching only parentless nodes to tree.root.
+{
+  const tree = SceneTree.fromIR({
+    nodes: [
+      { id: 'p', type: 'group', transform: { position: [3, 0, 0] }, children: [1] },
+      { id: 'c', type: 'group', transform: { position: [0, 2, 0] }, children: [2] },
+      { id: 'gc', type: 'mesh', meshType: 'box', transform: { position: [0, 0, 1] } },
+      { id: 's', type: 'mesh', meshType: 'sphere' }
+    ]
+  })
+  const p = tree.getById('p')
+  const c = tree.getById('c')
+  const gc = tree.getById('gc')
+  const s = tree.getById('s')
+  assert.deepStrictEqual(tree.root.children.map(n => n.id), ['p', 's'], 'only parentless nodes attach to root')
+  assert.strictEqual(s.parent, tree.root, 'top-level sibling attaches to synthetic root')
+  assert.strictEqual(c.parent, p, 'child wired via desc.children stays attached to parent when desc.parent is omitted')
+  assert.strictEqual(gc.parent, c, 'grandchild wired via desc.children stays attached to parent')
+  assert.deepStrictEqual(p.children.map(n => n.id), ['c'])
+  assert.deepStrictEqual(c.children.map(n => n.id), ['gc'])
+  const world = gc.getWorldMatrix()
+  assert.deepStrictEqual([world[12], world[13], world[14]], [3, 2, 1], 'grandchild inherits ancestor translations')
+
+  const explicit = SceneTree.fromIR({
+    nodes: [
+      { id: 'p2', type: 'group', parent: null, children: [1] },
+      { id: 'c2', type: 'group', parent: 0 }
+    ]
+  })
+  assert.deepStrictEqual(explicit.root.children.map(n => n.id), ['p2'])
+  assert.strictEqual(explicit.getById('c2').parent, explicit.getById('p2'))
+}
+
 console.log('Scene tree tests passed')

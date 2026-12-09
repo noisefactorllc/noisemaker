@@ -120,9 +120,9 @@ export class SceneTree {
         }
       })
 
-      // Third pass: attach root-level nodes (those with no parent in IR) to synthetic root
-      ir.nodes.forEach((desc, i) => {
-        if (desc.parent == null) {
+      // Third pass: attach root-level nodes (those with no parent after pass 2) to synthetic root
+      ir.nodes.forEach((_desc, i) => {
+        if (nodes[i].parent === null) {
           tree.root.addChild(nodes[i])
         }
       })
