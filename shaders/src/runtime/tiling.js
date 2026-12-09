@@ -757,8 +757,8 @@ export function computeClampedTileLayout(fullWidth, fullHeight, tileWidth, tileH
         ['tileWidth', tileWidth],
         ['tileHeight', tileHeight],
     ]) {
-        if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-            throw new RangeError(`computeClampedTileLayout: ${name} must be a positive finite number (got ${formatDiagnosticValue(value)})`)
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+            throw new RangeError(`computeClampedTileLayout: ${name} must be a positive safe integer (got ${formatDiagnosticValue(value)})`)
         }
     }
     if (typeof overlap !== 'number' || !Number.isFinite(overlap)) {

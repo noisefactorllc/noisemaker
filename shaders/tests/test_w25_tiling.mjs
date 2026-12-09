@@ -1271,3 +1271,31 @@ test('tiling helpers handle Symbol and null-prototype invalid arguments without 
         assert.throws(() => computeClampedTileLayout(64, 64, 32, 32, badVal), RangeError)
     }
 })
+
+test('computeClampedTileLayout rejects fractional and unsafe-integer dimensions (GAP-300)', () => {
+    for (const [label, args] of [
+        ['fractional tileWidth=0.5', [2, 2, 0.5, 2, 0]],
+        ['fractional tileHeight=0.5', [2, 2, 2, 0.5, 0]],
+        ['fractional fullWidth=2.5', [2.5, 2, 2, 2, 0]],
+        ['fractional fullHeight=2.5', [2, 2.5, 2, 2, 0]],
+        ['tiny fractional tileWidth=1e-20', [2, 2, 1e-20, 2, 0]],
+        ['tiny fractional tileHeight=1e-20', [2, 2, 2, 1e-20, 0]],
+        ['unsafe integer fullWidth=1e20', [1e20, 64, 64, 64, 0]],
+        ['unsafe integer tileWidth=1e20', [64, 64, 1e20, 64, 0]],
+    ]) {
+        assert.throws(
+            () => computeClampedTileLayout(...args),
+            RangeError,
+            `expected RangeError for ${label}`
+        )
+    }
+
+    // Valid integer inputs still emit exact integer coordinates
+    const tiles = computeClampedTileLayout(100, 75, 64, 64, 8)
+    assert.equal(tiles.length, 4)
+    for (const tile of tiles) {
+        for (const [field, value] of Object.entries(tile)) {
+            assert.ok(Number.isSafeInteger(value) && value >= 0, `expected non-negative safe integer ${field}, got ${value}`)
+        }
+    }
+})
