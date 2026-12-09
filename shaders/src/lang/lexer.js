@@ -29,6 +29,9 @@ export const RESERVED_KEYWORDS = Object.freeze({
  * @returns {Array}
  */
 export function lex(src) {
+    if (typeof src !== 'string') {
+        throw new TypeError(`lex() expects a string source, got ${src === null ? 'null' : typeof src}`)
+    }
     const tokens = []
     let i = 0
     let line = 1
@@ -231,22 +234,87 @@ export function lex(src) {
             if (src[j] === '=' && src[j + 1] === '>') {
                 j += 2
                 while (j < src.length && (src[j] === ' ' || src[j] === '\t')) j++
-                let depth = 0
+                let scanLine = startLine
+                let scanCol = startCol + (j - i)
+                let parenDepth = 0
+                let bracketDepth = 0
+                let braceDepth = 0
                 const exprStart = j
                 while (j < src.length) {
                     const c = src[j]
-                    if (c === '(') depth++
-                    else if (c === ')') {
-                        if (depth === 0) break
-                        depth--
-                    } else if (depth === 0) {
-                        if (c === ',' || c === ';' || c === '\n' || c === '}') break
+                    if (c === '/' && src[j + 1] === '/') {
+                        while (j < src.length && src[j] !== '\n') { j++; scanCol++ }
+                        continue
                     }
+                    if (c === '/' && src[j + 1] === '*') {
+                        const cStart = j
+                        const cLine = scanLine
+                        const cCol = scanCol
+                        j += 2
+                        scanCol += 2
+                        while (j < src.length && !(src[j] === '*' && src[j + 1] === '/')) {
+                            if (src[j] === '\n') { scanLine++; scanCol = 1 }
+                            else { scanCol++ }
+                            j++
+                        }
+                        if (j >= src.length) {
+                            fail('L003', `Unterminated comment at line ${cLine} col ${cCol}`, cStart, src.length)
+                        }
+                        j += 2
+                        scanCol += 2
+                        continue
+                    }
+                    if (c === '"' || c === '\'' || c === '`') {
+                        const quote = c
+                        const sStart = j
+                        const sLine = scanLine
+                        const sCol = scanCol
+                        j++
+                        scanCol++
+                        while (j < src.length && src[j] !== quote && (quote === '`' || src[j] !== '\n')) {
+                            if (src[j] === '\\' && j + 1 < src.length && (quote === '`' || (src[j + 1] !== '\n' && src[j + 1] !== '\r'))) {
+                                if (src[j + 1] === '\n') { scanLine++; scanCol = 1 }
+                                else { scanCol += 2 }
+                                j += 2
+                            } else {
+                                if (src[j] === '\n') { scanLine++; scanCol = 1 }
+                                else { scanCol++ }
+                                j++
+                            }
+                        }
+                        if (j >= src.length || (quote !== '`' && src[j] === '\n')) {
+                            fail('L002', `Unterminated string literal at line ${sLine} col ${sCol}`, sStart, j)
+                        }
+                        j++
+                        scanCol++
+                        continue
+                    }
+                    if (c === '(') {
+                        parenDepth++
+                    } else if (c === ')') {
+                        if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) break
+                        if (parenDepth > 0) parenDepth--
+                    } else if (c === '[') {
+                        bracketDepth++
+                    } else if (c === ']') {
+                        if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) break
+                        if (bracketDepth > 0) bracketDepth--
+                    } else if (c === '{') {
+                        braceDepth++
+                    } else if (c === '}') {
+                        if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) break
+                        if (braceDepth > 0) braceDepth--
+                    } else if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
+                        if (c === ',' || c === ';' || c === '\n') break
+                    }
+                    if (c === '\n') { scanLine++; scanCol = 1 }
+                    else { scanCol++ }
                     j++
                 }
                 const expr = src.slice(exprStart, j).trim()
                 add('FUNC', expr, startLine, startCol, j)
-                col += j - i
+                line = scanLine
+                col = scanCol
                 i = j
                 continue
             }
@@ -312,8 +380,8 @@ export function lex(src) {
             const quote = ch
             let j = i + 1
             while (j < src.length && src[j] !== quote && src[j] !== '\n') {
-                // Handle escape sequences
-                if (src[j] === '\\' && j + 1 < src.length) {
+                // Handle escape sequences without swallowing line breaks
+                if (src[j] === '\\' && j + 1 < src.length && src[j + 1] !== '\n' && src[j + 1] !== '\r') {
                     j += 2
                 } else {
                     j++

@@ -594,3 +594,77 @@ test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
         process.exitCode = 1
     }
 }
+
+{
+    const runLexTest = (name, fn) => {
+        console.log(`Running test: ${name}`)
+        try {
+            fn()
+            console.log(`PASS: ${name}`)
+        } catch (e) {
+            failed++
+            console.error(`FAIL: ${name}`)
+            console.error(e)
+            process.exitCode = 1
+        }
+    }
+
+    runLexTest('lex rejects non-string inputs cleanly (GAP-284)', () => {
+        for (const bad of [null, undefined, 123, {}, []]) {
+            let caught = null
+            try {
+                lex(bad)
+            } catch (e) {
+                caught = e
+            }
+            if (!(caught instanceof TypeError) || caught.message.includes('Cannot read properties')) {
+                throw new Error(`Expected descriptive TypeError for lex(${JSON.stringify(bad)}), got ${caught}`)
+            }
+        }
+    })
+
+    runLexTest('lex scans arrow functions with strings, brackets, braces, comments, and multiline expressions (GAP-284)', () => {
+        const cases = [
+            ['foo(() => "a,b")', '"a,b"'],
+            ['foo(() => ")")', '")"'],
+            ['foo(() => "a\\"b,c")', '"a\\"b,c"'],
+            ['foo(() => [1, 2])', '[1, 2]'],
+            ['foo(() => {a: 1, b: 2})', '{a: 1, b: 2}'],
+            ['foo(() => 1 /* ) */ + 2)', '1 /* ) */ + 2'],
+            ['foo(() => (\n1 // )\n + 2\n))', '(\n1 // )\n + 2\n)']
+        ]
+        for (const [src, expectedExpr] of cases) {
+            const toks = lex(src).map(t => [t.type, t.lexeme])
+            const expected = [['IDENT', 'foo'], ['LPAREN', '('], ['FUNC', expectedExpr], ['RPAREN', ')'], ['EOF', '']]
+            if (JSON.stringify(toks) !== JSON.stringify(expected)) {
+                throw new Error(`Unexpected tokens for ${JSON.stringify(src)}: got ${JSON.stringify(toks)}, expected ${JSON.stringify(expected)}`)
+            }
+        }
+
+        const multi = lex('foo(() => (\n1\n))\nbar')
+        const bar = multi.find(t => t.lexeme === 'bar')
+        if (!bar || bar.line !== 4 || bar.col !== 1 || bar.position?.line !== 4 || bar.position?.column !== 1) {
+            throw new Error(`Expected bar at line 4 col 1, got line=${bar?.line} col=${bar?.col} pos=${JSON.stringify(bar?.position)}`)
+        }
+    })
+
+    runLexTest('lex rejects single-line string with backslash before newline as L002 (GAP-284)', () => {
+        for (const bad of ['"a\\\nb"\nc', '\'a\\\nb\'\nc', '"a\\\r\nb"\nc']) {
+            let caught = null
+            try {
+                lex(bad)
+            } catch (e) {
+                caught = e
+            }
+            if (!caught || caught.diagnostic?.code !== 'L002') {
+                throw new Error(`Expected L002 for ${JSON.stringify(bad)}, got ${caught}`)
+            }
+        }
+        // Normal escaped quotes and escaped backslashes still work
+        const ok = lex('"a\\"b" "c\\\\" "d\\ne"')
+        const strs = ok.filter(t => t.type === 'STRING').map(t => t.lexeme)
+        if (JSON.stringify(strs) !== JSON.stringify(['a\\"b', 'c\\\\', 'd\\ne'])) {
+            throw new Error(`Unexpected valid escaped strings: ${JSON.stringify(strs)}`)
+        }
+    })
+}
