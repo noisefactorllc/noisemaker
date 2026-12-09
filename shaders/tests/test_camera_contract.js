@@ -163,6 +163,62 @@ check('vertex-stage clip conversions keep GLSL and WGSL effect vertex stages fre
     assert.ok(injectedWgsl.includes('fn nmClipFromGL'))
     assert.ok(!injectedWgsl.includes('fn nmImageToClip'), 'only the referenced helper is appended')
 
+    // Line comments containing /* must not mask subsequent GLSL or WGSL calls.
+    const glslLineComment = '#version 300 es\n// range /* 0..1\nvoid main() { gl_Position = nmClipFromGL(vec4(0.0)); }\n// end */\n'
+    const injectedGlslLine = injectVertexClipGLSL(glslLineComment)
+    assert.ok(injectedGlslLine.includes('vec4 nmClipFromGL(vec4 glClip)'), 'GLSL // /* comment does not mask active call')
+    assert.ok(injectedGlslLine.indexOf('#version 300 es') < injectedGlslLine.indexOf('vec4 nmClipFromGL'))
+    assert.ok(injectedGlslLine.indexOf('vec4 nmClipFromGL') < injectedGlslLine.indexOf('void main()'))
+
+    const glslLineImage = '#version 300 es\n// note /* open\nvoid main() { gl_Position = nmImageToClip(vec2(0.5)); }\n// close */\n'
+    assert.ok(injectVertexClipGLSL(glslLineImage).includes('vec4 nmImageToClip(vec2 imageCoord)'),
+        'GLSL // /* comment does not mask nmImageToClip call')
+
+    const wgslLineComment = '// note /* start\n@vertex fn vs_main() -> @builtin(position) vec4<f32> { return nmClipFromGL(vec4<f32>(0.0)); }\n// */\n'
+    assert.ok(injectVertexClipWGSL(wgslLineComment).includes('fn nmClipFromGL('),
+        'WGSL // /* comment does not mask active call')
+
+    const wgslLineImage = '// note /* start\n@vertex fn vs_main() -> @builtin(position) vec4<f32> { return nmImageToClip(vec2<f32>(0.5)); }\n// */\n'
+    assert.ok(injectVertexClipWGSL(wgslLineImage).includes('fn nmImageToClip('),
+        'WGSL // /* comment does not mask nmImageToClip call')
+
+    // Nested WGSL block comments neither trigger spurious injection nor mask real calls.
+    const wgslNestedCommentOnly = '/* outer /* inner */ nmClipFromGL(vec4<f32>(0.0)) */\n@vertex fn vs_main() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }\n'
+    assert.equal(injectVertexClipWGSL(wgslNestedCommentOnly), wgslNestedCommentOnly,
+        'nested WGSL block comment does not trigger spurious injection')
+
+    const wgslNestedThenReal = '/* outer /* inner */ still commented */\n@vertex fn vs_main() -> @builtin(position) vec4<f32> { return nmClipFromGL(vec4<f32>(0.0)); }\n'
+    assert.ok(injectVertexClipWGSL(wgslNestedThenReal).includes('fn nmClipFromGL('),
+        'active call after nested WGSL block comment is still injected')
+
+    // GLSL tracks multiple block-comment opens/closes on one header line.
+    const glslMultiComment = '#version 300 es\n/* a */ /* b\nstill comment\n*/\nvoid main() { gl_Position = nmClipFromGL(vec4(0.0)); }\n'
+    const injectedGlslMulti = injectVertexClipGLSL(glslMultiComment)
+    assert.ok(injectedGlslMulti.indexOf('*/\nvec4 nmClipFromGL') > 0,
+        'GLSL helper is inserted after the closing */ of a multi-comment header line')
+    assert.ok(injectedGlslMulti.indexOf('vec4 nmClipFromGL') < injectedGlslMulti.indexOf('void main()'))
+
+    // GLSL closing comment followed on the same line by code still injects outside the comment.
+    const glslSameLineClose = '#version 300 es\n/* header\n*/ void main() { gl_Position = nmClipFromGL(vec4(0.0)); }\n'
+    const injectedGlslSameLine = injectVertexClipGLSL(glslSameLineClose)
+    assert.ok(injectedGlslSameLine.indexOf('*/\nvec4 nmClipFromGL') > 0,
+        'GLSL helper is inserted after */ when code starts on the closing comment line')
+    assert.ok(injectedGlslSameLine.indexOf('vec4 nmClipFromGL') < injectedGlslSameLine.indexOf('void main()'))
+
+    // GLSL recognizes whitespace between # and version, extension, or define.
+    const glslSpaced = '#  version 300 es\n#\textension GL_OES_standard_derivatives : enable\n#  define SCALE 2.0\nprecision highp float;\nvoid main() { gl_Position = nmClipFromGL(vec4(0.0)); }\n'
+    const injectedGlslSpaced = injectVertexClipGLSL(glslSpaced)
+    assert.ok(injectedGlslSpaced.startsWith('#  version 300 es\n'), 'spaced #  version stays on line 0')
+    assert.ok(injectedGlslSpaced.indexOf('#\textension') < injectedGlslSpaced.indexOf('vec4 nmClipFromGL'))
+    assert.ok(injectedGlslSpaced.indexOf('#  define SCALE 2.0') < injectedGlslSpaced.indexOf('vec4 nmClipFromGL'))
+    assert.ok(injectedGlslSpaced.indexOf('precision highp float;') < injectedGlslSpaced.indexOf('vec4 nmClipFromGL'))
+    assert.ok(injectedGlslSpaced.indexOf('vec4 nmClipFromGL') < injectedGlslSpaced.indexOf('void main()'))
+
+    // Inline comment separating return type and helper name does not fuse tokens or cause duplicate injection.
+    const glslCommentDeclared = '#version 300 es\nvec4/*c*/nmClipFromGL(vec4 glClip) { return glClip; }\nvoid main() { gl_Position = nmClipFromGL(vec4(0.0)); }\n'
+    assert.equal(injectVertexClipGLSL(glslCommentDeclared), glslCommentDeclared,
+        'block comment between return type and helper name still recognizes existing declaration')
+
     // Default fullscreen vertex shaders expose bottom-left imageCoord while keeping legacy uv intact.
     assert.match(DEFAULT_VERTEX_SHADER, /out vec2 v_texCoord;/)
     assert.match(DEFAULT_VERTEX_SHADER, /out vec2 v_imageCoord;/)

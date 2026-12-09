@@ -96,10 +96,104 @@ export const VERTEX_CLIP_GLSL = `${VERTEX_CLIP_FROM_GL_GLSL}\n${VERTEX_IMAGE_TO_
  */
 export const VERTEX_CLIP_WGSL = `${VERTEX_CLIP_FROM_GL_WGSL}\n${VERTEX_IMAGE_TO_CLIP_WGSL}`
 
-function stripCommentsForScan(source) {
-    return source
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/\/\/[^\n]*/g, '')
+const GLSL_HEADER_DIRECTIVE_RE = /^(?:#[ \t]*(?:version|extension|define)(?:\b|$)|precision\s+)/
+const GLSL_DEFINE_RE = /^#[ \t]*define(?:\b|$)/
+
+/**
+ * Lexically strip line (`//`) and block comments (`/* ... *\/`) while
+ * preserving line breaks and replacing comment spans with spaces so adjacent
+ * tokens never fuse. When `nestedBlockComments` is true (WGSL), nested
+ * `/* ... /* ... *\/ ... *\/` depth is tracked.
+ * @param {string} source
+ * @param {{nestedBlockComments?: boolean}} [options]
+ * @returns {string}
+ */
+function stripCommentsForScan(source, { nestedBlockComments = false } = {}) {
+    let out = ''
+    let i = 0
+    let blockDepth = 0
+    while (i < source.length) {
+        const ch = source[i]
+        const next = source[i + 1]
+        if (blockDepth > 0) {
+            if (nestedBlockComments && ch === '/' && next === '*') {
+                blockDepth++
+                out += '  '
+                i += 2
+            } else if (ch === '*' && next === '/') {
+                blockDepth--
+                out += '  '
+                i += 2
+            } else if (ch === '\n' || ch === '\r') {
+                out += ch
+                i++
+            } else {
+                out += ' '
+                i++
+            }
+            continue
+        }
+        if (ch === '/' && next === '/') {
+            out += '  '
+            i += 2
+            while (i < source.length && source[i] !== '\n' && source[i] !== '\r') {
+                out += ' '
+                i++
+            }
+            continue
+        }
+        if (ch === '/' && next === '*') {
+            blockDepth = 1
+            out += '  '
+            i += 2
+            continue
+        }
+        out += ch
+        i++
+    }
+    return out
+}
+
+/**
+ * Scan one GLSL physical line for non-comment active text and track whether a
+ * block comment remains open at end-of-line. Also reports the offset right
+ * after the closing `*\/` when a line entered inside a block comment exits it.
+ * @param {string} line
+ * @param {boolean} startInBlockComment
+ * @returns {{active: string, inBlockComment: boolean, closedAt: number}}
+ */
+function scanGlslHeaderLine(line, startInBlockComment) {
+    let active = ''
+    let inBlockComment = startInBlockComment
+    let closedAt = -1
+    let i = 0
+    while (i < line.length) {
+        const ch = line[i]
+        const next = line[i + 1]
+        if (inBlockComment) {
+            if (ch === '*' && next === '/') {
+                inBlockComment = false
+                if (startInBlockComment && closedAt === -1) closedAt = i + 2
+                active += ' '
+                i += 2
+            } else {
+                i++
+            }
+            continue
+        }
+        if (ch === '/' && next === '/') {
+            break
+        }
+        if (ch === '/' && next === '*') {
+            inBlockComment = true
+            active += ' '
+            i += 2
+            continue
+        }
+        active += ch
+        i++
+    }
+    return { active, inBlockComment, closedAt }
 }
 
 /**
@@ -111,7 +205,7 @@ function stripCommentsForScan(source) {
  */
 export function injectVertexClipGLSL(source) {
     if (typeof source !== 'string' || !source) return source
-    const scanned = stripCommentsForScan(source)
+    const scanned = stripCommentsForScan(source, { nestedBlockComments: false })
     const snippets = []
     if (/\bnmClipFromGL\s*\(/.test(scanned) && !/\bvec4\s+nmClipFromGL\s*\(/.test(scanned)) {
         snippets.push(VERTEX_CLIP_FROM_GL_GLSL)
@@ -121,33 +215,41 @@ export function injectVertexClipGLSL(source) {
     }
     if (snippets.length === 0) return source
 
+    const snippetBlock = snippets.join('\n')
     const lines = source.split('\n')
     let insertAt = 0
     let inBlockComment = false
     while (insertAt < lines.length) {
-        const trimmed = lines[insertAt].trim()
-        if (inBlockComment) {
-            if (trimmed.includes('*/')) inBlockComment = false
+        const line = lines[insertAt]
+        const { active, inBlockComment: nextInBlockComment, closedAt } = scanGlslHeaderLine(line, inBlockComment)
+        const trimmedActive = active.trim()
+        if (trimmedActive === '') {
+            inBlockComment = nextInBlockComment
             insertAt++
             continue
         }
-        if (trimmed === '' || trimmed.startsWith('//')) {
+        if (GLSL_HEADER_DIRECTIVE_RE.test(trimmedActive)) {
+            inBlockComment = nextInBlockComment
+            const isDefine = GLSL_DEFINE_RE.test(trimmedActive)
             insertAt++
-        } else if (trimmed.startsWith('/*')) {
-            if (!trimmed.includes('*/')) inBlockComment = true
-            insertAt++
-        } else if (
-            trimmed.startsWith('#version') ||
-            trimmed.startsWith('#extension') ||
-            trimmed.startsWith('#define') ||
-            trimmed.startsWith('precision ')
-        ) {
-            insertAt++
-        } else {
-            break
+            if (isDefine && !inBlockComment) {
+                let continued = line.replace(/\r$/, '').trimEnd().endsWith('\\')
+                while (continued && insertAt < lines.length) {
+                    const contLine = lines[insertAt]
+                    inBlockComment = scanGlslHeaderLine(contLine, inBlockComment).inBlockComment
+                    continued = !inBlockComment && contLine.replace(/\r$/, '').trimEnd().endsWith('\\')
+                    insertAt++
+                }
+            }
+            continue
         }
+        if (inBlockComment && closedAt >= 0) {
+            lines[insertAt] = `${line.slice(0, closedAt)}\n${snippetBlock}\n${line.slice(closedAt)}`
+            return lines.join('\n')
+        }
+        break
     }
-    lines.splice(insertAt, 0, snippets.join('\n'))
+    lines.splice(insertAt, 0, snippetBlock)
     return lines.join('\n')
 }
 
@@ -159,7 +261,7 @@ export function injectVertexClipGLSL(source) {
  */
 export function injectVertexClipWGSL(source) {
     if (typeof source !== 'string' || !source) return source
-    const scanned = stripCommentsForScan(source)
+    const scanned = stripCommentsForScan(source, { nestedBlockComments: true })
     const snippets = []
     if (/\bnmClipFromGL\s*\(/.test(scanned) && !/\bfn\s+nmClipFromGL\s*\(/.test(scanned)) {
         snippets.push(VERTEX_CLIP_FROM_GL_WGSL)
