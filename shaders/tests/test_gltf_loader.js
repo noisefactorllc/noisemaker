@@ -533,4 +533,83 @@ function packGLB(gltf, binData) {
   }
 }
 
+// GAP-326: readAccessor index/prototype isolation, safe error formatting, and generateUVs floored vertex count
+{
+  // 1. Prototype string bufferView.buffer must throw glTF buffer error, not TypeError on binChunk.buffer.slice.
+  assert.throws(
+    () => parseGLTF({
+      accessors: [{ componentType: 5126, type: 'VEC3', count: 1, bufferView: 0 }],
+      bufferViews: [{ buffer: 'toString', byteLength: 12 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+    }, [new ArrayBuffer(12)]),
+    (err) => err instanceof Error && !(err instanceof TypeError) && /glTF buffer toString is missing/.test(err.message),
+    'bufferView.buffer="toString" must reject missing buffer without TypeError'
+  )
+
+  // 2. Non-integer / Array.prototype accessor and bufferView indices must throw not-found errors.
+  for (const badIdx of ['push', 'toString', '0', -1, 1.5, Symbol('idx'), Object.create(null)]) {
+    assert.throws(
+      () => parseGLTF({
+        accessors: [{ componentType: 5126, type: 'VEC3', count: 1 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: badIdx } }] }]
+      }),
+      (err) => err instanceof Error && !(err instanceof TypeError) && /glTF accessor .* not found/.test(err.message),
+      `accessor index ${typeof badIdx} must throw glTF accessor not found`
+    )
+  }
+  for (const badView of ['push', 'toString', '0', -1, 0.5, Symbol('bv'), Object.create(null)]) {
+    assert.throws(
+      () => parseGLTF({
+        accessors: [{ componentType: 5126, type: 'VEC3', count: 1, bufferView: badView }],
+        bufferViews: [{ buffer: 0, byteLength: 12 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+      }, [new ArrayBuffer(12)]),
+      (err) => err instanceof Error && !(err instanceof TypeError) && /glTF bufferView .* not found/.test(err.message),
+      `bufferView index ${typeof badView} must throw glTF bufferView not found`
+    )
+  }
+
+  // 3. generateUVs floors vertexCount consistently with generateNormals for non-multiple-of-3 positions.
+  const vec2Geo = parseGLTF({
+    accessors: [{ componentType: 5126, type: 'VEC2', count: 1 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+  }).toGeometries()[0]
+  assert.strictEqual(vec2Geo.positions.length, 2)
+  assert.strictEqual(vec2Geo.uvs.length, 0)
+  assert.strictEqual(vec2Geo.normals.length, 0)
+
+  // 4. Null-prototype objects and Symbols in accessor/bufferView fields throw descriptive glTF Error, not TypeError.
+  for (const badVal of [Object.create(null), Symbol('bad')]) {
+    assert.throws(
+      () => parseGLTF({
+        accessors: [{ componentType: badVal, type: 'VEC3', count: 1 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+      }),
+      (err) => err instanceof Error && !(err instanceof TypeError) && /Unknown component type/.test(err.message)
+    )
+    assert.throws(
+      () => parseGLTF({
+        accessors: [{ componentType: 5126, type: badVal, count: 1 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+      }),
+      (err) => err instanceof Error && !(err instanceof TypeError) && /Unknown accessor type/.test(err.message)
+    )
+    assert.throws(
+      () => parseGLTF({
+        accessors: [{ componentType: 5126, type: 'VEC3', count: badVal }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+      }),
+      (err) => err instanceof Error && !(err instanceof TypeError) && /invalid count/.test(err.message)
+    )
+    assert.throws(
+      () => parseGLTF({
+        accessors: [{ componentType: 5126, type: 'VEC3', count: 1, bufferView: 0, byteOffset: badVal }],
+        bufferViews: [{ buffer: 0, byteLength: 12 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+      }, [new ArrayBuffer(12)]),
+      (err) => err instanceof Error && !(err instanceof TypeError) && /invalid byteOffset/.test(err.message)
+    )
+  }
+}
+
 console.log('glTF loader tests passed')
