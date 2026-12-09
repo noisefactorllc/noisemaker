@@ -17,6 +17,9 @@ function normalizeCount(shape) {
                 return 0
             }
             total *= value
+            if (!Number.isSafeInteger(total)) {
+                throw new RangeError(`RNG shape product exceeds safe integer limit: ${total}`)
+            }
         }
         return total
     }
@@ -24,6 +27,9 @@ function normalizeCount(shape) {
     const value = Math.trunc(shape)
     if (!Number.isFinite(value) || value <= 0) {
         return 0
+    }
+    if (!Number.isSafeInteger(value)) {
+        throw new RangeError(`RNG count exceeds safe integer limit: ${value}`)
     }
     return value
 }
@@ -34,14 +40,28 @@ function buildArray(count) {
 
 export function uniform(count, min = 0, max = 1) {
     if (count === undefined || count === null) {
-        return min + (max - min) * random()
+        const t = random()
+        const span = max - min
+        if (Number.isFinite(span) || !Number.isFinite(min) || !Number.isFinite(max)) {
+            return min + span * t
+        }
+        const halfSpan = max / 2 - min / 2
+        return min + halfSpan * t + halfSpan * t
     }
 
     const total = normalizeCount(count)
     const out = buildArray(total)
     const span = max - min
+    if (Number.isFinite(span) || !Number.isFinite(min) || !Number.isFinite(max)) {
+        for (let i = 0; i < total; i++) {
+            out[i] = Math.fround(min + span * random())
+        }
+        return out
+    }
+    const halfSpan = max / 2 - min / 2
     for (let i = 0; i < total; i++) {
-        out[i] = Math.fround(min + span * random())
+        const t = random()
+        out[i] = Math.fround(min + halfSpan * t + halfSpan * t)
     }
     return out
 }
@@ -112,7 +132,13 @@ export class Random {
      * @returns {number}
      */
     float(min = 0, max = 1) {
-        return this.random() * (max - min) + min
+        const t = this.random()
+        const span = max - min
+        if (Number.isFinite(span) || !Number.isFinite(min) || !Number.isFinite(max)) {
+            return t * span + min
+        }
+        const halfSpan = max / 2 - min / 2
+        return min + t * halfSpan + t * halfSpan
     }
 
     /**
@@ -125,7 +151,14 @@ export class Random {
         if (max < min) {
             [min, max] = [max, min]
         }
-        return Math.floor(this.random() * (max - min + 1)) + min
+        const t = this.random()
+        const span = max - min + 1
+        if (Number.isFinite(span) || !Number.isFinite(min) || !Number.isFinite(max)) {
+            return Math.floor(t * span) + min
+        }
+        const halfSpan = max / 2 - min / 2
+        const value = Math.floor(min + t * halfSpan + t * halfSpan)
+        return value > max ? max : value
     }
 
     /**
@@ -134,6 +167,9 @@ export class Random {
      * @returns item
      */
     choice(arr) {
+        if (!arr || typeof arr.length !== 'number' || arr.length <= 0) {
+            return undefined
+        }
         return arr[this.randomInt(0, arr.length - 1)]
     }
 
@@ -155,7 +191,13 @@ export class Random {
      * @returns value
      */
     object(obj) {
+        if (!obj || typeof obj !== 'object') {
+            return undefined
+        }
         const keys = Object.keys(obj)
+        if (keys.length === 0) {
+            return undefined
+        }
         const index = Math.floor(this.random() * keys.length)
         return obj[keys[index]]
     }

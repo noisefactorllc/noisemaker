@@ -40,6 +40,9 @@ export function withTensorData(tensor, fn) {
 }
 
 export function withTensorDatas(tensors, fn) {
+  if (!Array.isArray(tensors)) {
+    return typeof fn === 'function' ? fn() : undefined
+  }
   const reads = tensors.map((t) => {
     if (t && typeof t.then === 'function') {
       return t.then((tt) => (tt && typeof tt.read === 'function' ? tt.read() : tt))
@@ -59,15 +62,28 @@ export function setLogger(logger) {
   _logger = logger || console
 }
 
+function logWith(level, args) {
+  if (_logger && typeof _logger[level] === 'function') {
+    return _logger[level](...args)
+  }
+  if (_logger && typeof _logger.log === 'function') {
+    return _logger.log(...args)
+  }
+  return undefined
+}
+
 export const logger = {
-  debug: (...args) => (_logger.debug ? _logger.debug(...args) : _logger.log(...args)),
-  info: (...args) => (_logger.info ? _logger.info(...args) : _logger.log(...args)),
-  warn: (...args) => (_logger.warn ? _logger.warn(...args) : _logger.log(...args)),
-  error: (...args) => (_logger.error ? _logger.error(...args) : _logger.log(...args)),
+  debug: (...args) => logWith('debug', args),
+  info: (...args) => logWith('info', args),
+  warn: (...args) => logWith('warn', args),
+  error: (...args) => logWith('error', args),
 }
 
 // --------------------- Seeded random utilities ---------------------
 export function shuffle(arr) {
+  if (!arr || typeof arr.length !== 'number') {
+    return arr
+  }
   for (let i = arr.length - 1; i > 0; --i) {
     const j = Math.floor(random() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]]

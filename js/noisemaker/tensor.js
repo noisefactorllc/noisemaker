@@ -1,3 +1,18 @@
+function formatShapeValue(value) {
+  if (typeof value === 'symbol') {
+    return value.toString()
+  }
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable value]'
+    }
+  }
+}
+
 export class Tensor {
   constructor(ctx, data, shape) {
     if (!Array.isArray(shape) || shape.length !== 3) {
@@ -7,13 +22,13 @@ export class Tensor {
     // Validate shape values before processing
     const [rawHeight, rawWidth, rawChannels] = shape
     if (!Number.isFinite(rawHeight) || rawHeight <= 0) {
-      throw new Error(`Invalid height in shape: ${rawHeight}. Height must be a positive finite number.`)
+      throw new Error(`Invalid height in shape: ${formatShapeValue(rawHeight)}. Height must be a positive finite number.`)
     }
     if (!Number.isFinite(rawWidth) || rawWidth <= 0) {
-      throw new Error(`Invalid width in shape: ${rawWidth}. Width must be a positive finite number.`)
+      throw new Error(`Invalid width in shape: ${formatShapeValue(rawWidth)}. Width must be a positive finite number.`)
     }
     if (!Number.isFinite(rawChannels) || rawChannels <= 0) {
-      throw new Error(`Invalid channels in shape: ${rawChannels}. Channels must be a positive finite number.`)
+      throw new Error(`Invalid channels in shape: ${formatShapeValue(rawChannels)}. Channels must be a positive finite number.`)
     }
 
     const [height, width, channels] = shape.map((v) => Math.max(1, Math.floor(v)))
@@ -28,7 +43,7 @@ export class Tensor {
 
     if (data instanceof Float32Array && data.length === count) {
       this.data = data.slice()
-    } else if (Array.isArray(data) || ArrayBuffer.isView(data)) {
+    } else if (Array.isArray(data) || (ArrayBuffer.isView(data) && !(data instanceof DataView))) {
       const arr = ArrayBuffer.isView(data) ? data : Array.from(data)
       if (arr.length !== count) {
         throw new Error(`Tensor data length ${arr.length} does not match shape (${count})`)
