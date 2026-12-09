@@ -369,6 +369,9 @@
         "shaders/tests/test_emboss_gray_invariants.mjs": {
             "role": "generated-module"
         },
+        "shaders/tests/test_expander.js": {
+            "role": "generated-module"
+        },
         "shaders/tests/test_expander_palette.js": {
             "role": "generated-module"
         },
