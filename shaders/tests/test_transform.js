@@ -1126,4 +1126,87 @@ test('replaceEffect - preserves Map/Set structures for seeding.js, handles omitt
     assertEqual(pred.effect, 'filter.bloom', 'predictReplacement with null options must succeed')
 })
 
+test('replaceEffect, listSteps, and getCompatibleReplacements guard __proto__ args, non-array searchOrder, null steps, missing op, and unstringifiable stepIndex (GAP-328)', () => {
+    const compiled = compile('search synth, filter\nnoise(10).blur(5).write(o0)')
+    const steps = listSteps(compiled).filter(s => s.kind === 'effect')
+    const blurStep = steps.find(s => s.effectName === 'filter.blur')
+    assertTrue(Boolean(blurStep), 'precondition: blur step found')
+
+    // 1. Own '__proto__' key in newArgs must not hijack finalArgs prototype
+    const protoPayload = JSON.parse('{"__proto__":{"polluted":true},"strength":0.5}')
+    const protoRes = replaceEffect(compiled, blurStep.stepIndex, 'filter.bloom', protoPayload)
+    assertTrue(protoRes.success, `replaceEffect with __proto__ arg should succeed: ${protoRes.error || ''}`)
+    const finalArgs = protoRes.program.plans[0].chain[1].args
+    assertEqual(Object.getPrototypeOf(finalArgs), Object.prototype,
+        'finalArgs prototype must stay Object.prototype')
+    assertEqual(finalArgs.polluted, undefined,
+        '__proto__ arg must not pollute prototype chain of finalArgs')
+    assertTrue(Object.hasOwn(finalArgs, '__proto__'),
+        '__proto__ arg must be stored as an own data property if passed')
+    assertEqual(finalArgs.strength, 0.5, 'normal args alongside __proto__ must be preserved')
+
+    // 2. Non-array searchOrder falls back cleanly without TypeError: searchOrder is not iterable
+    const nonIterableRes = replaceEffect(compiled, blurStep.stepIndex, 'bloom', {}, { searchOrder: 123 })
+    assertTrue(nonIterableRes.success, `replaceEffect with numeric searchOrder should fall back to compiled.searchNamespaces: ${nonIterableRes.error || ''}`)
+    assertEqual(nonIterableRes.program.plans[0].chain[1].op, 'filter.bloom')
+
+    const noCompiledNs = {
+        plans: [{
+            chain: [
+                { op: 'synth.noise', temp: 0, args: {}, from: null },
+                { op: 'filter.blur', temp: 1, args: {}, from: 0 }
+            ]
+        }]
+    }
+    const nonIterableFallback = replaceEffect(noCompiledNs, 1, 'nonexistentBare', {}, { searchOrder: 123 })
+    assertFalse(nonIterableFallback.success, 'unknown bare effect with non-array searchOrder must fail cleanly')
+    assertTrue(nonIterableFallback.error.includes('not found'))
+
+    const stepsWithBadOrder = listSteps(compiled, { searchOrder: 123 })
+    assertTrue(Array.isArray(stepsWithBadOrder) && stepsWithBadOrder.length > 0,
+        'listSteps must ignore non-array searchOrder')
+
+    const compatWithBadOrder = getCompatibleReplacements(compiled, blurStep.stepIndex, { searchOrder: 123 })
+    assertTrue(compatWithBadOrder.success, 'getCompatibleReplacements must ignore non-array searchOrder')
+
+    // 3. Null chain steps and steps missing op never throw raw TypeError
+    const malformedProgram = {
+        plans: [{
+            chain: [
+                null,
+                undefined,
+                { temp: 0 },
+                { temp: 1, op: 42 },
+                { temp: 2, op: 'filter.blur', args: {}, from: 0 }
+            ]
+        }]
+    }
+    const listedMalformed = listSteps(malformedProgram)
+    assertEqual(listedMalformed.length, 3, 'listSteps should skip null/undefined entries and keep object steps')
+    const missingOpReplace = replaceEffect(malformedProgram, 0, 'filter.bloom')
+    assertTrue(missingOpReplace.success, `non-starter step missing op should replace cleanly without TypeError: ${missingOpReplace.error || ''}`)
+    const validAfterMalformed = replaceEffect(malformedProgram, 2, 'filter.bloom')
+    assertTrue(validAfterMalformed.success, `valid step after malformed entries should replace cleanly: ${validAfterMalformed.error || ''}`)
+    const starterNullProtoOp = {
+        plans: [{ chain: [{ temp: 0, op: Object.create(null) }] }]
+    }
+    const starterNullProtoRes = replaceEffect(starterNullProtoOp, 0, 'filter.bloom')
+    assertFalse(starterNullProtoRes.success, 'starter-position step with non-string op must reject non-starter replacement without TypeError')
+    assertTrue(starterNullProtoRes.error.includes('Cannot replace starter effect'))
+
+    // 4. Null-prototype, cyclic null-prototype, and Symbol stepIndex never throw TypeError in error formatting
+    const nullProto = Object.create(null)
+    const cyclicNullProto = Object.create(null)
+    cyclicNullProto.self = cyclicNullProto
+    for (const badIndex of [nullProto, cyclicNullProto, Symbol('idx')]) {
+        const repRes = replaceEffect(compiled, badIndex, 'filter.bloom')
+        assertFalse(repRes.success, 'replaceEffect with unstringifiable stepIndex must return failure')
+        assertTrue(repRes.error.includes('not found'), `Expected not-found error, got: ${repRes.error}`)
+
+        const compatRes = getCompatibleReplacements(compiled, badIndex)
+        assertFalse(compatRes.success, 'getCompatibleReplacements with unstringifiable stepIndex must return failure')
+        assertTrue(compatRes.error.includes('not found'), `Expected not-found error, got: ${compatRes.error}`)
+    }
+})
+
 console.log('\nAll transform tests completed!')

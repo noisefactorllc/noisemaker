@@ -107,6 +107,37 @@ function isLegacy1xProgram(compiled) {
     return typeof shaders === 'string' && /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/.test(shaders)
 }
 
+function normalizeSearchOrder(optionsOrder, compiledOrder) {
+    if (Array.isArray(optionsOrder)) return optionsOrder
+    if (Array.isArray(compiledOrder)) return compiledOrder
+    return []
+}
+
+function formatValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            const serialized = JSON.stringify(value)
+            if (typeof serialized === 'string') return serialized
+        } catch {
+            // Fall through to tag
+        }
+        return '[unformattable]'
+    }
+}
+
+function defineOwnDataProp(obj, key, value) {
+    Object.defineProperty(obj, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true
+    })
+}
+
 /**
  * Find a step in the compiled program by its temp index
  * @param {object} compiled - Compiled program from compile()
@@ -114,14 +145,15 @@ function isLegacy1xProgram(compiled) {
  * @returns {object|null} { planIndex, chainIndex, step } or null if not found
  */
 function findStepByIndex(compiled, stepIndex) {
-    if (!compiled?.plans) return null
+    if (!Array.isArray(compiled?.plans)) return null
 
     for (let planIndex = 0; planIndex < compiled.plans.length; planIndex++) {
         const plan = compiled.plans[planIndex]
-        if (!plan?.chain) continue
+        if (!Array.isArray(plan?.chain)) continue
 
         for (let chainIndex = 0; chainIndex < plan.chain.length; chainIndex++) {
             const step = plan.chain[chainIndex]
+            if (!step || typeof step !== 'object') continue
             if (!step.builtin && step.temp === stepIndex) {
                 return { planIndex, chainIndex, step }
             }
@@ -137,13 +169,15 @@ function findStepByIndex(compiled, stepIndex) {
  * @returns {boolean} True if the effect is a starter
  */
 function checkIsStarter(effectName, searchOrder = []) {
+    if (typeof effectName !== 'string' || !effectName) return false
+
     // Direct check
     if (isStarterOp(effectName)) return true
 
     // Check with each namespace prefix if bare name
-    if (!effectName.includes('.') && searchOrder.length > 0) {
+    if (!effectName.includes('.') && Array.isArray(searchOrder) && searchOrder.length > 0) {
         for (const ns of searchOrder) {
-            if (isStarterOp(`${ns}.${effectName}`)) return true
+            if (typeof ns === 'string' && isStarterOp(`${ns}.${effectName}`)) return true
         }
     }
 
@@ -157,12 +191,15 @@ function checkIsStarter(effectName, searchOrder = []) {
  * @returns {object|null} Effect spec or null
  */
 function getEffectSpec(effectName, searchOrder = []) {
+    if (typeof effectName !== 'string' || !effectName) return null
+
     // Direct lookup
     if (Object.hasOwn(ops, effectName)) return ops[effectName]
 
     // Try with namespace prefixes
-    if (!effectName.includes('.') && searchOrder.length > 0) {
+    if (!effectName.includes('.') && Array.isArray(searchOrder) && searchOrder.length > 0) {
         for (const ns of searchOrder) {
+            if (typeof ns !== 'string') continue
             const namespacedName = `${ns}.${effectName}`
             if (Object.hasOwn(ops, namespacedName)) return ops[namespacedName]
         }
@@ -499,7 +536,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
  *   - error: error message (only if !success)
  */
 export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, options = {}) {
-    if (!compiled?.plans) {
+    if (!Array.isArray(compiled?.plans)) {
         return { success: false, error: 'Invalid compiled program: missing plans' }
     }
     if (typeof newEffectName !== 'string' || newEffectName.trim() === '') {
@@ -507,12 +544,12 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     }
 
     const safeOptions = (options && typeof options === 'object') ? options : {}
-    const searchOrder = safeOptions.searchOrder || compiled.searchNamespaces || []
+    const searchOrder = normalizeSearchOrder(safeOptions.searchOrder, compiled.searchNamespaces)
 
     // Find the step to replace
     const location = findStepByIndex(compiled, stepIndex)
     if (!location) {
-        return { success: false, error: `Step with index ${stepIndex} not found` }
+        return { success: false, error: `Step with index ${formatValue(stepIndex)} not found` }
     }
 
     const { planIndex, chainIndex, step } = location
@@ -553,14 +590,14 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     if (isStarterPosition && !newIsStarter) {
         return {
             success: false,
-            error: `Cannot replace starter effect '${oldEffectName}' with non-starter effect '${newEffectName}'. ` +
+            error: `Cannot replace starter effect '${formatValue(oldEffectName)}' with non-starter effect '${newEffectName}'. ` +
                    `The first effect in a chain must be a starting effect.`
         }
     }
     if (!isStarterPosition && newIsStarter && isLegacy1x) {
         return {
             success: false,
-            error: `Cannot replace non-starter effect '${oldEffectName}' with starter effect '${newEffectName}'. ` +
+            error: `Cannot replace non-starter effect '${formatValue(oldEffectName)}' with starter effect '${newEffectName}'. ` +
                    `Starting effects can only appear at the beginning of a chain.`
         }
     }
@@ -581,6 +618,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     } else {
         // Try to find the namespaced version
         for (const ns of searchOrder) {
+            if (typeof ns !== 'string') continue
             const namespacedName = `${ns}.${newEffectName}`
             if (Object.hasOwn(ops, namespacedName)) {
                 resolvedNewName = namespacedName
@@ -630,8 +668,8 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     // First, set defaults for all params
     // Use def.name (DSL parameter name), NOT def.uniform (shader uniform name)
     for (const def of specArgs) {
-        if (def.default !== undefined) {
-            finalArgs[def.name] = Array.isArray(def.default) ? def.default.slice() : def.default
+        if (def && typeof def.name === 'string' && def.default !== undefined) {
+            defineOwnDataProp(finalArgs, def.name, Array.isArray(def.default) ? def.default.slice() : def.default)
         }
     }
 
@@ -651,11 +689,11 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     for (const [key, value] of Object.entries(providedArgs)) {
         const canonical = Object.hasOwn(aliases, key) ? aliases[key] : null
         if (!canonical || Object.hasOwn(providedArgs, canonical)) continue
-        finalArgs[canonical] = roundArgValue(value)
+        defineOwnDataProp(finalArgs, canonical, roundArgValue(value))
     }
     for (const [key, value] of Object.entries(providedArgs)) {
         if (Object.hasOwn(aliases, key)) continue
-        finalArgs[key] = roundArgValue(value)
+        defineOwnDataProp(finalArgs, key, roundArgValue(value))
     }
 
     // Ensure the namespace is in searchNamespaces so unparser can strip it
@@ -725,19 +763,20 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
  * @returns {Array<object>} Array of step info objects
  */
 export function listSteps(compiled, options = {}) {
-    if (!compiled?.plans) return []
+    if (!Array.isArray(compiled?.plans)) return []
 
     const safeOptions = (options && typeof options === 'object') ? options : {}
-    const searchOrder = safeOptions.searchOrder || compiled.searchNamespaces || []
+    const searchOrder = normalizeSearchOrder(safeOptions.searchOrder, compiled.searchNamespaces)
     const allowInlineStarters = !isLegacy1xProgram(compiled)
     const steps = []
 
     for (let planIndex = 0; planIndex < compiled.plans.length; planIndex++) {
         const plan = compiled.plans[planIndex]
-        if (!plan?.chain) continue
+        if (!Array.isArray(plan?.chain)) continue
 
         for (let chainIndex = 0; chainIndex < plan.chain.length; chainIndex++) {
             const step = plan.chain[chainIndex]
+            if (!step || typeof step !== 'object') continue
             const isStarter = checkIsStarter(step.op, searchOrder)
             const builtin = isBuiltinOp(step.op)
             const isStarterPosition = chainIndex === 0
@@ -784,16 +823,16 @@ export function listSteps(compiled, options = {}) {
  * @returns {object} { success, compatible?, incompatible?, blocked?, predictions?, error? }
  */
 export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
-    if (!compiled?.plans) {
+    if (!Array.isArray(compiled?.plans)) {
         return { success: false, error: 'Invalid compiled program: missing plans' }
     }
 
     const safeOptions = (options && typeof options === 'object') ? options : {}
-    const searchOrder = safeOptions.searchOrder || compiled.searchNamespaces || []
+    const searchOrder = normalizeSearchOrder(safeOptions.searchOrder, compiled.searchNamespaces)
 
     const location = findStepByIndex(compiled, stepIndex)
     if (!location) {
-        return { success: false, error: `Step with index ${stepIndex} not found` }
+        return { success: false, error: `Step with index ${formatValue(stepIndex)} not found` }
     }
 
     const { chainIndex, step } = location
