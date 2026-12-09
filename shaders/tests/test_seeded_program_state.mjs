@@ -3,6 +3,7 @@ import test from 'node:test'
 import { CanvasRenderer, compile, registerStarterOps, unparse } from '../src/index.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
 import { chanceFrom, drawU32, randFrom } from '../src/lang/draws.js'
+import { compiledRecompileKey } from '../src/lang/seeding.js'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 
 const renderer = new CanvasRenderer()
@@ -899,6 +900,79 @@ test('setSeed and undo recompile when a define: parameter changes inside active 
     ]) {
         const { state, events } = stateFor(src)
         state.setSeed(6)
+        assert.deepEqual(events.map(e => e[0]), ['seedchange'], `${label}: must not emit recompileNeeded`)
+        assert.equal(events[0][1].recompile, false)
+    }
+})
+
+test('compiledRecompileKey and ProgramState.setSeed recompile on seeded scene() and camera() changes without false positives', () => {
+    // 1. Seeded scene() camera/transform draws change compiledRecompileKey and trigger recompile on setSeed + undo
+    const sceneDsl = [
+        'search synth',
+        'seed 1',
+        'let fovVal = rand(30, 90)',
+        'let xPos = rand(-2, 2)',
+        'scene(',
+        '    camera(fov: fovVal),',
+        '    mesh("sphere", pos: [xPos, 0, 0])',
+        ').write(o0)',
+        'render(o0)',
+    ].join('\n')
+    assert.notEqual(
+        compiledRecompileKey(compile(sceneDsl)),
+        compiledRecompileKey(compile(sceneDsl.replace('seed 1', 'seed 2'))),
+        'seeded scene() values must alter compiledRecompileKey'
+    )
+    {
+        const { state, events } = stateFor(sceneDsl)
+        const snap = state.serialize()
+        state.setSeed(2)
+        assert.ok(events.some(e => e[0] === 'recompileNeeded'), 'seeded scene() setSeed must emit recompileNeeded')
+        assert.equal(events.find(e => e[0] === 'seedchange')[1].recompile, true)
+
+        events.length = 0
+        state.deserialize(snap)
+        assert.deepEqual(events.map(e => e[0]), ['recompileNeeded'], 'undo across seeded scene() reseed must emit recompileNeeded')
+    }
+
+    // 2. Seeded top-level camera() statement changes compiledRecompileKey and triggers recompile on setSeed + undo
+    const camDsl = [
+        'search synth',
+        'seed 1',
+        'let fovVal = rand(30, 90)',
+        'camera(fov: fovVal)',
+        'noise().write(o0)',
+        'render(o0)',
+    ].join('\n')
+    assert.notEqual(
+        compiledRecompileKey(compile(camDsl)),
+        compiledRecompileKey(compile(camDsl.replace('seed 1', 'seed 2'))),
+        'seeded top-level camera() must alter compiledRecompileKey'
+    )
+    {
+        const { state, events } = stateFor(camDsl)
+        const snap = state.serialize()
+        state.setSeed(2)
+        assert.ok(events.some(e => e[0] === 'recompileNeeded'), 'seeded camera() setSeed must emit recompileNeeded')
+        assert.equal(events.find(e => e[0] === 'seedchange')[1].recompile, true)
+
+        events.length = 0
+        state.deserialize(snap)
+        assert.deepEqual(events.map(e => e[0]), ['recompileNeeded'], 'undo across seeded camera() reseed must emit recompileNeeded')
+    }
+
+    // 3. Constant scene() or constant top-level camera() alongside a non-define uniform draw does not recompile
+    for (const [label, src] of [
+        ['constant camera + uniform draw', 'search synth\nseed 7\ncamera(fov: 60)\nnoise(scaleY: rand(1, 10)).write(o0)\nrender(o0)'],
+        ['constant scene + uniform draw', 'search synth\nseed 7\nscene(camera(fov: 60), mesh("sphere", pos: [0, 0, 0])).write(o0)\nnoise(scaleY: rand(1, 10)).write(o1)\nrender(o1)'],
+    ]) {
+        assert.equal(
+            compiledRecompileKey(compile(src)),
+            compiledRecompileKey(compile(src.replace('seed 7', 'seed 1000'))),
+            `${label}: constant scene/camera must keep compiledRecompileKey identical across seed width shift`
+        )
+        const { state, events } = stateFor(src)
+        state.setSeed(1000)
         assert.deepEqual(events.map(e => e[0]), ['seedchange'], `${label}: must not emit recompileNeeded`)
         assert.equal(events[0][1].recompile, false)
     }

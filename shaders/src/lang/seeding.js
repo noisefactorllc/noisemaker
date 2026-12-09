@@ -411,6 +411,9 @@ function summarizeSteps(steps, getEffect) {
             entry.tex3d = args.tex3d ?? null
             entry.geo = args.geo ?? null
         }
+        if (step.op === '_scene.scene' && args._ast !== undefined) {
+            entry.scene = normalizeAstValue(args._ast)
+        }
         out.push(entry)
     }
     return out
@@ -458,6 +461,9 @@ export function compiledRecompileKey(compiled, { getEffect } = {}) {
         decisions: compiled.compileDecisions ?? [],
         render: compiled.render ?? null,
         gamut: compiled.gamut ?? null,
+        cameraStatement: compiled.cameraStatement?.call
+            ? normalizeAstValue(compiled.cameraStatement.call)
+            : (compiled.cameraStatement ? normalizeAstValue(compiled.cameraStatement) : null),
         plans: summarizeActivePlans(compiled.plans, getEffect),
     })
 }
