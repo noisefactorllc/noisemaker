@@ -3802,6 +3802,18 @@
       "change": "changed",
       "commit": "471c6d3326a3c7dfc2cd327bea5ccf4f130b8079",
       "reason": "Standardize all 13 downstream particle effects on hidden inherited stateSize without dimSpec.inherit"
+    },
+    {
+      "effectId": "filter/cellRefract",
+      "change": "added",
+      "commit": "33179b0269aa2153bbdac2724754a40738f8d275",
+      "reason": "integer hash"
+    },
+    {
+      "effectId": "filter/kaleido",
+      "change": "added",
+      "commit": "33179b0269aa2153bbdac2724754a40738f8d275",
+      "reason": "integer hash"
     }
   ],
   "exportKinds": [
@@ -8848,6 +8860,10 @@
         "glsl": {
           "cellRefract": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "distort",
@@ -14646,6 +14662,10 @@
         "glsl": {
           "kaleido": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "geometric",
