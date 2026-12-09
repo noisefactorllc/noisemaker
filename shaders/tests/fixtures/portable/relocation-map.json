@@ -727,6 +727,10 @@
         "shaders/tests/test_legacy_statesize_audit.mjs": {
             "role": "generated-module",
             "note": "loads generated effect definitions when testing legacy 1.x stateSize reference preservation and audit checks"
+        },
+        "shaders/tests/test_preflight.js": {
+            "role": "portable-package",
+            "note": "builds an in-memory Portable v2 package fixture with definition.json to test preflightEffect"
         }
     }
 }
