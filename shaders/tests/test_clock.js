@@ -75,4 +75,37 @@ function approx(a, b, eps = 0.01) {
   assert.ok(!('normalized' in clock), 'reset must not resurrect normalized')
 }
 
+// Non-finite and non-numeric timestamps are no-ops and never wedge the clock.
+{
+  const c1 = new Clock()
+  for (const bad of [NaN, Infinity, -Infinity, undefined, null, '1000']) {
+    c1.tick(bad)
+    assert.strictEqual(c1.frame, 0)
+    assert.strictEqual(c1.elapsed, 0)
+    assert.strictEqual(c1.delta, 0)
+    assert.strictEqual(c1._startTime, null)
+    assert.strictEqual(c1._lastTime, null)
+  }
+  c1.tick(1000)
+  assert.strictEqual(c1.frame, 1)
+  assert.strictEqual(c1.elapsed, 0)
+  assert.strictEqual(c1.delta, 0)
+  c1.tick(2000)
+  assert.strictEqual(c1.frame, 2)
+  approx(c1.elapsed, 1)
+  approx(c1.delta, 1)
+
+  // Mid-run non-finite ticks leave _lastTime, elapsed, delta, and frame untouched.
+  const c2 = new Clock()
+  c2.tick(1000)
+  c2.tick(NaN)
+  c2.tick(Infinity)
+  assert.strictEqual(c2.frame, 1)
+  assert.strictEqual(c2._lastTime, 1000)
+  c2.tick(2000)
+  assert.strictEqual(c2.frame, 2)
+  approx(c2.elapsed, 1)
+  approx(c2.delta, 1)
+}
+
 console.log('Clock tests passed')

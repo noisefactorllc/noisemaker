@@ -74,6 +74,17 @@ export class SceneNode {
   }
 
   addChild(node) {
+    if (!(node instanceof SceneNode)) {
+      throw new TypeError('SceneNode.addChild requires a SceneNode')
+    }
+    if (node === this) {
+      throw new RangeError('SceneNode.addChild cannot add a node as a child of itself')
+    }
+    for (let ancestor = this.parent; ancestor !== null; ancestor = ancestor.parent) {
+      if (ancestor === node) {
+        throw new RangeError('SceneNode.addChild cannot create a parent-child cycle')
+      }
+    }
     if (node.parent) {
       node.parent.removeChild(node)
     }

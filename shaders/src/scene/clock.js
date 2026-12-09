@@ -17,6 +17,7 @@ export class Clock {
   }
 
   tick(timeMs) {
+    if (!Number.isFinite(timeMs)) return
     if (this._startTime === null) {
       this._startTime = timeMs
       this._lastTime = timeMs

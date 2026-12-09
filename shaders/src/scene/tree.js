@@ -112,6 +112,9 @@ export class SceneTree {
       ir.nodes.forEach((desc, i) => {
         if (desc.children) {
           for (const childIdx of desc.children) {
+            if (!Number.isInteger(childIdx) || childIdx < 0 || childIdx >= nodes.length) {
+              throw new RangeError(`SceneTree.fromIR child index ${childIdx} out of bounds for ${nodes.length} nodes`)
+            }
             nodes[i].addChild(nodes[childIdx])
           }
         }

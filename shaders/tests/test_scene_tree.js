@@ -444,4 +444,57 @@ scene(
   assert.deepStrictEqual(Array.from(oldView, v => v + 0), identity)
 }
 
+// SceneNode.addChild rejects invalid arguments, self-parenting, and ancestor cycles
+// without mutating existing parent/child links.
+{
+  const a = new SceneNode({ id: 'a' })
+  const b = new SceneNode({ id: 'b' })
+  const c = new SceneNode({ id: 'c' })
+  a.addChild(b)
+  b.addChild(c)
+
+  assert.throws(() => a.addChild(null), TypeError)
+  assert.throws(() => a.addChild({}), TypeError)
+  assert.throws(() => a.addChild(a), RangeError)
+  assert.throws(() => b.addChild(a), RangeError)
+  assert.throws(() => c.addChild(a), RangeError)
+
+  assert.strictEqual(a.parent, null, 'rejected cycle must not attach parent to root')
+  assert.deepStrictEqual(a.children, [b], 'rejected cycle must preserve root children')
+  assert.strictEqual(b.parent, a, 'rejected cycle must preserve middle parent')
+  assert.deepStrictEqual(b.children, [c], 'rejected cycle must preserve middle children')
+  assert.strictEqual(c.parent, b, 'rejected cycle must preserve leaf parent')
+  assert.deepStrictEqual(c.children, [], 'rejected cycle must leave leaf childless')
+}
+
+// SceneTree.fromIR validates child indices and rejects cyclic IR cleanly.
+{
+  assert.throws(() => SceneTree.fromIR({
+    nodes: [
+      { id: 'p', type: 'group', parent: null, children: [99] }
+    ]
+  }), RangeError)
+  assert.throws(() => SceneTree.fromIR({
+    nodes: [
+      { id: 'p', type: 'group', parent: null, children: [-1] }
+    ]
+  }), RangeError)
+  assert.throws(() => SceneTree.fromIR({
+    nodes: [
+      { id: 'p', type: 'group', parent: null, children: [0.5] }
+    ]
+  }), RangeError)
+  assert.throws(() => SceneTree.fromIR({
+    nodes: [
+      { id: 'a', type: 'group', parent: 1, children: [1] },
+      { id: 'b', type: 'group', parent: 0, children: [0] }
+    ]
+  }), RangeError)
+  assert.throws(() => SceneTree.fromIR({
+    nodes: [
+      { id: 'self', type: 'group', parent: 0, children: [0] }
+    ]
+  }), RangeError)
+}
+
 console.log('Scene tree tests passed')
