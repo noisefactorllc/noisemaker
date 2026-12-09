@@ -577,29 +577,32 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        # Any status but completed is active: requested, queued, pending, waiting, in_progress.
-        active=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
-            --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.display_title)"' \
-          | awk -v self="${GITHUB_RUN_ID}" '$1 != self && $2 == "Shaders" && $3 == "2.x" && $4 == "deep" { n++ } END { print n + 0 }')
+        # One listing serves the whole decision. Any status but completed is
+        # active: requested, queued, pending, waiting, in_progress.
+        runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
+          --jq '.workflow_runs[] | "\(.id) \(.status) \(.display_title)"')
+        active=$(printf '%s\n' "$runs" \
+          | awk -v self="${GITHUB_RUN_ID}" '$1 != self && $2 != "completed" && $3 == "Shaders" && $4 == "2.x" && $5 == "deep" { n++ } END { print n + 0 }')
         if [ "$active" -gt 0 ]; then
           echo "A deep run is waiting or running; its chain covers ${GITHUB_SHA}."
           exit 0
         fi
         head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/2.x | cut -f1)
         title="Shaders 2.x deep @ ${head}"
+        before=$(printf '%s\n' "$runs" | awk -v t="$title" '{ id = $1; $1 = ""; $2 = ""; sub(/^ +/, ""); if ($0 == t) print id }' | sort)
         listed() {
           TITLE="$title" gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
             --jq '.workflow_runs[] | select(.display_title == env.TITLE) | .id' | sort
         }
-        before=$(listed)
         gh workflow run shaders-2x.yml --repo "$GITHUB_REPOSITORY" --ref 2.x -f mode=deep -f sha="$head"
-        for _ in $(seq 1 "${LISTED_TRIES:-60}"); do
+        # GitHub is polled no faster than every two minutes, for at most ten.
+        for _ in $(seq 1 "${LISTED_TRIES:-5}"); do
+          sleep "${LISTED_WAIT:-120}"
           new=$(comm -13 <(printf '%s\n' "$before") <(listed))
           if [ -n "$new" ]; then
             echo "Dispatched a deep run for ${head}."
             exit 0
           fi
-          sleep "${LISTED_WAIT:-5}"
         done
         echo "::error::The deep run dispatched for ${head} is not in the run list yet, so the next decision could not see it."
         exit 1
@@ -675,28 +678,31 @@ jobs:
           echo "2.x is still at ${SHA}; the chain stops."
           exit 0
         fi
-        # Any status but completed is active: requested, queued, pending, waiting, in_progress.
-        active=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
-            --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.display_title)"' \
-          | awk -v self="${GITHUB_RUN_ID}" '$1 != self && $2 == "Shaders" && $3 == "2.x" && $4 == "deep" { n++ } END { print n + 0 }')
+        # One listing serves the whole decision. Any status but completed is
+        # active: requested, queued, pending, waiting, in_progress.
+        runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
+          --jq '.workflow_runs[] | "\(.id) \(.status) \(.display_title)"')
+        active=$(printf '%s\n' "$runs" \
+          | awk -v self="${GITHUB_RUN_ID}" '$1 != self && $2 != "completed" && $3 == "Shaders" && $4 == "2.x" && $5 == "deep" { n++ } END { print n + 0 }')
         if [ "$active" -gt 0 ]; then
           echo "Another deep run is waiting or running; it carries the chain."
           exit 0
         fi
         title="Shaders 2.x deep @ ${head}"
+        before=$(printf '%s\n' "$runs" | awk -v t="$title" '{ id = $1; $1 = ""; $2 = ""; sub(/^ +/, ""); if ($0 == t) print id }' | sort)
         listed() {
           TITLE="$title" gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
             --jq '.workflow_runs[] | select(.display_title == env.TITLE) | .id' | sort
         }
-        before=$(listed)
         gh workflow run shaders-2x.yml --repo "$GITHUB_REPOSITORY" --ref 2.x -f mode=deep -f sha="$head"
-        for _ in $(seq 1 "${LISTED_TRIES:-60}"); do
+        # GitHub is polled no faster than every two minutes, for at most ten.
+        for _ in $(seq 1 "${LISTED_TRIES:-5}"); do
+          sleep "${LISTED_WAIT:-120}"
           new=$(comm -13 <(printf '%s\n' "$before") <(listed))
           if [ -n "$new" ]; then
             echo "2.x moved from ${SHA} to ${head}; dispatched the next deep run."
             exit 0
           fi
-          sleep "${LISTED_WAIT:-5}"
         done
         echo "::error::The deep run dispatched for ${head} is not in the run list yet, so the next decision could not see it."
         exit 1
