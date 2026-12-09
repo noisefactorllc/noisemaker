@@ -27,13 +27,14 @@ export async function yieldToMain() {
  */
 export class YieldController {
   constructor(options = {}) {
-    this.yieldIntervalMs = options.yieldIntervalMs ?? 16 // ~60fps
-    this.yieldEveryNOps = options.yieldEveryNOps ?? 100
+    const opts = options && typeof options === 'object' ? options : {}
+    this.yieldIntervalMs = opts.yieldIntervalMs ?? 16 // ~60fps
+    this.yieldEveryNOps = opts.yieldEveryNOps ?? 100
     this.lastYieldTime = performance.now()
     this.opCount = 0
-    this.enabled = options.enabled ?? true
-    this.progressCallback = options.progressCallback ?? null
-    this.totalSteps = options.totalSteps ?? 100
+    this.enabled = opts.enabled ?? true
+    this.progressCallback = opts.progressCallback ?? null
+    this.totalSteps = opts.totalSteps ?? 100
     this.currentStep = 0
   }
 

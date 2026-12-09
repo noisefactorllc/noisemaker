@@ -54,4 +54,10 @@ for (const seed of seeds) {
   arraysClose(tile1, tile2)
 }
 
+// Guard null/invalid shape and null options
+assert.throws(() => simplex(null), (err) => err instanceof TypeError && /shape/i.test(err.message) && !err.message.includes('not iterable'))
+assert.throws(() => simplex([2]), (err) => err instanceof TypeError && /shape/i.test(err.message))
+const nullOptsTile = simplex([2, 2, 1], null)
+assert.deepStrictEqual(nullOptsTile.shape, [2, 2, 1])
+
 console.log('Simplex tests passed')

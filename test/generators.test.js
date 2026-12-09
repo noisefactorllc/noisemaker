@@ -1,5 +1,7 @@
 import assert from 'assert'
 import { basic, multires } from '../js/noisemaker/generators.js'
+import { rgbToOklab, oklabToRgb } from '../js/noisemaker/oklab.js'
+import { YieldController } from '../js/noisemaker/asyncHelpers.js'
 import { ColorSpace, ValueDistribution, ValueMask } from '../js/noisemaker/constants.js'
 import { register, EFFECTS, EFFECT_METADATA } from '../js/noisemaker/effectsRegistry.js'
 import { Effect } from '../js/noisemaker/composer.js'
@@ -88,4 +90,55 @@ const masked = await multires([160, 160], [32, 32, 3], {
 })
 const maskedData = Array.from(await masked.read())
 assert.ok(maskedData.every(Number.isFinite), 'expected finite masked output')
+
+// Null options, invalid shapes, cyclic frequency/preset graphs, Symbol/null-proto frequencies
+const basicNullOpts = await basic(2, shape, null)
+assert.deepStrictEqual(basicNullOpts.shape, shape)
+const multiresNullOpts = await multires(2, shape, null)
+assert.deepStrictEqual(multiresNullOpts.shape, shape)
+
+await assert.rejects(() => basic(2, null), /Shape must be/)
+await assert.rejects(() => multires(2, null), /Shape must be/)
+
+const cycFreq = {}
+cycFreq.self = cycFreq
+await assert.rejects(
+  () => multires([cycFreq, 2], shape),
+  (err) => err instanceof Error && !(err instanceof RangeError) && /Frequency axis Y resolved to invalid value/.test(err.message),
+)
+await assert.rejects(
+  () => multires([Symbol('f'), 2], shape),
+  (err) => err instanceof Error && !(err instanceof TypeError) && /Frequency axis Y resolved to invalid value Symbol\(f\)/.test(err.message),
+)
+await assert.rejects(
+  () => multires([Object.create(null), 2], shape),
+  (err) => err instanceof Error && !(err instanceof TypeError) && /Frequency axis Y resolved to invalid value/.test(err.message),
+)
+
+const nullEffectsOut = await multires(2, shape, {
+  octaveEffects: [null],
+  postEffects: [null],
+  finalEffects: [null],
+})
+assert.deepStrictEqual(nullEffectsOut.shape, shape)
+
+const cycOct = { octave_effects: [] }
+cycOct.octave_effects.push(cycOct)
+await assert.rejects(() => multires(2, shape, { octaveEffects: [cycOct] }), /Cycle detected/)
+
+const cycPost = { post_effects: [], final_effects: [] }
+cycPost.post_effects.push(cycPost)
+await assert.rejects(() => multires(2, shape, { postEffects: [cycPost] }), /Cycle detected/)
+
+const cycFinal = { post_effects: [], final_effects: [] }
+cycFinal.final_effects.push(cycFinal)
+await assert.rejects(() => multires(2, shape, { finalEffects: [cycFinal] }), /Cycle detected/)
+
+// rgbToOklab, oklabToRgb, and YieldController null input guards
+assert.throws(() => rgbToOklab(null), (err) => err instanceof TypeError && /Tensor/i.test(err.message))
+assert.throws(() => oklabToRgb(null), (err) => err instanceof TypeError && /Tensor/i.test(err.message))
+const yc = new YieldController(null)
+assert.strictEqual(yc.yieldIntervalMs, 16)
+assert.strictEqual(yc.yieldEveryNOps, 100)
+assert.strictEqual(yc.enabled, true)
 

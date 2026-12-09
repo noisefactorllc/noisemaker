@@ -597,7 +597,11 @@ export function random(time = 0, seed, speed = 1) {
   return (value + 1) * 0.5
 }
 
-export function simplex(shape, { time = 0, seed, speed = 1 } = {}) {
+export function simplex(shape, opts = {}) {
+  if (!Array.isArray(shape) || shape.length < 2) {
+    throw new TypeError('simplex requires a [height, width, channels?] shape array')
+  }
+  const { time = 0, seed, speed = 1 } = opts && typeof opts === 'object' ? opts : {}
   const [height, width, channels = 1] = shape
   const baseSeed = seed ?? getSeed() // RNG call if seed absent
   // (z, w) traces a circle of radius `speed` so the loop visits unique noise

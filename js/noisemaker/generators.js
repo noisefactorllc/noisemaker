@@ -52,7 +52,22 @@ function createSettingsProxy(settings) {
   })
 }
 
-function resolveParam(value, settings, proxy = null, seen = new Set()) {
+function formatInvalidValue(value) {
+  if (typeof value === 'symbol') {
+    return value.toString()
+  }
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable value]'
+    }
+  }
+}
+
+function resolveParam(value, settings, proxy = null, seen = new Set(), resolved = new WeakMap()) {
   const context = proxy ?? createSettingsProxy(settings)
   if (typeof value === 'function') {
     if (seen.has(value)) {
@@ -70,7 +85,7 @@ function resolveParam(value, settings, proxy = null, seen = new Set()) {
         if (result === value) {
           return value
         }
-        return resolveParam(result, settings, context, seen)
+        return resolveParam(result, settings, context, seen, resolved)
       } catch {
         // Try the next invocation strategy; if all fail we'll return the
         // original callable so the caller can decide how to handle it.
@@ -79,14 +94,24 @@ function resolveParam(value, settings, proxy = null, seen = new Set()) {
     return value
   }
   if (Array.isArray(value)) {
-    return value.map((item) =>
-      resolveParam(item, settings, context, new Set(seen)),
-    )
+    if (resolved.has(value)) {
+      return resolved.get(value)
+    }
+    const out = []
+    resolved.set(value, out)
+    for (let i = 0; i < value.length; i++) {
+      out.push(resolveParam(value[i], settings, context, new Set(seen), resolved))
+    }
+    return out
   }
   if (value && typeof value === 'object' && !ArrayBuffer.isView(value)) {
+    if (resolved.has(value)) {
+      return resolved.get(value)
+    }
     const out = {}
+    resolved.set(value, out)
     for (const [k, v] of Object.entries(value)) {
-      out[k] = resolveParam(v, settings, context, new Set(seen))
+      out[k] = resolveParam(v, settings, context, new Set(seen), resolved)
     }
     return out
   }
@@ -186,17 +211,24 @@ function resolveFrequencyComponents(freqValue, settings) {
       }
     }
 
-    const numeric = Number(current)
+    let numeric = NaN
+    if (typeof current !== 'symbol') {
+      try {
+        numeric = Number(current)
+      } catch {
+        numeric = NaN
+      }
+    }
     if (!Number.isFinite(numeric) || numeric <= 0) {
       throw new Error(
-        `Frequency axis ${axis} resolved to invalid value ${current}. Expected a positive finite number.`,
+        `Frequency axis ${axis} resolved to invalid value ${formatInvalidValue(current)}. Expected a positive finite number.`,
       )
     }
     return numeric
   })
 }
 
-async function _applyOctaveEffectOrPreset(effect, tensor, shape, time, speed, octave, settings = {}) {
+async function _applyOctaveEffectOrPreset(effect, tensor, shape, time, speed, octave, settings = {}, visited = new Set()) {
   if (typeof effect === 'function') {
     if (
       effect.__params &&
@@ -216,9 +248,17 @@ async function _applyOctaveEffectOrPreset(effect, tensor, shape, time, speed, oc
       )
     }
     return await effect(tensor, shape, time, speed, settings)
-  } else if (effect && effect.octave_effects) {
-    for (const e of effect.octave_effects) {
-      tensor = await _applyOctaveEffectOrPreset(e, tensor, shape, time, speed, octave, settings)
+  } else if (effect && typeof effect === 'object' && Array.isArray(effect.octave_effects)) {
+    if (visited.has(effect)) {
+      throw new Error('Cycle detected in octave_effects preset graph')
+    }
+    visited.add(effect)
+    try {
+      for (const e of effect.octave_effects) {
+        tensor = await _applyOctaveEffectOrPreset(e, tensor, shape, time, speed, octave, settings, visited)
+      }
+    } finally {
+      visited.delete(effect)
     }
     return tensor
   }
@@ -226,6 +266,10 @@ async function _applyOctaveEffectOrPreset(effect, tensor, shape, time, speed, oc
 }
 
 export async function basic(freq, shape, opts = {}) {
+  if (!Array.isArray(shape) || shape.length !== 3) {
+    throw new Error('Shape must be a [height, width, channels] array')
+  }
+  opts = opts && typeof opts === 'object' ? opts : {}
   const {
     ridges = false,
     sin = 0,
@@ -507,6 +551,10 @@ export async function basic(freq, shape, opts = {}) {
 }
 
 export async function multires(freq, shape, opts = {}) {
+  if (!Array.isArray(shape) || shape.length !== 3) {
+    throw new Error('Shape must be a [height, width, channels] array')
+  }
+  opts = opts && typeof opts === 'object' ? opts : {}
   const {
     octaves = 1,
     ridges = false,
@@ -771,29 +819,52 @@ export async function multires(freq, shape, opts = {}) {
   return tensor
 }
 
-async function _applyPostEffectOrPreset(effectOrPreset, tensor, shape, time, speed, settings = {}) {
+async function _applyPostEffectOrPreset(effectOrPreset, tensor, shape, time, speed, settings = {}, visited = new Set()) {
   if (typeof effectOrPreset === 'function') {
     return { tensor: await effectOrPreset(tensor, shape, time, speed, settings), final: [] }
-  } else {
-    let final = [...effectOrPreset.final_effects]
-    for (const e of effectOrPreset.post_effects) {
-      const res = await _applyPostEffectOrPreset(e, tensor, shape, time, speed, settings)
+  }
+  if (!effectOrPreset || typeof effectOrPreset !== 'object') {
+    return { tensor, final: [] }
+  }
+  if (visited.has(effectOrPreset)) {
+    throw new Error('Cycle detected in post_effects preset graph')
+  }
+  visited.add(effectOrPreset)
+  try {
+    let final = Array.isArray(effectOrPreset.final_effects) ? [...effectOrPreset.final_effects] : []
+    const postList = Array.isArray(effectOrPreset.post_effects) ? effectOrPreset.post_effects : []
+    for (const e of postList) {
+      const res = await _applyPostEffectOrPreset(e, tensor, shape, time, speed, settings, visited)
       tensor = res.tensor
       shape = tensor.shape
       final = final.concat(res.final)
     }
     return { tensor, final }
+  } finally {
+    visited.delete(effectOrPreset)
   }
 }
 
-async function _applyFinalEffectOrPreset(effectOrPreset, tensor, shape, time, speed, settings = {}) {
+async function _applyFinalEffectOrPreset(effectOrPreset, tensor, shape, time, speed, settings = {}, visited = new Set()) {
   if (typeof effectOrPreset === 'function') {
     return effectOrPreset(tensor, shape, time, speed, settings)
-  } else {
-    for (const e of effectOrPreset.post_effects.concat(effectOrPreset.final_effects)) {
-      tensor = await _applyFinalEffectOrPreset(e, tensor, shape, time, speed, settings)
+  }
+  if (!effectOrPreset || typeof effectOrPreset !== 'object') {
+    return tensor
+  }
+  if (visited.has(effectOrPreset)) {
+    throw new Error('Cycle detected in final_effects preset graph')
+  }
+  visited.add(effectOrPreset)
+  try {
+    const postList = Array.isArray(effectOrPreset.post_effects) ? effectOrPreset.post_effects : []
+    const finalList = Array.isArray(effectOrPreset.final_effects) ? effectOrPreset.final_effects : []
+    for (const e of postList.concat(finalList)) {
+      tensor = await _applyFinalEffectOrPreset(e, tensor, shape, time, speed, settings, visited)
       shape = tensor.shape
     }
     return tensor
+  } finally {
+    visited.delete(effectOrPreset)
   }
 }

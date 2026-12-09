@@ -6,6 +6,9 @@ export function rgbToOklab(tensor) {
   if (tensor && typeof tensor.then === 'function') {
     return tensor.then(rgbToOklab)
   }
+  if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape)) {
+    throw new TypeError('rgbToOklab requires a Tensor with a valid shape')
+  }
   const [h, w, c] = tensor.shape
   if (c !== 3) throw new Error('rgbToOklab expects 3-channel tensor')
   return withTensorData(tensor, (src) => {
@@ -36,6 +39,9 @@ export function rgbToOklab(tensor) {
 export function oklabToRgb(tensor) {
   if (tensor && typeof tensor.then === 'function') {
     return tensor.then(oklabToRgb)
+  }
+  if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape)) {
+    throw new TypeError('oklabToRgb requires a Tensor with a valid shape')
   }
   const [h, w, c] = tensor.shape
   if (c !== 3) throw new Error('oklabToRgb expects 3-channel tensor')
