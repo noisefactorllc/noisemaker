@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth/bitwise",
-  "sourceHash": "a7a1f7f1f5b5bb0114c830a1d9ba2f898d8cc1346a8ebf91f4738bb53e85698a",
+  "sourceHash": "860df9e4ad3ca75ba1699baebda320ec7750aefac8cb947c5ee851dd62d2b7a9",
   "caseHash": "60d73e33f4fc02a7ac8ff91cec503927c84c4cd334d5023d614b01f7aec1d552",
   "resolution": [
     64,

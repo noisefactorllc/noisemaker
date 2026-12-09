@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/sobel",
-  "sourceHash": "1c7ef0b87e2230959475f058e8539015807d73af4d47d23a7be59b21aed3a092",
+  "sourceHash": "cc99044aa2aa7edaeb7b3c17e2888e22b4cadae0cc6cb2ba6f5d88eab541eae6",
   "caseHash": "5a8453d41a1664d2e486ae0c94a474bde0993a1242bb3a5d203a377eade5a674",
   "resolution": [
     64,
