@@ -715,13 +715,14 @@ export class WebGPUBackend extends Backend {
             for (const [id, data, format, gpuFormat] of specs) {
                 const existing = this.textures.get(id)
                 if (!existing || existing.width !== width || existing.height !== height) {
+                    const usage = GPUTextureUsage.TEXTURE_BINDING |
+                                  GPUTextureUsage.COPY_DST |
+                                  GPUTextureUsage.RENDER_ATTACHMENT |
+                                  GPUTextureUsage.STORAGE_BINDING
                     const handle = device.createTexture({
                         size: { width, height, depthOrArrayLayers: 1 },
                         format: gpuFormat,
-                        usage: GPUTextureUsage.TEXTURE_BINDING |
-                               GPUTextureUsage.COPY_DST |
-                               GPUTextureUsage.RENDER_ATTACHMENT |
-                               GPUTextureUsage.STORAGE_BINDING
+                        usage
                     })
                     createdHandles.push(handle)
                     const view = handle.createView()
@@ -729,7 +730,7 @@ export class WebGPUBackend extends Backend {
                     staged.push({
                         id,
                         existing,
-                        entry: { handle, view, width, height, format, gpuFormat }
+                        entry: { handle, view, width, height, format, gpuFormat, usage }
                     })
                 } else {
                     inPlace.push({ handle: existing.handle, data, gpuFormat })
@@ -782,10 +783,11 @@ export class WebGPUBackend extends Backend {
 
         const existing = this.textures.get(id)
         if (!existing || existing.width !== width || existing.height !== height) {
+            const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
             const handle = device.createTexture({
                 size: [width, height],
                 format: 'rgba32float',
-                usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+                usage
             })
             let view
             try {
@@ -806,7 +808,7 @@ export class WebGPUBackend extends Backend {
             }
             if (existing) existing.handle.destroy()
             this.textures.set(id, {
-                handle, width, height, format: 'rgba32float', view
+                handle, width, height, format: 'rgba32float', gpuFormat: 'rgba32float', usage, view
             })
         } else {
             device.queue.writeTexture(
@@ -901,12 +903,13 @@ export class WebGPUBackend extends Backend {
 
         try {
             if (needsCreate) {
+                const usage = GPUTextureUsage.TEXTURE_BINDING |
+                              GPUTextureUsage.COPY_DST |
+                              GPUTextureUsage.RENDER_ATTACHMENT
                 newTexture = this.device.createTexture({
                     size: { width, height, depthOrArrayLayers: 1 },
                     format: 'rgba8unorm',
-                    usage: GPUTextureUsage.TEXTURE_BINDING |
-                           GPUTextureUsage.COPY_DST |
-                           GPUTextureUsage.RENDER_ATTACHMENT
+                    usage
                 })
 
                 const view = newTexture.createView()
@@ -918,6 +921,7 @@ export class WebGPUBackend extends Backend {
                     height,
                     format: 'rgba8',
                     gpuFormat: 'rgba8unorm',
+                    usage,
                     isExternal: true
                 }
             }
@@ -1031,6 +1035,7 @@ export class WebGPUBackend extends Backend {
                     height,
                     format: 'rgba16f',
                     gpuFormat: 'rgba16float',
+                    usage,
                     isExternal: true,
                     displayP3: { staging: newStaging, stagingView, stagingFormat }
                 }
@@ -1134,11 +1139,45 @@ export class WebGPUBackend extends Backend {
             return
         }
 
-        // Dimension-changing copies (persistent textures recreated at a new
-        // size) need a resample pass; copyTextureToTexture requires identical
-        // dimensions.
+        const srcFormat = srcTex.gpuFormat || this.resolveFormat(srcTex.format || 'rgba16float')
+        const dstFormat = dstTex.gpuFormat || this.resolveFormat(dstTex.format || 'rgba16float')
+        const srcUsage = typeof srcTex.usage === 'number'
+            ? srcTex.usage
+            : (typeof srcTex.handle?.usage === 'number' ? srcTex.handle.usage : 0)
+        const dstUsage = typeof dstTex.usage === 'number'
+            ? dstTex.usage
+            : (typeof dstTex.handle?.usage === 'number' ? dstTex.handle.usage : 0)
+        const hasUsageEnum = typeof GPUTextureUsage !== 'undefined'
+        const missingCopySrc = hasUsageEnum && srcUsage !== 0 && (srcUsage & GPUTextureUsage.COPY_SRC) === 0
+        const missingCopyDst = hasUsageEnum && dstUsage !== 0 && (dstUsage & GPUTextureUsage.COPY_DST) === 0
+
+        if (srcTex.is3D || dstTex.is3D) {
+            if (!srcTex.is3D || !dstTex.is3D ||
+                srcTex.width !== dstTex.width || srcTex.height !== dstTex.height ||
+                srcTex.depth !== dstTex.depth || srcFormat !== dstFormat ||
+                missingCopySrc || missingCopyDst) {
+                console.warn(
+                    `[copyTexture] Incompatible 3D texture copy: src=${srcId} (${srcTex.width}x${srcTex.height}x${srcTex.depth ?? 1} ${srcFormat}), ` +
+                    `dst=${dstId} (${dstTex.width}x${dstTex.height}x${dstTex.depth ?? 1} ${dstFormat})`
+                )
+                return
+            }
+            const commandEncoder = this.device.createCommandEncoder()
+            commandEncoder.copyTextureToTexture(
+                { texture: srcTex.handle },
+                { texture: dstTex.handle },
+                [srcTex.width, srcTex.height, srcTex.depth]
+            )
+            this.device.queue.submit([commandEncoder.finish()])
+            return
+        }
+
+        // Dimension-, format-, mip-, or usage-incompatible 2D copies need the
+        // resample pass; copyTextureToTexture requires identical size/format
+        // and COPY_SRC / COPY_DST usage flags.
         if (srcTex.width !== dstTex.width || srcTex.height !== dstTex.height ||
-            srcTex.mipLevels > 1 || dstTex.mipLevels > 1) {
+            srcTex.mipLevels > 1 || dstTex.mipLevels > 1 ||
+            srcFormat !== dstFormat || missingCopySrc || missingCopyDst) {
             this.copyTextureScaled(srcId, dstId)
             return
         }

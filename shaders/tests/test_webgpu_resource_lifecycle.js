@@ -886,6 +886,82 @@ test('executeRenderPass normalizes shorthand output format and honors pass.clear
     }
 })
 
+test('copyTexture falls back to copyTextureScaled on format/usage mismatch and copies full 3D depth', async () => {
+    const prevUsage = globalThis.GPUTextureUsage
+    globalThis.GPUTextureUsage = {
+        COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16
+    }
+    try {
+        const copyCalls = []
+        const resampleCalls = []
+        const device = {
+            addEventListener() {},
+            createTexture(desc) { return { desc, createView() { return {} }, destroy() {} } },
+            createCommandEncoder() {
+                return {
+                    copyTextureToTexture(src, dst, size) {
+                        copyCalls.push({ srcFmt: src.texture.desc.format, dstFmt: dst.texture.desc.format, size })
+                    },
+                    finish() { return {} }
+                }
+            },
+            queue: { submit() {}, writeTexture() {} }
+        }
+        const backend = new WebGPUBackend(device, null)
+        backend.copyTextureScaled = (src, dst) => resampleCalls.push([src, dst])
+
+        // 1. Matching 2D size, format, and COPY_SRC/COPY_DST uses direct copyTextureToTexture
+        backend.createTexture('a2d', { width: 64, height: 64, format: 'rgba16f' })
+        backend.createTexture('b2d', { width: 64, height: 64, format: 'rgba16f' })
+        backend.copyTexture('a2d', 'b2d')
+        assertEqual(copyCalls.length, 1, 'compatible 2D copy must use direct copyTextureToTexture')
+        assertEqual(JSON.stringify(copyCalls[0].size), '[64,64,1]', '2D direct copy extent must be [w, h, 1]')
+        assertEqual(resampleCalls.length, 0, 'compatible 2D copy must not resample')
+
+        // 2. Same-size 2D format mismatch routes to copyTextureScaled
+        backend.createTexture('src8', { width: 64, height: 64, format: 'rgba8' })
+        backend.createTexture('dst16', { width: 64, height: 64, format: 'rgba16f' })
+        backend.copyTexture('src8', 'dst16')
+        assertEqual(copyCalls.length, 1, 'format mismatch must not call copyTextureToTexture')
+        assertEqual(JSON.stringify(resampleCalls[0]), '["src8","dst16"]', 'format mismatch must route to copyTextureScaled')
+
+        // 3. Same-size, same-format 2D source lacking COPY_SRC routes to copyTextureScaled
+        backend.createTexture('noCopySrc', { width: 64, height: 64, format: 'rgba16f', usage: ['render', 'sample'] })
+        backend.copyTexture('noCopySrc', 'dst16')
+        assertEqual(copyCalls.length, 1, 'missing COPY_SRC must not call copyTextureToTexture')
+        assertEqual(JSON.stringify(resampleCalls[1]), '["noCopySrc","dst16"]', 'missing COPY_SRC must route to copyTextureScaled')
+
+        // 4. Same-size, same-format 2D destination lacking COPY_DST routes to copyTextureScaled
+        backend.createTexture('noCopyDst', { width: 64, height: 64, format: 'rgba16f', usage: ['render', 'sample'] })
+        backend.copyTexture('a2d', 'noCopyDst')
+        assertEqual(copyCalls.length, 1, 'missing COPY_DST must not call copyTextureToTexture')
+        assertEqual(JSON.stringify(resampleCalls[2]), '["a2d","noCopyDst"]', 'missing COPY_DST must route to copyTextureScaled')
+
+        // 5. Data texture uploaded without COPY_SRC routes to copyTextureScaled
+        backend.uploadDataTexture('dataSrc', new Float32Array(64 * 64 * 4), 64, 64)
+        backend.createTexture('dst32', { width: 64, height: 64, format: 'rgba32f' })
+        backend.copyTexture('dataSrc', 'dst32')
+        assertEqual(copyCalls.length, 1, 'uploadDataTexture without COPY_SRC must not call copyTextureToTexture')
+        assertEqual(JSON.stringify(resampleCalls[3]), '["dataSrc","dst32"]', 'uploadDataTexture must route to copyTextureScaled')
+
+        // 6. Matching 3D textures copy full depth extent
+        backend.createTexture3D('volA', { width: 16, height: 16, depth: 16, format: 'rgba16f' })
+        backend.createTexture3D('volB', { width: 16, height: 16, depth: 16, format: 'rgba16f' })
+        backend.copyTexture('volA', 'volB')
+        assertEqual(copyCalls.length, 2, 'matching 3D textures must use direct copyTextureToTexture')
+        assertEqual(JSON.stringify(copyCalls[1].size), '[16,16,16]', '3D copy extent must include full depth')
+
+        // 7. Mismatched 3D depth or format skips invalid copyTextureToTexture without calling 2D copyTextureScaled
+        backend.createTexture3D('volSmall', { width: 16, height: 16, depth: 8, format: 'rgba16f' })
+        backend.copyTexture('volA', 'volSmall')
+        assertEqual(copyCalls.length, 2, 'depth-mismatched 3D copy must not call copyTextureToTexture')
+        assertEqual(resampleCalls.length, 4, 'mismatched 3D copy must not call 2D copyTextureScaled')
+    } finally {
+        if (prevUsage === undefined) delete globalThis.GPUTextureUsage
+        else globalThis.GPUTextureUsage = prevUsage
+    }
+})
+
 async function runTests() {
     console.log('\n=== Running WebGPU Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {
