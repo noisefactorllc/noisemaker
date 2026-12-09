@@ -239,7 +239,7 @@ export class WebGL2Backend extends Backend {
         this._vec2Buf = new Float32Array(2)
         this._vec3Buf = new Float32Array(3)
         this._vec4Buf = new Float32Array(4)
-        this._mergedUniforms = {}
+        this._mergedUniforms = Object.create(null)
         this._mergedUniformKeys = []
         this._packedUniformBuffer = new ArrayBuffer(512)
         this._packedUniformView = new DataView(this._packedUniformBuffer)
@@ -2052,32 +2052,58 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const gl = this.gl
         const tex = this.textures.get(id)
         if (!tex?.mipmaps) return
-        if (!this._sceneMipReadFbo) {
-            this._sceneMipReadFbo = gl.createFramebuffer()
-            this._sceneMipDrawFbo = gl.createFramebuffer()
+        if (!this._sceneMipReadFbo || !this._sceneMipDrawFbo) {
+            const createdRead = !this._sceneMipReadFbo
+            const readFbo = this._sceneMipReadFbo || gl.createFramebuffer()
+            if (!readFbo) {
+                throw new Error('Failed to create scene mipmap read framebuffer')
+            }
+            let drawFbo = this._sceneMipDrawFbo
+            if (!drawFbo) {
+                try {
+                    drawFbo = gl.createFramebuffer()
+                    if (!drawFbo) {
+                        throw new Error('Failed to create scene mipmap draw framebuffer')
+                    }
+                } catch (err) {
+                    if (createdRead) gl.deleteFramebuffer(readFbo)
+                    throw err
+                }
+            }
+            this._sceneMipReadFbo = readFbo
+            this._sceneMipDrawFbo = drawFbo
         }
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._sceneMipReadFbo)
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._sceneMipDrawFbo)
-        const faces = tex.cube ? faceCount : 1
-        for (let offset = 0; offset < faces; offset++) {
-            const target = tex.cube
-                ? gl.TEXTURE_CUBE_MAP_POSITIVE_X + (firstFace + offset) % 6
-                : gl.TEXTURE_2D
-            for (let level = 1; level < tex.mipLevels; level++) {
-                gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
-                    target, tex.handle, level - 1)
-                gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
-                    target, tex.handle, level)
-                gl.blitFramebuffer(0, 0,
-                    mipLevelSize(tex.width, level - 1), mipLevelSize(tex.height, level - 1),
-                    0, 0, mipLevelSize(tex.width, level), mipLevelSize(tex.height, level),
-                    gl.COLOR_BUFFER_BIT, gl.LINEAR)
+        try {
+            const baseFace = Number.isFinite(firstFace) ? Math.trunc(firstFace) : 0
+            const faces = tex.cube ? faceCount : 1
+            for (let offset = 0; offset < faces; offset++) {
+                const faceIndex = (((baseFace + offset) % 6) + 6) % 6
+                const target = tex.cube
+                    ? gl.TEXTURE_CUBE_MAP_POSITIVE_X + faceIndex
+                    : gl.TEXTURE_2D
+                for (let level = 1; level < tex.mipLevels; level++) {
+                    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+                        target, tex.handle, level - 1)
+                    gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+                        target, tex.handle, level)
+                    gl.blitFramebuffer(0, 0,
+                        mipLevelSize(tex.width, level - 1), mipLevelSize(tex.height, level - 1),
+                        0, 0, mipLevelSize(tex.width, level), mipLevelSize(tex.height, level),
+                        gl.COLOR_BUFFER_BIT, gl.LINEAR)
+                }
             }
+        } finally {
+            try {
+                gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0)
+                gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0)
+            } catch {
+                // Best-effort detach before restoring default framebuffer bindings
+            }
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
         }
-        gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0)
-        gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0)
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
     }
 
     /**
@@ -2091,10 +2117,18 @@ ${MEDIA_DISPLAY_P3_GLSL}
     _programCacheKey(vsSource, source, usingDefaultVertex, uniformLayout) {
         let layoutKey = ''
         if (uniformLayout) {
-            const normalized = this.normalizePackedUniformLayout(uniformLayout)
-            layoutKey = '1:' + normalized
-                .map(entry => `${entry.name}:${entry.slot}:${entry.components}`)
-                .join(',')
+            if (!Array.isArray(uniformLayout) && uniformLayout.type === 'byte' && Array.isArray(uniformLayout.layout)) {
+                const structSize = uniformLayout.layout.structSize || uniformLayout.structSize || 0
+                layoutKey = `2:${structSize}:` + uniformLayout.layout
+                    .filter(entry => entry && typeof entry === 'object')
+                    .map(entry => `${entry.name}:${entry.offset}:${entry.size}:${entry.type ?? ''}:${entry.baseType ?? ''}:${entry.components ?? ''}`)
+                    .join(',')
+            } else {
+                const normalized = this.normalizePackedUniformLayout(uniformLayout)
+                layoutKey = '1:' + normalized
+                    .map(entry => `${entry.name}:${entry.slot}:${entry.components}`)
+                    .join(',')
+            }
         }
         return `${usingDefaultVertex ? '1' : '0'}\0${layoutKey}\0${vsSource}\0${source}`
     }
@@ -2166,9 +2200,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
     async compileProgram(id, spec) {
         const gl = this.gl
+        const programSpec = spec && typeof spec === 'object' ? spec : {}
 
         // Check for missing shader source
-        const rawSource = spec.source || spec.glsl || spec.fragment
+        const rawSource = programSpec.source || programSpec.glsl || programSpec.fragment
         if (!rawSource) {
             throw new ShaderDiagnostic({
                 code: 'ERR_SHADER_MISSING',
@@ -2180,28 +2215,28 @@ ${MEDIA_DISPLAY_P3_GLSL}
         }
 
         // Inject defines
-        const source = this.injectDefines(rawSource, spec.defines || {})
+        const source = this.injectDefines(rawSource, programSpec.defines || {})
 
         // Compile vertex shader
-        const rawVertex = spec.vertex && Object.keys(spec.defines || {}).length
-            ? this.injectDefines(spec.vertex, spec.defines)
-            : spec.vertex
+        const rawVertex = programSpec.vertex && Object.keys(programSpec.defines || {}).length
+            ? this.injectDefines(programSpec.vertex, programSpec.defines)
+            : programSpec.vertex
         const vsSource = rawVertex ? injectVertexClipGLSL(rawVertex) : DEFAULT_VERTEX_SHADER
-        const usingDefaultVertex = !spec.vertex
-        const cacheKey = this._programCacheKey(vsSource, source, usingDefaultVertex, spec.uniformLayout)
+        const usingDefaultVertex = !programSpec.vertex
+        const cacheKey = this._programCacheKey(vsSource, source, usingDefaultVertex, programSpec.uniformLayout)
         const contextLive = !this.isContextLost && !gl.isContextLost?.()
 
         if (contextLive) {
             const existing = this.programs.get(id)
             if (existing && existing.handle && existing._cacheKey === cacheKey) {
-                this._refreshProgramUniformLayouts(existing, spec.uniformLayout)
+                this._refreshProgramUniformLayouts(existing, programSpec.uniformLayout)
                 this.glErrorCheckFrames = GL_ERROR_CHECK_FRAMES
                 this._glCheckThisFrame = true
                 return existing
             }
             const cached = this._takeCachedProgram(cacheKey)
             if (cached) {
-                this._refreshProgramUniformLayouts(cached, spec.uniformLayout)
+                this._refreshProgramUniformLayouts(cached, programSpec.uniformLayout)
                 this.programs.set(id, cached)
                 if (existing && existing !== cached && !this._retainedPrograms?.has(existing)) {
                     this.releaseProgram(existing)
@@ -2225,6 +2260,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
             // Link program
             program = gl.createProgram()
+            if (program === null) {
+                throw new Error(`Failed to create WebGL2 program '${id}'`)
+            }
             gl.attachShader(program, vertShader)
             gl.attachShader(program, fragShader)
 
@@ -2254,7 +2292,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
             // Extract uniforms and attribute locations
             const uniforms = this.extractUniforms(program)
-            uniformBlocks = this.extractUniformBlocks(program, spec)
+            uniformBlocks = this.extractUniformBlocks(program, programSpec)
             const attributes = {
                 a_position: gl.getAttribLocation(program, 'a_position'),
                 aPosition: gl.getAttribLocation(program, 'aPosition')
@@ -2368,7 +2406,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
     extractUniforms(program) {
         const gl = this.gl
-        const uniforms = {}
+        const uniforms = Object.create(null)
         const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS)
 
         for (let i = 0; i < count; i++) {
@@ -2508,10 +2546,12 @@ ${MEDIA_DISPLAY_P3_GLSL}
     }
 
     normalizePackedUniformLayout(layout) {
-        if (Array.isArray(layout)) return layout
+        if (Array.isArray(layout)) return layout.filter(entry => entry && typeof entry === 'object')
+        if (!layout || typeof layout !== 'object') return []
 
         const layoutArray = []
-        for (const [name, spec] of Object.entries(layout || {})) {
+        for (const [name, spec] of Object.entries(layout)) {
+            if (!spec || typeof spec !== 'object') continue
             layoutArray.push({ name, slot: spec.slot, components: spec.components })
         }
         return layoutArray
@@ -3018,7 +3058,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
             )
 
             // Bind sampler uniform
-            const uniform = program.uniforms[samplerName]
+            const programUniforms = program?.uniforms && typeof program.uniforms === 'object' ? program.uniforms : null
+            const uniform = programUniforms && Object.hasOwn(programUniforms, samplerName) ? programUniforms[samplerName] : null
             if (uniform) {
                 gl.uniform1i(uniform.location, unit)
             }
@@ -3029,21 +3070,24 @@ ${MEDIA_DISPLAY_P3_GLSL}
         // A declared sampler that the pass lists no input for gets the default
         // texture (transparent black), as WebGPU binds its dummy texture. Left
         // alone it would keep unit 0 and sample the first input instead.
-        for (const name in program.uniforms) {
-            if (name in inputs || name.endsWith(']')) continue
-            const uniform = program.uniforms[name]
-            if (uniform.type !== gl.SAMPLER_2D || uniform.size !== 1) continue
-            if (unit >= this.maxTextureUnits) break
-            gl.activeTexture(gl.TEXTURE0 + unit)
-            gl.bindTexture(gl.TEXTURE_2D, this.defaultTexture)
-            gl.uniform1i(uniform.location, unit)
-            unit++
+        if (program?.uniforms && typeof program.uniforms === 'object') {
+            for (const name of Object.keys(program.uniforms)) {
+                if (Object.hasOwn(inputs, name) || name.endsWith(']')) continue
+                const uniform = program.uniforms[name]
+                if (uniform.type !== gl.SAMPLER_2D || uniform.size !== 1) continue
+                if (unit >= this.maxTextureUnits) break
+                gl.activeTexture(gl.TEXTURE0 + unit)
+                gl.bindTexture(gl.TEXTURE_2D, this.defaultTexture)
+                gl.uniform1i(uniform.location, unit)
+                unit++
+            }
         }
     }
 
     bindUniforms(pass, program, state) {
         const gl = this.gl
-        const programUniforms = program.uniforms
+        const programUniforms = program?.uniforms && typeof program.uniforms === 'object' ? program.uniforms : null
+        if (!programUniforms) return
         // A scene pass gives a typed array for a vector uniform (see _setUniform).
         const typedVectors = state.scenePasses === true
         // Under the legacy 1.x edition on WebGL2, non-conditional int uniforms
@@ -3053,12 +3097,12 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
         // Bind pass uniforms first (from DSL/effect defaults, includes resolved oscillators)
         if (pass.uniforms) {
-            for (const name in pass.uniforms) {
-                const uniform = programUniforms[name]
+            for (const name of Object.keys(pass.uniforms)) {
+                const uniform = Object.hasOwn(programUniforms, name) ? programUniforms[name] : null
                 if (!uniform) continue
                 const value = pass.uniforms[name]
                 if (value === undefined || value === null) continue
-                const truncateInt = legacy1x && !pass.uniformSpecs?.[name]?.legacyRound
+                const truncateInt = legacy1x && !(pass.uniformSpecs && Object.hasOwn(pass.uniformSpecs, name) && pass.uniformSpecs[name]?.legacyRound)
                 this._setUniform(gl, uniform, value, typedVectors, truncateInt)
             }
         }
@@ -3066,10 +3110,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
         // Then bind globalUniforms (time, resolution, etc.) but SKIP any already in pass.uniforms
         // Pass uniforms take precedence because they contain resolved automation values (oscillators, midi, audio)
         if (state.globalUniforms) {
-            for (const name in state.globalUniforms) {
+            for (const name of Object.keys(state.globalUniforms)) {
                 // Skip if pass.uniforms already set this - pass.uniforms has the resolved oscillator value
-                if (pass.uniforms && name in pass.uniforms) continue
-                const uniform = programUniforms[name]
+                if (pass.uniforms && Object.hasOwn(pass.uniforms, name)) continue
+                const uniform = Object.hasOwn(programUniforms, name) ? programUniforms[name] : null
                 if (!uniform) continue
                 const value = state.globalUniforms[name]
                 if (value === undefined || value === null) continue
@@ -3091,7 +3135,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         mergedKeys.length = 0
 
         if (pass.uniforms) {
-            for (const key in pass.uniforms) {
+            for (const key of Object.keys(pass.uniforms)) {
                 const val = pass.uniforms[key]
                 if (val !== undefined) {
                     merged[key] = val
@@ -3101,8 +3145,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
         }
 
         if (state.globalUniforms) {
-            for (const key in state.globalUniforms) {
-                if (pass.uniforms && key in pass.uniforms) continue
+            for (const key of Object.keys(state.globalUniforms)) {
+                if (pass.uniforms && Object.hasOwn(pass.uniforms, key)) continue
                 const val = state.globalUniforms[key]
                 if (val !== undefined) {
                     if (merged[key] === undefined) {
@@ -3123,9 +3167,15 @@ ${MEDIA_DISPLAY_P3_GLSL}
     }
 
     _resolveUniformAlias(name, uniforms) {
-        if (uniforms[name] !== undefined) return uniforms[name]
-        if (name === 'width' && uniforms.resolution) return uniforms.resolution[0]
-        if (name === 'height' && uniforms.resolution) return uniforms.resolution[1]
+        if (uniforms && typeof uniforms === 'object' && Object.hasOwn(uniforms, name) && uniforms[name] !== undefined) {
+            return uniforms[name]
+        }
+        if (name === 'width' && uniforms && typeof uniforms === 'object' && Object.hasOwn(uniforms, 'resolution') && uniforms.resolution) {
+            return uniforms.resolution[0]
+        }
+        if (name === 'height' && uniforms && typeof uniforms === 'object' && Object.hasOwn(uniforms, 'resolution') && uniforms.resolution) {
+            return uniforms.resolution[1]
+        }
         if (name === 'channels') return 4.0
         return undefined
     }
@@ -3514,7 +3564,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
      * @param {object} [options]
      * @param {string|null} [options.gamut] - The program's gamut directive: 'p3' skips the sRGB clamp on a Display P3 canvas
      */
-    present(textureId, { gamut = null } = {}) {
+    present(textureId, options = {}) {
+        const { gamut = null } = options && typeof options === 'object' ? options : {}
         const gl = this.gl
         const tex = this.textures.get(textureId)
         if (!tex || !this.presentProgram || !this.fullscreenVAO) {
@@ -3531,7 +3582,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             const unclamped = gamut === 'p3'
             const key = unclamped ? 'unclamped' : 'clamped'
             this._displayP3PresentPrograms ??= {}
-            if (!(key in this._displayP3PresentPrograms)) {
+            if (!Object.hasOwn(this._displayP3PresentPrograms, key)) {
                 let failure = null
                 try {
                     this._displayP3PresentPrograms[key] = this.createDisplayP3PresentProgram({ unclamped })
@@ -3666,8 +3717,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
         if (this._sceneMipReadFbo) {
             gl.deleteFramebuffer(this._sceneMipReadFbo)
-            gl.deleteFramebuffer(this._sceneMipDrawFbo)
             this._sceneMipReadFbo = null
+        }
+
+        if (this._sceneMipDrawFbo) {
+            gl.deleteFramebuffer(this._sceneMipDrawFbo)
             this._sceneMipDrawFbo = null
         }
 

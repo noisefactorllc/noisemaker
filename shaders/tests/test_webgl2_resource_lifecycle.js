@@ -53,6 +53,7 @@ function createTrackingGL(options = {}) {
         onCreateTexture = null,
         onCreateFramebuffer = null,
         onCreateRenderbuffer = null,
+        onCreateProgram = null,
         getFramebufferBinding = null,
         activeUniformBlocks = 0,
         uniformBlockSizes = [],
@@ -129,7 +130,10 @@ function createTrackingGL(options = {}) {
             } else if (prop === 'deleteShader') {
                 value = (shader) => trackDelete('shaders', 'deleteShader', shader)
             } else if (prop === 'createProgram') {
-                value = () => trackCreate('programs', 'createProgram')
+                value = () => {
+                    if (onCreateProgram && onCreateProgram() === null) return null
+                    return trackCreate('programs', 'createProgram')
+                }
             } else if (prop === 'deleteProgram') {
                 value = (program) => trackDelete('programs', 'deleteProgram', program)
             } else if (prop === 'createBuffer') {
@@ -2260,6 +2264,172 @@ test('resolveBlendFactor and resolveFormat ignore Object.prototype keys (GAP-231
     assertEqual(backend.resolveBlendFactor('one-minus-src-alpha'), gl.ONE_MINUS_SRC_ALPHA, 'valid lowercase blend factor')
     assertEqual(backend.resolveFormat('rgba16float').internalFormat, gl.RGBA16F, 'valid format alias')
     backend.destroy()
+})
+
+test('_programCacheKey separates byte-form layouts and normalizePackedUniformLayout guards null entries (GAP-280)', () => {
+    const { gl } = createTrackingGL()
+    const backend = new WebGL2Backend(gl, null)
+
+    const layoutA = { type: 'byte', layout: [{ name: 'a', offset: 0, size: 4, type: 'f32' }] }
+    const layoutB = { type: 'byte', layout: [{ name: 'b', offset: 0, size: 16, type: 'vec4f' }] }
+    const layoutA2 = { type: 'byte', layout: [{ name: 'a', offset: 0, size: 4, type: 'f32' }] }
+    const layoutAComponents = { type: 'byte', layout: [{ name: 'a', offset: 0, size: 4, type: 'f32', components: 2 }] }
+
+    const kA = backend._programCacheKey('vs', 'fs', true, layoutA)
+    const kB = backend._programCacheKey('vs', 'fs', true, layoutB)
+    const kA2 = backend._programCacheKey('vs', 'fs', true, layoutA2)
+    const kAComp = backend._programCacheKey('vs', 'fs', true, layoutAComponents)
+
+    assert(kA !== kB, 'distinct byte-form uniform layouts must produce distinct _programCacheKey values')
+    assertEqual(kA, kA2, 'identical byte-form uniform layouts must produce identical _programCacheKey values')
+    assert(kA !== kAComp, 'byte-form uniform layouts differing in components must produce distinct keys')
+
+    const normalized = backend.normalizePackedUniformLayout({ a: null, b: undefined, c: { slot: 1, components: 'xy' } })
+    assertEqual(normalized.length, 1, 'normalizePackedUniformLayout skips null/undefined entries')
+    assertEqual(normalized[0].name, 'c', 'valid entry survives null filtering')
+    assertEqual(normalized[0].slot, 1, 'valid entry keeps slot')
+    assertEqual(backend.normalizePackedUniformLayout([null, { name: 'x', slot: 0, components: 'x' }]).length, 1, 'array form skips null entries')
+
+    backend.destroy()
+})
+
+test('generateSceneSpecularMipmaps allocates FBOs atomically, normalizes firstFace, and unbinds in finally (GAP-280)', () => {
+    // 1. Failing second FBO creation must clean up the first FBO and allow retry
+    let failSecondFbo = true
+    let createCount = 0
+    const { gl: gl1, live: live1, doubleDeletes: dd1 } = createTrackingGL({
+        onCreateFramebuffer() {
+            createCount++
+            if (failSecondFbo && createCount === 2) {
+                throw new Error('draw FBO creation failed')
+            }
+        }
+    })
+    const backend1 = new WebGL2Backend(gl1, null)
+    backend1.textures.set('env', { handle: gl1.createTexture(), width: 8, height: 8, mipmaps: true, mipLevels: 2, cube: false })
+    let threw1 = false
+    try {
+        backend1.generateSceneSpecularMipmaps('env')
+    } catch (err) {
+        threw1 = err.message === 'draw FBO creation failed'
+    }
+    assert(threw1, 'second FBO failure must propagate')
+    assert(!backend1._sceneMipReadFbo && !backend1._sceneMipDrawFbo, 'failed atomic FBO allocation must not leave partial _sceneMipReadFbo')
+    assertEqual(live1.framebuffers.size, 0, 'failed atomic FBO allocation must delete the read FBO with zero leaks')
+
+    // Retry once creation succeeds
+    failSecondFbo = false
+    backend1.generateSceneSpecularMipmaps('env')
+    assert(backend1._sceneMipReadFbo && backend1._sceneMipDrawFbo, 'retry after failed FBO creation must allocate both FBOs')
+    backend1.destroy()
+    assertAllReleased(live1, dd1, 'generateSceneSpecularMipmaps retry + destroy')
+
+    // 2. Failing framebufferTexture2D must still unbind READ_FRAMEBUFFER and DRAW_FRAMEBUFFER
+    let boundRead = 'unset'
+    let boundDraw = 'unset'
+    const { gl: gl2, live: live2, doubleDeletes: dd2 } = createTrackingGL({
+        onBindFramebuffer(target, fbo) {
+            if (target === gl2.READ_FRAMEBUFFER) boundRead = fbo
+            if (target === gl2.DRAW_FRAMEBUFFER) boundDraw = fbo
+        },
+        onFramebufferTexture2D() {
+            throw new Error('attach failed')
+        }
+    })
+    const backend2 = new WebGL2Backend(gl2, null)
+    backend2.textures.set('env', { handle: gl2.createTexture(), width: 8, height: 8, mipmaps: true, mipLevels: 2, cube: false })
+    let threw2 = false
+    try {
+        backend2.generateSceneSpecularMipmaps('env')
+    } catch (err) {
+        threw2 = err.message === 'attach failed'
+    }
+    assert(threw2, 'framebufferTexture2D error must propagate')
+    assertEqual(boundRead, null, 'READ_FRAMEBUFFER must be unbound to null in finally')
+    assertEqual(boundDraw, null, 'DRAW_FRAMEBUFFER must be unbound to null in finally')
+    backend2.destroy()
+    assertAllReleased(live2, dd2, 'generateSceneSpecularMipmaps attach failure + destroy')
+
+    // 3. Negative firstFace normalizes modulo 6 and destroy cleans up lone _sceneMipDrawFbo
+    const attachedTargets = []
+    const { gl: gl3, live: live3, doubleDeletes: dd3 } = createTrackingGL({
+        onFramebufferTexture2D(_target, _att, texTarget) {
+            if (texTarget !== gl3.TEXTURE_2D) attachedTargets.push(texTarget)
+        }
+    })
+    const backend3 = new WebGL2Backend(gl3, null)
+    backend3.textures.set('cubeEnv', { handle: gl3.createTexture(), width: 8, height: 8, mipmaps: true, mipLevels: 2, cube: true })
+    backend3.generateSceneSpecularMipmaps('cubeEnv', -1, 1)
+    assert(attachedTargets.length > 0, 'cube mip generation must attach cube faces')
+    for (const t of attachedTargets) {
+        assertEqual(t, gl3.TEXTURE_CUBE_MAP_POSITIVE_X + 5, 'negative firstFace=-1 must wrap modulo 6 to face 5')
+    }
+    // Simulate a lone draw FBO without a read FBO on a fresh backend to confirm independent destroy cleanup
+    backend3.destroy()
+    const backend4 = new WebGL2Backend(gl3, null)
+    const orphanDraw = gl3.createFramebuffer()
+    backend4._sceneMipReadFbo = null
+    backend4._sceneMipDrawFbo = orphanDraw
+    backend4.destroy()
+    assertEqual(backend4._sceneMipDrawFbo, null, 'destroy() must delete _sceneMipDrawFbo even when _sceneMipReadFbo is null')
+    assertAllReleased(live3, dd3, 'generateSceneSpecularMipmaps cube wrap + independent destroy')
+})
+
+test('compileProgram guards null spec and null createProgram, present guards null options, and uniform lookups isolate Object.prototype (GAP-280)', async () => {
+    let returnNullProgram = false
+    const { gl, live, doubleDeletes } = createTrackingGL({
+        onCreateProgram: () => (returnNullProgram ? null : undefined)
+    })
+    const backend = new WebGL2Backend(gl, null)
+
+    for (const badSpec of [null, undefined, 123]) {
+        let caught = null
+        try {
+            await backend.compileProgram('null_spec', badSpec)
+        } catch (err) {
+            caught = err
+        }
+        assert(caught !== null, `compileProgram must throw for ${String(badSpec)}`)
+        assertEqual(caught.code, 'ERR_SHADER_MISSING', `compileProgram(${String(badSpec)}) must throw ERR_SHADER_MISSING`)
+    }
+
+    // gl.createProgram() returning null must clean up both compiled shaders and fail cleanly
+    returnNullProgram = true
+    let createNullErr = null
+    try {
+        await backend.compileProgram('create_null', { fragment: '#version 300 es\nvoid main() {}' })
+    } catch (err) {
+        createNullErr = err
+    } finally {
+        returnNullProgram = false
+    }
+    assert(createNullErr !== null, 'null gl.createProgram() must throw')
+    assertEqual(live.shaders.size, 0, 'null gl.createProgram() must delete both vertShader and fragShader')
+
+    // present(id, null) must not throw TypeError destructuring options
+    backend.present('missing_tex', null)
+
+    // Uniform lookups and extractUniforms must isolate Object.prototype keys
+    assertEqual(backend._resolveUniformAlias('toString', {}), undefined, '_resolveUniformAlias must ignore Object.prototype.toString')
+    assertEqual(backend._resolveUniformAlias('constructor', {}), undefined, '_resolveUniformAlias must ignore Object.prototype.constructor')
+    assertEqual(backend._resolveUniformAlias('valueOf', { valueOf: 7 }), 7, '_resolveUniformAlias must still return own properties')
+
+    const compiled = await backend.compileProgram('proto_test', { fragment: '#version 300 es\nvoid main() {}' })
+    assertEqual(Object.getPrototypeOf(compiled.uniforms), null, 'extractUniforms must return a null-prototype dictionary')
+
+    // bindTextures / bindUniforms / bindUniformBlocks must not throw or leak on prototype-named keys
+    backend.bindTextures(
+        { inputs: { toString: 'missing' } },
+        { uniforms: { valueOf: { location: 0, type: gl.SAMPLER_2D, size: 1 } } },
+        { globalTextures: {}, readSurfaces: {} }
+    )
+    backend.bindUniforms(
+        { uniforms: {} },
+        { uniforms: { toString: { location: 1, type: gl.FLOAT, size: 1 } } },
+        { globalUniforms: { toString: 3.5 } }
+    )
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'GAP-280 compileProgram/present/uniform isolation')
 })
 
 async function runTests() {
