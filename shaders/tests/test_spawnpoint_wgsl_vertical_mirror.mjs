@@ -69,7 +69,7 @@ camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
 solid()
   .subchain(name: "life", id: "zxnr") {
     .pointsEmit(
-      stateSize: x64,
+      stateSize: x256,
       layout: center,
       seed: 11,
       attrition: 2.26
