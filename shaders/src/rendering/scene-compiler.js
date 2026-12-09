@@ -206,6 +206,18 @@ function locOf(node) {
     return { line: loc?.line ?? 0, col: loc?.col ?? 0 }
 }
 
+function formatValueSafely(value) {
+    try {
+        return String(value)
+    } catch {
+        try {
+            return JSON.stringify(value) ?? '[unprintable]'
+        } catch {
+            return '[unprintable]'
+        }
+    }
+}
+
 function sceneError(message, node) {
     const { line, col } = locOf(node)
     return new SyntaxError(`${message} at line ${line} col ${col}`)
@@ -260,6 +272,7 @@ const DESCRIPTOR_DISCRIMINANT = Object.freeze(Object.assign(Object.create(null),
  */
 export function isAnimationDescriptor(value) {
     if (value === null || typeof value !== 'object') return false
+    if (typeof value.type !== 'string') return false
     if (value.type === 'Midi' && Number.isFinite(value.zone)) return true
     if (!Object.hasOwn(DESCRIPTOR_DISCRIMINANT, value.type)) return false
     const discriminant = DESCRIPTOR_DISCRIMINANT[value.type]
@@ -419,7 +432,7 @@ function litValue(node, anchor) {
             for (const [key, val] of Object.entries(node.properties)) {
                 out[key] = litValue(val, here)
             }
-            const impostor = Object.hasOwn(out, 'type') && Object.hasOwn(DESCRIPTOR_FUNCTION, out.type)
+            const impostor = Object.hasOwn(out, 'type') && typeof out.type === 'string' && Object.hasOwn(DESCRIPTOR_FUNCTION, out.type)
                 ? DESCRIPTOR_FUNCTION[out.type]
                 : undefined
             if (impostor) {
@@ -770,7 +783,7 @@ function buildLight(call) {
     const type = kw(call, 'type') ?? 'directional'
     if (!LIGHT_TYPES.has(type)) {
         throw sceneError(
-            `Unknown light type '${type}'${expected(LIGHT_TYPES)}`,
+            `Unknown light type '${formatValueSafely(type)}'${expected(LIGHT_TYPES)}`,
             located(call.kwargs?.type, call)
         )
     }
@@ -855,7 +868,7 @@ function volumeMode(call) {
     if (value === undefined) return DEFAULT_VOLUME_MODE
     if (typeof value !== 'string' || !VOLUME_MODES.includes(value)) {
         throw sceneError(
-            `Unknown volume mode '${value}' (expected: ${VOLUME_MODES.join(', ')})`,
+            `Unknown volume mode '${formatValueSafely(value)}' (expected: ${VOLUME_MODES.join(', ')})`,
             located(call.kwargs?.mode, call)
         )
     }
@@ -1088,7 +1101,7 @@ function walkNode(
         const meshType = litValue(meshArgs[0], head)
         if (!MESH_TYPES.has(meshType)) {
             throw sceneError(
-                `Unknown mesh type '${meshType}'${expected(MESH_TYPES)}`,
+                `Unknown mesh type '${formatValueSafely(meshType)}'${expected(MESH_TYPES)}`,
                 located(meshArgs[0], head)
             )
         }

@@ -241,7 +241,7 @@ export function register(name, fn, defaults = {}) {
   if (typeof name !== "string" || name.trim().length === 0) {
     throw new TypeError("Effect name must be a non-empty string")
   }
-  if (RESERVED_EFFECT_NAMES.has(name)) {
+  if (RESERVED_EFFECT_NAMES.has(name) || Object.hasOwn(Object.prototype, name)) {
     throw new Error(`Effect name "${name}" is reserved`)
   }
   if (typeof fn !== "function") {

@@ -35,4 +35,29 @@ for (const badT of [NaN, Infinity, -Infinity, undefined, null, '0.5']) {
   )
 }
 
+// Keep the original cosine expression bit-identical when it has a finite angle.
+for (const [name, palette] of Object.entries(PALETTES)) {
+  for (const t of [-2.3, -0.1, 0, 0.125, 0.5, 1, Math.PI, 1e6, 1e20]) {
+    const legacy = [0, 1, 2].map(i =>
+      palette.offset[i] + palette.amp[i] * Math.cos(Math.PI * 2 * (palette.freq[i] * t * 0.875 + 0.0625 + palette.phase[i]))
+    )
+    assert.deepStrictEqual(samplePalette(name, t), legacy, `${name}: ${t}`)
+  }
+  for (const t of [1e308, -1e308, Number.MAX_VALUE, -Number.MAX_VALUE]) {
+    const rgb = samplePalette(name, t)
+    assert.strictEqual(rgb.length, 3)
+    assert.ok(rgb.every(Number.isFinite), `${name}: finite RGB for ${t}`)
+  }
+}
+
+for (const name of [Symbol('palette'), Object.create(null)]) {
+  assert.throws(
+    () => samplePalette(name, 0.5),
+    err => err.constructor === Error && /Unknown palette/.test(err.message)
+  )
+}
+for (const t of [Symbol('position'), Object.create(null)]) {
+  assert.throws(() => samplePalette('blueSkies', t), RangeError)
+}
+
 console.log('Palette tests passed')

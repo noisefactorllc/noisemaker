@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { compile, lex, parse } from '../src/lang/index.js'
 import { readFileSync } from 'node:fs'
 import { compileScene } from '../src/rendering/scene-compiler.js'
-import { registerStarterOps, validate, withStarterOps } from '../src/lang/validator.js'
+import { clamp, isStarterOp, registerStarterOps, validate, withStarterOps } from '../src/lang/validator.js'
 import { ops, registerOp, withOpsMap } from '../src/lang/ops.js'
 
 registerOp('synth.noise', {
@@ -1424,4 +1424,39 @@ test('bindArguments, hex color splat, and defaultFrom ignore Object.prototype ke
             })
         })
     })
+})
+
+test('withStarterOps rejects invalid inputs without changing the current set', 'search synth', () => {
+    let called = false
+    assert.throws(() => withStarterOps(null, () => {
+        called = true
+        return isStarterOp('synth.noise')
+    }), /starter ops must be a Set/i)
+    assert.equal(called, false)
+    assert.throws(() => withStarterOps(new Set(), null), /callback must be a function/i)
+    assert.equal(isStarterOp('synth.noise'), true)
+})
+
+test('starter lookup skips non-string entries', 'search synth', () => {
+    withStarterOps(new Set(['foo', 123]), () => {
+        assert.equal(isStarterOp('synth.foo'), true)
+    })
+})
+
+test('validate handles malformed positional and keyword node types', 'search synth', () => {
+    for (const type of [Object.create(null), Symbol('type')]) {
+        const keyword = parse(lex('search synth\nnoise(scale: 1).write(o0)'))
+        keyword.plans[0].chain[0].kwargs.scale = { type }
+        assert.doesNotThrow(() => validate(keyword))
+        const positional = parse(lex('search synth\nnoise(1).write(o0)'))
+        positional.plans[0].chain[0].args[0] = { type }
+        assert.doesNotThrow(() => validate(positional))
+    }
+})
+
+test('numeric clamp leaves non-numeric values alone', 'search synth', () => {
+    for (const value of [Symbol('value'), Object.create(null)]) {
+        assert.strictEqual(clamp(value, 0, 1), value)
+    }
+    assert.strictEqual(clamp(2, 0, 1), 1)
 })

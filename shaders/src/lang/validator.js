@@ -47,6 +47,8 @@ const stateValues = new Set(['time','frame','mouse','resolution','seed','a','u1'
 let STARTER_OPS = new Set()
 
 export function withStarterOps(nextStarterOps, fn) {
+    if (!(nextStarterOps instanceof Set)) throw new TypeError('Starter ops must be a Set')
+    if (typeof fn !== 'function') throw new TypeError('Callback must be a function')
     const prev = STARTER_OPS
     STARTER_OPS = nextStarterOps
     try {
@@ -107,7 +109,7 @@ export function isStarterOp(name) {
         if (STARTER_OPS.has(canonical)) {
             // Look for any "X.canonical" in STARTER_OPS
             for (const op of STARTER_OPS) {
-                if (op.endsWith('.' + canonical)) {
+                if (typeof op === 'string' && op.endsWith('.' + canonical)) {
                     // A namespaced starter exists (e.g., basics.voronoi)
                     // Since our exact name (nm.voronoi) wasn't found, we're not a starter
                     return false
@@ -121,6 +123,7 @@ export function isStarterOp(name) {
 }
 
 export function clamp(value, min, max) {
+    if (typeof value !== 'number') return value
     if (typeof min === 'number' && value < min) return min
     if (typeof max === 'number' && value > max) return max
     return value
@@ -344,7 +347,8 @@ export function validate(ast, options = {}) {
         if (node.name) return node.name
         if (node.value) return String(node.value)
         // Debug: show what we got
-        return `[${node.type || 'unknown'}]`
+        const type = typeof node.type === 'string' ? node.type : 'unknown'
+        return `[${type || 'unknown'}]`
     }
     const plans = []
     const render = ast.render ? ast.render.name : null
@@ -1271,7 +1275,7 @@ export function validate(ast, options = {}) {
         if (node.type === 'Unary') {
             return withLiteralSource(node, {...node, arg: substitute(node.arg, resolving)})
         }
-        if (Object.hasOwn(AUTOMATION_FIELDS, node.type)) {
+        if (typeof node.type === 'string' && Object.hasOwn(AUTOMATION_FIELDS, node.type)) {
             const mapped = {...node}
             for (const field of AUTOMATION_FIELDS[node.type]) {
                 if (node[field] !== undefined) {
@@ -1885,7 +1889,7 @@ export function validate(ast, options = {}) {
         } else if (node.type === 'Member' && options.allowMember !== false) {
             const resolved = resolveEnum(node.path)
             value = resolved && resolved.type === 'Number' ? resolved.value : resolved
-        } else if (Object.hasOwn(AUTOMATION_FIELDS, node.type) && options.allowAutomation) {
+        } else if (typeof node.type === 'string' && Object.hasOwn(AUTOMATION_FIELDS, node.type) && options.allowAutomation) {
             const compiled = compileAutomationDescriptor(node, depth + 1)
             if (compiled?._invalid) options.onInvalid?.()
             return compiled
@@ -2879,7 +2883,7 @@ export function validate(ast, options = {}) {
                                     } else {
                                         value.push(arg.value)
                                     }
-                                } else if (Object.hasOwn(AUTOMATION_FIELDS, arg.type)) {
+                                } else if (typeof arg.type === 'string' && Object.hasOwn(AUTOMATION_FIELDS, arg.type)) {
                                     value.push(compileAutomationDescriptor(arg))
                                 } else {
                                     pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)

@@ -210,6 +210,10 @@ class EffectSelect extends HTMLElement {
         this._selectedIndex = -1
         this._focusedIndex = -1
         this._flatOptions = [] // Flat list for keyboard navigation
+        this._outsideClickDocument = null
+        this._handleOutsideClick = (event) => {
+            if (!this.contains(event.target)) this._closeDropdown()
+        }
 
         // Type-ahead search state (mimics native select behavior)
         this._searchString = ''
@@ -218,9 +222,20 @@ class EffectSelect extends HTMLElement {
     }
 
     connectedCallback() {
+        if (this._outsideClickDocument) return
         injectStyles()
         this._render()
         this._setupEventListeners()
+        this._renderDropdown()
+        this._updateDisplay()
+        this._outsideClickDocument = this.ownerDocument
+        this._outsideClickDocument.addEventListener('click', this._handleOutsideClick)
+    }
+
+    disconnectedCallback() {
+        this._outsideClickDocument?.removeEventListener('click', this._handleOutsideClick)
+        this._outsideClickDocument = null
+        this._closeDropdown()
     }
 
     static get observedAttributes() {
@@ -290,7 +305,7 @@ class EffectSelect extends HTMLElement {
     }
 
     _groupAndSortEffects() {
-        const grouped = {}
+        const grouped = Object.create(null)
         for (const effect of this._effects) {
             if (!grouped[effect.namespace]) {
                 grouped[effect.namespace] = []
@@ -377,11 +392,15 @@ class EffectSelect extends HTMLElement {
 
         const selectedEffect = this._flatOptions.find(opt => opt.value === this._value)
         if (selectedEffect) {
-            const displayName = camelToSpaceCase(selectedEffect.name)
+            const nameSpan = document.createElement('span')
+            nameSpan.className = 'es-trigger-name'
+            nameSpan.textContent = camelToSpaceCase(selectedEffect.name)
+            trigger.replaceChildren(nameSpan)
             if (selectedEffect.description) {
-                trigger.innerHTML = `<span class="es-trigger-name">${displayName}</span><span class="es-trigger-description">: ${selectedEffect.description}</span>`
-            } else {
-                trigger.innerHTML = `<span class="es-trigger-name">${displayName}</span>`
+                const descriptionSpan = document.createElement('span')
+                descriptionSpan.className = 'es-trigger-description'
+                descriptionSpan.textContent = `: ${selectedEffect.description}`
+                trigger.appendChild(descriptionSpan)
             }
         } else {
             trigger.textContent = 'Select effect...'
@@ -414,13 +433,6 @@ class EffectSelect extends HTMLElement {
             const option = e.target.closest('.es-option')
             if (option) {
                 this._selectOption(option.dataset.value)
-            }
-        })
-
-        // Close on outside click
-        document.addEventListener('click', (e) => {
-            if (!this.contains(e.target)) {
-                this._closeDropdown()
             }
         })
 
@@ -663,6 +675,7 @@ class EffectSelect extends HTMLElement {
 
     _clearFocus() {
         const dropdown = this.querySelector('.es-dropdown')
+        if (!dropdown) return
         dropdown.querySelectorAll('.es-option.focused').forEach(opt => {
             opt.classList.remove('focused')
         })

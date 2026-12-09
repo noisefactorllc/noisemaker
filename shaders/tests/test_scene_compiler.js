@@ -2105,4 +2105,25 @@ scene(
   assert.strictEqual(dagIr.camera.fov, 60)
 }
 
+// Objects in the scene are data even when their keys match JavaScript methods.
+{
+  const object = '{ toString: 1, valueOf: 1 }'
+  const entries = [
+    ['light(type: "point", pos: { type: ' + object + ' })', /pos must contain exactly 3 values/],
+    ['light(type: "point", intensity: { type: ' + object + ' })', /intensity/],
+    ['camera(pos: { type: ' + object + ' })', /pos must contain exactly 3 values/],
+    ['camera(fov: { type: ' + object + ' })', /fov/],
+    ['light(type: ' + object + ')', /Unknown light type/],
+    ['mesh(' + object + ')', /Unknown mesh type/],
+    ['volume(vol0, mode: ' + object + ')', /Unknown volume mode/],
+  ]
+  for (const [call, expected] of entries) {
+    assert.throws(
+      () => irFor('search synth\nscene(' + call + ').write(o0)'),
+      error => error instanceof SyntaxError && expected.test(error.message) && /line 2 col [1-9]\d*/.test(error.message),
+      call
+    )
+  }
+}
+
 console.log('Scene compiler tests passed')

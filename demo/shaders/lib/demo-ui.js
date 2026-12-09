@@ -126,7 +126,7 @@ export function createEffectDefCallback(getEffect) {
  */
 export function extractEffectNamesFromDsl(dsl, manifest) {
     const effects = []
-    if (!dsl || typeof dsl !== 'string') return effects
+    if (!dsl || typeof dsl !== 'string' || !manifest || typeof manifest !== 'object') return effects
 
     let tokens
     try {
@@ -165,7 +165,10 @@ export function extractEffectNamesFromDsl(dsl, manifest) {
 
     const seenIds = new Set()
     const addEffect = (name, namespaces) => {
-        const namespace = namespaces.find(ns => manifest[`${ns}/${name}`])
+        const namespace = namespaces.find(ns => {
+            const effectId = `${ns}/${name}`
+            return Object.hasOwn(manifest, effectId) && manifest[effectId]
+        })
         if (namespace === undefined) return
         const effectId = `${namespace}/${name}`
         if (seenIds.has(effectId)) return
@@ -1199,7 +1202,7 @@ export class UIController {
         if (Array.isArray(hex)) {
             return hex.slice(0, 3)
         }
-        const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex)
+        const result = typeof hex === 'string' && /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex)
         return result ? [
             parseInt(result[1], 16) / 255,
             parseInt(result[2], 16) / 255,
@@ -1449,7 +1452,7 @@ export class UIController {
             // Fallback to native select element
             this._effectSelect.innerHTML = ''
 
-            const grouped = {}
+            const grouped = Object.create(null)
             effects.forEach(effect => {
                 if (!grouped[effect.namespace]) {
                     grouped[effect.namespace] = []

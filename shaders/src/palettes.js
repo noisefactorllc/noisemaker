@@ -13,6 +13,14 @@ export const PALETTES = palettesData
 
 export default PALETTES
 
+function formatValueSafely(value) {
+  try {
+    return String(value)
+  } catch {
+    return '[unprintable]'
+  }
+}
+
 /**
  * Sample a palette at position t (0-1).
  * @param {string} name - Palette name (camelCase, e.g., "blueSkies")
@@ -21,13 +29,18 @@ export default PALETTES
  */
 export function samplePalette(name, t) {
   if (typeof name !== 'string' || !Object.hasOwn(PALETTES, name)) {
-    throw new Error(`Unknown palette ${name}`)
+    throw new Error(`Unknown palette ${formatValueSafely(name)}`)
   }
   if (typeof t !== 'number' || !Number.isFinite(t)) {
-    throw new RangeError(`Palette sample position t must be a finite number, got ${t}`)
+    throw new RangeError(`Palette sample position t must be a finite number, got ${formatValueSafely(t)}`)
   }
   const p = PALETTES[name]
-  return [0, 1, 2].map(i =>
-    p.offset[i] + p.amp[i] * Math.cos(TAU * (p.freq[i] * t * 0.875 + 0.0625 + p.phase[i]))
-  )
+  return [0, 1, 2].map(i => {
+    let angle = TAU * (p.freq[i] * t * 0.875 + 0.0625 + p.phase[i])
+    if (!Number.isFinite(angle)) {
+      const frequency = p.freq[i] * 0.875
+      angle = TAU * (frequency * (t % (1 / frequency)) + 0.0625 + p.phase[i])
+    }
+    return p.offset[i] + p.amp[i] * Math.cos(angle)
+  })
 }

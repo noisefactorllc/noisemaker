@@ -126,6 +126,7 @@ export function savePNG(tensor, filename = 'image.png') {
     canvas.height = h
     const ctx2d = canvas.getContext('2d', { willReadFrequently: true })
     const imgData = ctx2d.createImageData(w, h)
+    const grayscale = c === 1 || c === 2
     let useAlpha = false
     if (c > 3) {
       for (let i = 0; i < h * w; ++i) {
@@ -138,10 +139,11 @@ export function savePNG(tensor, filename = 'image.png') {
     for (let i = 0; i < h * w; ++i) {
       const idx = i * 4
       const src = i * c
-      imgData.data[idx] = Math.round((data[src] || 0) * 255)
-      imgData.data[idx + 1] = Math.round((data[src + 1] || 0) * 255)
-      imgData.data[idx + 2] = Math.round((data[src + 2] || 0) * 255)
-      const alpha = useAlpha ? data[src + 3] : 1
+      const red = Math.round((data[src] || 0) * 255)
+      imgData.data[idx] = red
+      imgData.data[idx + 1] = grayscale ? red : Math.round((data[src + 1] || 0) * 255)
+      imgData.data[idx + 2] = grayscale ? red : Math.round((data[src + 2] || 0) * 255)
+      const alpha = c === 2 ? data[src + 1] : useAlpha ? data[src + 3] : 1
       imgData.data[idx + 3] = Math.round(alpha * 255)
     }
     ctx2d.putImageData(imgData, 0, 0)

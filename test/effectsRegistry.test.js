@@ -88,7 +88,7 @@ assert.throws(() => register("   ", nullDefaults, {}), TypeError)
 assert.throws(() => register(null, nullDefaults, {}), TypeError)
 assert.throws(() => register("badDefaultsArr", nullDefaults, []), TypeError)
 assert.throws(() => register("badDefaultsPrim", nullDefaults, 42), TypeError)
-for (const reserved of ["__proto__", "constructor", "prototype", "list"]) {
+for (const reserved of ["__proto__", "constructor", "prototype", "list", "toString", "valueOf", "hasOwnProperty"]) {
   assert.throws(() => register(reserved, nullDefaults, {}), Error)
 }
 assert.strictEqual(EFFECTS.list, list)
