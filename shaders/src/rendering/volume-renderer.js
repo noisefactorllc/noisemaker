@@ -250,6 +250,12 @@ export class VolumeRenderer {
     const passes = variant.passes
     passes.length = 0
     if (!Array.isArray(volumeNodes) || volumeNodes.length === 0) return passes
+    if (!this.meshRenderer || typeof this.meshRenderer.getGeometry !== 'function') {
+      throw new TypeError('VolumeRenderer.buildVolumePasses requires a meshRenderer with getGeometry()')
+    }
+    if (!camera || typeof camera.getViewMatrix !== 'function' || typeof camera.getProjectionMatrix !== 'function') {
+      throw new TypeError('VolumeRenderer.buildVolumePasses requires a camera with getViewMatrix() and getProjectionMatrix()')
+    }
 
     const handle = this.meshRenderer.getGeometry('box', BOX_PARAMS)
     if (!handle) return passes

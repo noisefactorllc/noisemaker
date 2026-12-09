@@ -3066,4 +3066,58 @@ function recordingBackend() {
   assert.strictEqual(out[15], 1)
 }
 
+// GAP-320: MeshRenderer.getGeometry handles BigInt meshParams and non-string/Symbol meshType, and buildMeshPasses/buildVolumePasses validate camera and meshRenderer
+{
+  const meshRenderer = new MeshRenderer(null)
+  const volumeRenderer = new VolumeRenderer(meshRenderer)
+  const cam = new CameraNode()
+
+  const bigParams1 = { size: [1, 1, 1], tag: 1n }
+  const bigParams1Copy = { size: [1, 1, 1], tag: 1n }
+  const bigParams2 = { size: [1, 1, 1], tag: 2n }
+  const strParams = { size: [1, 1, 1], tag: '1n' }
+  const hBig1 = meshRenderer.getGeometry('box', bigParams1)
+  const hBig1Copy = meshRenderer.getGeometry('box', bigParams1Copy)
+  const hBig2 = meshRenderer.getGeometry('box', bigParams2)
+  const hStr = meshRenderer.getGeometry('box', strParams)
+  assert.ok(hBig1 && hBig1.vertexCount > 0, 'getGeometry must succeed on BigInt meshParams')
+  assert.strictEqual(hBig1, hBig1Copy, 'getGeometry must hit cache for structurally identical BigInt params')
+  assert.notStrictEqual(hBig1, hBig2, 'getGeometry must distinguish different BigInt values')
+  assert.notStrictEqual(hBig1, hStr, 'getGeometry must not collide BigInt 1n with string "1n"')
+
+  const nestedCyclicBig = { size: [1, 1, 1], arr: [1n, 2n], nested: { id: 3n } }
+  nestedCyclicBig.self = nestedCyclicBig
+  const hNested = meshRenderer.getGeometry('box', nestedCyclicBig)
+  assert.ok(hNested && hNested.vertexCount > 0, 'getGeometry must handle nested/array BigInt with cycle')
+
+  for (const badType of [Symbol('box'), null, undefined, 123, {}]) {
+    assert.strictEqual(meshRenderer.getGeometry(badType, {}), null, `getGeometry must return null for non-string meshType ${String(badType)}`)
+  }
+
+  const singleMesh = [new MeshNode({ meshType: 'box' })]
+  const singleVol = [new VolumeNode({ surface: 'vol0' })]
+  for (const badCamera of [null, undefined, 42, {}, { getViewMatrix() {} }, { getProjectionMatrix() {} }]) {
+    assert.throws(
+      () => meshRenderer.buildMeshPasses(singleMesh, {}, badCamera, 64, 64),
+      { name: 'TypeError', message: /camera/ },
+      'buildMeshPasses must throw explicit TypeError on invalid camera'
+    )
+    assert.throws(
+      () => volumeRenderer.buildVolumePasses(singleVol, {}, badCamera, 64, 64),
+      { name: 'TypeError', message: /camera/ },
+      'buildVolumePasses must throw explicit TypeError on invalid camera'
+    )
+  }
+
+  for (const badMeshRenderer of [null, undefined, {}]) {
+    const brokenVol = new VolumeRenderer(badMeshRenderer)
+    assert.deepStrictEqual(brokenVol.buildVolumePasses([], {}, cam, 64, 64), [])
+    assert.throws(
+      () => brokenVol.buildVolumePasses(singleVol, {}, cam, 64, 64),
+      { name: 'TypeError', message: /meshRenderer/ },
+      'buildVolumePasses must throw explicit TypeError on missing/invalid meshRenderer'
+    )
+  }
+}
+
 console.log('Scene renderer tests passed')

@@ -85,8 +85,9 @@ export function invertOrIdentity(out, modelMatrix, node, kind) {
 }
 
 function serializeMeshParams(value, seen = new WeakSet()) {
+  if (typeof value === 'bigint') return `${value}n`
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? String(value)
-  if (seen.has(value)) return '"[Circular]"'
+  if (seen.has(value)) return '<Circular>'
   seen.add(value)
   try {
     if (Array.isArray(value)) {
@@ -245,6 +246,7 @@ export class MeshRenderer {
    * upload them to the GPU, return handle with metadata.
    */
   getGeometry(meshType, meshParams) {
+    if (typeof meshType !== 'string') return null
     // meshParams is fixed at compile time, so its serialized form is derived
     // once per params object rather than re-serialized on every cache hit —
     // which meant a full JSON.stringify per mesh per frame. Always combine
@@ -301,6 +303,9 @@ export class MeshRenderer {
     const passes = variant.passes
     passes.length = 0
     if (!Array.isArray(meshNodes) || meshNodes.length === 0) return passes
+    if (!camera || typeof camera.getViewMatrix !== 'function' || typeof camera.getProjectionMatrix !== 'function') {
+      throw new TypeError('MeshRenderer.buildMeshPasses requires a camera with getViewMatrix() and getProjectionMatrix()')
+    }
 
     const aspect = width / height
     const albedoFallback = safeOpts.albedoFallbackTexture ?? null
