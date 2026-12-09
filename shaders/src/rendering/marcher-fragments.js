@@ -801,6 +801,14 @@ fn shadeVoxel(p: vec3<f32>, rd: vec3<f32>, n: vec3<f32>, voxel: vec3<i32>) -> ve
 }`,
 })
 
+function formatFragmentKey(key) {
+  try {
+    return String(key)
+  } catch {
+    return Object.prototype.toString.call(key)
+  }
+}
+
 /**
  * Join a fragment selection into a shader body, one blank line between each.
  * @param {Readonly<Record<string, string>>} fragments GLSL_FRAGMENTS or WGSL_FRAGMENTS
@@ -808,10 +816,14 @@ fn shadeVoxel(p: vec3<f32>, rd: vec3<f32>, n: vec3<f32>, voxel: vec3<i32>) -> ve
  * @returns {string}
  */
 function joinFragments(fragments, keys) {
+  if (!Array.isArray(keys)) {
+    throw new TypeError('Marcher fragment keys must be an array of strings')
+  }
   return keys.map((key) => {
-    const fragment = fragments[key]
-    if (fragment === undefined) throw new Error(`Unknown marcher fragment: ${key}`)
-    return fragment
+    if (typeof key !== 'string' || !Object.hasOwn(fragments, key)) {
+      throw new Error(`Unknown marcher fragment: ${formatFragmentKey(key)}`)
+    }
+    return fragments[key]
   }).join('\n\n')
 }
 

@@ -10,6 +10,7 @@ import { describe, test } from 'node:test'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { compile, getEffect, registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums } from '../src/index.js'
 import { expand } from '../src/runtime/expander.js'
+import { writeUniformAliases } from '../src/runtime/uniform-aliases.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
@@ -87,6 +88,23 @@ describe('pass-level uniform aliases', () => {
         state.fromDsl(DSL)
         state.setValue('step_1', 'layout', 4)
         assert.equal(init.uniforms.layoutMode, 4)
+    })
+
+    test('writeUniformAliases rejects unsafe prototype keys, non-string targets, and non-object containers', () => {
+        const passProto = { uniformAliases: { ['__proto__']: 'x', constructor: 'x', prototype: 'x' }, uniforms: {} }
+        assert.equal(writeUniformAliases(passProto, 'x', 'x', { polluted: 1 }), false)
+        assert.equal(passProto.uniforms.polluted, undefined)
+        assert.equal(Object.getPrototypeOf(passProto.uniforms), Object.prototype)
+
+        const passUndef = { uniformAliases: { a: undefined, b: null, c: 123, d: '' }, uniforms: {} }
+        assert.equal(writeUniformAliases(passUndef, undefined, undefined, 99), false)
+        assert.equal(Object.hasOwn(passUndef.uniforms, 'a'), false)
+        assert.equal(writeUniformAliases(passUndef, '', '', 99), false)
+        assert.equal(Object.hasOwn(passUndef.uniforms, 'd'), false)
+
+        assert.equal(writeUniformAliases({ uniformAliases: { a: 'x' }, uniforms: 123 }, 'x', 'x', 1), false)
+        assert.equal(writeUniformAliases({ uniformAliases: ['x'], uniforms: {} }, 'x', 'x', 1), false)
+        assert.equal(writeUniformAliases(null, 'x', 'x', 1), false)
     })
 })
 

@@ -133,6 +133,30 @@ for (const file of files) {
   assert.strictEqual(dirty, 0, `${file.path} has ${dirty} line(s) with trailing whitespace`)
 }
 
+// --- 6. marcherBodyGLSL / marcherBodyWGSL reject prototype keys and non-array inputs ---
+
+for (const fn of [marcherBodyGLSL, marcherBodyWGSL]) {
+  for (const protoKey of ['toString', 'constructor', '__proto__', 'valueOf']) {
+    assert.throws(
+      () => fn([protoKey]),
+      /Unknown marcher fragment/,
+      `${fn.name}(['${protoKey}']) must reject inherited Object.prototype key`
+    )
+  }
+  assert.throws(
+    () => fn([Object.create(null)]),
+    /Unknown marcher fragment/,
+    `${fn.name} must format null-prototype key safely`
+  )
+  for (const badKeys of [null, 'atlasIndex', 123, {}]) {
+    assert.throws(
+      () => fn(badKeys),
+      TypeError,
+      `${fn.name}(${String(badKeys)}) must reject non-array keys with TypeError`
+    )
+  }
+}
+
 console.log(`test_generated_marcher_shaders: ${files.length} generated files verified ` +
   `across ${new Set(files.map((f) => f.path.split('/')[3])).size} effects, ` +
   `${MARCHER_BODY_ORDER.length} shared marcher fragments`)
