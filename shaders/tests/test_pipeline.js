@@ -345,6 +345,63 @@ test('Pipeline - Dimension Resolution', async () => {
     }
 })
 
+test('Pipeline - resolveDimension handles null, zero screenDivide, non-finite inputs, and fractional clamps', () => {
+    const pipeline = new Pipeline({ passes: [], textures: new Map() }, new MockBackend())
+    const diagCountBefore = pipeline.diagnostics.records.length
+
+    // null and undefined specs fall back to screenSize without throwing or recording diagnostics
+    if (pipeline.resolveDimension(null, 512) !== 512) {
+        throw new Error(`Expected null spec to fall back to 512, got ${pipeline.resolveDimension(null, 512)}`)
+    }
+    if (pipeline.resolveDimension(undefined, 512) !== 512) {
+        throw new Error(`Expected undefined spec to fall back to 512`)
+    }
+    if (pipeline.diagnostics.records.length !== diagCountBefore) {
+        throw new Error(`Expected null/undefined specs to record no diagnostics, got ${pipeline.diagnostics.records.length - diagCountBefore}`)
+    }
+
+    // screenDivide rejects zero, negative, and non-finite divisors
+    const divideCases = [
+        [{ screenDivide: 'zoom', default: 1 }, { zoom: 0 }, 512],
+        [{ screenDivide: 'zoom', default: 4 }, { zoom: 0 }, 128],
+        [{ screenDivide: 'zoom', default: 4 }, { zoom: -2 }, 128],
+        [{ screenDivide: 'zoom', default: 0 }, {}, 512],
+        [{ screenDivide: 'zoom', default: -3 }, {}, 512],
+        [{ screenDivide: 'zoom', default: NaN }, { zoom: Infinity }, 512],
+    ]
+    for (const [spec, uniforms, expected] of divideCases) {
+        const actual = pipeline.resolveDimension(spec, 512, uniforms)
+        if (!Number.isInteger(actual) || actual !== expected) {
+            throw new Error(`screenDivide ${JSON.stringify(spec)} with ${JSON.stringify(uniforms)}: expected ${expected}, got ${actual}`)
+        }
+    }
+
+    // Non-finite numeric, percentage, param, and scale specs fall back to a finite integer >= min
+    for (const spec of [NaN, Infinity, -Infinity, 'abc%', '1e309%', { scale: NaN }, { scale: Infinity }, { param: 'x', power: 1000, default: Infinity }]) {
+        const actual = pipeline.resolveDimension(spec, 512, { x: 10 })
+        if (!Number.isInteger(actual) || !Number.isFinite(actual) || actual < 1) {
+            throw new Error(`Non-finite spec ${String(spec)} must return finite integer >= 1, got ${actual}`)
+        }
+        if (actual !== 512) {
+            throw new Error(`Non-finite spec ${String(spec)} expected fallback 512, got ${actual}`)
+        }
+    }
+
+    // Scale clamp outputs are floored to integers and guard non-finite clamp bounds
+    const clampCases = [
+        [{ scale: 0.001, clamp: { min: 1.5, max: 10.7 } }, 100, 1],
+        [{ scale: 0.001, clamp: { min: 5.9, max: 10.7 } }, 100, 5],
+        [{ scale: 10, clamp: { min: 1.5, max: 10.7 } }, 100, 10],
+        [{ scale: 0.5, clamp: { min: NaN, max: Infinity } }, 100, 50],
+    ]
+    for (const [spec, screen, expected] of clampCases) {
+        const actual = pipeline.resolveDimension(spec, screen)
+        if (!Number.isInteger(actual) || actual !== expected) {
+            throw new Error(`scale clamp ${JSON.stringify(spec)}: expected integer ${expected}, got ${actual}`)
+        }
+    }
+})
+
 test('Pipeline - Func texture dimensions use authored numeric defaults before UI updates', () => {
     const pipeline = new Pipeline({ passes: [], textures: new Map() }, new MockBackend())
     const wrapper = { fn() { throw new Error('Texture allocation must not execute Func callbacks') }, min: 1, max: 64 }

@@ -3280,8 +3280,10 @@ export class Pipeline {
      * @param {object} [uniforms] - Current uniform values for param references
      */
     resolveDimension(spec, screenSize, uniforms = {}, { min = 1 } = {}) {
+        const fallback = Number.isFinite(screenSize) ? Math.max(min, Math.floor(screenSize)) : min
+
         if (typeof spec === 'number') {
-            return Math.max(min, Math.floor(spec))
+            return Number.isFinite(spec) ? Math.max(min, Math.floor(spec)) : fallback
         }
 
         // 'input' and 'resolution' are validator-accepted dimension keywords
@@ -3289,15 +3291,16 @@ export class Pipeline {
         // is the screen dimension; they are recognized forms, not unknown
         // fallbacks, so they add no diagnostic.
         if (spec === 'screen' || spec === 'auto' || spec === 'input' || spec === 'resolution') {
-            return screenSize
+            return fallback
         }
 
         if (typeof spec === 'string' && spec.endsWith('%')) {
             const percent = parseFloat(spec)
-            return Math.max(min, Math.floor(screenSize * percent / 100))
+            const computed = screenSize * percent / 100
+            return Number.isFinite(computed) ? Math.max(min, Math.floor(computed)) : fallback
         }
 
-        if (typeof spec === 'object') {
+        if (typeof spec === 'object' && spec !== null) {
             // Handle parameter reference: { param: 'volumeSize' }
             if (spec.param !== undefined) {
                 // Get the parameter value from uniforms, or use paramDefault/64 as fallback
@@ -3340,29 +3343,44 @@ export class Pipeline {
                     }
                 }
 
-                return Math.max(min, Math.floor(value))
+                const numeric = Number(value)
+                return Number.isFinite(numeric) ? Math.max(min, Math.floor(numeric)) : fallback
             }
 
             // Handle screen-divide spec: { screenDivide: 'zoom' }
             // Resolves to screenSize / uniforms[param], for per-effect zoom scaling
             if (spec.screenDivide !== undefined) {
-                let divisor = uniforms[spec.screenDivide] ?? spec.default ?? 1
-                if (!Number.isFinite(Number(divisor))) divisor = spec.default ?? 1
-                return Math.max(min, Math.round(screenSize / divisor))
+                const rawUniform = uniforms[spec.screenDivide]
+                const uniformDiv = rawUniform !== undefined && rawUniform !== null &&
+                    rawUniform !== '' && typeof rawUniform !== 'boolean'
+                    ? Number(rawUniform)
+                    : NaN
+                const defaultDiv = spec.default !== undefined && spec.default !== null &&
+                    spec.default !== '' && typeof spec.default !== 'boolean'
+                    ? Number(spec.default)
+                    : NaN
+                const divisor = Number.isFinite(uniformDiv) && uniformDiv > 0
+                    ? uniformDiv
+                    : Number.isFinite(defaultDiv) && defaultDiv > 0
+                        ? defaultDiv
+                        : 1
+                const resolved = screenSize / divisor
+                return Number.isFinite(resolved) ? Math.max(min, Math.round(resolved)) : fallback
             }
 
             // Handle scale-based spec
             if (spec.scale !== undefined) {
-                let computed = Math.floor(screenSize * spec.scale)
+                const rawScaled = screenSize * spec.scale
+                let computed = Number.isFinite(rawScaled) ? Math.floor(rawScaled) : fallback
                 if (spec.clamp) {
-                    if (spec.clamp.min !== undefined) {
+                    if (spec.clamp.min !== undefined && Number.isFinite(spec.clamp.min)) {
                         computed = Math.max(spec.clamp.min, computed)
                     }
-                    if (spec.clamp.max !== undefined) {
+                    if (spec.clamp.max !== undefined && Number.isFinite(spec.clamp.max)) {
                         computed = Math.min(spec.clamp.max, computed)
                     }
                 }
-                return Math.max(min, computed)
+                return Number.isFinite(computed) ? Math.max(min, Math.floor(computed)) : fallback
             }
         }
 
@@ -3394,7 +3412,7 @@ export class Pipeline {
             }
         }
 
-        return screenSize
+        return fallback
     }
 
     _setTimeReference(time) {
