@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth3d/cellularAutomata3d",
-  "sourceHash": "38d4c96aaf2d328ddfcdc3de318618201d451342a0c5bad744cf0cb8f0e1f6da",
+  "sourceHash": "dcc4feb69a189447b66f6a5a279cd45d553b2a469def55179b894a983cc6764a",
   "caseHash": "b04841e8e826ef1c7e4f2b6c93039c14e66ebcaef50df74945d6ce4e97fd13ea",
   "resolution": [
     64,
