@@ -111,7 +111,7 @@ export function getPortableCapability(id, version) {
  */
 export function resolvePortableCapabilities(definition, registry = defaultCapabilityRegistry) {
     const activeRegistry = registry == null ? defaultCapabilityRegistry : registry
-    if (typeof activeRegistry !== 'object' || typeof activeRegistry.get !== 'function' || typeof activeRegistry.versions !== 'function') {
+    if (typeof activeRegistry !== 'object' || typeof activeRegistry.get !== 'function') {
         throw new TypeError('resolvePortableCapabilities requires a capability registry')
     }
     const declarations = Array.isArray(definition?.capabilities) ? definition.capabilities : []
@@ -127,7 +127,7 @@ export function resolvePortableCapabilities(definition, registry = defaultCapabi
             resolved.push({ declaration, provider })
             return
         }
-        const versions = activeRegistry.versions(declaration.id)
+        const versions = typeof activeRegistry.versions === 'function' ? activeRegistry.versions(declaration.id) : []
         diagnostics.push(versions.length > 0
             ? diagnostic('incompatible-provider', `capabilities.${index}.version`,
                 `${declaration.id} is provided for version ${versions.join(', ')}, not ${declaration.version}`)

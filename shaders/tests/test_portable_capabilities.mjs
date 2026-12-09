@@ -1536,6 +1536,24 @@ test('capabilities helpers guard null declarations, null registry, and null inpu
     assert.deepEqual(nullReg.resolved, [])
     assert.ok(nullReg.diagnostics.some(d => d.code === 'missing-provider' && d.path === 'capabilities.0'))
 
+    const duckRegistry = {
+        get: (id, version) => (id === 'example/duck' && version === 1
+            ? { id, version, descriptor: { id, version, methods: [] }, create: () => ({}) }
+            : null),
+    }
+    const duckResolved = resolvePortableCapabilities({ capabilities: [{ id: 'example/duck', version: 1 }] }, duckRegistry)
+    assert.deepEqual(duckResolved.diagnostics, [])
+    assert.equal(duckResolved.resolved.length, 1)
+
+    const duckMissing = resolvePortableCapabilities({ capabilities: [{ id: 'example/absent', version: 1 }] }, duckRegistry)
+    assert.deepEqual(duckMissing.resolved, [])
+    assert.ok(duckMissing.diagnostics.some(d => d.code === 'missing-provider' && d.path === 'capabilities.0'))
+
+    assert.throws(
+        () => resolvePortableCapabilities({ capabilities: [{ id: 'a/b', version: 1 }] }, {}),
+        err => err instanceof TypeError && err.message.includes('resolvePortableCapabilities')
+    )
+
     assert.throws(
         () => providerContext(null, null),
         err => err instanceof TypeError && err.message.includes('providerContext') && !err.message.includes('Cannot read properties')
