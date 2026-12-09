@@ -422,17 +422,32 @@ test('validateEffectDefinition and normalizePortableDefinition reject prototype 
         ],
     ]
 
+    const v2Package = def => ({
+        format: 'noisemaker-portable-effect',
+        version: 2,
+        ...def,
+        passes: { main: { program: 'p', outputs: { color: 'outputTex' } } }
+    })
+    // The same package with no invalid value is valid, so each diagnostic
+    // below comes from the value under test, not from the package shape.
+    const control = normalizePortableDefinition(v2Package({ name: 'x', namespace: 'user' }))
+    assert.equal(control.profile, 'v2')
+    assert.deepEqual(control.diagnostics, [])
+
     for (const [label, def] of cases) {
         const direct = validateEffectDefinition(def)
-        const v2Pkg = {
-            format: 'noisemaker.effect',
-            version: 2,
-            ...def,
-            passes: { main: { program: 'p', outputs: { color: 'outputTex' } } }
-        }
-        const portable = normalizePortableDefinition(v2Pkg).diagnostics
         assert.ok(direct.length > 0, `validateEffectDefinition must diagnose ${label}`)
-        assert.ok(portable.length > 0, `normalizePortableDefinition must diagnose ${label}`)
+        const declared = [...Object.keys(def.globals ?? {}).map(name => `globals.${name}`),
+            ...Object.keys(def.textures ?? {}).map(name => `textures.${name}`)]
+        const portable = normalizePortableDefinition(v2Package(def))
+        assert.equal(portable.profile, 'v2', `${label}: the package must take the version 2 path`)
+        assert.equal(portable.definition, null, `${label}: normalizePortableDefinition must refuse the package`)
+        assert.equal(portable.diagnostics.length, direct.length, `${label}: one diagnostic for each validator message`)
+        for (const d of portable.diagnostics) {
+            assert.equal(d.code, 'invalid-declaration', `${label}: ${d.message}`)
+            assert.ok(declared.some(base => d.path === base || d.path.startsWith(`${base}.`)),
+                `${label}: diagnostic path ${d.path} must name the invalid declaration`)
+        }
     }
 })
 
