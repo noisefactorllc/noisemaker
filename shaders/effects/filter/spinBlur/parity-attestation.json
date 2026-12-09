@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/spinBlur",
-  "sourceHash": "5dfa0839f68e63c527a1daa10a8cb1a1a2a10287fc61f4154921897c36c50763",
+  "sourceHash": "b66539902bfd80c699ea0977c92d64ce27e4d22c7d66f9eae98cf8a37c87b7cc",
   "caseHash": "4201e77a2968be84b85cfa4784c4e83f76f9dbb49c00726470044c39375c8f05",
   "resolution": [
     64,
