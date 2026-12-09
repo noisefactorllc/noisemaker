@@ -270,8 +270,12 @@ function resolveValue(v, settings, seen = new WeakMap()) {
   if (Array.isArray(v)) {
     const out = []
     seen.set(v, out)
-    for (let i = 0; i < v.length; i++) {
-      out.push(resolveValue(v[i], settings, seen))
+    try {
+      for (let i = 0; i < v.length; i++) {
+        out.push(resolveValue(v[i], settings, seen))
+      }
+    } finally {
+      seen.delete(v)
     }
     if (v.__enum && !Object.prototype.hasOwnProperty.call(out, '__enum')) {
       Object.defineProperty(out, '__enum', { value: v.__enum })
@@ -283,8 +287,12 @@ function resolveValue(v, settings, seen = new WeakMap()) {
   }
   const out = {}
   seen.set(v, out)
-  for (const [k, val] of Object.entries(v)) {
-    defineOwnDataProperty(out, k, resolveValue(val, settings, seen))
+  try {
+    for (const [k, val] of Object.entries(v)) {
+      defineOwnDataProperty(out, k, resolveValue(val, settings, seen))
+    }
+  } finally {
+    seen.delete(v)
   }
   return out
 }

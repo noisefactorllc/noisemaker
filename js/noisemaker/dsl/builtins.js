@@ -20,7 +20,14 @@ const settingsProxy = new Proxy(
       if (settings == null || (typeof settings !== 'object' && typeof settings !== 'function')) {
         return undefined
       }
-      return Object.hasOwn(settings, prop) ? settings[prop] : undefined
+      if (Object.hasOwn(settings, prop)) return settings[prop]
+      const val = settings[prop]
+      if (prop === '__proto__') {
+        return val === Object.getPrototypeOf(settings) ? undefined : val
+      }
+      return Object.hasOwn(Object.prototype, prop) && val === Object.prototype[prop]
+        ? undefined
+        : val
     },
   },
 )

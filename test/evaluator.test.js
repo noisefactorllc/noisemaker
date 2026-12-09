@@ -308,6 +308,40 @@ assert.strictEqual(getSnake(sd), 0.25)
 assert.strictEqual(sd.wasAccessed('aberration_displacement'), true)
 assert.strictEqual(getToString(sd), undefined)
 
+// settingsProxy supports get-trap camelCase proxies and inherited properties while blocking Object.prototype
+const camelProxy = new Proxy(
+  { voronoiPointFreq: 4 },
+  {
+    get(target, prop) {
+      if (prop in target) return target[prop]
+      const camel = typeof prop === 'string' ? prop.replace(/_([a-z])/g, (_, c) => c.toUpperCase()) : prop
+      return target[camel]
+    },
+    has(target, prop) {
+      const camel = typeof prop === 'string' ? prop.replace(/_([a-z])/g, (_, c) => c.toUpperCase()) : prop
+      return prop in target || camel in target
+    },
+  },
+)
+const getVoronoiFreq = evaluate(parse(tokenize('settings.voronoi_point_freq'), false))
+assert.strictEqual(getVoronoiFreq(camelProxy), 4)
+assert.strictEqual(getVoronoiFreq(Object.create({ voronoi_point_freq: 6 })), 6)
+assert.strictEqual(evaluate(parse(tokenize('settings.__proto__'), false))({}), undefined)
+
+// Non-cyclic shared objects resolve each occurrence independently
+let sharedCalls = 0
+const sharedThunkObj = { n: () => ++sharedCalls }
+const sharedArg = evaluate(parse(tokenize('pair([s, s])'), false), {
+  operations: { pair: (arr) => arr, s: sharedThunkObj },
+  surfaces: {},
+  enums: {},
+  enumMethods: {},
+})
+const [firstShared, secondShared] = sharedArg({})
+assert.strictEqual(firstShared.n, 1)
+assert.strictEqual(secondShared.n, 2)
+assert.notStrictEqual(firstShared, secondShared)
+
 // mask_freq rejects non-finite repeat and preset validates settings object
 assert.throws(() => mask_freq(ValueMask.chess, NaN), RangeError)
 assert.throws(() => mask_freq(ValueMask.chess, Infinity), RangeError)
