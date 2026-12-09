@@ -35,8 +35,9 @@ export function parseOBJ(objText) {
     const lines = objText.split('\n')
 
     for (const rawLine of lines) {
-        const line = rawLine.trim()
-        if (line.length === 0 || line.startsWith('#')) continue
+        const commentIdx = rawLine.indexOf('#')
+        const line = (commentIdx >= 0 ? rawLine.slice(0, commentIdx) : rawLine).trim()
+        if (line.length === 0) continue
 
         const parts = line.split(/\s+/)
         const cmd = parts[0]
@@ -76,10 +77,10 @@ export function parseOBJ(objText) {
                 for (let i = 1; i < parts.length; i++) {
                     const indices = parts[i].split('/')
 
-                    // OBJ indices are 1-based, convert to 0-based
-                    const vIdx = parseInt(indices[0], 10) - 1
-                    const vtIdx = indices[1] ? parseInt(indices[1], 10) - 1 : -1
-                    const vnIdx = indices[2] ? parseInt(indices[2], 10) - 1 : -1
+                    // OBJ indices are 1-based when positive, or relative to current count when negative
+                    const vIdx = resolveObjIndex(indices[0], rawPositions.length)
+                    const vtIdx = resolveObjIndex(indices[1], rawUVs.length)
+                    const vnIdx = resolveObjIndex(indices[2], rawNormals.length)
 
                     faceVerts.push({ vIdx, vtIdx, vnIdx })
                 }
@@ -98,6 +99,13 @@ export function parseOBJ(objText) {
                 break
             }
         }
+    }
+
+    function resolveObjIndex(token, count) {
+        if (!token) return -1
+        const raw = parseInt(token, 10)
+        if (!Number.isFinite(raw) || raw === 0) return -1
+        return raw > 0 ? raw - 1 : count + raw
     }
 
     function addVertex(v) {

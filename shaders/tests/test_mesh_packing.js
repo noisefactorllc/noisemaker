@@ -187,6 +187,101 @@ function assertSameFloats(actual, expected, label) {
   ]), 'OBJ packed uvs')
 }
 
+// parseOBJ resolves negative (relative) indices against the current element counts
+{
+  const absoluteObj = [
+    'v 0 0 0',
+    'v 1 0 0',
+    'v 0 1 0',
+    'vt 0 0',
+    'vt 1 0',
+    'vt 0 1',
+    'vn 0 0 1',
+    'f 1/1/1 2/2/1 3/3/1'
+  ].join('\n')
+  const relativeObj = [
+    'v 0 0 0',
+    'v 1 0 0',
+    'v 0 1 0',
+    'vt 0 0',
+    'vt 1 0',
+    'vt 0 1',
+    'vn 0 0 1',
+    'f -3/-3/-1 -2/-2/-1 -1/-1/-1'
+  ].join('\n')
+
+  const absGeo = parseOBJ(absoluteObj)
+  const relGeo = parseOBJ(relativeObj)
+  assert.strictEqual(relGeo.vertexCount, absGeo.vertexCount, 'relative OBJ vertexCount')
+  assertSameFloats(relGeo.positions, absGeo.positions, 'relative OBJ positions')
+  assertSameFloats(relGeo.normals, absGeo.normals, 'relative OBJ normals')
+  assertSameFloats(relGeo.uvs, absGeo.uvs, 'relative OBJ uvs')
+
+  // Negative indices resolve against the count defined so far when multiple groups appear.
+  const stagedRelativeObj = [
+    'v 0 0 0',
+    'v 1 0 0',
+    'v 0 1 0',
+    'vt 0 0',
+    'vt 1 0',
+    'vt 0 1',
+    'vn 0 0 1',
+    'f -3/-3/-1 -2/-2/-1 -1/-1/-1',
+    'v 2 0 0',
+    'v 3 0 0',
+    'v 2 1 0',
+    'vt 0.25 0.25',
+    'vt 0.75 0.25',
+    'vt 0.25 0.75',
+    'vn 0 1 0',
+    'f -3/-3/-1 -2/-2/-1 -1/-1/-1'
+  ].join('\n')
+  const staged = parseOBJ(stagedRelativeObj)
+  assert.strictEqual(staged.vertexCount, 6, 'staged relative OBJ vertexCount')
+  assertSameFloats(staged.positions.subarray(9), new Float32Array([
+    2, 0, 0,
+    2, 1, 0,
+    3, 0, 0
+  ]), 'staged second-group relative positions')
+  assertSameFloats(staged.normals.subarray(9), new Float32Array([
+    0, 1, 0,
+    0, 1, 0,
+    0, 1, 0
+  ]), 'staged second-group relative normals')
+  assertSameFloats(staged.uvs.subarray(6), new Float32Array([
+    0.25, 0.25,
+    0.25, 0.75,
+    0.75, 0.25
+  ]), 'staged second-group relative uvs')
+}
+
+// parseOBJ ignores inline # comments on faces and attributes
+{
+  const inlineCommentObj = [
+    'v 0 0 0 # origin',
+    'v 1 0 0 # +x',
+    'v 0 1 0 # +y',
+    'f 1 2 3 # front triangle'
+  ].join('\n')
+  const geo = parseOBJ(inlineCommentObj)
+  assert.strictEqual(geo.vertexCount, 3, 'inline comment face yields 1 triangle (3 vertices)')
+  assertSameFloats(geo.positions, new Float32Array([
+    0, 0, 0,
+    0, 1, 0,
+    1, 0, 0
+  ]), 'inline comment face positions')
+
+  const tightCommentObj = [
+    'v 0 0 0',
+    'v 1 0 0',
+    'v 0 1 0',
+    'f 1 2 3#comment without leading space'
+  ].join('\n')
+  const tight = parseOBJ(tightCommentObj)
+  assert.strictEqual(tight.vertexCount, 3, 'tight inline comment face yields 3 vertices')
+  assertSameFloats(tight.positions, geo.positions, 'tight inline comment positions')
+}
+
 // canvas.loadOBJFromString uploads and caches what the shared path packs
 {
   const objText = [
