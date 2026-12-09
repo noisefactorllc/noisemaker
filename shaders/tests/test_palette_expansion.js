@@ -64,6 +64,13 @@ test('returns null for out-of-range index', () => {
     assertEqual(result, null, 'expandPalette(999)')
 })
 
+test('returns null for non-integer, non-finite, and non-numeric indices', () => {
+    for (const bad of [NaN, undefined, null, 1.5, 3.9, Infinity, -Infinity, '3', 'foo', true, {}]) {
+        const result = expandPalette(bad)
+        assertEqual(result, null, `expandPalette(${String(bad)})`)
+    }
+})
+
 test('index 3 (afterimage) returns correct rgb data', () => {
     const result = expandPalette(3)
     assert(result !== null, 'result should not be null')
