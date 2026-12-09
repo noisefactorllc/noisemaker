@@ -65,3 +65,12 @@ let many = foo.o99`)
         ]
     )
 })
+
+test('compile rejects non-string source with explicit TypeError (GAP-324)', () => {
+    for (const badSrc of [null, undefined, 42, {}, []]) {
+        assert.throws(
+            () => compile(badSrc),
+            { name: 'TypeError', message: /source must be a string/ }
+        )
+    }
+})

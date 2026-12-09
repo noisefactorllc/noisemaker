@@ -13,15 +13,27 @@
  *   RT3  R32F     depth
  */
 
+function formatDiagnosticArg(value) {
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[Unformattable]'
+    }
+  }
+}
+
 function assertPositiveDimension(value, name) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
-    throw new RangeError(`GBufferConfig ${name} must be a positive integer, got ${String(value)}`)
+    throw new RangeError(`GBufferConfig ${name} must be a positive integer, got ${formatDiagnosticArg(value)}`)
   }
 }
 
 function assertPositiveLightCount(numLights) {
   if (typeof numLights !== 'number' || !Number.isInteger(numLights) || numLights < 1) {
-    throw new RangeError(`GBufferConfig numLights must be a positive integer, got ${String(numLights)}`)
+    throw new RangeError(`GBufferConfig numLights must be a positive integer, got ${formatDiagnosticArg(numLights)}`)
   }
 }
 

@@ -394,6 +394,18 @@ function normalize(v) {
  * @param {number} threshold - Iso-value; values < threshold are "inside"
  * @returns {Geometry} The extracted triangle mesh
  */
+function formatDiagnosticArg(value) {
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[Unformattable]'
+    }
+  }
+}
+
 export function marchingCubes(field, xRes, yRes, zRes, threshold) {
   if (field == null || typeof field !== 'object' || typeof field.length !== 'number') {
     throw new TypeError('marchingCubes field must be an array-like scalar buffer')
@@ -403,14 +415,16 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
     !Number.isSafeInteger(yRes) || yRes < 2 ||
     !Number.isSafeInteger(zRes) || zRes < 2
   ) {
-    throw new RangeError(`marchingCubes dimensions must be finite integers >= 2, got ${xRes}x${yRes}x${zRes}`)
+    throw new RangeError(
+      `marchingCubes dimensions must be finite integers >= 2, got ${formatDiagnosticArg(xRes)}x${formatDiagnosticArg(yRes)}x${formatDiagnosticArg(zRes)}`
+    )
   }
   const expectedLength = xRes * yRes * zRes
   if (!Number.isSafeInteger(expectedLength) || field.length < expectedLength) {
     throw new RangeError(`marchingCubes field length ${field.length} is smaller than required ${expectedLength} (${xRes}x${yRes}x${zRes})`)
   }
   if (typeof threshold !== 'number' || !Number.isFinite(threshold)) {
-    throw new RangeError(`marchingCubes threshold must be a finite number, got ${threshold}`)
+    throw new RangeError(`marchingCubes threshold must be a finite number, got ${formatDiagnosticArg(threshold)}`)
   }
 
   const positions = []

@@ -171,13 +171,13 @@ import { marchingCubes } from '../src/geometry/procedural.js'
   assert.throws(() => marchingCubes(undefined, 2, 2, 2, 0), TypeError, 'undefined field rejected')
   assert.throws(() => marchingCubes(new Float32Array([-1]), 2, 2, 2, 0), RangeError, 'truncated field rejected')
 
-  for (const badRes of [0, 1, -2, 2.5, NaN, Infinity, -Infinity]) {
-    assert.throws(() => marchingCubes(validField, badRes, 2, 2, 0), RangeError, `xRes=${badRes} rejected`)
-    assert.throws(() => marchingCubes(validField, 2, badRes, 2, 0), RangeError, `yRes=${badRes} rejected`)
-    assert.throws(() => marchingCubes(validField, 2, 2, badRes, 0), RangeError, `zRes=${badRes} rejected`)
+  for (const badRes of [0, 1, -2, 2.5, NaN, Infinity, -Infinity, Symbol('x'), Object.create(null), { toString() { throw new Error('boom') } }]) {
+    assert.throws(() => marchingCubes(validField, badRes, 2, 2, 0), RangeError, 'xRes rejected with RangeError')
+    assert.throws(() => marchingCubes(validField, 2, badRes, 2, 0), RangeError, 'yRes rejected with RangeError')
+    assert.throws(() => marchingCubes(validField, 2, 2, badRes, 0), RangeError, 'zRes rejected with RangeError')
   }
-  for (const badThreshold of [NaN, Infinity, -Infinity, '0', null]) {
-    assert.throws(() => marchingCubes(validField, 2, 2, 2, badThreshold), RangeError, `threshold=${badThreshold} rejected`)
+  for (const badThreshold of [NaN, Infinity, -Infinity, '0', null, Symbol('t'), Object.create(null), { toString() { throw new Error('boom') } }]) {
+    assert.throws(() => marchingCubes(validField, 2, 2, 2, badThreshold), RangeError, 'threshold rejected with RangeError')
   }
 
   // Non-finite scalar values (-Infinity beside +Infinity) must never emit NaN/Infinity positions or normals

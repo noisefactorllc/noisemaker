@@ -13,6 +13,9 @@ import {formatDslError, isDslSyntaxError} from './error-formatter.js'
  * @returns {object} {plans, diagnostics, render}
  */
 export function compile(src, options = {}) {
+    if (typeof src !== 'string') {
+        throw new TypeError('compile: source must be a string')
+    }
     const tokens = lex(src)
     const ast = parse(tokens, options)
     return validate(ast, options)

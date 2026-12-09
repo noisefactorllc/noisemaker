@@ -21,6 +21,9 @@ function normalizeOptions(options) {
  * @returns {object} Compiled graph ready for execution
  */
 export function compileGraph(source, options = {}) {
+    if (typeof source !== 'string') {
+        throw new TypeError('compileGraph: source must be a string')
+    }
     const opts = normalizeOptions(options)
     // Stage 1: Parse and validate DSL
     const compilationResult = compile(source)

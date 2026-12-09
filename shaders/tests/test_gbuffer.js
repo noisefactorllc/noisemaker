@@ -329,27 +329,28 @@ import { presentShader, tonemapPresentShader } from '../src/rendering/post-shade
   assert.ok(!wgsl.includes('normalize(light.position - worldPos)'), 'WGSL avoids unguarded point-light normalize')
 }
 
-// GAP-223: GBufferConfig validates positive integer dimensions and numLights
+// GAP-223 + GAP-324: GBufferConfig validates positive integer dimensions and numLights (including Symbol and null-prototype inputs)
 {
-  for (const badDim of [0, -1, -100, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, '64', null, undefined]) {
-    assert.throws(() => new GBufferConfig(badDim, 64), RangeError, `constructor rejects invalid width ${String(badDim)}`)
-    assert.throws(() => new GBufferConfig(64, badDim), RangeError, `constructor rejects invalid height ${String(badDim)}`)
+  const nonStringifiable = [Symbol('dim'), Object.create(null), { toString() { throw new Error('boom') } }]
+  for (const badDim of [0, -1, -100, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, '64', null, undefined, ...nonStringifiable]) {
+    assert.throws(() => new GBufferConfig(badDim, 64), RangeError, 'constructor rejects invalid width')
+    assert.throws(() => new GBufferConfig(64, badDim), RangeError, 'constructor rejects invalid height')
   }
 
   const config = new GBufferConfig(256, 256)
-  for (const badDim of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, '64', undefined]) {
-    assert.throws(() => config.resize(badDim, 128), RangeError, `resize rejects invalid width ${String(badDim)}`)
-    assert.throws(() => config.resize(128, badDim), RangeError, `resize rejects invalid height ${String(badDim)}`)
+  for (const badDim of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, '64', undefined, ...nonStringifiable]) {
+    assert.throws(() => config.resize(badDim, 128), RangeError, 'resize rejects invalid width')
+    assert.throws(() => config.resize(128, badDim), RangeError, 'resize rejects invalid height')
   }
   assert.strictEqual(config.width, 256, 'failed resize leaves width unchanged')
   assert.strictEqual(config.height, 256, 'failed resize leaves height unchanged')
 
   for (const backend of ['glsl', 'wgsl']) {
-    for (const badLights of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, '1', null, undefined]) {
+    for (const badLights of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, '1', null, undefined, ...nonStringifiable]) {
       assert.throws(
         () => config.getDeferredLightingShader(backend, badLights),
         RangeError,
-        `getDeferredLightingShader(${backend}, ${String(badLights)}) throws RangeError`
+        `getDeferredLightingShader(${backend}) throws RangeError`
       )
     }
   }

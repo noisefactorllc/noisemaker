@@ -321,3 +321,21 @@ await testAsync('expand matches exact o[0-7] surfaces, isolates Object.prototype
         unregisterEffect('user.srcGap290')
     }
 })
+
+await testAsync('compileGraph rejects non-string source with explicit TypeError and compileGraphFor returns null (GAP-324)', async () => {
+    for (const badSource of [null, undefined, 42, {}, []]) {
+        let threw = null
+        try {
+            compileGraph(badSource)
+        } catch (err) {
+            threw = err
+        }
+        if (!(threw instanceof TypeError) || !/source must be a string/.test(threw.message)) {
+            throw new Error(`Expected TypeError(/source must be a string/) for compileGraph(${typeof badSource}), got ${threw}`)
+        }
+        const res = compileGraphFor({ width: 64, height: 64 }, badSource)
+        if (res !== null) {
+            throw new Error(`Expected compileGraphFor to return null for non-string source, got ${res}`)
+        }
+    }
+})
