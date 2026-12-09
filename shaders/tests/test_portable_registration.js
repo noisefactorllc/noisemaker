@@ -160,7 +160,7 @@ test('Portable func names that a search user program cannot call fail before reg
     const referenceTypes = ['OUTPUT_REF', 'SOURCE_REF', 'VOL_REF', 'GEO_REF', 'XYZ_REF', 'VEL_REF', 'RGBA_REF', 'MESH_REF']
     const surfaceReferences = ['s1', 'o1', 'o9', 'vol2', 'geo3', 'xyz1', 'vel1', 'rgba1', 'mesh1']
     for (const prefix of ['o', 's', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'mesh']) {
-        for (const suffix of ['0', '7', '12', '3Fx']) surfaceReferences.push(`${prefix}${suffix}`)
+        for (const suffix of ['0', '7', '12']) surfaceReferences.push(`${prefix}${suffix}`)
     }
     for (const func of surfaceReferences) {
         // Output references above o7 fail with L004 before a token is made.
@@ -181,6 +181,18 @@ test('Portable func names that a search user program cannot call fail before reg
     const compiled = compile('search user\nportableOk().write(o0)\nrender(o0)')
     assert.deepEqual(compiled.diagnostics, [])
     assert.equal(compiled.plans[0].chain[0].op, 'user.portableOk')
+})
+
+test('Portable func names may begin with a numbered surface prefix', async () => {
+    const renderer = new CanvasRenderer()
+    for (const prefix of ['o', 's', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'mesh']) {
+        const func = `${prefix}3Fx`
+        const effect = await renderer.registerPortableEffect(definition(func))
+        assert.equal(getEffect(`user.${func}`), effect.instance)
+        const compiled = compile(`search user\n${func}().write(o0)\nrender(o0)`)
+        assert.deepEqual(compiled.diagnostics, [])
+        assert.equal(compiled.plans[0].chain[0].op, `user.${func}`)
+    }
 })
 
 test('A name-only Portable effect preserves an existing bare built-in name', async () => {

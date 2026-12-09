@@ -113,13 +113,13 @@ const lexerFailures = [
     {
         name: 'source coordinates after a multiline function token',
         source: '() => (1\n + 2), @', code: 'L001',
-        message: "Unexpected character '@' at line 1 col 17",
+        message: "Unexpected character '@' at line 2 col 8",
         location: { line: 2, column: 8 }, span: { start: 16, end: 17 }
     },
     {
         name: 'source coordinates after an escaped LF in a string',
         source: '"a\\\nb" @', code: 'L001',
-        message: "Unexpected character '@' at line 1 col 8",
+        message: "Unexpected character '@' at line 2 col 4",
         location: { line: 2, column: 4 }, span: { start: 7, end: 8 }
     }
 ]
@@ -799,23 +799,23 @@ test('valid call forms retain from-override namespaces and mixed automation argu
     assert.equal(mixed.vars[0].expr.channel.value, 2)
 })
 
-const parserDriftFailures = [
+const parserMultilineFailures = [
     {
-        name: 'multiline function token drift',
+        name: 'multiline function token',
         source: 'search synth\nlet x = () => (1\n + 2); render o0',
-        code: 'P001', message: "Expect '(' at line 2 col 32",
+        code: 'P001', message: "Expect '(' at line 3 col 15",
         location: { line: 3, column: 15 }, span: { start: 44, end: 46 }
     },
     {
-        name: 'escaped LF string drift',
+        name: 'escaped LF string',
         source: 'search synth\nlet x = "a\\\nb"; render o0',
-        code: 'P001', message: "Expect '(' at line 2 col 24",
+        code: 'P001', message: "Expect '(' at line 3 col 12",
         location: { line: 3, column: 12 }, span: { start: 36, end: 38 }
     }
 ]
 
-for (const { name, source, code, message, location, span } of parserDriftFailures) {
-    test(`parser diagnostic source coordinates survive legacy scanner drift: ${name}`, () => {
+for (const { name, source, code, message, location, span } of parserMultilineFailures) {
+    test(`parser diagnostic source coordinates after a multiline token: ${name}`, () => {
         for (const entryPoint of [source => parse(lex(source)), compile]) {
             assert.throws(() => entryPoint(source), error => {
                 assert.equal(Object.getPrototypeOf(error), SyntaxError.prototype)

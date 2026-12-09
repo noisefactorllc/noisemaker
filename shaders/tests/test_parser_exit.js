@@ -7,7 +7,8 @@ let source = readFileSync(harnessUrl, 'utf8')
 
 for (const modulePath of [
     '../src/lang/lexer.js',
-    '../src/lang/parser.js'
+    '../src/lang/parser.js',
+    '../src/lang/index.js'
 ]) {
     source = source.replace(`'${modulePath}'`, `'${new URL(modulePath, harnessUrl).href}'`)
 }

@@ -190,7 +190,7 @@ test('registerNamespace rejects ids that the lexer reads as surface references',
     const ids = ['s1', 'o1', 'o9', 'vol0', 'geo2', 'xyz3', 'vel4', 'rgba5', 'mesh6']
     for (const prefix of ['o', 's', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'mesh']) {
         for (const digits of ['0', '7', '8', '12']) {
-            for (const suffix of ['', 'x', 'Tools', '9']) ids.push(`${prefix}${digits}${suffix}`)
+            for (const suffix of ['', '9']) ids.push(`${prefix}${digits}${suffix}`)
         }
     }
     for (const id of ids) {
@@ -206,14 +206,17 @@ test('registerNamespace rejects ids that the lexer reads as surface references',
 })
 
 test('registerNamespace accepts an identifier id that the search directive can name', () => {
-    registerNamespace('myTools', { description: 'Tools' })
-    try {
-        engineIndex.registerOp('myTools.probeGen', { name: 'probeGen', args: [] })
-        engineIndex.registerStarterOps(['myTools.probeGen'])
-        const compiled = engineIndex.compile('search myTools\nprobeGen().write(o0)\nrender(o0)')
-        assertEquals(compiled.plans[0].chain[0].op, 'myTools.probeGen', 'search myTools resolves probeGen()')
-    } finally {
-        unregisterNamespace('myTools')
+    for (const id of ['myTools', 'o0x']) {
+        registerNamespace(id, { description: 'Tools' })
+        try {
+            const op = `${id}.probeGen`
+            engineIndex.registerOp(op, { name: 'probeGen', args: [] })
+            engineIndex.registerStarterOps([op])
+            const compiled = engineIndex.compile(`search ${id}\nprobeGen().write(o0)\nrender(o0)`)
+            assertEquals(compiled.plans[0].chain[0].op, op, `search ${id} resolves probeGen()`)
+        } finally {
+            unregisterNamespace(id)
+        }
     }
 })
 

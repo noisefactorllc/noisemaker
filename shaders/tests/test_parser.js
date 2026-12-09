@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict'
+import { compile } from '../src/lang/index.js'
 import { lex } from '../src/lang/lexer.js'
 import { parse } from '../src/lang/parser.js'
 
@@ -609,6 +611,34 @@ test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
         }
     }
 
+    runLexTest('surface prefixes inside longer identifiers remain identifiers (GAP-165)', () => {
+        const names = [
+            'o0_mix', 's1_scale', 's2d', 'vol1_thresh', 'geo0_scale',
+            'xyz0_pos', 'vel0_damp', 'rgba0_tint', 'mesh0_rot', 'o8_val'
+        ]
+        for (const name of names) {
+            const source = `search synth\nlet ${name} = 0.5\nrender(o0)`
+            const tokens = lex(source)
+            const declared = tokens[tokens.findIndex(t => t.type === 'LET') + 1]
+            assert.deepEqual([declared.type, declared.lexeme], ['IDENT', name], name)
+            assert.deepEqual(compile(source).diagnostics, [], name)
+        }
+    })
+
+    runLexTest('standalone surface references retain their token types and bounds (GAP-165)', () => {
+        const cases = [
+            ['o0', 'OUTPUT_REF'], ['o7', 'OUTPUT_REF'], ['s0', 'SOURCE_REF'],
+            ['vol0', 'VOL_REF'], ['geo0', 'GEO_REF'], ['xyz0', 'XYZ_REF'],
+            ['vel0', 'VEL_REF'], ['rgba0', 'RGBA_REF'], ['mesh0', 'MESH_REF']
+        ]
+        for (const [name, type] of cases) {
+            assert.deepEqual(lex(name).map(t => [t.type, t.lexeme]), [[type, name], ['EOF', '']])
+        }
+        for (const name of ['o8', 'o10']) {
+            assert.throws(() => lex(name), error => error.diagnostic?.code === 'L004')
+        }
+    })
+
     runLexTest('lex rejects non-string inputs cleanly (GAP-284)', () => {
         for (const bad of [null, undefined, 123, {}, []]) {
             let caught = null
@@ -641,11 +671,11 @@ test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
             }
         }
 
-        const multi = lex('foo(() => (\n1\n))\nbar')
+        const multi = lex('foo(() => (\n1\n)) suffix\nbar')
         const bar = multi.find(t => t.lexeme === 'bar')
-        if (!bar || bar.position?.line !== 4 || bar.position?.column !== 1 || bar.line !== 2 || bar.col !== 1) {
-            throw new Error(`Expected bar position line 4 col 1 and legacy line 2 col 1, got line=${bar?.line} col=${bar?.col} pos=${JSON.stringify(bar?.position)}`)
-        }
+        const suffix = multi.find(t => t.lexeme === 'suffix')
+        assert.deepEqual([suffix.line, suffix.col, suffix.position.line, suffix.position.column], [3, 4, 3, 4])
+        assert.deepEqual([bar.line, bar.col, bar.position.line, bar.position.column], [4, 1, 4, 1])
     })
 
     runLexTest('lex preserves escaped-LF string continuation and source coordinates while rejecting unterminated strings (GAP-284)', () => {
@@ -655,6 +685,7 @@ test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
         if (!strTok || strTok.lexeme !== 'a\\\nb' || !cTok || cTok.position?.line !== 3 || cTok.position?.column !== 1) {
             throw new Error(`Unexpected escaped-LF continuation tokens: str=${JSON.stringify(strTok)} c=${JSON.stringify(cTok)} pos=${JSON.stringify(cTok?.position)}`)
         }
+        assert.deepEqual([cTok.line, cTok.col], [3, 1])
         for (const bad of ['"a\nb"', '\'a\nb\'', '"unterminated\\', 'foo(() => "unterminated\n)', 'foo(() => /* unterminated']) {
             let caught = null
             try {
