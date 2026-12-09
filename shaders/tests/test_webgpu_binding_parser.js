@@ -487,3 +487,62 @@ await testAsync('legacy program without reflected bindings metadata preserves le
         }
     }
 })
+
+await testAsync('entry-point scanners strip WGSL comments and match @compute attributes containing lowercase f', async () => {
+    const backend = new WebGPUBackend({ addEventListener() {} }, {}, {})
+
+    // Line, block, and nested block comments before real entry points must be ignored.
+    const commentedRender = `
+// @vertex fn old_vs() -> @builtin(position) vec4f { return vec4f(0.0); }
+/* outer /* @fragment fn nested_fs() {} */ @fragment fn old_fs() {} */
+@vertex
+fn real_vs() -> @builtin(position) vec4f { return vec4f(0.0); }
+@fragment
+fn real_fs() -> @location(0) vec4f { return vec4f(1.0); }
+`
+    const renderEntries = backend.detectEntryPoints(commentedRender)
+    if (renderEntries.vertex !== 'real_vs' || renderEntries.fragment !== 'real_fs' || renderEntries.compute !== null) {
+        throw new Error(`unexpected render entry points: ${JSON.stringify(renderEntries)}`)
+    }
+
+    // @compute with lowercase 'f' in @workgroup_size(...) identifier + commented compute entry point.
+    const computeSrc = `
+const buf_x: u32 = 8u;
+@group(0) @binding(0) var outTex: texture_storage_2d<rgba8unorm, write>;
+// @compute @workgroup_size(1) fn commented_main() {}
+@compute @workgroup_size(buf_x, 8)
+fn sim_main() {
+    textureStore(outTex, vec2i(0, 0), vec4f(1.0));
+}
+`
+    const computeEntries = backend.detectEntryPoints(computeSrc)
+    if (computeEntries.compute !== 'sim_main') {
+        throw new Error(`expected compute entry sim_main, got ${JSON.stringify(computeEntries)}`)
+    }
+
+    const bindings = backend.parseShaderBindings(computeSrc)
+    const entryBindings = backend.parseEntryPointBindings(computeSrc, bindings)
+    if (!entryBindings.has('sim_main') || !entryBindings.get('sim_main').has(0) || entryBindings.has('commented_main')) {
+        throw new Error(`unexpected entry point bindings: ${JSON.stringify([...entryBindings.entries()].map(([k, v]) => [k, [...v]]))}`)
+    }
+
+    // compileComputeProgram() must detect sim_main and skip commented_main.
+    const createdEntryPoints = []
+    backend.device = {
+        createShaderModule: () => ({
+            getCompilationInfo: async () => ({ messages: [] })
+        }),
+        createComputePipeline: ({ compute }) => {
+            createdEntryPoints.push(compute.entryPoint)
+            return { entryPoint: compute.entryPoint }
+        }
+    }
+    const compiled = await backend.compileComputeProgram('sim', computeSrc, {})
+    if (compiled.entryPoint !== 'sim_main' ||
+        compiled.entryPoints.length !== 1 ||
+        compiled.entryPoints[0] !== 'sim_main' ||
+        !compiled.pipelines.has('sim_main') ||
+        compiled.pipelines.has('commented_main')) {
+        throw new Error(`unexpected compiled compute program entry points: default=${compiled.entryPoint}, all=${JSON.stringify(compiled.entryPoints)}, created=${JSON.stringify(createdEntryPoints)}`)
+    }
+})

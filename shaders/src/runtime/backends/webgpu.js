@@ -1489,21 +1489,22 @@ export class WebGPUBackend extends Backend {
      */
     detectEntryPoints(source) {
         const result = { vertex: null, fragment: null, compute: null }
+        const stripped = this.stripWGSLComments(source)
 
         // Match @vertex fn name
-        const vertexMatch = /@vertex\s*\n?\s*fn\s+(\w+)/.exec(source)
+        const vertexMatch = /@vertex\b\s*(?:@\w+(?:\s*\([^)]*\))?\s*)*\bfn\s+(\w+)/.exec(stripped)
         if (vertexMatch) {
             result.vertex = vertexMatch[1]
         }
 
         // Match @fragment fn name
-        const fragmentMatch = /@fragment\s*\n?\s*fn\s+(\w+)/.exec(source)
+        const fragmentMatch = /@fragment\b\s*(?:@\w+(?:\s*\([^)]*\))?\s*)*\bfn\s+(\w+)/.exec(stripped)
         if (fragmentMatch) {
             result.fragment = fragmentMatch[1]
         }
 
         // Match @compute fn name
-        const computeMatch = /@compute[^f]*fn\s+(\w+)/.exec(source)
+        const computeMatch = /@compute\b\s*(?:@\w+(?:\s*\([^)]*\))?\s*)*\bfn\s+(\w+)/.exec(stripped)
         if (computeMatch) {
             result.compute = computeMatch[1]
         }
@@ -1621,7 +1622,7 @@ export class WebGPUBackend extends Backend {
         }
 
         // Find all entry points with their function bodies
-        const entryPointRegex = /@(?:compute|vertex|fragment)[^f]*fn\s+(\w+)\s*\([^)]*\)[^{]*\{/g
+        const entryPointRegex = /@(?:compute|vertex|fragment)\b\s*(?:@\w+(?:\s*\([^)]*\))?\s*)*\bfn\s+(\w+)\s*\([^)]*\)[^{]*\{/g
         let match
 
         while ((match = entryPointRegex.exec(source)) !== null) {
@@ -1682,9 +1683,10 @@ export class WebGPUBackend extends Backend {
 
         // Detect all compute entry points in the shader
         const entryPoints = []
-        const entryPointRegex = /@compute[^f]*fn\s+(\w+)/g
+        const strippedSource = this.stripWGSLComments(source)
+        const entryPointRegex = /@compute\b\s*(?:@\w+(?:\s*\([^)]*\))?\s*)*\bfn\s+(\w+)/g
         let match
-        while ((match = entryPointRegex.exec(source)) !== null) {
+        while ((match = entryPointRegex.exec(strippedSource)) !== null) {
             entryPoints.push(match[1])
         }
 
