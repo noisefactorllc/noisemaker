@@ -57,6 +57,13 @@ export function decomposeTransform(matrix) {
   mat4.getTranslation(position, matrix)
   mat4.getRotation(rotation, matrix)
   mat4.getScaling(scale, matrix)
+  if (scale[0] > 0 && scale[1] > 0 && scale[2] > 0) {
+    const a = matrix[0] / scale[0], b = matrix[1] / scale[0], c = matrix[2] / scale[0]
+    const d = matrix[4] / scale[1], e = matrix[5] / scale[1], f = matrix[6] / scale[1]
+    const g = matrix[8] / scale[2], h = matrix[9] / scale[2], i = matrix[10] / scale[2]
+    const det = a * (e * i - f * h) - d * (b * i - c * h) + g * (b * f - c * e)
+    if (det < 0) scale[0] = -scale[0]
+  }
   return {
     position: Array.from(position),
     rotation: Array.from(quatToEuler(rotation)),

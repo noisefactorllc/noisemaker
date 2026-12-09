@@ -74,16 +74,83 @@ export const mat4 = {
     out[0] = Math.hypot(m[0], m[1], m[2]); out[1] = Math.hypot(m[4], m[5], m[6]); out[2] = Math.hypot(m[8], m[9], m[10]); return out
   },
   getRotation(out, m) {
-    const sx = Math.fround(Math.hypot(m[0], m[1], m[2])), sy = Math.fround(Math.hypot(m[4], m[5], m[6])), sz = Math.fround(Math.hypot(m[8], m[9], m[10]))
-    const a = sx ? m[0] / sx : 0, b = sx ? m[1] / sx : 0, c = sx ? m[2] / sx : 0
-    const d = sy ? m[4] / sy : 0, e = sy ? m[5] / sy : 0, f = sy ? m[6] / sy : 0
-    const g = sz ? m[8] / sz : 0, h = sz ? m[9] / sz : 0, i = sz ? m[10] / sz : 0
+    const sx = Math.hypot(m[0], m[1], m[2]), sy = Math.hypot(m[4], m[5], m[6]), sz = Math.hypot(m[8], m[9], m[10])
+    if (sx === 0 && sy === 0 && sz === 0) {
+      out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1
+      return out
+    }
+    let a = sx ? m[0] / sx : 0, b = sx ? m[1] / sx : 0, c = sx ? m[2] / sx : 0
+    let d = sy ? m[4] / sy : 0, e = sy ? m[5] / sy : 0, f = sy ? m[6] / sy : 0
+    let g = sz ? m[8] / sz : 0, h = sz ? m[9] / sz : 0, i = sz ? m[10] / sz : 0
+    const det = a * (e * i - f * h) - d * (b * i - c * h) + g * (b * f - c * e)
+    if (sx > 0 && sy > 0 && sz > 0 && Math.abs(det) > 1e-12) {
+      if (det < 0) { a = -a; b = -b; c = -c }
+    } else {
+      const crossUnit = (ux, uy, uz, vx, vy, vz) => {
+        const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx
+        const len = Math.hypot(cx, cy, cz)
+        return len > 1e-12 ? [cx / len, cy / len, cz / len] : null
+      }
+      const anyPerp = (ux, uy, uz) => (Math.abs(ux) < 0.9
+        ? crossUnit(ux, uy, uz, 1, 0, 0)
+        : crossUnit(ux, uy, uz, 0, 1, 0))
+      let basis = false
+      if (sx > 0 && sy > 0) {
+        const u2 = crossUnit(a, b, c, d, e, f)
+        if (u2) {
+          ;[g, h, i] = u2
+          ;[d, e, f] = crossUnit(g, h, i, a, b, c)
+          basis = true
+        }
+      } else if (sy > 0 && sz > 0) {
+        const u0 = crossUnit(d, e, f, g, h, i)
+        if (u0) {
+          ;[a, b, c] = u0
+          ;[g, h, i] = crossUnit(a, b, c, d, e, f)
+          basis = true
+        }
+      } else if (sz > 0 && sx > 0) {
+        const u1 = crossUnit(g, h, i, a, b, c)
+        if (u1) {
+          ;[d, e, f] = u1
+          ;[g, h, i] = crossUnit(a, b, c, d, e, f)
+          basis = true
+        }
+      }
+      if (!basis) {
+        if (sx > 0) {
+          ;[d, e, f] = anyPerp(a, b, c)
+          ;[g, h, i] = crossUnit(a, b, c, d, e, f)
+        } else if (sy > 0) {
+          ;[g, h, i] = anyPerp(d, e, f)
+          ;[a, b, c] = crossUnit(d, e, f, g, h, i)
+        } else {
+          ;[a, b, c] = anyPerp(g, h, i)
+          ;[d, e, f] = crossUnit(g, h, i, a, b, c)
+        }
+      }
+    }
     const trace = a + e + i
-    let t
-    if (trace > 0) { t = Math.sqrt(trace + 1) * 2; out[3] = t / 4; out[0] = (f - h) / t; out[1] = (g - c) / t; out[2] = (b - d) / t }
-    else if (a > e && a > i) { t = Math.sqrt(1 + a - e - i) * 2; out[3] = (f - h) / t; out[0] = t / 4; out[1] = (b + d) / t; out[2] = (g + c) / t }
-    else if (e > i) { t = Math.sqrt(1 + e - a - i) * 2; out[3] = (g - c) / t; out[0] = (b + d) / t; out[1] = t / 4; out[2] = (f + h) / t }
-    else { t = Math.sqrt(1 + i - a - e) * 2; out[3] = (b - d) / t; out[0] = (g + c) / t; out[1] = (f + h) / t; out[2] = t / 4 }
+    let qx, qy, qz, qw
+    if (trace > 0) {
+      const t = Math.sqrt(Math.max(0, trace + 1)) * 2
+      qw = t / 4; qx = (f - h) / t; qy = (g - c) / t; qz = (b - d) / t
+    } else if (a > e && a > i) {
+      const t = Math.sqrt(Math.max(0, 1 + a - e - i)) * 2
+      qw = (f - h) / t; qx = t / 4; qy = (b + d) / t; qz = (g + c) / t
+    } else if (e > i) {
+      const t = Math.sqrt(Math.max(0, 1 + e - a - i)) * 2
+      qw = (g - c) / t; qx = (b + d) / t; qy = t / 4; qz = (f + h) / t
+    } else {
+      const t = Math.sqrt(Math.max(0, 1 + i - a - e)) * 2
+      qw = (b - d) / t; qx = (g + c) / t; qy = (f + h) / t; qz = t / 4
+    }
+    const qLen = Math.hypot(qx, qy, qz, qw)
+    if (!Number.isFinite(qLen) || qLen === 0) {
+      out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1
+      return out
+    }
+    out[0] = qx / qLen; out[1] = qy / qLen; out[2] = qz / qLen; out[3] = qw / qLen
     return out
   },
   perspective(out, fovy, aspect, near, far) {

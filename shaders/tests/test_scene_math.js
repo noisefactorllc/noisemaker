@@ -101,12 +101,47 @@ approx(radToDeg(Math.PI / 2), 90)
     vecApprox(Array.from(recomposed), Array.from(m), 1e-4)
   }
 
-  for (const scl of [[0, 2, 3], [2, 0, 3], [2, 3, 0], [0, 0, 0]]) {
+  for (const scl of [[0, 2, 3], [2, 0, 3], [2, 3, 0], [0, 0, 0], [1, 0, 1], [2, 0, 0], [0, 3, 0], [0, 0, 4], [-1, 0, 1]]) {
     const m = composeTransform([1, 2, 3], [30, 45, 60], scl)
     const q = mat4.getRotation(new Float32Array(4), m)
     for (let k = 0; k < 4; k++) {
       assert.ok(Number.isFinite(q[k]), `expected finite quaternion component for scale [${scl}]`)
     }
+    const qLen = Math.hypot(q[0], q[1], q[2], q[3])
+    approx(qLen, 1.0, 1e-5)
+    const { position, rotation, scale } = decomposeTransform(m)
+    const recomposed = composeTransform(position, rotation, scale)
+    vecApprox(Array.from(recomposed), Array.from(m), 1e-4)
+  }
+
+  // Zero-scale matrix yields the exact identity quaternion [0, 0, 0, 1].
+  {
+    const m = composeTransform([1, 2, 3], [30, 45, 60], [0, 0, 0])
+    const q = mat4.getRotation(new Float32Array(4), m)
+    assert.deepStrictEqual(Array.from(q), [0, 0, 0, 1])
+  }
+
+  // Negative-determinant (reflected) transforms produce unit proper rotations and
+  // preserve reflection sign in decomposeTransform so recomposition matches m.
+  for (const [rot, scl] of [
+    [[0, 0, 0], [-1, -1, -1]],
+    [[30, 45, 60], [-1, 1, 1]],
+    [[30, 45, 60], [1, -1, 1]],
+    [[30, 45, 60], [1, 1, -1]],
+    [[30, 45, 60], [-2, -3, -4]],
+    [[170, 20, 10], [-2, 5, 10]],
+    [[30, 45, 60], [-2, -3, 4]]
+  ]) {
+    const m = composeTransform([1, -2, 3], rot, scl)
+    const q = mat4.getRotation(new Float32Array(4), m)
+    const qLen = Math.hypot(q[0], q[1], q[2], q[3])
+    approx(qLen, 1.0, 1e-5)
+    const { position, rotation, scale } = decomposeTransform(m)
+    const expectedSign = Math.sign(scl[0] * scl[1] * scl[2])
+    assert.strictEqual(Math.sign(scale[0] * scale[1] * scale[2]), expectedSign,
+      `reflection sign preserved for scale [${scl}]`)
+    const recomposed = composeTransform(position, rotation, scale)
+    vecApprox(Array.from(recomposed), Array.from(m), 1e-4)
   }
 }
 
