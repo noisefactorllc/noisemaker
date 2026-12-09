@@ -109,3 +109,115 @@ test('CanvasRenderer constructor normalizes null and non-object options', () => 
     assert.equal(fromPrimitive._width, 1024)
     assert.equal(fromPrimitive._height, 1024)
 })
+
+test('CanvasRenderer.dispose normalizes null and non-object options without leaking resources', async () => {
+    for (const badOptions of [null, undefined, 42, 'invalid']) {
+        const renderer = new CanvasRenderer({})
+        const pipeDisposeCalls = []
+        let sceneDisposed = false
+        renderer._pipeline = {
+            backend: { isContextLost: false },
+            dispose(opts) { pipeDisposeCalls.push(opts) },
+        }
+        renderer._sceneRenderer = {
+            backend: { isContextLost: false },
+            dispose() { sceneDisposed = true },
+        }
+        const timer = setTimeout(() => {}, 60000)
+        timer.unref?.()
+        renderer._contextRecoveryTimer = timer
+
+        await renderer.dispose(badOptions)
+
+        assert.equal(renderer._isDisposed, true)
+        assert.equal(renderer._pipeline, null)
+        assert.equal(renderer._sceneRenderer, null)
+        assert.equal(renderer._contextRecoveryTimer, null)
+        assert.deepEqual(pipeDisposeCalls, [{ loseContext: false }])
+        assert.equal(sceneDisposed, true)
+    }
+
+    const withLoseContext = new CanvasRenderer({})
+    const loseCalls = []
+    let sceneDisposed = false
+    withLoseContext._pipeline = {
+        backend: { isContextLost: false },
+        dispose(opts) { loseCalls.push(opts) },
+    }
+    withLoseContext._sceneRenderer = {
+        backend: { isContextLost: false },
+        dispose() { sceneDisposed = true },
+    }
+    await withLoseContext.dispose({ loseContext: true })
+    assert.deepEqual(loseCalls, [{ loseContext: true }])
+    assert.equal(sceneDisposed, false)
+})
+
+test('CanvasRenderer.compile normalizes null and non-object options', async () => {
+    const dsl = 'search synth\nrender(o0)'
+    const seenOverrides = []
+
+    for (const opts of [null, undefined, 42, 'invalid', { shaderOverrides: { step_0: 'override' } }]) {
+        const renderer = new CanvasRenderer({})
+        const fakePipeline = {
+            setLoopDuration() {},
+            setLoopRunning() {},
+            dispose() {},
+        }
+        renderer._createRuntime = async (_dsl, runtimeOpts) => {
+            seenOverrides.push(runtimeOpts.shaderOverrides)
+            return fakePipeline
+        }
+        const compiled = await renderer.compile(dsl, opts)
+        assert.equal(compiled, fakePipeline)
+    }
+
+    assert.deepEqual(seenOverrides, [undefined, undefined, undefined, undefined, { step_0: 'override' }])
+})
+
+test('CanvasRenderer.setLoopDuration ignores non-positive, non-finite, and non-numeric durations', async () => {
+    const renderer = new CanvasRenderer({})
+    const pipelineDurations = []
+    const renderedTimes = []
+    renderer._pipeline = {
+        hasSimulation: false,
+        lastPassCount: 0,
+        lastTime: 0,
+        setLoopDuration(d) { pipelineDurations.push(d) },
+        render(t) { renderedTimes.push(t) },
+    }
+
+    for (const invalid of [0, -5, NaN, Infinity, -Infinity, '10', null, undefined]) {
+        renderer.setLoopDuration(invalid)
+        assert.equal(renderer._loopDuration, 10)
+    }
+    assert.deepEqual(pipelineDurations, [])
+
+    const stepped = renderer.stepFrame(0)
+    assert.ok(Number.isFinite(stepped))
+    assert.equal(stepped, 1 / 600)
+    assert.equal(renderedTimes.length, 1)
+    assert.ok(Number.isFinite(renderedTimes[0]))
+
+    let loopNormalizedTime = null
+    const prevRaf = globalThis.requestAnimationFrame
+    globalThis.requestAnimationFrame = () => 1
+    try {
+        renderer._isRunning = true
+        renderer._preflightCamera = (normalizedTime) => {
+            loopNormalizedTime = normalizedTime
+            return 'stop-after-check'
+        }
+        await renderer._renderLoop(renderer._loopStartTime + 250)
+    } finally {
+        renderer._isRunning = false
+        globalThis.requestAnimationFrame = prevRaf
+    }
+    assert.ok(Number.isFinite(loopNormalizedTime))
+    assert.ok(Math.abs(loopNormalizedTime - 0.025) < 1e-6)
+
+    renderer.setLoopDuration(5)
+    assert.equal(renderer._loopDuration, 5)
+    assert.deepEqual(pipelineDurations, [5])
+    assert.equal(renderer.stepFrame(0), 1 / 300)
+})

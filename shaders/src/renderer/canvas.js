@@ -1114,6 +1114,9 @@ export class CanvasRenderer {
      * @param {number} duration - Duration in seconds
      */
     setLoopDuration(duration) {
+        if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
+            return
+        }
         this._loopDuration = duration
         this._loopStartTime = performance.now() // Reset loop
         // The simulation clock's steps per loop; the state is kept.
@@ -2027,7 +2030,7 @@ export class CanvasRenderer {
      * @param {boolean} [options.resetCanvas=false] - Reset canvas element
      */
     async dispose(options = {}) {
-        const { loseContext = false, resetCanvas = false } = options
+        const { loseContext = false, resetCanvas = false } = (options && typeof options === 'object') ? options : {}
         this._isDisposed = true
         this._clearContextRecovery()
         this._advanceLifecycle({ backendLost: loseContext || resetCanvas })
@@ -2136,7 +2139,8 @@ export class CanvasRenderer {
 
     /** @private Build the pipeline for `dsl`, or recompile the active one. */
     async _compileSource(dsl, options = {}) {
-        const shaderOverrides = options.shaderOverrides
+        const opts = (options && typeof options === 'object') ? options : {}
+        const shaderOverrides = opts.shaderOverrides
         const lifecycleGeneration = this._lifecycleGeneration ?? 0
 
         // A lost context that the browser has not restored cannot compile;
