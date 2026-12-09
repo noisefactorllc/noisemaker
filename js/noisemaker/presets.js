@@ -33,6 +33,9 @@ export function coin_flip() {
 }
 
 export function enum_range(a, b) {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) {
+    throw new RangeError('enum_range bounds must be finite numbers')
+  }
   const out = []
   for (let i = a; i <= b; i++) {
     out.push(i)
@@ -379,111 +382,119 @@ function buildPresets(names) {
   // consuming any RNG state. Parse the DSL using a fixed seed and then restore
   // the caller's seed so downstream random sequences remain unchanged.
   const seedBefore = getSeed()
-  setSeed(0)
-  const parsed = parsePresetDSL(_SOURCE)
   const presets = {}
-  // A random layer list names its ancestors only when it is resolved, so a
-  // table that contains one must hold every preset it can select.
-  let buildAll = false
+  try {
+    setSeed(0)
+    const parsed = parsePresetDSL(_SOURCE)
+    const building = new Set()
+    // A random layer list names its ancestors only when it is resolved, so a
+    // table that contains one must hold every preset it can select.
+    let buildAll = false
 
-  function build(name) {
-    if (presets[name]) return presets[name]
-    const preset = parsed[name]
-    if (!preset) return
+    function build(name) {
+      if (Object.hasOwn(presets, name)) return presets[name]
+      if (!Object.hasOwn(parsed, name)) return
+      const preset = parsed[name]
+      if (!preset) return
+      if (building.has(name)) throw new Error(`Cyclic preset layer reference: ${[...building, name].join(' -> ')}`)
+      building.add(name)
 
-    let resolvedLayers = null
-    if (hasFunction(preset.layers)) {
-      // The reference Python implementation resolves a random layer list each
-      // time a Preset is constructed, from the caller's RNG sequence. Keep the
-      // expression unresolved so the Preset constructor does the same.
-      buildAll = true
-    } else if (preset.layers !== undefined) {
-      resolvedLayers = resolveSettingValue(preset.layers, Object.create(null))
-      if (Array.isArray(resolvedLayers)) {
-        // Recursively build any layer references that are also presets.
-        for (const layer of resolvedLayers) {
-          if (typeof layer === 'string' && parsed[layer]) {
-            build(layer)
+      let resolvedLayers = null
+      if (hasFunction(preset.layers)) {
+        // The reference Python implementation resolves a random layer list each
+        // time a Preset is constructed, from the caller's RNG sequence. Keep the
+        // expression unresolved so the Preset constructor does the same.
+        buildAll = true
+      } else if (preset.layers !== undefined) {
+        resolvedLayers = resolveSettingValue(preset.layers, Object.create(null))
+        if (Array.isArray(resolvedLayers)) {
+          // Recursively build any layer references that are also presets.
+          for (const layer of resolvedLayers) {
+            if (typeof layer === 'string' && Object.hasOwn(parsed, layer)) {
+              build(layer)
+            }
           }
         }
       }
-    }
 
-    const p = { ...preset }
-    if (resolvedLayers !== null) {
-      // Static layer lists are copied so consumers cannot mutate the parsed
-      // table.
-      if (Array.isArray(resolvedLayers)) {
-        p.layers = resolvedLayers.slice()
-      } else {
-        p.layers = resolvedLayers
-      }
-    }
-    if (p.settings && typeof p.settings === 'object') {
-      const s = p.settings
-      p.settings = () => evaluateSettings(s)
-    }
-    if (p.generator && typeof p.generator === 'object') {
-      const g = p.generator
-      p.generator = (settings) => {
-        const out = {}
-        for (const [k, v] of Object.entries(g)) {
-          out[k] = typeof v === 'function' ? v(settings) : v
+      const p = { ...preset }
+      if (resolvedLayers !== null) {
+        // Static layer lists are copied so consumers cannot mutate the parsed
+        // table.
+        if (Array.isArray(resolvedLayers)) {
+          p.layers = resolvedLayers.slice()
+        } else {
+          p.layers = resolvedLayers
         }
-        return out
       }
-    }
-    if (Array.isArray(p.octaves)) {
-      const o = p.octaves
-      p.octaves = (settings) => o.map((e) => mapEffect(e, settings))
-    } else if (typeof p.octaves === 'function') {
-      const ofn = p.octaves
-      p.octaves = (settings) => {
-        const arr = ofn(settings)
-        return Array.isArray(arr) ? arr.map((e) => mapEffect(e, settings)) : arr
+      if (p.settings && typeof p.settings === 'object') {
+        const s = p.settings
+        p.settings = () => evaluateSettings(s)
       }
-    }
-    if (Array.isArray(p.post)) {
-      const post = p.post
-      p.post = (settings) => post.map((e) => mapEffect(e, settings))
-    } else if (typeof p.post === 'function') {
-      const pfn = p.post
-      p.post = (settings) => {
-        const arr = pfn(settings)
-        return Array.isArray(arr) ? arr.map((e) => mapEffect(e, settings)) : arr
+      if (p.generator && typeof p.generator === 'object') {
+        const g = p.generator
+        p.generator = (settings) => {
+          const out = {}
+          for (const [k, v] of Object.entries(g)) {
+            out[k] = typeof v === 'function' ? v(settings) : v
+          }
+          return out
+        }
       }
-    }
-    if (Array.isArray(p.final)) {
-      const fin = p.final
-      p.final = (settings) => fin.map((e) => mapEffect(e, settings))
-    } else if (typeof p.final === 'function') {
-      const ffn = p.final
-      p.final = (settings) => {
-        const arr = ffn(settings)
-        return Array.isArray(arr) ? arr.map((e) => mapEffect(e, settings)) : arr
+      if (Array.isArray(p.octaves)) {
+        const o = p.octaves
+        p.octaves = (settings) => o.map((e) => mapEffect(e, settings))
+      } else if (typeof p.octaves === 'function') {
+        const ofn = p.octaves
+        p.octaves = (settings) => {
+          const arr = ofn(settings)
+          return Array.isArray(arr) ? arr.map((e) => mapEffect(e, settings)) : arr
+        }
       }
+      if (Array.isArray(p.post)) {
+        const post = p.post
+        p.post = (settings) => post.map((e) => mapEffect(e, settings))
+      } else if (typeof p.post === 'function') {
+        const pfn = p.post
+        p.post = (settings) => {
+          const arr = pfn(settings)
+          return Array.isArray(arr) ? arr.map((e) => mapEffect(e, settings)) : arr
+        }
+      }
+      if (Array.isArray(p.final)) {
+        const fin = p.final
+        p.final = (settings) => fin.map((e) => mapEffect(e, settings))
+      } else if (typeof p.final === 'function') {
+        const ffn = p.final
+        p.final = (settings) => {
+          const arr = ffn(settings)
+          return Array.isArray(arr) ? arr.map((e) => mapEffect(e, settings)) : arr
+        }
+      }
+
+      Object.defineProperty(presets, name, { value: p, enumerable: true, writable: true, configurable: true })
+      building.delete(name)
+      return p
     }
 
-    presets[name] = p
-    return p
-  }
+    if (!names) {
+      names = Object.keys(parsed)
+    } else if (!Array.isArray(names)) {
+      names = [names]
+    }
 
-  if (!names) {
-    names = Object.keys(parsed)
-  } else if (!Array.isArray(names)) {
-    names = [names]
-  }
-
-  for (const name of names) {
-    build(name)
-  }
-  if (buildAll) {
-    for (const name of Object.keys(parsed)) {
+    for (const name of names) {
       build(name)
     }
-  }
+    if (buildAll) {
+      for (const name of Object.keys(parsed)) {
+        build(name)
+      }
+    }
 
-  setSeed(seedBefore)
+  } finally {
+    setSeed(seedBefore)
+  }
   // The Python PRESETS() advances the RNG three times after it copies the
   // preset table. Advance the RNG here to keep sequences aligned.
   random()

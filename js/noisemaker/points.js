@@ -170,6 +170,11 @@ class PendingPoints {
   }
 }
 
+function validPointInputs(freq, width = 1, height = 1) {
+  return Number.isFinite(freq) && freq > 0 && Number.isFinite(freq * freq) &&
+    Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0
+}
+
 export function pointCloud(freq, opts = {}) {
   const {
     distrib: initialDistrib = PointDistribution.random,
@@ -182,7 +187,7 @@ export function pointCloud(freq, opts = {}) {
     seed,
   } = opts && typeof opts === 'object' ? opts : {}
   let distrib = initialDistrib
-  if (!freq) return [[], []]
+  if (!validPointInputs(freq) || !Number.isFinite(generations)) return [[], []]
 
   if (seed !== undefined) setUtilSeed(seed)
 
@@ -341,6 +346,7 @@ export function rand(opts = {}) {
     height = 1,
     seed,
   } = opts && typeof opts === 'object' ? opts : {}
+  if (!validPointInputs(freq, width, height)) return [[], []]
   if (seed !== undefined) setUtilSeed(seed)
   const x = []
   const y = []
@@ -353,17 +359,19 @@ export function rand(opts = {}) {
   return [x, y]
 }
 
-export function squareGrid({
-  freq = 1,
-  distrib = PointDistribution.square,
-  corners = false,
-  centerX = 0,
-  centerY = 0,
-  rangeX = 1,
-  rangeY = 1,
-  width = 1,
-  height = 1,
-} = {}) {
+export function squareGrid(opts = {}) {
+  const {
+    freq = 1,
+    distrib = PointDistribution.square,
+    corners = false,
+    centerX = 0,
+    centerY = 0,
+    rangeX = 1,
+    rangeY = 1,
+    width = 1,
+    height = 1,
+  } = opts && typeof opts === 'object' ? opts : {}
+  if (!validPointInputs(freq, width, height)) return [[], []]
   const x = []
   const y = []
   const driftAmount = 0.5 / freq
@@ -397,16 +405,18 @@ export function squareGrid({
   return [x, y]
 }
 
-export function spiral({
-  freq = 1,
-  centerX = 0,
-  centerY = 0,
-  rangeX = 1,
-  rangeY = 1,
-  width = 1,
-  height = 1,
-  seed,
-} = {}) {
+export function spiral(opts = {}) {
+  const {
+    freq = 1,
+    centerX = 0,
+    centerY = 0,
+    rangeX = 1,
+    rangeY = 1,
+    width = 1,
+    height = 1,
+    seed,
+  } = opts && typeof opts === 'object' ? opts : {}
+  if (!validPointInputs(freq, width, height)) return [[], []]
   if (seed !== undefined) setUtilSeed(seed)
   const kink = 0.5 + seededRandom() * 0.5
   const x = []
@@ -421,17 +431,19 @@ export function spiral({
   return [x, y]
 }
 
-export function circular({
-  freq = 1,
-  distrib = PointDistribution.concentric,
-  centerX = 0,
-  centerY = 0,
-  rangeX = 1,
-  rangeY = 1,
-  width = 1,
-  height = 1,
-  seed,
-} = {}) {
+export function circular(opts = {}) {
+  const {
+    freq = 1,
+    distrib = PointDistribution.concentric,
+    centerX = 0,
+    centerY = 0,
+    rangeX = 1,
+    rangeY = 1,
+    width = 1,
+    height = 1,
+    seed,
+  } = opts && typeof opts === 'object' ? opts : {}
+  if (!validPointInputs(freq, width, height)) return [[], []]
   if (seed !== undefined) setUtilSeed(seed)
   const x = []
   const y = []

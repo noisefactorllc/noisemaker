@@ -1,6 +1,8 @@
+import { test } from 'node:test'
+import { spawnSync } from 'node:child_process'
 import assert from 'assert'
 import { PointDistribution, ValueMask } from '../js/noisemaker/constants.js'
-import { pointCloud, rand, cloudPoints } from '../js/noisemaker/points.js'
+import { pointCloud, rand, cloudPoints, squareGrid, spiral, circular } from '../js/noisemaker/points.js'
 import { setSeed as setSimplexSeed } from '../js/noisemaker/simplex.js'
 import { setSeed as setUtilSeed } from '../js/noisemaker/util.js'
 
@@ -100,3 +102,20 @@ const [bx, by] = pointCloud(2, { distrib: PointDistribution.random, shape: [32, 
 assert.deepStrictEqual([px, py], [bx, by])
 
 console.log('All points tests passed')
+
+
+for (const generate of [rand, squareGrid, spiral, circular]) {
+  test(`${generate.name} normalizes null options without changing its default output`, () => {
+    setUtilSeed(123)
+    const actual = generate(null)
+    setUtilSeed(123)
+    assert.deepStrictEqual(actual, generate({}))
+  })
+}
+
+test('point generators refuse invalid frequencies, dimensions and generations without unbounded loops', () => {
+  const moduleUrl = new URL('../js/noisemaker/points.js', import.meta.url).href
+  const script = `import assert from 'node:assert/strict';const {pointCloud,cloudPoints,rand,squareGrid,spiral,circular}=await import(${JSON.stringify(moduleUrl)});for(const freq of [0,-2,NaN,Infinity,-Infinity,Number.MAX_VALUE]){for(const generate of [pointCloud,cloudPoints])assert.deepEqual(generate(freq),[[],[]]);for(const generate of [rand,squareGrid,spiral,circular])assert.deepEqual(generate({freq}),[[],[]])};for(const generate of [rand,squareGrid,spiral,circular]){for(const value of [0,-1,NaN,Infinity,-Infinity]){assert.deepEqual(generate({width:value}),[[],[]]);assert.deepEqual(generate({height:value}),[[],[]])}};for(const generations of [NaN,Infinity,-Infinity])assert.deepEqual(pointCloud(1,{generations}),[[],[]])`
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 2000 })
+  assert.strictEqual(result.status, 0, result.stderr || result.error?.message)
+})

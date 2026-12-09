@@ -1,5 +1,12 @@
+import { test } from 'node:test'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { getSeed } from '../js/noisemaker/util.js'
 import assert from 'assert'
-import { PRESETS, setSeed, random_member } from '../js/noisemaker/presets.js'
+import { PRESETS, setSeed, random_member, setPresetsPath } from '../js/noisemaker/presets.js'
 import { Preset } from '../js/noisemaker/composer.js'
 import { Context } from '../js/noisemaker/context.js'
 
@@ -94,3 +101,55 @@ const symPick = random_member([symA, symB])
 assert.ok(symPick === symA || symPick === symB)
 
 console.log('presets tests passed')
+
+
+test('enum_range refuses non-finite bounds without an unbounded loop', () => {
+  const moduleUrl = new URL('../js/noisemaker/presets.js', import.meta.url).href
+  const script = `import assert from 'node:assert/strict';const {enum_range}=await import(${JSON.stringify(moduleUrl)});for(const value of [NaN,Infinity,-Infinity]){assert.throws(()=>enum_range(0,value),RangeError);assert.throws(()=>enum_range(value,3),RangeError)};assert.deepEqual([...enum_range(1,3)],[1,2,3])`
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 2000 })
+  assert.equal(result.status, 0, result.stderr || result.error?.message)
+})
+
+test('random_member preserves support for generator, typed-array and custom iterable values', () => {
+  for (const collection of [function* () { yield 7; yield 9 }(), new Uint8Array([7, 9]), { *[Symbol.iterator]() { yield 7; yield 9 } }]) {
+    assert.ok([7, 9].includes(random_member(collection)))
+  }
+})
+
+async function withPresetSource(source, run) {
+  const dir = mkdtempSync(join(tmpdir(), 'preset-build-regression-'))
+  const path = join(dir, 'presets.dsl')
+  writeFileSync(path, source)
+  try { await setPresetsPath(path); await run() }
+  finally {
+    await setPresetsPath(fileURLToPath(new URL('../share/dsl/presets.dsl', import.meta.url)))
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test('a preset parse failure restores the caller RNG seed', async () => {
+  await withPresetSource('{ broken: { layers: [ }', () => {
+    setSeed(98765)
+    assert.throws(() => PRESETS())
+    assert.equal(getSeed(), 98765)
+  })
+})
+
+test('cyclic static preset layers throw a bounded error and restore the caller RNG seed', async () => {
+  await withPresetSource('{ a: { layers: ["b"] }, b: { layers: ["a"] } }', () => {
+    setSeed(54321)
+    assert.throws(() => PRESETS('a'), error => !(error instanceof RangeError) && /cycl/i.test(error.message))
+    assert.equal(getSeed(), 54321)
+  })
+})
+
+test('prototype-named presets are own entries without changing the table prototype', async () => {
+  await withPresetSource('{ toString: { settings: { x: 1 } }, constructor: { settings: { x: 2 } }, "__proto__": { settings: { x: 3 } } }', () => {
+    const table = PRESETS(['toString', 'constructor', '__proto__'])
+    assert.equal(Object.getPrototypeOf(table), Object.prototype)
+    for (const [index, name] of ['toString', 'constructor', '__proto__'].entries()) {
+      assert.ok(Object.hasOwn(table, name), name)
+      assert.equal(table[name].settings().x, index + 1)
+    }
+  })
+})
