@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
-import { mergeIntoEnums } from '../src/lang/enums.js'
+import {
+  mergeIntoEnums,
+  createIsolatedEnumStore,
+  mergeIntoIsolatedEnumStore,
+} from '../src/lang/enums.js'
 
 // Enum sources can come from parsed JSON, where "__proto__" is an own key.
 const hostile = JSON.parse('{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"safeNs":{"a":{"type":"Number","value":1}}}')
@@ -11,4 +15,45 @@ assert.equal(Object.prototype.polluted, undefined, 'Object.prototype must not be
 assert.deepEqual(result.safeNs.a, { type: 'Number', value: 1 }, 'legitimate keys still merge')
 assert.equal(Object.hasOwn(result, 'constructor'), false, 'constructor key is skipped')
 
-console.log('PASS: enum merge ignores prototype-polluting keys')
+// Nested __proto__ / constructor / prototype keys must not hijack prototypes in isolated stores.
+const nestedHostile = JSON.parse('{"__proto__":{"injected":42},"constructor":{"bad":1},"prototype":{"bad":2},"ok":7}')
+const store1 = createIsolatedEnumStore({ ns: nestedHostile })
+assert.equal(Object.getPrototypeOf(store1.mutable.ns), Object.prototype, 'createIsolatedEnumStore mutable prototype must remain Object.prototype')
+assert.equal(store1.mutable.ns.injected, undefined, 'createIsolatedEnumStore mutable must not inherit injected property')
+assert.equal(Object.hasOwn(store1.mutable.ns, 'constructor'), false, 'createIsolatedEnumStore skips nested constructor')
+assert.equal(Object.hasOwn(store1.mutable.ns, 'prototype'), false, 'createIsolatedEnumStore skips nested prototype')
+assert.equal(store1.frozen.ns.injected, undefined, 'createIsolatedEnumStore frozen must not inherit injected property')
+assert.equal(store1.frozen.ns.ok, 7, 'createIsolatedEnumStore preserves safe sibling keys')
+
+const store2 = createIsolatedEnumStore({})
+const frozen2 = mergeIntoIsolatedEnumStore(store2, { ns: nestedHostile })
+assert.equal(Object.getPrototypeOf(frozen2.ns), Object.prototype, 'mergeIntoIsolatedEnumStore prototype must remain Object.prototype')
+assert.equal(frozen2.ns.injected, undefined, 'mergeIntoIsolatedEnumStore must strip nested __proto__')
+assert.equal(Object.hasOwn(frozen2.ns, 'constructor'), false, 'mergeIntoIsolatedEnumStore skips nested constructor')
+assert.equal(Object.hasOwn(frozen2.ns, 'prototype'), false, 'mergeIntoIsolatedEnumStore skips nested prototype')
+assert.equal(frozen2.ns.ok, 7, 'mergeIntoIsolatedEnumStore preserves safe sibling keys')
+
+// Merging into an existing namespace also strips unsafe keys without aliasing caller objects.
+const store3 = createIsolatedEnumStore({})
+const callerObj = { nested: { x: 1 }, list: [{ y: 2 }] }
+mergeIntoIsolatedEnumStore(store3, callerObj)
+callerObj.nested.x = 999
+callerObj.list[0].y = 888
+const frozen3 = mergeIntoIsolatedEnumStore(store3, { other: 1 })
+assert.equal(frozen3.nested.x, 1, 'caller object mutation must not alias into enum store')
+assert.equal(frozen3.list[0].y, 2, 'caller array element mutation must not alias into enum store')
+
+// Cyclic inputs in createIsolatedEnumStore and mergeIntoIsolatedEnumStore must not overflow the stack.
+const cycBase = { a: 1 }
+cycBase.self = cycBase
+const cycStore = createIsolatedEnumStore(cycBase)
+assert.equal(cycStore.frozen.a, 1, 'cyclic baseTree preserves safe keys without stack overflow')
+assert.equal(cycStore.frozen.self, cycStore.frozen, 'cyclic baseTree preserves self-reference safely')
+
+const cycMerge = { b: { leaf: 2 } }
+cycMerge.b.loop = cycMerge
+const cycMerged = mergeIntoIsolatedEnumStore(createIsolatedEnumStore({ b: { existing: 1 } }), cycMerge)
+assert.equal(cycMerged.b.existing, 1, 'cyclic merge preserves existing target keys')
+assert.equal(cycMerged.b.leaf, 2, 'cyclic merge copies safe new keys')
+
+console.log('PASS: enum merge ignores prototype-polluting keys, caller aliasing, and cycles')

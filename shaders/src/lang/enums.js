@@ -2,47 +2,68 @@ const legacyEnums = {}
 let mutableEnums = legacyEnums
 let frozenEnums = null
 
+function isUnsafeKey(key) {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype'
+}
+
 /**
  * Deep merge source into target, recursively merging nested objects
  * Creates new objects as needed to avoid mutating frozen objects
  */
-function deepMerge(target, source) {
+function deepMerge(target, source, seen = new WeakSet()) {
+  if (!target || typeof target !== 'object') return target
   if (!source || typeof source !== 'object') return target
+  if (seen.has(source)) return target
+  seen.add(source)
 
-  for (const key of Object.keys(source)) {
-    // Never walk or assign through the prototype chain
-    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue
-    const sourceVal = source[key]
-    const targetVal = target[key]
+  try {
+    for (const key of Object.keys(source)) {
+      // Never walk or assign through the prototype chain
+      if (isUnsafeKey(key)) continue
+      const sourceVal = source[key]
+      const targetVal = Object.hasOwn(target, key) ? target[key] : undefined
 
-    // If both are plain objects (not arrays, not enum entries with 'type'), recurse
-    if (sourceVal && typeof sourceVal === 'object' && !Array.isArray(sourceVal) &&
-        targetVal && typeof targetVal === 'object' && !Array.isArray(targetVal) &&
-        !('type' in sourceVal)) {
-      // Create a new object if target is frozen
-      if (Object.isFrozen(targetVal)) {
-        target[key] = deepMerge({ ...targetVal }, sourceVal)
+      // If both are plain objects (not arrays, not enum entries with 'type'), recurse
+      if (sourceVal && typeof sourceVal === 'object' && !Array.isArray(sourceVal) &&
+          targetVal && typeof targetVal === 'object' && !Array.isArray(targetVal) &&
+          !Object.hasOwn(sourceVal, 'type')) {
+        // Create a new object if target is frozen
+        if (Object.isFrozen(targetVal)) {
+          target[key] = deepMerge(deepClone(targetVal), sourceVal, seen)
+        } else {
+          deepMerge(targetVal, sourceVal, seen)
+        }
       } else {
-        deepMerge(targetVal, sourceVal)
+        // Clone inserted objects/arrays to strip nested unsafe keys and avoid caller aliasing
+        target[key] = deepClone(sourceVal)
       }
-    } else {
-      // Otherwise just assign (overwrites or adds)
-      target[key] = sourceVal
     }
+  } finally {
+    seen.delete(source)
   }
   return target
 }
 
 /**
- * Deep clone an object
+ * Deep clone an object, stripping prototype-polluting keys and preserving cycles safely
  */
-function deepClone(obj) {
+function deepClone(obj, seen = new WeakMap()) {
   if (!obj || typeof obj !== 'object') return obj
-  if (Array.isArray(obj)) return obj.map(deepClone)
+  if (seen.has(obj)) return seen.get(obj)
+  if (Array.isArray(obj)) {
+    const arr = []
+    seen.set(obj, arr)
+    for (let i = 0; i < obj.length; i++) {
+      arr.push(deepClone(obj[i], seen))
+    }
+    return arr
+  }
 
   const clone = {}
+  seen.set(obj, clone)
   for (const key of Object.keys(obj)) {
-    clone[key] = deepClone(obj[key])
+    if (isUnsafeKey(key)) continue
+    clone[key] = deepClone(obj[key], seen)
   }
   return clone
 }
