@@ -2,7 +2,7 @@
 import assert from 'assert'
 import { SceneNode } from '../src/scene/node.js'
 import { CameraNode } from '../src/scene/camera.js'
-import { ProgramCamera, viewMatrix } from '../src/scene/camera-contract.js'
+import { ProgramCamera, viewMatrix, projectionMatrix } from '../src/scene/camera-contract.js'
 import { LightNode } from '../src/scene/light.js'
 import { MeshNode } from '../src/scene/mesh-node.js'
 import { VolumeNode } from '../src/scene/volume-node.js'
@@ -529,6 +529,70 @@ scene(
   })
   assert.deepStrictEqual(explicit.root.children.map(n => n.id), ['p2'])
   assert.strictEqual(explicit.getById('c2').parent, explicit.getById('p2'))
+}
+
+// GAP-275: null IR/options/projectionMatrix guards, explicit vector TypeErrors, and LightNode/CameraNode array isolation
+{
+  const emptyTree = SceneTree.fromIR(null)
+  assert.strictEqual(emptyTree.camera, null)
+  assert.deepStrictEqual(emptyTree.lights, [])
+  assert.deepStrictEqual(emptyTree.root.children, [])
+
+  const nullCamPos = SceneTree.fromIR({ camera: { position: null, target: null, up: null } })
+  assert.deepStrictEqual(nullCamPos.camera.pos, [0, 0, 5])
+  assert.deepStrictEqual(nullCamPos.camera.target, [0, 0, 0])
+  assert.deepStrictEqual(nullCamPos.camera.up, [0, 1, 0])
+
+  const nullNodes = SceneTree.fromIR({ nodes: [null, { id: 'ok', type: 'group' }] })
+  assert.deepStrictEqual(nullNodes.root.children.map(n => n.id), ['ok'])
+
+  const nullSceneNode = new SceneNode(null)
+  assert.strictEqual(nullSceneNode.id, null)
+  assert.deepStrictEqual(nullSceneNode.position, [0, 0, 0])
+  assert.deepStrictEqual(nullSceneNode.scale, [1, 1, 1])
+
+  assert.throws(() => { nullSceneNode.position = null }, /3-element vector/)
+  assert.throws(() => { nullSceneNode.rotation = null }, /3-element vector/)
+  assert.throws(() => { nullSceneNode.scale = [1, 2] }, /3-element vector/)
+  assert.throws(() => nullSceneNode.lookAt(null), /3-element vector/)
+  assert.throws(() => nullSceneNode.lookAt([1, 2]), /3-element vector/)
+
+  const nullLight = new LightNode(null)
+  assert.strictEqual(nullLight.lightType, 'point')
+  assert.deepStrictEqual(nullLight.color, [1, 1, 1])
+  assert.deepStrictEqual(nullLight.direction, [0, -1, 0])
+
+  const nullCamera = new CameraNode(null)
+  assert.strictEqual(nullCamera.id, 'camera')
+  assert.deepStrictEqual(nullCamera.target, [0, 0, 0])
+  assert.deepStrictEqual(nullCamera.up, [0, 1, 0])
+
+  const nullMesh = new MeshNode(null)
+  assert.strictEqual(nullMesh.meshType, undefined)
+  const nullVol = new VolumeNode(null)
+  assert.strictEqual(nullVol.surface, undefined)
+
+  // LightNode and CameraNode must isolate caller arrays
+  const color = [1, 0, 0]
+  const direction = [0, -1, 0]
+  const light = new LightNode({ color, direction })
+  color[0] = 9
+  direction[1] = 9
+  assert.deepStrictEqual(light.color, [1, 0, 0], 'LightNode.color must not alias caller array')
+  assert.deepStrictEqual(light.direction, [0, -1, 0], 'LightNode.direction must not alias caller array')
+
+  const target = [1, 2, 3]
+  const up = [0, 1, 0]
+  const cam = new CameraNode({ target, up })
+  target[0] = 9
+  up[1] = 9
+  assert.deepStrictEqual(cam.target, [1, 2, 3], 'CameraNode.target must not alias caller array')
+  assert.deepStrictEqual(cam.up, [0, 1, 0], 'CameraNode.up must not alias caller array')
+
+  // projectionMatrix normalizes null options cleanly
+  const outNull = projectionMatrix(new Float32Array(16), new ProgramCamera(), { width: 100, height: 100 }, null)
+  const outDefault = projectionMatrix(new Float32Array(16), new ProgramCamera(), { width: 100, height: 100 })
+  assert.deepStrictEqual(Array.from(outNull), Array.from(outDefault))
 }
 
 console.log('Scene tree tests passed')

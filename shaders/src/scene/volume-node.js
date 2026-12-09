@@ -13,16 +13,17 @@ import { SceneNode, hasId } from './node.js'
  * rasterizer.
  */
 export class VolumeNode extends SceneNode {
-  constructor({
-    surface,
-    threshold = 0.5,
-    mode = 'smooth',
-    material = null,
-    position,
-    rotation,
-    scale,
-    id
-  } = {}) {
+  constructor(options = {}) {
+    const {
+      surface,
+      threshold = 0.5,
+      mode = 'smooth',
+      material = null,
+      position,
+      rotation,
+      scale,
+      id
+    } = options && typeof options === 'object' ? options : {}
     super({ id: hasId(id) ? id : `volume_${surface}`, position, rotation, scale })
     this.surface = surface
     this.threshold = threshold

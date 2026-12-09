@@ -14,13 +14,15 @@ import { mat4, lookAtMatrix, perspectiveMatrix, tileFrustumMatrix } from './math
  * below for the case where a parent transform would silently have been lost.
  */
 export class CameraNode extends SceneNode {
-  constructor({ id, fov = 60, near = 0.1, far = 1000, position, target, up } = {}) {
+  constructor(options = {}) {
+    const { id, fov = 60, near = 0.1, far = 1000, position, target, up } =
+      options && typeof options === 'object' ? options : {}
     super({ id: hasId(id) ? id : 'camera', position })
     this.fov = fov
     this.near = near
     this.far = far
-    this.target = target || [0, 0, 0]
-    this.up = up || [0, 1, 0]
+    this.target = Array.isArray(target) || ArrayBuffer.isView(target) ? [...target] : [0, 0, 0]
+    this.up = Array.isArray(up) || ArrayBuffer.isView(up) ? [...up] : [0, 1, 0]
     this._warnedParenting = false
     /**
      * Tile rectangle for tiled hi-res export, or null for a full frame.

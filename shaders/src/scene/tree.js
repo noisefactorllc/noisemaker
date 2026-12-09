@@ -26,10 +26,16 @@ function assertNodeType(type) {
  */
 function programCameraFromIR(camera) {
   const fields = defaultProgramCamera()
-  for (const [from, to] of [['fov', 'fov'], ['near', 'near'], ['far', 'far'], ['position', 'pos'], ['target', 'target'], ['up', 'up'], ['height', 'height']]) {
-    if (camera[from] !== undefined) fields[to] = camera[from]
+  const src = camera && typeof camera === 'object' ? camera : {}
+  for (const [from, to] of [['fov', 'fov'], ['near', 'near'], ['far', 'far'], ['height', 'height']]) {
+    if (src[from] !== undefined && src[from] !== null) fields[to] = src[from]
   }
-  if ([0, 1, 2].every(i => Math.fround(fields.pos[i]) === Math.fround(fields.target[i]))) {
+  for (const [from, to] of [['position', 'pos'], ['target', 'target'], ['up', 'up']]) {
+    const v = src[from]
+    if (Array.isArray(v) || ArrayBuffer.isView(v)) fields[to] = [...v]
+  }
+  if (fields.pos.length >= 3 && fields.target.length >= 3 &&
+      [0, 1, 2].every(i => Math.fround(fields.pos[i]) === Math.fround(fields.target[i]))) {
     fields.pos = [0, 0, 0]
     fields.target = [0, 0, -1]
     fields.up = [0, 1, 0]
@@ -57,28 +63,33 @@ export class SceneTree {
 
   static fromIR(ir) {
     const tree = new SceneTree()
+    if (!ir || typeof ir !== 'object') {
+      tree.environment = null
+      return tree
+    }
 
-    if (ir.camera) {
+    if (ir.camera && typeof ir.camera === 'object') {
       assertNodeType('camera')
       tree.camera = programCameraFromIR(ir.camera)
     }
 
-    if (ir.lights) {
+    if (Array.isArray(ir.lights)) {
       if (ir.lights.length > 0) assertNodeType('light')
-      tree.lights = ir.lights.map(l => new LightNode(l))
+      tree.lights = ir.lights.filter(l => l && typeof l === 'object').map(l => new LightNode(l))
     }
 
     // Settings
-    tree.settings = ir.settings || {}
-    tree.materials = ir.materials || {}
+    tree.settings = ir.settings && typeof ir.settings === 'object' ? ir.settings : {}
+    tree.materials = ir.materials && typeof ir.materials === 'object' ? ir.materials : {}
     if (ir.environment) assertNodeType('environment')
     tree.environment = ir.environment || null
 
     // Build scene nodes from flat IR node array
-    if (ir.nodes && ir.nodes.length > 0) {
+    if (Array.isArray(ir.nodes) && ir.nodes.length > 0) {
       // First pass: create all nodes
       const nodes = ir.nodes.map(desc => {
-        const transform = desc.transform || {}
+        if (!desc || typeof desc !== 'object') return null
+        const transform = desc.transform && typeof desc.transform === 'object' ? desc.transform : {}
         const opts = {
           id: desc.id,
           position: transform.position,
@@ -110,19 +121,18 @@ export class SceneTree {
 
       // Second pass: wire up parent-child using children arrays
       ir.nodes.forEach((desc, i) => {
-        if (desc.children) {
-          for (const childIdx of desc.children) {
-            if (!Number.isInteger(childIdx) || childIdx < 0 || childIdx >= nodes.length) {
-              throw new RangeError(`SceneTree.fromIR child index ${childIdx} out of bounds for ${nodes.length} nodes`)
-            }
-            nodes[i].addChild(nodes[childIdx])
+        if (!nodes[i] || !Array.isArray(desc?.children)) return
+        for (const childIdx of desc.children) {
+          if (!Number.isInteger(childIdx) || childIdx < 0 || childIdx >= nodes.length || !nodes[childIdx]) {
+            throw new RangeError(`SceneTree.fromIR child index ${childIdx} out of bounds for ${nodes.length} nodes`)
           }
+          nodes[i].addChild(nodes[childIdx])
         }
       })
 
       // Third pass: attach root-level nodes (those with no parent after pass 2) to synthetic root
       ir.nodes.forEach((_desc, i) => {
-        if (nodes[i].parent === null) {
+        if (nodes[i] && nodes[i].parent === null) {
           tree.root.addChild(nodes[i])
         }
       })

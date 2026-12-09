@@ -10,15 +10,23 @@ export function hasId(id) {
   return id !== undefined && id !== null && id !== '' && !Number.isNaN(id)
 }
 
+function assertVec3(v, label) {
+  if ((!Array.isArray(v) && !ArrayBuffer.isView(v)) || v.length < 3) {
+    throw new TypeError(`${label} requires a 3-element vector`)
+  }
+  return [v[0], v[1], v[2]]
+}
+
 export class SceneNode {
-  constructor({ id, position, rotation, scale } = {}) {
+  constructor(options = {}) {
+    const { id, position, rotation, scale } = options && typeof options === 'object' ? options : {}
     this.id = hasId(id) ? id : null
     this.parent = null
     this.children = []
 
-    this._position = position ? [...position] : [0, 0, 0]
-    this._rotation = rotation ? [...rotation] : [0, 0, 0]
-    this._scale = scale ? [...scale] : [1, 1, 1]
+    this._position = Array.isArray(position) || ArrayBuffer.isView(position) ? [...position] : [0, 0, 0]
+    this._rotation = Array.isArray(rotation) || ArrayBuffer.isView(rotation) ? [...rotation] : [0, 0, 0]
+    this._scale = Array.isArray(scale) || ArrayBuffer.isView(scale) ? [...scale] : [1, 1, 1]
 
     this._dirty = true
     this._localMatrix = mat4.create()
@@ -44,7 +52,7 @@ export class SceneNode {
   }
 
   set position(v) {
-    this._position = [...v]
+    this._position = assertVec3(v, 'SceneNode.position')
     this._markDirty()
   }
 
@@ -53,7 +61,7 @@ export class SceneNode {
   }
 
   set rotation(v) {
-    this._rotation = [...v]
+    this._rotation = assertVec3(v, 'SceneNode.rotation')
     this._markDirty()
   }
 
@@ -62,7 +70,7 @@ export class SceneNode {
   }
 
   set scale(v) {
-    this._scale = [...v]
+    this._scale = assertVec3(v, 'SceneNode.scale')
     this._markDirty()
   }
 
@@ -127,9 +135,10 @@ export class SceneNode {
   }
 
   lookAt(target) {
-    const dx = target[0] - this._position[0]
-    const dy = target[1] - this._position[1]
-    const dz = target[2] - this._position[2]
+    const t = assertVec3(target, 'SceneNode.lookAt')
+    const dx = t[0] - this._position[0]
+    const dy = t[1] - this._position[1]
+    const dz = t[2] - this._position[2]
     const dist = Math.sqrt(dx * dx + dz * dz)
     // Pitch (rotation around X): angle from horizontal
     this._rotation[0] = -Math.atan2(dy, dist) * 180 / Math.PI

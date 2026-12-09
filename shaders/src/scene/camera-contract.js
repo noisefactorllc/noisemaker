@@ -496,7 +496,9 @@ export function viewMatrix(out, camera) {
  * @param {{projection?: 'perspective'|'orthographic', backend?: 'webgl2'|'webgpu'}} [options]
  * @returns {Float32Array} out
  */
-export function projectionMatrix(out, camera, output, { projection = 'perspective', backend = 'webgl2' } = {}) {
+export function projectionMatrix(out, camera, output, options = {}) {
+    const { projection = 'perspective', backend = 'webgl2' } =
+        options && typeof options === 'object' ? options : {}
     if (!(Number.isFinite(output?.width) && Number.isFinite(output?.height) && output.width > 0 && output.height > 0)) {
         throw new RangeError('the output must have a positive width and height')
     }
