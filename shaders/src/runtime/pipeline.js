@@ -1010,13 +1010,14 @@ export class Pipeline {
      * @param {object} [graph] - The graph that holds the pass; the current graph by default
      */
     resolveProgramSpec(pass, graph = this.graph) {
+        if (!pass) return null
         const programs = graph?.programs
 
         if (programs instanceof Map && programs.has(pass.program)) {
             return programs.get(pass.program)
         }
 
-        if (programs && typeof programs === 'object' && programs[pass.program]) {
+        if (programs && typeof programs === 'object' && Object.hasOwn(programs, pass.program) && programs[pass.program]) {
             return programs[pass.program]
         }
 
@@ -1293,9 +1294,13 @@ export class Pipeline {
      * when an effect's onUpdate hook returned uniforms.
      */
     _withRuntimeUniforms(pass, runtimeUniforms) {
-        const merged = Object.assign({}, pass.uniforms)
-        for (const key in runtimeUniforms) {
-            if (merged[key] === undefined) merged[key] = runtimeUniforms[key]
+        const merged = Object.assign(Object.create(null), pass.uniforms)
+        if (runtimeUniforms && typeof runtimeUniforms === 'object') {
+            for (const key of Object.keys(runtimeUniforms)) {
+                if (!Object.hasOwn(merged, key) || merged[key] === undefined) {
+                    merged[key] = runtimeUniforms[key]
+                }
+            }
         }
         return Object.assign({}, pass, { uniforms: merged })
     }
@@ -1393,12 +1398,13 @@ export class Pipeline {
      * Only regens the specific node — never touches other effects.
      */
     checkAsyncRegen(nodeId, effectKey, stepValues) {
+        if (!stepValues || typeof stepValues !== 'object') return
         const effectDef = this._getEffect(effectKey)
         if (!effectDef) return
         if (!effectDef._configAsyncInit && effectDef.asyncInit === Effect.prototype.asyncInit) return
 
         if (!this._asyncParamCache) this._asyncParamCache = new Map()
-        const cache = this._asyncParamCache.get(nodeId) || {}
+        const cache = this._asyncParamCache.get(nodeId) || Object.create(null)
         let changed = false
 
         // An effect whose capabilities declare their dependencies regenerates
@@ -1408,10 +1414,10 @@ export class Pipeline {
         const use = capabilityUseOf(effectDef)
         if (use) {
             for (const paramName of use.dependencies) {
-                const value = stepValues[paramName]
+                const value = Object.hasOwn(stepValues, paramName) ? stepValues[paramName] : undefined
                 if (value === undefined || value === null || isBoundValue(value)) continue
                 const key = dependencyValueKey(value)
-                if (cache[paramName] !== key) {
+                if (!Object.hasOwn(cache, paramName) || cache[paramName] !== key) {
                     changed = true
                     cache[paramName] = key
                 }
@@ -1430,8 +1436,8 @@ export class Pipeline {
             // application and re-trace constantly. Async overlays consume only
             // scalar params, so objects are ignored here.
             if (typeof value === 'object') continue
-            if (!effectDef.globals?.[paramName]) continue
-            if (cache[paramName] !== value) {
+            if (!effectDef.globals || !Object.hasOwn(effectDef.globals, paramName) || !effectDef.globals[paramName]) continue
+            if (!Object.hasOwn(cache, paramName) || cache[paramName] !== value) {
                 changed = true
                 cache[paramName] = value
             }
@@ -1457,12 +1463,14 @@ export class Pipeline {
             if (!effectDef?.globals) continue
             if (!effectDef._configAsyncInit && effectDef.asyncInit === Effect.prototype.asyncInit) continue
             const dependencies = capabilityUseOf(effectDef)?.dependencies
-            const params = {}
+            const params = Object.create(null)
             let reads = false
             for (const [paramName, spec] of Object.entries(effectDef.globals)) {
                 const uniform = spec.uniform || paramName
                 if (uniform === uniformName && (!dependencies || dependencies.includes(paramName))) reads = true
-                const value = pass.uniforms?.[uniform] ?? this.globalUniforms[uniform]
+                const passVal = pass.uniforms && Object.hasOwn(pass.uniforms, uniform) ? pass.uniforms[uniform] : undefined
+                const globalVal = this.globalUniforms && Object.hasOwn(this.globalUniforms, uniform) ? this.globalUniforms[uniform] : undefined
+                const value = passVal ?? globalVal
                 if (value !== undefined) params[paramName] = value
             }
             if (!reads) continue
@@ -1545,18 +1553,22 @@ export class Pipeline {
         // checkAsyncRegen with the same values leaves it alone, and one with
         // other values (a step value, a stale host value) redraws it.
         if (!this._asyncParamCache) this._asyncParamCache = new Map()
-        const drawn = {}
+        const drawn = Object.create(null)
         const use = capabilityUseOf(effectDef)
         if (use) {
             // Declared dependencies are compared by value, whatever their type.
             for (const paramName of use.dependencies) {
-                const spec = effectDef.globals?.[paramName]
-                const value = drawParams[paramName] ?? (spec ? drawParams[spec.uniform] : undefined)
+                const spec = effectDef.globals && Object.hasOwn(effectDef.globals, paramName) ? effectDef.globals[paramName] : undefined
+                const directVal = Object.hasOwn(drawParams, paramName) ? drawParams[paramName] : undefined
+                const aliasVal = spec?.uniform && Object.hasOwn(drawParams, spec.uniform) ? drawParams[spec.uniform] : undefined
+                const value = directVal ?? aliasVal
                 if (value !== undefined && value !== null && !isBoundValue(value)) drawn[paramName] = dependencyValueKey(value)
             }
         } else {
             for (const [paramName, spec] of Object.entries(effectDef.globals || {})) {
-                const value = drawParams[paramName] ?? drawParams[spec.uniform]
+                const directVal = Object.hasOwn(drawParams, paramName) ? drawParams[paramName] : undefined
+                const aliasVal = spec?.uniform && Object.hasOwn(drawParams, spec.uniform) ? drawParams[spec.uniform] : undefined
+                const value = directVal ?? aliasVal
                 if (value !== undefined && value !== null && typeof value !== 'object') drawn[paramName] = value
             }
         }
@@ -1790,7 +1802,9 @@ export class Pipeline {
      * @returns {{surface: string, size: number}|null} The constraint, or null
      */
     sceneVolumeAtlasConstraint(scopeName) {
-        return this.graph?.sceneVolumeAtlasScopes?.[scopeName] || null
+        const scopes = this.graph?.sceneVolumeAtlasScopes
+        if (!scopes || typeof scopes !== 'object' || !Object.hasOwn(scopes, scopeName)) return null
+        return scopes[scopeName] || null
     }
 
     /**
@@ -2836,7 +2850,15 @@ export class Pipeline {
      * @param {number} [region.renderScale] - scale factor vs original canvas (e.g. 5.86 for 6000px from 1024px)
      */
     setTileRegion(region) {
+        if (!region || typeof region !== 'object') {
+            this.clearTileRegion()
+            return
+        }
         const { offset, fullResolution, renderScale } = region
+        if (!offset || !fullResolution) {
+            this.clearTileRegion()
+            return
+        }
         const previous = this._fullResolution
         const previousOffset = this._tileOffset
         this._tileOffset = offset
@@ -2900,7 +2922,9 @@ export class Pipeline {
      * @param {{size?:number, outputSurface?:string, time?:number, yieldBetweenFaces?:boolean, onFace?:?function(number):(void|Promise<void>)}} cfg
      * @returns {Promise<Array<{width:number,height:number,data:Uint8Array}>>} reused buffer — copy if retaining
      */
-    async renderCubemap({ size = 512, outputSurface = 'o0', time = 0, yieldBetweenFaces = false, onFace = null } = {}) {
+    async renderCubemap(cfg = {}) {
+        const { size = 512, outputSurface = 'o0', time = 0, yieldBetweenFaces = false, onFace = null } =
+            cfg && typeof cfg === 'object' ? cfg : {}
         // The faces of a capture share one simulation state: a render with no
         // due step runs only draw passes. A cube-rendering pass that is itself
         // a simulation step would hold face 0 for all six faces.
@@ -3082,6 +3106,7 @@ export class Pipeline {
      * @param {any} value - Uniform value
      */
     setUniform(name, value) {
+        if (typeof name !== 'string') return
         // Apply mobile stateSize cap for particle systems
         // This prevents OOM on mobile devices with limited GPU memory
         if ((name === 'stateSize' || name.startsWith('stateSize_node_') || name.startsWith('stateSize_id_')) && typeof value === 'number') {
@@ -3110,8 +3135,17 @@ export class Pipeline {
             value = this.applySceneVolumeAtlasConstraint(scopeName, value)
         }
 
-        const oldValue = this.globalUniforms[name]
-        this.globalUniforms[name] = value
+        const oldValue = Object.hasOwn(this.globalUniforms, name) ? this.globalUniforms[name] : undefined
+        if (name === '__proto__') {
+            Object.defineProperty(this.globalUniforms, name, {
+                value,
+                writable: true,
+                enumerable: true,
+                configurable: true
+            })
+        } else {
+            this.globalUniforms[name] = value
+        }
 
         // Legacy classicNoisedeck palette expansion:
         // When the 'palette' uniform is set with an integer, expand the preset
@@ -3144,7 +3178,7 @@ export class Pipeline {
         // which write the scoped names directly and never enter this branch.
         if (this.graph && this.graph.passes) {
             for (const pass of this.graph.passes) {
-                if (pass.uniforms && name in pass.uniforms) {
+                if (pass.uniforms && Object.hasOwn(pass.uniforms, name)) {
                     // Don't overwrite automation configs (oscillators, midi, audio)
                     // These are set by the DSL and should take precedence over UI/defaults
                     const currentValue = pass.uniforms[name]
@@ -3157,7 +3191,8 @@ export class Pipeline {
                 // parameter paths do.
                 if (pass.uniformAliases && pass.uniforms) {
                     for (const [shaderName, globalName] of Object.entries(pass.uniformAliases)) {
-                        if (globalName !== name || this.isAutomationConfig(pass.uniforms[shaderName])) continue
+                        const currentValue = Object.hasOwn(pass.uniforms, shaderName) ? pass.uniforms[shaderName] : undefined
+                        if (globalName !== name || this.isAutomationConfig(currentValue)) continue
                         pass.uniforms[shaderName] = Array.isArray(value) ? value.slice() : value
                     }
                 }
@@ -3229,8 +3264,8 @@ export class Pipeline {
      * downstream particle effects use this.
      */
     broadcastChainScopedParam(sourcePass, uniformName, scopedName) {
-        if (!this.graph || !this.graph.passes || !sourcePass.uniforms) return
-        let value = sourcePass.uniforms[uniformName]
+        if (!this.graph || !this.graph.passes || !sourcePass?.uniforms) return
+        let value = Object.hasOwn(sourcePass.uniforms, uniformName) ? sourcePass.uniforms[uniformName] : undefined
         if (uniformName === 'volumeSize' && typeof value === 'number') {
             // Device clamp first, then the scene volume() pin — a marched
             // atlas has one legal size and the clamp cannot satisfy it.
@@ -3241,18 +3276,18 @@ export class Pipeline {
                 // The UI paths write the raw value to the source pass before
                 // broadcasting; keep the source aligned with what the chain gets.
                 sourcePass.uniforms[uniformName] = resolved
-                if (scopedName in sourcePass.uniforms) {
+                if (Object.hasOwn(sourcePass.uniforms, scopedName)) {
                     sourcePass.uniforms[scopedName] = resolved
                 }
             }
         }
         for (const otherPass of this.graph.passes) {
             if (otherPass === sourcePass || !otherPass.uniforms) continue
-            if (!(scopedName in otherPass.uniforms)) continue
+            if (!Object.hasOwn(otherPass.uniforms, scopedName)) continue
             otherPass.uniforms[scopedName] = value
             if (((uniformName === 'volumeSize' && otherPass.inheritsVolumeSize) ||
                  (uniformName === 'stateSize' && otherPass.inheritsStateSize)) &&
-                uniformName in otherPass.uniforms) {
+                Object.hasOwn(otherPass.uniforms, uniformName)) {
                 otherPass.uniforms[uniformName] = value
             }
         }
@@ -3298,7 +3333,10 @@ export class Pipeline {
      * @param {number} screenSize - Screen dimension for relative specs
      * @param {object} [uniforms] - Current uniform values for param references
      */
-    resolveDimension(spec, screenSize, uniforms = {}, { min = 1 } = {}) {
+    resolveDimension(spec, screenSize, uniforms = {}, options = {}) {
+        const uniformMap = uniforms && typeof uniforms === 'object' ? uniforms : {}
+        const rawMin = options && typeof options === 'object' && options.min !== undefined ? options.min : 1
+        const min = Number.isFinite(rawMin) ? rawMin : 1
         const fallback = Number.isFinite(screenSize) ? Math.max(min, Math.floor(screenSize)) : min
 
         if (typeof spec === 'number') {
@@ -3329,7 +3367,8 @@ export class Pipeline {
                 const paramDefault = spec.paramDefault ?? 64  // Default param value
 
                 // If param is in uniforms, use it. Otherwise use paramDefault for computation.
-                let value = uniforms[spec.param] ?? paramDefault
+                const uniformParamValue = Object.hasOwn(uniformMap, spec.param) ? uniformMap[spec.param] : undefined
+                let value = uniformParamValue ?? paramDefault
 
                 // Apply multiplier if specified: { param: 'volumeSize', multiply: 2 }
                 if (spec.multiply !== undefined) {
@@ -3345,7 +3384,7 @@ export class Pipeline {
                 // a 'default' is specified, use 'default' as the final computed value
                 // This allows specs like { param: 'volumeSize', power: 2, default: 4096 }
                 // where 4096 is the intended height when volumeSize=64 (64^2=4096)
-                if (hasTransform && uniforms[spec.param] === undefined && spec.default !== undefined) {
+                if (hasTransform && uniformParamValue === undefined && spec.default !== undefined) {
                     value = spec.default
                 }
 
@@ -3369,7 +3408,7 @@ export class Pipeline {
             // Handle screen-divide spec: { screenDivide: 'zoom' }
             // Resolves to screenSize / uniforms[param], for per-effect zoom scaling
             if (spec.screenDivide !== undefined) {
-                const rawUniform = uniforms[spec.screenDivide]
+                const rawUniform = Object.hasOwn(uniformMap, spec.screenDivide) ? uniformMap[spec.screenDivide] : undefined
                 const uniformDiv = rawUniform !== undefined && rawUniform !== null &&
                     rawUniform !== '' && typeof rawUniform !== 'boolean'
                     ? Number(rawUniform)
@@ -4198,17 +4237,23 @@ export class Pipeline {
      * @returns {number} - Number of times to execute the pass
      */
     resolveRepeatCount(pass) {
-        if (!pass.repeat) return 1
+        if (!pass || !pass.repeat) return 1
 
         // If repeat is a number, use it directly
         if (typeof pass.repeat === 'number') {
-            return Math.max(1, Math.floor(pass.repeat))
+            return Number.isFinite(pass.repeat) ? Math.max(1, Math.floor(pass.repeat)) : 1
         }
 
         // If repeat is a string, treat it as a uniform name
         if (typeof pass.repeat === 'string') {
-            const value = this.globalUniforms[pass.repeat] ?? pass.uniforms?.[pass.repeat]
-            if (typeof value === 'number') {
+            const globalVal = this.globalUniforms && Object.hasOwn(this.globalUniforms, pass.repeat)
+                ? this.globalUniforms[pass.repeat]
+                : undefined
+            const passVal = pass.uniforms && Object.hasOwn(pass.uniforms, pass.repeat)
+                ? pass.uniforms[pass.repeat]
+                : undefined
+            const value = globalVal ?? passVal
+            if (typeof value === 'number' && Number.isFinite(value)) {
                 return Math.max(1, Math.floor(value))
             }
         }

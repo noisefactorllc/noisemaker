@@ -6,6 +6,7 @@
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
 import { FrameExportQueue } from '../src/runtime/frame-export.js'
+import { setCapabilityUse } from '../src/portable/capabilities.js'
 
 const tests = []
 
@@ -1633,6 +1634,191 @@ test('Pipeline - recreateTexturePreserving cleans up temporary preserve texture 
         if (backend.textures.has('buf__preserve_tmp')) {
             throw new Error('Temporary preserve texture must be removed even when destroy throws')
         }
+    }
+})
+
+test('Pipeline - plain-object lookups isolate Object.prototype keys', () => {
+    const backend = new MockBackend()
+    const pass = { id: 'p0', program: 'toString', uniforms: { foo: 1 } }
+    const otherPass = { id: 'p1', program: 'p1', uniforms: { foo: 2 }, inheritsVolumeSize: true }
+    const pipeline = new Pipeline({
+        passes: [pass, otherPass],
+        textures: new Map(),
+        programs: {},
+        sceneVolumeAtlasScopes: {}
+    }, backend)
+
+    // setUniform must not inject prototype keys onto passes that do not declare them
+    pipeline.setUniform('toString', 42)
+    pipeline.setUniform('constructor', 7)
+    if (Object.hasOwn(pass.uniforms, 'toString')) {
+        throw new Error(`setUniform injected toString onto pass.uniforms: ${pass.uniforms.toString}`)
+    }
+    if (Object.hasOwn(pass.uniforms, 'constructor')) {
+        throw new Error('setUniform injected constructor onto pass.uniforms')
+    }
+
+    // broadcastChainScopedParam must not broadcast prototype keys onto sibling passes
+    pipeline.broadcastChainScopedParam(pass, 'toString', 'toString')
+    if (Object.hasOwn(otherPass.uniforms, 'toString')) {
+        throw new Error('broadcastChainScopedParam leaked toString onto sibling pass')
+    }
+
+    // resolveProgramSpec and sceneVolumeAtlasConstraint must return null for prototype keys
+    const prog = pipeline.resolveProgramSpec({ program: 'toString' })
+    if (prog !== null) {
+        throw new Error(`Expected null program spec for toString, got ${typeof prog}`)
+    }
+    const constraint = pipeline.sceneVolumeAtlasConstraint('toString')
+    if (constraint !== null) {
+        throw new Error(`Expected null sceneVolumeAtlasConstraint for toString, got ${typeof constraint}`)
+    }
+
+    // _withRuntimeUniforms must bind runtime keys even when their name matches Object.prototype
+    const merged = pipeline._withRuntimeUniforms({ id: 'p0', uniforms: {} }, { toString: 99, foo: 5 })
+    if (!Object.hasOwn(merged.uniforms, 'toString') || merged.uniforms.toString !== 99) {
+        throw new Error(`Expected merged.uniforms.toString === 99, got ${typeof merged.uniforms.toString}`)
+    }
+    if (merged.uniforms.foo !== 5) {
+        throw new Error(`Expected merged.uniforms.foo === 5, got ${merged.uniforms.foo}`)
+    }
+    // Inherited keys on runtimeUniforms must not leak into merged uniforms
+    const inheritedRuntime = Object.create({ leaked: 123 })
+    inheritedRuntime.ownKey = 7
+    const mergedInherited = pipeline._withRuntimeUniforms({ id: 'p0', uniforms: {} }, inheritedRuntime)
+    if (Object.hasOwn(mergedInherited.uniforms, 'leaked') || mergedInherited.uniforms.leaked !== undefined) {
+        throw new Error('Inherited property from runtimeUniforms leaked into merged uniforms')
+    }
+    if (mergedInherited.uniforms.ownKey !== 7) {
+        throw new Error(`Expected ownKey === 7, got ${mergedInherited.uniforms.ownKey}`)
+    }
+
+    // resolveDimension must not read Object.prototype keys from uniforms
+    if (pipeline.resolveDimension({ param: 'toString', paramDefault: 32 }, 512, {}) !== 32) {
+        throw new Error('resolveDimension({ param: "toString" }) leaked Object.prototype.toString')
+    }
+    if (pipeline.resolveDimension({ param: 'toString', power: 2, default: 256 }, 512, {}) !== 256) {
+        throw new Error('resolveDimension({ param: "toString", power: 2, default: 256 }) missed default')
+    }
+    if (pipeline.resolveDimension({ screenDivide: 'toString', default: 4 }, 512, {}) !== 128) {
+        throw new Error('resolveDimension({ screenDivide: "toString" }) leaked Object.prototype.toString')
+    }
+
+    // checkAsyncRegen must not match prototype keys in effectDef.globals or cache
+    let asyncStarts = 0
+    pipeline._getEffect = () => ({
+        _configAsyncInit: true,
+        globals: { density: { type: 'float', default: 1 } }
+    })
+    pipeline._startAsyncInit = () => { asyncStarts++ }
+    pipeline.checkAsyncRegen('n0', 'mock.async', { toString: 'custom' })
+    if (asyncStarts !== 0) {
+        throw new Error(`checkAsyncRegen triggered on non-own globals key "toString" (starts=${asyncStarts})`)
+    }
+    pipeline.checkAsyncRegen('n0', 'mock.async', null)
+    if (asyncStarts !== 0) {
+        throw new Error('checkAsyncRegen should ignore null stepValues')
+    }
+    // Real own dependency key named 'toString' must ignore inherited prototype on stepValues
+    // and still detect own value changes cleanly
+    const capEffect = {
+        _configAsyncInit: true,
+        globals: { toString: { type: 'int', default: 1 } }
+    }
+    setCapabilityUse(capEffect, { dependencies: ['toString'] })
+    pipeline._getEffect = () => capEffect
+    pipeline.checkAsyncRegen('n1', 'mock.cap', {})
+    if (asyncStarts !== 0) {
+        throw new Error(`Expected capability checkAsyncRegen to ignore inherited Object.prototype.toString on stepValues, got ${asyncStarts}`)
+    }
+    pipeline.checkAsyncRegen('n1', 'mock.cap', { toString: 3 })
+    if (asyncStarts !== 1) {
+        throw new Error(`Expected capability checkAsyncRegen to trigger once for own key, got ${asyncStarts}`)
+    }
+    pipeline.checkAsyncRegen('n1', 'mock.cap', { toString: 3 })
+    if (asyncStarts !== 1) {
+        throw new Error(`Expected unchanged capability key not to retrigger, got ${asyncStarts}`)
+    }
+})
+
+test('Pipeline - resolveRepeatCount guards non-finite values and prototype keys', () => {
+    const backend = new MockBackend()
+    const pipeline = new Pipeline({ passes: [], textures: new Map() }, backend)
+
+    if (pipeline.resolveRepeatCount(null) !== 1) {
+        throw new Error('Expected resolveRepeatCount(null) === 1')
+    }
+    if (pipeline.resolveRepeatCount({ repeat: NaN }) !== 1) {
+        throw new Error('Expected resolveRepeatCount({ repeat: NaN }) === 1')
+    }
+    if (pipeline.resolveRepeatCount({ repeat: Infinity }) !== 1) {
+        throw new Error('Expected resolveRepeatCount({ repeat: Infinity }) === 1')
+    }
+    if (pipeline.resolveRepeatCount({ repeat: -Infinity }) !== 1) {
+        throw new Error('Expected resolveRepeatCount({ repeat: -Infinity }) === 1')
+    }
+    if (pipeline.resolveRepeatCount({ repeat: 3.9 }) !== 3) {
+        throw new Error('Expected resolveRepeatCount({ repeat: 3.9 }) === 3')
+    }
+
+    pipeline.globalUniforms.iters = NaN
+    if (pipeline.resolveRepeatCount({ repeat: 'iters' }) !== 1) {
+        throw new Error('Expected NaN uniform repeat count to fall back to 1')
+    }
+    pipeline.globalUniforms.iters = Infinity
+    if (pipeline.resolveRepeatCount({ repeat: 'iters' }) !== 1) {
+        throw new Error('Expected Infinity uniform repeat count to fall back to 1')
+    }
+    pipeline.globalUniforms.iters = -Infinity
+    if (pipeline.resolveRepeatCount({ repeat: 'iters' }) !== 1) {
+        throw new Error('Expected -Infinity uniform repeat count to fall back to 1')
+    }
+    pipeline.globalUniforms.iters = 4
+    if (pipeline.resolveRepeatCount({ repeat: 'iters' }) !== 4) {
+        throw new Error('Expected finite uniform repeat count 4')
+    }
+    if (pipeline.resolveRepeatCount({ repeat: 'toString', uniforms: {} }) !== 1) {
+        throw new Error('Expected prototype key repeat name to fall back to 1')
+    }
+})
+
+test('Pipeline - setTileRegion, resolveDimension, and renderCubemap guard null arguments', async () => {
+    const backend = new MockBackend()
+    const pipeline = new Pipeline({ passes: [], textures: new Map() }, backend)
+    await pipeline.init(16, 16)
+
+    // setTileRegion(null) clears an active tile region cleanly without TypeError
+    pipeline.setTileRegion({ offset: [8, 8], fullResolution: [64, 64], renderScale: 2 })
+    if (!pipeline._tileRegion || pipeline._renderScale !== 2) {
+        throw new Error('Expected setTileRegion to set valid tile region')
+    }
+    pipeline.setTileRegion(null)
+    if (pipeline._tileRegion !== null || pipeline._tileOffset !== null || pipeline._fullResolution !== null || pipeline._renderScale !== null) {
+        throw new Error('Expected setTileRegion(null) to clear tile region cleanly')
+    }
+    pipeline.setTileRegion(undefined)
+    if (pipeline._tileRegion !== null) {
+        throw new Error('Expected setTileRegion(undefined) to leave tile region cleared')
+    }
+
+    // resolveDimension normalizes null uniforms and null options
+    if (pipeline.resolveDimension({ param: 'x', paramDefault: 24 }, 512, null) !== 24) {
+        throw new Error('Expected resolveDimension with null uniforms to fall back to paramDefault 24')
+    }
+    if (pipeline.resolveDimension({ screenDivide: 'zoom', default: 2 }, 512, null) !== 256) {
+        throw new Error('Expected resolveDimension screenDivide with null uniforms to use default 2')
+    }
+    if (pipeline.resolveDimension(10, 512, {}, null) !== 10) {
+        throw new Error('Expected resolveDimension with null options to resolve to 10')
+    }
+    if (pipeline.resolveDimension(0, 512, null, null) !== 1) {
+        throw new Error('Expected resolveDimension(0, 512, null, null) to clamp to default min 1')
+    }
+
+    // renderCubemap(null) normalizes null config to defaults and renders 6 faces
+    const faces = await pipeline.renderCubemap(null)
+    if (!Array.isArray(faces) || faces.length !== 6) {
+        throw new Error(`Expected renderCubemap(null) to return 6 faces, got ${faces?.length}`)
     }
 })
 
