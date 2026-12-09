@@ -11,7 +11,8 @@ import { lex } from '../src/lang/lexer.js'
 import { parse } from '../src/lang/parser.js'
 import {
     ISOMETRIC_ROTATION, ISOMETRIC_ZOOM, MIGRATION_ENTRIES, MIGRATION_REVISION,
-    drawKeyEffectName, drawKeyParamName, formatEndpoint, formatNumber, migrate, migrateCamera, writeMigrationDirective
+    drawKeyEffectName, drawKeyParamName, formatEndpoint, formatNumber, migrate, migrateCamera,
+    rotationMatrix, writeMigrationDirective
 } from '../src/lang/migration.js'
 import * as langIndex from '../src/lang/index.js'
 import { evaluateOscillator } from '../src/runtime/pipeline.js'
@@ -1561,4 +1562,77 @@ test('formatNumber/formatEndpoint avoid exponent notation for >=1e21, oscKind is
             `migrateCamera(${String(bad)}) should throw descriptive TypeError`
         )
     }
+})
+
+test('migrate, writeMigrationDirective, formatNumber, and rotationMatrix validate malformed inputs safely (GAP-336)', () => {
+    const toxicObj = Object.create(null)
+    Object.defineProperty(toxicObj, Symbol.toStringTag, {
+        get() { throw new Error('tag boom') }
+    })
+
+    // 1. migrate skips null/non-object entries and formats unknown Symbol/null-prototype/toxic rule names safely
+    const withSparseEntries = migrate('search synth\nnoise().write(o0)\n', {
+        entries: [null, undefined, 'bad', 42, { kind: 'rule', revision: 1, name: 'camera' }]
+    })
+    assert.equal(withSparseEntries.source, 'search synth\nmigration 1\nnoise().write(o0)\n')
+    assert.equal(withSparseEntries.revision.to, 1)
+
+    assert.throws(
+        () => migrate('search synth\nnoise().write(o0)\n', { entries: 'not-an-array' }),
+        TypeError
+    )
+
+    for (const badRuleName of [Symbol('missingRule'), Object.create(null), toxicObj]) {
+        assert.throws(
+            () => migrate('search synth\nnoise().write(o0)\n', {
+                entries: [{ kind: 'rule', revision: 1, name: badRuleName }]
+            }),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /no migration rule named/.test(err.message)
+        )
+    }
+
+    // 2. writeMigrationDirective accepts only non-negative safe integers
+    assert.equal(
+        writeMigrationDirective('search synth\nnoise().write(o0)\n', 0),
+        'search synth\nmigration 0\nnoise().write(o0)\n'
+    )
+    assert.throws(() => writeMigrationDirective(null, 1), TypeError)
+    for (const badRev of [NaN, -1, 1.5, Infinity, -Infinity, Number.MAX_SAFE_INTEGER + 1, '1', Symbol('rev'), Object.create(null), toxicObj]) {
+        assert.throws(
+            () => writeMigrationDirective('search synth\nnoise().write(o0)\n', badRev),
+            RangeError,
+            `writeMigrationDirective must reject ${typeof badRev}`
+        )
+    }
+
+    // 3. formatNumber throws RangeError with safe formatting for non-finite, Symbol, and null-prototype inputs
+    for (const badNum of [NaN, Infinity, -Infinity, '1', null, undefined, Symbol('n'), Object.create(null), toxicObj]) {
+        assert.throws(
+            () => formatNumber(badNum),
+            (err) => err instanceof RangeError && /cannot write /.test(err.message),
+            `formatNumber must throw RangeError for ${typeof badNum}`
+        )
+    }
+
+    // 4. rotationMatrix validates a 3-element numeric vector cleanly
+    for (const badVec of [null, undefined, '000', {}, [0, 0], [0, 0, 0, 0], new DataView(new ArrayBuffer(12))]) {
+        assert.throws(() => rotationMatrix(badVec), TypeError)
+    }
+    const sparse = new Array(3)
+    sparse[0] = 0
+    sparse[2] = 0
+    for (const badComp of [[0, NaN, 0], [0, Infinity, 0], [0, -Infinity, 0], [0, '0', 0], [0, Symbol('d'), 0], sparse, new BigInt64Array([0n, 0n, 0n])]) {
+        assert.throws(() => rotationMatrix(badComp), RangeError)
+    }
+    const idArr = rotationMatrix([0, 0, 0])
+    const idTyped = rotationMatrix(new Float32Array([0, 0, 0]))
+    assert.deepEqual(idArr, idTyped)
+    for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 3; c++) {
+            assert.equal(idArr[r][c] + 0, r === c ? 1 : 0)
+        }
+    }
+    const rotZ90 = rotationMatrix([0, 0, 90])
+    assert.ok(Math.abs(rotZ90[0][0]) < 1e-12 && Math.abs(rotZ90[0][1] + 1) < 1e-12)
+    assert.ok(Math.abs(rotZ90[1][0] - 1) < 1e-12 && Math.abs(rotZ90[1][1]) < 1e-12)
 })

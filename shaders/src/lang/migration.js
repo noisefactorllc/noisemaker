@@ -166,6 +166,24 @@ const RULES = freezeTable({
     mergeClassicCellNoise: (text) => migrateMergeClassicCellNoise(text)
 })
 
+function formatDiagnosticValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') {
+        return String(value)
+    }
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable object]'
+        }
+    }
+}
+
 // ------------------------------------------------------------------ migrate
 
 /**
@@ -182,8 +200,10 @@ const RULES = freezeTable({
  */
 export function migrate(source, options = {}) {
     if (typeof source !== 'string') throw new TypeError('migrate() takes the program text')
-    const entries = (options ?? {}).entries ?? MIGRATION_ENTRIES
-    const current = revisionOf(entries)
+    const rawEntries = (options ?? {}).entries ?? MIGRATION_ENTRIES
+    if (!Array.isArray(rawEntries)) throw new TypeError('migrate() options.entries must be an array')
+    const entries = rawEntries.filter(e => e !== null && typeof e === 'object')
+    const current = revisionOf(entries.filter(e => typeof e.revision === 'number' && Number.isSafeInteger(e.revision) && e.revision >= 0))
     const header = readHeader(source)
     const from = header.migration?.value ?? 0
     const unchanged = (report) => ({ source, report, revision: { from, to: from }, changed: false })
@@ -199,14 +219,17 @@ export function migrate(source, options = {}) {
 
     let text = source
     const report = []
-    const applicable = entries.filter(e => e.kind === 'rule' && e.revision > from)
+    const applicable = entries.filter(e => e.kind === 'rule' && typeof e.revision === 'number' && Number.isSafeInteger(e.revision) && e.revision > from)
     const rules = [
         ...applicable.filter(e => e.pragmaFirst === true).sort((a, b) => a.revision - b.revision),
         ...applicable.filter(e => e.pragmaFirst !== true).sort((a, b) => a.revision - b.revision)
     ]
     for (const rule of rules) {
-        const apply = rule.apply ?? RULES[rule.name]
-        if (!apply) throw new Error(`no migration rule named '${rule.name}'`)
+        if (rule.apply != null && typeof rule.apply !== 'function') {
+            throw new TypeError(`migration rule '${formatDiagnosticValue(rule.name)}' apply must be a function`)
+        }
+        const apply = rule.apply ?? (typeof rule.name === 'string' && Object.hasOwn(RULES, rule.name) ? RULES[rule.name] : undefined)
+        if (!apply) throw new Error(`no migration rule named '${formatDiagnosticValue(rule.name)}'`)
         const result = apply(text, { entries, revision: rule.revision, from })
         report.push(...result.report)
         text = result.source
@@ -353,6 +376,12 @@ function insertDirectiveAfterToken(source, tokens, anchorIndex, directiveText) {
  * @returns {string}
  */
 export function writeMigrationDirective(source, revision = MIGRATION_REVISION) {
+    if (typeof source !== 'string') {
+        throw new TypeError('writeMigrationDirective() takes the program text')
+    }
+    if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
+        throw new RangeError(`migration revision must be a non-negative safe integer, got ${formatDiagnosticValue(revision)}`)
+    }
     const header = readHeader(source)
     if (!header.search) return source
     const { tokens } = header
@@ -488,7 +517,9 @@ function indentOf(whitespace) {
 
 /** A number as the migration writes it: at most six decimals, no exponent. */
 export function formatNumber(value) {
-    if (!Number.isFinite(value)) throw new RangeError(`cannot write ${value}`)
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw new RangeError(`cannot write ${formatDiagnosticValue(value)}`)
+    }
     if (Math.abs(value) >= 1e21) return BigInt(value).toString()
     let text = Math.abs(value) >= 1e15 ? value.toFixed(0) : value.toFixed(6)
     if (text.includes('.')) text = text.replace(/0+$/, '').replace(/\.$/, '')
@@ -526,7 +557,25 @@ function normalize(v) {
 
 // Rows of R = Rz·Ry·Rx, from X, then Y, then Z degrees.
 export function rotationMatrix(degrees) {
-    const [x, y, z] = degrees.map(d => d * Math.PI / 180)
+    if (
+        (!Array.isArray(degrees) && (!ArrayBuffer.isView(degrees) || degrees instanceof DataView))
+        || degrees.length !== 3
+    ) {
+        throw new TypeError(`rotationMatrix() requires a 3-element numeric vector, got ${formatDiagnosticValue(degrees)}`)
+    }
+    const dx = degrees[0]
+    const dy = degrees[1]
+    const dz = degrees[2]
+    if (
+        typeof dx !== 'number' || !Number.isFinite(dx)
+        || typeof dy !== 'number' || !Number.isFinite(dy)
+        || typeof dz !== 'number' || !Number.isFinite(dz)
+    ) {
+        throw new RangeError('rotationMatrix() degrees components must be finite numbers')
+    }
+    const x = dx * Math.PI / 180
+    const y = dy * Math.PI / 180
+    const z = dz * Math.PI / 180
     const cx = Math.cos(x), sx = Math.sin(x)
     const cy = Math.cos(y), sy = Math.sin(y)
     const cz = Math.cos(z), sz = Math.sin(z)
