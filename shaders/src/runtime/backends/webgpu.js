@@ -8,6 +8,7 @@
  */
 
 import { Backend } from '../backend.js'
+import { isGLSLSource } from '../preflight.js'
 import { FrameExportQueue } from '../frame-export.js'
 import {
     DEFAULT_FRAGMENT_ENTRY_POINT,
@@ -1428,17 +1429,21 @@ export class WebGPUBackend extends Backend {
 
     /**
      * Resolve the WGSL shader source from a program spec.
-     * Looks for sources in order: wgsl, source, fragment (for render shaders)
+     * Looks for sources in order: wgsl, non-GLSL source, non-GLSL fragment
      */
     resolveWGSLSource(spec) {
+        if (!spec) return null
+
         // Prefer explicit WGSL source
         if (spec.wgsl) return spec.wgsl
 
-        // Fall back to generic source field
-        if (spec.source) return spec.source
+        // Fall back to generic source field when it is not GLSL
+        if (spec.source && !isGLSLSource(spec.source)) {
+            return spec.source
+        }
 
         // For fragment shaders, might be under 'fragment' key
-        if (spec.fragment && !spec.fragment.includes('#version')) {
+        if (spec.fragment && !isGLSLSource(spec.fragment)) {
             return spec.fragment
         }
 

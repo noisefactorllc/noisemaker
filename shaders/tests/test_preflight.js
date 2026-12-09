@@ -21,6 +21,7 @@
  */
 
 import { preflightEffect, mrtFormatBytes } from '../src/runtime/preflight.js'
+import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { loadPortablePackage } from '../src/portable/package.js'
 
@@ -362,6 +363,79 @@ await test('preflightEffect() handles Portable v2 object-map passes and textures
     ])
     // Input definition stays unmutated.
     assert.equal(loaded.definition.textures.b.format, 'rgba32f')
+})
+
+await test('WGSL-only fragment buckets are webgpu-authorable and not webgl2-authorable', () => {
+    const wgslFrag = '@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }'
+    const report = preflightEffect(
+        { passes: [{ name: 'main', program: 'p' }] },
+        {},
+        { p: { fragment: wgslFrag } }
+    )
+    assert.equal(report.backends.webgl2.authorable, false, 'webgl2')
+    assert.equal(report.backends.webgpu.authorable, true, 'webgpu')
+    const gpu = Object.create(WebGPUBackend.prototype)
+    assert.equal(gpu.resolveWGSLSource({ fragment: wgslFrag }), wgslFrag)
+})
+
+await test('spaced GLSL #version directives and comment-preceded #version are classified as GLSL', () => {
+    const gpu = Object.create(WebGPUBackend.prototype)
+    const glslSamples = [
+        '#  version 300 es\nvoid main() {}',
+        '/* header */ # /* c */ version 300 es\nvoid main() {}',
+        '// note: /* not a block comment\n#version 300 es\nvoid main() {}',
+        'out vec4 fragColor; void main() { fragColor = vec4(1.0); }',
+    ]
+    for (const src of glslSamples) {
+        for (const key of ['source', 'fragment']) {
+            const report = preflightEffect(
+                { passes: [{ name: 'main', program: 'p' }] },
+                {},
+                { p: { [key]: src } }
+            )
+            assert.equal(report.backends.webgl2.authorable, true, `webgl2 ${key}: ${src}`)
+            assert.equal(report.backends.webgpu.authorable, false, `webgpu ${key}: ${src}`)
+            assert.equal(gpu.resolveWGSLSource({ [key]: src }), null, `resolveWGSLSource ${key}: ${src}`)
+        }
+    }
+})
+
+await test('#version inside WGSL comments does not mark WGSL source or fragment as GLSL', () => {
+    const gpu = Object.create(WebGPUBackend.prototype)
+    const wgslSamples = [
+        '// migrated from #version 300 es\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }',
+        '/* #version 300 es */\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }',
+        '/* outer /* inner */ #version 300 es */\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }',
+        '// ported from void main()\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }',
+    ]
+    for (const src of wgslSamples) {
+        for (const key of ['source', 'fragment']) {
+            const report = preflightEffect(
+                { passes: [{ name: 'main', program: 'p' }] },
+                {},
+                { p: { [key]: src } }
+            )
+            assert.equal(report.backends.webgl2.authorable, false, `webgl2 ${key}: ${src}`)
+            assert.equal(report.backends.webgpu.authorable, true, `webgpu ${key}: ${src}`)
+            assert.equal(gpu.resolveWGSLSource({ [key]: src }), src, `resolveWGSLSource ${key}: ${src}`)
+        }
+    }
+})
+
+await test('WebGPUBackend.resolveWGSLSource rejects GLSL spec.source and falls through to WGSL fragment', () => {
+    const gpu = Object.create(WebGPUBackend.prototype)
+    const glsl = '#version 300 es\nvoid main() {}'
+    const wgsl = '@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }'
+    assert.equal(gpu.resolveWGSLSource({ source: glsl }), null)
+    assert.equal(gpu.resolveWGSLSource({ source: glsl, fragment: wgsl }), wgsl)
+    assert.equal(gpu.resolveWGSLSource(null), null)
+    const report = preflightEffect(
+        { passes: [{ name: 'main', program: 'p' }] },
+        {},
+        { p: { source: glsl, fragment: wgsl } }
+    )
+    assert.equal(report.backends.webgl2.authorable, true)
+    assert.equal(report.backends.webgpu.authorable, true)
 })
 
 // ---------------------------------------------------------------------------

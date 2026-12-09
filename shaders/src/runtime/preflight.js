@@ -31,7 +31,52 @@
  * maxTextureSize enforcement applied at allocation time.
  */
 
-const GLSL_ONLY_HINT = '#version'
+const GLSL_VERSION_DIRECTIVE = /^[ \t]*#[ \t]*version\b/m
+const GLSL_MAIN_SIGNATURE = /\bvoid\s+main\s*\(/
+
+/**
+ * Strip `//` line comments and `/* ... *\/` block comments (supporting WGSL
+ * nested block comments) while preserving line breaks and token separation.
+ * @param {string} text
+ * @returns {string}
+ */
+function stripShaderComments(text) {
+    let out = ''
+    let blockDepth = 0
+    for (let i = 0; i < text.length;) {
+        const ch = text[i]
+        const next = text[i + 1]
+        if (blockDepth > 0) {
+            if (ch === '/' && next === '*') {
+                out += '  '
+                blockDepth++
+                i += 2
+            } else if (ch === '*' && next === '/') {
+                out += '  '
+                blockDepth--
+                i += 2
+            } else {
+                out += ch === '\n' ? '\n' : ' '
+                i++
+            }
+        } else if (ch === '/' && next === '/') {
+            out += '  '
+            i += 2
+            while (i < text.length && text[i] !== '\n') {
+                out += ' '
+                i++
+            }
+        } else if (ch === '/' && next === '*') {
+            out += '  '
+            blockDepth = 1
+            i += 2
+        } else {
+            out += ch
+            i++
+        }
+    }
+    return out
+}
 
 /**
  * Byte cost per sample of a color attachment format, for the MRT
@@ -62,8 +107,10 @@ export function mrtFormatBytes(format) {
     }
 }
 
-function isGLSLSource(text) {
-    return typeof text === 'string' && text.includes(GLSL_ONLY_HINT)
+export function isGLSLSource(text) {
+    if (typeof text !== 'string') return false
+    const stripped = stripShaderComments(text)
+    return GLSL_VERSION_DIRECTIVE.test(stripped) || GLSL_MAIN_SIGNATURE.test(stripped)
 }
 
 // Each predicate selects the source exactly as its backend's compileProgram
@@ -72,9 +119,9 @@ function isGLSLSource(text) {
 
 function isWGSLBucket(bucket) {
     if (!bucket) return false
-    // WebGPU resolveWGSLSource(): wgsl, then source, then a non-GLSL fragment.
+    // WebGPU resolveWGSLSource(): wgsl, then non-GLSL source, then non-GLSL fragment.
     if (bucket.wgsl) return true
-    if (bucket.source) return !isGLSLSource(bucket.source)
+    if (bucket.source && !isGLSLSource(bucket.source)) return true
     return !!bucket.fragment && !isGLSLSource(bucket.fragment)
 }
 
@@ -83,7 +130,8 @@ function isGLSLBucket(bucket) {
     // WebGL2 compileProgram(): source, then glsl, then fragment. A vertex
     // shader alone is not a program source.
     if (bucket.source) return isGLSLSource(bucket.source)
-    return !!(bucket.glsl || bucket.fragment)
+    if (bucket.glsl) return true
+    return !!bucket.fragment && isGLSLSource(bucket.fragment)
 }
 
 function definitionPasses(definition) {
