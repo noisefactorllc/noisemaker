@@ -33,6 +33,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: shaders-2x-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   test:
     name: Shader tests
