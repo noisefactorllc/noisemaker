@@ -14,13 +14,25 @@
  * @returns {{ texWidth: number, texHeight: number }}
  */
 export function meshTextureSize(vertexCount) {
-  // An empty mesh would divide zero by zero and hand the backend a NaN height.
+  // An empty or non-finite mesh count would produce NaN/Infinity grid dimensions.
   // A 1x1 grid is the harmless empty upload: its single texel is zeroed, so its
   // position w is 0 and the shader reads it as an invalid vertex.
-  if (!(vertexCount > 0)) return { texWidth: 1, texHeight: 1 }
-  const texWidth = Math.ceil(Math.sqrt(vertexCount))
-  const texHeight = Math.ceil(vertexCount / texWidth)
+  if (typeof vertexCount !== 'number' || !Number.isFinite(vertexCount) || vertexCount <= 0) {
+    return { texWidth: 1, texHeight: 1 }
+  }
+  const count = Math.ceil(vertexCount)
+  const texWidth = Math.ceil(Math.sqrt(count))
+  const texHeight = Math.ceil(count / texWidth)
   return { texWidth, texHeight }
+}
+
+function padFloat32Attribute(input, expectedLength) {
+  if (!input?.length) return new Float32Array(expectedLength)
+  const src = input instanceof Float32Array ? input : new Float32Array(input)
+  if (src.length >= expectedLength) return src
+  const padded = new Float32Array(expectedLength)
+  padded.set(src)
+  return padded
 }
 
 export class Geometry {
@@ -34,12 +46,11 @@ export class Geometry {
    * @param {ArrayLike<number>} attrs.indices
    */
   constructor({ positions, normals, uvs, indices }) {
-    this.positions = positions instanceof Float32Array ? positions : new Float32Array(positions)
-    this.normals = normals instanceof Float32Array ? normals : new Float32Array(normals)
-    this.uvs = uvs?.length
-      ? (uvs instanceof Float32Array ? uvs : new Float32Array(uvs))
-      : new Float32Array((this.positions.length / 3) * 2)
-    this.indices = indices instanceof Uint32Array ? indices : new Uint32Array(indices)
+    this.positions = positions ? (positions instanceof Float32Array ? positions : new Float32Array(positions)) : new Float32Array(0)
+    const vertexCount = Math.floor(this.positions.length / 3)
+    this.normals = padFloat32Attribute(normals, vertexCount * 3)
+    this.uvs = padFloat32Attribute(uvs, vertexCount * 2)
+    this.indices = indices ? (indices instanceof Uint32Array ? indices : new Uint32Array(indices)) : new Uint32Array(0)
   }
 
   get vertexCount() {
@@ -64,20 +75,28 @@ export class Geometry {
   deindex() {
     const { positions, normals, uvs, indices } = this
     const vertexCount = indices.length
+    const sourceVertexCount = Math.floor(positions.length / 3)
     const expandedPos = new Float32Array(vertexCount * 3)
     const expandedNorm = new Float32Array(vertexCount * 3)
     const expandedUv = new Float32Array(vertexCount * 2)
 
     for (let i = 0; i < vertexCount; i++) {
       const idx = indices[i]
-      expandedPos[i * 3] = positions[idx * 3]
-      expandedPos[i * 3 + 1] = positions[idx * 3 + 1]
-      expandedPos[i * 3 + 2] = positions[idx * 3 + 2]
-      expandedNorm[i * 3] = normals[idx * 3]
-      expandedNorm[i * 3 + 1] = normals[idx * 3 + 1]
-      expandedNorm[i * 3 + 2] = normals[idx * 3 + 2]
-      expandedUv[i * 2] = uvs[idx * 2]
-      expandedUv[i * 2 + 1] = uvs[idx * 2 + 1]
+      if (idx >= sourceVertexCount) continue
+      const p3 = idx * 3
+      const p2 = idx * 2
+      expandedPos[i * 3] = positions[p3]
+      expandedPos[i * 3 + 1] = positions[p3 + 1]
+      expandedPos[i * 3 + 2] = positions[p3 + 2]
+      if (p3 + 2 < normals.length) {
+        expandedNorm[i * 3] = normals[p3]
+        expandedNorm[i * 3 + 1] = normals[p3 + 1]
+        expandedNorm[i * 3 + 2] = normals[p3 + 2]
+      }
+      if (p2 + 1 < uvs.length) {
+        expandedUv[i * 2] = uvs[p2]
+        expandedUv[i * 2 + 1] = uvs[p2 + 1]
+      }
     }
 
     return {
@@ -104,6 +123,11 @@ export class Geometry {
    * }}
    */
   toPackedTextures(texWidth, texHeight) {
+    if (!Number.isSafeInteger(texWidth) || texWidth <= 0 ||
+        !Number.isSafeInteger(texHeight) || texHeight <= 0 ||
+        !Number.isSafeInteger(texWidth * texHeight * 4)) {
+      throw new RangeError('Mesh texture dimensions must be positive finite integers')
+    }
     const { positions, normals, uvs, vertexCount } = this.deindex()
     const pixelCount = texWidth * texHeight
 

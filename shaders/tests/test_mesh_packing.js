@@ -473,6 +473,68 @@ function assertSameFloats(actual, expected, label) {
   ]), 'non-finite vn falls back to computed face normal')
 }
 
+// Malformed counts, short attributes, out-of-range indices, and invalid grid dimensions
+// never emit NaN or Infinity into packed geometry buffers.
+{
+  for (const badCount of [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN, -1, 0, '10', undefined]) {
+    assert.deepStrictEqual(meshTextureSize(badCount), { texWidth: 1, texHeight: 1 },
+      `meshTextureSize(${String(badCount)}) returns 1x1`)
+  }
+
+  const shortUvGeo = new Geometry({
+    positions: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+    normals: [0, 0, 1],
+    uvs: [0.5, 0.5],
+    indices: [0, 1, 2]
+  })
+  assert.strictEqual(shortUvGeo.normals.length, 9, 'short normals are zero-padded to vertexCount * 3')
+  assert.strictEqual(shortUvGeo.uvs.length, 6, 'short uvs are zero-padded to vertexCount * 2')
+  const expandedShort = shortUvGeo.deindex()
+  assertSameFloats(expandedShort.normals, new Float32Array([0, 0, 1, 0, 0, 0, 0, 0, 0]), 'short normals deindex zero-padded')
+  assertSameFloats(expandedShort.uvs, new Float32Array([0.5, 0.5, 0, 0, 0, 0]), 'short uvs deindex zero-padded')
+  const packedShort = shortUvGeo.toPackedTextures(2, 2)
+  assert.ok(packedShort.normalData.every(Number.isFinite), 'packed short normals are finite')
+  assert.ok(packedShort.uvData.every(Number.isFinite), 'packed short uvs are finite')
+
+  const oobGeo = new Geometry({
+    positions: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+    normals: [0, 0, 1, 0, 0, 1, 0, 0, 1],
+    uvs: [0, 0, 1, 0, 0, 1],
+    indices: [0, 1, 99]
+  })
+  const expandedOob = oobGeo.deindex()
+  assertSameFloats(expandedOob.positions.subarray(6), new Float32Array([0, 0, 0]), 'oob index position zeroes instead of NaN')
+  assertSameFloats(expandedOob.normals.subarray(6), new Float32Array([0, 0, 0]), 'oob index normal zeroes instead of NaN')
+  assertSameFloats(expandedOob.uvs.subarray(4), new Float32Array([0, 0]), 'oob index uv zeroes instead of NaN')
+  const packedOob = oobGeo.toPackedTextures(2, 2)
+  assert.ok(packedOob.positionData.every(Number.isFinite), 'packed oob positions are finite')
+  assert.ok(packedOob.normalData.every(Number.isFinite), 'packed oob normals are finite')
+  assert.ok(packedOob.uvData.every(Number.isFinite), 'packed oob uvs are finite')
+
+  const validGeo = new Geometry({
+    positions: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+    normals: [0, 0, 1, 0, 0, 1, 0, 0, 1],
+    uvs: [0, 0, 1, 0, 0, 1],
+    indices: [0, 1, 2]
+  })
+  for (const [w, h] of [
+    [Number.NaN, 4],
+    [4, Number.NaN],
+    [Number.POSITIVE_INFINITY, 4],
+    [4, Number.NEGATIVE_INFINITY],
+    [0, 4],
+    [4, 0],
+    [-2, 4],
+    [4, -2],
+    [1.5, 4],
+    [4, 2.5],
+    ['4', 4]
+  ]) {
+    assert.throws(() => validGeo.toPackedTextures(w, h), RangeError,
+      `toPackedTextures(${String(w)}, ${String(h)}) rejects invalid grid dimensions`)
+  }
+}
+
 /** Encode an ArrayBuffer as the base64 data: URI a JSON glTF embeds. */
 function dataURI(buffer) {
   const bytes = new Uint8Array(buffer)
