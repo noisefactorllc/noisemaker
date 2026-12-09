@@ -485,3 +485,52 @@ console.log('Scene math tests passed')
   assert.throws(() => tileOrthographicMatrix(sentinel(), 0, 0.1, 100, goodTile), RangeError)
   assert.throws(() => tileOrthographicMatrix(sentinel(), 2, 1, 1, goodTile), RangeError)
 }
+
+// GAP-281: overflow/underflow hardening across decomposeTransform, viewUp, planeFromWorldMatrix, and projections.
+{
+  const sentinel = () => mat4.fromValues(
+    2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17
+  )
+  const expectedSentinel = Array.from(sentinel())
+
+  // decomposeTransform returns finite rotation on overflowed-norm or non-finite columns.
+  const decHuge = decomposeTransform([1.5e308, 1.5e308, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+  for (const v of decHuge.rotation) assert.ok(Number.isFinite(v), 'decomposeTransform rotation must be finite')
+
+  // planeFromWorldMatrix rescales huge and tiny finite scales to finite unit normals.
+  for (const scale of [1e200, 1e-200]) {
+    const pt = new Float32Array(3)
+    const normal = new Float32Array(3)
+    planeFromWorldMatrix(pt, normal, [scale, 0, 0, 0, 0, 1, 0, 0, 0, 0, scale, 0, 0, 0, 0, 1])
+    for (let k = 0; k < 3; k++) assert.ok(Number.isFinite(normal[k]), `scale=${scale} normal[${k}] finite`)
+    vecApprox(Array.from(normal), [0, 1, 0])
+  }
+
+  // Projection helpers reject inputs whose derived entries overflow or underflow to zero without mutating out.
+  const goodTile = { x: 0, y: 0, width: 10, height: 10, fullWidth: 10, fullHeight: 10 }
+  for (const fn of [
+    (out) => orthographicMatrix(out, 1e-320, 1, 0.1, 100),
+    (out) => orthographicMatrix(out, 1e308, 10, 0.1, 100),
+    (out) => tileOrthographicMatrix(out, 1e-320, 0.1, 100, goodTile),
+    (out) => perspectiveMatrix(out, 60, 1, 1e200, 2e200),
+    (out) => perspectiveMatrix(out, 60, 1e-320, 0.1, 100),
+  ]) {
+    const out = sentinel()
+    assert.throws(() => fn(out), RangeError)
+    assert.deepStrictEqual(Array.from(out), expectedSentinel)
+  }
+
+  // viewUp handles finite vectors exceeding float32 range without turning cross products into NaN.
+  assert.deepStrictEqual(
+    Array.from(viewUp(new Float64Array(3), [0, 1e40, 0], [0, 0, 0], [0, 1, 0])),
+    [0, 0, -1],
+  )
+  assert.deepStrictEqual(
+    Array.from(viewUp(new Float64Array(3), [0, -1e40, 0], [0, 0, 0], [0, 1, 0])),
+    [0, 0, 1],
+  )
+  assert.deepStrictEqual(
+    Array.from(viewUp(new Float64Array(3), [0, 1e200, 0], [0, 0, 0], [0, 1e200, 0])),
+    [0, 0, -1],
+  )
+}

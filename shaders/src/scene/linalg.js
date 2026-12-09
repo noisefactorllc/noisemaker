@@ -2,6 +2,19 @@
 const multiplyScratch = new Float64Array(16)
 const inverseScratch = new Float64Array(32)
 
+function normalize3(vx, vy, vz) {
+  const sq = vx * vx + vy * vy + vz * vz
+  if (sq > 0 && Number.isFinite(sq)) {
+    const inv = 1 / Math.sqrt(sq)
+    return [vx * inv, vy * inv, vz * inv]
+  }
+  const max = Math.max(Math.abs(vx), Math.abs(vy), Math.abs(vz))
+  if (max === 0 || !Number.isFinite(max)) return [0, 0, 0]
+  const sx = vx / max, sy = vy / max, sz = vz / max
+  const len = Math.hypot(sx, sy, sz)
+  return len > 0 ? [sx / len, sy / len, sz / len] : [0, 0, 0]
+}
+
 export const vec3 = {
   create: () => new Float32Array(3),
   fromValues: (x, y, z) => new Float32Array([x, y, z])
@@ -41,6 +54,7 @@ export const mat4 = {
     return out
   },
   invert(out, a) {
+    if (!a || !out) return null
     for (let i = 0; i < 16; i++) {
       if (typeof a[i] !== 'number' || !Number.isFinite(a[i])) return null
     }
@@ -84,8 +98,12 @@ export const mat4 = {
     out[0] = Math.hypot(m[0], m[1], m[2]); out[1] = Math.hypot(m[4], m[5], m[6]); out[2] = Math.hypot(m[8], m[9], m[10]); return out
   },
   getRotation(out, m) {
+    if (!m || typeof m !== 'object') {
+      out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1
+      return out
+    }
     const sx = Math.hypot(m[0], m[1], m[2]), sy = Math.hypot(m[4], m[5], m[6]), sz = Math.hypot(m[8], m[9], m[10])
-    if (sx === 0 && sy === 0 && sz === 0) {
+    if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(sz) || (sx === 0 && sy === 0 && sz === 0)) {
       out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1
       return out
     }
@@ -128,15 +146,35 @@ export const mat4 = {
         }
       }
       if (!basis) {
+        let p, q
         if (sx > 0) {
-          ;[d, e, f] = anyPerp(a, b, c)
-          ;[g, h, i] = crossUnit(a, b, c, d, e, f)
+          p = anyPerp(a, b, c)
+          q = p ? crossUnit(a, b, c, p[0], p[1], p[2]) : null
+          if (p && q) {
+            ;[d, e, f] = p
+            ;[g, h, i] = q
+            basis = true
+          }
         } else if (sy > 0) {
-          ;[g, h, i] = anyPerp(d, e, f)
-          ;[a, b, c] = crossUnit(d, e, f, g, h, i)
+          p = anyPerp(d, e, f)
+          q = p ? crossUnit(d, e, f, p[0], p[1], p[2]) : null
+          if (p && q) {
+            ;[g, h, i] = p
+            ;[a, b, c] = q
+            basis = true
+          }
         } else {
-          ;[a, b, c] = anyPerp(g, h, i)
-          ;[d, e, f] = crossUnit(g, h, i, a, b, c)
+          p = anyPerp(g, h, i)
+          q = p ? crossUnit(g, h, i, p[0], p[1], p[2]) : null
+          if (p && q) {
+            ;[a, b, c] = p
+            ;[d, e, f] = q
+            basis = true
+          }
+        }
+        if (!basis) {
+          out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1
+          return out
         }
       }
     }
@@ -179,11 +217,16 @@ export const mat4 = {
   lookAt(out, eye, center, up) {
     let zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2]
     if (Math.abs(zx) < 1e-6 && Math.abs(zy) < 1e-6 && Math.abs(zz) < 1e-6) return mat4.identity(out)
-    let n = 1 / Math.sqrt(zx * zx + zy * zy + zz * zz); zx *= n; zy *= n; zz *= n
-    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx
-    n = Math.sqrt(xx * xx + xy * xy + xz * xz); n = n ? 1 / n : 0; xx *= n; xy *= n; xz *= n
+    ;[zx, zy, zz] = normalize3(zx, zy, zz)
+    let ux = up[0], uy = up[1], uz = up[2]
+    const upMax = Math.max(Math.abs(ux), Math.abs(uy), Math.abs(uz))
+    if (upMax > 1e150 || (upMax > 0 && upMax < 1e-150)) {
+      ;[ux, uy, uz] = normalize3(ux, uy, uz)
+    }
+    let xx = uy * zz - uz * zy, xy = uz * zx - ux * zz, xz = ux * zy - uy * zx
+    ;[xx, xy, xz] = normalize3(xx, xy, xz)
     let yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx
-    n = Math.sqrt(yx * yx + yy * yy + yz * yz); n = n ? 1 / n : 0; yx *= n; yy *= n; yz *= n
+    ;[yx, yy, yz] = normalize3(yx, yy, yz)
     out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0
     out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0
     out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0

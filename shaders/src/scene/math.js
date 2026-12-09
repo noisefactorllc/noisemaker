@@ -57,7 +57,8 @@ export function decomposeTransform(matrix) {
   mat4.getTranslation(position, matrix)
   mat4.getRotation(rotation, matrix)
   mat4.getScaling(scale, matrix)
-  if (scale[0] > 0 && scale[1] > 0 && scale[2] > 0) {
+  if (scale[0] > 0 && scale[1] > 0 && scale[2] > 0 &&
+      Number.isFinite(scale[0]) && Number.isFinite(scale[1]) && Number.isFinite(scale[2])) {
     const a = matrix[0] / scale[0], b = matrix[1] / scale[0], c = matrix[2] / scale[0]
     const d = matrix[4] / scale[1], e = matrix[5] / scale[1], f = matrix[6] / scale[1]
     const g = matrix[8] / scale[2], h = matrix[9] / scale[2], i = matrix[10] / scale[2]
@@ -111,24 +112,42 @@ const LOOK_UP = new Float32Array(3)
  * @returns {ArrayLike<number>} out
  */
 export function viewUp(out, eye, center, up) {
-  const fx = Math.fround(center[0]) - Math.fround(eye[0])
-  const fy = Math.fround(center[1]) - Math.fround(eye[1])
-  const fz = Math.fround(center[2]) - Math.fround(eye[2])
-  let ux = Math.fround(up[0]), uy = Math.fround(up[1]), uz = Math.fround(up[2])
+  const e0 = Math.fround(eye[0]), e1 = Math.fround(eye[1]), e2 = Math.fround(eye[2])
+  const c0 = Math.fround(center[0]), c1 = Math.fround(center[1]), c2 = Math.fround(center[2])
+  const u0 = Math.fround(up[0]), u1 = Math.fround(up[1]), u2 = Math.fround(up[2])
+  const f32Valid =
+    Number.isFinite(e0) && Number.isFinite(e1) && Number.isFinite(e2) &&
+    Number.isFinite(c0) && Number.isFinite(c1) && Number.isFinite(c2) &&
+    Number.isFinite(u0) && Number.isFinite(u1) && Number.isFinite(u2)
+  let fx, fy, fz, ux, uy, uz
+  if (f32Valid) {
+    fx = c0 - e0; fy = c1 - e1; fz = c2 - e2
+    ux = u0; uy = u1; uz = u2
+  } else {
+    fx = center[0] - eye[0]; fy = center[1] - eye[1]; fz = center[2] - eye[2]
+    ux = up[0]; uy = up[1]; uz = up[2]
+  }
   const given = ux !== 0 || uy !== 0 || uz !== 0
-  if (!given) uy = 1
-  const cx = fy * uz - fz * uy, cy = fz * ux - fx * uz, cz = fx * uy - fy * ux
-  const alongUp = cx === 0 && cy === 0 && cz === 0 && (fx !== 0 || fy !== 0 || fz !== 0)
+  if (!given) { ux = 0; uy = 1; uz = 0 }
+  let sfx = fx, sfy = fy, sfz = fz, sux = ux, suy = uy, suz = uz
+  if (!f32Valid) {
+    const fMax = Math.max(Math.abs(fx), Math.abs(fy), Math.abs(fz))
+    if (fMax > 0 && Number.isFinite(fMax)) { sfx = fx / fMax; sfy = fy / fMax; sfz = fz / fMax }
+    const uMax = Math.max(Math.abs(ux), Math.abs(uy), Math.abs(uz))
+    if (uMax > 0 && Number.isFinite(uMax)) { sux = ux / uMax; suy = uy / uMax; suz = uz / uMax }
+  }
+  const cx = sfy * suz - sfz * suy, cy = sfz * sux - sfx * suz, cz = sfx * suy - sfy * sux
+  const alongUp = cx === 0 && cy === 0 && cz === 0 && (sfx !== 0 || sfy !== 0 || sfz !== 0)
   if (!alongUp) {
     out[0] = given ? up[0] : 0
     out[1] = given ? up[1] : 1
     out[2] = given ? up[2] : 0
     return out
   }
-  const alongZ = ux === 0 && uy === 0
+  const alongZ = sux === 0 && suy === 0
   out[0] = 0
   out[1] = alongZ ? 1 : 0
-  out[2] = alongZ ? 0 : (fx * ux + fy * uy + fz * uz < 0 ? -1 : 1)
+  out[2] = alongZ ? 0 : (sfx * sux + sfy * suy + sfz * suz < 0 ? -1 : 1)
   return out
 }
 
@@ -209,6 +228,22 @@ function assertTileRect(tile) {
   assertPositiveFinite(tile.fullHeight, 'tile.fullHeight')
 }
 
+function assertProjectionEntries(out, nonZeroEntries, finiteEntries, label) {
+  const isF32 = out instanceof Float32Array
+  for (const value of nonZeroEntries) {
+    const stored = isF32 ? Math.fround(value) : value
+    if (!Number.isFinite(stored) || stored === 0) {
+      throw new RangeError(`${label} produces non-finite or zero-scale projection entry`)
+    }
+  }
+  for (const value of finiteEntries) {
+    const stored = isF32 ? Math.fround(value) : value
+    if (!Number.isFinite(stored)) {
+      throw new RangeError(`${label} produces non-finite projection entry`)
+    }
+  }
+}
+
 /**
  * Symmetric perspective projection, written into `out`.
  * @param {Float32Array} out - Destination matrix
@@ -222,6 +257,15 @@ export function perspectiveMatrix(out, fovDeg, aspect, near, far) {
   assertPerspectiveFov(fovDeg)
   assertPositiveFinite(aspect, 'aspect')
   assertPerspectivePlanes(near, far, true)
+  const f = 1 / Math.tan(degToRad(fovDeg) / 2)
+  const m0 = f / aspect
+  let m10 = -1, m14 = -2 * near
+  if (far != null && far !== Infinity) {
+    const inv = 1 / (near - far)
+    m10 = (far + near) * inv
+    m14 = 2 * far * near * inv
+  }
+  assertProjectionEntries(out, [m0, f, m10, m14], [], 'perspectiveMatrix')
   mat4.perspective(out, degToRad(fovDeg), aspect, near, far)
   return out
 }
@@ -281,6 +325,13 @@ export function tileFrustumMatrix(out, fovDeg, near, far, tile) {
       !Number.isFinite(tileTop - bottom) || tileTop === bottom) {
     throw new RangeError('tileFrustumMatrix bounds are degenerate')
   }
+  const rl = 1 / (tileRight - left), tb = 1 / (tileTop - bottom), nf = 1 / (near - far)
+  assertProjectionEntries(
+    out,
+    [2 * near * rl, 2 * near * tb, (far + near) * nf, 2 * far * near * nf],
+    [(tileRight + left) * rl, (tileTop + bottom) * tb],
+    'tileFrustumMatrix'
+  )
 
   mat4.frustum(out, left, tileRight, bottom, tileTop, near, far)
   return out
@@ -303,11 +354,16 @@ export function orthographicMatrix(out, height, aspect, near, far) {
   assertOrthoPlanes(near, far)
   const top = height / 2
   const right = top * aspect
+  const m0 = 1 / right
+  const m5 = 1 / top
+  const m10 = -2 / (far - near)
+  const m14 = -(far + near) / (far - near)
+  assertProjectionEntries(out, [m0, m5, m10], [m14], 'orthographicMatrix')
   out.fill(0)
-  out[0] = 1 / right
-  out[5] = 1 / top
-  out[10] = -2 / (far - near)
-  out[14] = -(far + near) / (far - near)
+  out[0] = m0
+  out[5] = m5
+  out[10] = m10
+  out[14] = m14
   out[15] = 1
   return out
 }
@@ -342,14 +398,21 @@ export function tileOrthographicMatrix(out, height, near, far, tile) {
       !Number.isFinite(tileTop - bottom) || tileTop === bottom) {
     throw new RangeError('tileOrthographicMatrix bounds are degenerate')
   }
+  const m0 = 2 / (tileRight - left)
+  const m5 = 2 / (tileTop - bottom)
+  const m10 = -2 / (far - near)
+  const m12 = -(tileRight + left) / (tileRight - left)
+  const m13 = -(tileTop + bottom) / (tileTop - bottom)
+  const m14 = -(far + near) / (far - near)
+  assertProjectionEntries(out, [m0, m5, m10], [m12, m13, m14], 'tileOrthographicMatrix')
 
   out.fill(0)
-  out[0] = 2 / (tileRight - left)
-  out[5] = 2 / (tileTop - bottom)
-  out[10] = -2 / (far - near)
-  out[12] = -(tileRight + left) / (tileRight - left)
-  out[13] = -(tileTop + bottom) / (tileTop - bottom)
-  out[14] = -(far + near) / (far - near)
+  out[0] = m0
+  out[5] = m5
+  out[10] = m10
+  out[12] = m12
+  out[13] = m13
+  out[14] = m14
   out[15] = 1
   return out
 }
@@ -383,9 +446,19 @@ export function planeFromWorldMatrix(pointOut, normalOut, worldMatrix) {
 
   // The local plane spans X/Z. Their transformed cross product remains a
   // valid normal even when parent non-uniform scale introduces shear.
-  const nx = worldMatrix[9] * worldMatrix[2] - worldMatrix[10] * worldMatrix[1]
-  const ny = worldMatrix[10] * worldMatrix[0] - worldMatrix[8] * worldMatrix[2]
-  const nz = worldMatrix[8] * worldMatrix[1] - worldMatrix[9] * worldMatrix[0]
+  let x0 = worldMatrix[0], x1 = worldMatrix[1], x2 = worldMatrix[2]
+  let z0 = worldMatrix[8], z1 = worldMatrix[9], z2 = worldMatrix[10]
+  const maxX = Math.max(Math.abs(x0), Math.abs(x1), Math.abs(x2))
+  const maxZ = Math.max(Math.abs(z0), Math.abs(z1), Math.abs(z2))
+  if (maxX > 0 && Number.isFinite(maxX) && (maxX > 1e100 || maxX < 1e-100)) {
+    x0 /= maxX; x1 /= maxX; x2 /= maxX
+  }
+  if (maxZ > 0 && Number.isFinite(maxZ) && (maxZ > 1e100 || maxZ < 1e-100)) {
+    z0 /= maxZ; z1 /= maxZ; z2 /= maxZ
+  }
+  const nx = z1 * x2 - z2 * x1
+  const ny = z2 * x0 - z0 * x2
+  const nz = z0 * x1 - z1 * x0
   const inverseLength = 1 / Math.max(Math.hypot(nx, ny, nz), 1e-8)
   normalOut[0] = nx * inverseLength
   normalOut[1] = ny * inverseLength
