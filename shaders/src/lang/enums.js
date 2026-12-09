@@ -112,6 +112,7 @@ export function createIsolatedEnumStore(baseTree = null) {
 
 /** Merge choices into an isolated enum store without mutating global stdEnums. */
 export function mergeIntoIsolatedEnumStore(store, source) {
+  if (!store || typeof store !== 'object' || !store.mutable || typeof store.mutable !== 'object') return null
   if (!source || typeof source !== 'object') return store.frozen
   deepMerge(store.mutable, source)
   store.frozen = deepFreezeEnumTree(deepClone(store.mutable))

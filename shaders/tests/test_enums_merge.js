@@ -4,6 +4,7 @@ import {
   createIsolatedEnumStore,
   mergeIntoIsolatedEnumStore,
 } from '../src/lang/enums.js'
+import { normalizeMemberPath } from '../src/lang/enumPaths.js'
 
 // Enum sources can come from parsed JSON, where "__proto__" is an own key.
 const hostile = JSON.parse('{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"safeNs":{"a":{"type":"Number","value":1}}}')
@@ -55,5 +56,17 @@ cycMerge.b.loop = cycMerge
 const cycMerged = mergeIntoIsolatedEnumStore(createIsolatedEnumStore({ b: { existing: 1 } }), cycMerge)
 assert.equal(cycMerged.b.existing, 1, 'cyclic merge preserves existing target keys')
 assert.equal(cycMerged.b.leaf, 2, 'cyclic merge copies safe new keys')
+
+// Null / invalid store passed to mergeIntoIsolatedEnumStore must not throw TypeError.
+assert.equal(mergeIntoIsolatedEnumStore(null, { a: 1 }), null, 'mergeIntoIsolatedEnumStore(null, obj) returns null')
+assert.equal(mergeIntoIsolatedEnumStore(null, null), null, 'mergeIntoIsolatedEnumStore(null, null) returns null')
+assert.equal(mergeIntoIsolatedEnumStore({}, { a: 1 }), null, 'mergeIntoIsolatedEnumStore({}, obj) returns null')
+
+// normalizeMemberPath preserves numeric 0 and rejects non-finite numbers.
+assert.deepEqual(normalizeMemberPath(0), ['0'], 'normalizeMemberPath(0) must return ["0"]')
+assert.deepEqual(normalizeMemberPath(1), ['1'], 'normalizeMemberPath(1) must return ["1"]')
+assert.equal(normalizeMemberPath(Infinity), null, 'normalizeMemberPath(Infinity) must return null')
+assert.equal(normalizeMemberPath(-Infinity), null, 'normalizeMemberPath(-Infinity) must return null')
+assert.equal(normalizeMemberPath(NaN), null, 'normalizeMemberPath(NaN) must return null')
 
 console.log('PASS: enum merge ignores prototype-polluting keys, caller aliasing, and cycles')

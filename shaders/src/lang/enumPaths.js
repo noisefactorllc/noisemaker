@@ -1,4 +1,7 @@
 export function normalizeMemberPath(value) {
+    if (typeof value === 'number') {
+        return Number.isFinite(value) ? [String(value)] : null
+    }
     if (!value) { return null }
     if (Array.isArray(value)) {
         const parts = value.filter(seg => typeof seg === 'string' && seg.length)
@@ -10,9 +13,6 @@ export function normalizeMemberPath(value) {
             .map(seg => seg.trim())
             .filter(Boolean)
         return parts.length ? parts : null
-    }
-    if (typeof value === 'number') {
-        return [String(value)]
     }
     return null
 }
