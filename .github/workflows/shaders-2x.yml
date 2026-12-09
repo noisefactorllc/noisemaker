@@ -134,9 +134,36 @@ jobs:
     - name: Run effect string catalog tests
       run: npm run test:shaders:i18n
 
+  # A dispatch names the commit its jobs check out. The self-hosted runners
+  # run only a full SHA that 2.x contains, so every dispatch job needs this.
+  named-sha:
+    name: Check the named commit
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - name: Require a full commit SHA on 2.x
+      env:
+        SHA: ${{ inputs.sha }}
+      run: |
+        set -euo pipefail
+        if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::The sha input must be a full 40-character commit SHA, got '$SHA'."
+          exit 1
+        fi
+        git init -q named
+        git -C named fetch -q --filter=blob:none "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/2.x
+        if ! git -C named merge-base --is-ancestor "$SHA" FETCH_HEAD 2>/dev/null; then
+          echo "::error::$SHA is not a commit on 2.x."
+          exit 1
+        fi
+        echo "$SHA is on 2.x."
+
   # The full software WebGL2 compile and render suite, for dispatches only.
   render:
     name: Shader compile and render tests
+    needs: named-sha
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
 
@@ -164,6 +191,7 @@ jobs:
   # Silicon runner in the noisemaker-gpu runner group, for 2.x dispatches only.
   gpu:
     name: GPU tests
+    needs: named-sha
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x'
     runs-on:
       group: noisemaker-gpu
@@ -229,6 +257,7 @@ jobs:
   # deep runs stay within the bounded GPU budget.
   gpu-pragma-p3:
     name: Full 1.x shaders pragma parity
+    needs: named-sha
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'prerelease'
     runs-on:
       group: noisemaker-gpu
@@ -261,6 +290,7 @@ jobs:
 
   gpu-linux:
     name: Linux GPU tests
+    needs: named-sha
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x'
     runs-on:
       group: noisemaker-linux-gpu
@@ -345,7 +375,7 @@ jobs:
     runs-on:
       group: noisemaker-gpu
       labels: [noisemaker-gpu]
-    needs: bundle
+    needs: [named-sha, bundle]
     # Like the gpu job, for 2.x dispatches only.
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x'
     timeout-minutes: ${{ inputs.mode == 'prerelease' && 120 || 20 }}
@@ -559,7 +589,7 @@ jobs:
   chain:
     name: Chain the deep tier
     runs-on: ubuntu-latest
-    needs: [test, render, gpu, gpu-linux, bundle, gpu-bundles, docs]
+    needs: [named-sha, test, render, gpu, gpu-linux, bundle, gpu-bundles, docs]
     if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'deep'
     permissions:
       contents: read

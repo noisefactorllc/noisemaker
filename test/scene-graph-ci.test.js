@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -172,7 +172,7 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   // from the artifact on each GPU backend.
   assert.match(jobBlock(text, 'bundle'), /\n {6}run: node --test shaders\/tests\/test_portable_bundle_compat\.mjs\n/)
   const gpuBundles = jobBlock(text, 'gpu-bundles')
-  assert.match(gpuBundles, /\n {4}needs: bundle\n/)
+  assert.match(gpuBundles, /\n {4}needs: \[named-sha, bundle\]\n/)
   assert.match(gpuBundles, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/, 'gpu-bundles runs for 2.x dispatches only, as the gpu job does')
   assert.match(gpuBundles, /\n {6}group: noisemaker-gpu\n/)
   assert.match(gpuBundles, /\n {8}name: noisemaker-shaders\n/)
@@ -288,6 +288,8 @@ test('shaders-2x.yml runs a quick tier on every push and the GPU tier only in di
   for (const job of jobNames(line)) {
     if (/\n {6}group: noisemaker-/.test(jobBlock(line, job))) {
       assert.match(condition(job), /github\.event_name == 'workflow_dispatch'/, `${job} runs on a GPU runner, so only in dispatch runs`)
+      const needs = jobBlock(line, job).match(/^ {4}needs: (.*)$/m)?.[1] ?? ''
+      assert.match(needs, /^(?:named-sha|\[named-sha(?:, [a-z0-9-]+)*\])$/, `${job} runs the named commit on a GPU runner only after the named-sha check`)
     }
   }
   for (const job of ['test', 'docs']) assert.match(jobBlock(line, job), /\n {4}runs-on: ubuntu-latest\n/, `${job} runs on a hosted runner`)
@@ -315,7 +317,7 @@ test('shaders-2x.yml runs a quick tier on every push and the GPU tier only in di
   assert.match(kick, /\n {4}needs: test\n/, 'the kick waits for the quick tier to pass')
   assert.match(kick, /\n {4}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/2\.x'\n/)
   const chain = jobBlock(line, 'chain')
-  assert.match(chain, /\n {4}needs: \[test, render, gpu, gpu-linux, bundle, gpu-bundles, docs\]\n/, 'the chain follows every deep job')
+  assert.match(chain, /\n {4}needs: \[named-sha, test, render, gpu, gpu-linux, bundle, gpu-bundles, docs\]\n/, 'the chain follows every deep job')
   assert.match(chain, /\n {4}if: always\(\) && github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'deep'\n/)
   const summary = stepScript(chain, 'Record the commits this deep run covers')
   assert.match(summary, /GITHUB_STEP_SUMMARY/, 'the chain writes the range the run covers')
@@ -346,6 +348,44 @@ test('the chain dispatches the next deep run only when 2.x has moved and no othe
   assert.deepEqual(busy.dispatches, [], 'another deep run carries the chain')
   const prerelease = runDispatchScript(t, script, { head, active: [['8', `Shaders 2.x prerelease @ ${head}`]], env: { SHA: sha } })
   assert.equal(prerelease.dispatches.length, 1, 'a prerelease run is not a deep run')
+})
+
+test('a dispatch runs only a full commit SHA that 2.x contains', t => {
+  const block = jobBlock(workflow('shaders-2x'), 'named-sha')
+  assert.match(block, /\n {4}if: github\.event_name == 'workflow_dispatch'\n {4}runs-on: ubuntu-latest\n/)
+  const script = stepScript(block, 'Require a full commit SHA on 2.x')
+  assert.ok(script, 'the named-sha job has its check step')
+  const dir = mkdtempSync(join(tmpdir(), 'named-sha-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const remote = join(dir, 'remote'), work = join(dir, 'work'), bin = join(dir, 'bin')
+  for (const path of [remote, work, bin]) mkdirSync(path)
+  const git = (...args) => spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args],
+    { cwd: remote, encoding: 'utf8' }).stdout.trim()
+  git('init', '-q', '-b', '2.x')
+  git('commit', '-q', '--allow-empty', '-m', 'one')
+  const onBranch = git('rev-parse', 'HEAD')
+  git('commit', '-q', '--allow-empty', '-m', 'two')
+  git('switch', '-q', '-c', 'main')
+  git('commit', '-q', '--allow-empty', '-m', 'elsewhere')
+  const offBranch = git('rev-parse', 'HEAD')
+  git('switch', '-q', '2.x')
+  // git: the real git, with the repository URL replaced by the local fixture repository.
+  const real = spawnSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor a; do shift; [ "$a" = "https://github.com/owner/repository.git" ] && a="$STUB_REMOTE"; set -- "$@" "$a"; done\nexec "${real}" "$@"\n`)
+  chmodSync(join(bin, 'git'), 0o755)
+  const check = (sha, name) => {
+    const cwd = mkdtempSync(join(work, `${name}-`))
+    const result = spawnSync('bash', ['-c', script], { cwd, encoding: 'utf8', timeout: 20000,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STUB_REMOTE: remote, GITHUB_REPOSITORY: 'owner/repository', SHA: sha } })
+    return { ...result, why: `${result.stdout}${result.stderr}` }
+  }
+  const passed = check(onBranch, 'on-branch')
+  assert.equal(passed.status, 0, `a commit on 2.x passes: ${passed.why}`)
+  for (const [name, sha] of [['off-branch', offBranch], ['short', onBranch.slice(0, 12)], ['unknown', 'e'.repeat(40)], ['ref', '2.x']]) {
+    const refused = check(sha, name)
+    assert.equal(refused.status, 1, `${name} is refused: ${refused.why}`)
+    assert.match(refused.stdout, /::error::/, name)
+  }
 })
 
 test('the kick dispatches a deep run for the head of 2.x unless a deep run is waiting or running', t => {
