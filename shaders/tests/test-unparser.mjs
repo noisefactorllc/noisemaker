@@ -6,7 +6,7 @@
 import { unparse, applyParameterUpdates } from '../src/lang/unparser.js';
 import assert from 'node:assert/strict';
 import { compile } from '../src/lang/index.js';
-import { registerOp } from '../src/lang/ops.js';
+import { ops, registerOp } from '../src/lang/ops.js';
 import { registerStarterOps } from '../src/lang/validator.js';
 import solid from '../effects/synth/solid/definition.js';
 import tint from '../effects/filter/tint/definition.js';
@@ -777,6 +777,39 @@ test('vec2() and vec4() with the wrong number of components give a diagnostic', 
         const { value, codes } = vectorArg(source, op, key);
         assert.deepEqual(codes, ['S002'], source);
         assert.deepEqual(value, fallback, source);
+    }
+});
+
+test('vec2 parameters reject scalars, booleans, automation descriptors, strings, non-finite numbers, malformed calls, and undefined identifiers while cloning defaults', () => {
+    const defDefault = ops['synth.media'].args.find(a => a.name === 'imageSize').default;
+
+    // Omitted vec2 parameter clones def.default instead of aliasing it
+    const omittedA = vectorArg('media()', 'synth.media', 'imageSize');
+    const omittedB = vectorArg('media()', 'synth.media', 'imageSize');
+    assert.deepEqual(omittedA.codes, []);
+    assert.deepEqual(omittedA.value, [1024, 1024]);
+    assert.notEqual(omittedA.value, defDefault, 'omitted vec2 default must not alias def.default');
+    assert.notEqual(omittedA.value, omittedB.value, 'separate compiles must get distinct default copies');
+
+    for (const [input, expectedCode, expectedMessage] of [
+        ['5', 'S002', /Argument out of range/],
+        ['true', 'S002', /Argument out of range/],
+        ['osc()', 'S002', /Argument out of range/],
+        ['midi(channel: 1)', 'S002', /Argument out of range/],
+        ['audio(band: low)', 'S002', /Argument out of range/],
+        ['time', 'S002', /Argument out of range/],
+        ['vec2(512, 256, bogus: 1)', 'S002', /Argument out of range/],
+        ['vec2(1 / 0, 256)', 'S002', /requires a finite number/],
+        ['vec2(512, 0 / 0)', 'S002', /requires a finite number/],
+        ['vec3(1, 2, 3)', 'S002', /Argument out of range/],
+        ['"bad"', 'S001', /String literal not allowed for vec2 parameter 'imageSize'/],
+        ['missingSize', 'S003', /./]
+    ]) {
+        const { value, codes, compiled } = vectorArg(`media(imageSize: ${input})`, 'synth.media', 'imageSize');
+        assert.deepEqual(codes, [expectedCode], input);
+        assert.match(compiled.diagnostics[0].message, expectedMessage, input);
+        assert.deepEqual(value, [1024, 1024], input);
+        assert.notEqual(value, defDefault, `${input} fallback must not alias def.default`);
     }
 });
 
