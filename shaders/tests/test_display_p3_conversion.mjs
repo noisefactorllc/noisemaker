@@ -222,3 +222,45 @@ test('rgba8UploadBytes validates pixels, dimensions, and byte length across both
         [9, 10, 11, 12, 13, 14, 15, 16, 1, 2, 3, 4, 5, 6, 7, 8]
     )
 })
+
+test('presentDisplayP3, exportDisplayP3, and displayP3ToSrgb avoid NaN on tiny alpha or huge finite colors and reject null inputs (GAP-311)', () => {
+    const isExplicitTypeError = (fnName) => (err) =>
+        err instanceof TypeError && err.message.includes(fnName) && !err.message.includes('not iterable') && !err.message.includes('Cannot read properties')
+
+    for (const bad of [null, undefined, 42, {}, [1, 2], new DataView(new ArrayBuffer(16))]) {
+        assert.throws(() => presentDisplayP3(bad), isExplicitTypeError('presentDisplayP3'))
+        assert.throws(() => exportDisplayP3(bad), isExplicitTypeError('exportDisplayP3'))
+        if (!Array.isArray(bad) || bad.length < 3) {
+            assert.throws(() => displayP3ToSrgb(bad), isExplicitTypeError('displayP3ToSrgb'))
+        }
+    }
+
+    for (const alpha of [1e-200, 1e-320]) {
+        const p = presentDisplayP3([1, 1, 1, alpha])
+        assert.equal(p.length, 4)
+        assert.equal(p[3], alpha)
+        for (let i = 0; i < 3; i++) {
+            assert.ok(Number.isFinite(p[i]) && p[i] >= 0.999 && p[i] <= 1, `present[${i}] for alpha=${alpha}: ${p[i]}`)
+        }
+        for (const alphaMode of ['straight', 'premultiplied', 'opaque']) {
+            const e = exportDisplayP3([1, 1, 1, alpha], { alphaMode })
+            assert.equal(e.length, 4)
+            assert.equal(e[3], alphaMode === 'opaque' ? 1 : alpha)
+            for (let i = 0; i < 3; i++) {
+                assert.ok(Number.isFinite(e[i]) && e[i] >= 0.999 && e[i] <= 1, `export(${alphaMode})[${i}] for alpha=${alpha}: ${e[i]}`)
+            }
+        }
+    }
+
+    // Pure blue at tiny alpha has zero R/G rows in SRGB_TO_DISPLAY_P3 and must stay finite (no 0 * Infinity)
+    const blueTiny = presentDisplayP3([0, 0, 1, 1e-200])
+    assert.ok(blueTiny.every(Number.isFinite), `blueTiny must be finite: ${JSON.stringify(blueTiny)}`)
+    assert.equal(blueTiny[0], 0)
+    assert.equal(blueTiny[1], 0)
+
+    const hugeSrgb = displayP3ToSrgb([1e150, 1e150, 1e150])
+    assert.equal(hugeSrgb.length, 3)
+    for (let i = 0; i < 3; i++) {
+        assert.ok(Number.isFinite(hugeSrgb[i]) && Math.abs(hugeSrgb[i] - 1e150) / 1e150 < 1e-5, `hugeSrgb[${i}]=${hugeSrgb[i]}`)
+    }
+})

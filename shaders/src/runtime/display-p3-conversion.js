@@ -102,6 +102,59 @@ export const DISPLAY_P3_TO_SRGB = Object.freeze(invert3(SRGB_TO_DISPLAY_P3).map(
 
 const apply3 = (m, v) => m.map(row => row[0] * v[0] + row[1] * v[1] + row[2] * v[2])
 const clamp01 = v => Math.min(1, Math.max(0, v))
+// Magnitude threshold below which ((m + OFFSET) / SCALE) ** GAMMA stays well
+// within float64 range (overflow occurs near 2.7e128); above it we factor out
+// max(|r|, |g|, |b|) so homogeneous power terms stay in [-1, 1] with zero NaN.
+const OVERFLOW_SCALE_THRESHOLD = 1e100
+
+function assertColorVec(vec, minLen, fnName) {
+    if (!vec || typeof vec !== 'object' || vec instanceof DataView || !(vec.length >= minLen)) {
+        throw new TypeError(`${fnName} requires a ${minLen}-element color array`)
+    }
+}
+
+function convertScaledRgb(matrix, rgb) {
+    const maxMag = Math.max(Math.abs(rgb[0]), Math.abs(rgb[1]), Math.abs(rgb[2]))
+    if (!Number.isFinite(maxMag) || maxMag < OVERFLOW_SCALE_THRESHOLD) {
+        return apply3(matrix, rgb.map(decodeSrgb)).map(encodeSrgb)
+    }
+    const scaledLinear = rgb.map(c => {
+        const m = Math.abs(c)
+        if (m <= DECODE_EDGE) return 0
+        return Math.sign(c) * (((m + OFFSET) / maxMag) ** GAMMA)
+    })
+    return apply3(matrix, scaledLinear).map(w => {
+        if (w === 0) return 0
+        return Math.sign(w) * (maxMag * (Math.abs(w) ** (1 / GAMMA)) - OFFSET)
+    })
+}
+
+function convertPremultipliedToDisplayP3(rawRgb, alpha, premultiply) {
+    const straight = [rawRgb[0] / alpha, rawRgb[1] / alpha, rawRgb[2] / alpha]
+    const maxStraight = Math.max(Math.abs(straight[0]), Math.abs(straight[1]), Math.abs(straight[2]))
+    if (Number.isFinite(maxStraight) && maxStraight < OVERFLOW_SCALE_THRESHOLD) {
+        const p3 = apply3(SRGB_TO_DISPLAY_P3, straight.map(decodeSrgb)).map(encodeSrgb)
+        return premultiply ? p3.map(c => clamp01(c * alpha)) : p3.map(clamp01)
+    }
+    // Unpremultiplied magnitude is huge or overflowed on tiny positive alpha.
+    // Factor out max(|rawRgb|) / alpha so alpha cancels identically without
+    // overflowing decodeSrgb or dividing finite RGB by subnormal alpha.
+    const maxPremul = Math.max(Math.abs(rawRgb[0]), Math.abs(rawRgb[1]), Math.abs(rawRgb[2]))
+    if (maxPremul === 0) return [0, 0, 0]
+    if (!Number.isFinite(maxPremul)) {
+        const p3 = apply3(SRGB_TO_DISPLAY_P3, straight.map(decodeSrgb)).map(encodeSrgb)
+        return premultiply ? p3.map(c => clamp01(c * alpha)) : p3.map(clamp01)
+    }
+    const scaledLinear = rawRgb.map(c => (c === 0 ? 0 : Math.sign(c) * ((Math.abs(c) / maxPremul) ** GAMMA)))
+    const w = apply3(SRGB_TO_DISPLAY_P3, scaledLinear)
+    if (premultiply) {
+        return w.map(v => {
+            if (v === 0) return 0
+            return clamp01(Math.sign(v) * maxPremul * (Math.abs(v) ** (1 / GAMMA)))
+        })
+    }
+    return w.map(v => (v > 0 ? 1 : 0))
+}
 
 /**
  * The present conversion of one premultiplied pixel, in JavaScript.
@@ -110,14 +163,15 @@ const clamp01 = v => Math.min(1, Math.max(0, v))
  * @param {boolean} [options.clampToSrgb=true] - false for a program that declares `gamut p3`
  * @returns {number[]} Premultiplied Display P3
  */
-export function presentDisplayP3([r, g, b, a], options = {}) {
+export function presentDisplayP3(rgba, options = {}) {
+    assertColorVec(rgba, 4, 'presentDisplayP3')
+    const [r, g, b, a] = rgba
     const { clampToSrgb = true } = options && typeof options === 'object' ? options : {}
     const alpha = clamp01(a)
     const first = clampToSrgb ? clamp01 : c => c
-    if (alpha <= 0) return [...apply3(SRGB_TO_DISPLAY_P3, [r, g, b].map(c => decodeSrgb(first(c)))).map(c => clamp01(encodeSrgb(c))), 0]
-    const straight = [r, g, b].map(c => first(c) / alpha)
-    const p3 = apply3(SRGB_TO_DISPLAY_P3, straight.map(decodeSrgb)).map(encodeSrgb)
-    return [...p3.map(c => clamp01(c * alpha)), alpha]
+    const rawRgb = [first(r), first(g), first(b)]
+    if (alpha <= 0) return [...convertScaledRgb(SRGB_TO_DISPLAY_P3, rawRgb).map(clamp01), 0]
+    return [...convertPremultipliedToDisplayP3(rawRgb, alpha, true), alpha]
 }
 
 /**
@@ -127,7 +181,8 @@ export function presentDisplayP3([r, g, b, a], options = {}) {
  * @returns {number[]} sRGB
  */
 export function displayP3ToSrgb(rgb) {
-    return apply3(DISPLAY_P3_TO_SRGB, rgb.map(decodeSrgb)).map(encodeSrgb)
+    assertColorVec(rgb, 3, 'displayP3ToSrgb')
+    return convertScaledRgb(DISPLAY_P3_TO_SRGB, [rgb[0], rgb[1], rgb[2]])
 }
 
 const glslFloat = n => (Number.isInteger(n) ? n.toFixed(1) : String(n))
@@ -227,21 +282,24 @@ fn nmPresentDisplayP3Unclamped(c: vec4<f32>) -> vec4<f32> {
  * @param {'straight'|'opaque'|'premultiplied'} [options.alphaMode='straight']
  * @returns {number[]} Display P3 RGBA in the requested alpha mode, 0 to 1
  */
-export function exportDisplayP3([r, g, b, a], options = {}) {
+export function exportDisplayP3(rgba, options = {}) {
+    assertColorVec(rgba, 4, 'exportDisplayP3')
+    const [r, g, b, a] = rgba
     const { clampToSrgb = true, alphaMode = 'straight' } = options && typeof options === 'object' ? options : {}
     if (alphaMode !== 'straight' && alphaMode !== 'opaque' && alphaMode !== 'premultiplied') {
         throw new TypeError("Display P3 frame export alphaMode must be 'opaque', 'straight', or 'premultiplied'")
     }
     const alpha = clamp01(a)
     const first = clampToSrgb ? clamp01 : c => c
+    const rawRgb = [first(r), first(g), first(b)]
     if (alpha <= 0) {
-        const shown = apply3(SRGB_TO_DISPLAY_P3, [r, g, b].map(c => decodeSrgb(first(c)))).map(c => clamp01(encodeSrgb(c)))
+        const shown = convertScaledRgb(SRGB_TO_DISPLAY_P3, rawRgb).map(clamp01)
         return [...shown, alphaMode === 'opaque' ? 1 : 0]
     }
-    const straight = [r, g, b].map(c => first(c) / alpha)
-    const p3 = apply3(SRGB_TO_DISPLAY_P3, straight.map(decodeSrgb)).map(encodeSrgb)
-    if (alphaMode === 'straight') return [...p3.map(clamp01), alpha]
-    const premultiplied = p3.map(c => clamp01(c * alpha))
+    if (alphaMode === 'straight') {
+        return [...convertPremultipliedToDisplayP3(rawRgb, alpha, false), alpha]
+    }
+    const premultiplied = convertPremultipliedToDisplayP3(rawRgb, alpha, true)
     return [...premultiplied, alphaMode === 'opaque' ? 1 : alpha]
 }
 
