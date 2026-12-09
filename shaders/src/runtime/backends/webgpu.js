@@ -5170,6 +5170,19 @@ export class WebGPUBackend extends Backend {
     }
 
     /**
+     * Close a frame that threw before endFrame(). The pipeline does not publish
+     * an aborted frame, so its encoded commands are dropped, not submitted: a
+     * pass that threw may have left its pass encoder open, which would make
+     * the whole command buffer invalid. Clearing the encoder also sends work
+     * after the frame to its own submission (generateSceneSpecularMipmaps())
+     * instead of an encoder that nothing submits. Storage buffers retired
+     * during the frame stay queued, and the next endFrame() releases them.
+     */
+    abortFrame() {
+        this.commandEncoder = null
+    }
+
+    /**
      * Resolve once the queue has retired all submitted work.
      * @returns {Promise<void>}
      */

@@ -788,6 +788,8 @@ export class Pipeline {
         // Pre-allocate frame Maps to avoid per-frame allocation
         this.frameReadTextures = new Map()
         this.frameWriteTextures = new Map()
+        // True while advance() or draw() holds a backend frame open
+        this._frameOpen = false
         this.animationDuration = 10  // Default animation loop duration in seconds
         // The fixed-step simulation clock (simulation-clock.js). A graph with
         // state runs its step passes once per grid step; see render().

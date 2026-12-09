@@ -7,6 +7,7 @@ import { Pipeline, createPipeline, evaluateOscillator, evaluateMidi, evaluateAud
 import { Backend } from '../src/runtime/backend.js'
 import { FrameExportQueue } from '../src/runtime/frame-export.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
+import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
 import { setCapabilityUse } from '../src/portable/capabilities.js'
 
 const tests = []
@@ -2089,6 +2090,92 @@ test('Pipeline - catch blocks safely format cyclic, null, and BigInt throws and 
             }
             if (abortFrameCalls !== 1) {
                 throw new Error(`Expected render() to call abortFrame once, got ${abortFrameCalls}`)
+            }
+        }
+    } finally {
+        console.error = savedConsoleError
+    }
+})
+
+test('Pipeline - render() closes the backend frame on both backends when a pass throws', () => {
+    // The real frame methods of each backend, over a stub context, so the test
+    // reads what beginFrame() opened and what the throw left behind.
+    const makeWebGL2 = () => {
+        const backend = Object.create(WebGL2Backend.prototype)
+        backend.gl = { clearColor() {}, flush() {} }
+        backend._colorOutputStale = false
+        backend.glErrorCheckFrames = 0
+        backend._offFrameUploadBytes = 0
+        backend.textures = new Map()
+        return {
+            backend,
+            frameOpen: () => backend._inFrame === true,
+            submitted: () => 0
+        }
+    }
+    const makeWebGPU = () => {
+        const backend = Object.create(WebGPUBackend.prototype)
+        const submits = []
+        backend._colorOutputStale = false
+        backend.activeUniformBuffers = []
+        backend.uniformBufferPool = []
+        backend.retiredStorageBuffers = []
+        backend.textures = new Map()
+        backend.device = { createCommandEncoder: () => ({ finish: () => ({ commandBuffer: true }) }) }
+        backend.queue = { submit(buffers) { submits.push(buffers) }, onSubmittedWorkDone: () => Promise.resolve() }
+        return {
+            backend,
+            frameOpen: () => backend.commandEncoder !== null && backend.commandEncoder !== undefined,
+            submitted: () => submits.length
+        }
+    }
+
+    const savedConsoleError = console.error
+    console.error = () => {}
+    try {
+        for (const [name, make] of [['webgl2', makeWebGL2], ['webgpu', makeWebGPU]]) {
+            const { backend, frameOpen, submitted } = make()
+            const thrown = { reason: `${name} pass failure` }
+            let passes = 0
+            backend.executePass = () => {
+                passes++
+                if (passes === 1) throw thrown
+            }
+            backend.present = () => {}
+            const g = {
+                passes: [{ id: 'p0', program: 'prog0', inputs: {}, outputs: { color: 'global_out' } }],
+                textures: new Map()
+            }
+            const p = new Pipeline(g, backend)
+            p.width = 16
+            p.height = 16
+
+            let caught = Symbol('not-caught')
+            try {
+                p.render(0)
+            } catch (e) {
+                caught = e
+            }
+            if (caught !== thrown) {
+                throw new Error(`${name}: render() must rethrow the original value, got ${String(caught)}`)
+            }
+            if (frameOpen()) {
+                throw new Error(`${name}: the backend frame must be closed after a pass throws`)
+            }
+            if (p._frameOpen !== false) {
+                throw new Error(`${name}: _frameOpen must be false after a pass throws`)
+            }
+            if (submitted() !== 0) {
+                throw new Error(`${name}: an aborted frame must not submit its commands, got ${submitted()} submissions`)
+            }
+
+            // The next frame opens, renders and closes as usual.
+            p.render(0.5)
+            if (frameOpen()) {
+                throw new Error(`${name}: the frame after an aborted one must close`)
+            }
+            if (name === 'webgpu' && submitted() !== 1) {
+                throw new Error(`webgpu: the frame after an aborted one must submit once, got ${submitted()}`)
             }
         }
     } finally {
