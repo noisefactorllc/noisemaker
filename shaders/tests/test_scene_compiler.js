@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs'
 import { compile } from '../src/lang/index.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
-import { compileProgramCamera, compileScene, isAnimationDescriptor } from '../src/rendering/scene-compiler.js'
+import { resolveDescriptorEnum } from '../src/lang/descriptorEnums.js'
+import { compileProgramCamera, compileProgramCameraCall, compileScene, isAnimationDescriptor } from '../src/rendering/scene-compiler.js'
 
 function irFor(src) {
   return compileScene(compile(src))
@@ -2029,6 +2030,79 @@ scene(
       `real ${kind} object literal still triggers impostor error`
     )
   }
+}
+
+// GAP-289: scene-compiler guards null plans/steps/AST/camera calls and cyclic ASTs;
+// resolveDescriptorEnum rejects non-finite numbers (NaN/Infinity/-Infinity).
+{
+  for (const badNum of [NaN, Infinity, -Infinity]) {
+    assert.strictEqual(
+      resolveDescriptorEnum({ type: 'Number', value: badNum }, 'oscKind'),
+      undefined,
+      `resolveDescriptorEnum must reject ${String(badNum)}`
+    )
+    assert.strictEqual(
+      resolveDescriptorEnum({ type: 'Ident', name: 'bad' }, 'oscKind', () => badNum),
+      undefined,
+      `asEnumNumber must reject raw ${String(badNum)}`
+    )
+    assert.strictEqual(
+      resolveDescriptorEnum({ type: 'Member', path: ['oscKind', 'bad'] }, 'oscKind', () => ({ type: 'Number', value: badNum })),
+      undefined,
+      `asEnumNumber must reject wrapped ${String(badNum)}`
+    )
+  }
+
+  // osc(type: NaN) in camera() reports the enum diagnostic rather than building { oscType: NaN }.
+  assert.throws(
+    () => compileProgramCameraCall({
+      type: 'Call',
+      name: 'camera',
+      args: [],
+      kwargs: { fov: { type: 'Oscillator', oscType: { type: 'Number', value: NaN } } }
+    }),
+    err => err instanceof SyntaxError && /osc\(\) type must be a oscKind value/.test(err.message),
+    'camera osc(type: NaN) must report oscKind diagnostic'
+  )
+
+  // compileProgramCameraCall rejects null/non-object call cleanly.
+  for (const badCall of [null, undefined, 42]) {
+    assert.throws(
+      () => compileProgramCameraCall(badCall),
+      err => err instanceof SyntaxError && /camera\(\) requires/.test(err.message),
+      `compileProgramCameraCall(${String(badCall)}) must throw descriptive SyntaxError`
+    )
+  }
+
+  // compileScene skips null plans/steps, rejects missing args._ast, and rejects cyclic ASTs without stack overflow.
+  assert.strictEqual(compileScene(null), null)
+  assert.strictEqual(compileScene({ plans: [null, { chain: null }, { chain: [null] }] }), null)
+  assert.throws(
+    () => compileScene({ plans: [{ chain: [{ op: '_scene.scene', args: {} }] }] }),
+    err => err instanceof SyntaxError && /missing its AST/.test(err.message),
+    'missing args._ast must throw descriptive SyntaxError'
+  )
+
+  const cycAst = { type: 'Call', name: 'scene', args: [], kwargs: {} }
+  cycAst.args.push(cycAst)
+  assert.throws(
+    () => compileScene({ plans: [{ chain: [{ op: '_scene.scene', args: { _ast: cycAst } }] }] }),
+    err => err instanceof SyntaxError && /Cyclic AST/.test(err.message),
+    'cyclic scene AST must throw descriptive SyntaxError instead of RangeError'
+  )
+
+  // Shared non-cyclic AST nodes (e.g., reused loc or literal) still compile cleanly.
+  const sharedLoc = { line: 1, col: 1 }
+  const sharedNode = { type: 'Number', value: 60, loc: sharedLoc }
+  const dagAst = {
+    type: 'Call',
+    name: 'scene',
+    loc: sharedLoc,
+    args: [{ type: 'Call', name: 'camera', loc: sharedLoc, args: [], kwargs: { fov: sharedNode } }],
+    kwargs: {}
+  }
+  const dagIr = compileScene({ plans: [{ chain: [{ op: '_scene.scene', args: { _ast: dagAst } }] }] })
+  assert.strictEqual(dagIr.camera.fov, 60)
 }
 
 console.log('Scene compiler tests passed')

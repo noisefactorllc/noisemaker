@@ -625,6 +625,9 @@ function defaultCamera() {
  *   holding its descriptors, and the names of the bound fields
  */
 export function compileProgramCameraCall(call) {
+    if (!call || typeof call !== 'object') {
+        throw sceneError('camera() requires a Call AST node', null)
+    }
     assertKeywordsOnly(call, CAMERA_KEYS)
     assertKnownKeywords(call, CAMERA_KEYS)
     const fields = {}
@@ -1175,9 +1178,11 @@ const SCENE_CHILDREN = ['camera', 'light', 'environment', 'mesh', 'volume', 'gro
 
 export function compileScene(compilationResult) {
     const sceneSteps = []
-    for (const plan of compilationResult?.plans ?? []) {
-        for (const step of plan.chain ?? []) {
-            if (step.op === '_scene.scene') {
+    const plans = Array.isArray(compilationResult?.plans) ? compilationResult.plans : []
+    for (const plan of plans) {
+        if (!plan || !Array.isArray(plan.chain)) continue
+        for (const step of plan.chain) {
+            if (step && step.op === '_scene.scene') {
                 sceneSteps.push(step)
             }
         }
@@ -1190,15 +1195,27 @@ export function compileScene(compilationResult) {
         )
     }
     const sceneAst = sceneSteps[0].args?._ast
+    if (!sceneAst || typeof sceneAst !== 'object') {
+        throw sceneError('scene() step is missing its AST', null)
+    }
+    const visited = new Set()
     function checkLiteralLimit(node) {
         if (!node || typeof node !== 'object') return
-        if ((node.type === 'ArrayLiteral' || node.type === 'Object') && node._sceneLiteralLimit) {
-            throw sceneError(
-                'Array too large for scene(): the lets it names hold more than 4096 nodes',
-                { loc: node._sceneLiteralLimit }
-            )
+        if (visited.has(node)) {
+            throw sceneError('Cyclic AST node encountered in scene()', node)
         }
-        for (const value of Object.values(node)) checkLiteralLimit(value)
+        visited.add(node)
+        try {
+            if ((node.type === 'ArrayLiteral' || node.type === 'Object') && node._sceneLiteralLimit) {
+                throw sceneError(
+                    'Array too large for scene(): the lets it names hold more than 4096 nodes',
+                    { loc: node._sceneLiteralLimit }
+                )
+            }
+            for (const value of Object.values(node)) checkLiteralLimit(value)
+        } finally {
+            visited.delete(node)
+        }
     }
     checkLiteralLimit(sceneAst)
 

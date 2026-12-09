@@ -26,8 +26,10 @@ import { stdEnums } from './std_enums.js'
  * @returns {number|undefined} The numeric value, or undefined if there is none
  */
 function asEnumNumber(resolved) {
-    if (typeof resolved === 'number') return resolved
-    if (resolved && resolved.type === 'Number') return resolved.value
+    if (typeof resolved === 'number') return Number.isFinite(resolved) ? resolved : undefined
+    if (resolved && resolved.type === 'Number') {
+        return typeof resolved.value === 'number' && Number.isFinite(resolved.value) ? resolved.value : undefined
+    }
     if (resolved && resolved.type === 'Boolean') return resolved.value ? 1 : 0
     return undefined
 }
@@ -76,7 +78,9 @@ export function resolveStdEnumPath(path) {
  */
 export function resolveDescriptorEnum(node, enumName, resolvePath = resolveStdEnumPath) {
     if (!node || typeof node !== 'object') return undefined
-    if (node.type === 'Number') return node.value
+    if (node.type === 'Number') {
+        return typeof node.value === 'number' && Number.isFinite(node.value) ? node.value : undefined
+    }
     if (node.type === 'Member') return asEnumNumber(resolvePath(node.path))
     if (node.type === 'Ident') return asEnumNumber(resolvePath([enumName, node.name]))
     return undefined
