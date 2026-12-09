@@ -127,6 +127,9 @@ test('particle FPS gate preserves Windows ANGLE D3D11 launch when NOISEMAKER_TES
   const browser = { marker: 'windows browser' }
   const launch = t.mock.method(chromium, 'launch', async options => {
     assert.equal(options.headless, true)
+    // The installed Chrome ships dxcompiler.dll for Dawn's D3D12 WebGPU backend,
+    // and the bundled Chromium does not.
+    assert.equal(options.channel, 'chrome')
     assert.ok(options.args.includes('--enable-unsafe-webgpu'))
     assert.ok(options.args.includes('--use-angle=d3d11'))
     assert.ok(!options.args.includes('--enable-features=Vulkan'))
