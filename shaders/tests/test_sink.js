@@ -428,3 +428,99 @@ test('SinkManager.shouldDeferRender passes original sink to onError when deferRe
     assert.deepEqual(reported, [['defer failed after remove', sink]])
     assert.equal(manager.stats.has(sink), false)
 })
+
+test('CanvasSink falls back to null gamut when gamutOf is not a function', () => {
+    const presented = []
+    const sink = new CanvasSink({
+        present(textureId, options) {
+            presented.push([textureId, options])
+        }
+    }, null)
+
+    assert.equal(sink.submit(42, 100), true)
+    assert.deepEqual(presented, [[42, { gamut: null }]])
+})
+
+test('SinkManager accepts null or non-object options', () => {
+    const manager = new SinkManager(null)
+    let submitted = 0
+    manager.add({
+        configure() {},
+        submit() { submitted++; return true },
+        close() {}
+    })
+
+    manager.submit(42, 100)
+    assert.equal(submitted, 1)
+})
+
+test('SinkManager.add converges pending sink to latest descriptor on re-entrant configure', () => {
+    const manager = new SinkManager()
+    manager.configure({ width: 100 })
+    const widths = []
+    const sink = {
+        configure(descriptor) {
+            widths.push(descriptor.width)
+            if (descriptor.width === 100) {
+                manager.configure({ width: 200 })
+            }
+        },
+        submit() { return true },
+        close() {}
+    }
+
+    manager.add(sink)
+
+    assert.deepEqual(widths, [100, 200])
+    assert.equal(manager.stats.has(sink), true)
+})
+
+test('SinkManager.configure does not double-configure a sink added re-entrantly', () => {
+    const manager = new SinkManager()
+    const addedWidths = []
+    const addedSink = {
+        configure(descriptor) { addedWidths.push(descriptor.width) },
+        submit() { return true },
+        close() {}
+    }
+    let didAdd = false
+    manager.add({
+        configure() {
+            if (!didAdd) {
+                didAdd = true
+                manager.add(addedSink)
+            }
+        },
+        submit() { return true },
+        close() {}
+    })
+
+    manager.configure({ width: 100 })
+
+    assert.deepEqual(addedWidths, [100])
+})
+
+test('SinkManager.configure does not double-configure downstream sinks on re-entrant configure', () => {
+    const manager = new SinkManager()
+    const downstreamWidths = []
+    let reconfigured = false
+    manager.add({
+        configure() {
+            if (!reconfigured) {
+                reconfigured = true
+                manager.configure({ width: 200 })
+            }
+        },
+        submit() { return true },
+        close() {}
+    })
+    manager.add({
+        configure(descriptor) { downstreamWidths.push(descriptor.width) },
+        submit() { return true },
+        close() {}
+    })
+
+    manager.configure({ width: 100 })
+
+    assert.deepEqual(downstreamWidths, [200])
+})

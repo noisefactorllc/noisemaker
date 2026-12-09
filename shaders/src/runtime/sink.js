@@ -17,7 +17,7 @@ export class CanvasSink {
      */
     constructor(backend, gamutOf = () => null) {
         this.backend = backend
-        this._gamutOf = gamutOf
+        this._gamutOf = typeof gamutOf === 'function' ? gamutOf : () => null
         this.descriptor = EMPTY_DESCRIPTOR
         this.closed = false
     }
@@ -38,7 +38,8 @@ export class CanvasSink {
 }
 
 export class SinkManager {
-    constructor({ onError } = {}) {
+    constructor(options = {}) {
+        const { onError } = options && typeof options === 'object' ? options : {}
         this._onError = onError
         this._registrations = []
         this._registrationsBySink = new Map()
@@ -46,6 +47,7 @@ export class SinkManager {
         this._stats = new Map()
         this._descriptor = EMPTY_DESCRIPTOR
         this._configured = false
+        this._configGeneration = 0
         this._closed = false
         this._closeOptions = undefined
         this._iterationDepth = 0
@@ -67,10 +69,16 @@ export class SinkManager {
             throw new Error('Sink is already registered')
         }
 
+        let configuredGeneration = 0
         if (this._configured) {
             this._pendingAdds.add(sink)
             try {
-                sink.configure(this._descriptor)
+                while (!this._closed && configuredGeneration < this._configGeneration) {
+                    const targetGeneration = this._configGeneration
+                    const targetDescriptor = this._descriptor
+                    configuredGeneration = targetGeneration
+                    sink.configure(targetDescriptor)
+                }
             } finally {
                 this._pendingAdds.delete(sink)
             }
@@ -87,7 +95,8 @@ export class SinkManager {
         const registration = {
             sink,
             stats: { accepted: 0, dropped: 0, failed: 0 },
-            active: true
+            active: true,
+            configuredGeneration
         }
         this._registrations.push(registration)
         this._registrationsBySink.set(sink, registration)
@@ -144,18 +153,22 @@ export class SinkManager {
     configure(descriptor) {
         if (this._closed) return
 
-        this._descriptor = normalizeDescriptor(descriptor)
+        const normalized = normalizeDescriptor(descriptor)
+        const generation = ++this._configGeneration
+        this._descriptor = normalized
         this._configured = true
 
         this._iterationDepth++
         try {
             for (let i = 0; i < this._registrations.length; i++) {
+                if (this._closed || this._configGeneration !== generation) break
                 const registration = this._registrations[i]
-                if (!registration.active) continue
+                if (!registration.active || registration.configuredGeneration >= generation) continue
                 const sink = registration.sink
+                registration.configuredGeneration = generation
 
                 try {
-                    sink.configure(this._descriptor)
+                    sink.configure(normalized)
                 } catch (error) {
                     registration.stats.failed++
                     if (typeof this._onError === 'function') {
