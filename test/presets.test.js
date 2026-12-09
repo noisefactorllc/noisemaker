@@ -1,5 +1,5 @@
 import assert from 'assert'
-import { PRESETS, setSeed } from '../js/noisemaker/presets.js'
+import { PRESETS, setSeed, random_member } from '../js/noisemaker/presets.js'
 import { Preset } from '../js/noisemaker/composer.js'
 import { Context } from '../js/noisemaker/context.js'
 
@@ -79,5 +79,18 @@ await vbPreset.render(0, { ctx, width: 1, height: 1 })
 
 const vdPreset = new Preset('vignette-dark', presets)
 await vdPreset.render(0, { ctx, width: 1, height: 1 })
+
+// random_member samples Set iterables and sorts null-prototype / Symbol / toxic values safely
+setSeed(1)
+const setPick = random_member(new Set([1, 2, 3]))
+assert.ok([1, 2, 3].includes(setPick), `expected member of Set, got ${setPick}`)
+const npA = Object.create(null)
+const npB = Object.create(null)
+const npPick = random_member([npA, npB])
+assert.ok(npPick === npA || npPick === npB)
+const symA = Symbol('a')
+const symB = Symbol('b')
+const symPick = random_member([symA, symB])
+assert.ok(symPick === symA || symPick === symB)
 
 console.log('presets tests passed')

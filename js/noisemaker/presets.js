@@ -60,7 +60,21 @@ export function random_member(...collections) {
       }
       sortArray(arr)
       out.push(...arr)
-    } else if (c && typeof c === 'object' && !(c instanceof Map)) {
+    } else if (c && typeof c[Symbol.iterator] === 'function') {
+      const arr = Array.from(c)
+      if (c.__enum && !Object.prototype.hasOwnProperty.call(arr, '__enum')) {
+        Object.defineProperty(arr, '__enum', { value: c.__enum })
+      }
+      if (c.__literal && !Object.prototype.hasOwnProperty.call(arr, '__literal')) {
+        Object.defineProperty(arr, '__literal', { value: c.__literal })
+      }
+      const enumName = arr.__enum || (arr.__literal ? null : inferEnumName(arr))
+      if (enumName && !Object.prototype.hasOwnProperty.call(arr, '__enum')) {
+        Object.defineProperty(arr, '__enum', { value: enumName })
+      }
+      sortArray(arr)
+      out.push(...arr)
+    } else if (c && typeof c === 'object') {
       const entries = Object.entries(c)
       const values = entries.map(([, v]) => v)
       const primitives = values.every(
@@ -84,20 +98,6 @@ export function random_member(...collections) {
         const keys = entries.map(([k]) => k).sort()
         out.push(...keys)
       }
-    } else if (c && typeof c[Symbol.iterator] === 'function') {
-      const arr = Array.from(c)
-      if (c.__enum && !Object.prototype.hasOwnProperty.call(arr, '__enum')) {
-        Object.defineProperty(arr, '__enum', { value: c.__enum })
-      }
-      if (c.__literal && !Object.prototype.hasOwnProperty.call(arr, '__literal')) {
-        Object.defineProperty(arr, '__literal', { value: c.__literal })
-      }
-      const enumName = arr.__enum || (arr.__literal ? null : inferEnumName(arr))
-      if (enumName && !Object.prototype.hasOwnProperty.call(arr, '__enum')) {
-        Object.defineProperty(arr, '__enum', { value: enumName })
-      }
-      sortArray(arr)
-      out.push(...arr)
     } else {
       throw new Error('random_member(arg) should be iterable')
     }
@@ -107,6 +107,19 @@ export function random_member(...collections) {
   }
   const idx = Math.floor(random() * out.length)
   return out[idx]
+}
+
+function safeSortString(value) {
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable value]'
+    }
+  }
 }
 
 function sortArray(arr) {
@@ -127,8 +140,8 @@ function sortArray(arr) {
       if (ta === 'number' && tb === 'number') {
         return a - b
       }
-      const sa = String(a)
-      const sb = String(b)
+      const sa = safeSortString(a)
+      const sb = safeSortString(b)
       return sa < sb ? -1 : sa > sb ? 1 : 0
     })
   }

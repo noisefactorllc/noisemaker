@@ -10,6 +10,19 @@ function normalizeKey(prop) {
 
 const API_KEYS = new Set(['__data', '__accessed', 'wasAccessed', 'raiseIfUnaccessed'])
 
+function formatSettingValue(value) {
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable value]'
+    }
+  }
+}
+
 export class SettingsDict {
   constructor(obj = {}) {
     this.__data = Object.create(null)
@@ -70,7 +83,8 @@ export class SettingsDict {
   }
 
   raiseIfUnaccessed(unusedOkay = []) {
-    const allowed = new Set(unusedOkay.map((k) => normalizeKey(k)))
+    const allowedList = Array.isArray(unusedOkay) ? unusedOkay : []
+    const allowed = new Set(allowedList.map((k) => normalizeKey(k)))
     const keys = []
     for (const key of Object.keys(this.__data)) {
       if (!this.wasAccessed(key) && !allowed.has(key)) {
@@ -79,7 +93,7 @@ export class SettingsDict {
     }
     if (keys.length === 1) {
       const k = keys[0]
-      throw new UnusedKeys(`Settings key "${k}" (value: ${this.__data[k]}) is unused. This is usually human error.`)
+      throw new UnusedKeys(`Settings key "${k}" (value: ${formatSettingValue(this.__data[k])}) is unused. This is usually human error.`)
     } else if (keys.length > 1) {
       throw new UnusedKeys(`Settings keys ${keys} are unused. This is usually human error.`)
     }

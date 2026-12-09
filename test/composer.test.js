@@ -1,7 +1,7 @@
 import assert from 'assert'
 import fs from 'fs'
 import { register } from '../js/noisemaker/effectsRegistry.js'
-import { Preset, Effect } from '../js/noisemaker/composer.js'
+import { Preset, Effect, render } from '../js/noisemaker/composer.js'
 import { SettingsDict, UnusedKeys } from '../js/noisemaker/settings.js'
 import { Context } from '../js/noisemaker/context.js'
 import { multires } from '../js/noisemaker/generators.js'
@@ -197,6 +197,55 @@ for (const name of Object.keys(fixture)) {
   setSeed(1)
   const preset = new Preset(name, JS_PRESETS())
   await preset.render(1, { width: 8, height: 8, debug: true })
+}
+
+// Own-property preset/effect lookups, null arguments, cyclic settings, and SettingsDict formatting
+{
+  assert.throws(() => new Preset('__proto__', {}), /was not found among the available presets/)
+  assert.throws(() => new Preset('toString', {}), /was not found among the available presets/)
+  assert.throws(() => new Preset(Symbol('p'), {}), /was not found among the available presets/)
+  assert.throws(() => new Preset('a', { a: { layers: ['__proto__'] } }), /was not found among the available presets/)
+  assert.throws(() => new Preset('a', { a: { layers: ['toString'] } }), /was not found among the available presets/)
+
+  assert.throws(() => Effect('toString'), /not a registered effect name/)
+  assert.throws(() => Effect('constructor'), /not a registered effect name/)
+  assert.throws(() => Effect(Symbol('x')), /not a registered effect name/)
+  assert.doesNotThrow(() => Effect('normalize', null))
+
+  assert.throws(() => new Preset('a', null), (err) => err instanceof TypeError && /presets/i.test(err.message))
+  assert.doesNotThrow(() => new Preset('a', { a: {} }, null))
+  assert.doesNotThrow(() => new Preset('a', { a: {} }, {}, 0, null))
+  assert.throws(() => new Preset('a', { a: { generator: () => null } }), /should be object, not null/)
+  assert.throws(() => new Preset('a', { a: { settings: () => null } }), /should be object, not null/)
+
+  const renderable = new Preset('a', { a: {} })
+  await renderable.render(0, null)
+  await assert.rejects(() => render('a', 0, null), /was not found among the available presets/)
+
+  const cyclic = {}
+  cyclic.self = cyclic
+  assert.doesNotThrow(() => new Preset('a', {
+    a: {
+      settings: () => ({ x: cyclic }),
+      generator: (s) => {
+        void s.x
+        return {}
+      },
+    },
+  }))
+
+  assert.throws(
+    () => new SettingsDict({ a: Symbol('x') }).raiseIfUnaccessed(),
+    (err) => err instanceof UnusedKeys && err.message.includes('Symbol(x)'),
+  )
+  assert.throws(
+    () => new SettingsDict({ a: Object.create(null) }).raiseIfUnaccessed(),
+    (err) => err instanceof UnusedKeys && err.message.includes('[object Object]'),
+  )
+  assert.throws(
+    () => new SettingsDict({ a: 1 }).raiseIfUnaccessed(null),
+    UnusedKeys,
+  )
 }
 
 console.log('composer tests passed')

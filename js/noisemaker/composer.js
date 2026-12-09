@@ -23,25 +23,52 @@ const UNUSED_OKAY = [
   'voronoiInverse',
 ]
 
-function resolveValue(v, settings) {
+function formatComposerValue(value) {
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable value]'
+    }
+  }
+}
+
+function resolveValue(v, settings, seen = new WeakMap(), fnSeen = new Set()) {
   if (typeof v === 'function') {
+    if (fnSeen.has(v)) return v
+    fnSeen.add(v)
     // Mirror Python's arity-sensitive resolution: functions expecting zero
     // args are invoked with no params, those expecting one arg receive the
     // settings object, and others are left untouched.
     try {
       const arity = v.length
-      if (arity === 0) return resolveValue(v(), settings)
-      if (arity === 1) return resolveValue(v(settings), settings)
+      if (arity === 0) return resolveValue(v(), settings, seen, fnSeen)
+      if (arity === 1) return resolveValue(v(settings), settings, seen, fnSeen)
       return v
     } catch {
       return v
+    } finally {
+      fnSeen.delete(v)
     }
   }
-  if (Array.isArray(v)) return v.map((x) => resolveValue(x, settings))
-  if (v && typeof v === 'object') {
+  if (Array.isArray(v)) {
+    if (seen.has(v)) return seen.get(v)
+    const out = []
+    seen.set(v, out)
+    for (let i = 0; i < v.length; i++) {
+      out.push(resolveValue(v[i], settings, seen, fnSeen))
+    }
+    return out
+  }
+  if (v && typeof v === 'object' && !ArrayBuffer.isView(v)) {
+    if (seen.has(v)) return seen.get(v)
     const out = {}
+    seen.set(v, out)
     for (const [k, val] of Object.entries(v)) {
-      out[k] = resolveValue(val, settings)
+      out[k] = resolveValue(val, settings, seen, fnSeen)
     }
     return out
   }
@@ -61,6 +88,9 @@ function toSnake(str) {
 
 function toCamelKeys(obj = {}) {
   const out = {}
+  if (!obj || typeof obj !== 'object') {
+    return out
+  }
   for (const [k, v] of Object.entries(obj)) {
     out[toCamel(k)] = v
   }
@@ -270,12 +300,18 @@ export class Preset {
   }
 
   constructor(presetName, presets, settings = {}, seed, opts = {}) {
-    this.debug = opts.debug || false
+    const safeOpts = opts && typeof opts === 'object' ? opts : {}
+    this.debug = Boolean(safeOpts.debug)
     debugLog(this.debug, 'Constructing preset', presetName)
     this.name = presetName
-    const prototype = presets[presetName]
+    if (!presets || typeof presets !== 'object') {
+      throw new TypeError('Preset requires a presets object')
+    }
+    const prototype = typeof presetName === 'string' && Object.hasOwn(presets, presetName)
+      ? presets[presetName]
+      : undefined
     if (!prototype) {
-      throw new Error(`Preset "${presetName}" was not found among the available presets.`)
+      throw new Error(`Preset "${formatComposerValue(presetName)}" was not found among the available presets.`)
     }
     if (typeof prototype !== 'object') {
       throw new Error(`Preset "${presetName}" should be an object, not "${typeof prototype}"`)
@@ -293,7 +329,7 @@ export class Preset {
     this.layers = _resolvePresetLayers(presetName, presets, layerCache).slice()
     debugLog(this.debug, 'layers', this.layers)
     this.flattened_layers = []
-    _flattenAncestors(presetName, presets, {}, this.flattened_layers, layerCache, [], this.debug)
+    _flattenAncestors(presetName, presets, Object.create(null), this.flattened_layers, layerCache, [], this.debug)
     debugLog(this.debug, 'flattened layers', this.flattened_layers)
 
     this.settings = new SettingsDict(
@@ -499,11 +535,15 @@ export class Preset {
 }
 
 export function Effect(effectName, params = {}) {
-  let effect = EFFECTS[effectName]
-  if (!effect) {
-    effect = EFFECTS[toSnake(effectName)]
+  if (typeof effectName !== 'string') {
+    throw new Error(`"${formatComposerValue(effectName)}" is not a registered effect name.`)
   }
+  let effect = Object.hasOwn(EFFECTS, effectName) ? EFFECTS[effectName] : undefined
   if (!effect) {
+    const snakeName = toSnake(effectName)
+    effect = Object.hasOwn(EFFECTS, snakeName) ? EFFECTS[snakeName] : undefined
+  }
+  if (!effect || typeof effect !== 'object' || typeof effect.func !== 'function') {
     throw new Error(`"${effectName}" is not a registered effect name.`)
   }
   const keys = Object.keys(effect).filter((k) => k !== 'func')
@@ -514,10 +554,12 @@ export function Effect(effectName, params = {}) {
     smoothstep: { low: 'a', high: 'b' },
   }
 
+  const safeParams = params && typeof params === 'object' ? params : {}
+  const effectAliases = Object.hasOwn(aliasMap, effectName) ? aliasMap[effectName] : null
   const mapped = {}
-  for (const [k, v] of Object.entries(params)) {
+  for (const [k, v] of Object.entries(safeParams)) {
     const camel = toCamel(k)
-    const finalKey = aliasMap[effectName]?.[camel] || camel
+    const finalKey = (effectAliases && Object.hasOwn(effectAliases, camel) ? effectAliases[camel] : null) || camel
     mapped[finalKey] = v
   }
 
@@ -551,12 +593,13 @@ export async function render(presetOrName, seed = 0, opts = {}) {
   if (Number.isFinite(seed) && seed !== 0) {
     setValueSeed(seed)
   }
-  const { presets = {}, settings } = opts
+  const safeOpts = opts && typeof opts === 'object' ? opts : {}
+  const { presets = {}, settings } = safeOpts
   const preset =
     presetOrName instanceof Preset
       ? presetOrName
-      : new Preset(presetOrName, presets, settings, seed, opts)
-  return preset.render(seed, opts)
+      : new Preset(presetOrName, presets, settings, seed, safeOpts)
+  return preset.render(seed, safeOpts)
 }
 
 export { gatherStageSnapshots, writeProgramUniforms }
@@ -572,7 +615,7 @@ function _flattenLayerEntries(value) {
 // here, in the same order as `_resolve_preset_layers` in the Python composer.
 function _resolvePresetLayers(presetName, presets, cache) {
   if (cache.has(presetName)) return cache.get(presetName)
-  const prototype = presets[presetName] || {}
+  const prototype = (typeof presetName === 'string' && Object.hasOwn(presets, presetName) ? presets[presetName] : null) || {}
   const resolved = _flattenLayerEntries(
     resolveValue(prototype.layers ?? [], Object.create(null)),
   )
@@ -591,8 +634,8 @@ function _flattenAncestors(presetName, presets, unique, ancestors, layerCache, s
   const layers = _resolvePresetLayers(presetName, presets, layerCache)
   debugLog(debug, 'layers for', presetName, layers)
   for (const ancestorName of layers) {
-    if (!(ancestorName in presets)) {
-      throw new Error(`"${ancestorName}" was not found among the available presets.`)
+    if (typeof ancestorName !== 'string' || !Object.hasOwn(presets, ancestorName) || !presets[ancestorName] || typeof presets[ancestorName] !== 'object') {
+      throw new Error(`"${formatComposerValue(ancestorName)}" was not found among the available presets.`)
     }
     if (unique[ancestorName]) continue
     if (presets[ancestorName].unique) unique[ancestorName] = true
@@ -634,9 +677,10 @@ function _flattenAncestorMetadata(preset, settings, key, defaultVal, presets, de
       }
       flattened.push(...ancestor)
     } else {
-      if (typeof ancestor !== 'object') {
+      if (!ancestor || typeof ancestor !== 'object' || Array.isArray(ancestor)) {
+        const received = ancestor === null ? 'null' : Array.isArray(ancestor) ? 'array' : typeof ancestor
         throw new Error(
-          `${ancestorName}: Key "${key}" should be object, not ${typeof ancestor}.`
+          `${ancestorName}: Key "${key}" should be object, not ${received}.`
         )
       }
       Object.assign(flattened, toCamelKeys(ancestor))
