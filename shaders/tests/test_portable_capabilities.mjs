@@ -1139,3 +1139,51 @@ test('a method named starter is refused, and a recipe\'s duration is bounded', a
         return true
     })
 })
+
+test('instantiatePortableEffect handles null options, rejects array definitions, diagnoses null provider methods, and handles non-Error provider throws', () => {
+    // 1. Null options normalized to {}
+    const eff = instantiatePortableEffect({ definition: { name: 'x', passes: [] }, shaders: {} }, null)
+    assert.ok(eff, 'null options should normalize to default options')
+
+    // 2. Array definition refused with structured not-an-object diagnostic
+    assert.throws(() => instantiatePortableEffect({ definition: [], shaders: {} }), error => {
+        assert.deepEqual(error.diagnostics.map(entry => [entry.code, entry.path]), [['not-an-object', '']])
+        return true
+    })
+
+    // 3. Provider returning { methods: null } diagnosed as invalid-provider (not failed-provider)
+    const nullMethodsRegistry = createCapabilityRegistry()
+    nullMethodsRegistry.register({
+        id: 'example/null-methods',
+        version: 1,
+        descriptor: { id: 'example/null-methods', version: 1, methods: [] },
+        create: () => ({ methods: null }),
+    })
+    assert.throws(() => instantiatePortableEffect({
+        definition: { name: 'x', namespace: 'user', passes: [], capabilities: [{ id: 'example/null-methods', version: 1 }] },
+        shaders: {},
+    }, { capabilities: nullMethodsRegistry }), error => {
+        assert.deepEqual(error.diagnostics.map(entry => [entry.code, entry.path]), [['invalid-provider', 'capabilities.0']])
+        return true
+    })
+
+    // 4. Provider throwing null produces failed-provider refusal and still aborts prior providers
+    const events = freshEvents()
+    const throwNullRegistry = createCapabilityRegistry()
+    throwNullRegistry.register(stripesProvider(events))
+    throwNullRegistry.register({
+        id: 'example/throw-null',
+        version: 1,
+        descriptor: { id: 'example/throw-null', version: 1 },
+        create() { throw null },
+    })
+    const defWithCaps = {
+        ...pkg('capabilityThrowNull', [stripes(), { id: 'example/throw-null', version: 1 }]),
+        passes: undefined,
+    }
+    assert.throws(() => instantiatePortableEffect({ definition: defWithCaps, shaders: {} }, { capabilities: throwNullRegistry }), error => {
+        assert.deepEqual(error.diagnostics.map(entry => [entry.code, entry.path]), [['failed-provider', 'capabilities.1']])
+        return true
+    })
+    assert.equal(events.creates[0].signal.aborted, true, 'prior provider controller must still abort when next provider throws null')
+})

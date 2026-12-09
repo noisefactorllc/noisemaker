@@ -49,7 +49,7 @@ function refuse(diagnostics) {
 function checkLifecycle(lifecycle, provider, index) {
     const path = `capabilities.${index}`
     const name = `${provider.id} version ${provider.version}`
-    if (lifecycle === null || typeof lifecycle !== 'object') {
+    if (lifecycle === null || typeof lifecycle !== 'object' || Array.isArray(lifecycle)) {
         return [{ code: 'invalid-provider', path, message: `the provider of ${name} returned no lifecycle object` }]
     }
     const diagnostics = []
@@ -59,9 +59,16 @@ function checkLifecycle(lifecycle, provider, index) {
         }
     }
     const declared = provider.descriptor.methods ?? []
-    const given = lifecycle.methods === undefined ? [] : Object.keys(lifecycle.methods)
+    const hasMethods = lifecycle.methods !== undefined
+    const methodsObj = hasMethods && lifecycle.methods !== null && typeof lifecycle.methods === 'object' && !Array.isArray(lifecycle.methods)
+        ? lifecycle.methods
+        : null
+    if (hasMethods && !methodsObj) {
+        diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} gave methods that is not an object` })
+    }
+    const given = methodsObj ? Object.keys(methodsObj) : []
     for (const method of declared) {
-        if (typeof lifecycle.methods?.[method] !== 'function') {
+        if (typeof methodsObj?.[method] !== 'function') {
             diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} does not give the method ${method} that its descriptor names` })
         }
     }
@@ -83,9 +90,10 @@ function checkLifecycle(lifecycle, provider, index) {
  * @param {object} [options.host] - Host services that providers may use, such as createCanvas(width, height)
  * @returns {Effect}
  */
-export function instantiatePortableEffect(packageData, { registrationContext, capabilities = defaultCapabilityRegistry, host = {} } = {}) {
-    const { definition, shaders } = packageData ?? {}
-    if (definition === null || typeof definition !== 'object') {
+export function instantiatePortableEffect(packageData, options = {}) {
+    const { registrationContext, capabilities = defaultCapabilityRegistry, host = {} } = (options && typeof options === 'object') ? options : {}
+    const { definition, shaders } = (packageData && typeof packageData === 'object') ? packageData : {}
+    if (definition === null || typeof definition !== 'object' || Array.isArray(definition)) {
         throw refuse([{ code: 'not-an-object', path: '', message: 'a package definition is an object' }])
     }
     const namespace = definition.namespace ?? 'user'
@@ -142,8 +150,10 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
         })
     } catch (error) {
         for (const controller of controllers) controller.abort()
-        if (error.diagnostics) throw error
-        throw refuse([{ code: 'failed-provider', path: `capabilities.${lifecycles.length}`, message: `a provider failed to create its lifecycle: ${error?.message ?? error}` }])
+        if (error?.diagnostics) throw error
+        let detail
+        try { detail = String(error?.message ?? error) } catch { detail = Object.prototype.toString.call(error) }
+        throw refuse([{ code: 'failed-provider', path: `capabilities.${lifecycles.length}`, message: `a provider failed to create its lifecycle: ${detail}` }])
     }
 
     const has = hook => lifecycles.some(lifecycle => typeof lifecycle[hook] === 'function')
