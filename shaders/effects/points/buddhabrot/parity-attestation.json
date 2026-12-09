@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "points/buddhabrot",
-  "sourceHash": "a916b50dcda1e5f9c637bbbf1fefc786ee798d4e5043392764b694632e5f0237",
+  "sourceHash": "c92e1c17338837e6eef73829f96135681a1bc315fff09a455c442a14b9e7f49a",
   "caseHash": "ae8e124b86fee60fb8b0e74b8d2787eda05e9c846d0bf555f9fcf8ab3068c3ac",
   "resolution": [
     64,
