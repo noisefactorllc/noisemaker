@@ -844,3 +844,88 @@ test('ShaderDiagnostic safely formats null-prototype, symbol, and unformattable 
     assert.equal(new ShaderDiagnostic({ detail: null }).detail, '')
     assert.equal(new ShaderDiagnostic({ detail: undefined }).detail, '')
 })
+
+test('GAP-356: WebGL2Backend.resolveFormat formats null-prototype/unformattable inputs and _setUniform excludes DataView and BigInt typed arrays', () => {
+    const calls = []
+    const gl = {
+        RGBA8: 1,
+        RGBA: 2,
+        UNSIGNED_BYTE: 3,
+        FLOAT_VEC2: 4,
+        FLOAT_VEC3: 5,
+        FLOAT_VEC4: 6,
+        uniform2fv: (loc, arr) => calls.push(['vec2', loc, Array.from(arr)]),
+        uniform3fv: (loc, arr) => calls.push(['vec3', loc, Array.from(arr)]),
+        uniform4fv: (loc, arr) => calls.push(['vec4', loc, Array.from(arr)])
+    }
+    const backend = Object.create(WebGL2Backend.prototype)
+    backend.gl = gl
+    backend._warnedFormatFallbacks = new Set()
+    backend.diagnostics = new DiagnosticCollector()
+    backend._vec2Buf = new Float32Array(2)
+    backend._vec3Buf = new Float32Array(3)
+    backend._vec4Buf = new Float32Array(4)
+
+    const np = Object.create(null)
+    const unformattable = {
+        toString() { throw new Error('toString boom') },
+        get [Symbol.toStringTag]() { throw new Error('tag boom') }
+    }
+    const fallback = { internalFormat: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE }
+    assert.deepEqual(backend.resolveFormat(np), fallback)
+    assert.deepEqual(backend.resolveFormat(unformattable), fallback)
+    assert.deepEqual(backend.resolveFormat(Symbol('fmt')), fallback)
+    const diags = backend.diagnostics.records.filter(d => d.code === 'ERR_UNKNOWN_FORMAT_FALLBACK')
+    assert.equal(diags.length, 3)
+
+    const dv = new DataView(new ArrayBuffer(16))
+    const b64 = new BigInt64Array([1n, 2n, 3n, 4n])
+    const bu64 = new BigUint64Array([1n, 2n, 3n, 4n])
+    backend._setUniform(gl, { type: gl.FLOAT_VEC2, location: 1 }, dv, true, false)
+    assert.equal(calls.length, 1)
+    assert.ok(calls[0][2].every(Number.isNaN), 'DataView must not be unpacked as [0, 0] for FLOAT_VEC2')
+
+    backend._setUniform(gl, { type: gl.FLOAT_VEC3, location: 2 }, b64, true, false)
+    assert.equal(calls.length, 2)
+    assert.ok(calls[1][2].every(Number.isNaN), 'BigInt64Array must not throw or unpack for FLOAT_VEC3')
+
+    backend._setUniform(gl, { type: gl.FLOAT_VEC4, location: 3 }, bu64, true, false)
+    assert.equal(calls.length, 3)
+    assert.ok(calls[2][2].every(Number.isNaN), 'BigUint64Array must not throw or unpack for FLOAT_VEC4')
+
+    backend._setUniform(gl, { type: gl.FLOAT_VEC3, location: 4 }, new Float32Array([1, 2, 3]), true, false)
+    assert.deepEqual(calls[3], ['vec3', 4, [1, 2, 3]])
+})
+
+test('GAP-356: WebGPUBackend._onUncapturedError guards null/null-prototype events and createFrameExportQueue(null) defaults options', () => {
+    let listener = null
+    const mockDevice = {
+        queue: {},
+        addEventListener: (ev, fn) => {
+            if (ev === 'uncapturederror') listener = fn
+        }
+    }
+    const backend = new WebGPUBackend(mockDevice, {})
+    assert.equal(typeof listener, 'function')
+
+    const np = Object.create(null)
+    const unformattable = {
+        toString() { throw new Error('boom') },
+        get [Symbol.toStringTag]() { throw new Error('tag boom') }
+    }
+    assert.doesNotThrow(() => listener(null))
+    assert.doesNotThrow(() => listener(undefined))
+    assert.doesNotThrow(() => listener({ error: np }))
+    assert.doesNotThrow(() => listener({ error: { message: np } }))
+    assert.doesNotThrow(() => listener({ error: unformattable }))
+    assert.doesNotThrow(() => listener({ error: { message: 'explicit message' } }))
+
+    const diags = backend.diagnostics.records.filter(d => d.code === 'ERR_DEVICE_VALIDATION')
+    assert.equal(diags.length, 6)
+    assert.equal(diags[5].detail, 'explicit message')
+
+    const queueFromNull = backend.createFrameExportQueue(null)
+    assert.ok(queueFromNull && typeof queueFromNull.close === 'function')
+    const queueFromPrim = backend.createFrameExportQueue(42)
+    assert.ok(queueFromPrim && typeof queueFromPrim.close === 'function')
+})

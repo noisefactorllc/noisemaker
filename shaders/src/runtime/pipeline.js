@@ -1381,11 +1381,18 @@ export class Pipeline {
      * @returns {object} The pass, or a copy whose rotation is in radians
      */
     _withRotationRadians(pass) {
-        const degrees = pass.uniforms?.rotation
+        const degrees = pass?.uniforms?.rotation
         let rotation
         if (typeof degrees === 'number') rotation = degrees * Math.PI / 180
-        else if (Array.isArray(degrees) || ArrayBuffer.isView(degrees)) rotation = Array.from(degrees, (d) => d * Math.PI / 180)
-        else return pass
+        else if (
+            Array.isArray(degrees) ||
+            (ArrayBuffer.isView(degrees) &&
+                !(degrees instanceof DataView) &&
+                !(typeof BigInt64Array !== 'undefined' && degrees instanceof BigInt64Array) &&
+                !(typeof BigUint64Array !== 'undefined' && degrees instanceof BigUint64Array))
+        ) {
+            rotation = Array.from(degrees, (d) => d * Math.PI / 180)
+        } else return pass
         return Object.assign({}, pass, { uniforms: Object.assign({}, pass.uniforms, { rotation }) })
     }
 

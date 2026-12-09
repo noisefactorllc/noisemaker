@@ -61,6 +61,26 @@ function mipLevelSize(dim, level) {
     return Math.max(1, Math.floor(dim / Math.pow(2, level)))
 }
 
+function isNumericTypedArray(value) {
+    return ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(typeof BigInt64Array !== 'undefined' && value instanceof BigInt64Array) &&
+        !(typeof BigUint64Array !== 'undefined' && value instanceof BigUint64Array)
+}
+
+function safeFormatString(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 /**
  * Remove the active GLSL `#version` preprocessor directive without altering
  * `//` or `/* ... *\/` comments. Handles horizontal whitespace or inline
@@ -3395,7 +3415,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 gl.uniform1i(loc, typeof value === 'boolean' ? (value ? 1 : 0) : Math.round(value))
                 break
             case gl.FLOAT_VEC2: {
-                const v2 = Array.isArray(value) || (typedVectors && ArrayBuffer.isView(value))
+                const v2 = Array.isArray(value) || (typedVectors && isNumericTypedArray(value))
                     ? value
                     : [value, value]
                 const arr2 = this._vec2Buf
@@ -3405,7 +3425,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 break
             }
             case gl.FLOAT_VEC3: {
-                const v3 = Array.isArray(value) || (typedVectors && ArrayBuffer.isView(value))
+                const v3 = Array.isArray(value) || (typedVectors && isNumericTypedArray(value))
                     ? value
                     : [value, value, value]
                 const arr3 = this._vec3Buf
@@ -3416,7 +3436,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 break
             }
             case gl.FLOAT_VEC4: {
-                const v4 = Array.isArray(value) || (typedVectors && ArrayBuffer.isView(value))
+                const v4 = Array.isArray(value) || (typedVectors && isNumericTypedArray(value))
                     ? value
                     : [value, value, value, value]
                 const arr4 = this._vec4Buf
@@ -3821,7 +3841,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         // structured diagnostic instead of pure silence. An absent
         // format is the default, not a fallback.
         if (format !== undefined && format !== null) {
-            const key = String(format)
+            const key = safeFormatString(format)
             if (!this._warnedFormatFallbacks.has(key)) {
                 this._warnedFormatFallbacks.add(key)
                 console.warn(`[WebGL2] Unknown texture format '${key}'; falling back to rgba8`)

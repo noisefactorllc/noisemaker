@@ -2236,4 +2236,27 @@ test('createPipeline - handles null options, null WebGPU adapter, and destroys d
     }
 })
 
+test('GAP-356: Pipeline._withRotationRadians excludes DataView and BigInt typed arrays while converting numeric vectors', () => {
+    const pipe = Object.create(Pipeline.prototype)
+    const dv = new DataView(new ArrayBuffer(16))
+    const dvPass = { uniforms: { rotation: dv } }
+    if (pipe._withRotationRadians(dvPass) !== dvPass || dvPass.uniforms.rotation !== dv) {
+        throw new Error('DataView rotation must return pass unchanged')
+    }
+    const b64 = new BigInt64Array([90n, 180n, 270n])
+    const b64Pass = { uniforms: { rotation: b64 } }
+    if (pipe._withRotationRadians(b64Pass) !== b64Pass || b64Pass.uniforms.rotation !== b64) {
+        throw new Error('BigInt64Array rotation must return pass unchanged')
+    }
+    const bu64 = new BigUint64Array([90n, 180n, 270n])
+    const bu64Pass = { uniforms: { rotation: bu64 } }
+    if (pipe._withRotationRadians(bu64Pass) !== bu64Pass || bu64Pass.uniforms.rotation !== bu64) {
+        throw new Error('BigUint64Array rotation must return pass unchanged')
+    }
+    const f32Out = pipe._withRotationRadians({ uniforms: { rotation: new Float32Array([90, 180]) } })
+    if (!Array.isArray(f32Out.uniforms.rotation) || Math.abs(f32Out.uniforms.rotation[0] - Math.PI / 2) > 1e-6 || Math.abs(f32Out.uniforms.rotation[1] - Math.PI) > 1e-6) {
+        throw new Error(`Float32Array rotation should still convert to radians, got ${JSON.stringify(f32Out.uniforms.rotation)}`)
+    }
+})
+
 runTests()

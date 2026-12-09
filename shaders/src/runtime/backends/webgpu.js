@@ -49,6 +49,19 @@ function mipLevelSize(dim, level) {
     return Math.max(1, Math.floor(dim / Math.pow(2, level)))
 }
 
+function safeErrorString(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 /**
  * Advance past a WGSL nested block comment starting at `index`.
  * Returns the index immediately after the matching closing delimiter, or `-1`
@@ -565,7 +578,9 @@ export class WebGPUBackend extends Backend {
 
         // Listen for uncaptured errors
         this._onUncapturedError = (event) => {
-            const detail = event.error?.message || String(event.error)
+            const err = event && typeof event === 'object' ? event.error : undefined
+            const rawMessage = err && typeof err === 'object' ? err.message : undefined
+            const detail = rawMessage ? safeErrorString(rawMessage) : safeErrorString(err)
             console.error('WebGPU uncaptured error:', detail)
             this.diagnostics.add({
                 code: DIAGNOSTIC_CODES.DEVICE_VALIDATION,
@@ -578,7 +593,8 @@ export class WebGPUBackend extends Backend {
     }
 
     createFrameExportQueue(options = {}) {
-        const { gpuConstants = globalThis, ...queueOptions } = options
+        const opts = options && typeof options === 'object' ? options : {}
+        const { gpuConstants = globalThis, ...queueOptions } = opts
         return new FrameExportQueue(
             new WebGPUFrameExportAdapter(this, gpuConstants),
             queueOptions
