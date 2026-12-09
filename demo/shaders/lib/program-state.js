@@ -1614,7 +1614,7 @@ export class ProgramState extends Emitter {
 
             case 'color':
                 // Color type: ensure value is a finite 3-element array
-                // Handle shorthand (#RGB) and full (#RRGGBB) hex strings
+                // Handle shorthand (#RGB), full (#RRGGBB), and 8-digit (#RRGGBBAA) hex strings
                 if (Array.isArray(value)) {
                     return normalizeVector(value, 3, spec.default)
                 }
@@ -1627,7 +1627,7 @@ export class ProgramState extends Emitter {
                             parseInt(hex[2] + hex[2], 16) / 255
                         ]
                     }
-                    if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+                    if (/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(hex)) {
                         return [
                             parseInt(hex.slice(0, 2), 16) / 255,
                             parseInt(hex.slice(2, 4), 16) / 255,

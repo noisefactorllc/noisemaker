@@ -1107,17 +1107,31 @@ console.log('\nTesting ProgramState search directive preservation...')
     assert.doesNotThrow(() => ps.deserialize(null))
     assert.doesNotThrow(() => ps.deserialize(undefined))
 
-    // Shorthand #RGB and full #RRGGBB hex colors, plus invalid hex fallback without aliasing default
+    // Shorthand #RGB, full #RRGGBB, and 8-digit #RRGGBBAA hex colors, plus invalid hex fallback without aliasing default
     const colorDefault = [0.25, 0.5, 0.75]
     const colorSpec = { type: 'color', default: colorDefault }
     assert.deepStrictEqual(ps._validateValue('#f00', colorSpec), [1, 0, 0])
     assert.deepStrictEqual(ps._validateValue('#0a5', colorSpec), [0, 0xaa / 255, 0x55 / 255])
     assert.deepStrictEqual(ps._validateValue('#336699', colorSpec), [0x33 / 255, 0x66 / 255, 0x99 / 255])
-    for (const badHex of ['#zzzzzz', '#12', '#1234', '#1234567', '#', '#12g']) {
+    assert.deepStrictEqual(ps._validateValue('#336699cc', colorSpec), [0x33 / 255, 0x66 / 255, 0x99 / 255])
+    for (const badHex of ['#zzzzzz', '#12', '#1234', '#1234567', '#123456789', '#336699zz', '#', '#12g']) {
         const res = ps._validateValue(badHex, colorSpec)
         assert.deepStrictEqual(res, colorDefault, `bad hex ${badHex} should fall back to default`)
         assert.notStrictEqual(res, colorDefault, `bad hex ${badHex} must clone default array`)
     }
+    // Public setValue / getValue regression for 8-digit hex color RGB extraction and malformed hex guard
+    ps._stepStates.set('colorStep', {
+        effectKey: 'filter.grade',
+        effectDef: { globals: { tint: { type: 'color', default: [0, 0, 0] } } },
+        stepIndex: 0,
+        values: { tint: [0, 0, 0] }
+    })
+    ps.setValue('colorStep', 'tint', '#336699cc')
+    assert.deepStrictEqual(ps.getValue('colorStep', 'tint'), [0.2, 0.4, 0.6],
+        'public setValue/getValue must preserve 8-digit hex RGB extraction')
+    ps.setValue('colorStep', 'tint', '#336699zz')
+    assert.deepStrictEqual(ps.getValue('colorStep', 'tint'), [0, 0, 0],
+        'public setValue/getValue must fall back to finite default on malformed 8-digit hex')
     const shortColor = ps._validateValue([0.5], colorSpec)
     assert.deepStrictEqual(shortColor, [0.5, 0.5, 0.75])
     const nonFiniteColor = ps._validateValue([Infinity, NaN, 0.1], colorSpec)
