@@ -75,8 +75,9 @@ export class ProgramState extends Emitter {
     constructor(options = {}) {
         super()
 
+        const opts = options && typeof options === 'object' ? options : {}
         // Renderer reference (for pipeline integration)
-        this._renderer = options.renderer || null
+        this._renderer = opts.renderer || null
 
         // Core state
         /** @type {Map<string, StepState>} */
@@ -125,7 +126,7 @@ export class ProgramState extends Emitter {
      */
     getValue(stepKey, paramName) {
         const stepState = this._stepStates.get(stepKey)
-        if (!stepState) return undefined
+        if (!stepState || !stepState.values || !Object.hasOwn(stepState.values, paramName)) return undefined
         const value = stepState.values[paramName]
         // Unwrap automation bindings (oscillator, midi, audio) to return actual value
         if (value && typeof value === 'object' && value._varRef) {
@@ -151,18 +152,25 @@ export class ProgramState extends Emitter {
 
         // Validate and coerce value
         const effectDef = stepState.effectDef
-        const spec = effectDef?.globals?.[paramName]
+        const globals = effectDef?.globals
+        const spec = globals && typeof globals === 'object' && Object.hasOwn(globals, paramName)
+            ? globals[paramName]
+            : undefined
         if (spec) {
             value = this._validateValue(value, spec)
         }
 
         // Preserve automation binding (_varRef) if present (for oscillator, midi, audio)
-        const currentValue = stepState.values[paramName]
-        if (currentValue && typeof currentValue === 'object' && currentValue._varRef) {
-            stepState.values[paramName] = { ...currentValue, value }
-        } else {
-            stepState.values[paramName] = value
-        }
+        const currentValue = Object.hasOwn(stepState.values, paramName) ? stepState.values[paramName] : undefined
+        const nextValue = currentValue && typeof currentValue === 'object' && currentValue._varRef
+            ? { ...currentValue, value }
+            : value
+        Object.defineProperty(stepState.values, paramName, {
+            value: nextValue,
+            writable: true,
+            enumerable: true,
+            configurable: true
+        })
 
         // Compile-time defines (`define:` flag in the global spec) are baked
         // into the shader source by the expander, so changing them requires
@@ -1452,6 +1460,8 @@ export class ProgramState extends Emitter {
      * @param {object} data - Serialized state
      */
     deserialize(data) {
+        if (!data || typeof data !== 'object') return
+
         if (data.version !== 1) {
             console.warn('[ProgramState] Unknown serialization version:', data.version)
         }
@@ -1505,7 +1515,7 @@ export class ProgramState extends Emitter {
         // Override stepState values from serialized data
         for (const [key, savedState] of Object.entries(data.stepStates || {})) {
             const stepState = this._stepStates.get(key)
-            if (stepState) {
+            if (stepState && savedState && typeof savedState === 'object' && savedState.values && typeof savedState.values === 'object') {
                 stepState.values = { ...stepState.values, ...savedState.values }
             }
         }
@@ -1541,13 +1551,35 @@ export class ProgramState extends Emitter {
             return value
         }
 
+        const normalizeVector = (raw, len, fallback) => {
+            const def = Array.isArray(fallback) ? fallback : []
+            const out = new Array(len)
+            for (let i = 0; i < len; i++) {
+                const defVal = i < def.length ? Number(def[i]) : 0
+                const safeDef = Number.isFinite(defVal) ? defVal : 0
+                if (Array.isArray(raw) && i < raw.length) {
+                    const parsed = parseFloat(raw[i])
+                    out[i] = Number.isFinite(parsed) ? parsed : safeDef
+                } else {
+                    out[i] = safeDef
+                }
+            }
+            return out
+        }
+
         switch (spec.type) {
-            case 'float':
-                value = parseFloat(value)
-                if (isNaN(value)) value = spec.default ?? 0
-                if (spec.min !== undefined) value = Math.max(spec.min, value)
-                if (spec.max !== undefined) value = Math.min(spec.max, value)
+            case 'float': {
+                const parsed = parseFloat(value)
+                if (Number.isFinite(parsed)) {
+                    value = parsed
+                } else {
+                    const fallback = Number(spec.default ?? 0)
+                    value = Number.isFinite(fallback) ? fallback : 0
+                }
+                if (Number.isFinite(spec.min)) value = Math.max(spec.min, value)
+                if (Number.isFinite(spec.max)) value = Math.min(spec.max, value)
                 return value
+            }
 
             case 'int': {
                 let raw
@@ -1572,32 +1604,38 @@ export class ProgramState extends Emitter {
                 return Boolean(value)
 
             case 'vec2':
-                if (!Array.isArray(value)) return spec.default || [0, 0]
-                return value.slice(0, 2).map(v => parseFloat(v) || 0)
+                return normalizeVector(value, 2, spec.default)
 
             case 'vec3':
-                if (!Array.isArray(value)) return spec.default || [0, 0, 0]
-                return value.slice(0, 3).map(v => parseFloat(v) || 0)
+                return normalizeVector(value, 3, spec.default)
 
             case 'vec4':
-                if (!Array.isArray(value)) return spec.default || [0, 0, 0, 0]
-                return value.slice(0, 4).map(v => parseFloat(v) || 0)
+                return normalizeVector(value, 4, spec.default)
 
             case 'color':
-                // Color type: ensure value is a vec3 array
-                // Handle hex strings (from UI) by converting to array
+                // Color type: ensure value is a finite 3-element array
+                // Handle shorthand (#RGB) and full (#RRGGBB) hex strings
                 if (Array.isArray(value)) {
-                    return value.slice(0, 3).map(v => parseFloat(v) || 0)
+                    return normalizeVector(value, 3, spec.default)
                 }
                 if (typeof value === 'string' && value.startsWith('#')) {
                     const hex = value.slice(1)
-                    return [
-                        parseInt(hex.slice(0, 2), 16) / 255,
-                        parseInt(hex.slice(2, 4), 16) / 255,
-                        parseInt(hex.slice(4, 6), 16) / 255
-                    ]
+                    if (/^[0-9a-fA-F]{3}$/.test(hex)) {
+                        return [
+                            parseInt(hex[0] + hex[0], 16) / 255,
+                            parseInt(hex[1] + hex[1], 16) / 255,
+                            parseInt(hex[2] + hex[2], 16) / 255
+                        ]
+                    }
+                    if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+                        return [
+                            parseInt(hex.slice(0, 2), 16) / 255,
+                            parseInt(hex.slice(2, 4), 16) / 255,
+                            parseInt(hex.slice(4, 6), 16) / 255
+                        ]
+                    }
                 }
-                return spec.default || [0, 0, 0]
+                return normalizeVector(null, 3, spec.default)
 
             default:
                 return value

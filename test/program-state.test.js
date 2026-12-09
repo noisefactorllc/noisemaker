@@ -1100,6 +1100,68 @@ console.log('\nTesting ProgramState search directive preservation...')
     console.log('  ✓ deleteStep and insertStep preserve parsed searchNamespaces across comments, newlines, and semicolons')
 }
 
+// Test: GAP-246 color/float/vector validation, default cloning, own-property lookups, and null guards
+{
+    assert.doesNotThrow(() => new ProgramState(null))
+    const ps = new ProgramState(null)
+    assert.doesNotThrow(() => ps.deserialize(null))
+    assert.doesNotThrow(() => ps.deserialize(undefined))
+
+    // Shorthand #RGB and full #RRGGBB hex colors, plus invalid hex fallback without aliasing default
+    const colorDefault = [0.25, 0.5, 0.75]
+    const colorSpec = { type: 'color', default: colorDefault }
+    assert.deepStrictEqual(ps._validateValue('#f00', colorSpec), [1, 0, 0])
+    assert.deepStrictEqual(ps._validateValue('#0a5', colorSpec), [0, 0xaa / 255, 0x55 / 255])
+    assert.deepStrictEqual(ps._validateValue('#336699', colorSpec), [0x33 / 255, 0x66 / 255, 0x99 / 255])
+    for (const badHex of ['#zzzzzz', '#12', '#1234', '#1234567', '#', '#12g']) {
+        const res = ps._validateValue(badHex, colorSpec)
+        assert.deepStrictEqual(res, colorDefault, `bad hex ${badHex} should fall back to default`)
+        assert.notStrictEqual(res, colorDefault, `bad hex ${badHex} must clone default array`)
+    }
+    const shortColor = ps._validateValue([0.5], colorSpec)
+    assert.deepStrictEqual(shortColor, [0.5, 0.5, 0.75])
+    const nonFiniteColor = ps._validateValue([Infinity, NaN, 0.1], colorSpec)
+    assert.deepStrictEqual(nonFiniteColor, [0.25, 0.5, 0.1])
+
+    // Float rejects Infinity / -Infinity / NaN and clamps finite values
+    const floatSpec = { type: 'float', default: 1.5, min: 0, max: 10 }
+    assert.strictEqual(ps._validateValue(Infinity, floatSpec), 1.5)
+    assert.strictEqual(ps._validateValue(-Infinity, floatSpec), 1.5)
+    assert.strictEqual(ps._validateValue(NaN, floatSpec), 1.5)
+    assert.strictEqual(ps._validateValue(Infinity, { type: 'float', default: 2 }), 2)
+    assert.strictEqual(ps._validateValue(5, floatSpec), 5)
+
+    // Vectors pad to exact length, reject non-finite entries, and clone defaults
+    const vec2Def = [1, 2]
+    const vec3Def = [0.1, 0.2, 0.3]
+    const vec4Def = [1, 2, 3, 4]
+    assert.deepStrictEqual(ps._validateValue([7], { type: 'vec2', default: vec2Def }), [7, 2])
+    assert.deepStrictEqual(ps._validateValue([1], { type: 'vec3', default: vec3Def }), [1, 0.2, 0.3])
+    assert.deepStrictEqual(ps._validateValue([Infinity, 1, -Infinity], { type: 'vec3', default: vec3Def }), [0.1, 1, 0.3])
+    assert.deepStrictEqual(ps._validateValue([9, NaN], { type: 'vec4', default: vec4Def }), [9, 2, 3, 4])
+    const fallbackVec3 = ps._validateValue('not-an-array', { type: 'vec3', default: vec3Def })
+    assert.deepStrictEqual(fallbackVec3, vec3Def)
+    assert.notStrictEqual(fallbackVec3, vec3Def, 'vec3 fallback must clone default array')
+
+    // Own-property isolation in getValue / setValue
+    ps._stepStates.set('step_0', {
+        effectKey: 'filter.grade',
+        effectDef: { globals: { x: { type: 'float', default: 0 } } },
+        stepIndex: 0,
+        values: { x: 1 }
+    })
+    assert.strictEqual(ps.getValue('step_0', 'toString'), undefined)
+    assert.strictEqual(ps.getValue('step_0', 'constructor'), undefined)
+    assert.strictEqual(ps.getValue('step_0', 'valueOf'), undefined)
+    ps.setValue('step_0', 'toString', 'literal')
+    assert.strictEqual(ps.getValue('step_0', 'toString'), 'literal')
+    ps.setValue('step_0', '__proto__', { polluted: true })
+    assert.strictEqual(Object.getPrototypeOf(ps._stepStates.get('step_0').values), Object.prototype)
+    assert.strictEqual(ps.getValue('step_0', 'polluted'), undefined)
+
+    console.log('  ✓ ProgramState color/float/vector validation, default cloning, own-property lookups, and null guards (GAP-246)')
+}
+
 // ============================================================================
 // Summary
 // ============================================================================
