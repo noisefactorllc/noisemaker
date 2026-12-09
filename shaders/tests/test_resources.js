@@ -193,3 +193,61 @@ test('Resource Allocation - Write-Only Compute Storage Target Releases Slot', ()
     }
     assertNoOverlappingAliasing(passes, alloc)
 })
+
+test('Liveness and Resource Allocation - Guard Null Pass Lists, Null Entries, and Primitive Texture Maps', () => {
+    for (const badPasses of [null, undefined, 'not-an-array', 123, {}]) {
+        const liveness = analyzeLiveness(badPasses)
+        if (!(liveness instanceof Map) || liveness.size !== 0) {
+            throw new Error(`analyzeLiveness(${String(badPasses)}) should return empty Map, got ${JSON.stringify([...liveness.entries()])}`)
+        }
+        const alloc = allocateResources(badPasses)
+        if (!(alloc instanceof Map) || alloc.size !== 0) {
+            throw new Error(`allocateResources(${String(badPasses)}) should return empty Map, got ${JSON.stringify([...alloc.entries()])}`)
+        }
+    }
+
+    const nullEntries = [null, undefined, 42, 'pass']
+    if (analyzeLiveness(nullEntries).size !== 0) {
+        throw new Error('analyzeLiveness should ignore null/non-object pass entries')
+    }
+    if (allocateResources(nullEntries).size !== 0) {
+        throw new Error('allocateResources should ignore null/non-object pass entries')
+    }
+
+    const stringFieldPasses = [
+        { nodeId: 'node_0', outputs: 'ab', storageTextures: 'cd', inputs: 'ef' }
+    ]
+    const stringLiveness = analyzeLiveness(stringFieldPasses)
+    if (stringLiveness.size !== 0) {
+        throw new Error(`Primitive string outputs/storageTextures/inputs must not register virtual texture IDs, got ${JSON.stringify([...stringLiveness.entries()])}`)
+    }
+    const stringAlloc = allocateResources(stringFieldPasses)
+    if (stringAlloc.size !== 0) {
+        throw new Error(`allocateResources should ignore primitive string outputs/storageTextures/inputs, got ${JSON.stringify([...stringAlloc.entries()])}`)
+    }
+
+    // Valid passes mixed with null entries and primitive string fields still allocate cleanly
+    const mixed = [
+        null,
+        { outputs: { out: 'A' }, inputs: 'bad' },
+        { inputs: { in: 'A' }, outputs: 'bad' },
+        { outputs: { out: 'B' } },
+        { inputs: { in: 'B' } }
+    ]
+    const mixedLiveness = analyzeLiveness(mixed)
+    const lA = mixedLiveness.get('A')
+    const lB = mixedLiveness.get('B')
+    if (!lA || lA.start !== 1 || lA.end !== 2) {
+        throw new Error(`Mixed A liveness mismatch: ${JSON.stringify(lA)}`)
+    }
+    if (!lB || lB.start !== 3 || lB.end !== 4) {
+        throw new Error(`Mixed B liveness mismatch: ${JSON.stringify(lB)}`)
+    }
+    if (mixedLiveness.has('b') || mixedLiveness.has('a') || mixedLiveness.has('d')) {
+        throw new Error(`String field leaked char texture IDs in mixed passes: ${JSON.stringify([...mixedLiveness.keys()])}`)
+    }
+    const mixedAlloc = allocateResources(mixed)
+    if (mixedAlloc.get('A') !== mixedAlloc.get('B')) {
+        throw new Error(`Expected B to reuse A's freed slot in mixed passes: ${JSON.stringify(Object.fromEntries(mixedAlloc))}`)
+    }
+})

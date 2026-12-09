@@ -13,6 +13,10 @@ const PIPELINE_COLOR_INPUTS = ['inputTex', 'inputColor']
 /** A node's main 2D output, as the expander names it: `node_<step>_out`. */
 const NODE_OUTPUT_PATTERN = /^node_\d+_out$/
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 /**
  * Every texture id written by a pass, covering both render outputs and
  * compute storage texture targets.
@@ -20,13 +24,14 @@ const NODE_OUTPUT_PATTERN = /^node_\d+_out$/
  * @returns {string[]} Written texture ids
  */
 function passOutputTextures(pass) {
+    if (!isRecord(pass)) return []
     const written = []
-    if (pass.outputs) {
+    if (isRecord(pass.outputs)) {
         for (const texId of Object.values(pass.outputs)) {
             if (typeof texId === 'string' && texId) written.push(texId)
         }
     }
-    if (pass.storageTextures) {
+    if (isRecord(pass.storageTextures)) {
         for (const texId of Object.values(pass.storageTextures)) {
             if (typeof texId === 'string' && texId) written.push(texId)
         }
@@ -41,6 +46,7 @@ function passOutputTextures(pass) {
  */
 function collectWrittenTextures(passes) {
     const written = new Set()
+    if (!Array.isArray(passes)) return written
     for (const pass of passes) {
         for (const texId of passOutputTextures(pass)) {
             written.add(texId)
@@ -87,11 +93,12 @@ function findUpstreamChainTexture(passes, index, nodeId) {
  */
 function buildInputAliases(passes) {
     const aliases = new Map()
+    if (!Array.isArray(passes)) return aliases
     const written = collectWrittenTextures(passes)
 
     for (let i = 0; i < passes.length; i++) {
         const pass = passes[i]
-        if (!pass.inputs || !pass.nodeId) continue
+        if (!isRecord(pass) || !isRecord(pass.inputs) || !pass.nodeId) continue
 
         for (const texId of Object.values(pass.inputs)) {
             if (typeof texId !== 'string') continue
@@ -114,6 +121,7 @@ function buildInputAliases(passes) {
  */
 export function analyzeLiveness(passes) {
     const lifetime = new Map()
+    if (!Array.isArray(passes)) return lifetime
     const aliases = buildInputAliases(passes)
 
     const touch = (texId, index) => {
@@ -131,8 +139,9 @@ export function analyzeLiveness(passes) {
     }
 
     passes.forEach((pass, index) => {
+        if (!isRecord(pass)) return
         // Inputs are read at this index, through the texture they actually name
-        if (pass.inputs) {
+        if (isRecord(pass.inputs)) {
             Object.values(pass.inputs).forEach(tex => touch(aliases.get(tex) ?? tex, index))
         }
         // Outputs (render targets and compute storage targets) are written at this index
@@ -151,9 +160,10 @@ export function analyzeLiveness(passes) {
  * @returns {Map} Map<virtualId, physicalId>
  */
 export function allocateResources(passes) {
+    const allocations = new Map()
+    if (!Array.isArray(passes)) return allocations
     const lifetime = analyzeLiveness(passes)
     const aliases = buildInputAliases(passes)
-    const allocations = new Map()
     // freeList: Array of { id: string, availableAfter: number }
     const freeList = []
     let physicalCount = 0
@@ -161,6 +171,7 @@ export function allocateResources(passes) {
     // We iterate through passes to simulate the timeline
     for (let i = 0; i < passes.length; i++) {
         const pass = passes[i]
+        if (!isRecord(pass)) continue
 
         // 1. Allocate Outputs (Definitions)
         for (const texId of passOutputTextures(pass)) {
@@ -189,7 +200,7 @@ export function allocateResources(passes) {
         // and output); release it at most once so its slot is never handed to
         // two textures that are live together.
         const touched = new Set()
-        if (pass.inputs) {
+        if (isRecord(pass.inputs)) {
             for (const inputId of Object.values(pass.inputs)) {
                 const texId = aliases.get(inputId) ?? inputId
                 if (typeof texId === 'string') touched.add(texId)
