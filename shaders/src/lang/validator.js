@@ -2792,7 +2792,9 @@ export function validate(ast, options = {}) {
                             // Keep hex colors as hex strings (e.g., "#ff0000")
                             value = node.hex || node.value
                         } else {
-                            if (node && node.type && node.type !== 'Ident') {
+                            if (node && node.type === 'Ident' && !stateValues.has(node.name)) {
+                                pushDiag('S003', node)
+                            } else if (node && node.type) {
                                 pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}()`)
                             }
                             value = def.default
@@ -2870,7 +2872,9 @@ export function validate(ast, options = {}) {
                         } else if (node && node.type === 'Color') {
                             value = node.value.slice(0, 3)
                         } else {
-                            if (node && node.type && node.type !== 'Ident') {
+                            if (node && node.type === 'Ident' && !stateValues.has(node.name)) {
+                                pushDiag('S003', node)
+                            } else if (node && node.type) {
                                 pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}()`)
                             }
                             value = def.default ? def.default.slice() : [0,0,0]
@@ -2906,7 +2910,9 @@ export function validate(ast, options = {}) {
                             // Color nodes already have 4 components [r, g, b, a]
                             value = node.value.slice()
                         } else {
-                            if (node && node.type && node.type !== 'Ident') {
+                            if (node && node.type === 'Ident' && !stateValues.has(node.name)) {
+                                pushDiag('S003', node)
+                            } else if (node && node.type) {
                                 pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}()`)
                             }
                             value = def.default ? def.default.slice() : [0,0,0,1]
@@ -2952,8 +2958,11 @@ export function validate(ast, options = {}) {
                         }
                         const prefix = normalizeMemberPath(def.enumPath || def.enum)
                         let path = null
+                        let rawMemberPath = null
+                        let invalidMemberNode = false
                         if (node && node.type === 'Member') {
                             path = normalizeMemberPath(node.path)
+                            rawMemberPath = path ? path.slice() : null
                         } else if (node && (node.type === 'Number' || node.type === 'Boolean')) {
                             args[argKey] = node.type === 'Boolean' ? (node.value ? 1 : 0) : node.value
                             continue
@@ -2963,6 +2972,9 @@ export function validate(ast, options = {}) {
                             continue
                         } else if (node && node.type === 'Ident') {
                             path = [node.name]
+                        } else if (node) {
+                            invalidMemberNode = true
+                            pushDiag('S001', node, `Invalid enum value for '${def.name}' in ${call.name}()`)
                         }
                         if (!path) {
                             path = normalizeMemberPath(def.default)
@@ -2972,15 +2984,23 @@ export function validate(ast, options = {}) {
                         if (resolved && resolved.type === 'Boolean') { resolved = resolved.value ? 1 : 0 }
                         if (typeof resolved !== 'number') {
                             path = applyEnumPrefix(path || [], prefix)
-                            if (prefix && path && !pathStartsWith(path, prefix)) {
-                                pushDiag('S001', node || call, `Invalid enum value for '${def.name}': expected path starting with '${prefix.join('.')}'`)
-                                path = prefix.slice()
-                            }
                             resolved = path ? resolveEnum(path) : undefined
                             if (resolved && resolved.type === 'Number') { resolved = resolved.value }
                             if (resolved && resolved.type === 'Boolean') { resolved = resolved.value ? 1 : 0 }
                         }
-                        if (typeof resolved !== 'number') {
+                        const resolvedFromInput = typeof resolved === 'number'
+                        if (!resolvedFromInput) {
+                            if (node && !invalidMemberNode) {
+                                if (node.type === 'Ident') {
+                                    pushDiag('S003', node)
+                                } else if (node.type === 'Member') {
+                                    if (prefix && rawMemberPath && !pathStartsWith(rawMemberPath, prefix)) {
+                                        pushDiag('S001', node, `Invalid enum value for '${def.name}': expected path starting with '${prefix.join('.')}'`)
+                                    } else {
+                                        pushDiag('S001', node, `Invalid enum value '${rawMemberPath?.join('.') || ''}' for '${def.name}' in ${call.name}()`)
+                                    }
+                                }
+                            }
                             const fallback = normalizeMemberPath(def.default)
                             let fallbackValue = fallback ? resolveEnum(fallback) : undefined
                             if (fallbackValue && fallbackValue.type === 'Number') {
@@ -2996,7 +3016,7 @@ export function validate(ast, options = {}) {
                             }
                         }
                         args[argKey] = resolved
-                        if (node && node.type === 'Member' && path) {
+                        if (node && node.type === 'Member' && resolvedFromInput && path) {
                             node.path = path.slice()
                         }
                     } else if (def.type === 'volume') {
@@ -3028,7 +3048,11 @@ export function validate(ast, options = {}) {
                                 pushDiag('S001', node, `Invalid volume reference '${node.name}' for '${def.name}' - expected vol0-vol7 or none`)
                                 value = def.default ? { kind: 'vol', name: def.default } : null
                             }
-                        } else if (!node && def.default) {
+                        } else if (node) {
+                            const nodeName = node.name ?? node.path?.join('.') ?? node.value ?? node.type ?? 'invalid'
+                            pushDiag('S001', node, `Invalid volume reference '${nodeName}' for '${def.name}' - expected vol0-vol7 or none`)
+                            value = def.default ? { kind: 'vol', name: def.default } : null
+                        } else if (def.default) {
                             value = { kind: 'vol', name: def.default }
                         }
                         args[argKey] = value
@@ -3061,7 +3085,11 @@ export function validate(ast, options = {}) {
                                 pushDiag('S001', node, `Invalid geometry reference '${node.name}' for '${def.name}' - expected geo0-geo7 or none`)
                                 value = def.default ? { kind: 'geo', name: def.default } : null
                             }
-                        } else if (!node && def.default) {
+                        } else if (node) {
+                            const nodeName = node.name ?? node.path?.join('.') ?? node.value ?? node.type ?? 'invalid'
+                            pushDiag('S001', node, `Invalid geometry reference '${nodeName}' for '${def.name}' - expected geo0-geo7 or none`)
+                            value = def.default ? { kind: 'geo', name: def.default } : null
+                        } else if (def.default) {
                             value = { kind: 'geo', name: def.default }
                         }
                         args[argKey] = value

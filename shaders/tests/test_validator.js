@@ -1194,3 +1194,99 @@ test('non-finite division results emit diagnostics and restore finite defaults a
         }
     }
 })
+
+
+registerOp('synth.gap170', {
+    name: 'gap170',
+    args: [
+        { name: 'tint', type: 'color', default: [1, 0.5, 0.25] },
+        { name: 'offset', type: 'vec3', default: [0.1, 0.2, 0.3] },
+        { name: 'bounds', type: 'vec4', default: [0, 0, 1, 1] },
+        { name: 'kind', type: 'member', enumPath: 'oscKind', default: 'oscKind.tri' },
+        { name: 'seedVol', type: 'volume', default: 'vol0' },
+        { name: 'seedGeo', type: 'geometry', default: 'geo0' },
+    ]
+})
+registerStarterOps(['synth.gap170'])
+
+test('color, vec3, and vec4 parameters emit S003 for undefined identifiers and S002 for state identifiers', 'search synth', () => {
+    for (const [param, undefName, expectedDefault] of [
+        ['tint', 'missingColor', [1, 0.5, 0.25]],
+        ['offset', 'missingVec3', [0.1, 0.2, 0.3]],
+        ['bounds', 'missingVec4', [0, 0, 1, 1]],
+    ]) {
+        const undefRes = compile(`search synth\ngap170(${param}: ${undefName}).write(o0)`)
+        assert.deepEqual(undefRes.diagnostics.map(d => d.code), ['S003'])
+        assert.deepEqual(undefRes.plans[0].chain[0].args[param], expectedDefault)
+
+        const stateRes = compile(`search synth\ngap170(${param}: time).write(o0)`)
+        assert.deepEqual(stateRes.diagnostics.map(d => d.code), ['S002'])
+        assert.deepEqual(stateRes.plans[0].chain[0].args[param], expectedDefault)
+    }
+
+    const omitted = compile('search synth\ngap170().write(o0)')
+    assert.deepEqual(omitted.diagnostics, [])
+    assert.deepEqual(omitted.plans[0].chain[0].args.tint, [1, 0.5, 0.25])
+    assert.deepEqual(omitted.plans[0].chain[0].args.offset, [0.1, 0.2, 0.3])
+    assert.deepEqual(omitted.plans[0].chain[0].args.bounds, [0, 0, 1, 1])
+})
+
+test('member parameters diagnose unresolved identifiers, mismatched prefixes, unknown members, and non-enum AST nodes', 'search synth', () => {
+    const undefIdent = compile('search synth\ngap170(kind: missingEnumMember).write(o0)')
+    assert.deepEqual(undefIdent.diagnostics.map(d => d.code), ['S003'])
+    assert.equal(undefIdent.plans[0].chain[0].args.kind, 1)
+
+    const wrongPrefix = compile('search synth\ngap170(kind: wrongPrefix.foo).write(o0)')
+    assert.deepEqual(wrongPrefix.diagnostics.map(d => d.code), ['S001'])
+    assert.match(wrongPrefix.diagnostics[0].message, /expected path starting with 'oscKind'/)
+    assert.equal(wrongPrefix.plans[0].chain[0].args.kind, 1)
+
+    const unknownMember = compile('search synth\ngap170(kind: oscKind.nonexistent).write(o0)')
+    assert.deepEqual(unknownMember.diagnostics.map(d => d.code), ['S001'])
+    assert.equal(unknownMember.plans[0].chain[0].args.kind, 1)
+
+    const nonEnumNode = compile('search synth\ngap170(kind: o0).write(o0)')
+    assert.deepEqual(nonEnumNode.diagnostics.map(d => d.code), ['S001'])
+    assert.equal(nonEnumNode.plans[0].chain[0].args.kind, 1)
+
+    const validFull = compile('search synth\ngap170(kind: oscKind.saw).write(o0)')
+    assert.deepEqual(validFull.diagnostics, [])
+    assert.equal(validFull.plans[0].chain[0].args.kind, 2)
+
+    const validBare = compile('search synth\ngap170(kind: square).write(o0)')
+    assert.deepEqual(validBare.diagnostics, [])
+    assert.equal(validBare.plans[0].chain[0].args.kind, 4)
+
+    const omitted = compile('search synth\ngap170().write(o0)')
+    assert.deepEqual(omitted.diagnostics, [])
+    assert.equal(omitted.plans[0].chain[0].args.kind, 1)
+})
+
+test('volume and geometry parameters diagnose invalid AST nodes and fall back to defaults', 'search synth', () => {
+    for (const invalidArg of ['o0', 'geo0', '42', 'read3d(vol0, geo0)', 'read3d(geo0)', 'read(o0)']) {
+        const res = compile(`search synth\ngap170(seedVol: ${invalidArg}).write(o0)`)
+        assert.deepEqual(res.diagnostics.map(d => d.code), ['S001'], `expected S001 for seedVol: ${invalidArg}`)
+        assert.deepEqual(res.plans[0].chain[0].args.seedVol, { kind: 'vol', name: 'vol0' })
+    }
+
+    for (const invalidArg of ['vol0', 'o0', '42', 'read3d(vol0, geo0)', 'read3d(vol0)', 'read(o0)']) {
+        const res = compile(`search synth\ngap170(seedGeo: ${invalidArg}).write(o0)`)
+        assert.deepEqual(res.diagnostics.map(d => d.code), ['S001'], `expected S001 for seedGeo: ${invalidArg}`)
+        assert.deepEqual(res.plans[0].chain[0].args.seedGeo, { kind: 'geo', name: 'geo0' })
+    }
+
+    const validRefs = compile('search synth\ngap170(seedVol: vol2, seedGeo: geo3).write(o0)')
+    assert.deepEqual(validRefs.diagnostics, [])
+    assert.deepEqual(validRefs.plans[0].chain[0].args.seedVol, { kind: 'vol', name: 'vol2' })
+    assert.deepEqual(validRefs.plans[0].chain[0].args.seedGeo, { kind: 'geo', name: 'geo3' })
+
+    const validRead3d = compile('search synth\ngap170(seedVol: read3d(vol1), seedGeo: read3d(geo2)).write(o0)')
+    assert.deepEqual(validRead3d.diagnostics, [])
+    assert.deepEqual(validRead3d.plans[0].chain[0].args.seedVol, { kind: 'vol', name: 'vol1' })
+    assert.deepEqual(validRead3d.plans[0].chain[0].args.seedGeo, { kind: 'geo', name: 'geo2' })
+
+    const omitted = compile('search synth\ngap170().write(o0)')
+    assert.deepEqual(omitted.diagnostics, [])
+    assert.deepEqual(omitted.plans[0].chain[0].args.seedVol, { kind: 'vol', name: 'vol0' })
+    assert.deepEqual(omitted.plans[0].chain[0].args.seedGeo, { kind: 'geo', name: 'geo0' })
+})
