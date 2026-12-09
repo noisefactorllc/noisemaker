@@ -193,9 +193,16 @@ test('Portable v2 includes schema, validation, comment-aware scanning, splicing,
         '#include "shared/hash.glsl" // trailing',
         '#include "other/hash.glsl"',
         '#include "shared/../hash.glsl"',
+        '#  include "shared/hash.glsl"',
+        '#\tinclude "shared/hash.glsl"',
+        '#/*c*/include "shared/hash.glsl"',
+        '#include/*c*/foo',
     ]) {
         const res = scanIncludeDirectives(`#version 300 es\n${badLine}\nvoid main() {}\n`, 'glsl', 'glsl/main.glsl')
         assert.ok(res.diagnostics.length > 0, `expected failure for ${badLine}`)
+        if (badLine === '#  include "shared/hash.glsl"' || badLine === '#\tinclude "shared/hash.glsl"' || badLine === '#/*c*/include "shared/hash.glsl"' || badLine === '#include/*c*/foo') {
+            assert.ok(res.diagnostics.some((d) => d.code === 'invalid-include'), `expected invalid-include for ${badLine}`)
+        }
     }
 
     // Wrong language mismatch rejected.
@@ -231,7 +238,7 @@ test('Portable v2 includes schema, validation, comment-aware scanning, splicing,
     assert.ok(cycle.diagnostics.some((d) => d.code === 'include-cycle'))
 
     // Forbidden directives inside included files rejected (#version in GLSL, enable/requires in WGSL).
-    for (const versionLine of ['#version 300 es', '# version 300 es', '# \t version 300 es', '#/* c */version 300 es']) {
+    for (const versionLine of ['#version 300 es', '# version 300 es', '# \t version 300 es', '#/* c */version 300 es', '#version/*c*/300 es']) {
         const badVer = loadPortablePackage(buildIncludePackage({
             extraFiles: { 'shared/hash.glsl': `${versionLine}\nuint f() { return 1u; }\n` },
         }))
@@ -244,10 +251,17 @@ test('Portable v2 includes schema, validation, comment-aware scanning, splicing,
         },
     }))
     assert.deepEqual(commentedVer.diagnostics, [])
-    const badEnable = loadPortablePackage(buildIncludePackage({
-        extraFiles: { 'shared/hash.wgsl': 'enable f16;\nfn f() -> u32 { return 1u; }\n' },
-    }))
-    assert.ok(badEnable.diagnostics.some((d) => d.code === 'forbidden-include-directive'))
+    for (const wgslDir of [
+        'enable f16;',
+        'enable/*c*/f16;',
+        'enable/* outer /* inner */ */f16;',
+        'requires/*c*/unrestricted_pointer_parameters;',
+    ]) {
+        const badWgslDir = loadPortablePackage(buildIncludePackage({
+            extraFiles: { 'shared/hash.wgsl': `${wgslDir}\nfn f() -> u32 { return 1u; }\n` },
+        }))
+        assert.ok(badWgslDir.diagnostics.some((d) => d.code === 'forbidden-include-directive'), `expected forbidden-include-directive for ${wgslDir}`)
+    }
 
     // Undeclared file under shared/ rejected; unused declared include rejected.
     const undeclaredShared = loadPortablePackage(buildIncludePackage({

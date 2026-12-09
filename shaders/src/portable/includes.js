@@ -10,7 +10,7 @@ export const SHARED_DIRECTORY = 'shared/'
 export const INCLUDE_DIGEST_DOMAIN = 'nm-include-v1\0'
 
 const INCLUDE_LINE_RE = /^[ \t]*#include[ \t]+"(shared\/[^"]+)"[ \t]*$/
-const ANY_INCLUDE_START_RE = /^[ \t]*#include(?:\b|[^A-Za-z0-9_]|$)/
+const ANY_INCLUDE_START_RE = /^[ \t]*#[ \t]*include(?:\b|[^A-Za-z0-9_]|$)/
 const GLSL_VERSION_RE = /^[ \t]*#[ \t]*version(?:\b|$)/
 const WGSL_LEADING_DIRECTIVE_RE = /^[ \t]*(?:enable|requires)\b/
 
@@ -171,6 +171,7 @@ function scanPhysicalLines(source, { nestedBlockComments = false } = {}) {
                     i += 2
                 } else if (body[i] === '*' && body[i + 1] === '/') {
                     blockCommentDepth -= 1
+                    if (blockCommentDepth === 0) active += ' '
                     i += 2
                 } else {
                     i += 1
