@@ -61,13 +61,33 @@ const NORMALIZE_DIVISOR = {
 const NORMALIZE_SIGNED = { 5120: true, 5122: true }
 
 /**
+ * Normalize a binary buffer entry into `{ buffer, byteOffset, byteLength }`,
+ * or `null` when absent. Rejects non-buffer objects so callers cannot pass a
+ * typed array view or plain object into a typed-array copy constructor by accident.
+ */
+function normalizeBuffer(chunk, index) {
+  if (chunk === null || chunk === undefined) {
+    return null
+  }
+  if (chunk instanceof ArrayBuffer) {
+    return { buffer: chunk, byteOffset: 0, byteLength: chunk.byteLength }
+  }
+  if (ArrayBuffer.isView(chunk)) {
+    return { buffer: chunk.buffer, byteOffset: chunk.byteOffset, byteLength: chunk.byteLength }
+  }
+  throw new TypeError(`glTF buffer ${index} must be an ArrayBuffer or ArrayBufferView`)
+}
+
+/**
  * Parse a JSON glTF file with separate binary buffer(s).
  * @param {object} json - The parsed glTF JSON
- * @param {ArrayBuffer|ArrayBuffer[]} buffers - Binary buffer(s) referenced by the glTF
+ * @param {ArrayBuffer|ArrayBufferView|Array<ArrayBuffer|ArrayBufferView>} buffers - Binary buffer(s) referenced by the glTF
  * @returns {{ meshes: Array, toGeometries: function }}
  */
 export function parseGLTF(json, buffers) {
-  const bufferArray = Array.isArray(buffers) ? buffers : [buffers]
+  const bufferArray = buffers === undefined || buffers === null
+    ? []
+    : (Array.isArray(buffers) ? buffers : [buffers])
   return parseGLTFInternal(json, bufferArray)
 }
 
@@ -120,16 +140,21 @@ export function parseGLB(data) {
     throw new Error('GLB missing JSON chunk')
   }
 
-  return parseGLTFInternal(jsonChunk, [binChunk])
+  return parseGLTFInternal(jsonChunk, binChunk ? [binChunk] : [])
 }
 
 /**
  * Internal shared implementation for both parseGLB and parseGLTF.
  */
 function parseGLTFInternal(jsonChunk, bufferChunks) {
+  const normalizedBuffers = bufferChunks.map((chunk, i) => normalizeBuffer(chunk, i))
+
   // Helper: read an accessor's data as a typed array
   function readAccessor(accessorIndex) {
-    const accessor = jsonChunk.accessors[accessorIndex]
+    const accessor = jsonChunk.accessors?.[accessorIndex]
+    if (!accessor) {
+      throw new Error(`glTF accessor ${accessorIndex} not found`)
+    }
     const TypedArrayCtor = COMPONENT_TYPES[accessor.componentType]
     if (!TypedArrayCtor) {
       throw new Error(`Unknown component type: ${accessor.componentType}`)
@@ -137,6 +162,9 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
     const numComponents = TYPE_SIZES[accessor.type]
     if (!numComponents) {
       throw new Error(`Unknown accessor type: ${accessor.type}`)
+    }
+    if (!Number.isInteger(accessor.count) || accessor.count < 0) {
+      throw new Error(`glTF accessor ${accessorIndex} has invalid count: ${accessor.count}`)
     }
 
     // "When bufferView is undefined, the accessor MUST be initialized with
@@ -146,30 +174,75 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
       return new TypedArrayCtor(accessor.count * numComponents)
     }
 
-    const bufferView = jsonChunk.bufferViews[accessor.bufferView]
-    const bufferIndex = bufferView.buffer || 0
-    const binChunk = bufferChunks[bufferIndex]
+    const bufferView = jsonChunk.bufferViews?.[accessor.bufferView]
+    if (!bufferView) {
+      throw new Error(`glTF bufferView ${accessor.bufferView} not found`)
+    }
+    const bufferIndex = bufferView.buffer ?? 0
+    const binChunk = normalizedBuffers[bufferIndex]
+    if (!binChunk) {
+      throw new Error(`glTF buffer ${bufferIndex} is missing`)
+    }
 
-    const byteOffset = (bufferView.byteOffset || 0) + (accessor.byteOffset || 0)
+    const viewOffset = bufferView.byteOffset ?? 0
+    const viewLength = bufferView.byteLength
+    if (!Number.isInteger(viewOffset) || viewOffset < 0) {
+      throw new Error(`glTF bufferView ${accessor.bufferView} has invalid byteOffset: ${viewOffset}`)
+    }
+    if (!Number.isInteger(viewLength) || viewLength < 0) {
+      throw new Error(`glTF bufferView ${accessor.bufferView} has invalid byteLength: ${viewLength}`)
+    }
+    if (viewOffset + viewLength > binChunk.byteLength) {
+      throw new Error(
+        `glTF bufferView ${accessor.bufferView} exceeds buffer ${bufferIndex} bounds ` +
+        `(${viewOffset + viewLength} > ${binChunk.byteLength})`
+      )
+    }
+
+    const accOffset = accessor.byteOffset ?? 0
+    if (!Number.isInteger(accOffset) || accOffset < 0) {
+      throw new Error(`glTF accessor ${accessorIndex} has invalid byteOffset: ${accOffset}`)
+    }
+
     const count = accessor.count * numComponents
-
-    // If the buffer view has a stride that differs from tightly packed, we need
-    // to manually unpack. For now, handle the common tightly-packed case.
-    const byteStride = bufferView.byteStride || 0
+    const byteStride = bufferView.byteStride ?? 0
     const elementSize = TypedArrayCtor.BYTES_PER_ELEMENT * numComponents
+    if (byteStride !== 0 && (!Number.isInteger(byteStride) || byteStride < elementSize)) {
+      throw new Error(`glTF bufferView ${accessor.bufferView} has invalid byteStride: ${byteStride}`)
+    }
 
-    if (byteStride && byteStride !== elementSize) {
+    const isStrided = byteStride !== 0 && byteStride !== elementSize
+    const requiredBytes = accessor.count === 0
+      ? 0
+      : (isStrided ? (accessor.count - 1) * byteStride + elementSize : accessor.count * elementSize)
+    if (accOffset + requiredBytes > viewLength) {
+      throw new Error(
+        `glTF accessor ${accessorIndex} exceeds bufferView ${accessor.bufferView} bounds ` +
+        `(${accOffset + requiredBytes} > ${viewLength})`
+      )
+    }
+
+    const baseByteOffset = binChunk.byteOffset + viewOffset + accOffset
+    const readSlice = (absOffset, length) => {
+      if (absOffset % TypedArrayCtor.BYTES_PER_ELEMENT === 0) {
+        return new TypedArrayCtor(binChunk.buffer, absOffset, length)
+      }
+      const byteLen = length * TypedArrayCtor.BYTES_PER_ELEMENT
+      return new TypedArrayCtor(binChunk.buffer.slice(absOffset, absOffset + byteLen), 0, length)
+    }
+
+    if (isStrided) {
       // Strided access: copy element by element
       const result = new TypedArrayCtor(count)
       for (let i = 0; i < accessor.count; i++) {
-        const srcOffset = byteOffset + i * byteStride
-        const src = new TypedArrayCtor(binChunk, srcOffset, numComponents)
+        const srcOffset = baseByteOffset + i * byteStride
+        const src = readSlice(srcOffset, numComponents)
         result.set(src, i * numComponents)
       }
       return result
     }
 
-    return new TypedArrayCtor(binChunk, byteOffset, count)
+    return readSlice(baseByteOffset, count)
   }
 
   /**

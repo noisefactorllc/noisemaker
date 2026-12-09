@@ -1,5 +1,5 @@
 import assert from 'assert'
-import { parseGLB } from '../src/geometry/gltf-loader.js'
+import { parseGLB, parseGLTF } from '../src/geometry/gltf-loader.js'
 import { Geometry } from '../src/geometry/geometry.js'
 import { CanvasRenderer } from '../src/index.js'
 
@@ -235,6 +235,126 @@ function packGLB(gltf, binData) {
     'mesh2')
   assert.strictEqual(external.success, false, 'external buffer without a base URL fails')
   assert.match(external.error, /external/, 'error names the unresolvable reference')
+}
+
+// GAP-192: missing GLB BIN chunks, out-of-bounds bufferViews/accessors, and
+// ArrayBufferView (Uint8Array / sub-view) buffers in parseGLTF.
+{
+  const triangleJson = () => ({
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: 36 }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+  })
+
+  // 1. GLB referencing buffer 0 with no BIN chunk must throw instead of returning 0 vertices.
+  const jsonStr = JSON.stringify(triangleJson())
+  const pad = (4 - (jsonStr.length % 4)) % 4
+  const jsonBytes = new TextEncoder().encode(jsonStr + ' '.repeat(pad))
+  const glbNoBin = new Uint8Array(12 + 8 + jsonBytes.length)
+  const dv = new DataView(glbNoBin.buffer)
+  dv.setUint32(0, 0x46546C67, true)
+  dv.setUint32(4, 2, true)
+  dv.setUint32(8, glbNoBin.length, true)
+  dv.setUint32(12, jsonBytes.length, true)
+  dv.setUint32(16, 0x4E4F534A, true)
+  glbNoBin.set(jsonBytes, 20)
+  assert.throws(() => parseGLB(glbNoBin), /buffer 0|missing/i,
+    'GLB missing BIN chunk must throw when an accessor references buffer 0')
+
+  // 2. parseGLTF with missing/null/invalid buffers must throw.
+  assert.throws(() => parseGLTF(triangleJson(), null), /buffer 0|missing/i,
+    'parseGLTF with null buffer must throw when referenced')
+  assert.throws(() => parseGLTF(triangleJson(), []), /buffer 0|missing/i,
+    'parseGLTF with empty buffer array must throw when referenced')
+  assert.throws(() => parseGLTF(triangleJson(), { byteLength: 36 }), /ArrayBuffer/i,
+    'parseGLTF with plain non-buffer object must throw')
+
+  // 3. Out-of-bounds bufferView and accessor ranges must throw.
+  const expectedCoords = [0, 1, 0, -1, -1, 0, 1, -1, 0]
+  const f32 = new Float32Array(expectedCoords)
+
+  const shortBuf = new ArrayBuffer(20)
+  assert.throws(() => parseGLTF(triangleJson(), shortBuf), /exceeds|bounds/i,
+    'bufferView exceeding buffer byteLength must throw')
+
+  const badViewOffset = triangleJson()
+  badViewOffset.bufferViews[0].byteOffset = 12
+  assert.throws(() => parseGLTF(badViewOffset, f32.buffer), /exceeds|bounds/i,
+    'bufferView byteOffset + byteLength exceeding buffer must throw')
+
+  const badAccessorOffset = triangleJson()
+  badAccessorOffset.accessors[0].byteOffset = 12
+  assert.throws(() => parseGLTF(badAccessorOffset, f32.buffer), /exceeds|bounds/i,
+    'accessor byteOffset + length exceeding bufferView must throw')
+
+  const badStrided = triangleJson()
+  badStrided.bufferViews[0].byteStride = 20
+  assert.throws(() => parseGLTF(badStrided, f32.buffer), /exceeds|bounds/i,
+    'strided accessor exceeding bufferView bounds must throw')
+
+  // 4. Uint8Array (full view, aligned sub-view, unaligned sub-view, and strided sub-view)
+  // must yield the exact same coordinates as passing an ArrayBuffer.
+  const ref = parseGLTF(triangleJson(), f32.buffer).meshes[0].positions
+  assert.deepStrictEqual(Array.from(ref), expectedCoords)
+
+  const fullU8 = new Uint8Array(f32.buffer)
+  const fromU8 = parseGLTF(triangleJson(), fullU8).meshes[0].positions
+  assert.deepStrictEqual(Array.from(fromU8), expectedCoords,
+    'Uint8Array buffer must match ArrayBuffer coordinates')
+
+  // Sub-view at aligned non-zero byteOffset (8) with trailing sentinel bytes.
+  const paddedAligned = new Uint8Array(8 + 36 + 8)
+  paddedAligned.fill(0x7f)
+  paddedAligned.set(fullU8, 8)
+  const subAligned = new Uint8Array(paddedAligned.buffer, 8, 36)
+  assert.deepStrictEqual(
+    Array.from(parseGLTF(triangleJson(), subAligned).meshes[0].positions),
+    expectedCoords,
+    'aligned Uint8Array sub-view must respect byteOffset and byteLength'
+  )
+
+  // Sub-view at unaligned non-zero byteOffset (3) must also decode accurately.
+  const paddedUnaligned = new Uint8Array(3 + 36 + 5)
+  paddedUnaligned.fill(0x7f)
+  paddedUnaligned.set(fullU8, 3)
+  const subUnaligned = new Uint8Array(paddedUnaligned.buffer, 3, 36)
+  assert.deepStrictEqual(
+    Array.from(parseGLTF(triangleJson(), subUnaligned).meshes[0].positions),
+    expectedCoords,
+    'unaligned Uint8Array sub-view must respect byteOffset and byteLength'
+  )
+
+  // Sub-view byteLength is enforced even when the backing ArrayBuffer is larger.
+  const shortSub = new Uint8Array(paddedAligned.buffer, 8, 24)
+  assert.throws(() => parseGLTF(triangleJson(), shortSub), /exceeds|bounds/i,
+    'Uint8Array sub-view byteLength bound must be enforced over backing ArrayBuffer size')
+
+  // Strided bufferView inside a non-zero-offset Uint8Array sub-view.
+  const stridedBacking = new Uint8Array(5 + 48 + 4)
+  const stridedRaw = new ArrayBuffer(48)
+  const stridedDv = new DataView(stridedRaw)
+  for (let v = 0; v < 3; v++) {
+    stridedDv.setFloat32(v * 16 + 0, expectedCoords[v * 3 + 0], true)
+    stridedDv.setFloat32(v * 16 + 4, expectedCoords[v * 3 + 1], true)
+    stridedDv.setFloat32(v * 16 + 8, expectedCoords[v * 3 + 2], true)
+    stridedDv.setFloat32(v * 16 + 12, 999, true)
+  }
+  stridedBacking.set(new Uint8Array(stridedRaw), 5)
+  const stridedSub = new Uint8Array(stridedBacking.buffer, 5, 48)
+  const stridedJson = {
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: 48 }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 48, byteStride: 16 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+  }
+  assert.deepStrictEqual(
+    Array.from(parseGLTF(stridedJson, [stridedSub]).meshes[0].positions),
+    expectedCoords,
+    'strided Uint8Array sub-view must unpack accurately'
+  )
 }
 
 console.log('glTF loader tests passed')
