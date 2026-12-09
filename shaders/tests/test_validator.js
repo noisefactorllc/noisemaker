@@ -3,7 +3,7 @@ import { compile, lex, parse } from '../src/lang/index.js'
 import { readFileSync } from 'node:fs'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 import { registerStarterOps } from '../src/lang/validator.js'
-import { registerOp } from '../src/lang/ops.js'
+import { ops, registerOp, withOpsMap } from '../src/lang/ops.js'
 
 registerOp('synth.noise', {
     name: 'noise',
@@ -1289,4 +1289,28 @@ test('volume and geometry parameters diagnose invalid AST nodes and fall back to
     assert.deepEqual(omitted.diagnostics, [])
     assert.deepEqual(omitted.plans[0].chain[0].args.seedVol, { kind: 'vol', name: 'vol0' })
     assert.deepEqual(omitted.plans[0].chain[0].args.seedGeo, { kind: 'geo', name: 'geo0' })
+})
+
+test('ops registry isolates Object.prototype keys and compile emits S003 for unassigned prototype names', 'search synth', () => {
+    const protoKeys = ['toString', 'constructor', 'valueOf', 'hasOwnProperty', '__proto__']
+    assert.equal(Object.getPrototypeOf(ops), null, 'ops default target must have null prototype')
+    for (const key of protoKeys) {
+        assert.equal(ops[key], undefined, `ops.${key} must be undefined`)
+        assert.equal(key in ops, false, `'${key}' in ops must be false`)
+    }
+    withOpsMap({}, () => {
+        for (const key of protoKeys) {
+            assert.equal(ops[key], undefined, `withOpsMap({}) ops.${key} must be undefined`)
+            assert.equal(key in ops, false, `withOpsMap({}) '${key}' in ops must be false`)
+        }
+        registerOp('synth.tempProbe', { name: 'tempProbe', args: [] })
+        assert.equal(ops['synth.tempProbe']?.name, 'tempProbe', 'own registered op remains visible inside withOpsMap({})')
+        assert.equal('synth.tempProbe' in ops, true, 'in operator sees own registered op inside withOpsMap({})')
+    })
+    assert.equal(ops['synth.tempProbe'], undefined, 'withOpsMap restores previous activeOps map')
+
+    for (const key of ['toString', 'constructor', 'valueOf', 'hasOwnProperty']) {
+        const res = compile(`search synth\nlet x = ${key}\nnoise().write(o0)`)
+        assert.deepEqual(res.diagnostics.map(d => d.code), ['S003'], `let x = ${key} must emit S003`)
+    }
 })

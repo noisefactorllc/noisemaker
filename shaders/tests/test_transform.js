@@ -1057,4 +1057,14 @@ test('replaceEffect - clones caller array arguments so post-call mutation cannot
     assertEqual(stepArgs.color[1], 0.2, 'Mutating caller aliased array must not mutate returned program')
 })
 
+test('replaceEffect - rejects unregistered Object.prototype names', () => {
+    const compiled = compile('search synth, filter\nnoise(10).blur(5).write(o0)')
+    const steps = listSteps(compiled).filter(s => s.kind === 'effect')
+    for (const protoName of ['toString', 'constructor', 'valueOf', 'hasOwnProperty']) {
+        const result = replaceEffect(compiled, steps[1].stepIndex, protoName)
+        assertFalse(result.success, `replaceEffect must reject prototype name '${protoName}'`)
+        assertTrue(result.error.includes('not found'), `Expected not-found error for '${protoName}', got: ${result.error}`)
+    }
+})
+
 console.log('\nAll transform tests completed!')
