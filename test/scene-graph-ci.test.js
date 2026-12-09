@@ -681,16 +681,32 @@ const guardScript = () => {
 // python3 can be older (macOS ships 3.9). The guard runs here with the first interpreter on PATH that has tomllib,
 // under the name python3, so the script under test is the workflow's own.
 const PYTHONS = ['python3', ...Array.from({ length: 10 }, (_, i) => `python3.${20 - i}`)]
+// Resolve the native shell before a fixture replaces PATH. Git Bash paths and
+// shell stand-ins must be executed by that shell on Windows.
+const pythonBash = process.platform === 'win32'
+  ? spawnSync('bash', ['-c', 'cygpath -w "$(command -v bash)"'], { encoding: 'utf8', timeout: 10000 }).stdout?.trim()
+  : 'bash'
+const bashPath = path => {
+  if (process.platform !== 'win32') return path
+  const result = spawnSync(pythonBash, ['-c', 'cygpath -u -- "$1"', 'path', path], { encoding: 'utf8', timeout: 10000 })
+  assert.equal(result.status, 0, result.stderr)
+  return result.stdout.trim()
+}
+const bashEnvironment = (path, extra = {}) => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PATH')),
+  ...extra,
+  PATH: path,
+})
 const pythonWithTomllib = (env = process.env) => {
   for (const name of PYTHONS) {
-    const found = spawnSync('bash', ['-c', `command -v ${name}`], { encoding: 'utf8', env, timeout: 10000 }).stdout?.trim() ?? ''
-    if (found.startsWith('/') && spawnSync(found, ['-c', 'import tomllib'], { env, timeout: 10000 }).status === 0) return found
+    const found = spawnSync(pythonBash, ['-c', `command -v ${name}`], { encoding: 'utf8', env, timeout: 10000 }).stdout?.trim() ?? ''
+    if (found.startsWith('/') && spawnSync(pythonBash, ['-c', 'exec "$1" -c "import tomllib"', 'python-probe', found], { env, timeout: 10000 }).status === 0) return found
   }
   return null
 }
 
 test('the guard\'s interpreter is the first on PATH that imports tomllib', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'downstream-python-'))
+  const dir = mkdtempSync(join(tmpdir(), 'downstream python-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   // Each name the search tries is a stand-in here, so the host's own interpreters are never reached. A stand-in answers
   // only the probe, `-c import tomllib`, with its status, and any other call with 3.
@@ -698,22 +714,24 @@ test('the guard\'s interpreter is the first on PATH that imports tomllib', t => 
     writeFileSync(join(dir, name), `#!/bin/sh\n[ "$1" = "-c" ] && [ "$2" = "import tomllib" ] && exit ${status}\nexit 3\n`)
     chmodSync(join(dir, name), 0o755)
   }
-  const env = { PATH: `${dir}:/bin` }
+  const shellDir = bashPath(dir)
+  const env = bashEnvironment(`${shellDir}:/bin`)
   for (const name of PYTHONS) shim(name, 1)
   assert.equal(pythonWithTomllib(env), null, 'none has tomllib')
   shim('python3.12', 127)
   shim('python3.11', 0)
-  assert.equal(pythonWithTomllib(env), join(dir, 'python3.11'), 'a broken interpreter is passed over')
+  assert.equal(pythonWithTomllib(env), `${shellDir}/python3.11`, 'a broken interpreter is passed over')
   shim('python3.12', 0)
-  assert.equal(pythonWithTomllib(env), join(dir, 'python3.12'), 'the newest that has it, after python3')
+  assert.equal(pythonWithTomllib(env), `${shellDir}/python3.12`, 'the newest that has it, after python3')
   shim('python3', 0)
-  assert.equal(pythonWithTomllib(env), join(dir, 'python3'), 'python3 first, when it has it')
+  assert.equal(pythonWithTomllib(env), `${shellDir}/python3`, 'python3 first, when it has it')
 })
 
 test('the downstream guard reads the pushed version and refuses any major other than 1', t => {
   const dir = mkdtempSync(join(tmpdir(), 'downstream-guard-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const python = pythonWithTomllib()
+  const inheritedPath = spawnSync(pythonBash, ['-c', 'printf %s "$PATH"'], { encoding: 'utf8', timeout: 10000 }).stdout?.trim() ?? ''
   assert.ok(python, `the guard needs Python 3.11 or later, which has tomllib; none of ${PYTHONS.join(', ')} on PATH has it`)
   writeFileSync(join(dir, 'python3'), `#!/bin/sh\nexec '${python.replaceAll("'", "'\\''")}' "$@"\n`)
   chmodSync(join(dir, 'python3'), 0o755)
@@ -725,8 +743,8 @@ test('the downstream guard reads the pushed version and refuses any major other 
     const fixture = join(dir, 'pyproject.toml')
     rmSync(fixture, { force: true })
     if (metadata !== null) writeFileSync(fixture, metadata)
-    return spawnSync('bash', ['-c', guardScript()], { encoding: 'utf8',
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FIXTURE: fixture, GITHUB_REPOSITORY: 'owner/repository', GITHUB_SHA: sha } })
+    return spawnSync(pythonBash, ['-c', guardScript()], { encoding: 'utf8',
+      env: bashEnvironment(`${bashPath(dir)}:${inheritedPath}`, { FIXTURE: bashPath(fixture), GITHUB_REPOSITORY: 'owner/repository', GITHUB_SHA: sha }) })
   }
   const project = version => `[project]\nname = "noisemaker"\nversion = "${version}"\n\n[tool.mypy]\npython_version = "3.11"\n`
   for (const version of ['1.0', '1.5']) assert.equal(run(project(version)).status, 0, `${version} notifies`)
