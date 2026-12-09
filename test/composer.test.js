@@ -2,6 +2,7 @@ import assert from 'assert'
 import fs from 'fs'
 import { register } from '../js/noisemaker/effectsRegistry.js'
 import { Preset, Effect } from '../js/noisemaker/composer.js'
+import { SettingsDict, UnusedKeys } from '../js/noisemaker/settings.js'
 import { Context } from '../js/noisemaker/context.js'
 import { multires } from '../js/noisemaker/generators.js'
 import { ColorSpace } from '../js/noisemaker/constants.js'
@@ -148,6 +149,45 @@ assert.throws(() => new Preset('bad', { bad: { settings: () => ({ unused: 1 }) }
 assert.doesNotThrow(
   () => new Preset('ok', { ok: { settings: () => ({ palette_alpha: 0.5 }) } })
 )
+
+// SettingsDict normalizes snake_case keys on construction and isolates Object.prototype names
+{
+  const nullSettings = new SettingsDict(null)
+  assert.deepStrictEqual(Object.keys(nullSettings), [])
+  assert.doesNotThrow(() => nullSettings.raiseIfUnaccessed())
+
+  const s = new SettingsDict({ foo_bar: 123, toString: 'custom', constructor: 'ctor' })
+  assert.strictEqual('foo_bar' in s, true)
+  assert.strictEqual('fooBar' in s, true)
+  assert.strictEqual('toString' in s, true)
+  assert.strictEqual('constructor' in s, true)
+  assert.strictEqual('valueOf' in s, false)
+  assert.strictEqual(s.valueOf, undefined)
+
+  assert.strictEqual(s.foo_bar, 123)
+  assert.strictEqual(s.fooBar, 123)
+  assert.strictEqual(s.wasAccessed('foo_bar'), true)
+  assert.strictEqual(s.wasAccessed('fooBar'), true)
+  assert.strictEqual(s.wasAccessed('toString'), false)
+
+  assert.strictEqual(s.toString, 'custom')
+  assert.strictEqual(s.constructor, 'ctor')
+  assert.strictEqual(s.wasAccessed('toString'), true)
+  assert.strictEqual(s.wasAccessed('constructor'), true)
+  assert.doesNotThrow(() => s.raiseIfUnaccessed())
+
+  const unused = new SettingsDict({ alpha_beta: 1 })
+  assert.throws(() => unused.raiseIfUnaccessed(), UnusedKeys)
+  assert.doesNotThrow(() => unused.raiseIfUnaccessed(['alpha_beta']))
+
+  s.hasOwnProperty = 'stored'
+  assert.strictEqual(s.hasOwnProperty, 'stored')
+  assert.strictEqual(Object.getOwnPropertyDescriptor(s, 'hasOwnProperty')?.value, 'stored')
+  assert.strictEqual(Object.getOwnPropertyDescriptor(s, 'valueOf'), undefined)
+  delete s.foo_bar
+  assert.strictEqual('fooBar' in s, false)
+  assert.strictEqual(s.fooBar, undefined)
+}
 
 // parity execution graph
 const fixture = JSON.parse(
