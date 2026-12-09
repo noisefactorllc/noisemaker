@@ -131,6 +131,8 @@ def parse(tokens, enforce_preset_keys=True):
 
     def parseArg():
         t = peek()
+        if not t:
+            unexpected(t)
         next_tok = peek(1)
         if t["type"] == "identifier" and (next_tok and next_tok["type"] in (":", "=")):
             name = consume("identifier")["value"]
@@ -207,6 +209,8 @@ def parse(tokens, enforce_preset_keys=True):
 
     def parseNumberPrimary():
         t = peek()
+        if not t:
+            unexpected(t)
         if t["type"] == "number":
             consume("number")
             return {"type": "NumberLiteral", "value": t["value"]}

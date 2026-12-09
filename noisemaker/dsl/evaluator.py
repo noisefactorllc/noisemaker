@@ -1,6 +1,9 @@
 import enum
+import math
 
 from .builtins import defaultContext
+
+MAX_LIST_REPEAT_LENGTH = 1_000_000
 
 
 def _has_function(v):
@@ -33,6 +36,17 @@ def _apply_unary(val, op):
     raise ValueError(f"Unknown operator {op}")
 
 
+def _repeat_list(values, count):
+    if isinstance(count, float) and not math.isfinite(count):
+        raise ValueError("List repeat count must be finite")
+    repeats = int(count)
+    if repeats <= 0 or not values:
+        return []
+    if repeats > MAX_LIST_REPEAT_LENGTH // len(values):
+        raise ValueError(f"List repeat result exceeds maximum length {MAX_LIST_REPEAT_LENGTH}")
+    return values * repeats
+
+
 def _apply_binary(l, r, op):
     if op == "+":
         if isinstance(l, list) and isinstance(r, list):
@@ -44,6 +58,8 @@ def _apply_binary(l, r, op):
         return l + r
     if op == "-":
         if isinstance(l, list) and isinstance(r, list):
+            if len(l) != len(r):
+                raise ValueError("List subtraction requires matching lengths")
             return [n - r[i] for i, n in enumerate(l)]
         if isinstance(l, list) and isinstance(r, (int, float)):
             return [n - r for n in l]
@@ -52,17 +68,13 @@ def _apply_binary(l, r, op):
         return l - r
     if op == "*":
         if isinstance(l, list) and isinstance(r, list):
+            if len(l) != len(r):
+                raise ValueError("List multiplication requires matching lengths")
             return [n * r[i] for i, n in enumerate(l)]
         if isinstance(l, list) and isinstance(r, (int, float)):
-            out = []
-            for _ in range(int(r)):
-                out.extend(l)
-            return out
+            return _repeat_list(l, r)
         if isinstance(l, (int, float)) and isinstance(r, list):
-            out = []
-            for _ in range(int(l)):
-                out.extend(r)
-            return out
+            return _repeat_list(r, l)
         return l * r
     if op == "/":
         if isinstance(l, list) and isinstance(r, (int, float)):
@@ -96,8 +108,8 @@ def _eval_node(node, ctx):
             return operations[name]
         if name in surfaces:
             return surfaces[name]
-        if enums and hasattr(enums, name):
-            return getattr(enums, name)
+        if enums and not name.startswith("_"):
+            return getattr(enums, name, name)
         return name
     if t == "MemberExpr":
         obj = node["object"]
@@ -109,6 +121,8 @@ def _eval_node(node, ctx):
         obj_val = _eval_node(obj, ctx)
         if isinstance(obj_val, dict):
             return obj_val.get(prop)
+        if prop.startswith("_"):
+            return None
         return getattr(obj_val, prop, None)
     if t == "ArrayExpr":
         return [_eval_node(el, ctx) for el in node["elements"]]
@@ -132,11 +146,12 @@ def _eval_node(node, ctx):
         return _apply_binary(l, r, op)
     if t == "TernaryExpr":
         test = _eval_node(node["test"], ctx)
+        if not _has_function(test):
+            branch = "consequent" if test else "alternate"
+            return _eval_node(node[branch], ctx)
         consequent = _eval_node(node["consequent"], ctx)
         alternate = _eval_node(node["alternate"], ctx)
-        if _has_function(test) or _has_function(consequent) or _has_function(alternate):
-            return lambda settings: (_resolve_value(consequent, settings) if _resolve_value(test, settings) else _resolve_value(alternate, settings))
-        return _eval_node(node["consequent"], ctx) if test else _eval_node(node["alternate"], ctx)
+        return lambda settings: (_resolve_value(consequent, settings) if _resolve_value(test, settings) else _resolve_value(alternate, settings))
     if t == "CallExpr":
         return _eval_call(node, ctx)
     raise ValueError(f"Unsupported node type: {t}")

@@ -1,7 +1,59 @@
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
+
+from noisemaker.dsl.evaluator import evaluate
+from noisemaker.dsl.parser import PRESET_KEYS, parse
 from noisemaker.dsl.tokenizer import tokenize
-from noisemaker.dsl.parser import parse, PRESET_KEYS
+
+
+@pytest.mark.parametrize("source", ["effect(", "effect(1,", "1 +", "-", "(", "1 ? 2 :"])
+def test_truncated_input_reports_end_of_file(source):
+    with pytest.raises(ValueError, match="^Unexpected token: EOF$"):
+        parse(tokenize(source))
+
+
+@pytest.mark.parametrize(("condition", "expected"), [(True, 1), (False, 2)])
+def test_static_ternary_evaluates_only_the_selected_branch(condition, expected):
+    calls = []
+
+    def choose():
+        calls.append("choose")
+        return condition
+
+    def record(value):
+        calls.append(value)
+        return value
+
+    ast = parse(tokenize("choose() ? record(1) : record(2)"))
+    assert evaluate(ast, {"operations": {"choose": choose, "record": record}}) == expected
+    assert calls == ["choose", expected]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [("_hidden", "_hidden"), ("sample._hidden", None), ("public", "fixture"), ("sample.public", "fixture")],
+)
+def test_private_attributes_do_not_participate_in_dsl_resolution(source, expected):
+    sample = SimpleNamespace(public="fixture", _hidden="internal fixture value")
+    context = {"enums": SimpleNamespace(public=sample.public, _hidden=sample._hidden, sample=sample)}
+
+    assert evaluate(parse(tokenize(source)), context) == expected
+
+
+@pytest.mark.parametrize("operator", ["-", "*"])
+@pytest.mark.parametrize(("left", "right"), [("[1, 2]", "[3]"), ("[1]", "[2, 3]")])
+def test_elementwise_list_arithmetic_requires_matching_lengths(operator, left, right):
+    with pytest.raises(ValueError, match="requires matching lengths"):
+        evaluate(parse(tokenize(f"{left} {operator} {right}")))
+
+
+@pytest.mark.parametrize("source", ["[1] * repetitions()", "repetitions() * [1]"])
+@pytest.mark.parametrize(("count", "error"), [(float("inf"), "must be finite"), (1_000_001, "exceeds maximum")])
+def test_list_repetition_validates_counts(source, count, error):
+    with pytest.raises(ValueError, match=error):
+        evaluate(parse(tokenize(source)), {"operations": {"repetitions": lambda: count}})
 
 
 def test_presets_dsl_parses():
