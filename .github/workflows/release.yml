@@ -26,24 +26,26 @@ jobs:
     # This gate guards a future 2.x stable release tag. No current path creates
     # a tag it runs for: prerelease tags (v*-pre.*) start no run of this
     # workflow. It refuses a release whose commit has no passed shaders-2x.yml
-    # run on 2.x, from a push or a dispatch, and waits, bounded, for a run that
-    # is still finishing.
+    # prerelease-mode dispatch run on 2.x at exactly that commit, which is the
+    # only run that holds every prerelease gate, and waits, bounded, for such a
+    # run that is still finishing.
     - name: Require a passed shaders-2x.yml run on 2.x for the release commit
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
         sha=$(git rev-parse "$GITHUB_SHA^{commit}")
+        title="Shaders 2.x prerelease @ $sha"
         deadline=$((SECONDS + 600))
         while :; do
           runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/shaders-2x.yml/runs?head_sha=$sha&per_page=50" \
-            --jq '[.workflow_runs[] | select(.head_branch == "2.x" and (.event == "push" or .event == "workflow_dispatch")) | {status, conclusion}]')
-          if [ "$(jq '[.[] | select(.conclusion == "success")] | length' <<<"$runs")" -gt 0 ]; then
-            echo "shaders-2x.yml passed on 2.x for $sha"
+            --jq '[.workflow_runs[] | select(.head_branch == "2.x" and .event == "workflow_dispatch") | {status, conclusion, title: .display_title}]')
+          if [ "$(jq --arg t "$title" '[.[] | select(.title == $t and .conclusion == "success")] | length' <<<"$runs")" -gt 0 ]; then
+            echo "shaders-2x.yml passed a prerelease run on 2.x for $sha"
             exit 0
           fi
-          if [ "$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")" -eq 0 ]; then
-            echo "::error::No passed shaders-2x.yml run on 2.x for $sha. A release needs shaders-2x.yml to pass on that commit first."
+          if [ "$(jq --arg t "$title" '[.[] | select(.title == $t and .status != "completed")] | length' <<<"$runs")" -eq 0 ]; then
+            echo "::error::No passed shaders-2x.yml run on 2.x for $sha. A release needs a passed prerelease-mode run of shaders-2x.yml at that exact commit first."
             exit 1
           fi
           if [ "$SECONDS" -ge "$deadline" ]; then

@@ -1,10 +1,23 @@
-# The 2.x line's shader workflow. A push to 2.x runs every test and builds the
-# bundle and the documentation as artifacts; it publishes nothing. Only a manual
-# dispatch for a named SHA publishes, as a prerelease (2.0.0-pre.N) with no
-# rolling alias, through the library release's prerelease line.
+# The 2.x line's shader workflow, in two tiers. It publishes nothing except a
+# prerelease.
+#
+# A push runs the quick tier on every commit: the CPU suites, a software WebGL2
+# compile check and the documentation build. No push run shares a concurrency
+# group, so no push run replaces another. When the quick tier passes, the push
+# starts a deep run for the head of 2.x, unless a deep run is already waiting or
+# running; that run's chain covers the push.
+#
+# A dispatch runs every test at the named SHA. In mode deep it is the batched
+# GPU tier: its last job records the commits it covers and, if 2.x has moved,
+# dispatches the next deep run for the new head. In mode prerelease (the
+# default) it also runs the full prerelease gates, and then publishes that SHA
+# as a prerelease (2.0.0-pre.N) with no rolling alias, through the library
+# release's prerelease line.
 #
 #   gh workflow run shaders-2x.yml --ref 2.x -f sha=<the head of 2.x>
+#   gh workflow run shaders-2x.yml --ref 2.x -f mode=deep -f sha=<a 2.x commit>
 name: Shaders 2.x
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Shaders 2.x {0} @ {1}', inputs.mode, inputs.sha) || format('Shaders 2.x push @ {0}', github.sha) }}
 
 on:
   push:
@@ -26,15 +39,26 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: 'The 2.x commit to publish as a prerelease. It must be the head of 2.x, the commit this run checks out'
+        description: 'The 2.x commit this run checks out. A prerelease requires it to be the head of 2.x'
         required: true
         type: string
+      mode:
+        description: 'prerelease publishes the SHA after every gate; deep runs the GPU tier for it and chains to the newer head'
+        required: true
+        type: choice
+        default: prerelease
+        options:
+          - prerelease
+          - deep
 
 permissions:
   contents: read
 
+# A push run's group is its own commit, so pushes never wait on or replace one
+# another. Dispatches queue per mode; a deep run starts only when no other deep
+# run is waiting or running, so no waiting run is replaced.
 concurrency:
-  group: shaders-2x-${{ github.event_name }}-${{ github.ref }}
+  group: ${{ github.event_name == 'workflow_dispatch' && format('shaders-2x-dispatch-{0}', inputs.mode) || format('shaders-2x-push-{0}', github.sha) }}
   cancel-in-progress: false
 
 jobs:
@@ -47,6 +71,7 @@ jobs:
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       with:
+        ref: ${{ inputs.sha || github.sha }}
         fetch-depth: 0
 
     # vendor/shade-mcp/ is test tooling and docs/ is not in the bundle. A push
@@ -98,8 +123,10 @@ jobs:
     - name: Install Playwright browsers
       run: npx playwright install chromium
 
-    - name: Run shader compile and render test
-      run: npm run test:shaders:render:webgl2
+    # The quick tier's compile check: one effect compiled and rendered on
+    # software WebGL2. The full compile and render suite runs in the deep tier.
+    - name: Compile and render a shader on software WebGL2
+      run: node shaders/tests/test-harness.js --effects synth/noise --backend webgl2
 
     - name: Run shader structure tests
       run: npm run test:shaders:structure
@@ -107,12 +134,37 @@ jobs:
     - name: Run effect string catalog tests
       run: npm run test:shaders:i18n
 
+  # The full software WebGL2 compile and render suite, for dispatches only.
+  render:
+    name: Shader compile and render tests
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      with:
+        ref: ${{ inputs.sha }}
+
+    - name: Set up Node.js
+      uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      with:
+        node-version: '22'
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm install --include=dev
+
+    - name: Install Playwright browsers
+      run: npx playwright install chromium
+
+    - name: Run shader compile and render test
+      run: npm run test:shaders:render:webgl2
+
   # The WebGL2/WebGPU suites need a real GPU. They run on the self-hosted Apple
-  # Silicon runner in the noisemaker-gpu runner group, for 2.x pushes and
-  # dispatches only.
+  # Silicon runner in the noisemaker-gpu runner group, for 2.x dispatches only.
   gpu:
     name: GPU tests
-    if: github.ref == 'refs/heads/2.x'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x'
     runs-on:
       group: noisemaker-gpu
       labels: [noisemaker-gpu]
@@ -123,6 +175,7 @@ jobs:
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       with:
+        ref: ${{ inputs.sha }}
         persist-credentials: false
         fetch-depth: 0
 
@@ -171,12 +224,12 @@ jobs:
     - name: Verify 1.x shaders pragma parity on both GPU backends
       run: npm run test:shaders:pragma:gpu:push
 
-  # Full 1.x shaders pragma parity corpus across both GPU backends. Runs on
-  # manual dispatch (the prerelease exit gate) with its own timeout so push
-  # GPU runs stay within the bounded push-gate budget.
+  # Full 1.x shaders pragma parity corpus across both GPU backends. Runs on a
+  # prerelease dispatch (the prerelease exit gate) with its own timeout, so
+  # deep runs stay within the bounded GPU budget.
   gpu-pragma-p3:
     name: Full 1.x shaders pragma parity
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'prerelease'
     runs-on:
       group: noisemaker-gpu
       labels: [noisemaker-gpu]
@@ -187,6 +240,7 @@ jobs:
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       with:
+        ref: ${{ inputs.sha }}
         persist-credentials: false
 
     # No hosted npm cache: the runner keeps ~/.npm on its own disk.
@@ -207,7 +261,7 @@ jobs:
 
   gpu-linux:
     name: Linux GPU tests
-    if: github.ref == 'refs/heads/2.x'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x'
     runs-on:
       group: noisemaker-linux-gpu
       labels: [noisemaker-linux-gpu]
@@ -220,6 +274,7 @@ jobs:
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       with:
+        ref: ${{ inputs.sha }}
         persist-credentials: false
 
     - name: Set up Node.js
@@ -242,11 +297,13 @@ jobs:
   bundle:
     name: Bundle shaders
     runs-on: ubuntu-latest
-    needs: [test, gpu, gpu-linux]
-    if: needs.test.outputs.ships == 'true'
+    needs: [test, render, gpu, gpu-linux]
+    if: github.event_name == 'workflow_dispatch' && needs.test.outputs.ships == 'true'
 
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      with:
+        ref: ${{ inputs.sha }}
 
     - name: Set up Node.js
       uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
@@ -289,15 +346,16 @@ jobs:
       group: noisemaker-gpu
       labels: [noisemaker-gpu]
     needs: bundle
-    # Like the gpu job, for 2.x pushes and dispatches only.
-    if: github.ref == 'refs/heads/2.x'
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 120 || 20 }}
+    # Like the gpu job, for 2.x dispatches only.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x'
+    timeout-minutes: ${{ inputs.mode == 'prerelease' && 120 || 20 }}
     permissions:
       contents: read
 
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       with:
+        ref: ${{ inputs.sha }}
         persist-credentials: false
         fetch-depth: 0
 
@@ -338,21 +396,21 @@ jobs:
       run: node --test --test-concurrency=1 shaders/tests/test_portable_catalog_bundle_render.mjs
 
     - name: Render the complete Portable catalog
-      if: github.event_name == 'workflow_dispatch'
+      if: inputs.mode == 'prerelease'
       env:
         NOISEMAKER_BUNDLES: ${{ runner.temp }}/bundles
         NOISEMAKER_PORTABLE_REPORT_DIR: ${{ runner.temp }}/portable-evidence
       run: node --test --test-concurrency=1 shaders/tests/test_portable_full_catalog.mjs
 
     - name: Qualify every supported Portable delivery pairing
-      if: github.event_name == 'workflow_dispatch'
+      if: inputs.mode == 'prerelease'
       env:
         NOISEMAKER_BUNDLES: ${{ runner.temp }}/bundles
         NOISEMAKER_PORTABLE_REPORT_DIR: ${{ runner.temp }}/portable-evidence
       run: node --test --test-concurrency=1 shaders/tests/test_portable_delivery_matrix.mjs
 
     - name: Upload Portable rendering evidence
-      if: always() && github.event_name == 'workflow_dispatch'
+      if: always() && inputs.mode == 'prerelease'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
         name: portable-rendering-evidence
@@ -368,6 +426,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      with:
+        ref: ${{ inputs.sha || github.sha }}
 
     - name: Set up Python
       uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
@@ -402,12 +462,13 @@ jobs:
         retention-days: 7
 
   # Publishes the prerelease of exactly the SHA that the dispatch names. It runs
-  # only for a manual dispatch, so no push publishes.
+  # only for a manual dispatch in mode prerelease, so no push or deep run
+  # publishes.
   prerelease:
     name: Dispatch the prerelease
     runs-on: ubuntu-latest
     needs: [bundle, gpu-bundles, gpu-pragma-p3, docs]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'prerelease'
     permissions: {}
 
     steps:
@@ -461,3 +522,106 @@ jobs:
           -f sha=${{ github.sha }} \
           -f line=prerelease
         echo "Dispatched the prerelease of noisemaker @ ${{ github.sha }}"
+
+  # When the quick tier passes on a 2.x push, start a deep run for the head of
+  # 2.x, unless a deep run is already waiting or running: that run's chain
+  # covers this commit.
+  deep-kick:
+    name: Start the deep tier
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/2.x'
+    permissions:
+      actions: write
+
+    steps:
+    - name: Dispatch a deep run unless one is waiting or running
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        active=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
+            --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.display_title)"' \
+          | awk -v self="${GITHUB_RUN_ID}" '$1 != self && $2 == "Shaders" && $3 == "2.x" && $4 == "deep" { n++ } END { print n + 0 }')
+        if [ "$active" -gt 0 ]; then
+          echo "A deep run is waiting or running; its chain covers ${GITHUB_SHA}."
+          exit 0
+        fi
+        head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/2.x | cut -f1)
+        gh workflow run shaders-2x.yml --repo "$GITHUB_REPOSITORY" --ref 2.x -f mode=deep -f sha="$head"
+        echo "Dispatched a deep run for ${head}."
+
+  # The last job of a deep run, whatever the other jobs concluded. It records
+  # the commits the run covers, as the suspect range when the run failed. Then,
+  # if 2.x has moved past the run's SHA and no other deep run is waiting or
+  # running, it dispatches the next deep run for the new head. When 2.x has not
+  # moved, the chain stops.
+  chain:
+    name: Chain the deep tier
+    runs-on: ubuntu-latest
+    needs: [test, render, gpu, gpu-linux, bundle, gpu-bundles, docs]
+    if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'deep'
+    permissions:
+      contents: read
+      actions: write
+
+    steps:
+    - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      with:
+        ref: ${{ inputs.sha }}
+        persist-credentials: false
+        fetch-depth: 0
+
+    - name: Record the commits this deep run covers
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SHA: ${{ inputs.sha }}
+        FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+      run: |
+        set -euo pipefail
+        last=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&status=success&per_page=100" \
+            --jq '.workflow_runs[].display_title' \
+          | grep -E '^Shaders 2\.x (deep|prerelease) @ [0-9a-f]{40}$' | head -n 1 | awk '{ print $NF }' || true)
+        if [ "$FAILED" = true ]; then
+          title="Suspect range: this deep run failed"
+        else
+          title="Commits this deep run covers"
+        fi
+        {
+          echo "## ${title}"
+          echo
+          if [ -n "$last" ] && git merge-base --is-ancestor "$last" "$SHA" 2>/dev/null; then
+            echo "From the last passed deep or prerelease run, at ${last}, to ${SHA}:"
+            echo
+            echo '```'
+            git log --oneline "${last}..${SHA}"
+            echo '```'
+          else
+            echo "No passed deep or prerelease run is an ancestor of ${SHA}. This run covers ${SHA} and the history before it."
+            echo
+            echo '```'
+            git log --oneline -1 "$SHA"
+            echo '```'
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Dispatch the next deep run if 2.x has moved
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SHA: ${{ inputs.sha }}
+      run: |
+        set -euo pipefail
+        head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/2.x | cut -f1)
+        if [ "$head" = "$SHA" ]; then
+          echo "2.x is still at ${SHA}; the chain stops."
+          exit 0
+        fi
+        active=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&per_page=100" \
+            --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.display_title)"' \
+          | awk -v self="${GITHUB_RUN_ID}" '$1 != self && $2 == "Shaders" && $3 == "2.x" && $4 == "deep" { n++ } END { print n + 0 }')
+        if [ "$active" -gt 0 ]; then
+          echo "Another deep run is waiting or running; it carries the chain."
+          exit 0
+        fi
+        gh workflow run shaders-2x.yml --repo "$GITHUB_REPOSITORY" --ref 2.x -f mode=deep -f sha="$head"
+        echo "2.x moved from ${SHA} to ${head}; dispatched the next deep run."

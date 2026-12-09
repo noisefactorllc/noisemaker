@@ -71,7 +71,7 @@ test('every job that dispatches a release requires main, except the manual prere
       if (!RELEASE_REFERENCE.test(block)) continue
       dispatching.push(`${file}/${job}`)
       if (file === 'shaders-2x.yml' && job === 'prerelease') {
-        assert.match(block, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/, 'the prerelease runs only for a manual dispatch on 2.x')
+        assert.match(block, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'prerelease'\n/, 'the prerelease runs only for a manual prerelease dispatch on 2.x')
         assert.doesNotMatch(block, MAIN_ONLY)
       } else if (file === 'export-kits.yml' && job === 'dispatch-2x') {
         assert.match(block, /^ {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/m, 'the 2.x export-kit dispatch runs only for a manual dispatch on 2.x')
@@ -80,6 +80,9 @@ test('every job that dispatches a release requires main, except the manual prere
         assert.match(block, /-f series=2\.0/, 'the 2.x export-kit dispatch targets series 2.0 only')
         assert.match(block, /-f engine_version="\$ENGINE_VERSION"/, 'the 2.x export-kit dispatch passes an explicit 2.x engine version')
         assert.match(block, /actions\/workflows\/shaders-2x\.yml\/runs\?head_sha=/, 'the 2.x export-kit dispatch requires a passed shaders-2x.yml run for the commit')
+        assert.match(block, /select\(\.head_branch == "2\.x" and \.event == "workflow_dispatch"\)/, 'the kit gate reads dispatch runs only: a push run is the quick tier')
+        assert.match(block, /--arg d "Shaders 2\.x deep @ \$sha" --arg p "Shaders 2\.x prerelease @ \$sha"/, 'the kit gate needs a deep or prerelease run at exactly the kit commit')
+        assert.match(block, /select\(\(\.title == \$d or \.title == \$p\) and \.conclusion == "success"\)/)
       } else if (file === 'docs-site.yml' && job === 'dispatch-release') {
         // A 2.x push releases the 2.x docs, which the release puts under /2.x/.
         assert.match(block, /\n {4}if: github\.ref == 'refs\/heads\/main' \|\| github\.ref == 'refs\/heads\/2\.x'\n/, 'the docs dispatch runs only for main and 2.x')
@@ -118,7 +121,14 @@ test('the workflows read only the known secrets, each by its name', () => {
     const text = workflowFile(file)
     assert.doesNotMatch(text, /toJSON\(\s*secrets\s*\)|\bsecrets\s*\[|\bsecrets\s*\.\s*\*|\bsecrets\s*:\s*inherit/i, `${file} must name each secret it reads`)
     assert.doesNotMatch(text, /(?:^|[\s[{,])[&*][A-Za-z0-9_][\w.-]*(?=[\s\]},]|$)/m, `${file} uses no YAML anchor or alias, so each job is read as written`)
-    assert.doesNotMatch(text, /\bactions\s*:\s*write\b|permission-actions\s*:\s*write/, `${file} cannot dispatch a workflow with its own token`)
+    assert.doesNotMatch(text, /permission-actions\s*:\s*write/, `${file} cannot dispatch a workflow with a minted token`)
+    // A workflow's own token may dispatch only the deep tier of shaders-2x.yml,
+    // from its two chaining jobs (see the tier test below).
+    assert.doesNotMatch(text.slice(0, text.indexOf('\njobs:\n')), /\bactions\s*:\s*write\b/, `${file} grants no workflow-wide actions: write`)
+    for (const job of jobNames(text)) {
+      if (!/\bactions\s*:\s*write\b/.test(jobBlock(text, job))) continue
+      assert.ok(file === 'shaders-2x.yml' && ['chain', 'deep-kick'].includes(job), `${file}/${job} cannot dispatch a workflow with its own token`)
+    }
     for (const [, name] of text.matchAll(/\bsecrets\s*\.\s*([A-Za-z0-9_]+)/gi)) assert.ok(SECRETS.includes(name.toUpperCase()), `${file} reads secrets.${name}, which is not on the list`)
   }
 })
@@ -140,17 +150,20 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   assert.match(push, /\n {6}- '\.github\/workflows\/\*\*'(\n|$)/)
   assert.match(text, /\n {2}workflow_dispatch:\n {4}inputs:\n {6}sha:\n/)
   assert.deepEqual([...(text.match(/\non:\n([\s\S]*?)\npermissions:/)?.[1] ?? '').matchAll(/^ {2}([a-z_]+):$/gm)].map(match => match[1]), ['push', 'workflow_dispatch'])
-  // Top-level concurrency replaces queued waiting runs for the same event and
-  // ref while letting an in-progress run finish and keeping manual prerelease
-  // dispatches separate from pushes.
+  // A push run's concurrency group is its own commit, so no push run waits on
+  // or replaces another. Dispatches queue per mode. No run is ever cancelled.
   const header = text.slice(0, text.indexOf('\njobs:\n'))
   const concurrency = header.match(/(?:^|\n)concurrency:\n((?: {2}[^\n]*(?:\n|$))+)/)?.[1] ?? ''
-  assert.match(concurrency, /^ {2}group: shaders-2x-\$\{\{ github\.event_name \}\}-\$\{\{ github\.ref \}\}$/m,
-    'shaders-2x.yml must declare top-level concurrency group keyed by event_name and ref')
+  assert.match(concurrency, /^ {2}group: \$\{\{ github\.event_name == 'workflow_dispatch' && format\('shaders-2x-dispatch-\{0\}', inputs\.mode\) \|\| format\('shaders-2x-push-\{0\}', github\.sha\) \}\}$/m,
+    'shaders-2x.yml keys push runs by their commit and dispatches by mode')
   assert.match(concurrency, /^ {2}cancel-in-progress: false$/m,
-    'shaders-2x.yml must set cancel-in-progress: false so running runs finish and waiting runs are replaced')
+    'shaders-2x.yml must set cancel-in-progress: false so running runs finish')
   assert.doesNotMatch(text.slice(text.indexOf('\njobs:\n')), /^ {4}concurrency:/m,
     'shaders-2x.yml concurrency must stay workflow-level without job-level overrides')
+  assert.match(header, /\nrun-name: \$\{\{ github\.event_name == 'workflow_dispatch' && format\('Shaders 2\.x \{0\} @ \{1\}', inputs\.mode, inputs\.sha\) \|\| format\('Shaders 2\.x push @ \{0\}', github\.sha\) \}\}\n/,
+    'the run name records the mode and the SHA, which the gates and the chain read')
+  assert.match(text, /\n {6}mode:\n[\s\S]*?\n {8}type: choice\n {8}default: prerelease\n {8}options:\n {10}- prerelease\n {10}- deep\n/,
+    'the dispatch mode is prerelease by default, or deep')
   assert.doesNotMatch(text, /STATIC_SITE_RELEASE_WORKFLOW|EXPORT_KIT_RELEASE_WORKFLOW|QUEUE_REPOSITORY|-f site=|\/dispatches\b/,
     'shaders-2x.yml dispatches no site, docs, export-kit or downstream release')
   const prerelease = jobBlock(text, 'prerelease')
@@ -160,7 +173,7 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   assert.match(jobBlock(text, 'bundle'), /\n {6}run: node --test shaders\/tests\/test_portable_bundle_compat\.mjs\n/)
   const gpuBundles = jobBlock(text, 'gpu-bundles')
   assert.match(gpuBundles, /\n {4}needs: bundle\n/)
-  assert.match(gpuBundles, /\n {4}if: github\.ref == 'refs\/heads\/2\.x'\n/, 'gpu-bundles runs for 2.x only, as the gpu job does')
+  assert.match(gpuBundles, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/, 'gpu-bundles runs for 2.x dispatches only, as the gpu job does')
   assert.match(gpuBundles, /\n {6}group: noisemaker-gpu\n/)
   assert.match(gpuBundles, /\n {8}name: noisemaker-shaders\n/)
   for (const backend of ['webgl2', 'webgpu']) {
@@ -175,20 +188,20 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   assert.match(gpuBundles, /name: portable-rendering-evidence/)
   assert.match(gpuBundles, /path: \$\{\{ runner\.temp \}\}\/portable-evidence/)
   assert.match(gpuBundles, /if-no-files-found: error/)
-  assert.match(gpuBundles, /timeout-minutes: \$\{\{ github\.event_name == 'workflow_dispatch' && 120 \|\| 20 \}\}/)
+  assert.match(gpuBundles, /timeout-minutes: \$\{\{ inputs\.mode == 'prerelease' && 120 \|\| 20 \}\}/)
   for (const name of ['Render the complete Portable catalog', 'Qualify every supported Portable delivery pairing']) {
     const step = gpuBundles.slice(gpuBundles.indexOf(`    - name: ${name}`)).split(/\n {4}- /)[0]
-    assert.match(step, /if: github\.event_name == 'workflow_dispatch'/, `${name} is a dispatch gate`)
+    assert.match(step, /if: inputs\.mode == 'prerelease'/, `${name} is a prerelease gate`)
   }
   const upload = gpuBundles.slice(gpuBundles.indexOf('    - name: Upload Portable rendering evidence'))
-  assert.match(upload, /if: always\(\) && github\.event_name == 'workflow_dispatch'/)
+  assert.match(upload, /if: always\(\) && inputs\.mode == 'prerelease'/)
   for (const backend of ['webgl2', 'webgpu']) {
     const pin = gpuBundles.split(/\n {4}- /).find(step => step.includes(`--backend ${backend}`))
     assert.ok(pin, `${backend}: the bundle pin step exists`)
-    assert.doesNotMatch(pin, /^ {6}if:/m, `${backend}: bundle pins run on pushes and dispatches`)
+    assert.doesNotMatch(pin, /^ {6}if:/m, `${backend}: bundle pins run in deep and prerelease runs`)
   }
   const fast = gpuBundles.slice(gpuBundles.indexOf('    - name: Check presented-frame bundle evidence')).split(/\n {4}- /)[0]
-  assert.doesNotMatch(fast, /^ {6}if:/m, 'the fast bundle evidence runs on pushes and dispatches')
+  assert.doesNotMatch(fast, /^ {6}if:/m, 'the fast bundle evidence runs in deep and prerelease runs')
   assert.match(prerelease, /\[ "\$NAMED" != "\$GITHUB_SHA" \]/, 'the prerelease refuses a SHA other than the one the run checked out')
   assert.match(prerelease, /refs\/heads\/2\.x \| cut -f1\)\n[\s\S]*\[ "\$head" != "\$GITHUB_SHA" \]/, 'the prerelease refuses a SHA that is not the head of 2.x')
   assert.match(prerelease, /-f line=prerelease/)
@@ -197,7 +210,7 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
 test('shaders-2x.yml keeps every main shader test across its CPU and GPU jobs', () => {
   const main = workflow('shaders'), line = workflow('shaders-2x')
   for (const job of ['test', 'gpu']) {
-    const targets = job === 'gpu' ? ['gpu', 'gpu-linux'] : ['test']
+    const targets = job === 'gpu' ? ['gpu', 'gpu-linux'] : ['test', 'render']
     const ours = targets.flatMap(name => stepNames(jobBlock(line, name)))
     for (const name of stepNames(jobBlock(main, job))) assert.ok(ours.includes(name), `shaders-2x/${job} must run "${name}"`)
     for (const target of targets) {
@@ -209,7 +222,7 @@ test('shaders-2x.yml keeps every main shader test across its CPU and GPU jobs', 
   assert.match(pragmaStep, /^ {6}run: npm run test:shaders:pragma:gpu:push$/m)
   assert.doesNotMatch(pragmaStep, /^ {6}(if|continue-on-error):/m)
   const pragmaFull = jobBlock(line, 'gpu-pragma-p3')
-  assert.match(pragmaFull, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/)
+  assert.match(pragmaFull, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'prerelease'\n/)
   assert.match(pragmaFull, /\n {6}group: noisemaker-gpu\n/)
   assert.match(pragmaFull, /\n {6}labels: \[noisemaker-gpu\]\n/)
   assert.match(pragmaFull, /\n {4}timeout-minutes: 90\n/)
@@ -221,7 +234,7 @@ test('shaders-2x.yml keeps every main shader test across its CPU and GPU jobs', 
 
 test('Linux runs the shared GPU contracts while device-specific pins stay on the existing runner', () => {
   const line = workflow('shaders-2x'), linux = jobBlock(line, 'gpu-linux'), apple = jobBlock(line, 'gpu')
-  assert.match(linux, /\n {4}if: github\.ref == 'refs\/heads\/2\.x'\n/)
+  assert.match(linux, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/)
   assert.match(linux, /\n {6}group: noisemaker-linux-gpu\n/)
   assert.match(linux, /\n {6}labels: \[noisemaker-linux-gpu\]\n/)
   assert.match(linux, /\n {6}NOISEMAKER_TEST_GPU: nvidia\n/)
@@ -237,7 +250,116 @@ test('Linux runs the shared GPU contracts while device-specific pins stay on the
     assert.match(apple, command, `${suite} keeps its current hardware`)
     assert.doesNotMatch(linux, command)
   }
-  assert.match(jobBlock(line, 'bundle'), /\n {4}needs: \[test, gpu, gpu-linux\]\n/)
+  assert.match(jobBlock(line, 'bundle'), /\n {4}needs: \[test, render, gpu, gpu-linux\]\n/)
+})
+
+// The two tiers of shaders-2x.yml. A push runs the quick tier and starts the
+// deep tier; GPU jobs run only in dispatch runs. The kick and the chain are the
+// only jobs that dispatch, and their dispatch scripts run here with stand-ins
+// for git and gh.
+const stepScript = (block, name) => {
+  const step = block.match(new RegExp(`\\n {4}- name: ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n([\\s\\S]*?)(?=\\n {4}- |$)`))?.[1] ?? ''
+  const lines = step.split('\n'), start = lines.findIndex(line => /^ {6}run: \|$/.test(line))
+  return start < 0 ? '' : lines.slice(start + 1).filter(line => line.startsWith('        ') || line === '').map(line => line.slice(8)).join('\n')
+}
+const runDispatchScript = (t, script, { head, active = [], env = {} }) => {
+  const dir = mkdtempSync(join(tmpdir(), 'deep-tier-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const tool = (name, body) => { writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`); chmodSync(join(dir, name), 0o755) }
+  // git: answers ls-remote for 2.x with the fixture head. gh: answers the run
+  // listing with the fixture's unfinished runs, already in the "id title" form
+  // that the step's --jq program prints, and records every call.
+  tool('git', '[ "$1" = ls-remote ] && [ "$3" = refs/heads/2.x ] && { printf \'%s\\trefs/heads/2.x\\n\' "$STUB_HEAD"; exit 0; }\nexit 2')
+  tool('gh', 'echo "$*" >> "$STUB_DIR/calls"\n[ "$1" = api ] && { cat "$STUB_DIR/active"; exit 0; }\n[ "$1" = workflow ] && [ "$2" = run ] && exit 0\nexit 2')
+  writeFileSync(join(dir, 'active'), active.map(([id, title]) => `${id} ${title}\n`).join(''))
+  writeFileSync(join(dir, 'calls'), '')
+  const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', timeout: 20000,
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, STUB_DIR: dir, STUB_HEAD: head, GITHUB_REPOSITORY: 'owner/repository',
+      GITHUB_RUN_ID: '500', GITHUB_SHA: 'f'.repeat(40), GH_TOKEN: 'token', ...env } })
+  const calls = readFileSync(join(dir, 'calls'), 'utf8').split('\n').filter(Boolean)
+  return { ...result, why: `${result.stdout}${result.stderr}`, dispatches: calls.filter(call => call.startsWith('workflow run')) }
+}
+
+test('shaders-2x.yml runs a quick tier on every push and the GPU tier only in dispatch runs, and cancels no run', () => {
+  const line = workflow('shaders-2x')
+  const condition = job => jobBlock(line, job).match(/^ {4}if: ([^\n]*)/m)?.[1] ?? ''
+  const pushJobs = jobNames(line).filter(job => !/github\.event_name == 'workflow_dispatch'/.test(condition(job)))
+  assert.deepEqual(pushJobs.sort(), ['deep-kick', 'docs', 'test'], 'a push runs the quick tier and the kick, and no GPU job')
+  for (const job of jobNames(line)) {
+    if (/\n {6}group: noisemaker-/.test(jobBlock(line, job))) {
+      assert.match(condition(job), /github\.event_name == 'workflow_dispatch'/, `${job} runs on a GPU runner, so only in dispatch runs`)
+    }
+  }
+  for (const job of ['test', 'docs']) assert.match(jobBlock(line, job), /\n {4}runs-on: ubuntu-latest\n/, `${job} runs on a hosted runner`)
+  for (const file of workflowFiles()) {
+    assert.doesNotMatch(workflowFile(file), /cancel-in-progress:\s*true/, `${file} never cancels a run`)
+  }
+  assert.doesNotMatch(line, /\bschedule:/, 'the deep tier runs from pushes and its chain, never on a schedule')
+  // Only the kick and the chain dispatch, and only the deep tier of this workflow.
+  const dispatchers = []
+  for (const file of workflowFiles()) {
+    for (const job of jobNames(workflowFile(file))) {
+      const block = jobBlock(workflowFile(file), job)
+      if (/gh workflow run shaders-2x\.yml/.test(block)) dispatchers.push(`${file}/${job}`)
+    }
+  }
+  assert.deepEqual(dispatchers.sort(), ['shaders-2x.yml/chain', 'shaders-2x.yml/deep-kick'])
+  for (const job of ['chain', 'deep-kick']) {
+    const block = jobBlock(line, job)
+    for (const call of block.match(/gh workflow run [^\n]*/g)) {
+      assert.equal(call, 'gh workflow run shaders-2x.yml --repo "$GITHUB_REPOSITORY" --ref 2.x -f mode=deep -f sha="$head"', `${job} dispatches only a deep run of the head`)
+    }
+    assert.match(block, /\n {4}permissions:\n(?: {6}contents: read\n)? {6}actions: write\n/, `${job} holds actions: write and nothing broader`)
+  }
+  const kick = jobBlock(line, 'deep-kick')
+  assert.match(kick, /\n {4}needs: test\n/, 'the kick waits for the quick tier to pass')
+  assert.match(kick, /\n {4}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/2\.x'\n/)
+  const chain = jobBlock(line, 'chain')
+  assert.match(chain, /\n {4}needs: \[test, render, gpu, gpu-linux, bundle, gpu-bundles, docs\]\n/, 'the chain follows every deep job')
+  assert.match(chain, /\n {4}if: always\(\) && github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'deep'\n/)
+  const summary = stepScript(chain, 'Record the commits this deep run covers')
+  assert.match(summary, /GITHUB_STEP_SUMMARY/, 'the chain writes the range the run covers')
+  assert.match(summary, /Suspect range/, 'a failed run labels its range as suspect')
+  assert.match(summary, /git log --oneline "\$\{last\}\.\.\$\{SHA\}"/)
+  for (const job of jobNames(line).filter(job => !['deep-kick', 'chain', 'prerelease'].includes(job))) {
+    for (const checkout of jobBlock(line, job).matchAll(/- uses: actions\/checkout@[^\n]*\n {6}with:\n {8}ref: ([^\n]*)/g)) {
+      assert.match(checkout[1], /^\$\{\{ inputs\.sha( \|\| github\.sha)? \}\}$/, `${job} checks out the dispatch's named SHA`)
+    }
+  }
+})
+
+test('the chain dispatches the next deep run only when 2.x has moved and no other deep run is active', t => {
+  const script = stepScript(jobBlock(workflow('shaders-2x'), 'chain'), 'Dispatch the next deep run if 2.x has moved')
+  assert.ok(script, 'the chain has its dispatch step')
+  const sha = 'a'.repeat(40), head = 'b'.repeat(40)
+  const stopped = runDispatchScript(t, script, { head: sha, env: { SHA: sha } })
+  assert.equal(stopped.status, 0, stopped.why)
+  assert.deepEqual(stopped.dispatches, [], 'an unchanged head stops the chain')
+  assert.match(stopped.stdout, /the chain stops/)
+  const moved = runDispatchScript(t, script, { head, env: { SHA: sha } })
+  assert.equal(moved.status, 0, moved.why)
+  assert.deepEqual(moved.dispatches, [`workflow run shaders-2x.yml --repo owner/repository --ref 2.x -f mode=deep -f sha=${head}`])
+  const self = runDispatchScript(t, script, { head, active: [['500', `Shaders 2.x deep @ ${sha}`]], env: { SHA: sha } })
+  assert.equal(self.dispatches.length, 1, 'the chain does not count its own run')
+  const busy = runDispatchScript(t, script, { head, active: [['7', `Shaders 2.x deep @ ${head}`]], env: { SHA: sha } })
+  assert.equal(busy.status, 0, busy.why)
+  assert.deepEqual(busy.dispatches, [], 'another deep run carries the chain')
+  const prerelease = runDispatchScript(t, script, { head, active: [['8', `Shaders 2.x prerelease @ ${head}`]], env: { SHA: sha } })
+  assert.equal(prerelease.dispatches.length, 1, 'a prerelease run is not a deep run')
+})
+
+test('the kick dispatches a deep run for the head of 2.x unless a deep run is waiting or running', t => {
+  const script = stepScript(jobBlock(workflow('shaders-2x'), 'deep-kick'), 'Dispatch a deep run unless one is waiting or running')
+  assert.ok(script, 'the kick has its dispatch step')
+  const head = 'c'.repeat(40)
+  const idle = runDispatchScript(t, script, { head })
+  assert.equal(idle.status, 0, idle.why)
+  assert.deepEqual(idle.dispatches, [`workflow run shaders-2x.yml --repo owner/repository --ref 2.x -f mode=deep -f sha=${head}`])
+  for (const status of ['queued', 'in_progress']) {
+    const busy = runDispatchScript(t, script, { head, active: [['9', `Shaders 2.x deep @ ${'d'.repeat(40)}`]] })
+    assert.equal(busy.status, 0, `${status}: ${busy.why}`)
+    assert.deepEqual(busy.dispatches, [], 'the active deep run\'s chain covers the push')
+  }
 })
 
 test('the 2.x release workflow skips prerelease tags, requires 2.x and never marks a Release Latest', () => {
@@ -256,8 +378,8 @@ test('dependabot merges only pull requests', () => {
   assert.match(jobBlock(workflow('dependabot-auto-merge'), 'auto-merge'), /workflow_run\.event == 'pull_request'/)
 })
 
-// The 2.x release gate: the verify-source step that requires a passed shaders-2x.yml run on 2.x for the release
-// commit, from a push or a dispatch.
+// The 2.x release gate: the verify-source step that requires a passed shaders-2x.yml prerelease-mode dispatch run
+// on 2.x at exactly the release commit. A push run is the quick tier, and a deep run skips the prerelease gates.
 // Its own script runs here with stand-ins for git, gh and jq, and a sleep that moves the shell's clock by its argument
 // at once. The shell's SECONDS is unset before the script runs, so the stand-in sleep is the only clock the gate
 // reads and the number of questions it asks does not depend on how fast the host runs.
@@ -327,10 +449,14 @@ if shape == '':
 elif shape == '[.workflow_runs[] | select(.head_branch == "main") | {status, conclusion}]':
     data = [{'status': run.get('status'), 'conclusion': run.get('conclusion')}
             for run in data.get('workflow_runs') or [] if run.get('head_branch') == 'main']
-elif shape == '[.workflow_runs[] | select(.head_branch == "2.x" and (.event == "push" or .event == "workflow_dispatch")) | {status, conclusion}]':
-    data = [{'status': run.get('status'), 'conclusion': run.get('conclusion')}
+elif shape == '[.workflow_runs[] | select(.head_branch == "2.x" and .event == "workflow_dispatch") | {status, conclusion, title: .display_title}]':
+    data = [{'status': run.get('status'), 'conclusion': run.get('conclusion'), 'title': run.get('display_title')}
             for run in data.get('workflow_runs') or []
-            if run.get('head_branch') == '2.x' and run.get('event') in ('push', 'workflow_dispatch')]
+            if run.get('head_branch') == '2.x' and run.get('event') == 'workflow_dispatch']
+elif shape == '[.[] | select(.title == $t and .conclusion == "success")] | length':
+    data = len([run for run in data if run.get('title') == named['t'] and run.get('conclusion') == 'success'])
+elif shape == '[.[] | select(.title == $t and .status != "completed")] | length':
+    data = len([run for run in data if run.get('title') == named['t'] and run.get('status') != 'completed'])
 elif shape == '[.[] | select(.conclusion == "success")] | length':
     data = len([run for run in data if run.get('conclusion') == 'success'])
 elif shape == '[.[] | select(.status != "completed")] | length':
@@ -366,7 +492,7 @@ jq --arg e "$event" '.workflow_runs |= map(select($e == "" or .event == $e)) | '
   return { ...result, why, sha, calls: readFileSync(calls, 'utf8').split('\n').filter(Boolean) }
 }
 
-test('a 2.x release needs a passed shaders-2x.yml run on 2.x for its commit, from a push or a dispatch, before any build job', t => {
+test('a 2.x release needs a passed shaders-2x.yml prerelease run on 2.x at its commit before any build job', t => {
   const text = workflow('release')
   const step = gateStep()
   assert.ok(gateScript(), 'verify-source must require a passed shaders-2x.yml run on 2.x')
@@ -376,23 +502,29 @@ test('a 2.x release needs a passed shaders-2x.yml run on 2.x for its commit, fro
   for (const job of ['build-js-bundles', 'build-standalone-linux', 'build-standalone-macos', 'build-standalone-windows', 'build-shader-bundle']) {
     assert.match(jobBlock(text, job), /needs:.*verify-source/, `release/${job} must wait for the gate`)
   }
-  const run = (head_branch, event, status, conclusion) => ({ head_branch, event, status, conclusion })
-  for (const event of ['push', 'workflow_dispatch']) {
-    const passed = runGate(t, [[run('2.x', event, 'completed', 'success')]])
-    assert.equal(passed.status, 0, `a passed ${event} run releases: ${passed.why}`)
-    assert.deepEqual(passed.calls, [`repos/owner/repository/actions/workflows/shaders-2x.yml/runs?head_sha=${passed.sha}&per_page=50`])
-  }
-  for (const [name, runs] of [['no run', []], ['a failed run', [run('2.x', 'push', 'completed', 'failure')]],
-    ['a passed run on another branch', [run('main', 'push', 'completed', 'success')]],
+  const sha = 'b'.repeat(40)
+  const run = (head_branch, event, status, conclusion, display_title = `Shaders 2.x prerelease @ ${sha}`) =>
+    ({ head_branch, event, status, conclusion, display_title })
+  const passed = runGate(t, [[run('2.x', 'workflow_dispatch', 'completed', 'success')]])
+  assert.equal(passed.status, 0, `a passed prerelease run releases: ${passed.why}`)
+  assert.deepEqual(passed.calls, [`repos/owner/repository/actions/workflows/shaders-2x.yml/runs?head_sha=${passed.sha}&per_page=50`])
+  for (const [name, runs] of [['no run', []], ['a failed prerelease run', [run('2.x', 'workflow_dispatch', 'completed', 'failure')]],
+    ['a passed push run, the quick tier', [run('2.x', 'push', 'completed', 'success', `Shaders 2.x push @ ${sha}`)]],
+    ['a passed deep run, which skips the prerelease gates', [run('2.x', 'workflow_dispatch', 'completed', 'success', `Shaders 2.x deep @ ${sha}`)]],
+    ['a passed prerelease run named for another commit', [run('2.x', 'workflow_dispatch', 'completed', 'success', `Shaders 2.x prerelease @ ${'c'.repeat(40)}`)]],
+    ['a passed run on another branch', [run('main', 'workflow_dispatch', 'completed', 'success')]],
     ['a passed run of another event', [run('2.x', 'pull_request', 'completed', 'success')]]]) {
     const refused = runGate(t, [runs])
     assert.equal(refused.status, 1, `${name} is refused: ${refused.why}`)
     assert.match(refused.stdout, /No passed shaders-2x\.yml run on 2\.x/, name)
   }
   const waited = runGate(t, [[run('2.x', 'workflow_dispatch', 'in_progress', null)], [run('2.x', 'workflow_dispatch', 'completed', 'success')]])
-  assert.equal(waited.status, 0, `a run still finishing is waited for: ${waited.why}`)
+  assert.equal(waited.status, 0, `a prerelease run still finishing is waited for: ${waited.why}`)
   assert.equal(waited.calls.length, 2)
-  const late = runGate(t, [[run('2.x', 'push', 'in_progress', null)]])
+  const notWaited = runGate(t, [[run('2.x', 'workflow_dispatch', 'in_progress', null, `Shaders 2.x deep @ ${sha}`)]])
+  assert.equal(notWaited.status, 1, `a deep run still finishing is not waited for: ${notWaited.why}`)
+  assert.equal(notWaited.calls.length, 1)
+  const late = runGate(t, [[run('2.x', 'workflow_dispatch', 'in_progress', null)]])
   assert.equal(late.status, 1, `a run that does not finish within the wait is refused: ${late.why}`)
   assert.match(late.stdout, /did not finish within the wait/)
   assert.equal(late.calls.length, 41, 'the gate asks every 15 seconds and gives up after 600')

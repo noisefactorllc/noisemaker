@@ -114,10 +114,12 @@ jobs:
         run: |
           set -euo pipefail
           sha=$(git rev-parse "$GITHUB_SHA^{commit}")
+          # A push run is the quick tier only. The GPU tier runs in deep and
+          # prerelease dispatch runs, so a kit needs one of those at this commit.
           runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/shaders-2x.yml/runs?head_sha=$sha&per_page=50" \
-            --jq '[.workflow_runs[] | select(.head_branch == "2.x" and (.event == "push" or .event == "workflow_dispatch")) | {status, conclusion}]')
-          if [ "$(jq '[.[] | select(.conclusion == "success")] | length' <<<"$runs")" -eq 0 ]; then
-            echo "::error::No passed shaders-2x.yml run on 2.x for $sha. Release 2.x kits only after shaders-2x.yml passes on that commit."
+            --jq '[.workflow_runs[] | select(.head_branch == "2.x" and .event == "workflow_dispatch") | {status, conclusion, title: .display_title}]')
+          if [ "$(jq --arg d "Shaders 2.x deep @ $sha" --arg p "Shaders 2.x prerelease @ $sha" '[.[] | select((.title == $d or .title == $p) and .conclusion == "success")] | length' <<<"$runs")" -eq 0 ]; then
+            echo "::error::No passed shaders-2x.yml deep or prerelease run on 2.x for $sha. Release 2.x kits only after a deep or prerelease run of shaders-2x.yml passes at that exact commit."
             exit 1
           fi
 
