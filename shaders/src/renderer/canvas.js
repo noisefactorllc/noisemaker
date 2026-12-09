@@ -84,13 +84,34 @@ export { MidiState, AudioState, MidiInputManager, AudioInputManager, ExternalInp
  * Check if a value represents an automation-controlled parameter
  * (oscillator, midi, audio) that should not be overwritten by UI values.
  */
-function isAutomationControlled(value) {
+function isAutomationControlled(value, seen = new Set()) {
     if (!value || typeof value !== 'object') return false
     // A vector with a bound component, such as vec3(0, osc(), 0).
-    if (Array.isArray(value)) return value.some(isAutomationControlled)
+    if (Array.isArray(value)) {
+        if (seen.has(value)) return false
+        seen.add(value)
+        try {
+            return value.some(item => isAutomationControlled(item, seen))
+        } finally {
+            seen.delete(value)
+        }
+    }
     if (value._varRef) return true
     const type = value.type || value._ast?.type
     return type === 'Oscillator' || type === 'Midi' || type === 'Audio'
+}
+
+function formatRecoveryError(err) {
+    if (err && typeof err === 'object') {
+        if (err.detail) return String(err.detail)
+        if (err.message) return String(err.message)
+        try {
+            return JSON.stringify(err)
+        } catch {
+            return String(err)
+        }
+    }
+    return String(err)
 }
 
 // Known 3D generator effects (self-initialize volumes)
@@ -635,7 +656,7 @@ export class CanvasRenderer {
                     console.log('[Canvas] Pipeline rebuilt successfully after context restore')
                 } catch (err) {
                     if (!this._isLifecycleCurrent(restorationGeneration)) return
-                    console.error(`[Canvas] Failed to rebuild pipeline after context restore: ${err.detail || err.message || JSON.stringify(err)}`)
+                    console.error(`[Canvas] Failed to rebuild pipeline after context restore: ${formatRecoveryError(err)}`)
                     if (this._onError) {
                         this._onError(err)
                     }
@@ -726,7 +747,7 @@ export class CanvasRenderer {
                 try {
                     return await this._compile(this._currentDsl)
                 } catch (err) {
-                    console.error(`[Canvas] Failed to rebuild pipeline after context loss: ${err.detail || err.message || JSON.stringify(err)}`)
+                    console.error(`[Canvas] Failed to rebuild pipeline after context loss: ${formatRecoveryError(err)}`)
                     if (this._onError) {
                         this._onError(err)
                     }
@@ -4206,7 +4227,7 @@ export class CanvasRenderer {
                 const uniformName = spec.uniform || paramName
 
                 // Direct match: uniform name exists as key in pass.uniforms
-                if (uniformName in pass.uniforms) {
+                if (Object.hasOwn(pass.uniforms, uniformName)) {
                     if (!this._uniformBindings.has(paramName)) {
                         this._uniformBindings.set(paramName, [])
                     }
@@ -4221,7 +4242,7 @@ export class CanvasRenderer {
                 const paramBridges = bridges.get(paramName)
                 if (paramBridges) {
                     for (const shaderName of paramBridges) {
-                        if (shaderName in pass.uniforms) {
+                        if (Object.hasOwn(pass.uniforms, shaderName)) {
                             if (!this._uniformBindings.has(paramName)) {
                                 this._uniformBindings.set(paramName, [])
                             }
@@ -4265,7 +4286,7 @@ export class CanvasRenderer {
      * @param {object} parameterValues - Parameter values to apply
      */
     applyParameterValues(effect, parameterValues) {
-        if (!this._pipeline || !effect || !effect.instance) {
+        if (!this._pipeline || !effect || !effect.instance || !parameterValues || typeof parameterValues !== 'object') {
             return
         }
         // An edit: a paused render after it steps a simulation once.
@@ -4296,6 +4317,9 @@ export class CanvasRenderer {
                 continue
             }
 
+            if (!Object.hasOwn(parameterValues, paramName)) {
+                continue
+            }
             const currentValue = parameterValues[paramName]
             if (currentValue === undefined) {
                 continue
@@ -4330,7 +4354,7 @@ export class CanvasRenderer {
 
                 // Propagate to chain-scoped variant so resolveDimension() sees the update,
                 // and broadcast to other chain members for consistent atlas sizing.
-                if (pass.scopedParams && pass.scopedParams[binding.uniformName]) {
+                if (pass.scopedParams && Object.hasOwn(pass.scopedParams, binding.uniformName) && pass.scopedParams[binding.uniformName]) {
                     const scopedName = pass.scopedParams[binding.uniformName]
                     pass.uniforms[scopedName] = pass.uniforms[binding.uniformName]
                     scopedParamChanged = true
@@ -4351,7 +4375,8 @@ export class CanvasRenderer {
      * @param {object} stepParameterValues - Map of step_N -> {paramName: value}
      */
     applyStepParameterValues(stepParameterValues) {
-        if (!this._pipeline || !this._pipeline.graph || !Array.isArray(this._pipeline.graph.passes)) {
+        if (!this._pipeline || !this._pipeline.graph || !Array.isArray(this._pipeline.graph.passes) ||
+            !stepParameterValues || typeof stepParameterValues !== 'object') {
             return
         }
         // An edit: a paused render after it steps a simulation once.
@@ -4369,8 +4394,8 @@ export class CanvasRenderer {
             if (!pass || pass.stepIndex === undefined) continue
 
             const stepKey = `step_${pass.stepIndex}`
-            const stepParams = stepParameterValues[stepKey]
-            if (!stepParams) continue
+            const stepParams = Object.hasOwn(stepParameterValues, stepKey) ? stepParameterValues[stepKey] : null
+            if (!stepParams || typeof stepParams !== 'object') continue
 
             const effectKey = pass.effectKey
             const effectDef = effectKey
@@ -4399,7 +4424,7 @@ export class CanvasRenderer {
 
                 if (isAutomationControlled(value)) continue
 
-                const spec = effectDef.globals[paramName]
+                const spec = Object.hasOwn(effectDef.globals, paramName) ? effectDef.globals[paramName] : null
                 if (!spec || spec.type === 'surface') continue
 
                 const uniformName = spec.uniform || paramName
@@ -4408,7 +4433,7 @@ export class CanvasRenderer {
                 if (colorModeControlledUniforms.has(uniformName)) continue
 
                 if (!pass.uniforms) continue
-                if (!(uniformName in pass.uniforms)) {
+                if (!Object.hasOwn(pass.uniforms, uniformName)) {
                     writeUniformAliases(pass, paramName, uniformName, this.convertParameterForUniform(value, spec))
                     continue
                 }
@@ -4432,7 +4457,7 @@ export class CanvasRenderer {
                 // Propagate to chain-scoped variant so resolveDimension() sees the update,
                 // and broadcast to other chain members so collectDefaultUniforms() merges
                 // consistently and consumer shaders pick up the new size.
-                if (pass.scopedParams && pass.scopedParams[uniformName]) {
+                if (pass.scopedParams && Object.hasOwn(pass.scopedParams, uniformName) && pass.scopedParams[uniformName]) {
                     const scopedName = pass.scopedParams[uniformName]
                     pass.uniforms[scopedName] = pass.uniforms[uniformName]
                     scopedParamChanged = true
@@ -4446,7 +4471,7 @@ export class CanvasRenderer {
 
             if (paletteExpansion) {
                 for (const [uName, uValue] of Object.entries(paletteExpansion)) {
-                    if (uName in pass.uniforms) {
+                    if (Object.hasOwn(pass.uniforms, uName)) {
                         pass.uniforms[uName] = Array.isArray(uValue) ? uValue.slice() : uValue
                     }
                 }

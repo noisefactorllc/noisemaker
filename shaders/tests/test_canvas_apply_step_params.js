@@ -37,6 +37,18 @@ function test(name, fn) {
     }
 }
 
+async function testAsync(name, fn) {
+    try {
+        await fn()
+        console.log(`PASS: ${name}`)
+        passed++
+    } catch (err) {
+        console.error(`FAIL: ${name}`)
+        console.error(err)
+        failed++
+    }
+}
+
 function assertArrayClose(actual, expected, label, tol = 1e-6) {
     if (!Array.isArray(actual) || !Array.isArray(expected) || actual.length !== expected.length) {
         throw new Error(`${label}: shape mismatch — expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`)
@@ -276,6 +288,82 @@ test('convertParameterForUniform decodes #RGB, #RGBA, #RRGGBB, and #RRGGBBAA hex
         assertArrayClose(withArrayDefault, [0.2, 0.4, 0.6], `malformed ${bad} with array default`)
         const withHexDefault = renderer.convertParameterForUniform(bad, { type: 'color', default: '#0f0' })
         assertArrayClose(withHexDefault, [0, 1, 0], `malformed ${bad} with hex default`)
+    }
+})
+
+await testAsync('CanvasRenderer guards Object.prototype keys, null parameter maps, cyclic arrays, and non-serializable recovery errors', async () => {
+    const r = new CanvasRenderer({})
+    const pass = { stepIndex: 0, effectKey: 'test.gap313', uniforms: { x: 1 } }
+    r._pipeline = { graph: { passes: [pass] }, markEdit() {} }
+    registerEffect('test.gap313', {
+        globals: {
+            x: { type: 'float', default: 1 },
+            toStringParam: { type: 'float', uniform: 'toString', default: 1 }
+        }
+    })
+
+    // 1. Null/non-object parameter maps return cleanly without throwing
+    r.applyStepParameterValues(null)
+    r.applyStepParameterValues(undefined)
+    r.applyStepParameterValues({ step_0: null })
+    r.applyParameterValues({ name: 'gap313', instance: getEffect('test.gap313') }, null)
+    r.applyParameterValues({ name: 'gap313', instance: getEffect('test.gap313') }, undefined)
+
+    // 2. Object.prototype keys are never matched or injected into pass.uniforms or _uniformBindings
+    r.applyStepParameterValues({ step_0: { toString: 42, constructor: 99, toStringParam: 7 } })
+    if (Object.hasOwn(pass.uniforms, 'toString') || Object.hasOwn(pass.uniforms, 'constructor')) {
+        throw new Error(`Prototype key leaked into pass.uniforms: ${JSON.stringify(Object.keys(pass.uniforms))}`)
+    }
+    r.buildUniformBindings({ name: 'gap313', namespace: 'test', instance: getEffect('test.gap313') })
+    if (r._uniformBindings.has('toStringParam')) {
+        throw new Error('buildUniformBindings must not bind inherited Object.prototype key on pass.uniforms')
+    }
+
+    // 3. Cyclic arrays do not overflow stack in isAutomationControlled
+    const cyc = []
+    cyc.push(cyc)
+    r.applyStepParameterValues({ step_0: { x: cyc } })
+    r.applyParameterValues({ name: 'gap313', namespace: 'test', instance: getEffect('test.gap313') }, { x: cyc })
+
+    // Cyclic array that also contains an Oscillator node is still recognized as automation-controlled
+    pass.uniforms.x = 5
+    const cycOsc = [{ type: 'Oscillator' }]
+    cycOsc.push(cycOsc)
+    r.applyStepParameterValues({ step_0: { x: cycOsc } })
+    if (pass.uniforms.x !== 5) {
+        throw new Error(`Cyclic array with Oscillator should skip uniform overwrite, got ${pass.uniforms.x}`)
+    }
+
+    // 4. Context-restore catch block safely formats null and cyclic error objects and invokes _onError
+    const listeners = new Map()
+    const fakeCanvas = {
+        addEventListener(ev, fn) { listeners.set(ev, fn) },
+        removeEventListener(ev) { listeners.delete(ev) }
+    }
+    const receivedErrors = []
+    const r2 = new CanvasRenderer({ onError: (e) => receivedErrors.push(e) })
+    r2._canvas = fakeCanvas
+    r2._setupContextLossHandlers()
+    r2._replaceCanvas = () => {}
+    r2._currentDsl = 'search synth\nnoise().write(o0)\nrender(o0)'
+    const cycErr = { code: 'BOOM' }
+    cycErr.self = cycErr
+    for (const thrown of [null, cycErr]) {
+        r2._isContextLost = true
+        r2.compile = async () => { throw thrown }
+        const origErr = console.error
+        const origLog = console.log
+        console.error = () => {}
+        console.log = () => {}
+        try {
+            await listeners.get('webglcontextrestored')()
+        } finally {
+            console.error = origErr
+            console.log = origLog
+        }
+    }
+    if (receivedErrors.length !== 2 || receivedErrors[0] !== null || receivedErrors[1] !== cycErr) {
+        throw new Error(`Expected _onError to receive [null, cycErr], got ${receivedErrors.length} errors`)
     }
 })
 
