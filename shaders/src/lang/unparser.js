@@ -696,8 +696,9 @@ function formatValue(value, spec, options = {}, sourceForm) {
     }
 
     if (typeof value === 'string') {
-        // Colors (hex strings like #ffffff) must NOT be quoted even though they're strings
-        if (value.startsWith('#')) {
+        // Valid hex color literals (#RGB, #RRGGBB, #RRGGBBAA) stay unquoted
+        // unless the parameter explicitly requires a quoted string literal.
+        if (type !== 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value)) {
             return value
         }
 
@@ -733,21 +734,29 @@ function formatValue(value, spec, options = {}, sourceForm) {
 
         // Check if this is a color param (should format as hex regardless of vec3/vec4 type)
         const isColorControl = spec?.type === 'color'
+        const toHex = (n) => Math.max(0, Math.min(255, Math.round((Number.isFinite(n) ? n : 0) * 255))).toString(16).padStart(2, '0')
+        const formatVec4 = () => {
+            if (arr.every(v => Number.isFinite(v) && v >= 0 && v <= 1)) {
+                return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}${toHex(arr[3])}`
+            }
+            if (arr.every(Number.isFinite)) {
+                return `vec4(${arr.map(v => formatValue(v, null, options)).join(', ')})`
+            }
+            return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}${toHex(arr[3])}`
+        }
 
         // Handle vec3 explicitly if spec says so
         if (type === 'vec3' && arr.length === 3 && arr.every(v => typeof v === 'number')) {
             // If it's a color control, format as hex (6-digit, no alpha)
             if (isColorControl) {
-                const toHex = (n) => Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0')
                 return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}`
             }
             return `vec3(${arr.map(v => formatValue(v, null, options)).join(', ')})`
         }
 
-        // Handle vec4 explicitly if spec says so - format as hex color
+        // Handle vec4 explicitly if spec says so: 8-digit hex in [0, 1], lossless vec4(...) outside [0, 1]
         if (type === 'vec4' && arr.length === 4 && arr.every(v => typeof v === 'number')) {
-            const toHex = (n) => Math.round(n * 255).toString(16).padStart(2, '0')
-            return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}${toHex(arr[3])}`
+            return formatVec4()
         }
 
         // Infer type from array length for numeric arrays
@@ -758,21 +767,17 @@ function formatValue(value, spec, options = {}, sourceForm) {
             if (arr.length === 3) {
                 // If it's a color control, format as hex (6-digit, no alpha)
                 if (isColorControl) {
-                    const toHex = (n) => Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0')
                     return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}`
                 }
                 return `vec3(${arr.map(v => formatValue(v, null, options)).join(', ')})`
             }
             if (arr.length === 4) {
-                // 4 elements - hex color
-                const toHex = (n) => Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0')
-                return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}${toHex(arr[3])}`
+                return formatVec4()
             }
         }
         // Fallback for other arrays - this should not happen in valid DSL
         // If it's a color control, format as hex
         if (isColorControl && arr.length >= 3) {
-            const toHex = (n) => Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0')
             return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}`
         }
         return `vec3(${arr.slice(0, 3).map(v => formatValue(v, null, options)).join(', ')})`
@@ -948,18 +953,22 @@ function formatValue(value, spec, options = {}, sourceForm) {
     if (value && typeof value === 'object' && typeof value.length === 'number') {
         const arr = Array.from(value)
         const isColorControl = spec?.type === 'color'
+        const toHex = (n) => Math.max(0, Math.min(255, Math.round((Number.isFinite(n) ? n : 0) * 255))).toString(16).padStart(2, '0')
         if (arr.length >= 2 && arr.length <= 4 && arr.every(v => typeof v === 'number')) {
             if (arr.length === 2) return `vec2(${arr.join(', ')})`
             if (arr.length === 3) {
                 // If it's a color control, format as hex (6-digit, no alpha)
                 if (isColorControl) {
-                    const toHex = (n) => Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0')
                     return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}`
                 }
                 return `vec3(${arr.join(', ')})`
             }
-            // 4 elements - hex color
-            const toHex = (n) => Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0')
+            if (arr.every(v => Number.isFinite(v) && v >= 0 && v <= 1)) {
+                return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}${toHex(arr[3])}`
+            }
+            if (arr.every(Number.isFinite)) {
+                return `vec4(${arr.map(v => formatValue(v, null, options)).join(', ')})`
+            }
             return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}${toHex(arr[3])}`
         }
     }

@@ -978,6 +978,64 @@ test('applyParameterUpdates preserves parsed searchNamespaces across comments, n
     }
 });
 
+test('unparse quotes #-prefixed string parameters and preserves valid hex colors', () => {
+    const textInstance = new Text();
+    const textArgs = Object.entries(textInstance.globals || {}).map(([name, spec]) => ({ name, ...spec }));
+    registerOp('filter.text', { name: 'text', args: textArgs });
+    const getEffectDef = (op) => (op === 'filter.text' ? textInstance : null);
+
+    for (const sample of ['#hello world', '#ff0000', '#12345']) {
+        const src = `search filter, synth\nsolid().text(text: "${sample}").write(o0)\nrender(o0)`;
+        const first = compile(src);
+        assert.deepEqual(first.diagnostics, [], `${sample}: initial compile must have zero diagnostics`);
+        const emitted = unparse(first, {}, { getEffectDef });
+        assertIncludes(emitted, `text: "${sample}"`, `${sample}: string parameter must stay quoted`);
+        const second = compile(emitted);
+        assert.deepEqual(second.diagnostics, [], `${sample}: recompile must have zero diagnostics`);
+        assertEqual(second.plans[0].chain[1].args.text, sample, `${sample}: string value must round-trip`);
+    }
+
+    // Without effect spec, non-hex #-prefixed strings still quote while valid hex colors stay unquoted.
+    const unspec = {
+        searchNamespaces: ['filter', 'synth'],
+        plans: [{
+            chain: [
+                { op: 'synth.solid', args: { color: '#ff0000' } },
+                { op: 'filter.text', args: { text: '#hello world' } }
+            ],
+            write: { kind: 'output', name: 'o0' }
+        }]
+    };
+    const emittedUnspec = unparse(unspec, {}, {});
+    assertIncludes(emittedUnspec, 'color: #ff0000', 'valid hex color stays unquoted when spec is absent');
+    assertIncludes(emittedUnspec, 'text: "#hello world"', 'non-hex #-prefixed string quotes when spec is absent');
+});
+
+test('unparse emits valid round-trippable DSL for out-of-range vec4 values and hex for [0, 1] vec4 values', () => {
+    registerOp('synth.vec4probe', {
+        name: 'vec4probe',
+        args: [{ name: 'v', type: 'vec4', default: [0, 0, 0, 1] }]
+    });
+    registerStarterOps(['synth.solid', 'synth.noise', 'synth3d.heightmap3d', 'render.meshLoader', 'synth.vec4probe']);
+    const vDef = { globals: { v: { type: 'vec4', default: [0, 0, 0, 1] } } };
+    const getEffectDef = (op) => (op === 'synth.vec4probe' ? vDef : null);
+
+    const oor = compile('search synth\nvec4probe(v: vec4(-0.5, 2.0, 0.5, 1.0)).write(o0)\nrender(o0)');
+    assert.deepEqual(oor.diagnostics, [], 'out-of-range vec4 initial compile must succeed');
+    const emittedOor = unparse(oor, {}, { getEffectDef });
+    assertIncludes(emittedOor, 'v: vec4(-0.5, 2, 0.5, 1)', 'out-of-range vec4 must emit vec4(...) rather than invalid hex');
+    const reparsedOor = compile(emittedOor);
+    assert.deepEqual(reparsedOor.diagnostics, [], 'out-of-range vec4 recompile must succeed');
+    assert.deepEqual(reparsedOor.plans[0].chain[0].args.v, [-0.5, 2, 0.5, 1], 'out-of-range vec4 values must round-trip exactly');
+
+    const inRange = compile('search synth\nvec4probe(v: #0080ffff).write(o0)\nrender(o0)');
+    assert.deepEqual(inRange.diagnostics, [], 'in-range vec4 initial compile must succeed');
+    const emittedInRange = unparse(inRange, {}, { getEffectDef });
+    assertIncludes(emittedInRange, 'v: #0080ffff', 'in-range [0, 1] vec4 continues emitting 8-digit hex');
+    const reparsedInRange = compile(emittedInRange);
+    assert.deepEqual(reparsedInRange.diagnostics, [], 'in-range vec4 recompile must succeed');
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
