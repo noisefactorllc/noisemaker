@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { compile } from '../src/lang/index.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
-import { compileScene } from '../src/rendering/scene-compiler.js'
+import { compileProgramCamera, compileScene } from '../src/rendering/scene-compiler.js'
 
 function irFor(src) {
   return compileScene(compile(src))
@@ -1881,6 +1881,93 @@ scene(
     'a second positional keeps the count message')
   assert.strictEqual(irFor('search synth\nscene(mesh("box")).write(o0)').nodes[0].meshType, 'box',
     'exactly one positional still compiles')
+}
+
+// Non-finite numeric literals (such as 1/0 or 0/0, which JSON cloning turns
+// into null on Number AST nodes) must be rejected in descriptor arguments and
+// node IDs across both compileScene() and compileProgramCamera().
+{
+  const nonFiniteSceneCases = [
+    ['osc min 1/0', 'scene(camera(), mesh("box", pos: [osc(min: 1/0), 0, 0])).write(o0)', /osc\(\) min must be a finite number/],
+    ['osc max 0/0', 'scene(camera(), mesh("box", pos: [osc(max: 0/0), 0, 0])).write(o0)', /osc\(\) max must be a finite number/],
+    ['osc speed 1/0', 'scene(camera(), mesh("box", pos: [osc(speed: 1/0), 0, 0])).write(o0)', /osc\(\) speed must be a finite number/],
+    ['osc offset 0/0', 'scene(camera(), mesh("box", pos: [osc(offset: 0/0), 0, 0])).write(o0)', /osc\(\) offset must be a finite number/],
+    ['osc seed 1/0', 'scene(camera(), mesh("box", pos: [osc(seed: 1/0), 0, 0])).write(o0)', /osc\(\) seed must be a finite number/],
+    ['midi min 1/0', 'scene(camera(), mesh("box", pos: [midi(channel: 1, min: 1/0), 0, 0])).write(o0)', /midi\(\) min must be a finite number/],
+    ['midi max 0/0', 'scene(camera(), mesh("box", pos: [midi(channel: 1, max: 0/0), 0, 0])).write(o0)', /midi\(\) max must be a finite number/],
+    ['midi sensitivity 1/0', 'scene(camera(), mesh("box", pos: [midi(channel: 1, sensitivity: 1/0), 0, 0])).write(o0)', /midi\(\) sensitivity must be a finite number/],
+    ['audio min 1/0', 'scene(camera(), mesh("box", pos: [audio(band: audioBand.low, min: 1/0), 0, 0])).write(o0)', /audio\(\) min must be a finite number/],
+    ['audio max 0/0', 'scene(camera(), mesh("box", pos: [audio(band: audioBand.low, max: 0/0), 0, 0])).write(o0)', /audio\(\) max must be a finite number/],
+    ['mesh id 1/0', 'scene(camera(), mesh("box", id: 1/0)).write(o0)', /id must be a finite number/],
+    ['group id 0/0', 'scene(camera(), group(id: 0/0, mesh("box"))).write(o0)', /id must be a finite number/]
+  ]
+  for (const [label, program, expected] of nonFiniteSceneCases) {
+    assert.throws(
+      () => irFor(`search synth\n${program}`),
+      err => err instanceof SyntaxError && expected.test(err.message),
+      `compileScene must reject ${label}`
+    )
+  }
+
+  for (const [label, program, expected] of [
+    ['camera osc min 1/0', 'camera(fov: osc(min: 1/0))\nsolid().write(o0)', /osc\(\) min must be a finite number/],
+    ['camera midi sensitivity 0/0', 'camera(fov: midi(channel: 1, sensitivity: 0/0))\nsolid().write(o0)', /midi\(\) sensitivity must be a finite number/],
+    ['camera audio max 1/0', 'camera(pos: vec3(audio(band: audioBand.low, max: 1/0), 0, 5))\nsolid().write(o0)', /audio\(\) max must be a finite number/]
+  ]) {
+    assert.throws(
+      () => compileProgramCamera(compile(`search synth\n${program}`)),
+      err => err instanceof SyntaxError && expected.test(err.message),
+      `compileProgramCamera must reject ${label}`
+    )
+  }
+
+  // Direct uncloned AST nodes with IEEE NaN / Infinity values are also rejected.
+  for (const badValue of [NaN, Infinity, -Infinity, null]) {
+    const ast = {
+      type: 'Call',
+      name: 'scene',
+      args: [{
+        type: 'Call',
+        name: 'mesh',
+        args: [{ type: 'String', value: 'box' }],
+        kwargs: {
+          id: { type: 'Number', value: badValue }
+        }
+      }],
+      kwargs: {}
+    }
+    assert.throws(
+      () => compileScene({ plans: [{ chain: [{ op: '_scene.scene', args: { _ast: ast }, scene: true }] }] }),
+      err => err instanceof SyntaxError && /id must be a finite number/.test(err.message),
+      `direct AST nodeId must reject ${String(badValue)}`
+    )
+
+    const descAst = {
+      type: 'Call',
+      name: 'scene',
+      args: [{
+        type: 'Call',
+        name: 'mesh',
+        args: [{ type: 'String', value: 'box' }],
+        kwargs: {
+          pos: {
+            type: 'ArrayLiteral',
+            elements: [
+              { type: 'Oscillator', oscType: { type: 'Number', value: 0 }, min: { type: 'Number', value: badValue } },
+              { type: 'Number', value: 0 },
+              { type: 'Number', value: 0 }
+            ]
+          }
+        }
+      }],
+      kwargs: {}
+    }
+    assert.throws(
+      () => compileScene({ plans: [{ chain: [{ op: '_scene.scene', args: { _ast: descAst }, scene: true }] }] }),
+      err => err instanceof SyntaxError && /osc\(\) min must be a finite number/.test(err.message),
+      `direct AST descriptorPercentage must reject ${String(badValue)}`
+    )
+  }
 }
 
 console.log('Scene compiler tests passed')

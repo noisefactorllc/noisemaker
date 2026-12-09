@@ -267,7 +267,13 @@ export function isAnimationDescriptor(value) {
 
 function descriptorNumber(node, name, fallback, descriptorNode) {
     if (node === undefined) return fallback
-    if (node?.type === 'Number') return node.value
+    if (node?.type === 'Number') {
+        if (typeof node.value === 'number' && Number.isFinite(node.value)) {
+            return node.value
+        }
+        const fn = DESCRIPTOR_FUNCTION[descriptorNode.type]
+        throw sceneError(`${fn}() ${name} must be a finite number`, descriptorNode)
+    }
     if (node?.type === 'Boolean') return node.value ? 1 : 0
     const fn = DESCRIPTOR_FUNCTION[descriptorNode.type]
     throw sceneError(`${fn}() ${name} must be a number`, descriptorNode)
@@ -313,7 +319,7 @@ function descriptorEnum(node, name, enumName, descriptorNode) {
  */
 function descriptorPercentage(node, name, fallback, descriptorNode) {
     const value = descriptorNumber(node, name, fallback, descriptorNode)
-    if (!(value >= 0 && value <= 1)) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
         const fn = DESCRIPTOR_FUNCTION[descriptorNode.type]
         throw sceneError(
             `${fn}() ${name} must be between 0 and 1: min and max are a normalized ` +
@@ -457,6 +463,9 @@ function nodeId(call) {
             `id must be a string, a number or a boolean; found '${describePositional(value)}'`,
             located(value, call)
         )
+    }
+    if (value.type === 'Number' && (typeof value.value !== 'number' || !Number.isFinite(value.value))) {
+        throw sceneError('id must be a finite number', located(value, call))
     }
     return value.value
 }
