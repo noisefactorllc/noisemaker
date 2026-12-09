@@ -5,6 +5,9 @@
  */
 
 const TAU = Math.PI * 2
+const MAX_FLOW_FREQ = 512
+const MAX_WORM_COUNT = 100000
+const MAX_WORM_ITERATIONS = 10000
 
 /**
  * Longest stretch, in milliseconds, that the tracer draws before it gives the
@@ -72,7 +75,7 @@ export class SeededRNG {
 function valueNoiseField(w, h, freq, rng) {
     const safeW = Number.isFinite(w) && w > 0 ? Math.max(1, Math.floor(w)) : 0
     const safeH = Number.isFinite(h) && h > 0 ? Math.max(1, Math.floor(h)) : 0
-    const safeFreq = Number.isFinite(freq) && freq > 0 ? freq : 0
+    const safeFreq = Number.isFinite(freq) && freq > 0 ? Math.min(freq, MAX_FLOW_FREQ) : 0
     const gw = Math.ceil(safeFreq) + 2
     const gh = Math.ceil(safeFreq) + 2
     const grid = new Float32Array(gw * gh)
@@ -122,19 +125,32 @@ function valueNoiseField(w, h, freq, rng) {
  * @returns {Promise<void>}
  */
 export async function traceWorms(ctx, opts) {
+    if (!ctx || typeof ctx !== 'object') {
+        throw new TypeError('traceWorms: ctx must be a non-null 2D canvas context object')
+    }
     const {
         width, height, seed, density, kink, stride, strideDeviation,
         duration, behavior, flowFreq, colorFn, lineWidth,
         isCancelled, onProgress
     } = opts || {}
 
+    if (typeof colorFn !== 'function') {
+        throw new TypeError('traceWorms: colorFn must be a function')
+    }
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
         throw new RangeError(`traceWorms: width and height must be positive finite numbers (got ${width}x${height})`)
     }
     const checkCancelled = typeof isCancelled === 'function' ? isCancelled : () => false
+    const reportProgress = typeof onProgress === 'function' ? onProgress : null
     const fieldW = Math.max(1, Math.floor(width))
     const fieldH = Math.max(1, Math.floor(height))
-    const safeFlowFreq = Number.isFinite(flowFreq) && flowFreq > 0 ? flowFreq : 0
+    const safeFlowFreq = Number.isFinite(flowFreq) && flowFreq > 0 ? Math.min(flowFreq, MAX_FLOW_FREQ) : 0
+    const safeDensity = Number.isFinite(density) && density > 0 ? density : 0
+    const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0
+    const safeKink = Number.isFinite(kink) ? kink : 0
+    const safeStride = Number.isFinite(stride) ? stride : 0
+    const safeStrideDeviation = Number.isFinite(strideDeviation) && strideDeviation >= 0 ? strideDeviation : 0
+    const safeLineWidth = Number.isFinite(lineWidth) && lineWidth > 0 ? lineWidth : 1
 
     // Progress is uploaded after every third worm and at the end, as it always
     // was. The event loop gets a turn at the end of each time slice instead;
@@ -155,7 +171,7 @@ export async function traceWorms(ctx, opts) {
     const flowField = valueNoiseField(fieldW, fieldH, safeFlowFreq, new SeededRNG(seed * 31337))
 
     // Worm count from density
-    const count = Math.max(1, Math.floor(maxDim * density))
+    const count = Math.min(MAX_WORM_COUNT, Math.max(1, Math.floor(maxDim * safeDensity)))
 
     // For obedient behavior, all worms share one base rotation
     const sharedRot = rng.float() * TAU
@@ -163,20 +179,33 @@ export async function traceWorms(ctx, opts) {
     // Initialize worms
     const worms = []
     for (let i = 0; i < count; i++) {
+        const x = rng.float() * width
+        const y = rng.float() * height
+        const rawStride = rng.normal(safeStride, safeStrideDeviation) * strideScale
+        const rot = behavior === 'obedient' ? sharedRot : rng.float() * TAU
+        const rawColor = colorFn(rng, i)
+        const color = rawColor && typeof rawColor === 'object'
+            ? {
+                r: Number.isFinite(rawColor.r) ? rawColor.r : 0,
+                g: Number.isFinite(rawColor.g) ? rawColor.g : 0,
+                b: Number.isFinite(rawColor.b) ? rawColor.b : 0,
+                a: Number.isFinite(rawColor.a) ? rawColor.a : 1
+            }
+            : { r: 0, g: 0, b: 0, a: 1 }
         worms.push({
-            x: rng.float() * width,
-            y: rng.float() * height,
-            stride: rng.normal(stride, strideDeviation) * strideScale,
-            rot: behavior === 'obedient' ? sharedRot : rng.float() * TAU,
-            color: colorFn(rng, i)
+            x,
+            y,
+            stride: Number.isFinite(rawStride) ? rawStride : 0,
+            rot,
+            color
         })
     }
 
-    const iterations = Math.max(1, Math.floor(Math.sqrt(minDim) * duration))
+    const iterations = Math.min(MAX_WORM_ITERATIONS, Math.max(1, Math.floor(Math.sqrt(minDim) * safeDuration)))
 
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
-    ctx.lineWidth = lineWidth
+    ctx.lineWidth = safeLineWidth
 
     // Trace each worm
     for (let w = 0; w < count; w++) {
@@ -197,7 +226,7 @@ export async function traceWorms(ctx, opts) {
             const fx = Math.min(fieldW - 1, Math.floor(((wx % fieldW) + fieldW) % fieldW))
             const fy = Math.min(fieldH - 1, Math.floor(((wy % fieldH) + fieldH) % fieldH))
             const fieldVal = flowField[fy * fieldW + fx]
-            let angle = fieldVal * TAU * kink
+            let angle = fieldVal * TAU * safeKink
 
             if (behavior === 'obedient') {
                 angle += sharedRot
@@ -207,6 +236,7 @@ export async function traceWorms(ctx, opts) {
 
             const newX = wx + Math.sin(angle) * worm.stride
             const newY = wy + Math.cos(angle) * worm.stride
+            if (!Number.isFinite(newX) || !Number.isFinite(newY)) break
 
             // Draw segment with alpha modulated by exposure
             ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${a * exposure})`
@@ -219,7 +249,7 @@ export async function traceWorms(ctx, opts) {
             wy = newY
         }
 
-        if (w % 3 === 0 && onProgress) onProgress(ctx.canvas)
+        if (w % 3 === 0 && reportProgress) reportProgress(ctx.canvas)
         // The last worm's turn is the final one below, after the final upload,
         // so no upload can follow a turn without a cancellation check.
         if (w < count - 1 && now() - sliceStart >= WORM_TRACE_SLICE_MS) await endSlice()
@@ -227,6 +257,6 @@ export async function traceWorms(ctx, opts) {
 
     // Upload the final drawing, and give the event loop a turn before the
     // caller starts its next layer.
-    if (onProgress) onProgress(ctx.canvas)
+    if (reportProgress) reportProgress(ctx.canvas)
     await endSlice()
 }

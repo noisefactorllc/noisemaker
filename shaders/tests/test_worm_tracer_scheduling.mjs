@@ -261,3 +261,68 @@ test('traceWorms guards negative/non-finite flowFreq, invalid dimensions, and om
         )
     }
 })
+
+test('traceWorms validates ctx/colorFn upfront, bounds density/duration/flowFreq/kink/stride, and guards color objects and onProgress', async () => {
+    const base = {
+        width: 8, height: 8, seed: 1, density: 0.25, kink: 1, stride: 1, strideDeviation: 0,
+        duration: 1, behavior: 'obedient', flowFreq: 2, lineWidth: 1,
+        colorFn: () => ({ r: 1, g: 2, b: 3, a: 1 })
+    }
+
+    // 1. Null/non-object ctx and non-function colorFn reject upfront with TypeError before allocating buffers
+    for (const badCtx of [null, undefined, 'ctx', 42]) {
+        await assert.rejects(
+            () => tracer.traceWorms(badCtx, { ...base, flowFreq: 1e20 }),
+            { name: 'TypeError', message: /traceWorms: ctx/ }
+        )
+    }
+    const makeCtx = () => {
+        const pts = []
+        let strokes = 0
+        return {
+            pts,
+            get strokes() { return strokes },
+            ctx: {
+                canvas: {},
+                beginPath() {},
+                moveTo(x, y) { pts.push([x, y]) },
+                lineTo(x, y) { pts.push([x, y]) },
+                stroke() { strokes++ }
+            }
+        }
+    }
+    for (const badColorFn of [null, undefined, 123, {}]) {
+        const rec = makeCtx()
+        await assert.rejects(
+            () => tracer.traceWorms(rec.ctx, { ...base, colorFn: badColorFn }),
+            { name: 'TypeError', message: /traceWorms: colorFn/ }
+        )
+    }
+
+    // 2. Non-finite/huge density, duration, flowFreq, kink, stride, strideDeviation cannot hang, OOM, skip drawing, or emit NaN coords
+    const badParamCases = [
+        { density: NaN },
+        { density: Infinity },
+        { duration: NaN },
+        { duration: Infinity },
+        { flowFreq: 1e20 },
+        { kink: NaN },
+        { kink: Infinity },
+        { stride: NaN },
+        { stride: Infinity },
+        { strideDeviation: NaN },
+        { strideDeviation: Infinity },
+        { lineWidth: NaN },
+        { onProgress: 123 },
+        { colorFn: () => null },
+        { colorFn: () => ({ r: NaN, g: Infinity, b: undefined, a: NaN }) }
+    ]
+    for (const patch of badParamCases) {
+        const rec = makeCtx()
+        await tracer.traceWorms(rec.ctx, { ...base, ...patch })
+        assert.ok(rec.strokes > 0, `case ${JSON.stringify(patch)} must emit strokes (got ${rec.strokes})`)
+        for (const [x, y] of rec.pts) {
+            assert.ok(Number.isFinite(x) && Number.isFinite(y), `case ${JSON.stringify(patch)} emitted non-finite point [${x}, ${y}]`)
+        }
+    }
+})
