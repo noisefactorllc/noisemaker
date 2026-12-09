@@ -655,13 +655,16 @@ export function parse(tokens, options = {}) {
             return next !== 'LPAREN' && next !== 'DOT'
         }
 
+        const hasBodyStatements = () =>
+            plans.length || vars.length || parts.length || cameraStatements.length || render
+
         // Parse the seed directive: seed <uint32>
         function parseSeedDirective() {
             const t = advance() // consume 'seed'
             if (programSeed !== null) {
                 throw parserError('P011', `Only one seed directive is allowed per program at line ${t.line} col ${t.col}`, t)
             }
-            if (plans.length || vars.length || render) {
+            if (hasBodyStatements()) {
                 throw parserError('P011', `'seed' directive must appear before other statements at line ${t.line} col ${t.col}`, t)
             }
             if (programSearchOrder === null) {
@@ -692,7 +695,7 @@ export function parse(tokens, options = {}) {
             if (programGamut !== null) {
                 throw parserError('P012', `Only one gamut directive is allowed per program at line ${t.line} col ${t.col}`, t)
             }
-            if (plans.length || vars.length || parts.length || render) {
+            if (hasBodyStatements()) {
                 throw parserError('P012', `'gamut' directive must appear before other statements at line ${t.line} col ${t.col}`, t)
             }
             if (programSearchOrder === null) {
@@ -723,7 +726,7 @@ export function parse(tokens, options = {}) {
             if (programMigration !== null) {
                 throw parserError('P013', `Only one migration directive is allowed per program at line ${t.line} col ${t.col}`, t)
             }
-            if (plans.length || vars.length || parts.length || cameraStatements.length || render) {
+            if (hasBodyStatements()) {
                 throw parserError('P013', `'migration' directive must appear before other statements at line ${t.line} col ${t.col}`, t)
             }
             if (programSearchOrder === null) {
@@ -757,7 +760,7 @@ export function parse(tokens, options = {}) {
             if (programShaders !== null) {
                 throw parserError('P014', `Only one shaders directive is allowed per program at line ${t.line} col ${t.col}`, t)
             }
-            if (plans.length || vars.length || parts.length || cameraStatements.length || render) {
+            if (hasBodyStatements()) {
                 throw parserError('P014', `'shaders' directive must appear before other statements at line ${t.line} col ${t.col}`, t)
             }
             if (programSearchOrder === null) {
@@ -854,7 +857,7 @@ export function parse(tokens, options = {}) {
             }
             if (peek().type === 'SEMICOLON') { continue }
             if (peek().type === 'SEARCH') {
-                if (plans.length || vars.length || render) {
+                if (hasBodyStatements()) {
                     const t = peek()
                     throw parserError('P004', `'search' directive must appear before other statements at line ${t.line} col ${t.col}`, t)
                 }

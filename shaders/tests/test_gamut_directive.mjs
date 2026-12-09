@@ -71,6 +71,25 @@ test('a second directive, a misplaced one or another value is a P012 error with 
     assert.match(afterPart.message, /must appear before other statements/)
 })
 
+test('search, seed, gamut, migration, and shaders directives reject placement after part and camera statements', () => {
+    const cases = [
+        ['P004', 'part p {\n  .bloom()\n}\nsearch synth, filter\nnoise().use(p).write(o0)\nrender(o0)'],
+        ['P004', 'camera(fov: 45)\nsearch synth\nnoise().write(o0)\nrender(o0)'],
+        ['P011', 'search synth, filter\npart p {\n  .bloom()\n}\nseed 42\nnoise().use(p).write(o0)\nrender(o0)'],
+        ['P011', 'search synth\ncamera(fov: 45)\nseed 42\nnoise().write(o0)\nrender(o0)'],
+        ['P012', 'search synth\ncamera(fov: 45)\ngamut p3\nnoise().write(o0)\nrender(o0)'],
+        ['P013', 'search synth, filter\npart p {\n  .bloom()\n}\nmigration 1\nnoise().use(p).write(o0)\nrender(o0)'],
+        ['P013', 'search synth\ncamera(fov: 45)\nmigration 1\nnoise().write(o0)\nrender(o0)'],
+        ['P014', 'search synth, filter\npart p {\n  .bloom()\n}\nshaders 1\nnoise().use(p).write(o0)\nrender(o0)'],
+        ['P014', 'search synth\ncamera(fov: 45)\nshaders 1\nnoise().write(o0)\nrender(o0)'],
+    ]
+    for (const [code, src] of cases) {
+        const error = parseError(src)
+        assert.equal(error.diagnostic?.code, code, src)
+        assert.match(error.message, /must appear before other statements/, src)
+    }
+})
+
 test('gamut stays an ordinary name where a statement or a value can begin, and a comment may precede the directive', () => {
     const named = compile('search synth\nlet gamut = 4\nnoise(scaleX: gamut).write(o0)')
     assert.deepEqual(errors(named), [])
