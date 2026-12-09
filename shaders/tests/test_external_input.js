@@ -2202,6 +2202,55 @@ test('MidiState.getChannel rejects prototype keys and AudioState/AudioInputManag
     assertEqual(mgr._smoothing, 0.4, 'AudioInputManager.smoothing must ignore Infinity')
 })
 
+test('MidiState, MidiChannelState, and AudioState guard null inputs, noteOn bounds, and 32-channel cap', () => {
+    // Constructors normalize null / non-object options
+    const midi = new MidiState(null)
+    assert(midi._ports instanceof Map, 'new MidiState(null) should default portRegistry to true')
+    const audio = new AudioState(null)
+    assert(audio._devices instanceof Map, 'new AudioState(null) should default deviceRegistry to true')
+
+    // Selector lookups and inventory setters guard null inputs and null elements
+    assertEqual(midi.getPortState(null), midi, 'midi.getPortState(null) should return aggregate state')
+    assertEqual(midi.getZoneVoice(null), null, 'midi.getZoneVoice(null) should return null')
+    midi.setPortInventory([null, undefined, { id: 'p1', name: 'Ctrl', connected: true }])
+    midi.registerPort({ id: 'p1', name: 'Ctrl' })
+    assert(midi.getPortState({ name: 'Ctrl' }) !== null, 'valid port alongside null inventory entries should resolve')
+    midi.setPortInventory(null)
+
+    audio.setDeviceInventory([null, undefined, { id: 'd1', name: 'Mic', connected: true }])
+    audio.registerDevice({ id: 'd1', name: 'Mic', channelCount: 1 })
+    assert(audio.getDeviceChannelState({ name: 'Mic', channel: 1 }) !== null,
+        'valid device alongside null inventory entries should resolve')
+    assertEqual(audio.getDeviceChannelState(null), audio,
+        'audio.getDeviceChannelState(null) should return aggregate state')
+    assertEqual(audio.setChannelValues('d1', 1, null), true,
+        'audio.setChannelValues with null values should not throw')
+    audio.setSpectrum(null)
+    audio.setWaveform(null)
+    assertEqual(audio.spectrum[0], 0, 'setSpectrum(null) must leave spectrum intact')
+    assertEqual(audio.waveform[0], 0.5, 'setWaveform(null) must leave waveform intact')
+
+    // MidiChannelState.noteOn enforces 0..127 integer bounds on key and velocity
+    const ch = new MidiChannelState()
+    for (const [k, v] of [[999, 100], [-1, 100], [60.5, 100], [NaN, 100], [60, -1], [60, 128], [60, NaN]]) {
+        ch.noteOn(k, v)
+        assertEqual(ch.heldNotes.size, 0, `invalid noteOn(${String(k)}, ${String(v)}) must not add to heldNotes`)
+        assertEqual(ch.gate, 0, `invalid noteOn(${String(k)}, ${String(v)}) must not open gate`)
+        assertEqual(ch.key, 0, `invalid noteOn(${String(k)}, ${String(v)}) must not overwrite key`)
+    }
+    ch.noteOn(60, 100)
+    assertEqual(ch.heldNotes.size, 1, 'valid noteOn(60, 100) must add to heldNotes')
+    assertEqual(ch.keys[60], 100, 'valid noteOn(60, 100) must record velocity in keys[60]')
+
+    // AudioState.registerDevice clamps channelCount to 1..32 matching getDeviceChannelState
+    const audioCap = new AudioState()
+    const dev = audioCap.registerDevice({ id: 'big', name: 'BigInterface', channelCount: 64 })
+    assertEqual(dev.channelCount, 32, 'registerDevice channelCount must cap at 32')
+    assertEqual(dev.channels.size, 32, 'registerDevice must allocate at most 32 channels')
+    assert(audioCap.getDeviceChannelState({ id: 'big', channel: 32 }) !== null, 'channel 32 must be reachable')
+    assertEqual(audioCap.getDeviceChannelState({ id: 'big', channel: 33 }), null, 'channel 33 must stay unreachable')
+})
+
 // ============================================================================
 // Summary
 // ============================================================================

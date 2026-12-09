@@ -53,6 +53,8 @@ export class MidiChannelState {
      * @param {number} velocity - Note velocity (0-127)
      */
     noteOn(key, velocity, sourceNote, origin = null) {
+        if (!Number.isInteger(key) || key < 0 || key > 127 ||
+            !Number.isInteger(velocity) || velocity < 0 || velocity > 127) return
         this.key = key
         this.velocity = velocity
         this.gate = 1
@@ -165,7 +167,8 @@ export class MidiChannelState {
  * Provides per-channel state tracking for the Pipeline.
  */
 export class MidiState {
-    constructor({ portRegistry = true } = {}) {
+    constructor(options = {}) {
+        const { portRegistry = true } = options && typeof options === 'object' ? options : {}
         /** @type {Object.<number, MidiChannelState>} Per-channel state (1-16) */
         this.channels = {}
         for (let i = 1; i <= 16; i++) {
@@ -271,26 +274,30 @@ export class MidiState {
      * @returns {MidiState|null}
      */
     getPortState(selector = {}) {
-        if (!selector.name && !selector.id) return this
-        if (selector.id) {
-            const entry = this._ports?.get(selector.id)
+        const sel = selector && typeof selector === 'object' ? selector : {}
+        if (!sel.name && !sel.id) return this
+        if (sel.id) {
+            const entry = this._ports?.get(sel.id)
             return entry?.connected ? entry.state : null
         }
         if (this._portInventory) {
-            const entry = this._ports?.get(this._portInventory.get(selector.name))
+            const entry = this._ports?.get(this._portInventory.get(sel.name))
             return entry?.connected ? entry.state : null
         }
-        return this._portsByName?.get(selector.name) ?? null
+        return this._portsByName?.get(sel.name) ?? null
     }
 
     /** Physical discovery is independent of which inputs could be opened. */
     setPortInventory(ports) {
         const names = new Map()
-        for (const port of ports || []) {
-            if (port.connected === false || typeof port.id !== 'string' || !port.id ||
-                typeof port.name !== 'string' || !port.name) continue
-            const previous = names.get(port.name)
-            names.set(port.name, previous === undefined || previous === port.id ? port.id : null)
+        if (ports && typeof ports[Symbol.iterator] === 'function') {
+            for (const port of ports) {
+                if (!port || typeof port !== 'object' || port.connected === false ||
+                    typeof port.id !== 'string' || !port.id ||
+                    typeof port.name !== 'string' || !port.name) continue
+                const previous = names.get(port.name)
+                names.set(port.name, previous === undefined || previous === port.id ? port.id : null)
+            }
         }
         this._portInventory = names
     }
@@ -334,7 +341,8 @@ export class MidiState {
     }
 
     /** Newest physically held note; each port resolves its own zone first. */
-    getZoneVoice({ zone, members } = {}) {
+    getZoneVoice(options = {}) {
+        const { zone, members } = options && typeof options === 'object' ? options : {}
         if ((zone !== 0 && zone !== 1) || (members !== undefined &&
             (!Number.isInteger(members) || members < 1 || members > 15))) return null
         let newest = null
@@ -567,7 +575,8 @@ function _avgBins(buf, from, to) {
  * Provides frequency band data extracted from an AnalyserNode.
  */
 export class AudioState {
-    constructor({ deviceRegistry = true } = {}) {
+    constructor(options = {}) {
+        const { deviceRegistry = true } = options && typeof options === 'object' ? options : {}
         /** @type {number} Low frequency band level (0-1) */
         this.low = 0
         /** @type {number} Mid frequency band level (0-1) */
@@ -612,11 +621,14 @@ export class AudioState {
             return
         }
         const names = new Map()
-        for (const device of devices) {
-            if (device.connected === false || typeof device.id !== 'string' || !device.id ||
-                typeof device.name !== 'string' || !device.name) continue
-            const previous = names.get(device.name)
-            names.set(device.name, previous === undefined || previous === device.id ? device.id : null)
+        if (typeof devices[Symbol.iterator] === 'function') {
+            for (const device of devices) {
+                if (!device || typeof device !== 'object' || device.connected === false ||
+                    typeof device.id !== 'string' || !device.id ||
+                    typeof device.name !== 'string' || !device.name) continue
+                const previous = names.get(device.name)
+                names.set(device.name, previous === undefined || previous === device.id ? device.id : null)
+            }
         }
         this._deviceInventory = names
     }
@@ -738,7 +750,7 @@ export class AudioState {
         if (!this._devices || !device || typeof device.id !== 'string' || !device.id) return null
         const name = typeof device.name === 'string' ? device.name : ''
         const channelCount = Number.isInteger(device.channelCount) && device.channelCount >= 1
-            ? device.channelCount
+            ? Math.min(32, device.channelCount)
             : 1
         let entry = this._devices.get(device.id)
         let topologyChanged = false
@@ -784,6 +796,7 @@ export class AudioState {
         const entry = this._devices?.get(id)
         const state = entry?.connected ? entry.channels.get(channel) : null
         if (!state) return false
+        if (!values || typeof values !== 'object') return true
         for (const key of ['low', 'mid', 'high', 'vol']) {
             if (Number.isFinite(values[key])) {
                 state[key] = Math.max(0, Math.min(1, values[key]))
@@ -807,19 +820,20 @@ export class AudioState {
      * @returns {AudioState|null}
      */
     getDeviceChannelState(selector = {}) {
-        if (!selector.name && !selector.id && selector.channel === undefined) return this
-        if (!Number.isInteger(selector.channel) || selector.channel < 1 || selector.channel > 32) return null
-        if (!selector.name && !selector.id) return this.getDefaultChannelState(selector.channel)
+        const sel = selector && typeof selector === 'object' ? selector : {}
+        if (!sel.name && !sel.id && sel.channel === undefined) return this
+        if (!Number.isInteger(sel.channel) || sel.channel < 1 || sel.channel > 32) return null
+        if (!sel.name && !sel.id) return this.getDefaultChannelState(sel.channel)
         let entry
-        if (selector.id) {
-            entry = this._devices?.get(selector.id)
-        } else if (selector.name) {
+        if (sel.id) {
+            entry = this._devices?.get(sel.id)
+        } else if (sel.name) {
             entry = this._deviceInventory
-                ? this._devices?.get(this._deviceInventory.get(selector.name))
-                : this._devicesByName?.get(selector.name)
+                ? this._devices?.get(this._deviceInventory.get(sel.name))
+                : this._devicesByName?.get(sel.name)
         }
         if (!entry?.connected) return null
-        return entry.channels.get(selector.channel) || null
+        return entry.channels.get(sel.channel) || null
     }
 
     /** Mark one audio device unavailable while retaining its identity. */
@@ -859,6 +873,7 @@ export class AudioState {
      * @param {Uint8Array} frequencyData - Raw bytes from AnalyserNode.getByteFrequencyData() (0-255)
      */
     setSpectrum(frequencyData) {
+        if (!frequencyData || typeof frequencyData.length !== 'number') return
         const len = Math.min(frequencyData.length, 128)
         for (let i = 0; i < len; i++) {
             this.spectrum[i] = frequencyData[i] / 255
@@ -870,6 +885,7 @@ export class AudioState {
      * @param {Uint8Array} timeDomainData - Raw bytes from AnalyserNode.getByteTimeDomainData() (0-255, 128 = silence)
      */
     setWaveform(timeDomainData) {
+        if (!timeDomainData || typeof timeDomainData.length !== 'number') return
         const len = Math.min(timeDomainData.length, 128)
         for (let i = 0; i < len; i++) {
             this.waveform[i] = timeDomainData[i] / 255
