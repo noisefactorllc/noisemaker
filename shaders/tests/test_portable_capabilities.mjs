@@ -1198,3 +1198,155 @@ test('createCapabilityRegistry().register refuses null and non-object providers 
         })
     }
 })
+
+test('worm-overlay handles negative seeds, own-property params, missing/null inputs, and invalid recipe divisors', async () => {
+    const {
+        WORM_OVERLAY_RECIPES,
+        checkWormOverlayRecipe,
+        createWormOverlay,
+        drawWormOverlay,
+    } = await import('../src/portable/providers/worm-overlay.js')
+
+    const makeHost = (log) => {
+        let canvases = 0
+        return {
+            createCanvas(width, height) {
+                const canvas = recordingCanvas(log, canvases++)
+                canvas.width = width
+                canvas.height = height
+                return canvas
+            },
+        }
+    }
+
+    // 1. Negative seeds use non-negative modulo remainders instead of negative durations/flowFreq.
+    const negRecipe = {
+        ...WORM_OVERLAY_RECIPES.scratches,
+        layers: 1,
+        layerSeed: { multiply: 1000, step: 0, offset: 251 }, // seed=-1 => layerSeed=-749; (-749 % 5) === -4 vs non-negative 1
+        kink: { base: 0.5, modulus: 5, divide: 10 },
+        duration: { base: 1, modulus: 5 },
+        flowFreq: { base: 1, modulus: 5 },
+    }
+    const expectedNegRecipe = {
+        ...negRecipe,
+        kink: { base: 0.5 + 1 / 10 },
+        duration: { base: 2 },
+        flowFreq: { base: 2 },
+    }
+    const negLog = []
+    const expectedNegLog = []
+    await drawWormOverlay(
+        negRecipe,
+        { seed: 'seed', density: 'density' },
+        'overlay',
+        { updateTexture: (name) => negLog.push(['upload', name]), width: 32, height: 32, params: { seed: -1, density: 0.8 }, isCancelled: () => false },
+        makeHost(negLog),
+    )
+    await drawWormOverlay(
+        expectedNegRecipe,
+        { seed: 'seed', density: 'density' },
+        'overlay',
+        { updateTexture: (name) => expectedNegLog.push(['upload', name]), width: 32, height: 32, params: { seed: -1, density: 0.8 }, isCancelled: () => false },
+        makeHost(expectedNegLog),
+    )
+    assert.deepEqual(negLog, expectedNegLog, 'negative seed evaluates non-negative modulo remainders for kink, duration, and flowFreq')
+
+    // 2. Prototype property names on empty params do not leak Object.prototype methods.
+    const protoLog = []
+    const baselineLog = []
+    await drawWormOverlay(
+        WORM_OVERLAY_RECIPES.strayHair,
+        { seed: 'toString', density: 'valueOf' },
+        'overlay',
+        { updateTexture: (name) => protoLog.push(['upload', name]), width: 32, height: 32, params: {}, isCancelled: () => false },
+        makeHost(protoLog),
+    )
+    await drawWormOverlay(
+        WORM_OVERLAY_RECIPES.strayHair,
+        { seed: 'seed', density: 'density' },
+        'overlay',
+        { updateTexture: (name) => baselineLog.push(['upload', name]), width: 32, height: 32, params: {}, isCancelled: () => false },
+        makeHost(baselineLog),
+    )
+    assert.ok(protoLog.some(([, call]) => call === 'stroke'), 'prototype key lookup falls back to defaults and draws')
+    assert.deepEqual(protoLog, baselineLog, 'prototype key lookup matches empty-params defaults call for call')
+
+    // 3. Missing isCancelled, null params, and null host are guarded safely.
+    const nullParamLog = []
+    await drawWormOverlay(
+        WORM_OVERLAY_RECIPES.strayHair,
+        { seed: 'seed', density: 'density' },
+        'overlay',
+        { updateTexture: (name) => nullParamLog.push(['upload', name]), width: 32, height: 32, params: null },
+        makeHost(nullParamLog),
+    )
+    assert.deepEqual(nullParamLog, baselineLog, 'null params and missing isCancelled fall back to defaults')
+
+    const nullHostLog = []
+    let docCanvases = 0
+    globalThis.document = {
+        createElement() {
+            return recordingCanvas(nullHostLog, docCanvases++)
+        },
+    }
+    try {
+        await drawWormOverlay(
+            WORM_OVERLAY_RECIPES.strayHair,
+            { seed: 'seed', density: 'density' },
+            'overlay',
+            { updateTexture: (name) => nullHostLog.push(['upload', name]), width: 32, height: 32, params: { seed: 1 } },
+            null,
+        )
+    } finally {
+        delete globalThis.document
+    }
+    assert.ok(nullHostLog.some(([, call]) => call === 'stroke'), 'null host falls back to defaultCreateCanvas and draws')
+
+    // 4. checkWormOverlayRecipe rejects non-object/incomplete recipes and non-positive/non-finite divisors.
+    for (const badRecipe of [null, undefined, 42, 'bad', [], {}]) {
+        assert.throws(() => checkWormOverlayRecipe(badRecipe), /worm overlay recipe is refused/)
+    }
+    for (const badDivide of [0, -10, NaN, Infinity, -Infinity, '2']) {
+        for (const field of ['kink', 'duration', 'flowFreq']) {
+            assert.throws(
+                () => checkWormOverlayRecipe({
+                    ...WORM_OVERLAY_RECIPES.scratches,
+                    [field]: { base: 1, modulus: 5, divide: badDivide },
+                }),
+                new RegExp(`${field}\\.divide`),
+                `${field}.divide=${String(badDivide)}`,
+            )
+        }
+        assert.throws(
+            () => checkWormOverlayRecipe({
+                ...WORM_OVERLAY_RECIPES.scratches,
+                lineWidth: { minimum: 1, divide: badDivide },
+            }),
+            /lineWidth\.divide/,
+            `lineWidth.divide=${String(badDivide)}`,
+        )
+    }
+    for (const valid of Object.values(WORM_OVERLAY_RECIPES)) {
+        assert.doesNotThrow(() => checkWormOverlayRecipe(valid))
+    }
+
+    // 5. createWormOverlay validates its input object and handles null host.
+    for (const badInput of [
+        null,
+        undefined,
+        [],
+        {},
+        { options: null, bindings: { textures: { overlay: 'overlayTex' } } },
+        { options: { recipe: WORM_OVERLAY_RECIPES.strayHair }, bindings: null },
+        { options: { recipe: WORM_OVERLAY_RECIPES.strayHair }, bindings: { textures: {} } },
+    ]) {
+        assert.throws(() => createWormOverlay(badInput), /worm overlay/)
+    }
+    const created = createWormOverlay({
+        options: { recipe: WORM_OVERLAY_RECIPES.strayHair },
+        bindings: { parameters: { seed: 'seed' }, textures: { overlay: 'overlayTex' } },
+        host: null,
+    })
+    assert.equal(typeof created.asyncInit, 'function')
+})

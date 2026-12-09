@@ -122,7 +122,9 @@ export const WORM_OVERLAY_DESCRIPTOR = Object.freeze({
 })
 
 function evaluate({ base, modulus, divide = 1 }, layerSeed) {
-    return modulus === undefined ? base : base + (layerSeed % modulus) / divide
+    if (modulus === undefined) return base
+    const remainder = ((layerSeed % modulus) + modulus) % modulus
+    return base + remainder / divide
 }
 
 function behaviorOf(behavior, layerSeed) {
@@ -167,6 +169,9 @@ function defaultCreateCanvas(width, height) {
  * @param {{key: string|null, canvas: object|null}} [cache] - The full trace, kept for the next tile
  */
 export async function drawWormOverlay(recipe, parameters, texture, context, host = {}, cache = null) {
+    if (!context || typeof context !== 'object') {
+        throw new TypeError('drawWormOverlay requires a context object')
+    }
     const { updateTexture, width, height, params, isCancelled } = context
     // Worms depend on the whole image, so a tile traces the full image and
     // uploads its own window. Without a tile region the full resolution is
@@ -177,11 +182,16 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
     const tileOffset = context.tileOffset ?? [0, 0]
     const tiled = drawWidth !== width || drawHeight !== height ||
         tileOffset[0] !== 0 || tileOffset[1] !== 0
-    const seed = params[parameters.seed] || 1
-    const density = parameters.density !== undefined && params[parameters.density] !== undefined
-        ? params[parameters.density]
+    const safeParameters = parameters && typeof parameters === 'object' ? parameters : {}
+    const safeParams = params && typeof params === 'object' ? params : {}
+    const seedKey = safeParameters.seed
+    const seed = (seedKey !== undefined && Object.hasOwn(safeParams, seedKey) ? safeParams[seedKey] : undefined) || 1
+    const densityKey = safeParameters.density
+    const density = densityKey !== undefined && Object.hasOwn(safeParams, densityKey) && safeParams[densityKey] !== undefined
+        ? safeParams[densityKey]
         : recipe.densityDefault
-    const createCanvas = host.createCanvas ?? defaultCreateCanvas
+    const createCanvas = host?.createCanvas ?? defaultCreateCanvas
+    const cancelCheck = typeof isCancelled === 'function' ? isCancelled : () => false
 
     // The upload is the tile's window of the trace. The texture y axis runs
     // from the bottom (uploadOrientation 'flipY'), as the tile offset does.
@@ -220,13 +230,13 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
     // this flag, so a stopped trace is not cached.
     let cancelledSeen = false
     const checkCancelled = () => {
-        const stop = isCancelled()
+        const stop = cancelCheck()
         if (stop) cancelledSeen = true
         return stop
     }
 
     for (let layer = 0; layer < recipe.layers; layer++) {
-        if (recipe.checkEachLayer && isCancelled()) return
+        if (recipe.checkEachLayer && cancelCheck()) return
 
         const layerSeed = seed * recipe.layerSeed.multiply + layer * recipe.layerSeed.step + recipe.layerSeed.offset
 
@@ -263,20 +273,40 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
  * @param {object} recipe
  */
 export function checkWormOverlayRecipe(recipe) {
+    if (!recipe || typeof recipe !== 'object' || Array.isArray(recipe)) {
+        throw new Error('the worm overlay recipe is refused: recipe must be an object')
+    }
     const problems = []
     const { color, behavior } = recipe
-    if (Boolean(color.random) === Boolean(color.rgb)) problems.push('color gives one of random and rgb')
-    if (color.rgb && color.rgb.length !== 3) problems.push('color.rgb holds red, green and blue')
-    if (behavior.name === undefined && (behavior.even === undefined || behavior.odd === undefined)) {
-        problems.push('behavior gives a name, or both even and odd')
+    if (!color || typeof color !== 'object' || Array.isArray(color)) {
+        problems.push('color must be an object')
+    } else {
+        if (Boolean(color.random) === Boolean(color.rgb)) problems.push('color gives one of random and rgb')
+        if (color.rgb && (!Array.isArray(color.rgb) || color.rgb.length !== 3)) problems.push('color.rgb holds red, green and blue')
     }
-    if (behavior.name !== undefined && (behavior.even !== undefined || behavior.odd !== undefined)) {
-        problems.push('behavior gives a name or even and odd, not both')
+    if (!behavior || typeof behavior !== 'object' || Array.isArray(behavior)) {
+        problems.push('behavior must be an object')
+    } else {
+        if (behavior.name === undefined && (behavior.even === undefined || behavior.odd === undefined)) {
+            problems.push('behavior gives a name, or both even and odd')
+        }
+        if (behavior.name !== undefined && (behavior.even !== undefined || behavior.odd !== undefined)) {
+            problems.push('behavior gives a name or even and odd, not both')
+        }
     }
     for (const field of ['kink', 'duration', 'flowFreq']) {
-        if (recipe[field].divide === 0) problems.push(`${field}.divide is not 0`)
+        const spec = recipe[field]
+        if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+            problems.push(`${field} must be an object`)
+        } else if (spec.divide !== undefined && (typeof spec.divide !== 'number' || !Number.isFinite(spec.divide) || spec.divide <= 0)) {
+            problems.push(`${field}.divide must be a positive finite number`)
+        }
     }
-    if (recipe.lineWidth.divide === 0) problems.push('lineWidth.divide is not 0')
+    if (!recipe.lineWidth || typeof recipe.lineWidth !== 'object' || Array.isArray(recipe.lineWidth)) {
+        problems.push('lineWidth must be an object')
+    } else if (typeof recipe.lineWidth.divide !== 'number' || !Number.isFinite(recipe.lineWidth.divide) || recipe.lineWidth.divide <= 0) {
+        problems.push('lineWidth.divide must be a positive finite number')
+    }
     if (problems.length) throw new Error(`the worm overlay recipe is refused: ${problems.join('; ')}`)
 }
 
@@ -285,17 +315,31 @@ export function checkWormOverlayRecipe(recipe) {
  * effect its asyncInit.
  * @param {{options: {recipe: object}, bindings: object, host: object}} input
  */
-export function createWormOverlay({ options, bindings, host = {} }) {
+export function createWormOverlay(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        throw new Error('the worm overlay provider requires an input object')
+    }
+    const { options, bindings, host = {} } = input
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new Error('the worm overlay provider requires an options object')
+    }
     const { recipe } = options
     checkWormOverlayRecipe(recipe)
-    const parameters = bindings.parameters ?? {}
-    const texture = bindings.textures.overlay
+    if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings)) {
+        throw new Error('the worm overlay provider requires a bindings object')
+    }
+    const parameters = bindings.parameters && typeof bindings.parameters === 'object' ? bindings.parameters : {}
+    const texture = bindings.textures?.overlay
+    if (typeof texture !== 'string' || !texture) {
+        throw new Error('the worm overlay provider requires a bindings.textures.overlay name')
+    }
+    const safeHost = host && typeof host === 'object' ? host : {}
     // One full-resolution trace serves every tile of the current seed,
     // density and image size.
     const cache = { key: null, canvas: null }
     return {
         asyncInit(context) {
-            return drawWormOverlay(recipe, parameters, texture, context, host, cache)
+            return drawWormOverlay(recipe, parameters, texture, context, safeHost, cache)
         }
     }
 }
