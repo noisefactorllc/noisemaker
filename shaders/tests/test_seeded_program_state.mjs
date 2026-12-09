@@ -1016,6 +1016,26 @@ test('compiledRecompileKey distinguishes shaders pragma, scene automation, and c
     )
 })
 
+test('compiledRecompileKey changes when only the scene() automation bindings change (GAP-178)', () => {
+    // The mesh type, the scene structure and every other value stay the same in
+    // each pair. Only an automation binding inside scene() changes.
+    const scene = (meshPos, cameraFov = '60') =>
+        `search synth\nscene(camera(fov: ${cameraFov}, pos: [0, 0, 5]), mesh("sphere", pos: ${meshPos})).write(o0)\nrender(o0)`
+    const key = (src) => compiledRecompileKey(compile(src))
+
+    const literal = scene('[0, 0, 0]')
+    const bound = scene('[osc(min: -1, max: 1), 0, 0]')
+    const rebound = scene('[osc(min: -2, max: 2), 0, 0]')
+    const moved = scene('[0, osc(min: -1, max: 1), 0]')
+    const cameraBound = scene('[0, 0, 0]', 'osc(min: 30, max: 90)')
+
+    assert.equal(key(bound), key(scene('[osc(min: -1, max: 1), 0, 0]')), 'the same scene() program keeps its key')
+    assert.notEqual(key(literal), key(bound), 'a literal mesh component that becomes a binding must change the key')
+    assert.notEqual(key(bound), key(rebound), 'a binding whose arguments change must change the key')
+    assert.notEqual(key(bound), key(moved), 'a binding that moves to another component must change the key')
+    assert.notEqual(key(literal), key(cameraBound), 'a binding on the scene camera must change the key')
+})
+
 test('seeding helpers handle null inputs, malformed plans/parts/letBindings, and cyclic AST or automation graphs without throwing', async () => {
     const seeding = await import('../src/lang/seeding.js')
 
