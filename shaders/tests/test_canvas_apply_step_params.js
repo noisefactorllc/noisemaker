@@ -405,6 +405,112 @@ test('getLoadedEffectIdsByNamespace returns [] for a non-string namespace', () =
     if (synth.length !== 1 || synth[0] !== 'synth/noise') throw new Error(`synth: got ${JSON.stringify(synth)}`)
 })
 
+// GAP-313: an effect with a func, so _isEffectPass admits its pass and every
+// fixed lookup in buildUniformBindings, applyParameterValues and
+// applyStepParameterValues is reached.
+registerEffect('gap313f', {
+    func: 'gap313f',
+    globals: {
+        x: { type: 'float', default: 1 },
+        inherited: { type: 'float', uniform: 'toString', default: 1 },
+        bridged: { type: 'float', default: 1 },
+        pv: { type: 'float', uniform: 'valueOf', default: 1 }
+    },
+    passes: [{ program: 'gap313f', uniforms: { valueOf: 'bridged' } }]
+})
+const gap313Effect = { name: 'gap313f', instance: getEffect('gap313f') }
+const gap313Broadcasts = []
+const gap313Setup = () => {
+    const r = new CanvasRenderer({})
+    const pass = { stepIndex: 0, effectKey: 'gap313f', uniforms: { x: 1 } }
+    r._pipeline = {
+        graph: { passes: [pass] },
+        markEdit() {},
+        broadcastChainScopedParam(...args) { gap313Broadcasts.push(args) }
+    }
+    gap313Broadcasts.length = 0
+    return { r, pass }
+}
+const gap313Fail = (message) => { throw new Error(message) }
+
+test('GAP-313: buildUniformBindings binds the admitted pass but not inherited uniform or bridge names', () => {
+    const { r } = gap313Setup()
+    r.buildUniformBindings(gap313Effect)
+    if (!r._uniformBindings.has('x')) gap313Fail('the admitted pass must bind x')
+    if (r._uniformBindings.has('inherited')) gap313Fail('an inherited uniform name (toString) must not bind')
+    if (r._uniformBindings.has('bridged')) gap313Fail('an inherited bridge name (valueOf) must not bind')
+})
+
+test('GAP-313: applyParameterValues returns on a null map and skips inherited values on an admitted pass', () => {
+    const { r, pass } = gap313Setup()
+    r.applyParameterValues(gap313Effect, null)
+    r.applyParameterValues(gap313Effect, Object.create({ x: 99 }))
+    if (pass.uniforms.x !== 1) gap313Fail(`an inherited parameter value must not be applied, got x=${pass.uniforms.x}`)
+    r.applyParameterValues(gap313Effect, { x: 4 })
+    if (pass.uniforms.x !== 4) gap313Fail(`an own parameter value must be applied, got x=${pass.uniforms.x}`)
+})
+
+test('GAP-313: applyParameterValues does not propagate an inherited scopedParams entry', () => {
+    const { r, pass } = gap313Setup()
+    pass.scopedParams = Object.create({ x: 'x_chain' })
+    r.applyParameterValues(gap313Effect, { x: 5 })
+    if (pass.uniforms.x !== 5) gap313Fail(`x must be written, got ${pass.uniforms.x}`)
+    if (Object.hasOwn(pass.uniforms, 'x_chain') || gap313Broadcasts.length) gap313Fail('an inherited scopedParams entry must not propagate')
+})
+
+test('GAP-313: applyStepParameterValues skips an inherited step key', () => {
+    const { r, pass } = gap313Setup()
+    r.applyStepParameterValues(Object.create({ step_0: { x: 3 } }))
+    if (pass.uniforms.x !== 1) gap313Fail(`an inherited step key must not be applied, got x=${pass.uniforms.x}`)
+})
+
+test('GAP-313: applyStepParameterValues does not write a uniform name that exists only on Object.prototype', () => {
+    const { r, pass } = gap313Setup()
+    r.applyStepParameterValues({ step_0: { pv: 5 } })
+    if (Object.hasOwn(pass.uniforms, 'valueOf')) gap313Fail('an inherited uniform name (valueOf) must not be written onto pass.uniforms')
+})
+
+test('GAP-313: applyStepParameterValues does not propagate an inherited scopedParams entry', () => {
+    const { r, pass } = gap313Setup()
+    pass.scopedParams = Object.create({ x: 'x_chain' })
+    r.applyStepParameterValues({ step_0: { x: 6 } })
+    if (pass.uniforms.x !== 6) gap313Fail(`x must be written, got ${pass.uniforms.x}`)
+    if (Object.hasOwn(pass.uniforms, 'x_chain') || gap313Broadcasts.length) gap313Fail('an inherited scopedParams entry must not propagate')
+})
+
+// GAP-313: the second recovery catch, in the context-loss timer of
+// _scheduleContextRecovery, formats null and cyclic errors and still calls onError.
+await testAsync('GAP-313: the context-loss recovery timer reports null and cyclic compile errors through onError', async () => {
+    const received = []
+    const cyclic = { code: 'BOOM' }
+    cyclic.self = cyclic
+    for (const thrown of [null, cyclic]) {
+        const r = new CanvasRenderer({ onError: (e) => received.push(e) })
+        const canvas = {}
+        r._canvas = canvas
+        r._isContextLost = true
+        r._currentDsl = 'search synth\nnoise().write(o0)\nrender(o0)'
+        r._compile = async () => { throw thrown }
+        let timer = null
+        const realSetTimeout = globalThis.setTimeout
+        const realError = console.error
+        globalThis.setTimeout = (fn) => { timer = fn; return 1 }
+        console.error = () => {}
+        try {
+            r._scheduleContextRecovery()
+            if (!timer) throw new Error('the recovery timer must be scheduled')
+            timer()
+            await r._compileQueue?.catch(() => {})
+        } finally {
+            globalThis.setTimeout = realSetTimeout
+            console.error = realError
+        }
+    }
+    if (received.length !== 2 || received[0] !== null || received[1] !== cyclic) {
+        throw new Error(`onError must receive [null, cyclic], got ${received.length} value(s)`)
+    }
+})
+
 console.log()
 console.log(`${passed} passed, ${failed} failed`)
 process.exit(failed > 0 ? 1 : 0)
