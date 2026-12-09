@@ -642,4 +642,78 @@ scene(
   assert.strictEqual(symVol.id, 'volume_Symbol(vol0)')
 }
 
+// GAP-346: projectionMatrix atomic option validation, bounded ProgramCamera vec3 copy,
+// and safe Symbol/null-prototype identifier formatting in CameraNode and LightNode.
+{
+  const toxic = Object.create(null)
+  Object.defineProperty(toxic, Symbol.toStringTag, {
+    get() { throw new Error('tag boom') }
+  })
+  const cam = new ProgramCamera()
+
+  // 1. Invalid backend must not mutate out before throwing RangeError
+  const sentinel = new Float32Array(16).fill(42)
+  assert.throws(
+    () => projectionMatrix(sentinel, cam, { width: 100, height: 100 }, { backend: 'invalid' }),
+    RangeError
+  )
+  assert.deepStrictEqual(Array.from(sentinel), new Array(16).fill(42), 'invalid backend must leave out untouched')
+
+  // 2. Symbol, null-prototype, and toxic projection/backend options throw RangeError without coercion TypeError
+  for (const badOpt of [Symbol('opt'), Object.create(null), toxic]) {
+    const bufA = new Float32Array(16).fill(7)
+    assert.throws(
+      () => projectionMatrix(bufA, cam, { width: 100, height: 100 }, { projection: badOpt }),
+      RangeError
+    )
+    assert.deepStrictEqual(Array.from(bufA), new Array(16).fill(7))
+
+    const bufB = new Float32Array(16).fill(9)
+    assert.throws(
+      () => projectionMatrix(bufB, cam, { width: 100, height: 100 }, { backend: badOpt }),
+      RangeError
+    )
+    assert.deepStrictEqual(Array.from(bufB), new Array(16).fill(9))
+  }
+
+  // 3. ProgramCamera rejects huge fake array-like length with TypeError without unbounded Array.from allocation
+  assert.throws(
+    () => new ProgramCamera({ pos: { length: 1e12 } }),
+    (err) => err instanceof TypeError && /camera\.pos/.test(err.message)
+  )
+  assert.throws(
+    () => new ProgramCamera({ target: { length: 1e12 } }),
+    (err) => err instanceof TypeError && /camera\.target/.test(err.message)
+  )
+  assert.throws(
+    () => new ProgramCamera({ up: { length: 1e12 } }),
+    (err) => err instanceof TypeError && /camera\.up/.test(err.message)
+  )
+
+  // 4. CameraNode.getViewMatrix warns safely and returns the matrix for Symbol, null-prototype, and toxic IDs
+  const origWarn = console.warn
+  const warnings = []
+  console.warn = (...args) => warnings.push(args.join(' '))
+  try {
+    for (const badId of [Symbol('cam'), Object.create(null), toxic]) {
+      const parent = new SceneNode({ position: [1, 2, 3] })
+      const cameraNode = new CameraNode({ id: badId })
+      parent.addChild(cameraNode)
+      const mat = cameraNode.getViewMatrix()
+      assert.strictEqual(mat.length, 16)
+      assert.ok(mat.every(Number.isFinite))
+    }
+  } finally {
+    console.warn = origWarn
+  }
+  assert.strictEqual(warnings.length, 3)
+
+  // 5. LightNode constructs default IDs safely for Symbol, null-prototype, and toxic type values
+  for (const badType of [Symbol('spot'), Object.create(null), toxic]) {
+    const light = new LightNode({ type: badType })
+    assert.strictEqual(typeof light.id, 'string')
+    assert.ok(light.id.startsWith('light_'))
+  }
+}
+
 console.log('Scene tree tests passed')

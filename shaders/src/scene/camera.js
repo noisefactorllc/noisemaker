@@ -2,6 +2,24 @@
 import { SceneNode, hasId } from './node.js'
 import { mat4, lookAtMatrix, perspectiveMatrix, tileFrustumMatrix } from './math.js'
 
+function formatId(value) {
+  if (typeof value === 'string') return value
+  if (typeof value === 'symbol') return value.toString()
+  if (typeof value === 'bigint') return `${value}n`
+  if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value)
+  }
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unprintable object]'
+    }
+  }
+}
+
 /**
  * A perspective camera.
  *
@@ -69,7 +87,7 @@ export class CameraNode extends SceneNode {
       if (!identity) {
         this._warnedParenting = true
         console.warn(
-          `CameraNode '${this.id}' has a transformed parent, but cameras ignore ` +
+          `CameraNode '${formatId(this.id)}' has a transformed parent, but cameras ignore ` +
           'scene-graph parenting: the view matrix is built from position/target ' +
           'directly. Animate the camera itself instead.'
         )

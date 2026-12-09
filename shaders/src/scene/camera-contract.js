@@ -396,6 +396,24 @@ export class ProgramCamera {
     }
 }
 
+function formatDiagnosticValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') {
+        return String(value)
+    }
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable object]'
+        }
+    }
+}
+
 // Validate the fields with the rest of the camera and replace its state, or
 // throw and leave it as it was.
 function applyCameraFields(camera, fields) {
@@ -405,8 +423,8 @@ function applyCameraFields(camera, fields) {
     const next = { ...camera._state }
     for (const [name, value] of Object.entries(fields)) {
         if (!Object.hasOwn(CAMERA_FIELDS, name)) throw new TypeError(`camera has no field '${name}'`)
-        next[name] = CAMERA_FIELDS[name].type === 'vec3' && value != null && typeof value === 'object'
-            ? Array.from(value)
+        next[name] = CAMERA_FIELDS[name].type === 'vec3' && value != null && typeof value === 'object' && value.length === 3
+            ? [value[0], value[1], value[2]]
             : value
     }
     camera._state = validateProgramCamera(next)
@@ -502,18 +520,20 @@ export function projectionMatrix(out, camera, output, options = {}) {
     if (!(Number.isFinite(output?.width) && Number.isFinite(output?.height) && output.width > 0 && output.height > 0)) {
         throw new RangeError('the output must have a positive width and height')
     }
+    if (projection !== 'perspective' && projection !== 'orthographic') {
+        throw new RangeError(`unknown projection '${formatDiagnosticValue(projection)}'`)
+    }
+    if (backend !== 'webgl2' && backend !== 'webgpu') {
+        throw new RangeError(`unknown backend '${formatDiagnosticValue(backend)}'`)
+    }
     const aspect = output.width / output.height
     if (projection === 'perspective') {
         perspectiveMatrix(out, camera.fov, aspect, camera.near, camera.far)
-    } else if (projection === 'orthographic') {
-        orthographicMatrix(out, camera.height, aspect, camera.near, camera.far)
     } else {
-        throw new RangeError(`unknown projection '${projection}'`)
+        orthographicMatrix(out, camera.height, aspect, camera.near, camera.far)
     }
     if (backend === 'webgpu') {
         toWebGPUClip(out)
-    } else if (backend !== 'webgl2') {
-        throw new RangeError(`unknown backend '${backend}'`)
     }
     return out
 }
