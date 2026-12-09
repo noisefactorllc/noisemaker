@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
     DISPLAY_P3_GLSL, DISPLAY_P3_TO_SRGB, DISPLAY_P3_WGSL, EXPORT_DISPLAY_P3_GLSL, EXPORT_DISPLAY_P3_WGSL, SRGB_TO_DISPLAY_P3,
-    decodeSrgb, displayP3ToSrgb, encodeSrgb, exportDisplayP3, presentDisplayP3,
+    decodeSrgb, displayP3ToSrgb, encodeSrgb, exportDisplayP3, invert3, presentDisplayP3, rgba8UploadBytes,
 } from '../src/runtime/display-p3-conversion.js'
 
 const close = (actual, expected, tolerance, message) => {
@@ -181,4 +181,44 @@ test('the frame export shaders share the present curves and carry straight and p
     assert.match(EXPORT_DISPLAY_P3_WGSL, /fn nmExportDisplayP3Straight\(c: vec4<f32>, clampToSrgb: bool\) -> vec4<f32>/)
     assert.match(EXPORT_DISPLAY_P3_WGSL, /fn nmExportDisplayP3Premultiplied\(c: vec4<f32>, clampToSrgb: bool\) -> vec4<f32>/)
     assert.doesNotMatch(EXPORT_DISPLAY_P3_GLSL, /nmConvertDisplayP3/)
+})
+
+test('invert3 rejects singular, non-finite, and malformed 3x3 matrices', () => {
+    for (const bad of [
+        [[1, 0, 0], [0, 0, 0], [0, 0, 1]],
+        [[1, 2, 3], [2, 4, 6], [0, 0, 1]],
+        [[Number.POSITIVE_INFINITY, 0, 0], [0, 1, 0], [0, 0, 1]],
+        [[Number.NaN, 0, 0], [0, 1, 0], [0, 0, 1]],
+        [[1e-300, 0, 0], [0, 1e-300, 0], [0, 0, 1e-300]],
+        [[1, 0], [0, 1]],
+        null,
+    ]) {
+        assert.throws(() => invert3(bad), RangeError, `expected RangeError for ${JSON.stringify(bad)}`)
+    }
+})
+
+test('presentDisplayP3 and exportDisplayP3 treat null options as defaults', () => {
+    assert.deepEqual(presentDisplayP3([0.5, 0.5, 0.5, 1], null), presentDisplayP3([0.5, 0.5, 0.5, 1]))
+    assert.deepEqual(exportDisplayP3([0.5, 0.5, 0.5, 1], null), exportDisplayP3([0.5, 0.5, 0.5, 1]))
+})
+
+test('rgba8UploadBytes validates pixels, dimensions, and byte length across both flipY modes', () => {
+    for (const flipY of [false, true]) {
+        assert.throws(() => rgba8UploadBytes(null, 2, 2, flipY), TypeError)
+        assert.throws(() => rgba8UploadBytes([1, 2, 3, 4], 1, 1, flipY), TypeError)
+        assert.throws(() => rgba8UploadBytes(new Uint8Array(16), 0, 2, flipY), RangeError)
+        assert.throws(() => rgba8UploadBytes(new Uint8Array(16), 2, -1, flipY), RangeError)
+        assert.throws(() => rgba8UploadBytes(new Uint8Array(16), 1.5, 2, flipY), RangeError)
+        assert.throws(() => rgba8UploadBytes(new Uint8Array(16), Number.NaN, 2, flipY), RangeError)
+        assert.throws(() => rgba8UploadBytes(new Uint8Array(8), 2, 2, flipY), RangeError)
+    }
+
+    // Valid flipY=true copies only width * height * 4 bytes (no trailing zero-filled slack)
+    const src = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+    assert.deepEqual(Array.from(rgba8UploadBytes(src, 2, 1, true)), [1, 2, 3, 4, 5, 6, 7, 8])
+    assert.deepEqual(Array.from(rgba8UploadBytes(src, 2, 1, false)), [1, 2, 3, 4, 5, 6, 7, 8])
+    assert.deepEqual(
+        Array.from(rgba8UploadBytes(src, 2, 2, true)),
+        [9, 10, 11, 12, 13, 14, 15, 16, 1, 2, 3, 4, 5, 6, 7, 8]
+    )
 })

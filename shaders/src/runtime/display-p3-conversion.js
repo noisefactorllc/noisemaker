@@ -76,10 +76,25 @@ export function encodeSrgb(value) {
  * @returns {number[][]}
  */
 export function invert3(m) {
+    if (!Array.isArray(m) || m.length !== 3 || !m.every(row => Array.isArray(row) && row.length === 3)) {
+        throw new RangeError('invert3 requires a 3x3 matrix of finite numbers')
+    }
     const [[a, b, c], [d, e, f], [g, h, i]] = m
+    for (const v of [a, b, c, d, e, f, g, h, i]) {
+        if (typeof v !== 'number' || !Number.isFinite(v)) {
+            throw new RangeError('invert3 requires finite numeric entries')
+        }
+    }
     const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
-    return [[e * i - f * h, c * h - b * i, b * f - c * e], [f * g - d * i, a * i - c * g, c * d - a * f], [d * h - e * g, b * g - a * h, a * e - b * d]]
+    if (!Number.isFinite(det) || det === 0) {
+        throw new RangeError('invert3 matrix is singular or non-finite')
+    }
+    const inv = [[e * i - f * h, c * h - b * i, b * f - c * e], [f * g - d * i, a * i - c * g, c * d - a * f], [d * h - e * g, b * g - a * h, a * e - b * d]]
         .map(row => row.map(value => value / det))
+    if (!inv.every(row => row.every(Number.isFinite))) {
+        throw new RangeError('invert3 produced non-finite inverse entries')
+    }
+    return inv
 }
 
 /** Linear Display P3 to linear sRGB, row by row: the inverse of SRGB_TO_DISPLAY_P3. */
@@ -95,7 +110,8 @@ const clamp01 = v => Math.min(1, Math.max(0, v))
  * @param {boolean} [options.clampToSrgb=true] - false for a program that declares `gamut p3`
  * @returns {number[]} Premultiplied Display P3
  */
-export function presentDisplayP3([r, g, b, a], { clampToSrgb = true } = {}) {
+export function presentDisplayP3([r, g, b, a], options = {}) {
+    const { clampToSrgb = true } = options && typeof options === 'object' ? options : {}
     const alpha = clamp01(a)
     const first = clampToSrgb ? clamp01 : c => c
     if (alpha <= 0) return [...apply3(SRGB_TO_DISPLAY_P3, [r, g, b].map(c => decodeSrgb(first(c)))).map(c => clamp01(encodeSrgb(c))), 0]
@@ -211,7 +227,8 @@ fn nmPresentDisplayP3Unclamped(c: vec4<f32>) -> vec4<f32> {
  * @param {'straight'|'opaque'|'premultiplied'} [options.alphaMode='straight']
  * @returns {number[]} Display P3 RGBA in the requested alpha mode, 0 to 1
  */
-export function exportDisplayP3([r, g, b, a], { clampToSrgb = true, alphaMode = 'straight' } = {}) {
+export function exportDisplayP3([r, g, b, a], options = {}) {
+    const { clampToSrgb = true, alphaMode = 'straight' } = options && typeof options === 'object' ? options : {}
     if (alphaMode !== 'straight' && alphaMode !== 'opaque' && alphaMode !== 'premultiplied') {
         throw new TypeError("Display P3 frame export alphaMode must be 'opaque', 'straight', or 'premultiplied'")
     }
@@ -362,10 +379,20 @@ export function decodePhotoRgba8(source, width, height, colorSpace) {
 
 /** Order straight RGBA8 rows for a typed upload without browser pixel transforms. */
 export function rgba8UploadBytes(pixels, width, height, flipY) {
-    const bytes = new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength)
-    if (!flipY) return bytes
+    if (!ArrayBuffer.isView(pixels)) {
+        throw new TypeError('rgba8UploadBytes requires an ArrayBufferView')
+    }
+    if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
+        throw new RangeError(`rgba8UploadBytes requires positive integer dimensions (got ${width}x${height})`)
+    }
     const rowBytes = width * 4
-    const flipped = new Uint8Array(bytes.length)
+    const requiredBytes = rowBytes * height
+    if (!Number.isSafeInteger(requiredBytes) || pixels.byteLength < requiredBytes) {
+        throw new RangeError(`rgba8UploadBytes requires at least ${requiredBytes} bytes (got ${pixels.byteLength})`)
+    }
+    const bytes = new Uint8Array(pixels.buffer, pixels.byteOffset, requiredBytes)
+    if (!flipY) return bytes
+    const flipped = new Uint8Array(requiredBytes)
     for (let row = 0; row < height; row++) {
         const from = (height - 1 - row) * rowBytes
         flipped.set(bytes.subarray(from, from + rowBytes), row * rowBytes)
