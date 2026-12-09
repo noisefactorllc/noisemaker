@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "render/renderCubemapSurface",
-  "sourceHash": "fabae201a9ea305207a79b1b592bb417822c449fce2c1726775129f0a66b8749",
+  "sourceHash": "f4a5eefbc5db8b7e2af4ed32cfb5b31bdd660906c95c6f96bc6031a5f966e7e9",
   "caseHash": "244e8bfe9de7e538efd1d0a8a2bbae62ac8ed929fb27f3f59e67815fce06ce71",
   "resolution": [
     192,
