@@ -8,7 +8,11 @@
  * - readPixels() destroying stagingBuffer on mapAsync rejection, getMappedRange throw, and success
  */
 
-import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
+import {
+    WebGPUBackend,
+    countFragmentOutputs,
+    extractWgslStructBody
+} from '../src/runtime/backends/webgpu.js'
 
 globalThis.GPUTextureUsage ??= {
     COPY_SRC: 0x01,
@@ -978,6 +982,135 @@ test('resolveFormat ignores Object.prototype keys and never returns functions or
     assertEqual(backend.resolveFormat(undefined), 'rgba8unorm', 'undefined defaults to rgba8unorm')
     assertEqual(backend.resolveFormat(null), 'rgba8unorm', 'null defaults to rgba8unorm')
     backend.destroy()
+})
+
+test('resolveMRTRenderPipeline separates omitted/none cullMode from back/front in cache key (GAP-278)', () => {
+    const createdCullModes = []
+    const { device } = createTrackingDevice()
+    device.createRenderPipeline = (desc) => {
+        createdCullModes.push(desc.primitive.cullMode)
+        return { desc }
+    }
+    const backend = new WebGPUBackend(device, null)
+    const prog = { pipelineCache: new Map(), vertexModule: {}, fragmentModule: {} }
+
+    const pDefault = backend.resolveMRTRenderPipeline(prog, { formats: ['rgba16float'] })
+    const pNone = backend.resolveMRTRenderPipeline(prog, { formats: ['rgba16float'], cullMode: 'none' })
+    const pBack = backend.resolveMRTRenderPipeline(prog, { formats: ['rgba16float'], cullMode: 'back' })
+    const pBack2 = backend.resolveMRTRenderPipeline(prog, { formats: ['rgba16float'], cullMode: 'back' })
+    const pFront = backend.resolveMRTRenderPipeline(prog, { formats: ['rgba16float'], cullMode: 'front' })
+
+    assert(pDefault === pNone, 'omitted cullMode and explicit none share the same unculled MRT pipeline')
+    assert(pDefault !== pBack, 'omitted cullMode must never collide with cullMode: back in MRT cache')
+    assert(pBack === pBack2, 'repeated cullMode: back reuses its cached MRT pipeline')
+    assert(pFront !== pBack && pFront !== pDefault, 'cullMode: front uses its own cached MRT pipeline')
+    assertEqual(JSON.stringify(createdCullModes), '["none","back","front"]', 'created MRT pipelines must match requested cull modes')
+    backend.destroy()
+})
+
+test('compileProgram and compileRenderProgram classify comment-stripped entry points and guard null specs (GAP-278)', async () => {
+    const { device } = createTrackingDevice()
+    const backend = new WebGPUBackend(device, null)
+    const routed = []
+    backend.compileComputeProgram = async (id, _src, spec) => {
+        routed.push(['compute', id, spec.computeEntryPoint])
+        return { kind: 'compute', id }
+    }
+    backend.compileRenderProgram = async (id, _src, spec) => {
+        routed.push(['render', id, spec.fragmentEntryPoint])
+        return { kind: 'render', id }
+    }
+
+    await backend.compileProgram('comp_line_comment', {
+        wgsl: '// replaces @fragment pass\n@compute @workgroup_size(8, 8) fn cs_main() {}'
+    })
+    await backend.compileProgram('comp_block_comment', {
+        wgsl: '/* @fragment fn fake() {} */\n@compute@workgroup_size(8,8) fn main() {}'
+    })
+    await backend.compileProgram('frag_with_compute_comment', {
+        wgsl: '// not @compute\n@fragment fn fs_main() -> @location(0) vec4f { return vec4f(1.0); }'
+    })
+
+    assertEqual(
+        JSON.stringify(routed),
+        '[["compute","comp_line_comment","cs_main"],["compute","comp_block_comment","main"],["render","frag_with_compute_comment","fs_main"]]',
+        'compileProgram must route using comment-stripped entry points including spaceless @compute@workgroup_size'
+    )
+
+    for (const badSpec of [null, undefined, 'not-an-object', 42]) {
+        let caught = null
+        try {
+            await backend.compileProgram('missing_spec', badSpec)
+        } catch (err) {
+            caught = err
+        }
+        assert(caught !== null, `compileProgram('missing_spec', ${String(badSpec)}) must throw`)
+        assertEqual(caught.code, 'ERR_NO_WGSL_SOURCE', `compileProgram must throw ERR_NO_WGSL_SOURCE for ${String(badSpec)}`)
+    }
+    backend.destroy()
+
+    let usedDefaultVertex = false
+    const { device: renderDevice } = createTrackingDevice()
+    renderDevice.createShaderModule = ({ code }) => ({
+        code,
+        async getCompilationInfo() { return { messages: [] } }
+    })
+    renderDevice.createRenderPipeline = (desc) => ({ desc })
+    const renderBackend = new WebGPUBackend(renderDevice, null)
+    const defaultVert = { isDefault: true }
+    renderBackend.getDefaultVertexModule = () => {
+        usedDefaultVertex = true
+        return defaultVert
+    }
+
+    const fragWithVertexComment = await renderBackend.compileRenderProgram(
+        'frag_comment_vertex',
+        '// no @vertex needed\n/* @vertex fn fake() {} */\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }',
+        {}
+    )
+    assert(usedDefaultVertex, 'fragment shader mentioning @vertex only in comments must use defaultVertexModule')
+    assert(fragWithVertexComment.vertexModule === defaultVert, 'comment-only @vertex must bind defaultVertexModule')
+    assert(fragWithVertexComment.vertexModule !== fragWithVertexComment.fragmentModule, 'comment-only @vertex must not self-bind fragmentModule')
+
+    usedDefaultVertex = false
+    const combinedProg = await renderBackend.compileRenderProgram(
+        'combined_shader',
+        '@vertex fn vs_main() -> @builtin(position) vec4f { return vec4f(0.0); }\n@fragment fn fs_main() -> @location(0) vec4f { return vec4f(1.0); }',
+        { vertexEntryPoint: 'vs_main', fragmentEntryPoint: 'fs_main' }
+    )
+    assert(!usedDefaultVertex, 'combined shader with real @vertex entry point must not use defaultVertexModule')
+    assert(combinedProg.vertexModule === combinedProg.fragmentModule, 'combined shader must bind mainModule as vertexModule')
+    renderBackend.destroy()
+})
+
+test('countFragmentOutputs handles attributes between @fragment and fn and escapes regex metacharacters (GAP-278)', () => {
+    const mrtWgsl = `
+        struct Out {
+            @location(0) a: vec4f,
+            @location(1) b: vec4f,
+            @location(2) c: vec4f,
+            @location(3) d: vec4f,
+        }
+        @fragment @diagnostic(off, derivative_uniformity) fn main() -> Out {
+            var o: Out;
+            return o;
+        }
+    `
+    assertEqual(countFragmentOutputs(mrtWgsl, 'main'), 4, 'attributed @fragment MRT entry point must report 4 outputs')
+
+    const inlineAttrWgsl = `
+        @fragment
+        @diagnostic(off, derivative_uniformity)
+        fn fs_single(@location(0) uv: vec2f) -> @location(0) vec4f {
+            return vec4f(uv, 0.0, 1.0);
+        }
+    `
+    assertEqual(countFragmentOutputs(inlineAttrWgsl, 'fs_single'), 1, 'attributed inline @fragment entry point reports 1 output')
+
+    assertEqual(extractWgslStructBody('struct A { x: f32 }', 'A('), null, 'extractWgslStructBody must not throw on regex metacharacters')
+    assertEqual(extractWgslStructBody('struct A { x: f32 }', 'A[0]+$'), null, 'extractWgslStructBody escapes bracket/quantifier metacharacters')
+    assertEqual(countFragmentOutputs(mrtWgsl, 'main('), 1, 'countFragmentOutputs must not throw on regex metacharacters in entryPoint')
+    assertEqual(countFragmentOutputs(mrtWgsl, 'main[0]'), 1, 'countFragmentOutputs returns 1 safely for non-matching metacharacter name')
 })
 
 async function runTests() {

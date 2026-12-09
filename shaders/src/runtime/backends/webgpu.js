@@ -365,6 +365,53 @@ function stripWgslComments(source) {
     return stripped
 }
 
+function escapeRegExp(text) {
+    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function skipBalancedParens(source, openIndex) {
+    if (source[openIndex] !== '(') return -1
+    let depth = 1
+    for (let i = openIndex + 1; i < source.length; i++) {
+        if (source[i] === '(') depth++
+        else if (source[i] === ')' && --depth === 0) return i + 1
+    }
+    return -1
+}
+
+function scanWgslEntryPoints(strippedSource) {
+    const entries = []
+    const stageRegex = /@(vertex|fragment|compute)\b/g
+    let match
+    while ((match = stageRegex.exec(strippedSource)) !== null) {
+        const stage = match[1]
+        let pos = stageRegex.lastIndex
+        while (pos < strippedSource.length) {
+            while (pos < strippedSource.length && /\s/.test(strippedSource[pos])) pos++
+            if (strippedSource[pos] !== '@') break
+            pos++
+            const attrStart = pos
+            while (pos < strippedSource.length && /\w/.test(strippedSource[pos])) pos++
+            if (pos === attrStart) {
+                pos = -1
+                break
+            }
+            while (pos < strippedSource.length && /\s/.test(strippedSource[pos])) pos++
+            if (strippedSource[pos] === '(') {
+                pos = skipBalancedParens(strippedSource, pos)
+                if (pos < 0) break
+            }
+        }
+        if (pos < 0) continue
+        const fnMatch = /^fn\s+(\w+)\b/.exec(strippedSource.slice(pos))
+        if (!fnMatch) continue
+        const afterName = pos + fnMatch[0].length
+        entries.push({ stage, name: fnMatch[1], index: match.index, afterName })
+        stageRegex.lastIndex = afterName
+    }
+    return entries
+}
+
 /**
  * Extract the body text of `struct <name> { ... }` by counting braces.
  *
@@ -377,9 +424,9 @@ function stripWgslComments(source) {
  *   the struct is absent or unterminated.
  */
 export function extractWgslStructBody(source, name) {
-    if (!source || !name) return null
+    if (typeof source !== 'string' || typeof name !== 'string' || !source || !name) return null
     const cleaned = stripWgslComments(source)
-    const decl = new RegExp(`\\bstruct\\s+${name}\\s*\\{`)
+    const decl = new RegExp(`\\bstruct\\s+${escapeRegExp(name)}\\s*\\{`)
     const match = decl.exec(cleaned)
     if (!match) return null
     const start = match.index + match[0].length
@@ -408,18 +455,17 @@ export function extractWgslStructBody(source, name) {
  *   which preserves the historical single-target assumption.
  */
 export function countFragmentOutputs(source, entryPoint) {
-    if (!source || !entryPoint) return 1
+    if (typeof source !== 'string' || typeof entryPoint !== 'string' || !source || !entryPoint) return 1
     const cleaned = stripWgslComments(source)
-    const fnMatch = new RegExp(`@fragment\\s*fn\\s+${entryPoint}\\s*\\(`).exec(cleaned)
-    if (!fnMatch) return 1
+    const entry = scanWgslEntryPoints(cleaned).find(e => e.stage === 'fragment' && e.name === entryPoint)
+    if (!entry) return 1
 
     // Skip the parameter list.
-    let depth = 1
-    let i = fnMatch.index + fnMatch[0].length
-    for (; i < cleaned.length && depth > 0; i++) {
-        if (cleaned[i] === '(') depth++
-        else if (cleaned[i] === ')') depth--
-    }
+    let openParen = entry.afterName
+    while (openParen < cleaned.length && /\s/.test(cleaned[openParen])) openParen++
+    if (cleaned[openParen] !== '(') return 1
+    const i = skipBalancedParens(cleaned, openParen)
+    if (i < 0) return 1
     const bodyStart = cleaned.indexOf('{', i)
     if (bodyStart < 0) return 1
     const returnDecl = cleaned.slice(i, bodyStart)
@@ -1654,24 +1700,23 @@ export class WebGPUBackend extends Backend {
         const source = this.resolveWGSLSource(spec)
 
         if (!source) {
+            const keys = spec && typeof spec === 'object' ? Object.keys(spec).join(', ') : ''
             throw new ShaderDiagnostic({
                 code: 'ERR_NO_WGSL_SOURCE',
                 backend: 'webgpu',
                 stage: 'missing-source',
                 program: id,
-                detail: `No WGSL shader source found for program '${id}'. Available keys: ${Object.keys(spec).join(', ')}`
+                detail: `No WGSL shader source found for program '${id}'. Available keys: ${keys}`
             })
         }
 
         // Inject defines
         const processedSource = this.injectDefines(source, spec.defines || {})
 
-        // Detect shader type from source - @compute vs @fragment
-        const hasComputeEntry = /@compute\s/.test(processedSource)
-        const hasFragmentEntry = /@fragment\s/.test(processedSource)
-
-        // Detect entry point names from source
+        // Detect entry point names from comment-stripped source
         const detectedEntryPoints = this.detectEntryPoints(processedSource)
+        const hasComputeEntry = detectedEntryPoints.compute !== null
+        const hasFragmentEntry = detectedEntryPoints.fragment !== null
         const enhancedSpec = {
             ...spec,
             fragmentEntryPoint: detectedEntryPoints.fragment || spec.fragmentEntryPoint,
@@ -1728,46 +1773,11 @@ export class WebGPUBackend extends Backend {
     }
 
     _skipBalancedParens(source, openIndex) {
-        if (source[openIndex] !== '(') return -1
-        let depth = 1
-        for (let i = openIndex + 1; i < source.length; i++) {
-            if (source[i] === '(') depth++
-            else if (source[i] === ')' && --depth === 0) return i + 1
-        }
-        return -1
+        return skipBalancedParens(source, openIndex)
     }
 
     _scanWgslEntryPoints(strippedSource) {
-        const entries = []
-        const stageRegex = /@(vertex|fragment|compute)\b/g
-        let match
-        while ((match = stageRegex.exec(strippedSource)) !== null) {
-            const stage = match[1]
-            let pos = stageRegex.lastIndex
-            while (pos < strippedSource.length) {
-                while (pos < strippedSource.length && /\s/.test(strippedSource[pos])) pos++
-                if (strippedSource[pos] !== '@') break
-                pos++
-                const attrStart = pos
-                while (pos < strippedSource.length && /\w/.test(strippedSource[pos])) pos++
-                if (pos === attrStart) {
-                    pos = -1
-                    break
-                }
-                while (pos < strippedSource.length && /\s/.test(strippedSource[pos])) pos++
-                if (strippedSource[pos] === '(') {
-                    pos = this._skipBalancedParens(strippedSource, pos)
-                    if (pos < 0) break
-                }
-            }
-            if (pos < 0) continue
-            const fnMatch = /^fn\s+(\w+)\b/.exec(strippedSource.slice(pos))
-            if (!fnMatch) continue
-            const afterName = pos + fnMatch[0].length
-            entries.push({ stage, name: fnMatch[1], index: match.index, afterName })
-            stageRegex.lastIndex = afterName
-        }
-        return entries
+        return scanWgslEntryPoints(strippedSource)
     }
 
     /**
@@ -2019,8 +2029,9 @@ export class WebGPUBackend extends Backend {
         let bindings = this.parseShaderBindings(source)
         let sourceHasBindings = this.hasShaderBindings(source)
 
-        // Check if source contains @vertex (combined shader)
-        const hasVertex = /@vertex\s/.test(source)
+        // Check if source contains a real @vertex entry point (combined shader)
+        const detectedEntryPoints = this.detectEntryPoints(source)
+        const hasVertex = detectedEntryPoints.vertex !== null
         const mainSource = hasVertex ? injectVertexClipWGSL(source) : source
 
         // Compile module (will be used for both vertex and fragment if combined)
@@ -3383,7 +3394,8 @@ export class WebGPUBackend extends Backend {
      * Get or create a render pipeline with multiple render targets
      */
     resolveMRTRenderPipeline(program, { blend, topology, formats, depth = false, cullMode }) {
-        const key = `mrt_${topology || 'triangle-list'}_${formats.join('_')}_${blend ? JSON.stringify(blend) : 'noblend'}_${depth ? 'depth' : 'nodepth'}_${cullMode || 'back'}`
+        const cullState = resolveCullState(cullMode, 'none')
+        const key = `mrt_${topology || 'triangle-list'}_${formats.join('_')}_${blend ? JSON.stringify(blend) : 'noblend'}_${depth ? 'depth' : 'nodepth'}_${cullState.cullMode}`
 
         if (!program.pipelineCache.has(key)) {
             // Build targets array for all outputs
@@ -3415,7 +3427,7 @@ export class WebGPUBackend extends Backend {
                     // cullMode is not 'none', while this default leaves it
                     // unculled — so such a pass must state its cullMode
                     // explicitly or the two backends will disagree.
-                    ...resolveCullState(cullMode, 'none')
+                    ...cullState
                 }
             }
             if (depth) {
