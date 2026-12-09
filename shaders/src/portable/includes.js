@@ -11,7 +11,7 @@ export const INCLUDE_DIGEST_DOMAIN = 'nm-include-v1\0'
 
 const INCLUDE_LINE_RE = /^[ \t]*#include[ \t]+"(shared\/[^"]+)"[ \t]*$/
 const ANY_INCLUDE_START_RE = /^[ \t]*#include(?:\b|[^A-Za-z0-9_]|$)/
-const GLSL_VERSION_RE = /^[ \t]*#version(?:\b|$)/
+const GLSL_VERSION_RE = /^[ \t]*#[ \t]*version(?:\b|$)/
 const WGSL_LEADING_DIRECTIVE_RE = /^[ \t]*(?:enable|requires)\b/
 
 const ENCODER = new TextEncoder()
@@ -137,10 +137,10 @@ export function validateDeclaredIncludes(includes, diagnostics) {
  * (`\r\n`, `\n`, or `''`), and compute each line's active (comment-stripped)
  * view with full multi-line block-comment and line-comment tracking.
  */
-function scanPhysicalLines(source) {
+function scanPhysicalLines(source, { nestedBlockComments = false } = {}) {
     const lines = []
     let pos = 0
-    let inBlockComment = false
+    let blockCommentDepth = 0
     let lineNumber = 0
     while (pos < source.length) {
         lineNumber += 1
@@ -165,9 +165,12 @@ function scanPhysicalLines(source) {
         let i = 0
         let inString = false
         while (i < body.length) {
-            if (inBlockComment) {
-                if (body[i] === '*' && body[i + 1] === '/') {
-                    inBlockComment = false
+            if (blockCommentDepth > 0) {
+                if (nestedBlockComments && body[i] === '/' && body[i + 1] === '*') {
+                    blockCommentDepth += 1
+                    i += 2
+                } else if (body[i] === '*' && body[i + 1] === '/') {
+                    blockCommentDepth -= 1
                     i += 2
                 } else {
                     i += 1
@@ -175,7 +178,7 @@ function scanPhysicalLines(source) {
                 continue
             }
             if (!inString && body[i] === '/' && body[i + 1] === '*') {
-                inBlockComment = true
+                blockCommentDepth = 1
                 i += 2
                 continue
             }
@@ -199,7 +202,7 @@ function scanPhysicalLines(source) {
  * `#version`/`enable`/`requires` directives inside included files).
  */
 export function scanIncludeDirectives(source, language, stagePath, { isIncluded = false } = {}) {
-    const lines = scanPhysicalLines(source)
+    const lines = scanPhysicalLines(source, { nestedBlockComments: language === 'wgsl' })
     const directives = []
     const diagnostics = []
 

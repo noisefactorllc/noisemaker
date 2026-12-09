@@ -168,13 +168,24 @@ test('Portable v2 includes schema, validation, comment-aware scanning, splicing,
     assert.ok(unsorted.diagnostics.some((d) => d.code === 'unsorted-includes'))
 
     // Commented #include is ignored; malformed #include forms are rejected.
+    const wgslNestedComment = '/* outer\n/* inner */\n#include "shared/ghost.wgsl"\n*/\n/*/*/\n#include "shared/ghost.wgsl"\n*/*/\n// #include "shared/hash.wgsl"\n@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }\n'
     const commented = loadPortablePackage(buildIncludePackage({
         includes: [],
         glsl: '#version 300 es\n// #include "shared/hash.glsl"\n/*\n#include "shared/hash.glsl"\n*/\nout vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n',
-        wgsl: '// #include "shared/hash.wgsl"\n@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }\n',
+        wgsl: wgslNestedComment,
         extraFiles: { 'shared/hash.glsl': null, 'shared/hash.wgsl': null },
     }))
     assert.deepEqual(commented.diagnostics, [])
+    assert.equal(commented.shaders.main.wgsl, wgslNestedComment)
+
+    // GLSL block comments do not nest (GLSL ES 3.00 section 3.2): first `*/` ends the comment.
+    const glslNonNested = loadPortablePackage(buildIncludePackage({
+        includes: [],
+        glsl: '#version 300 es\n/* outer /* inner */\n#include "shared/ghost.glsl"\nout vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n',
+        wgsl: '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }\n',
+        extraFiles: { 'shared/hash.glsl': null, 'shared/hash.wgsl': null },
+    }))
+    assert.ok(glslNonNested.diagnostics.some((d) => d.code === 'undeclared-include'))
 
     for (const badLine of [
         '#include <shared/hash.glsl>',
@@ -220,10 +231,19 @@ test('Portable v2 includes schema, validation, comment-aware scanning, splicing,
     assert.ok(cycle.diagnostics.some((d) => d.code === 'include-cycle'))
 
     // Forbidden directives inside included files rejected (#version in GLSL, enable/requires in WGSL).
-    const badVer = loadPortablePackage(buildIncludePackage({
-        extraFiles: { 'shared/hash.glsl': '#version 300 es\nuint f() { return 1u; }\n' },
+    for (const versionLine of ['#version 300 es', '# version 300 es', '# \t version 300 es', '#/* c */version 300 es']) {
+        const badVer = loadPortablePackage(buildIncludePackage({
+            extraFiles: { 'shared/hash.glsl': `${versionLine}\nuint f() { return 1u; }\n` },
+        }))
+        assert.ok(badVer.diagnostics.some((d) => d.code === 'forbidden-include-directive'), `expected forbidden-include-directive for ${versionLine}`)
+    }
+    const commentedVer = loadPortablePackage(buildIncludePackage({
+        extraFiles: {
+            'shared/hash.glsl': '// # version 300 es\nuint f() { return 1u; }\n',
+            'shared/hash.wgsl': '/* outer /* inner */\nenable f16;\n*/\nfn f() -> u32 { return 1u; }\n',
+        },
     }))
-    assert.ok(badVer.diagnostics.some((d) => d.code === 'forbidden-include-directive'))
+    assert.deepEqual(commentedVer.diagnostics, [])
     const badEnable = loadPortablePackage(buildIncludePackage({
         extraFiles: { 'shared/hash.wgsl': 'enable f16;\nfn f() -> u32 { return 1u; }\n' },
     }))
