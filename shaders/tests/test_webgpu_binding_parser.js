@@ -1,4 +1,6 @@
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
+import { expand } from '../src/runtime/expander.js'
+import { registerEffect, unregisterEffect } from '../src/runtime/registry.js'
 
 function test(name, fn) {
     try {
@@ -586,5 +588,90 @@ fn sim_main(@builtin(global_invocation_id) id: vec3<u32>) {
             compiled.entryPoints[0] !== 'sim_main') {
             throw new Error(`compileComputeProgram failed for "${attrs}": got ${JSON.stringify(compiled.entryPoints)}`)
         }
+    }
+})
+
+test('WebGPUBackend.resolveWorkgroups infers dimensions from pass.storageTextures and state.writeSurfaces', () => {
+    const testDef = {
+        name: 'ComputeStorageWorkgroups',
+        func: 'computeStorageWorkgroups',
+        namespace: 'synth',
+        textures: { buf: { width: 256, height: 256, format: 'rgba8' } },
+        passes: [{
+            name: 'fill',
+            type: 'compute',
+            program: 'fill',
+            storageTextures: { outTex: 'buf' }
+        }],
+        shaders: { fill: { wgsl: '@compute @workgroup_size(8, 8) fn main() {}' } }
+    }
+    registerEffect('synth.computeStorageWorkgroups', testDef)
+    try {
+        const expanded = expand({
+            plans: [{ chain: [{ op: 'synth.computeStorageWorkgroups', temp: 0, args: {}, from: null }], write: null }],
+            render: 'o0'
+        })
+        const pass = expanded.passes[0]
+        if (pass.outputs !== undefined || pass.storageTextures?.outTex !== 'node_0_buf') {
+            throw new Error(`unexpected expanded compute pass: ${JSON.stringify({ outputs: pass.outputs, storageTextures: pass.storageTextures })}`)
+        }
+
+        const backend = new WebGPUBackend({ addEventListener() {} }, {}, {})
+        backend.textures.set('node_0_buf', { width: 256, height: 256 })
+
+        const withSmallScreen = backend.resolveWorkgroups(pass, { screenWidth: 64, screenHeight: 64 })
+        if (JSON.stringify(withSmallScreen) !== '[32,32,1]') {
+            throw new Error(`expected [32,32,1] with 64x64 screen, got ${JSON.stringify(withSmallScreen)}`)
+        }
+
+        const withoutScreen = backend.resolveWorkgroups(pass, {})
+        if (JSON.stringify(withoutScreen) !== '[32,32,1]') {
+            throw new Error(`expected [32,32,1] without screen dimensions, got ${JSON.stringify(withoutScreen)}`)
+        }
+
+        // Ping-pong global surface resolved through state.writeSurfaces (both global_o0 and direct o0).
+        backend.textures.set('global_o0_write', { width: 128, height: 192 })
+        const globalPass = { id: 'pingpong_global', storageTextures: { outTex: 'global_o0' } }
+        const globalWg = backend.resolveWorkgroups(globalPass, {
+            screenWidth: 64,
+            screenHeight: 64,
+            writeSurfaces: { o0: 'global_o0_write' }
+        })
+        if (JSON.stringify(globalWg) !== '[16,24,1]') {
+            throw new Error(`expected [16,24,1] for global_o0 ping-pong storage target, got ${JSON.stringify(globalWg)}`)
+        }
+
+        const directPass = { id: 'pingpong_direct', storageTextures: { outTex: 'o0' } }
+        const directWg = backend.resolveWorkgroups(directPass, {
+            writeSurfaces: { o0: 'global_o0_write' }
+        })
+        if (JSON.stringify(directWg) !== '[16,24,1]') {
+            throw new Error(`expected [16,24,1] for o0 ping-pong storage target, got ${JSON.stringify(directWg)}`)
+        }
+
+        // 3D storage texture propagates depth into Z workgroup count.
+        backend.textures.set('node_0_vol', { width: 64, height: 48, depth: 12, is3D: true })
+        const volWg = backend.resolveWorkgroups({ id: 'vol_pass', storageTextures: { outVol: 'node_0_vol' } }, {})
+        if (JSON.stringify(volWg) !== '[8,6,12]') {
+            throw new Error(`expected [8,6,12] for 3D storage target, got ${JSON.stringify(volWg)}`)
+        }
+
+        // Missing target falls back to screen dimensions and throws when neither is available.
+        const fallbackWg = backend.resolveWorkgroups({ id: 'missing_target', storageTextures: { outTex: 'missing' } }, { screenWidth: 80, screenHeight: 40 })
+        if (JSON.stringify(fallbackWg) !== '[10,5,1]') {
+            throw new Error(`expected [10,5,1] screen fallback, got ${JSON.stringify(fallbackWg)}`)
+        }
+
+        let threw = null
+        try {
+            backend.resolveWorkgroups({ id: 'unresolved', storageTextures: { outTex: 'missing' } }, {})
+        } catch (err) {
+            threw = err
+        }
+        if (!threw || threw.code !== 'ERR_COMPUTE_DISPATCH_UNRESOLVED') {
+            throw new Error(`expected ERR_COMPUTE_DISPATCH_UNRESOLVED, got ${JSON.stringify(threw)}`)
+        }
+    } finally {
+        unregisterEffect('synth.computeStorageWorkgroups')
     }
 })

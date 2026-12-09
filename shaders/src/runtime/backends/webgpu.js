@@ -3481,6 +3481,48 @@ export class WebGPUBackend extends Backend {
         }
     }
 
+    _resolveComputeTargetTexture(pass, state) {
+        const candidateIds = []
+        if (pass.outputs?.color) candidateIds.push(pass.outputs.color)
+        for (const id of Object.values(pass.outputs || {})) {
+            if (id && !candidateIds.includes(id)) candidateIds.push(id)
+        }
+        for (const id of Object.values(pass.storageTextures || {})) {
+            if (id && !candidateIds.includes(id)) candidateIds.push(id)
+        }
+
+        for (const textureId of candidateIds) {
+            if (textureId === 'outputTex') {
+                const renderSurfaceName = state?.graph?.renderSurface
+                const writeTexId = renderSurfaceName ? state?.writeSurfaces?.[renderSurfaceName] : null
+                if (writeTexId) {
+                    const texture = this.textures.get(writeTexId)
+                    if (texture) return texture
+                }
+            }
+
+            const directWriteTexId = state?.writeSurfaces?.[textureId]
+            if (directWriteTexId) {
+                const texture = this.textures.get(directWriteTexId)
+                if (texture) return texture
+            }
+
+            const surfaceName = this.parseGlobalName(textureId)
+            if (surfaceName) {
+                const writeTexId = state?.writeSurfaces?.[surfaceName]
+                if (writeTexId) {
+                    const texture = this.textures.get(writeTexId)
+                    if (texture) return texture
+                }
+            }
+
+            const texture = this.textures.get(textureId)
+            if (texture) return texture
+        }
+
+        return null
+    }
+
     resolveWorkgroups(pass, state) {
         if (pass.workgroups) {
             return pass.workgroups
@@ -3493,15 +3535,14 @@ export class WebGPUBackend extends Backend {
             }
         }
 
-        // Try to get output dimensions
-        const outputId = pass.outputs?.color || Object.values(pass.outputs || {})[0]
-        const output = outputId ? this.textures.get(outputId) : null
+        // Try to get output dimensions from render outputs or storage textures
+        const output = this._resolveComputeTargetTexture(pass, state)
 
-        if (output) {
+        if (output && output.width && output.height) {
             return [
                 Math.ceil(output.width / 8),
                 Math.ceil(output.height / 8),
-                1
+                output.depth || 1
             ]
         }
 
