@@ -1000,6 +1000,124 @@ await test('pooled alias resize cleans up secondary per-id FBO without double-de
         'alias must point to the newly allocated texture record')
 })
 
+await test('swapGraph restores prototype and own destroyTexture without chaining bound wrappers (GAP-325)', async () => {
+    class ProtoBackend {
+        constructor() {
+            this.textures = new Map([['tex_0', { id: 'tex_0' }]])
+            this.destroyed = []
+        }
+
+        destroyTexture(id) {
+            this.destroyed.push(id)
+            this.textures.delete(id)
+        }
+    }
+
+    const protoBackend = new ProtoBackend()
+    const protoPipeline = {
+        graph: { id: 'g0' },
+        backend: protoBackend,
+        collectGraphTextureIds: () => new Set(['tex_0']),
+        createSurfaces() {},
+        collectDefaultUniforms: () => ({}),
+        recreateTextures() {
+            protoBackend.destroyTexture('tex_0')
+            protoBackend.textures.set('tex_0', { id: 'tex_0_new' })
+        },
+        initAsyncEffects() {}
+    }
+
+    assert.equal(swapGraph(protoPipeline, { id: 'g1' }), true)
+    assert.equal(swapGraph(protoPipeline, { id: 'g2' }), true)
+    assert.equal(Object.hasOwn(protoBackend, 'destroyTexture'), false,
+        'swapGraph must not leave an own destroyTexture property shadowing prototype method')
+    assert.equal(protoBackend.destroyTexture, ProtoBackend.prototype.destroyTexture,
+        'prototype destroyTexture reference must be preserved across repeated swaps')
+
+    // Plain object own-method backend must also keep the exact original function & descriptor
+    const originalOwnDestroy = function ownDestroy(id) {
+        this.textures.delete(id)
+    }
+    const ownBackend = { textures: new Map([['tex_0', { id: 'tex_0' }]]) }
+    Object.defineProperty(ownBackend, 'destroyTexture', {
+        value: originalOwnDestroy,
+        writable: true,
+        enumerable: false,
+        configurable: true
+    })
+    const ownPipeline = {
+        graph: { id: 'g0' },
+        backend: ownBackend,
+        collectGraphTextureIds: () => new Set(['tex_0']),
+        createSurfaces() { throw new Error('force rollback') },
+        collectDefaultUniforms: () => ({}),
+        recreateTextures() {},
+        initAsyncEffects() {}
+    }
+    assert.equal(swapGraph(ownPipeline, { id: 'g1' }), false)
+    assert.equal(ownBackend.destroyTexture, originalOwnDestroy,
+        'own destroyTexture function identity must be preserved after rollback')
+    assert.equal(Object.getOwnPropertyDescriptor(ownBackend, 'destroyTexture')?.enumerable, false,
+        'own destroyTexture descriptor attributes must be preserved')
+})
+
+await test('swapGraph handles null pipeline, backends without destroyTexture, and null-prototype error fields (GAP-325)', async () => {
+    assert.equal(swapGraph(null, { id: 'g1' }), false)
+    assert.equal(swapGraph(undefined, { id: 'g1' }), false)
+
+    // Backend with textures Map but no destroyTexture method must not throw TypeError on bind
+    const noDestroyPipeline = {
+        graph: { id: 'g0' },
+        backend: { textures: new Map() },
+        collectGraphTextureIds: () => new Set(),
+        createSurfaces() {},
+        collectDefaultUniforms: () => ({}),
+        recreateTextures() {},
+        initAsyncEffects() {}
+    }
+    assert.equal(swapGraph(noDestroyPipeline, { id: 'g1' }), true)
+    assert.equal(noDestroyPipeline.graph.id, 'g1')
+
+    // Null-prototype, Symbol, and throwing fields inside thrown errors must not crash formatError
+    const nullProto = Object.create(null)
+    const cyclicNullProto = Object.create(null)
+    cyclicNullProto.self = cyclicNullProto
+    const throwingToString = { toString() { throw new Error('toString boom') } }
+
+    const weirdErrors = [
+        { message: nullProto },
+        { message: cyclicNullProto },
+        { message: Symbol('sym-msg') },
+        { message: throwingToString },
+        { detail: nullProto },
+        { code: 'ERR_SHADER_COMPILE', detail: nullProto },
+        { code: 'ERR_EXPANSION_FAILED', errors: [nullProto, { message: Symbol('exp-sym') }, throwingToString] },
+        { code: 'ERR_COMPILATION_FAILED', diagnostics: [{ severity: 'error', message: nullProto, location: { line: nullProto, column: Symbol('c') } }] },
+        Symbol('raw-symbol-error')
+    ]
+
+    for (const thrown of weirdErrors) {
+        const p = {
+            runPendingLifecycleInits() { throw thrown }
+        }
+        assert.equal(swapGraph(p, { id: 'g1' }), false,
+            'swapGraph must catch and format weird thrown error without throwing')
+        assert.equal(p.swapRefusal, thrown)
+    }
+
+    // compileGraphFor catch block must also survive null-prototype error fields
+    const compiled = compileGraphFor(
+        { width: 64, height: 64 },
+        'search synth\nnoise().write(o0)',
+        {
+            get graph() {
+                throw { message: nullProto }
+            }
+        }
+    )
+    assert.equal(compiled, null, 'compileGraphFor must return null when formatting null-prototype error.message')
+})
+
 // ---------------------------------------------------------------------------
 
 console.log(`\n${passed} passed, ${failed} failed`)

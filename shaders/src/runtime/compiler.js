@@ -371,39 +371,57 @@ function hashSource(source) {
 }
 
 /**
+ * Safely convert an arbitrary value to a string without throwing on
+ * null-prototype objects, Symbols, or throwing toString/valueOf hooks.
+ */
+function safeString(value, fallback = '[Unformattable error]') {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            const serialized = JSON.stringify(value)
+            if (typeof serialized === 'string') return serialized
+        } catch {
+            // Fall through to fallback
+        }
+        return fallback
+    }
+}
+
+/**
  * Format a compilation error object as readable text.
  */
 function formatError(err) {
     if (err === null || err === undefined || typeof err !== 'object') {
-        return String(err)
+        return safeString(err)
     }
     if (err.code === 'ERR_COMPILATION_FAILED' && Array.isArray(err.diagnostics)) {
         return err.diagnostics
             .filter(d => d && d.severity === 'error')
             .map(d => {
-                let msg = d.message || 'Unknown error'
-                if (d.location) msg += ` (line ${d.location.line}, col ${d.location.column})`
+                let msg = d.message ? safeString(d.message) : 'Unknown error'
+                if (d.location) msg += ` (line ${safeString(d.location.line)}, col ${safeString(d.location.column)})`
                 return msg
             })
             .join('; ') || 'Unknown compilation error'
     }
     if ((err.code === 'ERR_EXPANSION_FAILED' || err.code === 'ERR_VOLUME_ATLAS_SIZE')
         && Array.isArray(err.errors)) {
-        return err.errors.map(e => (e && e.message) || String(e)).join('; ')
+        return err.errors
+            .map(e => (e && e.message ? safeString(e.message) : safeString(e)))
+            .join('; ')
     }
     if (err.code === 'ERR_SHADER_COMPILE') {
-        return err.detail || 'Shader compile error'
+        return err.detail ? safeString(err.detail) : 'Shader compile error'
     }
-    if (err.message) return String(err.message)
-    if (err.detail) return String(err.detail)
+    if (err.message) return safeString(err.message)
+    if (err.detail) return safeString(err.detail)
     try {
         return JSON.stringify(err)
     } catch {
-        try {
-            return String(err)
-        } catch {
-            return '[Unformattable error]'
-        }
+        return safeString(err)
     }
 }
 
@@ -458,6 +476,9 @@ export function compileGraphFor(pipeline, newSource, options = {}) {
  * @returns {boolean} False when the pipeline could not take the graph
  */
 export function swapGraph(pipeline, newGraph) {
+    if (!pipeline || typeof pipeline !== 'object') {
+        return false
+    }
     pipeline.swapRefusal = null
     try {
         // The candidate's effects run their onInit before anything changes, so
@@ -491,12 +512,29 @@ export function swapGraph(pipeline, newGraph) {
     // destruction so a destroy of an accepted id parks the record and its
     // framebuffers aside instead. The parked keys never contain the original
     // id, so the destroy-time MRT scan cannot reach them.
-    const parked = backendTextures instanceof Map && previousTextureIds instanceof Set
+    const parked = backendTextures instanceof Map && previousTextureIds instanceof Set && typeof backend.destroyTexture === 'function'
         ? new Map()
         : null
     const fbos = parked && backend.fbos instanceof Map ? backend.fbos : null
     const mrtAttachments = parked && backend.mrtAttachments instanceof Map ? backend.mrtAttachments : null
-    const realDestroyTexture = parked ? backend.destroyTexture.bind(backend) : null
+    const hasOwnDestroyTexture = parked ? Object.hasOwn(backend, 'destroyTexture') : false
+    const ownDestroyTextureDesc = hasOwnDestroyTexture
+        ? Object.getOwnPropertyDescriptor(backend, 'destroyTexture')
+        : null
+    const origDestroyTexture = parked ? backend.destroyTexture : null
+    const realDestroyTexture = parked
+        ? (texId) => origDestroyTexture.call(backend, texId)
+        : null
+    let parkingDestroyTexture = null
+    const restoreDestroyTexture = () => {
+        if (!parked || !parkingDestroyTexture) return
+        if (backend.destroyTexture !== parkingDestroyTexture) return
+        if (hasOwnDestroyTexture && ownDestroyTextureDesc) {
+            Object.defineProperty(backend, 'destroyTexture', ownDestroyTextureDesc)
+        } else {
+            delete backend.destroyTexture
+        }
+    }
     const matchesMrtFbo = (fboId, texId) => {
         if (typeof backend.mrtAttachesTexture === 'function') {
             return backend.mrtAttachesTexture(fboId, texId)
@@ -518,7 +556,7 @@ export function swapGraph(pipeline, newGraph) {
     let parkSeq = 0
     const parkedMrtAttachments = parked ? new Map() : null
     if (parked) {
-        backend.destroyTexture = (texId) => {
+        parkingDestroyTexture = (texId) => {
             if (!previousTextureIds.has(texId) || parked.has(texId)) {
                 return realDestroyTexture(texId)
             }
@@ -546,6 +584,7 @@ export function swapGraph(pipeline, newGraph) {
             backendTextures.delete(texId)
             parked.set(texId, { record, textureKey, fboKeys })
         }
+        backend.destroyTexture = parkingDestroyTexture
     }
     const restoreParked = () => {
         if (!parked) return
@@ -655,7 +694,7 @@ export function swapGraph(pipeline, newGraph) {
 
         // The candidate phase is over: accepted resources stop being parked,
         // then the swap's own reclamation runs.
-        if (parked) backend.destroyTexture = realDestroyTexture
+        restoreDestroyTexture()
 
         // Release programs no pass of the new graph renders with.
         pipeline.pruneUnreferencedPrograms?.(newGraph)
@@ -671,7 +710,7 @@ export function swapGraph(pipeline, newGraph) {
         // candidate must not become current on failure.
         pipeline.graph = previousGraph
         pipeline.previousStepStateKeys = previousStepStateKeys
-        if (parked) backend.destroyTexture = realDestroyTexture
+        restoreDestroyTexture()
         // Phase 1 is deterministic resource work only: hand the accepted
         // records back, re-seat anything the candidate already reshaped, and
         // reclaim what the candidate allocated. No effect hook runs here, so
@@ -704,9 +743,7 @@ export function swapGraph(pipeline, newGraph) {
         console.error('Recompilation failed:', formatError(error))
         return false
     } finally {
-        if (parked && backend.destroyTexture !== realDestroyTexture) {
-            backend.destroyTexture = realDestroyTexture
-        }
+        restoreDestroyTexture()
         // A success-path return leaves nothing parked; a failure that died
         // before the restore leaves the parked keys unreachable by the graph,
         // so release any remaining parked GPU handles rather than leaking them.
