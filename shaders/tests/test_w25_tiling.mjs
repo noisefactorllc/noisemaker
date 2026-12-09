@@ -1299,3 +1299,137 @@ test('computeClampedTileLayout rejects fractional and unsafe-integer dimensions 
         }
     }
 })
+
+test('tiling-spec defaults omitted 2D texture dims to screen, keeps 2D persistent under textures3d collision, and tiling.js tracks mesh0..mesh7 refs (GAP-359)', () => {
+    // 1. Omitted width/height on a 2D texture defaults to 'screen', so a full-screen viewport covers it
+    const omittedDims = inferEffectTilingRestrictions({
+        textures: { buf: { format: 'rgba16f' } },
+        passes: [
+            { program: 'a', viewport: { width: 'screen', height: 'screen' }, outputs: { color: 'buf' } },
+            { program: 'b', inputs: { src: 'buf' }, outputs: { color: 'outputTex' } },
+        ],
+    })
+    assert.deepEqual(omittedDims, { requiresNone: false, reasons: [] })
+
+    // Explicit non-screen viewport still flags partial write on a screen-default texture
+    const partialOnDefault = inferEffectTilingRestrictions({
+        textures: { buf: { format: 'rgba16f' } },
+        passes: [
+            { program: 'a', viewport: { width: 64, height: 64 }, outputs: { color: 'buf' } },
+            { program: 'b', inputs: { src: 'buf' }, outputs: { color: 'outputTex' } },
+        ],
+    })
+    assert.equal(partialOnDefault.requiresNone, true)
+    assert.ok(partialOnDefault.reasons.some(r => /buf/.test(r)), JSON.stringify(partialOnDefault.reasons))
+
+    // 2. A textures3d entry sharing a key must not shadow a 2D textures entry declaring persistent: true
+    const persistentShadowed = inferEffectTilingRestrictions({
+        textures: { shared: { format: 'rgba16f', persistent: true } },
+        textures3d: { shared: { width: 16, height: 16, depth: 16 } },
+        passes: [{ program: 'a', outputs: { color: 'outputTex' } }],
+    })
+    assert.equal(persistentShadowed.requiresNone, true)
+    assert.ok(
+        persistentShadowed.reasons.some(r => /persistent texture 'shared'/.test(r)),
+        JSON.stringify(persistentShadowed.reasons)
+    )
+
+    // 3. computeProgramOverlap tracks { kind: 'mesh', name: 'mesh0' } surface refs for overlap, blockers, and unwritten reads
+    const meshEffects = {
+        'user.meshProd': {
+            tiling: 'overlap',
+            samplingRadius: { px: 12 },
+            passes: [{ program: 'a', outputs: { color: 'outputTex' } }],
+        },
+        'user.meshBlocked': {
+            tiling: 'none',
+            tilingReason: 'full-frame mesh op',
+            passes: [{ program: 'a', outputs: { color: 'outputTex' } }],
+        },
+        'user.meshCons': {
+            tiling: 'exact',
+            passes: [{ program: 'a', outputs: { color: 'outputTex' } }],
+        },
+    }
+    const meshOverlap = computeProgramOverlap(
+        {
+            plans: [
+                {
+                    chain: [
+                        { op: 'user.meshProd', temp: 0, from: null, args: {} },
+                        { op: '_write', temp: 1, from: 0, builtin: true, args: { tex: { kind: 'output', name: 'mesh0' } } },
+                    ],
+                    final: 1,
+                    write: { kind: 'output', name: 'mesh0' },
+                },
+                {
+                    chain: [
+                        { op: '_read', temp: 2, from: null, builtin: true, args: { tex: { kind: 'mesh', name: 'mesh0' } } },
+                        { op: 'user.meshCons', temp: 3, from: 2, args: {} },
+                        { op: '_write', temp: 4, from: 3, builtin: true, args: { tex: { kind: 'output', name: 'o0' } } },
+                    ],
+                    final: 4,
+                    write: { kind: 'output', name: 'o0' },
+                },
+            ],
+            render: 'o0',
+        },
+        { getEffect: name => meshEffects[name] ?? null }
+    )
+    assert.equal(meshOverlap.canTile, true)
+    assert.equal(meshOverlap.overlap, 12)
+    assert.deepEqual(meshOverlap.blockers, [])
+
+    const meshBlocked = computeProgramOverlap(
+        {
+            plans: [
+                {
+                    chain: [
+                        { op: 'user.meshBlocked', temp: 0, from: null, args: {} },
+                        { op: '_write', temp: 1, from: 0, builtin: true, args: { tex: { kind: 'output', name: 'mesh0' } } },
+                    ],
+                    final: 1,
+                    write: { kind: 'output', name: 'mesh0' },
+                },
+                {
+                    chain: [
+                        { op: '_read', temp: 2, from: null, builtin: true, args: { tex: { kind: 'mesh', name: 'mesh0' } } },
+                        { op: 'user.meshCons', temp: 3, from: 2, args: {} },
+                        { op: '_write', temp: 4, from: 3, builtin: true, args: { tex: { kind: 'output', name: 'o0' } } },
+                    ],
+                    final: 4,
+                    write: { kind: 'output', name: 'o0' },
+                },
+            ],
+            render: 'o0',
+        },
+        { getEffect: name => meshEffects[name] ?? null }
+    )
+    assert.equal(meshBlocked.canTile, false)
+    assert.equal(meshBlocked.overlap, null)
+    assert.ok(meshBlocked.blockers.some(b => /full-frame mesh op/.test(b.reason)), JSON.stringify(meshBlocked.blockers))
+
+    const meshUnread = computeProgramOverlap(
+        {
+            plans: [
+                {
+                    chain: [
+                        { op: '_read', temp: 0, from: null, builtin: true, args: { tex: { kind: 'mesh', name: 'mesh0' } } },
+                        { op: 'user.meshCons', temp: 1, from: 0, args: {} },
+                        { op: '_write', temp: 2, from: 1, builtin: true, args: { tex: { kind: 'output', name: 'o0' } } },
+                    ],
+                    final: 2,
+                    write: { kind: 'output', name: 'o0' },
+                },
+            ],
+            render: 'o0',
+        },
+        { getEffect: name => meshEffects[name] ?? null }
+    )
+    assert.equal(meshUnread.canTile, false)
+    assert.equal(meshUnread.overlap, null)
+    assert.ok(
+        meshUnread.blockers.some(b => /reads surface 'mesh0' before it is written/.test(b.reason)),
+        JSON.stringify(meshUnread.blockers)
+    )
+})

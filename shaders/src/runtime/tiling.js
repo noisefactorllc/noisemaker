@@ -256,7 +256,7 @@ function surfaceKeyForRef(ref) {
     if (!isRecord(ref)) return null
     if (ref.name === 'none') return null
     if (ref.kind === 'feedback') return typeof ref.name === 'string' ? `feedback:${ref.name}` : null
-    if (['output', 'source', 'vol', 'geo', 'xyz', 'vel', 'rgba'].includes(ref.kind) && typeof ref.name === 'string') {
+    if (['output', 'source', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'mesh'].includes(ref.kind) && typeof ref.name === 'string' && ref.name.length > 0) {
         return ref.name
     }
     return null

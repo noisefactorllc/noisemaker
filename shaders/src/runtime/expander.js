@@ -1740,6 +1740,7 @@ export function expand(compilationResult, options = {}) {
                 // effect-local textures, while backends consume scoped IDs.
                 if (passDef.storageTextures) {
                     for (const [binding, texRef] of Object.entries(passDef.storageTextures)) {
+                        if (typeof texRef !== 'string' || !texRef) continue
                         if (texRef === 'outputTex') {
                             const isLastStep = step === plan.chain[plan.chain.length - 1]
                             const isLastPass = i === effectPasses.length - 1
@@ -1782,6 +1783,7 @@ export function expand(compilationResult, options = {}) {
                 // Map Outputs
                 if (passDef.outputs) {
                     for (const [attachment, texRef] of Object.entries(passDef.outputs)) {
+                        if (typeof texRef !== 'string' || !texRef) continue
                         let virtualTex
                         if (texRef === 'outputTex') {
                             // This is the main 2D output of this node

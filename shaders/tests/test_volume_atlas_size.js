@@ -29,10 +29,11 @@
 
 import assert from 'assert'
 import {
-    registerEffect, registerOp, registerStarterOps,
+    registerEffect, unregisterEffect, registerOp, registerStarterOps,
     mergeIntoEnums, stdEnums
 } from '../src/index.js'
-import { compileGraph, recompile } from '../src/runtime/compiler.js'
+import { ops } from '../src/lang/ops.js'
+import { compileGraph, recompile, swapGraph } from '../src/runtime/compiler.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 
@@ -502,6 +503,108 @@ render(o0)`
     assert.deepStrictEqual(graph.sceneVolumeAtlasScopes, {
         volumeSize_chain_2: { surface: 'vol0', size: 64 }
     })
+})
+
+check('compute storageTextures volume producers enforce ERR_VOLUME_ATLAS_SIZE and runtime pinning (GAP-359)', () => {
+    registerOp('user.computeVol359', { name: 'computeVol359', args: [{ name: 'volumeSize', type: 'int', default: 32 }] })
+    registerOp('user.directComputeVol359', { name: 'directComputeVol359', args: [{ name: 'volumeSize', type: 'int', default: 32 }] })
+    registerOp('user.nullOut359', { name: 'nullOut359', args: [] })
+    registerStarterOps(['user.computeVol359', 'user.directComputeVol359', 'user.nullOut359'])
+
+    registerEffect('user.computeVol359', {
+        name: 'ComputeVol359',
+        namespace: 'user',
+        func: 'computeVol359',
+        starter: true,
+        outputTex3d: 'outTex',
+        textures: { outTex: { width: { param: 'volumeSize' }, height: { param: 'volumeSize', multiply: { param: 'volumeSize' } } } },
+        globals: { volumeSize: { type: 'int', default: 32, uniform: 'volumeSize' } },
+        passes: [{
+            name: 'gen',
+            type: 'compute',
+            program: 'gen',
+            workgroups: [1, 1, 1],
+            storageTextures: { outTex: 'outTex' },
+            uniforms: { volumeSize: 'volumeSize' },
+        }],
+        shaders: { gen: { wgsl: '@compute @workgroup_size(1) fn main() {}' } },
+    })
+    registerEffect('user.directComputeVol359', {
+        name: 'DirectComputeVol359',
+        namespace: 'user',
+        func: 'directComputeVol359',
+        starter: true,
+        outputTex3d: 'out',
+        globals: { volumeSize: { type: 'int', default: 32, uniform: 'volumeSize' } },
+        passes: [{
+            name: 'gen',
+            type: 'compute',
+            program: 'gen',
+            workgroups: [1, 1, 1],
+            storageTextures: { outTex: 'outputTex' },
+            uniforms: { volumeSize: 'volumeSize' },
+        }],
+        shaders: { gen: { wgsl: '@compute @workgroup_size(1) fn main() {}' } },
+    })
+    registerEffect('user.nullOut359', {
+        name: 'NullOut359',
+        namespace: 'user',
+        func: 'nullOut359',
+        starter: true,
+        passes: [{ program: 'a', outputs: { color: null }, storageTextures: { outTex: null } }],
+        shaders: { a: { glsl: 'void main(){}' } },
+    })
+
+    try {
+        // 1. Compute pass writing via storageTextures -> write3d(vol0, geo0) at x32 must fail with ERR_VOLUME_ATLAS_SIZE
+        const err = compileError(`search user
+computeVol359(volumeSize: 32).write3d(vol0, geo0)
+scene(${CAMERA}, volume(vol0, threshold: 0.5)).write(o0)
+render(o0)`)
+        assert.ok(err, 'compute storageTextures volume producer at x32 must fail compilation')
+        assert.strictEqual(err.code, 'ERR_VOLUME_ATLAS_SIZE')
+
+        // 2. Same compute producer at x64 compiles and pins its volumeSize scope
+        const okGraph = compileGraph(`search user
+computeVol359(volumeSize: 64).write3d(vol0, geo0)
+scene(${CAMERA}, volume(vol0, threshold: 0.5)).write(o0)
+render(o0)`)
+        assert.ok(Object.values(okGraph.sceneVolumeAtlasScopes).some(s => s.surface === 'vol0' && s.size === 64),
+            `expected vol0 pin in sceneVolumeAtlasScopes, got ${JSON.stringify(okGraph.sceneVolumeAtlasScopes)}`)
+
+        // 3. Compute pass writing outputTex via storageTextures -> write3d(vol0, geo0) at x32 also fails with ERR_VOLUME_ATLAS_SIZE
+        const directErr = compileError(`search user
+directComputeVol359(volumeSize: 32).write3d(vol0, geo0)
+scene(${CAMERA}, volume(vol0, threshold: 0.5)).write(o0)
+render(o0)`)
+        assert.ok(directErr, 'storageTextures outputTex volume producer at x32 must fail compilation')
+        assert.strictEqual(directErr.code, 'ERR_VOLUME_ATLAS_SIZE')
+
+        // 4. Non-string entry in pass.outputs does not crash extractTextureSpecs with TypeError
+        const nullOutGraph = compileGraph('search user\nnullOut359().write(o0)\nrender(o0)')
+        assert.ok(nullOutGraph && nullOutGraph.textures instanceof Map)
+
+        // 5. swapGraph refuses null, primitive, or array graphs without mutating pipeline.graph
+        const existingGraph = { id: 'keep' }
+        let surfaceCalls = 0
+        const stubPipeline = {
+            graph: existingGraph,
+            createSurfaces() { surfaceCalls++ },
+            collectDefaultUniforms() { return {} },
+            recreateTextures() {},
+            initAsyncEffects() {},
+        }
+        for (const badGraph of [null, undefined, 42, 'graph', []]) {
+            assert.strictEqual(swapGraph(stubPipeline, badGraph), false)
+            assert.strictEqual(stubPipeline.graph, existingGraph)
+            assert.strictEqual(surfaceCalls, 0)
+        }
+    } finally {
+        for (const k of ['user.computeVol359', 'user.directComputeVol359', 'user.nullOut359']) {
+            unregisterEffect(k)
+            delete ops[k]
+        }
+    }
 })
 
 console.log(`Volume atlas size tests passed (${passed})`)

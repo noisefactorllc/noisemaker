@@ -353,7 +353,9 @@ function viewportCoversOutputs(pass, textures) {
         if (!isRecord(spec)) {
             return dimSpecsEqual(widthSpec, 'screen') && dimSpecsEqual(heightSpec, 'screen')
         }
-        return dimSpecsEqual(spec.width, widthSpec) && dimSpecsEqual(spec.height, heightSpec)
+        const specWidth = spec.width === undefined ? 'screen' : spec.width
+        const specHeight = spec.height === undefined ? 'screen' : spec.height
+        return dimSpecsEqual(specWidth, widthSpec) && dimSpecsEqual(specHeight, heightSpec)
     })
 }
 
@@ -373,9 +375,13 @@ export function inferEffectTilingRestrictions(effectDef) {
     const textures3d = isRecord(effectDef.textures3d) ? effectDef.textures3d : {}
     const passes = normalizePassesArray(effectDef)
 
-    for (const [texName, spec] of Object.entries({ ...textures, ...textures3d })) {
-        if (isRecord(spec) && spec.persistent === true) {
-            reasons.push(`declares persistent texture '${texName}'`)
+    const persistentNames = new Set()
+    for (const map of [textures, textures3d]) {
+        for (const [texName, spec] of Object.entries(map)) {
+            if (isRecord(spec) && spec.persistent === true && !persistentNames.has(texName)) {
+                persistentNames.add(texName)
+                reasons.push(`declares persistent texture '${texName}'`)
+            }
         }
     }
 

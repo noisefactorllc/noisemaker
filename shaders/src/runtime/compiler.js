@@ -174,19 +174,25 @@ function findSceneVolumeProducers(sceneIR, passes) {
     const lastInFrame = new Map()
     for (let i = 0; i < passes.length; i++) {
         const pass = passes[i]
-        const colorOut = pass.outputs?.color
-        if (typeof colorOut === 'string' && colorOut.startsWith('global_')) {
-            const surface = colorOut.slice('global_'.length)
-            if (marched.has(surface)) {
-                const producer = pass.inputs?.src !== undefined ? producerOf.get(pass.inputs.src) : pass
-                if (producer) {
-                    if (i < sceneStart) beforeScene.set(surface, producer)
-                    lastInFrame.set(surface, producer)
+        const writtenIds = [
+            ...(pass.outputs && typeof pass.outputs === 'object' ? Object.values(pass.outputs) : []),
+            ...(pass.storageTextures && typeof pass.storageTextures === 'object' ? Object.values(pass.storageTextures) : [])
+        ]
+        for (const texId of writtenIds) {
+            if (typeof texId !== 'string') continue
+            if (texId.startsWith('global_')) {
+                const surface = texId.slice('global_'.length)
+                if (marched.has(surface)) {
+                    const producer = pass.inputs?.src !== undefined ? producerOf.get(pass.inputs.src) : pass
+                    if (producer) {
+                        if (i < sceneStart) beforeScene.set(surface, producer)
+                        lastInFrame.set(surface, producer)
+                    }
                 }
             }
         }
-        for (const texId of Object.values(pass.outputs || {})) {
-            producerOf.set(texId, pass)
+        for (const texId of writtenIds) {
+            if (typeof texId === 'string') producerOf.set(texId, pass)
         }
     }
 
@@ -318,8 +324,8 @@ function extractTextureSpecs(passes, options, textureSpecs = {}) {
     for (const pass of passes) {
         if (pass.outputs) {
             for (const texId of Object.values(pass.outputs)) {
-                // Skip global_ textures (handled via surfaces) and already-defined textures
-                if (texId.startsWith('global_')) continue
+                // Skip non-string ids, global_ textures (handled via surfaces), and already-defined textures
+                if (typeof texId !== 'string' || texId.startsWith('global_')) continue
                 if (textures.has(texId)) continue
 
                 // Use 'screen' to enable dynamic resizing
@@ -480,6 +486,9 @@ export function swapGraph(pipeline, newGraph) {
         return false
     }
     pipeline.swapRefusal = null
+    if (!newGraph || typeof newGraph !== 'object' || Array.isArray(newGraph)) {
+        return false
+    }
     try {
         // The candidate's effects run their onInit before anything changes, so
         // one that throws refuses the candidate and leaves the accepted graph

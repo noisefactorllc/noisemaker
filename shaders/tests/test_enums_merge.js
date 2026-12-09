@@ -4,7 +4,7 @@ import {
   createIsolatedEnumStore,
   mergeIntoIsolatedEnumStore,
 } from '../src/lang/enums.js'
-import { normalizeMemberPath } from '../src/lang/enumPaths.js'
+import { normalizeMemberPath, stripEnumPrefix } from '../src/lang/enumPaths.js'
 import { resolveStdEnumPath, resolveDescriptorEnum } from '../src/lang/descriptorEnums.js'
 
 // Enum sources can come from parsed JSON, where "__proto__" is an own key.
@@ -89,5 +89,26 @@ assert.equal(resolveStdEnumPath(['audioBand', 123]), undefined, 'resolveStdEnumP
 assert.equal(resolveDescriptorEnum({ type: 'Ident', name: npEnumKey }, 'audioBand'), undefined, 'resolveDescriptorEnum nullProto Ident returns undefined')
 assert.equal(resolveDescriptorEnum({ type: 'Ident', name: Symbol('b') }, 'audioBand'), undefined, 'resolveDescriptorEnum Symbol Ident returns undefined')
 assert.equal(resolveDescriptorEnum({ type: 'Ident', name: 'high' }, 'audioBand'), 2, 'resolveDescriptorEnum preserves valid audioBand.high lookup')
+
+// normalizeMemberPath trims array elements and drops whitespace-only entries consistently with dotted strings (GAP-359).
+assert.deepEqual(normalizeMemberPath([' a ', '   ', 'b ']), ['a', 'b'], 'normalizeMemberPath must trim array elements and drop blank entries')
+assert.equal(normalizeMemberPath(['   ', '\t']), null, 'normalizeMemberPath must return null for whitespace-only array elements')
+
+// stripEnumPrefix strips the longest matching prefix suffix on repeated-segment prefixes (GAP-359).
+assert.deepEqual(
+  stripEnumPrefix(['a', 'b', 'a', 'x'], ['std', 'a', 'b', 'a']),
+  ['x'],
+  'stripEnumPrefix must strip longest suffix [a,b,a] rather than trailing [a]'
+)
+assert.deepEqual(
+  stripEnumPrefix(['a', 'a', 'x'], ['z', 'a', 'a']),
+  ['x'],
+  'stripEnumPrefix must strip longest suffix [a,a] rather than trailing [a]'
+)
+assert.deepEqual(
+  stripEnumPrefix(['b', 'x'], ['std', 'a', 'b']),
+  ['x'],
+  'stripEnumPrefix must still strip single-segment trailing suffix when longer suffixes do not match'
+)
 
 console.log('PASS: enum merge ignores prototype-polluting keys, caller aliasing, and cycles')
