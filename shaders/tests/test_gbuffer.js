@@ -293,4 +293,21 @@ import { presentShader, tonemapPresentShader } from '../src/rendering/post-shade
   assert.ok(wgslEquirect[1].includes(expected), `WGSL equirect v maps up to the top row: ${wgslEquirect[1]}`)
 }
 
+// Spotlight shaders guard smoothstep(cosOuter, cosInner, cosAngle) so equal or
+// degenerate cone edges (penumbra === 0, angle === 0, angle === 180) use step()
+// instead of passing edge0 >= edge1 to smoothstep.
+{
+  const config = new GBufferConfig(800, 600)
+  const glsl = config.getDeferredLightingShader('glsl', 1)
+  const wgsl = config.getDeferredLightingShader('wgsl', 1)
+  assert.ok(glsl.includes('if (u_lights[i].cosOuter < u_lights[i].cosInner)'),
+    'GLSL deferred lighting must guard spotlight smoothstep on cosOuter < cosInner')
+  assert.ok(glsl.includes('step(u_lights[i].cosInner, cosAngle)'),
+    'GLSL deferred lighting must fall back to step(cosInner, cosAngle) on equal cone edges')
+  assert.ok(wgsl.includes('if (light.cosOuter < light.cosInner)'),
+    'WGSL deferred lighting must guard spotlight smoothstep on cosOuter < cosInner')
+  assert.ok(wgsl.includes('step(light.cosInner, cosAngle)'),
+    'WGSL deferred lighting must fall back to step(cosInner, cosAngle) on equal cone edges')
+}
+
 console.log('G-buffer tests passed')

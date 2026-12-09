@@ -2737,4 +2737,44 @@ function recordingBackend() {
   assert.strictEqual(headless._variantStates.size, 0)
 }
 
+// Spotlight cone uniforms clamp outerRad to PI and preserve cosOuter <= cosInner
+// across the full validated angle (0..180) and penumbra (0..1) domain.
+{
+  const renderer = new SceneRenderer(null, null)
+  const lights = [
+    { lightType: 'spot', position: [0, 0, 4], direction: [0, 0, -1], color: [1, 1, 1], intensity: 1, falloff: 0, angle: 170, penumbra: 0.5 },
+    { lightType: 'spot', position: [0, 0, 4], direction: [0, 0, -1], color: [1, 1, 1], intensity: 1, falloff: 0, angle: 180, penumbra: 0.1 },
+    { lightType: 'spot', position: [0, 0, 4], direction: [0, 0, -1], color: [1, 1, 1], intensity: 1, falloff: 0, angle: 45, penumbra: 0 },
+    { lightType: 'spot', position: [0, 0, 4], direction: [0, 0, -1], color: [1, 1, 1], intensity: 1, falloff: 0, angle: 0, penumbra: 0.5 },
+    { lightType: 'spot', position: [0, 0, 4], direction: [0, 0, -1], color: [1, 1, 1], intensity: 1, falloff: 0, angle: 45, penumbra: 0.1 }
+  ]
+  const state = { pass: { uniforms: {} }, lightCount: -1 }
+  renderer._buildLightingUniforms(state, [0, 0, 5], lights, [0, 0, 0], [0.1, 0.1, 0.1], [0.1, 0.1, 0.1], 0, 0, 0, 0)
+
+  const u = state.pass.uniforms
+  for (let i = 0; i < lights.length; i++) {
+    const ci = u[`u_lights[${i}].cosInner`]
+    const co = u[`u_lights[${i}].cosOuter`]
+    assert.ok(co <= ci, `light[${i}] angle=${lights[i].angle} penumbra=${lights[i].penumbra}: expected cosOuter (${co}) <= cosInner (${ci})`)
+    assert.ok(co >= -1 && co <= 1 && ci >= -1 && ci <= 1, `light[${i}] cosines must remain in [-1, 1]`)
+  }
+  // angle=170, penumbra=0.5 clamps outerRad to PI (cosOuter === -1 < cosInner).
+  assert.strictEqual(u['u_lights[0].cosOuter'], -1)
+  assert.ok(Math.abs(u['u_lights[0].cosInner'] - Math.cos(170 * Math.PI / 180)) < 1e-12)
+  assert.ok(u['u_lights[0].cosOuter'] < u['u_lights[0].cosInner'])
+  // angle=180, penumbra=0.1 clamps both to PI (-1).
+  assert.strictEqual(u['u_lights[1].cosInner'], -1)
+  assert.strictEqual(u['u_lights[1].cosOuter'], -1)
+  // angle=45, penumbra=0 yields equal edges at cos(45 deg).
+  assert.strictEqual(u['u_lights[2].cosOuter'], u['u_lights[2].cosInner'])
+  assert.ok(Math.abs(u['u_lights[2].cosInner'] - Math.cos(45 * Math.PI / 180)) < 1e-12)
+  // angle=0, penumbra=0.5 yields equal edges at cos(0) = 1.
+  assert.strictEqual(u['u_lights[3].cosInner'], 1)
+  assert.strictEqual(u['u_lights[3].cosOuter'], 1)
+  // Standard spot (angle=45, penumbra=0.1) retains strict ordering and exact angles.
+  assert.ok(Math.abs(u['u_lights[4].cosInner'] - Math.cos(45 * Math.PI / 180)) < 1e-12)
+  assert.ok(Math.abs(u['u_lights[4].cosOuter'] - Math.cos(49.5 * Math.PI / 180)) < 1e-12)
+  assert.ok(u['u_lights[4].cosOuter'] < u['u_lights[4].cosInner'])
+}
+
 console.log('Scene renderer tests passed')

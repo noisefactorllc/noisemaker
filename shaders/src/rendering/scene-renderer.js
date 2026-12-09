@@ -1406,8 +1406,8 @@ export class SceneRenderer {
       uniforms[keys.intensity] = light.intensity ?? 1
       uniforms[keys.lightType] = LIGHT_TYPE_CODE[light.lightType] ?? 0
       uniforms[keys.direction] = light.direction || DEFAULT_LIGHT_DIRECTION
-      const angleRad = (light.angle ?? 45) * Math.PI / 180
-      const outerRad = angleRad * (1 + (light.penumbra ?? 0.1))
+      const angleRad = Math.min(Math.max(light.angle ?? 45, 0), 180) * Math.PI / 180
+      const outerRad = Math.min(angleRad * (1 + Math.max(light.penumbra ?? 0.1, 0)), Math.PI)
       uniforms[keys.cosInner] = Math.cos(angleRad)
       uniforms[keys.cosOuter] = Math.cos(outerRad)
       uniforms[keys.falloff] = light.falloff ?? 0

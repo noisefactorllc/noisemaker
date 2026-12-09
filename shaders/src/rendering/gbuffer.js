@@ -392,7 +392,11 @@ void main() {
       if (u_lights[i].lightType > 1.5) {
         // Spot: cone factor between outer and inner cosines
         float cosAngle = dot(normalize(worldPos - u_lights[i].position), normalize(u_lights[i].direction));
-        attenuation *= smoothstep(u_lights[i].cosOuter, u_lights[i].cosInner, cosAngle);
+        if (u_lights[i].cosOuter < u_lights[i].cosInner) {
+          attenuation *= smoothstep(u_lights[i].cosOuter, u_lights[i].cosInner, cosAngle);
+        } else {
+          attenuation *= step(u_lights[i].cosInner, cosAngle);
+        }
       }
     }
     vec3 H = normalize(V + L);
@@ -1283,7 +1287,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
       if (light.lightType > 1.5) {
         // Spot: cone factor between outer and inner cosines
         let cosAngle = dot(normalize(worldPos - light.position), normalize(light.direction));
-        attenuation *= smoothstep(light.cosOuter, light.cosInner, cosAngle);
+        if (light.cosOuter < light.cosInner) {
+          attenuation *= smoothstep(light.cosOuter, light.cosInner, cosAngle);
+        } else {
+          attenuation *= step(light.cosInner, cosAngle);
+        }
       }
     }
     let H = normalize(V + L);
