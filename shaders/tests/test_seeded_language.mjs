@@ -11,7 +11,7 @@ import blendMode from '../effects/mixer/blendMode/definition.js'
 import { Effect } from '../src/runtime/effect.js'
 import { pinParameter, setProgramSeed } from '../src/lang/seeding.js'
 import { argValueKey } from '../src/lang/argValues.js'
-import { RandomCallError, containsRandom, resolveRandom } from '../src/lang/randomize.js'
+import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from '../src/lang/randomize.js'
 
 const renderer = new CanvasRenderer()
 for (const [namespace, name, instance] of [['synth', 'Noise', noise], ['synth', 'SacredGeometry', sacredGeometry], ['filter', 'Tint', tint], ['mixer', 'BlendMode', blendMode]]) {
@@ -991,4 +991,52 @@ test('argValueKey bounds recursive toJSON chains and decodeJsonStringLiteralCont
         assert.throws(() => decodeJsonStringLiteralContent(nonString), TypeError)
     }
     assert.equal(decodeJsonStringLiteralContent('hello\\nworld'), 'hello\nworld')
+})
+
+test('containsRandom, resolveRandom, and sourceCallsRandom handle Symbol and null-prototype invalid arguments safely (GAP-345)', () => {
+    const toxicObj = Object.create(null)
+    Object.defineProperty(toxicObj, Symbol.toStringTag, {
+        get() { throw new Error('tag boom') }
+    })
+    const ctx = { seed: 7, key: 'safe' }
+
+    // 1. containsRandom and resolveRandom ignore non-string node.type without Object.hasOwn TypeError
+    for (const badType of [Object.create(null), Symbol('t'), toxicObj]) {
+        const node = { type: badType }
+        assert.equal(containsRandom(node), false)
+        assert.equal(resolveRandom(node, ctx), node)
+    }
+
+    // 2. sourceCallsRandom returns false for non-string inputs without coercion TypeError
+    for (const badSrc of [null, undefined, 123, Symbol('s'), Object.create(null), toxicObj]) {
+        assert.equal(sourceCallsRandom(badSrc), false)
+    }
+    assert.equal(sourceCallsRandom('rand(0, 1)'), true)
+    assert.equal(sourceCallsRandom('solid()'), false)
+
+    // 3. resolveRandom throws RandomCallError (never coercion TypeError) for Symbol, null-prototype, or toxic fn and Binary op
+    for (const badIdent of [Symbol('x'), Object.create(null), toxicObj]) {
+        assert.throws(
+            () => resolveRandom({ type: 'Random', fn: badIdent, args: [] }, ctx),
+            (err) => err instanceof RandomCallError && /unknown random function/.test(err.message)
+        )
+        assert.throws(
+            () => resolveRandom({ type: 'Random', fn: badIdent, args: [] }, { ...ctx, isShadowed: () => true }),
+            (err) => err instanceof RandomCallError && /is a variable here/.test(err.message)
+        )
+        assert.throws(
+            () => resolveRandom(
+                { type: 'Binary', op: badIdent, left: { type: 'Number', value: 1 }, right: { type: 'Number', value: 2 } },
+                ctx
+            ),
+            (err) => err instanceof RandomCallError && /unsupported operator/.test(err.message)
+        )
+        assert.throws(
+            () => resolveRandom(
+                { type: 'Binary', op: badIdent, left: { type: 'Ident', name: 'x' }, right: { type: 'Number', value: 2 } },
+                ctx
+            ),
+            (err) => err instanceof RandomCallError && /requires a numeric argument/.test(err.message)
+        )
+    }
 })

@@ -1221,3 +1221,53 @@ test('tiling-spec viewportCoversOutputs isolates Object.prototype keys and dimSp
     })
     assert.equal(cycDiffRes.requiresNone, true)
 })
+
+test('tiling helpers handle Symbol and null-prototype invalid arguments without coercion TypeError (GAP-345)', () => {
+    const toxicObj = Object.create(null)
+    Object.defineProperty(toxicObj, Symbol.toStringTag, {
+        get() { throw new Error('tag boom') }
+    })
+
+    // 1. evaluateSamplingRadius ignores non-string param names (including Object.create(null) and Symbol)
+    for (const badParam of [Object.create(null), Symbol('p'), toxicObj, 123, null]) {
+        assert.equal(evaluateSamplingRadius({ param: badParam }, {}, { globals: {} }), 0)
+    }
+
+    // 2. computeProgramOverlap ignores non-string feedback surface names and formats invalid Symbol/null-proto tiling mode or op safely
+    for (const badName of [Symbol('f'), Object.create(null), toxicObj]) {
+        const fbRes = computeProgramOverlap({
+            plans: [{
+                chain: [{
+                    temp: 0,
+                    builtin: true,
+                    op: '_write',
+                    args: { tex: { kind: 'feedback', name: badName } }
+                }]
+            }]
+        })
+        assert.equal(fbRes.canTile, true)
+
+        const modeRes = computeProgramOverlap(
+            { plans: [{ chain: [{ temp: 0, op: badName, args: {} }], final: 0, write: 'o0' }], render: 'o0' },
+            { getEffect: () => ({ tiling: badName }) }
+        )
+        assert.equal(modeRes.canTile, false)
+        assert.ok(modeRes.blockers.some(b => /invalid tiling mode/.test(b.reason)))
+
+        const unknownRes = computeProgramOverlap(
+            { plans: [{ chain: [{ temp: 0, op: badName, args: {} }], final: 0, write: 'o0' }], render: 'o0' },
+            { getEffect: () => null }
+        )
+        assert.equal(unknownRes.canTile, false)
+        assert.ok(unknownRes.blockers.some(b => /unknown effect/.test(b.reason)))
+    }
+
+    // 3. computeClampedTileLayout throws RangeError (never coercion TypeError) for Symbol, null-prototype, or toxic arguments
+    for (const badVal of [Symbol('w'), Object.create(null), toxicObj]) {
+        assert.throws(() => computeClampedTileLayout(badVal, 64, 32, 32), RangeError)
+        assert.throws(() => computeClampedTileLayout(64, badVal, 32, 32), RangeError)
+        assert.throws(() => computeClampedTileLayout(64, 64, badVal, 32), RangeError)
+        assert.throws(() => computeClampedTileLayout(64, 64, 32, badVal), RangeError)
+        assert.throws(() => computeClampedTileLayout(64, 64, 32, 32, badVal), RangeError)
+    }
+})

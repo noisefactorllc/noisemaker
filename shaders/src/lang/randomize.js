@@ -51,6 +51,24 @@ function isVectorCall(node) {
     return node.type === 'Call' && /^vec[234]$/.test(node.name)
 }
 
+function formatDiagnosticValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') {
+        return String(value)
+    }
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable object]'
+        }
+    }
+}
+
 /**
  * Whether a value contains a random call. An effect passed as a value is
  * compiled as its own element, so the walk stops there.
@@ -78,7 +96,7 @@ export function containsRandom(node, active = new Set()) {
                     containsRandom(Object.values(node.kwargs || {}), active)
                 )
             default:
-                if (Object.hasOwn(AUTOMATION_ARGUMENTS, node.type)) {
+                if (typeof node.type === 'string' && Object.hasOwn(AUTOMATION_ARGUMENTS, node.type)) {
                     return Object.keys(AUTOMATION_ARGUMENTS[node.type]).some(field => containsRandom(node[field], active))
                 }
                 return false
@@ -93,7 +111,8 @@ export function containsRandom(node, active = new Set()) {
  * which are evaluated at run time and must not draw.
  */
 export function sourceCallsRandom(src) {
-    return /(^|[^A-Za-z0-9_.])(rand|randInt|pick|chance|randColor|choices)\s*\(/.test(src || '')
+    if (typeof src !== 'string') return false
+    return /(^|[^A-Za-z0-9_.])(rand|randInt|pick|chance|randColor|choices)\s*\(/.test(src)
 }
 
 function numberOf(node, what) {
@@ -206,8 +225,9 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
             case 'Random':
                 return resolveCall(node, safeCtx, safePath, active)
             case 'Binary': {
-                const left = numberOf(resolveRandom(node.left, safeCtx, [...safePath, pathSegment.operand(0)], active), `'${node.op}'`)
-                const right = numberOf(resolveRandom(node.right, safeCtx, [...safePath, pathSegment.operand(1)], active), `'${node.op}'`)
+                const opLabel = formatDiagnosticValue(node.op)
+                const left = numberOf(resolveRandom(node.left, safeCtx, [...safePath, pathSegment.operand(0)], active), `'${opLabel}'`)
+                const right = numberOf(resolveRandom(node.right, safeCtx, [...safePath, pathSegment.operand(1)], active), `'${opLabel}'`)
                 let value
                 switch (node.op) {
                     case '+': value = left + right; break
@@ -222,10 +242,10 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
                         value = left / right
                         break
                     default:
-                        throw new RandomCallError(node, `unsupported operator '${node.op}'`)
+                        throw new RandomCallError(node, `unsupported operator '${opLabel}'`)
                 }
                 if (!Number.isFinite(value)) {
-                    const err = new RandomCallError(node, `'${node.op}' produced a non-finite number`)
+                    const err = new RandomCallError(node, `'${opLabel}' produced a non-finite number`)
                     err.nonFinite = true
                     throw err
                 }
@@ -255,7 +275,7 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
                 return resolved
             }
             default: {
-                const fields = Object.hasOwn(AUTOMATION_ARGUMENTS, node.type) ? AUTOMATION_ARGUMENTS[node.type] : null
+                const fields = typeof node.type === 'string' && Object.hasOwn(AUTOMATION_ARGUMENTS, node.type) ? AUTOMATION_ARGUMENTS[node.type] : null
                 if (!fields) return node
                 const resolved = { ...node }
                 for (const [field, name] of Object.entries(fields)) {
@@ -272,8 +292,9 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
 }
 
 function resolveCall(node, ctx, path, active) {
+    const fnLabel = formatDiagnosticValue(node.fn)
     if (ctx.isShadowed?.(node.fn)) {
-        throw new RandomCallError(node, `'${node.fn}' is a variable here and cannot be called`)
+        throw new RandomCallError(node, `'${fnLabel}' is a variable here and cannot be called`)
     }
     if (node.fn === 'choices') {
         resolveChoices(node, ctx)
@@ -281,9 +302,9 @@ function resolveCall(node, ctx, path, active) {
     }
     if (node.fn === 'pick') return resolvePick(node, ctx, path, active)
 
-    const names = Object.hasOwn(SIGNATURES, node.fn) ? SIGNATURES[node.fn] : null
+    const names = typeof node.fn === 'string' && Object.hasOwn(SIGNATURES, node.fn) ? SIGNATURES[node.fn] : null
     if (!names) {
-        throw new RandomCallError(node, `unknown random function '${node.fn}'`)
+        throw new RandomCallError(node, `unknown random function '${fnLabel}'`)
     }
     const bound = bindArguments(node, names)
     const value = {}

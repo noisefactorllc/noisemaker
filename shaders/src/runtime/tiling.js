@@ -41,6 +41,24 @@ function isFiniteNumber(value) {
     return typeof value === 'number' && Number.isFinite(value)
 }
 
+function formatDiagnosticValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') {
+        return String(value)
+    }
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable object]'
+        }
+    }
+}
+
 function resolveEnum(path) {
     if (typeof path !== 'string' || !path.includes('.')) return null
     const parts = path.split('.')
@@ -91,6 +109,7 @@ function resolveAutomationNormalizedBounds(desc, depth = 0, seen = new Set()) {
 }
 
 function resolveParamBounds(paramName, paramValues, globals) {
+    if (typeof paramName !== 'string') return [0, 0]
     const spec = isRecord(globals) && Object.hasOwn(globals, paramName) ? globals[paramName] : null
     const raw = paramValues && typeof paramValues === 'object' && Object.hasOwn(paramValues, paramName)
         ? paramValues[paramName]
@@ -236,7 +255,7 @@ function surfaceKeyForRef(ref) {
     }
     if (!isRecord(ref)) return null
     if (ref.name === 'none') return null
-    if (ref.kind === 'feedback') return `feedback:${ref.name}`
+    if (ref.kind === 'feedback') return typeof ref.name === 'string' ? `feedback:${ref.name}` : null
     if (['output', 'source', 'vol', 'geo', 'xyz', 'vel', 'rgba'].includes(ref.kind) && typeof ref.name === 'string') {
         return ref.name
     }
@@ -468,7 +487,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                     const unknownBlocker = {
                         step: temp ?? null,
                         op: stepOp,
-                        reason: `unknown scene step '${stepOp}'`
+                        reason: `unknown scene step '${formatDiagnosticValue(stepOp)}'`
                     }
                     addBlocker(inheritedBlockers, unknownBlocker)
                     addBlocker(blockers, unknownBlocker)
@@ -518,7 +537,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                         const seenAlbedoSurfaces = new Set()
                         const seenVolumeSurfaces = new Set()
                         for (const node of sceneIR.nodes || []) {
-                            if (node?.type === 'mesh' && node.material) {
+                            if (node?.type === 'mesh' && typeof node.material === 'string' && node.material) {
                                 const mat = isRecord(sceneIR.materials) && Object.hasOwn(sceneIR.materials, node.material)
                                     ? sceneIR.materials[node.material]
                                     : null
@@ -566,12 +585,13 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             }
 
             const { maxUpstream, inheritedBlockers } = collectInputState(step, prevTemp)
+            const opLabel = formatDiagnosticValue(step.op)
             const effectDef = lookupEffect(step.op)
             if (!effectDef) {
                 addBlocker(inheritedBlockers, {
                     step: temp ?? null,
                     op: step.op,
-                    reason: `unknown effect '${step.op}'`
+                    reason: `unknown effect '${opLabel}'`
                 })
                 tempRadius.set(temp, maxUpstream)
                 tempBlockers.set(temp, inheritedBlockers)
@@ -588,19 +608,19 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 addBlocker(inheritedBlockers, {
                     step: temp ?? null,
                     op: step.op,
-                    reason: `effect '${step.op}' does not declare tiling`
+                    reason: `effect '${opLabel}' does not declare tiling`
                 })
             } else if (mode === 'none') {
                 addBlocker(inheritedBlockers, {
                     step: temp ?? null,
                     op: step.op,
-                    reason: effectDef.tilingReason || `effect '${step.op}' declares tiling: "none"`
+                    reason: effectDef.tilingReason || `effect '${opLabel}' declares tiling: "none"`
                 })
             } else if (inferred.requiresNone) {
                 addBlocker(inheritedBlockers, {
                     step: temp ?? null,
                     op: step.op,
-                    reason: `effect '${step.op}' declares tiling: "${mode}" but ${inferred.reasons.join('; ')}`
+                    reason: `effect '${opLabel}' declares tiling: "${formatDiagnosticValue(mode)}" but ${inferred.reasons.join('; ')}`
                 })
             } else if (mode === 'overlap') {
                 ownRadius = evaluateSamplingRadius(effectDef.samplingRadius, step.args || {}, {
@@ -611,7 +631,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                     addBlocker(inheritedBlockers, {
                         step: temp ?? null,
                         op: step.op,
-                        reason: `effect '${step.op}' evaluated a non-finite sampling radius`
+                        reason: `effect '${opLabel}' evaluated a non-finite sampling radius`
                     })
                     ownRadius = Number.NaN
                 }
@@ -621,18 +641,18 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 addBlocker(inheritedBlockers, {
                     step: temp ?? null,
                     op: step.op,
-                    reason: `effect '${step.op}' has invalid tiling mode '${mode}'`
+                    reason: `effect '${opLabel}' has invalid tiling mode '${formatDiagnosticValue(mode)}'`
                 })
             }
 
             if (Number.isFinite(ownRadius)) {
-                stepRadii[`${planIndex}:${temp}`] = ownRadius
+                stepRadii[`${planIndex}:${formatDiagnosticValue(temp)}`] = ownRadius
                 const nextRadius = maxUpstream + ownRadius
                 if (!Number.isFinite(nextRadius)) {
                     addBlocker(inheritedBlockers, {
                         step: temp ?? null,
                         op: step.op,
-                        reason: `effect '${step.op}' overflowed accumulated overlap radius`
+                        reason: `effect '${opLabel}' overflowed accumulated overlap radius`
                     })
                     tempRadius.set(temp, maxUpstream)
                 } else {
@@ -738,11 +758,11 @@ export function computeClampedTileLayout(fullWidth, fullHeight, tileWidth, tileH
         ['tileHeight', tileHeight],
     ]) {
         if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-            throw new RangeError(`computeClampedTileLayout: ${name} must be a positive finite number (got ${value})`)
+            throw new RangeError(`computeClampedTileLayout: ${name} must be a positive finite number (got ${formatDiagnosticValue(value)})`)
         }
     }
     if (typeof overlap !== 'number' || !Number.isFinite(overlap)) {
-        throw new RangeError(`computeClampedTileLayout: overlap must be a finite number (got ${overlap})`)
+        throw new RangeError(`computeClampedTileLayout: overlap must be a finite number (got ${formatDiagnosticValue(overlap)})`)
     }
     const pad = Math.max(0, Math.ceil(overlap))
     const tiles = []
