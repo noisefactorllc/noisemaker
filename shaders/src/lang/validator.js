@@ -2648,14 +2648,26 @@ export function validate(ast, options = {}) {
                     // form is recorded so the unparser can round-trip back
                     // to `[…]` instead of any other form.
                     if (node && node.type === 'ArrayLiteral') {
+                        let hasNonFinite = false
                         const value = []
                         for (const el of node.elements) {
                             if (el.type === 'Number') {
-                                value.push(el.value)
+                                if (!Number.isFinite(el.value)) {
+                                    pushDiag('S002', el, `Argument out of range for '${def.name}' in ${call.name}() (got ${el.value}, requires a finite number)`)
+                                    hasNonFinite = true
+                                } else {
+                                    value.push(el.value)
+                                }
                             } else {
                                 pushDiag('S002', el, `Array element must be a number for '${def.name}' in ${call.name}()`)
                                 value.push(0)
                             }
+                        }
+                        if (hasNonFinite) {
+                            args[argKey] = Array.isArray(def.default)
+                                ? def.default.slice()
+                                : (def.type === 'vec3' ? [0, 0, 0] : def.type === 'vec4' ? [0, 0, 0, 1] : def.default)
+                            continue
                         }
                         args[argKey] = value
                         argSources = argSources || {}
@@ -2754,11 +2766,22 @@ export function validate(ast, options = {}) {
                         // Color constructors preserve the supplied components,
                         // independently of the parameter's default length.
                         // Invalid constructor arity takes the branches below.
-                        args[argKey] = node.args.map(arg => {
-                            if (arg.type === 'Number') return arg.value
+                        let hasNonFinite = false
+                        const components = node.args.map(arg => {
+                            if (arg.type === 'Number') {
+                                if (!Number.isFinite(arg.value)) {
+                                    pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}() (got ${arg.value}, requires a finite number)`)
+                                    hasNonFinite = true
+                                    return 0
+                                }
+                                return arg.value
+                            }
                             pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)
                             return 0
                         })
+                        args[argKey] = hasNonFinite
+                            ? (Array.isArray(def.default) ? def.default.slice() : def.default)
+                            : components
                     } else if (def.type === 'color') {
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for color parameter '${def.name}'`)
@@ -2790,16 +2813,25 @@ export function validate(ast, options = {}) {
                             // bound node, with its _varRef, in its place). A
                             // binding selects within the parameter's range for
                             // that component, at run time.
+                            let hasNonFinite = false
                             value = []
                             for (const arg of node.args) {
                                 if (arg.type === 'Number') {
-                                    value.push(arg.value)
+                                    if (!Number.isFinite(arg.value)) {
+                                        pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}() (got ${arg.value}, requires a finite number)`)
+                                        hasNonFinite = true
+                                    } else {
+                                        value.push(arg.value)
+                                    }
                                 } else if (AUTOMATION_FIELDS[arg.type]) {
                                     value.push(compileAutomationDescriptor(arg))
                                 } else {
                                     pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)
                                     value.push(0)
                                 }
+                            }
+                            if (hasNonFinite) {
+                                value = Array.isArray(def.default) ? def.default.slice() : [0,0,0]
                             }
                         } else if (node && node.type === 'Color') {
                             value = node.value.slice(0, 3)
@@ -2818,14 +2850,23 @@ export function validate(ast, options = {}) {
                         }
                         let value
                         if (node && node.type === 'Call' && node.name === 'vec4' && node.args && node.args.length === 4) {
+                            let hasNonFinite = false
                             value = []
                             for (const arg of node.args) {
                                 if (arg.type === 'Number') {
-                                    value.push(arg.value)
+                                    if (!Number.isFinite(arg.value)) {
+                                        pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}() (got ${arg.value}, requires a finite number)`)
+                                        hasNonFinite = true
+                                    } else {
+                                        value.push(arg.value)
+                                    }
                                 } else {
                                     pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)
                                     value.push(0)
                                 }
+                            }
+                            if (hasNonFinite) {
+                                value = Array.isArray(def.default) ? def.default.slice() : [0,0,0,1]
                             }
                         } else if (node && node.type === 'Color') {
                             // Color nodes already have 4 components [r, g, b, a]
@@ -3049,6 +3090,12 @@ export function validate(ast, options = {}) {
                                 const coerced = coerceIntArg(raw)
                                 value = coerced.value
                                 if (coerced.ok && node._varRef) {
+                                    value = { _varRef: node._varRef, value }
+                                }
+                            } else if (!Number.isFinite(raw)) {
+                                pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${raw}, requires a finite number)`)
+                                value = def.default
+                                if (node._varRef) {
                                     value = { _varRef: node._varRef, value }
                                 }
                             } else {

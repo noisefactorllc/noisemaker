@@ -1148,3 +1148,49 @@ test('separate outer literals in one let each keep the complete allowed result',
     assert.equal(c.kwargs.scale._resolvedElements[1].kwargs.scale.elements.length, 1023)
     expectLiteralLimit(source, 5, 37)
 })
+
+test('non-finite division results emit diagnostics and restore finite defaults across float, vec3, vec4, and color', 'search synth', () => {
+    registerOp('synth.nonFiniteProbe', {
+        name: 'nonFiniteProbe',
+        args: [
+            { name: 'f', type: 'float', default: 1.5 },
+            { name: 'fb', type: 'float', default: 2.5, min: 0, max: 10 },
+            { name: 'v3', type: 'vec3', default: [0.1, 0.2, 0.3] },
+            { name: 'v4', type: 'vec4', default: [0.1, 0.2, 0.3, 1] },
+            { name: 'col', type: 'color', default: [0.25, 0.5, 0.75] }
+        ]
+    })
+    registerStarterOps(['synth.nonFiniteProbe'])
+
+    const cases = [
+        ['nonFiniteProbe(f: 1 / 0)', 'f', 1.5],
+        ['nonFiniteProbe(f: -1 / 0)', 'f', 1.5],
+        ['nonFiniteProbe(f: 0 / 0)', 'f', 1.5],
+        ['nonFiniteProbe(fb: 1 / 0)', 'fb', 2.5],
+        ['nonFiniteProbe(fb: 0 / 0)', 'fb', 2.5],
+        ['nonFiniteProbe(v3: vec3(1 / 0, 0 / 0, 1))', 'v3', [0.1, 0.2, 0.3]],
+        ['nonFiniteProbe(v4: vec4(1 / 0, 0 / 0, 1, 1))', 'v4', [0.1, 0.2, 0.3, 1]],
+        ['nonFiniteProbe(col: [1 / 0, 0 / 0, 0])', 'col', [0.25, 0.5, 0.75]],
+        ['nonFiniteProbe(col: vec3(1 / 0, 0 / 0, 0))', 'col', [0.25, 0.5, 0.75]],
+        ['nonFiniteProbe(f: 1 / randInt(0, 0))', 'f', 1.5],
+        ['nonFiniteProbe(fb: 0 / randInt(0, 0))', 'fb', 2.5],
+        ['nonFiniteProbe(v3: vec3(1 / randInt(0, 0), 0, 1))', 'v3', [0.1, 0.2, 0.3]],
+        ['nonFiniteProbe(v4: vec4(0 / randInt(0, 0), 0, 1, 1))', 'v4', [0.1, 0.2, 0.3, 1]],
+        ['nonFiniteProbe(col: [1 / randInt(0, 0), 0, 0])', 'col', [0.25, 0.5, 0.75]]
+    ]
+
+    for (const [expr, key, expected] of cases) {
+        const res = compile(`search synth\nseed 1\n${expr}.write(o0)\nrender(o0)`)
+        assert.ok(res.diagnostics.length > 0, `${expr}: expected diagnostic`)
+        for (const d of res.diagnostics) {
+            assert.doesNotMatch(d.message || '', /clamped to NaN/, `${expr}: must not emit clamped to NaN`)
+        }
+        const got = res.plans?.[0]?.chain?.[0]?.args?.[key]
+        assert.deepEqual(got, expected, `${expr}: expected finite default for ${key}, got ${JSON.stringify(got)}`)
+        if (Array.isArray(expected)) {
+            assert.ok(got.every(Number.isFinite), `${expr}: all components must be finite`)
+        } else {
+            assert.ok(Number.isFinite(got), `${expr}: value must be finite`)
+        }
+    }
+})
