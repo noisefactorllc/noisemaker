@@ -12,6 +12,11 @@
  */
 import { Geometry } from '../geometry/geometry.js'
 
+function parseFiniteFloat(token) {
+    const value = parseFloat(token)
+    return Number.isFinite(value) ? value || 0 : 0
+}
+
 /**
  * Parse OBJ file content into geometry.
  *
@@ -22,6 +27,9 @@ import { Geometry } from '../geometry/geometry.js'
  * @returns {Geometry}
  */
 export function parseOBJ(objText) {
+    if (typeof objText !== 'string') {
+        throw new TypeError(`parseOBJ: objText must be a string, got ${objText === null ? 'null' : typeof objText}`)
+    }
     // Raw data arrays (indexed)
     const rawPositions = []  // vec3[]
     const rawNormals = []    // vec3[]
@@ -47,9 +55,9 @@ export function parseOBJ(objText) {
         switch (cmd) {
             case 'v': {
                 // Vertex position: v x y z [w]
-                const x = parseFloat(parts[1]) || 0
-                const y = parseFloat(parts[2]) || 0
-                const z = parseFloat(parts[3]) || 0
+                const x = parseFiniteFloat(parts[1])
+                const y = parseFiniteFloat(parts[2])
+                const z = parseFiniteFloat(parts[3])
                 rawPositions.push([x, y, z])
                 break
             }
@@ -72,8 +80,8 @@ export function parseOBJ(objText) {
 
             case 'vt': {
                 // Texture coordinate: vt u v [w]
-                const u = parseFloat(parts[1]) || 0
-                const v = parseFloat(parts[2]) || 0
+                const u = parseFiniteFloat(parts[1])
+                const v = parseFiniteFloat(parts[2])
                 rawUVs.push([u, v])
                 break
             }

@@ -166,4 +166,39 @@ try {
   fs.rmSync(outDir, { recursive: true, force: true })
 }
 
+// parseOBJ guards non-finite v/vt tokens and non-string input (GAP-221)
+{
+  const infPos = parseOBJ('v Infinity -Infinity NaN\nv 1 0 0\nv 0 1 0\nf 1 2 3\n')
+  assert.strictEqual(infPos.vertexCount, 3, 'v non-finite produces 3 vertices')
+  assert.deepStrictEqual(
+    Array.from(infPos.positions),
+    [0, 0, 0, 0, 1, 0, 1, 0, 0],
+    'non-finite v coordinates fall back to 0'
+  )
+  for (let i = 0; i < infPos.positions.length; i++) {
+    assert.ok(Number.isFinite(infPos.positions[i]), `infPos.positions[${i}] is finite`)
+  }
+  for (let i = 0; i < infPos.normals.length; i++) {
+    assert.ok(Number.isFinite(infPos.normals[i]), `infPos.normals[${i}] is finite`)
+  }
+
+  const infUv = parseOBJ('v 0 0 0\nv 1 0 0\nv 0 1 0\nvt Infinity -Infinity\nvt NaN 0.5\nf 1/1 2/2 3/1\n')
+  assert.deepStrictEqual(
+    Array.from(infUv.uvs),
+    [0, 0, 0, 0, 0, 0.5],
+    'non-finite vt coordinates fall back to 0'
+  )
+  for (let i = 0; i < infUv.uvs.length; i++) {
+    assert.ok(Number.isFinite(infUv.uvs[i]), `infUv.uvs[${i}] is finite`)
+  }
+
+  for (const badInput of [null, undefined, 123, {}]) {
+    assert.throws(
+      () => parseOBJ(badInput),
+      { name: 'TypeError', message: /parseOBJ.*string/ },
+      `parseOBJ rejects non-string input (${String(badInput)}) with descriptive TypeError`
+    )
+  }
+}
+
 console.log('Mesh OBJ generator tests passed')
