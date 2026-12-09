@@ -342,34 +342,37 @@ function interpolateVertex(p1, p2, v1, v2, threshold) {
 }
 
 /**
- * Compute normal at a grid point using central differences of the field.
+ * Compute physical-space gradient at a grid point using finite differences
+ * scaled by the actual physical span `(hi - lo) / (axisRes - 1)` on each axis.
  */
 function computeGradient(field, x, y, z, xRes, yRes, zRes) {
-  const idx = (xi, yi, zi) => {
-    const cx = Math.max(0, Math.min(xRes - 1, xi))
-    const cy = Math.max(0, Math.min(yRes - 1, yi))
-    const cz = Math.max(0, Math.min(zRes - 1, zi))
-    return cz * xRes * yRes + cy * xRes + cx
-  }
+  const idx = (xi, yi, zi) => zi * xRes * yRes + yi * xRes + xi
+  const xLo = Math.max(0, x - 1)
+  const xHi = Math.min(xRes - 1, x + 1)
+  const yLo = Math.max(0, y - 1)
+  const yHi = Math.min(yRes - 1, y + 1)
+  const zLo = Math.max(0, z - 1)
+  const zHi = Math.min(zRes - 1, z + 1)
 
-  const gx = field[idx(x + 1, y, z)] - field[idx(x - 1, y, z)]
-  const gy = field[idx(x, y + 1, z)] - field[idx(x, y - 1, z)]
-  const gz = field[idx(x, y, z + 1)] - field[idx(x, y, z - 1)]
+  const gx = xHi > xLo ? (field[idx(xHi, y, z)] - field[idx(xLo, y, z)]) * (xRes - 1) / (xHi - xLo) : 0
+  const gy = yHi > yLo ? (field[idx(x, yHi, z)] - field[idx(x, yLo, z)]) * (yRes - 1) / (yHi - yLo) : 0
+  const gz = zHi > zLo ? (field[idx(x, y, zHi)] - field[idx(x, y, zLo)]) * (zRes - 1) / (zHi - zLo) : 0
 
   return [gx, gy, gz]
 }
 
 /**
- * Normalize a 3D vector in place and return it.
+ * Normalize a 3D vector in place and return it, or null when degenerate.
  */
 function normalize(v) {
-  const len = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+  const len = Math.hypot(v[0], v[1], v[2])
   if (len > 1e-10) {
     v[0] /= len
     v[1] /= len
     v[2] /= len
+    return v
   }
-  return v
+  return null
 }
 
 /**
@@ -460,15 +463,33 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
         const row = triTable[cubeIndex]
         for (let t = 0; row[t] !== -1; t += 3) {
           const baseIndex = positions.length / 3
+          const e0 = row[t]
+          const e1 = row[t + 1]
+          const e2 = row[t + 2]
+          const p0 = edgeVertices[e0]
+          const p1 = edgeVertices[e1]
+          const p2 = edgeVertices[e2]
+          let n0 = edgeNormals[e0]
+          let n1 = edgeNormals[e1]
+          let n2 = edgeNormals[e2]
 
-          for (let v = 0; v < 3; v++) {
-            const edgeIdx = row[t + v]
-            const pos = edgeVertices[edgeIdx]
-            const nrm = edgeNormals[edgeIdx]
-
-            positions.push(pos[0], pos[1], pos[2])
-            normals.push(nrm[0], nrm[1], nrm[2])
+          if (!n0 || !n1 || !n2) {
+            // Reversed winding emits (p0, p2, p1), so the outward CCW geometric
+            // normal is (p2 - p0) x (p1 - p0); fall back to +Y on degenerate faces.
+            const ax = p2[0] - p0[0], ay = p2[1] - p0[1], az = p2[2] - p0[2]
+            const bx = p1[0] - p0[0], by = p1[1] - p0[1], bz = p1[2] - p0[2]
+            const fallback = normalize([
+              ay * bz - az * by,
+              az * bx - ax * bz,
+              ax * by - ay * bx
+            ]) || [0, 1, 0]
+            if (!n0) n0 = fallback
+            if (!n1) n1 = fallback
+            if (!n2) n2 = fallback
           }
+
+          positions.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2])
+          normals.push(n0[0], n0[1], n0[2], n1[0], n1[1], n1[2], n2[0], n2[1], n2[2])
 
           // Reversed relative to the table order. Bourke's triangle table,
           // paired with the `value < threshold` inside test above, lists each

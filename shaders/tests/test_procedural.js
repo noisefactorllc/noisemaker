@@ -111,4 +111,57 @@ import { marchingCubes } from '../src/geometry/procedural.js'
   assert.strictEqual(geo.positions.length, 0, 'empty field -> no geometry')
 }
 
+// Physical-space gradients stay exact at grid boundaries and across non-cubic
+// resolutions on an exact linear plane f(x, y, z) = x + y + z.
+{
+  const expected = 1 / Math.sqrt(3)
+  for (const [xr, yr, zr] of [[8, 8, 8], [32, 8, 8], [8, 24, 12]]) {
+    const field = new Float32Array(xr * yr * zr)
+    for (let z = 0; z < zr; z++) {
+      for (let y = 0; y < yr; y++) {
+        for (let x = 0; x < xr; x++) {
+          field[z * xr * yr + y * xr + x] =
+            (x / (xr - 1) - 0.5) + (y / (yr - 1) - 0.5) + (z / (zr - 1) - 0.5)
+        }
+      }
+    }
+    const geo = marchingCubes(field, xr, yr, zr, 0.0)
+    assert.ok(geo.vertexCount > 0, `plane ${xr}x${yr}x${zr} emits vertices`)
+    for (let i = 0; i < geo.vertexCount; i++) {
+      const nx = geo.normals[i * 3]
+      const ny = geo.normals[i * 3 + 1]
+      const nz = geo.normals[i * 3 + 2]
+      const len = Math.hypot(nx, ny, nz)
+      assert.ok(Math.abs(len - 1) < 1e-5, `plane ${xr}x${yr}x${zr} v${i}: unit normal length ${len}`)
+      const dot = (nx + ny + nz) * expected
+      assert.ok(dot > 1 - 1e-5,
+        `plane ${xr}x${yr}x${zr} v${i}: expected [${expected.toFixed(4)}], got [${nx.toFixed(4)}, ${ny.toFixed(4)}, ${nz.toFixed(4)}]`)
+    }
+  }
+}
+
+// Zero-gradient vertices fall back to a finite unit normal (triangle geometric
+// normal or +Y on degenerate triangles) instead of [0, 0, 0].
+{
+  const field = new Float32Array(5 * 5 * 5)
+  for (let z = 0; z < 5; z++) {
+    for (let y = 0; y < 5; y++) {
+      for (let x = 0; x < 5; x++) {
+        field[z * 25 + y * 5 + x] = ((x + y + z) % 2 === 0) ? -1 : 1
+      }
+    }
+  }
+  const geo = marchingCubes(field, 5, 5, 5, 0.0)
+  assert.ok(geo.vertexCount > 0, 'checkerboard field emits vertices')
+  for (let i = 0; i < geo.vertexCount; i++) {
+    const nx = geo.normals[i * 3]
+    const ny = geo.normals[i * 3 + 1]
+    const nz = geo.normals[i * 3 + 2]
+    assert.ok(Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz),
+      `checkerboard v${i}: finite normal`)
+    const len = Math.hypot(nx, ny, nz)
+    assert.ok(Math.abs(len - 1) < 1e-5, `checkerboard v${i}: unit normal length ${len}`)
+  }
+}
+
 console.log('Procedural geometry tests passed')
