@@ -2978,4 +2978,57 @@ function recordingBackend() {
   assert.strictEqual(mOwnPass.uniforms.u_roughness, 0.25)
 }
 
+// SceneRenderer LIGHT_TYPE_CODE own-property lookup, finite light uniforms, cubemap face bounds, and resize validation (GAP-260).
+{
+  const sr = new SceneRenderer(null, null)
+  const state = sr._lightingPassState
+  sr._buildLightingUniforms(
+    state,
+    [0, 0, 5],
+    [
+      { lightType: 'toString', angle: NaN, penumbra: 0.1, intensity: NaN, falloff: Infinity },
+      { lightType: 'constructor', angle: Infinity, penumbra: NaN, intensity: -Infinity, falloff: -Infinity },
+      { lightType: 'spot', angle: 0, penumbra: Infinity, intensity: 0, falloff: 2 }
+    ],
+    [0, 0, 0],
+    [0.1, 0.1, 0.1],
+    [0.1, 0.1, 0.1],
+    0,
+    0,
+    0,
+    0
+  )
+  const u = state.pass.uniforms
+  assert.strictEqual(u['u_lights[0].lightType'], 0, 'prototype lightType toString must fall back to 0')
+  assert.strictEqual(u['u_lights[1].lightType'], 0, 'prototype lightType constructor must fall back to 0')
+  assert.strictEqual(u['u_lights[2].lightType'], 2, 'valid spot lightType preserved')
+  for (let i = 0; i < 3; i++) {
+    assert.ok(Number.isFinite(u[`u_lights[${i}].cosInner`]), `u_lights[${i}].cosInner must be finite`)
+    assert.ok(Number.isFinite(u[`u_lights[${i}].cosOuter`]), `u_lights[${i}].cosOuter must be finite`)
+    assert.ok(Number.isFinite(u[`u_lights[${i}].intensity`]), `u_lights[${i}].intensity must be finite`)
+    assert.ok(Number.isFinite(u[`u_lights[${i}].falloff`]), `u_lights[${i}].falloff must be finite`)
+  }
+  assert.strictEqual(u['u_lights[0].intensity'], 1, 'non-finite intensity falls back to 1')
+  assert.strictEqual(u['u_lights[0].falloff'], 0, 'non-finite falloff falls back to 0')
+  assert.strictEqual(u['u_lights[2].intensity'], 0, 'valid zero intensity preserved')
+  assert.strictEqual(u['u_lights[2].falloff'], 2, 'valid finite falloff preserved')
+  assert.strictEqual(u['u_lights[2].cosOuter'], 1, 'angle=0 with penumbra=Infinity must not produce NaN')
+
+  await sr.initialize(64, 64)
+  for (const [w, h] of [[0, 64], [64, 0], [-1, 64], [64, -1], [1.5, 64], [64, NaN], [Infinity, 64]]) {
+    assert.throws(() => sr.resize(w, h), RangeError, `resize(${w}, ${h}) must throw RangeError`)
+  }
+  assert.strictEqual(sr._width, 64, 'failed resize must preserve _width')
+  assert.strictEqual(sr._height, 64, 'failed resize must preserve _height')
+
+  const tree = treeWithLights([{ type: 'directional', direction: [0, -1, 0], color: [1, 1, 1], intensity: 1 }])
+  for (const badFace of [-1, 6, 1.5, NaN, '0', null]) {
+    await assert.rejects(
+      () => sr.renderCubemapFace(tree, { elapsed: 0 }, badFace, 'scene_color'),
+      RangeError,
+      `renderCubemapFace(${String(badFace)}) must reject with RangeError`
+    )
+  }
+}
+
 console.log('Scene renderer tests passed')

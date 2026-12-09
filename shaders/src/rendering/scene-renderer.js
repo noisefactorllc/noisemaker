@@ -192,6 +192,9 @@ class MainView extends CameraNode {
  * @param {number} upSign - +1 for a cube-texture capture, -1 for a readback
  */
 function aimCameraAtCubeFace(camera, position, face, upSign) {
+  if (!Number.isInteger(face) || face < 0 || face >= CUBE_FACES.length) {
+    throw new RangeError(`Invalid cubemap face index ${face}: expected an integer in 0..${CUBE_FACES.length - 1}`)
+  }
   const cubeFace = CUBE_FACES[face]
   for (let i = 0; i < 3; i++) {
     camera._position[i] = position[i]
@@ -200,7 +203,7 @@ function aimCameraAtCubeFace(camera, position, face, upSign) {
   }
 }
 
-const LIGHT_TYPE_CODE = Object.freeze({ point: 0, directional: 1, spot: 2 })
+const LIGHT_TYPE_CODE = Object.freeze(Object.assign(Object.create(null), { point: 0, directional: 1, spot: 2 }))
 
 /**
  * Uniform names for one light slot, interned per index.
@@ -668,6 +671,9 @@ export class SceneRenderer {
   }
 
   resize(width, height) {
+    if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
+      throw new RangeError(`SceneRenderer resize dimensions must be positive integers, got ${width}x${height}`)
+    }
     this._width = width
     this._height = height
     if (this.gbufferConfig) this.gbufferConfig.resize(width, height)
@@ -1277,6 +1283,9 @@ export class SceneRenderer {
    * @param {string} target - Texture to present the face into
    */
   async renderCubemapFace(sceneTree, clock, face, target) {
+    if (!Number.isInteger(face) || face < 0 || face >= CUBE_FACES.length) {
+      throw new RangeError(`Invalid cubemap face index ${face}: expected an integer in 0..${CUBE_FACES.length - 1}`)
+    }
     // The camera as it is now, latched into the frame view: the export takes
     // no view from the context, and changes none there.
     const view = this._frameView.latch(this._width, this._height, null, sceneTree.camera)
@@ -1440,14 +1449,16 @@ export class SceneRenderer {
         const keys = lightUniformKeys(i)
         uniforms[keys.position] = light.position || DEFAULT_LIGHT_POSITION
         uniforms[keys.color] = light.color || DEFAULT_LIGHT_COLOR
-        uniforms[keys.intensity] = light.intensity ?? 1
-        uniforms[keys.lightType] = LIGHT_TYPE_CODE[light.lightType] ?? 0
+        uniforms[keys.intensity] = Number.isFinite(light.intensity) ? light.intensity : 1
+        uniforms[keys.lightType] = Object.hasOwn(LIGHT_TYPE_CODE, light.lightType) ? LIGHT_TYPE_CODE[light.lightType] : 0
         uniforms[keys.direction] = safeLightDirection(light.direction)
-        const angleRad = Math.min(Math.max(light.angle ?? 45, 0), 180) * Math.PI / 180
-        const outerRad = Math.min(angleRad * (1 + Math.max(light.penumbra ?? 0.1, 0)), Math.PI)
+        const rawAngle = Number.isFinite(light.angle) ? light.angle : 45
+        const rawPenumbra = Number.isFinite(light.penumbra) ? light.penumbra : 0.1
+        const angleRad = Math.min(Math.max(rawAngle, 0), 180) * Math.PI / 180
+        const outerRad = Math.min(angleRad * (1 + Math.max(rawPenumbra, 0)), Math.PI)
         uniforms[keys.cosInner] = Math.cos(angleRad)
         uniforms[keys.cosOuter] = Math.cos(outerRad)
-        uniforms[keys.falloff] = light.falloff ?? 0
+        uniforms[keys.falloff] = Number.isFinite(light.falloff) ? light.falloff : 0
       }
     }
     const slotCount = Math.max(lights.length, 1)
