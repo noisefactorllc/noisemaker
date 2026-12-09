@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compile, lex, parse, validate } from '../src/lang/index.js'
+import { formatDslError } from '../src/lang/error-formatter.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 
@@ -911,4 +912,75 @@ test('formatDslError handles null options, non-string source, and null-prototype
         assert.ok(formatted.length > 0)
     }
     assert.equal(formatDslError('abc', null), 'Unknown error')
+})
+
+test('formatDslError aligns the marker to the reported column, shows the program end for a line past it, and never prints undefined lines (GAP-237)', () => {
+    // The marker's caret sits under the reported column of the source line:
+    // the "  N | " prefix is the line-number width plus five characters.
+    const caretUnder = (formatted, lineText, marker) => {
+        const rows = formatted.split('\n')
+        const sourceRow = rows.find((row) => row.endsWith(`| ${lineText}`))
+        const markerRow = rows.find((row) => row.includes(marker))
+        assert.ok(sourceRow && markerRow, `rows for ${lineText}`)
+        return { column: markerRow.indexOf('^') - (sourceRow.indexOf('| ') + 2) + 1, rows }
+    }
+    for (const col of [1, 2, 3]) {
+        const formatted = formatDslError('abc\ndef', new SyntaxError(`bad token at line 1 col ${col}`))
+        assert.equal(caretUnder(formatted, 'abc', '^-- error here').column, col, `column ${col}`)
+    }
+    assert.equal(
+        formatDslError('abc\ndef', new SyntaxError('bad token at line 1 col 2')),
+        'SyntaxError: bad token\n  --> line 1, column 2\n\n  1 | abc\n       ^-- error here\n  2 | def'
+    )
+    // A two-digit gutter keeps the caret under the column.
+    const twelve = Array.from({ length: 12 }, (_, i) => `row${i + 1}`).join('\n')
+    assert.equal(caretUnder(formatDslError(twelve, new SyntaxError('bad at line 10 col 4')), 'row10', '^-- error here').column, 4)
+
+    // An error line past the end shows the header, the program's last
+    // contextLines lines, and an end-of-program marker on its own line after
+    // the final line, at the reported column with the in-range padding.
+    assert.equal(
+        formatDslError('search synth\nnoise(scale: 2)\n  .out(o0)', new SyntaxError('Unexpected end at line 9 col 1')),
+        [
+            'SyntaxError: Unexpected end',
+            '  --> line 9, column 1',
+            '',
+            '  2 | noise(scale: 2)',
+            '  3 |   .out(o0)',
+            '      ^-- end of program',
+        ].join('\n')
+    )
+    assert.equal(
+        formatDslError('a\nb\nc', new SyntaxError('bad at line 9 col 2')),
+        'SyntaxError: bad\n  --> line 9, column 2\n\n  2 | b\n  3 | c\n       ^-- end of program'
+    )
+    assert.equal(
+        formatDslError('a\nb\nc', new SyntaxError('bad at line 9 col 2'), { contextLines: 5 }),
+        'SyntaxError: bad\n  --> line 9, column 2\n\n  1 | a\n  2 | b\n  3 | c\n       ^-- end of program'
+    )
+    assert.equal(
+        formatDslError('a\nb\nc', new SyntaxError('bad at line 9 col 2'), { contextLines: 0 }),
+        'SyntaxError: bad\n  --> line 9, column 2\n\n  3 | c\n       ^-- end of program'
+    )
+    const pastTwelve = formatDslError(twelve, new SyntaxError('bad at line 40 col 3'))
+    assert.equal(pastTwelve, 'SyntaxError: bad\n  --> line 40, column 3\n\n  11 | row11\n  12 | row12\n         ^-- end of program')
+    assert.equal(caretUnder(pastTwelve, 'row12', '^-- end of program').column, 3)
+
+    // A line before the start prints only the header.
+    assert.equal(formatDslError('line1\nline2', new SyntaxError('bad at line 0 col 1')), 'SyntaxError: bad\n  --> line 0, column 1')
+
+    // contextLines: NaN and Infinity use the default of 2, a negative count
+    // is 0, and a fraction rounds down.
+    const four = 'line1\nline2\nline3\nline4\nline5'
+    const at3 = (contextLines) => formatDslError(four, new SyntaxError('bad at line 3 col 1'), { contextLines })
+    assert.equal(at3(Number.NaN), at3(2))
+    assert.equal(at3(Number.POSITIVE_INFINITY), at3(2))
+    assert.equal(at3(-5), 'SyntaxError: bad\n  --> line 3, column 1\n\n  3 | line3\n      ^-- error here')
+    assert.equal(at3(1.7), at3(1))
+
+    for (const [source, message] of [
+        ['a\nb', 'bad at line 10 col 2'], ['a\nb\n', 'bad at line 7 col 1'], ['x', 'bad at line 0 col 1'], ['x', 'bad at line 1 col 99']
+    ]) {
+        assert.doesNotMatch(formatDslError(source, new SyntaxError(message)), /undefined/, message)
+    }
 })

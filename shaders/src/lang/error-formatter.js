@@ -52,7 +52,10 @@ function safeErrorString(value) {
 }
 
 export function formatDslError(source, error, options = {}) {
-    const { contextLines = 2 } = options && typeof options === 'object' ? options : {}
+    const rawContextLines = options && typeof options === 'object' ? options.contextLines : undefined
+    const contextLines = typeof rawContextLines === 'number' && Number.isFinite(rawContextLines)
+        ? Math.max(0, Math.floor(rawContextLines))
+        : 2
 
     if (!error || typeof error.message !== 'string') {
         return error ? safeErrorString(error) : 'Unknown error'
@@ -70,20 +73,45 @@ export function formatDslError(source, error, options = {}) {
     const errorLine = loc.line
     const errorCol = loc.col
 
-    // Calculate line number width for padding
-    const lastLineNum = Math.min(errorLine + contextLines, lines.length)
-    const lineNumWidth = String(lastLineNum).length
-
     // Build the formatted output
     const parts = []
 
     // Header
     parts.push(`SyntaxError: ${coreMessage}`)
     parts.push(`  --> line ${errorLine}, column ${errorCol}`)
+
+    // A line before the program has no source to show.
+    if (errorLine < 1) {
+        return parts.join('\n')
+    }
+
+    // The marker's padding: the "  N | " prefix is the line-number width plus
+    // five characters, then one space per column before the reported one.
+    const marker = (lineNumWidth, text) =>
+        `${' '.repeat(lineNumWidth + 5)}${' '.repeat(Math.max(0, errorCol - 1))}^-- ${text}`
+
+    // A line past the end shows the program's last lines (at least the final
+    // one) and marks the end of the program after the final line.
+    if (errorLine > lines.length) {
+        const firstLine = Math.max(1, lines.length - Math.max(1, contextLines) + 1)
+        const lineNumWidth = String(lines.length).length
+        parts.push('')
+        for (let i = firstLine; i <= lines.length; i++) {
+            const lineNum = String(i).padStart(lineNumWidth, ' ')
+            parts.push(`  ${lineNum} | ${lines[i - 1]}`)
+        }
+        parts.push(marker(lineNumWidth, 'end of program'))
+        return parts.join('\n')
+    }
+
+    // Calculate line number width for padding
+    const startLine = Math.max(1, errorLine - contextLines)
+    const endLine = Math.min(lines.length, errorLine + contextLines)
+    const lineNumWidth = String(endLine).length
+
     parts.push('')
 
     // Context lines before
-    const startLine = Math.max(1, errorLine - contextLines)
     for (let i = startLine; i < errorLine; i++) {
         const lineNum = String(i).padStart(lineNumWidth, ' ')
         parts.push(`  ${lineNum} | ${lines[i - 1]}`)
@@ -91,16 +119,12 @@ export function formatDslError(source, error, options = {}) {
 
     // Error line
     const errorLineNum = String(errorLine).padStart(lineNumWidth, ' ')
-    const errorLineContent = lines[errorLine - 1] || ''
-    parts.push(`  ${errorLineNum} | ${errorLineContent}`)
+    parts.push(`  ${errorLineNum} | ${lines[errorLine - 1]}`)
 
     // Pointer line
-    const pointerPadding = ' '.repeat(lineNumWidth + 3) // "  N | " prefix
-    const colPadding = ' '.repeat(Math.max(0, errorCol - 1))
-    parts.push(`${pointerPadding}${colPadding}^-- error here`)
+    parts.push(marker(lineNumWidth, 'error here'))
 
     // Context lines after
-    const endLine = Math.min(lines.length, errorLine + contextLines)
     for (let i = errorLine + 1; i <= endLine; i++) {
         const lineNum = String(i).padStart(lineNumWidth, ' ')
         parts.push(`  ${lineNum} | ${lines[i - 1]}`)
