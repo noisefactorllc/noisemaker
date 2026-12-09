@@ -4678,7 +4678,8 @@ export class WebGPUBackend extends Backend {
 
         // Copy pass uniforms (these include resolved oscillators, midi, audio values)
         if (pass.uniforms) {
-            for (const key of Object.keys(pass.uniforms)) {
+            for (const key in pass.uniforms) {
+                if (!Object.hasOwn(pass.uniforms, key)) continue
                 const val = pass.uniforms[key]
                 if (val !== undefined) {
                     merged[key] = val
@@ -4690,7 +4691,8 @@ export class WebGPUBackend extends Backend {
         // Copy global uniforms (time, resolution, etc.) but SKIP keys already in pass.uniforms
         // Pass uniforms take precedence because they contain resolved automation values
         if (state.globalUniforms) {
-            for (const key of Object.keys(state.globalUniforms)) {
+            for (const key in state.globalUniforms) {
+                if (!Object.hasOwn(state.globalUniforms, key)) continue
                 // Skip if pass.uniforms already has this key - pass.uniforms has resolved automation values
                 if (pass.uniforms && Object.hasOwn(pass.uniforms, key)) continue
                 const val = state.globalUniforms[key]
@@ -4910,11 +4912,9 @@ export class WebGPUBackend extends Backend {
             return this.packUniformsWithByteLayout(uniforms, layout.layout)
         }
 
-        // Normalize layout to array format
-        let layoutArray
-        if (Array.isArray(layout)) {
-            layoutArray = layout.filter(entry => entry && typeof entry === 'object')
-        } else {
+        // Normalize layout to array format without allocating on the already-array hot path
+        let layoutArray = layout
+        if (!Array.isArray(layout)) {
             // Convert object format to array format
             layoutArray = []
             for (const [name, spec] of Object.entries(layout)) {
@@ -4923,14 +4923,17 @@ export class WebGPUBackend extends Backend {
             }
         }
 
-        if (layoutArray.length === 0) {
-            return new Uint8Array(0)
-        }
-
         // Find the maximum slot index to determine buffer size
         let maxSlot = 0
+        let hasEntry = false
         for (const entry of layoutArray) {
+            if (!entry || typeof entry !== 'object') continue
+            hasEntry = true
             maxSlot = Math.max(maxSlot, entry.slot)
+        }
+
+        if (!hasEntry) {
+            return new Uint8Array(0)
         }
 
         // Each slot is a vec4 (16 bytes)
@@ -4942,6 +4945,7 @@ export class WebGPUBackend extends Backend {
         const componentOffset = { x: 0, y: 4, z: 8, w: 12 }
 
         for (const entry of layoutArray) {
+            if (!entry || typeof entry !== 'object') continue
             const value = this._resolveUniformAlias(entry.name, uniforms)
             if (value === undefined || value === null) {
                 continue

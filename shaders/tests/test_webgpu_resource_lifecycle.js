@@ -1228,6 +1228,42 @@ test('WGSL type/uniform lookups isolate Object.prototype, packUniformsWithLayout
     assert(buf !== null, 'createUniformBuffer must allocate buffer for own globalUniforms prototype-named key')
     assertEqual(new DataView(writtenBytes.buffer).getFloat32(0, true), 7.25, 'globalUniforms.toString must not be shadowed by Object.prototype on pass.uniforms')
 
+    // createUniformBuffer must preserve zero Object.keys allocations on per-frame uniform maps while ignoring inherited keys
+    const protoUniforms = Object.create({ inheritedPass: 123 })
+    protoUniforms.x = 1.5
+    const protoGlobals = Object.create({ inheritedGlobal: 456 })
+    protoGlobals.y = 2.5
+    const origObjectKeys = Object.keys
+    let uniformKeyAllocations = 0
+    Object.keys = (obj) => {
+        if (obj === protoUniforms || obj === protoGlobals) uniformKeyAllocations++
+        return origObjectKeys(obj)
+    }
+    try {
+        const arrayLayoutProgram = {
+            packedUniformLayout: [
+                { name: 'x', slot: 0, components: 'x' },
+                { name: 'y', slot: 0, components: 'y' },
+                { name: 'inheritedPass', slot: 0, components: 'z' },
+                { name: 'inheritedGlobal', slot: 0, components: 'w' }
+            ]
+        }
+        const noAllocBuf = backend.createUniformBuffer(
+            { uniforms: protoUniforms },
+            { globalUniforms: protoGlobals },
+            arrayLayoutProgram
+        )
+        assert(noAllocBuf !== null, 'createUniformBuffer must build buffer with guarded for-in traversal')
+        assertEqual(uniformKeyAllocations, 0, 'createUniformBuffer must not call Object.keys on pass.uniforms or state.globalUniforms')
+        const view = new DataView(writtenBytes.buffer)
+        assertEqual(view.getFloat32(0, true), 1.5, 'own pass uniform x must pack')
+        assertEqual(view.getFloat32(4, true), 2.5, 'own global uniform y must pack')
+        assertEqual(view.getFloat32(8, true), 0, 'inherited pass uniform must be ignored')
+        assertEqual(view.getFloat32(12, true), 0, 'inherited global uniform must be ignored')
+    } finally {
+        Object.keys = origObjectKeys
+    }
+
     // present(id, null) must normalize null options without TypeError
     backend.present('out', null)
     backend.destroy()
