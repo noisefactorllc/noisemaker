@@ -107,29 +107,62 @@ test('committed spawnpoint reference captures exist, match exact digests, and pa
     }
 })
 
-test('reference comparison accepts small within-tolerance pixel jitter and rejects wrong renders', async () => {
+test('the visual match accepts another run of the program and pixel jitter', async () => {
     const mod = await import('./test_spawnpoint_wgsl_vertical_mirror.mjs')
-    const refPath = mod.defaultReferencePath('WebGPU')
-    const reference = PNG.sync.read(fs.readFileSync(refPath))
+    const webgpuPath = mod.defaultReferencePath('WebGPU')
+    const webgl2Path = mod.defaultReferencePath('WebGL2')
+    const webgpu = PNG.sync.read(fs.readFileSync(webgpuPath))
+    const webgl2 = PNG.sync.read(fs.readFileSync(webgl2Path))
 
-    // Small bounded jitter (+/- 2 per channel) stays well within tolerance.
-    const jittered = clonePng(reference)
+    // The two backends' references are two separate runs of the stateful
+    // simulation: decorrelated pixel for pixel, but the same effect. Each must
+    // match the other, while their per-pixel difference is far beyond the old
+    // pixel rule.
+    const pixelStats = mod.compareAgainstReference(webgl2, webgpu)
+    assert.ok(pixelStats.rmse > 40, `the two runs differ pixel for pixel (rmse ${pixelStats.rmse.toFixed(3)})`)
+    mod.assertMatchesReference(webgl2, webgpu, { source: webgl2Path, referencePath: webgpuPath })
+    mod.assertMatchesReference(webgpu, webgl2, { source: webgpuPath, referencePath: webgl2Path })
+
+    // Small bounded jitter (+/- 2 per channel) matches too.
+    const jittered = clonePng(webgpu)
     for (let i = 0; i < jittered.data.length; i += 4) {
         for (let c = 0; c < 3; c++) {
             const delta = ((i + c) % 2 === 0) ? 2 : -2
             jittered.data[i + c] = Math.max(0, Math.min(255, jittered.data[i + c] + delta))
         }
     }
-    const jitterStats = mod.compareAgainstReference(jittered, reference)
-    assert.ok(jitterStats.rmse <= mod.DEFAULT_REFERENCE_LIMITS.maxRmse)
-    assert.ok(jitterStats.meanAbsError <= mod.DEFAULT_REFERENCE_LIMITS.maxMeanAbsError)
-    assert.equal(jitterStats.mismatchFraction, 0)
-    mod.assertMatchesReference(jittered, reference, { source: 'jittered', referencePath: refPath })
+    mod.assertMatchesReference(jittered, webgpu, { source: 'jittered', referencePath: webgpuPath })
+})
 
-    // Deliberately wrong render 1: vertically flipped output.
+test('the visual match rejects mirrored, wrong, blank, other-effect and wrong-size renders', async () => {
+    const mod = await import('./test_spawnpoint_wgsl_vertical_mirror.mjs')
+    const refPath = mod.defaultReferencePath('WebGPU')
+    const reference = PNG.sync.read(fs.readFileSync(refPath))
+
+    // Deliberately wrong render 1: vertically flipped output. The mirror
+    // detector does not flag a flipped frame of this program, so the
+    // reference check's orientation term must.
     const flipped = flipVertical(reference)
+    assert.equal(mod.mirrorStats(flipped).mirrored, false, 'a flipped frame of this program passes the mirror detector')
     assert.throws(
         () => mod.assertMatchesReference(flipped, reference, { source: 'flipped', referencePath: refPath }),
+        /reference mismatch.*orientation/is
+    )
+    const glReference = PNG.sync.read(fs.readFileSync(mod.defaultReferencePath('WebGL2')))
+    assert.throws(
+        () => mod.assertMatchesReference(flipVertical(glReference), reference, { source: 'flipped other run', referencePath: refPath }),
+        /reference mismatch.*orientation/is
+    )
+
+    // Another effect's output: points/lenia alone, rendered by the same
+    // emitter and renderer. It is nonblank and passes the mirror detector.
+    const otherPath = path.join(__dirname, 'fixtures/spawnpoint/other-effect-lenia-webgpu-3600f.png')
+    const other = PNG.sync.read(fs.readFileSync(otherPath))
+    const otherMirror = mod.mirrorStats(other)
+    assert.ok(otherMirror.variance > 1, 'the other-effect fixture is nonblank')
+    assert.equal(otherMirror.mirrored, false, 'the other-effect fixture passes the mirror detector')
+    assert.throws(
+        () => mod.assertMatchesReference(other, reference, { source: otherPath, referencePath: refPath }),
         /reference mismatch/i
     )
 
