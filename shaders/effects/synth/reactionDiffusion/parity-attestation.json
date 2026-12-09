@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth/reactionDiffusion",
-  "sourceHash": "ca7c762d134adabf5c65a325ac69d1cf51d24cbd70844c0a3f3ef76519107166",
+  "sourceHash": "5d1663fc83b4d79d935e18b84439fa210c5e17a6464086c6b1a60d0cc63381fa",
   "caseHash": "398114688a067af4866240aeadd132d60f2bb4fd2081f57bd67d048be01743ea",
   "resolution": [
     64,
