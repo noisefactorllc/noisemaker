@@ -299,13 +299,14 @@ test('traceWorms validates ctx/colorFn upfront, bounds density/duration/flowFreq
         )
     }
 
-    // 2. Non-finite/huge density, duration, flowFreq, kink, stride, strideDeviation cannot hang, OOM, skip drawing, or emit NaN coords
+    // 2. Non-finite density, duration, flowFreq, kink, stride, strideDeviation cannot hang, OOM, skip drawing, or emit NaN coords
     const badParamCases = [
         { density: NaN },
         { density: Infinity },
         { duration: NaN },
         { duration: Infinity },
-        { flowFreq: 1e20 },
+        { flowFreq: NaN },
+        { flowFreq: Infinity },
         { kink: NaN },
         { kink: Infinity },
         { stride: NaN },
@@ -325,4 +326,52 @@ test('traceWorms validates ctx/colorFn upfront, bounds density/duration/flowFreq
             assert.ok(Number.isFinite(x) && Number.isFinite(y), `case ${JSON.stringify(patch)} emitted non-finite point [${x}, ${y}]`)
         }
     }
+
+    // 3. Unbounded finite flowFreq / count / iterations reject upfront with RangeError instead of OOMing or throwing typed-array length errors
+    for (const overflowPatch of [{ flowFreq: 1e20 }, { density: 1e20 }, { duration: 1e20 }]) {
+        const rec = makeCtx()
+        await assert.rejects(
+            () => tracer.traceWorms(rec.ctx, { ...base, ...overflowPatch }),
+            RangeError
+        )
+        assert.equal(rec.strokes, 0)
+    }
+
+    // 4. Schema-valid finite inputs (high flowFreq, negative strideDeviation, high duration, high density) preserve exact unmodified output
+    const hashRun = async (patch) => {
+        const ops = []
+        let strokes = 0
+        const ctx = {
+            canvas: {},
+            set lineCap(v) { ops.push('c:' + v) },
+            set lineJoin(v) { ops.push('j:' + v) },
+            set lineWidth(v) { ops.push('w:' + v) },
+            set strokeStyle(v) { ops.push('s:' + v) },
+            beginPath() {},
+            moveTo(x, y) { ops.push('m:' + x + ',' + y) },
+            lineTo(x, y) { ops.push('l:' + x + ',' + y) },
+            stroke() { strokes++ }
+        }
+        await tracer.traceWorms(ctx, {
+            width: 64, height: 64, seed: 1, density: 0.25, kink: 1, stride: 1, strideDeviation: 0.2,
+            duration: 2, behavior: 'obedient', flowFreq: 4, lineWidth: 1,
+            colorFn: () => ({ r: 1, g: 2, b: 3, a: 1 }),
+            ...patch
+        })
+        return { strokes, hash: crypto.createHash('sha256').update(ops.join('\n')).digest('hex').slice(0, 16) }
+    }
+    const highFreq = await hashRun({ flowFreq: 600 })
+    const midFreq = await hashRun({ flowFreq: 512 })
+    assert.equal(highFreq.strokes, 256)
+    assert.notEqual(highFreq.hash, midFreq.hash, 'flowFreq=600 must not be clamped to 512')
+    const negDev = await hashRun({ strideDeviation: -0.2 })
+    assert.equal(negDev.strokes, 256)
+    const posDev = await hashRun({ strideDeviation: 0.2 })
+    assert.notEqual(negDev.hash, posDev.hash, 'negative strideDeviation must not collapse to 0 or +strideDeviation')
+    const zeroDev = await hashRun({ strideDeviation: 0 })
+    assert.notEqual(negDev.hash, zeroDev.hash, 'negative strideDeviation must not collapse to 0')
+    const highDuration = await hashRun({ width: 6400, height: 6400, density: 1 / 6400, duration: 127 })
+    assert.equal(highDuration.strokes, 10160, 'duration=127 at 6400x6400 must trace all 10160 iterations')
+    const highDensity = await hashRun({ width: 12800, height: 1, density: 8, duration: 1 })
+    assert.equal(highDensity.strokes, 102400, 'density=8 at 12800x1 must trace all 102400 worms')
 })

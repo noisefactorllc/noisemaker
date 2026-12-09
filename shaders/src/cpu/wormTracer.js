@@ -5,9 +5,9 @@
  */
 
 const TAU = Math.PI * 2
-const MAX_FLOW_FREQ = 512
-const MAX_WORM_COUNT = 100000
-const MAX_WORM_ITERATIONS = 10000
+const MAX_FLOW_FREQ = 4096
+const MAX_WORM_COUNT = 1000000
+const MAX_WORM_ITERATIONS = 1000000
 
 /**
  * Longest stretch, in milliseconds, that the tracer draws before it gives the
@@ -75,7 +75,10 @@ export class SeededRNG {
 function valueNoiseField(w, h, freq, rng) {
     const safeW = Number.isFinite(w) && w > 0 ? Math.max(1, Math.floor(w)) : 0
     const safeH = Number.isFinite(h) && h > 0 ? Math.max(1, Math.floor(h)) : 0
-    const safeFreq = Number.isFinite(freq) && freq > 0 ? Math.min(freq, MAX_FLOW_FREQ) : 0
+    const safeFreq = Number.isFinite(freq) && freq > 0 ? freq : 0
+    if (safeFreq > MAX_FLOW_FREQ) {
+        throw new RangeError(`valueNoiseField: flowFreq must be <= ${MAX_FLOW_FREQ} (got ${freq})`)
+    }
     const gw = Math.ceil(safeFreq) + 2
     const gh = Math.ceil(safeFreq) + 2
     const grid = new Float32Array(gw * gh)
@@ -144,13 +147,27 @@ export async function traceWorms(ctx, opts) {
     const reportProgress = typeof onProgress === 'function' ? onProgress : null
     const fieldW = Math.max(1, Math.floor(width))
     const fieldH = Math.max(1, Math.floor(height))
-    const safeFlowFreq = Number.isFinite(flowFreq) && flowFreq > 0 ? Math.min(flowFreq, MAX_FLOW_FREQ) : 0
+    const safeFlowFreq = Number.isFinite(flowFreq) && flowFreq > 0 ? flowFreq : 0
+    if (safeFlowFreq > MAX_FLOW_FREQ) {
+        throw new RangeError(`traceWorms: flowFreq must be <= ${MAX_FLOW_FREQ} (got ${flowFreq})`)
+    }
     const safeDensity = Number.isFinite(density) && density > 0 ? density : 0
     const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0
     const safeKink = Number.isFinite(kink) ? kink : 0
     const safeStride = Number.isFinite(stride) ? stride : 0
-    const safeStrideDeviation = Number.isFinite(strideDeviation) && strideDeviation >= 0 ? strideDeviation : 0
+    const safeStrideDeviation = Number.isFinite(strideDeviation) ? strideDeviation : 0
     const safeLineWidth = Number.isFinite(lineWidth) && lineWidth > 0 ? lineWidth : 1
+
+    const minDim = Math.min(width, height)
+    const maxDim = Math.max(width, height)
+    const count = Math.max(1, Math.floor(maxDim * safeDensity))
+    if (count > MAX_WORM_COUNT) {
+        throw new RangeError(`traceWorms: worm count ${count} exceeds maximum safe limit ${MAX_WORM_COUNT}`)
+    }
+    const iterations = Math.max(1, Math.floor(Math.sqrt(minDim) * safeDuration))
+    if (iterations > MAX_WORM_ITERATIONS) {
+        throw new RangeError(`traceWorms: worm iterations ${iterations} exceeds maximum safe limit ${MAX_WORM_ITERATIONS}`)
+    }
 
     // Progress is uploaded after every third worm and at the end, as it always
     // was. The event loop gets a turn at the end of each time slice instead;
@@ -163,15 +180,10 @@ export async function traceWorms(ctx, opts) {
     }
 
     const rng = new SeededRNG(seed)
-    const minDim = Math.min(width, height)
-    const maxDim = Math.max(width, height)
     const strideScale = maxDim / 1024
 
     // Generate flow field
     const flowField = valueNoiseField(fieldW, fieldH, safeFlowFreq, new SeededRNG(seed * 31337))
-
-    // Worm count from density
-    const count = Math.min(MAX_WORM_COUNT, Math.max(1, Math.floor(maxDim * safeDensity)))
 
     // For obedient behavior, all worms share one base rotation
     const sharedRot = rng.float() * TAU
@@ -200,8 +212,6 @@ export async function traceWorms(ctx, opts) {
             color
         })
     }
-
-    const iterations = Math.min(MAX_WORM_ITERATIONS, Math.max(1, Math.floor(Math.sqrt(minDim) * safeDuration)))
 
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
