@@ -5,7 +5,7 @@
 import { lex } from '../src/lang/lexer.js'
 import { parse } from '../src/lang/parser.js'
 import { validate, registerStarterOps } from '../src/lang/validator.js'
-import { registerOp } from '../src/lang/ops.js'
+import { registerOp, withOpsMap } from '../src/lang/ops.js'
 import { registerParamAliases } from '../src/lang/paramAliases.js'
 import { replaceEffect, listSteps, getCompatibleReplacements, predictReplacement } from '../src/lang/transform.js'
 import { bindingOf, pinParameter } from '../src/lang/seeding.js'
@@ -1207,6 +1207,49 @@ test('replaceEffect, listSteps, and getCompatibleReplacements guard __proto__ ar
         assertFalse(compatRes.success, 'getCompatibleReplacements with unstringifiable stepIndex must return failure')
         assertTrue(compatRes.error.includes('not found'), `Expected not-found error, got: ${compatRes.error}`)
     }
+})
+
+// GAP-355: deepClone preserves TypedArrays and null-prototype objects, predictReplacement formats non-string names/choices safely, and bare ops stay unhijacked
+test('GAP-355: deepClone, predictReplacement, and bare op resolution', () => {
+    const customOps = Object.create(null)
+    customOps.blur = { name: 'blur', args: [{ name: 'radius', type: 'float', default: 1 }] }
+    customOps['filter.blur'] = { name: 'filter.blur', args: [{ name: 'strength', type: 'float', default: 2 }] }
+    customOps['synth.noise'] = { name: 'synth.noise', args: [] }
+
+    withOpsMap(customOps, () => {
+        const nullProtoMeta = Object.create(null)
+        nullProtoMeta.k = 1
+        const buf = new Float32Array([1, 2, 3])
+        const prog = {
+            searchNamespaces: ['synth'],
+            plans: [{
+                chain: [
+                    { op: 'synth.noise', temp: 0, args: { buf, meta: nullProtoMeta }, from: null },
+                    { op: 'blur', temp: 1, args: { radius: 1 }, from: 0 }
+                ]
+            }]
+        }
+        const res = replaceEffect(prog, 1, 'blur', { radius: 3 })
+        assertTrue(res.success, `bare op replaceEffect should succeed: ${res.error || ''}`)
+        assertEqual(res.program.plans[0].chain[1].op, 'blur', 'direct bare op must not be hijacked by filter.blur')
+        const clonedBuf = res.program.plans[0].chain[0].args.buf
+        assertTrue(clonedBuf instanceof Float32Array, 'deepClone must preserve Float32Array type')
+        assertTrue(clonedBuf !== buf, 'deepClone must clone Float32Array storage')
+        assertEqual(Array.from(clonedBuf).join(','), '1,2,3', 'cloned Float32Array values must match')
+        const clonedMeta = res.program.plans[0].chain[0].args.meta
+        assertEqual(Object.getPrototypeOf(clonedMeta), null, 'deepClone must preserve null prototype')
+        assertEqual(clonedMeta.k, 1, 'cloned null-prototype properties must match')
+    })
+
+    for (const badName of [Symbol('fx'), Object.create(null)]) {
+        const pred = predictReplacement(badName, null, { a: 1 }, null, { manifest: {} })
+        assertTrue(Array.isArray(pred.issues) && pred.issues.length > 0, 'predictReplacement should report issues for non-string effect name')
+    }
+    const symChoiceSpec = {
+        args: [{ name: 'mode', type: 'int', choices: { a: Symbol('c'), b: Object.create(null) } }]
+    }
+    const choicePred = predictReplacement('filter.test', symChoiceSpec, { mode: 5 }, null)
+    assertTrue(choicePred.issues.some(i => i.dimension === 'ranges'), 'predictReplacement should format non-string choice entries safely')
 })
 
 console.log('\nAll transform tests completed!')

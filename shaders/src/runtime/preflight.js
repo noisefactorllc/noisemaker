@@ -117,21 +117,31 @@ export function isGLSLSource(text) {
 // does, then asks whether that source is in the backend's language: a
 // backend that selects source in the other language fails to compile it.
 
+function ownShaderSource(bucket, key) {
+    if (!Object.hasOwn(bucket, key)) return null
+    const value = bucket[key]
+    return typeof value === 'string' && value.trim().length > 0 ? value : null
+}
+
 function isWGSLBucket(bucket) {
     if (!bucket || typeof bucket !== 'object') return false
     // WebGPU resolveWGSLSource(): wgsl, then non-GLSL source, then non-GLSL fragment.
-    if (bucket.wgsl) return true
-    if (bucket.source && !isGLSLSource(bucket.source)) return true
-    return !!bucket.fragment && !isGLSLSource(bucket.fragment)
+    if (ownShaderSource(bucket, 'wgsl')) return true
+    const source = ownShaderSource(bucket, 'source')
+    if (source && !isGLSLSource(source)) return true
+    const fragment = ownShaderSource(bucket, 'fragment')
+    return Boolean(fragment && !isGLSLSource(fragment))
 }
 
 function isGLSLBucket(bucket) {
     if (!bucket || typeof bucket !== 'object') return false
     // WebGL2 compileProgram(): source, then glsl, then fragment. A vertex
     // shader alone is not a program source.
-    if (bucket.source) return isGLSLSource(bucket.source)
-    if (bucket.glsl) return true
-    return !!bucket.fragment && isGLSLSource(bucket.fragment)
+    const source = ownShaderSource(bucket, 'source')
+    if (source) return isGLSLSource(source)
+    if (ownShaderSource(bucket, 'glsl')) return true
+    const fragment = ownShaderSource(bucket, 'fragment')
+    return Boolean(fragment && isGLSLSource(fragment))
 }
 
 function isPlainRecord(value) {

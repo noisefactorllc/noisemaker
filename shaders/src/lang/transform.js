@@ -46,7 +46,25 @@ function deepClone(obj, clones = new WeakMap()) {
         }
         return cloned
     }
-    const cloned = Array.isArray(obj) ? [] : {}
+    if (obj instanceof Date) {
+        const cloned = new Date(obj.getTime())
+        clones.set(obj, cloned)
+        return cloned
+    }
+    if (obj instanceof RegExp) {
+        const cloned = new RegExp(obj.source, obj.flags)
+        cloned.lastIndex = obj.lastIndex
+        clones.set(obj, cloned)
+        return cloned
+    }
+    if (ArrayBuffer.isView(obj)) {
+        const cloned = obj instanceof DataView
+            ? new DataView(obj.buffer.slice(obj.byteOffset, obj.byteOffset + obj.byteLength))
+            : new obj.constructor(obj)
+        clones.set(obj, cloned)
+        return cloned
+    }
+    const cloned = Array.isArray(obj) ? [] : Object.create(Object.getPrototypeOf(obj))
     clones.set(obj, cloned)
     // Keep private statement-order fields and their shared plan references.
     for (const key of Reflect.ownKeys(obj)) {
@@ -220,7 +238,7 @@ function getEffectSpec(effectName, searchOrder = []) {
  * @returns {object|null} Effect instance or null
  */
 function getEffectInstance(resolvedName) {
-    return getEffect(resolvedName) || null
+    return typeof resolvedName === 'string' ? (getEffect(resolvedName) || null) : null
 }
 
 /**
@@ -304,7 +322,7 @@ function collectAcceptedArgNames(spec, instance, aliases) {
  * @returns {object} { oldName: newName } (possibly empty)
  */
 function aliasMapFor(resolvedName) {
-    return getParamAliases(resolvedName)
+    return typeof resolvedName === 'string' ? getParamAliases(resolvedName) : {}
 }
 
 /**
@@ -317,8 +335,9 @@ function aliasMapFor(resolvedName) {
  */
 function predictBackendSupport(instance, resolvedName, manifest) {
     if (!manifest || !instance || !instance.passes) return undefined
-    const namespace = instance.namespace || resolvedName.split('.')[0]
-    const candidates = [instance.name, instance.func, resolvedName.split('.').pop()]
+    const resolvedStr = typeof resolvedName === 'string' ? resolvedName : ''
+    const namespace = instance.namespace || resolvedStr.split('.')[0]
+    const candidates = [instance.name, instance.func, resolvedStr.split('.').pop()]
     let entry = null
     for (const displayName of candidates) {
         const manifestKey = displayName ? `${namespace}/${displayName}` : ''
@@ -396,6 +415,7 @@ function predictPassesAndOutputs(instance) {
  */
 export function predictReplacement(resolvedName, spec, newArgs, oldInstance, options = {}) {
     const safeOptions = (options && typeof options === 'object') ? options : {}
+    const effectLabel = formatValue(resolvedName)
     const instance = getEffectInstance(resolvedName)
     const prediction = {
         effect: resolvedName,
@@ -417,7 +437,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
         prediction.available = false
         prediction.issues.push({
             dimension: 'shader-availability',
-            message: `No registered effect definition for '${resolvedName}'`
+            message: `No registered effect definition for '${effectLabel}'`
         })
     }
 
@@ -448,7 +468,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
     if (prediction.arguments.unknown.length > 0) {
         prediction.issues.push({
             dimension: 'arguments',
-            message: `Unknown argument(s) for '${resolvedName}': ${prediction.arguments.unknown.join(', ')}`
+            message: `Unknown argument(s) for '${effectLabel}': ${prediction.arguments.unknown.join(', ')}`
         })
     }
 
@@ -479,7 +499,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
     if (prediction.types.length > 0) {
         prediction.issues.push({
             dimension: 'types',
-            message: prediction.types.map(t => `Argument '${t.arg}' for '${resolvedName}' expects ${t.expected}, got ${t.actual}`).join('; ')
+            message: prediction.types.map(t => `Argument '${t.arg}' for '${effectLabel}' expects ${formatValue(t.expected)}, got ${t.actual}`).join('; ')
         })
     }
     if (prediction.ranges.length > 0) {
@@ -487,9 +507,9 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
             dimension: 'ranges',
             message: prediction.ranges.map(r => {
                 if (r.choices) {
-                    return `Argument '${r.arg}' for '${resolvedName}' value ${r.value} is not one of ${r.choices.join(', ')}`
+                    return `Argument '${r.arg}' for '${effectLabel}' value ${r.value} is not one of ${r.choices.map(formatValue).join(', ')}`
                 }
-                return `Argument '${r.arg}' for '${resolvedName}' value ${r.value} outside range [${r.min}, ${r.max}]`
+                return `Argument '${r.arg}' for '${effectLabel}' value ${r.value} outside range [${r.min}, ${r.max}]`
             }).join('; ')
         })
     }
@@ -626,8 +646,9 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                 break
             }
         }
-        // If not found in search order, try all registered ops
-        if (!effectNamespace) {
+        // If not found in search order, keep a directly registered bare op intact;
+        // only fall back to scanning namespaced ops when no bare op is registered.
+        if (!effectNamespace && !Object.hasOwn(ops, newEffectName)) {
             for (const opName of Object.keys(ops)) {
                 if (opName.endsWith(`.${newEffectName}`)) {
                     resolvedNewName = opName

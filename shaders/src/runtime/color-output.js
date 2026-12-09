@@ -148,10 +148,10 @@ export function configureWebGL2ColorOutput(gl) {
     if (typeof gl !== 'object' || gl === null || !('drawingBufferColorSpace' in gl)) return SRGB
     try {
         gl.drawingBufferColorSpace = DISPLAY_P3
+        return gl.drawingBufferColorSpace === DISPLAY_P3 ? DISPLAY_P3 : SRGB
     } catch {
         return SRGB
     }
-    return gl.drawingBufferColorSpace === DISPLAY_P3 ? DISPLAY_P3 : SRGB
 }
 
 /**
@@ -194,17 +194,17 @@ const RGBA16F = 0x881A
  * @returns {boolean}
  */
 function setDrawingBufferFormat(gl, format) {
-    if (typeof gl.drawingBufferStorage !== 'function') return false
-    if (format === RGBA16F && !gl.getExtension?.('EXT_color_buffer_float')) return false
-    // drawingBufferStorage() clears the buffer, so a buffer already in the
-    // format is not made again: a reused context keeps its last frame.
-    if (gl.drawingBufferFormat === format) return true
     try {
+        if (typeof gl.drawingBufferStorage !== 'function') return false
+        if (format === RGBA16F && !gl.getExtension?.('EXT_color_buffer_float')) return false
+        // drawingBufferStorage() clears the buffer, so a buffer already in the
+        // format is not made again: a reused context keeps its last frame.
+        if (gl.drawingBufferFormat === format) return true
         gl.drawingBufferStorage(format, gl.drawingBufferWidth, gl.drawingBufferHeight)
+        return gl.drawingBufferFormat === format
     } catch {
         return false
     }
-    return gl.drawingBufferFormat === format
 }
 
 /**
@@ -241,17 +241,22 @@ export function configureWebGL2Canvas(gl, options = {}) {
  * @param {WebGL2RenderingContext} gl
  */
 export function restoreWebGL2Canvas(gl) {
-    if (typeof gl !== 'object' || gl === null || !('drawingBufferColorSpace' in gl)) return
-    if (gl.drawingBufferColorSpace !== SRGB) {
-        try {
+    if (typeof gl !== 'object' || gl === null) return
+    try {
+        if (!('drawingBufferColorSpace' in gl)) return
+        if (gl.drawingBufferColorSpace !== SRGB) {
             gl.drawingBufferColorSpace = SRGB
-        } catch {
-            // A browser that refuses the assignment keeps the space it has.
         }
+    } catch {
+        // A browser or lost context that refuses access keeps the space it has.
     }
     // Only the format this module sets is put back: a host's own format
     // (RGB8 for alpha: false, SRGB8_ALPHA8) is left as it is.
-    if (gl.drawingBufferFormat === RGBA16F) setDrawingBufferFormat(gl, RGBA8)
+    try {
+        if (gl.drawingBufferFormat === RGBA16F) setDrawingBufferFormat(gl, RGBA8)
+    } catch {
+        // Ignore lost-context format read failures during restore.
+    }
 }
 
 /**

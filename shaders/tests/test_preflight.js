@@ -528,6 +528,20 @@ await test('preflightEffect formats Symbol and null-prototype program and pass n
     assert.ok(unformattableReport.backends.webgpu.reasons.some(r => r.includes("pass '[unformattable]'")))
 })
 
+await test('preflightEffect rejects non-string and whitespace-only shader sources (GAP-355)', () => {
+    for (const badBucket of [
+        { source: Symbol('s') },
+        { wgsl: 123, glsl: {} },
+        { fragment: true },
+        { wgsl: '   \n\t  ', glsl: '   ' },
+        { source: '   ' }
+    ]) {
+        const rep = preflightEffect({ passes: [{ program: 'p' }], shaders: { p: badBucket } }, {})
+        assert.equal(rep.backends.webgl2.authorable, false, 'non-string/blank source must not be webgl2 authorable')
+        assert.equal(rep.backends.webgpu.authorable, false, 'non-string/blank source must not be webgpu authorable')
+    }
+})
+
 // ---------------------------------------------------------------------------
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -45,9 +45,17 @@ function programCameraFromIR(camera) {
   }
   for (const [from, to] of [['position', 'pos'], ['target', 'target'], ['up', 'up']]) {
     const v = src[from]
-    if (Array.isArray(v) || (ArrayBuffer.isView(v) && !(v instanceof DataView))) fields[to] = [...v]
+    if (
+      (Array.isArray(v) || (ArrayBuffer.isView(v) && !(v instanceof DataView) && !(v instanceof BigInt64Array) && !(v instanceof BigUint64Array))) &&
+      v.length === 3 &&
+      typeof v[0] === 'number' && Number.isFinite(v[0]) &&
+      typeof v[1] === 'number' && Number.isFinite(v[1]) &&
+      typeof v[2] === 'number' && Number.isFinite(v[2])
+    ) {
+      fields[to] = [v[0], v[1], v[2]]
+    }
   }
-  if (fields.pos.length >= 3 && fields.target.length >= 3 &&
+  if (fields.pos.length === 3 && fields.target.length === 3 &&
       [0, 1, 2].every(i => Math.fround(fields.pos[i]) === Math.fround(fields.target[i]))) {
     fields.pos = [0, 0, 0]
     fields.target = [0, 0, -1]

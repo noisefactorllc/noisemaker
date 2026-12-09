@@ -161,3 +161,18 @@ test('refuseScreenOutput formats Symbol, null-prototype, and unformattable passI
         )
     }
 })
+
+test('configureWebGL2Canvas and restoreWebGL2Canvas fall back to srgb when lost-context getters throw (GAP-355)', () => {
+    const throwingGl = {
+        get drawingBufferColorSpace() { throw new Error('context lost') },
+        set drawingBufferColorSpace(_) {},
+        get drawingBufferFormat() { throw new Error('context lost') },
+        getExtension() { throw new Error('context lost') },
+        drawingBufferStorage() { throw new Error('context lost') }
+    }
+    const p3Env = { matchMedia: () => ({ matches: true }) }
+    assert.equal(configureWebGL2ColorOutput(throwingGl), SRGB)
+    assert.equal(configureWebGL2Canvas(throwingGl, { requested: DISPLAY_P3, env: p3Env }), SRGB)
+    assert.equal(configureWebGL2Canvas(throwingGl, { requested: SRGB, env: p3Env }), SRGB)
+    assert.doesNotThrow(() => restoreWebGL2Canvas(throwingGl))
+})

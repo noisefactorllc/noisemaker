@@ -769,4 +769,22 @@ scene(
   assert.deepStrictEqual(node.position, [1, 2, 3])
 }
 
+// GAP-355: SceneTree.fromIR handles BigInt64Array, Symbol, null-prototype, and oversized camera vectors without TypeError
+{
+  const defaultCam = new ProgramCamera()
+  const badCamVectors = [
+    new BigInt64Array([1n, 2n, 3n]),
+    new BigUint64Array([1n, 2n, 3n]),
+    [Symbol('x'), 0, 0],
+    [Object.create(null), 0, 0],
+    new Float32Array(1000)
+  ]
+  for (const vec of badCamVectors) {
+    const t = SceneTree.fromIR({ camera: { position: vec } })
+    assert.deepStrictEqual(t.camera.pos, defaultCam.pos)
+    assert.deepStrictEqual(t.camera.target, defaultCam.target)
+    assert.deepStrictEqual(t.camera.up, defaultCam.up)
+  }
+}
+
 console.log('Scene tree tests passed')
