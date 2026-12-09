@@ -121,16 +121,17 @@ export class MidiChannelState {
      * @param {number} [key] - MIDI note number to clear (optional)
      */
     noteOff(key) {
-        this.gate = 0
         if (key === undefined) {
             this.clearNotes()
             return
         }
-        if (key !== undefined) {
-            this.keys[key] = 0
-            this.heldNotes.delete(key)
-            this.polyPressure[key] = 0
+        if (!Number.isInteger(key) || key < 0 || key > 127) {
+            return
         }
+        this.gate = 0
+        this.keys[key] = 0
+        this.heldNotes.delete(key)
+        this.polyPressure[key] = 0
     }
 
     /**
@@ -670,7 +671,7 @@ export class AudioState {
      * @param {number} [smoothing=5] - Number of frames to average (1-10)
      */
     updateFromAnalyser(analyser, smoothing = 5) {
-        if (!analyser) return
+        if (!analyser || typeof analyser.getByteFrequencyData !== 'function') return
 
         this._maxBufferLength = Number.isFinite(smoothing)
             ? Math.max(1, Math.min(10, Math.floor(smoothing)))
@@ -876,7 +877,10 @@ export class AudioState {
         if (!frequencyData || typeof frequencyData.length !== 'number') return
         const len = Math.min(frequencyData.length, 128)
         for (let i = 0; i < len; i++) {
-            this.spectrum[i] = frequencyData[i] / 255
+            const raw = frequencyData[i]
+            this.spectrum[i] = typeof raw === 'number' && Number.isFinite(raw)
+                ? Math.min(1, Math.max(0, raw / 255))
+                : 0
         }
     }
 
@@ -888,7 +892,10 @@ export class AudioState {
         if (!timeDomainData || typeof timeDomainData.length !== 'number') return
         const len = Math.min(timeDomainData.length, 128)
         for (let i = 0; i < len; i++) {
-            this.waveform[i] = timeDomainData[i] / 255
+            const raw = timeDomainData[i]
+            this.waveform[i] = typeof raw === 'number' && Number.isFinite(raw)
+                ? Math.min(1, Math.max(0, raw / 255))
+                : 0.5
         }
     }
 

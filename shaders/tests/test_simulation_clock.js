@@ -327,6 +327,28 @@ test('advance() normalizes null/non-object options, rejects unsafe >MAX_SAFE_INT
     assert.deepEqual(jump.steps, [-60000])
     assert.equal(negClock.stepsSinceStart, 1)
     assert.equal(negClock.lastStep, -60000)
+
+    // GAP-327: large finite loopDuration stays within safe integer bounds and never wedges advance/seek
+    for (const hugeDuration of [1e15, 1e20, 1e308]) {
+        const n = stepsPerLoop(hugeDuration)
+        assert.equal(Number.isSafeInteger(n), true, `stepsPerLoop(${hugeDuration}) must be a safe integer`)
+        const hugeClock = new SimulationClock(hugeDuration)
+        assert.equal(Number.isSafeInteger(hugeClock.stepsPerLoop), true)
+        assert.equal(hugeClock._isUsableTime(0), true)
+        assert.equal(hugeClock._isUsableTime(0.5), true)
+        assert.equal(hugeClock._isUsableTime(0.999999), true)
+        const started = hugeClock.advance(0.5)
+        assert.equal(started.start, true, `advance(0.5) must start on loopDuration=${hugeDuration}`)
+        assert.equal(started.steps.length, 1)
+        assert.equal(Number.isSafeInteger(started.steps[0]), true)
+        hugeClock.seek(0.25)
+        assert.equal(Number.isSafeInteger(hugeClock.lastStep), true)
+        assert.ok(hugeClock.lastStep < started.steps[0])
+    }
+    assert.equal(stepsPerLoop(Infinity), 1)
+    assert.equal(stepsPerLoop(NaN), 1)
+    assert.equal(stepsPerLoop(0), 1)
+    assert.equal(stepsPerLoop(-5), 1)
 })
 
 for (const { name, fn } of tests) {

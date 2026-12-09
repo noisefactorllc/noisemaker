@@ -25,13 +25,23 @@ export const STEPS_PER_SECOND = 60
 export const STEP_EPSILON = 1e-6
 
 /**
+ * Maximum safe steps per loop so grid indices, loop wraps, and stepTime
+ * modulo arithmetic stay strictly within Number.MAX_SAFE_INTEGER.
+ */
+const MAX_STEPS_PER_LOOP = Math.floor((Number.MAX_SAFE_INTEGER - 2) / 4)
+
+/**
  * The number of steps in a loop of `loopDuration` seconds.
  * @param {number} loopDuration
  * @returns {number}
  */
 export function stepsPerLoop(loopDuration) {
+    if (typeof loopDuration !== 'number' || !Number.isFinite(loopDuration) || loopDuration <= 0) {
+        return 1
+    }
     const n = Math.round(STEPS_PER_SECOND * loopDuration)
-    return Number.isFinite(n) && n >= 1 ? n : 1
+    if (!Number.isFinite(n) || n > MAX_STEPS_PER_LOOP) return MAX_STEPS_PER_LOOP
+    return n >= 1 ? n : 1
 }
 
 /**

@@ -2249,6 +2249,50 @@ test('MidiState, MidiChannelState, and AudioState guard null inputs, noteOn boun
     assertEqual(dev.channels.size, 32, 'registerDevice must allocate at most 32 channels')
     assert(audioCap.getDeviceChannelState({ id: 'big', channel: 32 }) !== null, 'channel 32 must be reachable')
     assertEqual(audioCap.getDeviceChannelState({ id: 'big', channel: 33 }), null, 'channel 33 must stay unreachable')
+
+    // GAP-327: MidiChannelState.noteOff validates integer 0..127 keys without polluting keys or clearing gate
+    const chOff = new MidiChannelState()
+    chOff.noteOn(60, 100)
+    for (const badKey of ['toString', '__proto__', null, -1, 128, 60.5, NaN, Infinity]) {
+        chOff.noteOff(badKey)
+        assertEqual(chOff.gate, 1, `invalid noteOff(${String(badKey)}) must keep gate active`)
+        assertEqual(chOff.keys[60], 100, `invalid noteOff(${String(badKey)}) must keep held note 60`)
+        assertEqual(typeof chOff.keys.toString, 'function', 'keys.toString must remain Uint8Array.prototype.toString')
+        assertEqual(Object.hasOwn(chOff.keys, 'toString'), false, 'keys must not acquire own toString property')
+        assertEqual(Object.hasOwn(chOff.polyPressure, 'toString'), false, 'polyPressure must not acquire own toString property')
+    }
+    chOff.noteOff(60)
+    assertEqual(chOff.gate, 0, 'valid noteOff(60) clears gate')
+    assertEqual(chOff.keys[60], 0, 'valid noteOff(60) clears key 60')
+    chOff.noteOn(64, 90)
+    chOff.noteOff()
+    assertEqual(chOff.gate, 0, 'noteOff() with undefined clears gate')
+    assertEqual(chOff.keys[64], 0, 'noteOff() with undefined clears all keys')
+
+    // GAP-327: AudioState.updateFromAnalyser guards callable getByteFrequencyData, and setSpectrum/setWaveform clamp and sanitize
+    const audioGuard = new AudioState()
+    audioGuard.updateFromAnalyser({ frequencyBinCount: 16 })
+    audioGuard.updateFromAnalyser(null)
+    audioGuard.updateFromAnalyser(42)
+    assertEqual(audioGuard.vol, 0, 'invalid analyser leaves volume untouched')
+
+    audioGuard.setSpectrum([NaN, 1000, -50, Infinity, -Infinity, 127.5, 'bad'])
+    assertEqual(audioGuard.spectrum[0], 0, 'NaN spectrum entry becomes 0')
+    assertEqual(audioGuard.spectrum[1], 1, 'out-of-range high spectrum entry clamps to 1')
+    assertEqual(audioGuard.spectrum[2], 0, 'negative spectrum entry clamps to 0')
+    assertEqual(audioGuard.spectrum[3], 0, 'Infinity spectrum entry becomes 0')
+    assertEqual(audioGuard.spectrum[4], 0, '-Infinity spectrum entry becomes 0')
+    assert(Math.abs(audioGuard.spectrum[5] - 0.5) < 1e-6, 'valid spectrum byte preserves exact ratio')
+    assertEqual(audioGuard.spectrum[6], 0, 'non-numeric spectrum entry becomes 0')
+
+    audioGuard.setWaveform([NaN, 1000, -50, Infinity, -Infinity, 128, 'bad'])
+    assertEqual(audioGuard.waveform[0], 0.5, 'NaN waveform entry becomes 0.5')
+    assertEqual(audioGuard.waveform[1], 1, 'out-of-range high waveform entry clamps to 1')
+    assertEqual(audioGuard.waveform[2], 0, 'negative waveform entry clamps to 0')
+    assertEqual(audioGuard.waveform[3], 0.5, 'Infinity waveform entry becomes 0.5')
+    assertEqual(audioGuard.waveform[4], 0.5, '-Infinity waveform entry becomes 0.5')
+    assert(Math.abs(audioGuard.waveform[5] - 128 / 255) < 1e-6, 'valid waveform byte preserves exact ratio')
+    assertEqual(audioGuard.waveform[6], 0.5, 'non-numeric waveform entry becomes 0.5')
 })
 
 // ============================================================================
