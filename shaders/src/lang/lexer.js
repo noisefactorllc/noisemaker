@@ -272,7 +272,7 @@ export function lex(src) {
                         j++
                         scanCol++
                         while (j < src.length && src[j] !== quote && (quote === '`' || src[j] !== '\n')) {
-                            if (src[j] === '\\' && j + 1 < src.length && (quote === '`' || (src[j + 1] !== '\n' && src[j + 1] !== '\r'))) {
+                            if (src[j] === '\\' && j + 1 < src.length) {
                                 if (src[j + 1] === '\n') { scanLine++; scanCol = 1 }
                                 else { scanCol += 2 }
                                 j += 2
@@ -313,8 +313,7 @@ export function lex(src) {
                 }
                 const expr = src.slice(exprStart, j).trim()
                 add('FUNC', expr, startLine, startCol, j)
-                line = scanLine
-                col = scanCol
+                col += j - i
                 i = j
                 continue
             }
@@ -380,8 +379,8 @@ export function lex(src) {
             const quote = ch
             let j = i + 1
             while (j < src.length && src[j] !== quote && src[j] !== '\n') {
-                // Handle escape sequences without swallowing line breaks
-                if (src[j] === '\\' && j + 1 < src.length && src[j + 1] !== '\n' && src[j + 1] !== '\r') {
+                // Handle escape sequences (preserving escaped-LF continuation contract)
+                if (src[j] === '\\' && j + 1 < src.length) {
                     j += 2
                 } else {
                     j++

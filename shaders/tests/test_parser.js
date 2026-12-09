@@ -643,21 +643,28 @@ test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
 
         const multi = lex('foo(() => (\n1\n))\nbar')
         const bar = multi.find(t => t.lexeme === 'bar')
-        if (!bar || bar.line !== 4 || bar.col !== 1 || bar.position?.line !== 4 || bar.position?.column !== 1) {
-            throw new Error(`Expected bar at line 4 col 1, got line=${bar?.line} col=${bar?.col} pos=${JSON.stringify(bar?.position)}`)
+        if (!bar || bar.position?.line !== 4 || bar.position?.column !== 1 || bar.line !== 2 || bar.col !== 1) {
+            throw new Error(`Expected bar position line 4 col 1 and legacy line 2 col 1, got line=${bar?.line} col=${bar?.col} pos=${JSON.stringify(bar?.position)}`)
         }
     })
 
-    runLexTest('lex rejects single-line string with backslash before newline as L002 (GAP-284)', () => {
-        for (const bad of ['"a\\\nb"\nc', '\'a\\\nb\'\nc', '"a\\\r\nb"\nc']) {
+    runLexTest('lex preserves escaped-LF string continuation and source coordinates while rejecting unterminated strings (GAP-284)', () => {
+        const cont = lex('"a\\\nb"\nc')
+        const strTok = cont.find(t => t.type === 'STRING')
+        const cTok = cont.find(t => t.lexeme === 'c')
+        if (!strTok || strTok.lexeme !== 'a\\\nb' || !cTok || cTok.position?.line !== 3 || cTok.position?.column !== 1) {
+            throw new Error(`Unexpected escaped-LF continuation tokens: str=${JSON.stringify(strTok)} c=${JSON.stringify(cTok)} pos=${JSON.stringify(cTok?.position)}`)
+        }
+        for (const bad of ['"a\nb"', '\'a\nb\'', '"unterminated\\', 'foo(() => "unterminated\n)', 'foo(() => /* unterminated']) {
             let caught = null
             try {
                 lex(bad)
             } catch (e) {
                 caught = e
             }
-            if (!caught || caught.diagnostic?.code !== 'L002') {
-                throw new Error(`Expected L002 for ${JSON.stringify(bad)}, got ${caught}`)
+            const expectedCode = bad.includes('/*') ? 'L003' : 'L002'
+            if (!caught || caught.diagnostic?.code !== expectedCode) {
+                throw new Error(`Expected ${expectedCode} for ${JSON.stringify(bad)}, got ${caught}`)
             }
         }
         // Normal escaped quotes and escaped backslashes still work
