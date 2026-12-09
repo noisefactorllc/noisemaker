@@ -78,6 +78,22 @@ function formatPipelineError(err) {
     }
 }
 
+function toFiniteDimensionNumber(value) {
+    if (typeof value === 'symbol' || typeof value === 'bigint') return NaN
+    try {
+        const numeric = Number(value)
+        return Number.isFinite(numeric) ? numeric : NaN
+    } catch {
+        return NaN
+    }
+}
+
+function computeParamDimension(value, multiplier, exponent) {
+    const numeric = toFiniteDimensionNumber(value)
+    if (!Number.isFinite(numeric) || !Number.isFinite(multiplier) || !Number.isFinite(exponent)) return NaN
+    return Math.pow(numeric * multiplier, exponent)
+}
+
 /**
  * Whether a surface name is a state surface, which keeps its final bindings at
  * the end of a frame (swapBuffers()).
@@ -1825,6 +1841,7 @@ export class Pipeline {
      * @returns {boolean}
      */
     isVolumeSizeUniform(name) {
+        if (typeof name !== 'string') return false
         return name === 'volumeSize' ||
                name.startsWith('volumeSize_chain_') ||
                name.startsWith('volumeSize_node_') ||
@@ -1844,7 +1861,7 @@ export class Pipeline {
      */
     clampVolumeSize(value) {
         const maxTextureSize = this.backend?.capabilities?.maxTextureSize
-        if (typeof value !== 'number' || !maxTextureSize || value * value <= maxTextureSize) {
+        if (!Number.isFinite(value) || value <= 0 || !maxTextureSize || value * value <= maxTextureSize) {
             return value
         }
         let clamped = 16
@@ -3436,7 +3453,7 @@ export class Pipeline {
      * @returns {boolean} True if the spec references a scoped version of the parameter
      */
     dimensionReferencesScopedParam(spec, paramName) {
-        if (typeof spec !== 'object' || spec === null) return false
+        if (typeof paramName !== 'string' || typeof spec !== 'object' || spec === null) return false
         const ref = (typeof spec.param === 'string') ? spec.param
                   : (typeof spec.screenDivide === 'string') ? spec.screenDivide
                   : null
@@ -3478,63 +3495,44 @@ export class Pipeline {
 
         if (typeof spec === 'object' && spec !== null) {
             // Handle parameter reference: { param: 'volumeSize' }
-            if (spec.param !== undefined) {
-                // Get the parameter value from uniforms, or use paramDefault/64 as fallback
-                // NOTE: 'default' is used as the FINAL computed fallback when power/multiply
-                // are present. Use 'paramDefault' to specify the param's own default.
-                const hasTransform = spec.power !== undefined || spec.multiply !== undefined
-                const paramDefault = spec.paramDefault ?? 64  // Default param value
+            const param = spec.param
+            if (param !== undefined) {
+                const { multiply, power, default: computedDefault } = spec
+                const paramDefault = spec.paramDefault ?? 64
+                const uniformValue = typeof param === 'string' && Object.hasOwn(uniformMap, param)
+                    ? uniformMap[param]
+                    : undefined
+                const hasTransform = multiply !== undefined || power !== undefined
+                const multiplier = multiply === undefined ? 1 : toFiniteDimensionNumber(multiply)
+                const exponent = power === undefined ? 1 : toFiniteDimensionNumber(power)
 
-                // If param is in uniforms, use it. Otherwise use paramDefault for computation.
-                const uniformParamValue = Object.hasOwn(uniformMap, spec.param) ? uniformMap[spec.param] : undefined
-                let value = uniformParamValue ?? paramDefault
-
-                // Apply multiplier if specified: { param: 'volumeSize', multiply: 2 }
-                if (spec.multiply !== undefined) {
-                    value *= spec.multiply
+                // A transformed spec can provide the final dimension for a missing uniform.
+                const useComputedDefault = uniformValue === undefined && hasTransform && computedDefault !== undefined
+                let numeric = useComputedDefault
+                    ? NaN
+                    : computeParamDimension(uniformValue ?? paramDefault, multiplier, exponent)
+                if (!Number.isFinite(numeric)) {
+                    numeric = computedDefault === undefined
+                        ? computeParamDimension(paramDefault, multiplier, exponent)
+                        : toFiniteDimensionNumber(computedDefault)
                 }
-
-                // Apply power if specified: { param: 'volumeSize', power: 2 } means value^2
-                if (spec.power !== undefined) {
-                    value = Math.pow(value, spec.power)
-                }
-
-                // If we have a transform AND the param wasn't found in uniforms AND
-                // a 'default' is specified, use 'default' as the final computed value
-                // This allows specs like { param: 'volumeSize', power: 2, default: 4096 }
-                // where 4096 is the intended height when volumeSize=64 (64^2=4096)
-                if (hasTransform && uniformParamValue === undefined && spec.default !== undefined) {
-                    value = spec.default
-                }
-
-                // Func wrappers and other nonnumeric authored values are not
-                // evaluated by the runtime. Use the texture spec's existing
-                // numeric default so backends never allocate a NaN size.
-                if (!Number.isFinite(Number(value))) {
-                    if (spec.default !== undefined) {
-                        value = spec.default
-                    } else {
-                        value = paramDefault
-                        if (spec.multiply !== undefined) value *= spec.multiply
-                        if (spec.power !== undefined) value = Math.pow(value, spec.power)
-                    }
-                }
-
-                const numeric = Number(value)
                 return Number.isFinite(numeric) ? Math.max(min, Math.floor(numeric)) : fallback
             }
 
             // Handle screen-divide spec: { screenDivide: 'zoom' }
             // Resolves to screenSize / uniforms[param], for per-effect zoom scaling
-            if (spec.screenDivide !== undefined) {
-                const rawUniform = Object.hasOwn(uniformMap, spec.screenDivide) ? uniformMap[spec.screenDivide] : undefined
+            const screenDivide = spec.screenDivide
+            if (screenDivide !== undefined) {
+                const rawUniform = typeof screenDivide === 'string' && Object.hasOwn(uniformMap, screenDivide)
+                    ? uniformMap[screenDivide]
+                    : undefined
                 const uniformDiv = rawUniform !== undefined && rawUniform !== null &&
                     rawUniform !== '' && typeof rawUniform !== 'boolean'
-                    ? Number(rawUniform)
+                    ? toFiniteDimensionNumber(rawUniform)
                     : NaN
                 const defaultDiv = spec.default !== undefined && spec.default !== null &&
                     spec.default !== '' && typeof spec.default !== 'boolean'
-                    ? Number(spec.default)
+                    ? toFiniteDimensionNumber(spec.default)
                     : NaN
                 const divisor = Number.isFinite(uniformDiv) && uniformDiv > 0
                     ? uniformDiv
@@ -3547,7 +3545,7 @@ export class Pipeline {
 
             // Handle scale-based spec
             if (spec.scale !== undefined) {
-                const rawScaled = screenSize * spec.scale
+                const rawScaled = screenSize * toFiniteDimensionNumber(spec.scale)
                 let computed = Number.isFinite(rawScaled) ? Math.floor(rawScaled) : fallback
                 if (spec.clamp) {
                     if (spec.clamp.min !== undefined && Number.isFinite(spec.clamp.min)) {

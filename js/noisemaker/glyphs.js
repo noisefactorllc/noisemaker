@@ -34,6 +34,15 @@ const cache = new Map()
  * @returns {Array} atlas of glyph textures
  */
 export function loadGlyphs(shape) {
+  if (!Array.isArray(shape) || shape.length < 2) {
+    throw new TypeError('Glyph shape must be an array with a height and width')
+  }
+  for (let index = 0; index < shape.length; index++) {
+    const dimension = shape[index]
+    if (!Number.isFinite(dimension) || dimension <= 0) {
+      throw new RangeError('Glyph shape dimensions must be positive finite numbers')
+    }
+  }
   const key = shape.join('x')
   if (cache.has(key)) return cache.get(key)
 

@@ -780,6 +780,16 @@ const atlas1 = loadGlyphs([2, 2, 1])
 const atlas2 = loadGlyphs([2, 2, 1])
 assert.strictEqual(atlas1, atlas2)
 
+const invalidGlyphShapes = [
+  null, Symbol('shape'), Object.create(null), [], [2], Array(2),
+  [Symbol('height'), 8], [2, NaN, 1], [Infinity, 2, 1], [2, -1, 1], [2, 0, 1],
+  ['2', 2, 1],
+]
+for (const shape of invalidGlyphShapes) {
+  assert.throws(() => loadGlyphs(shape), /Glyph shape/)
+}
+assert.strictEqual(loadGlyphs([2, 2, 1]), atlas1)
+
 // Own-property validation in maskShape and null options in maskValues
 for (const badMask of ['toString', 'constructor', 999999, Object.create(null), Symbol('m')]) {
   assert.throws(

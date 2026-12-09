@@ -425,6 +425,65 @@ test('Pipeline - Func texture dimensions use authored numeric defaults before UI
     }
 })
 
+test('Pipeline - resolveDimension falls back for invalid references and numeric operands', () => {
+    const pipeline = new Pipeline({ passes: [], textures: new Map() }, new MockBackend())
+
+    for (const invalid of [Symbol('size'), 2n, Object.create(null)]) {
+        const cases = [
+            ['param reference', { param: invalid, paramDefault: 24 }, {}, 24],
+            ['param uniform', { param: 'x', power: 0, default: 40 }, { x: invalid }, 40],
+            ['param default', { param: 'x', paramDefault: invalid }, {}, 512],
+            ['multiply', { param: 'x', multiply: invalid, default: 40 }, { x: 8 }, 40],
+            ['power', { param: 'x', power: invalid }, { x: 8 }, 512],
+            ['computed default', { param: 'x', multiply: 2, default: invalid }, {}, 512],
+            ['screenDivide reference', { screenDivide: invalid, default: 4 }, {}, 128],
+            ['screenDivide uniform', { screenDivide: 'x', default: 4 }, { x: invalid }, 128],
+            ['screenDivide default', { screenDivide: 'x', default: invalid }, {}, 512],
+            ['scale', { scale: invalid }, {}, 512],
+        ]
+        for (const [name, spec, uniforms, expected] of cases) {
+            const actual = pipeline.resolveDimension(spec, 512, uniforms)
+            if (actual !== expected) {
+                throw new Error(`${name} (${typeof invalid}): expected ${expected}, got ${actual}`)
+            }
+        }
+    }
+})
+
+test('Pipeline - dimension and volume uniform names require strings', () => {
+    const pipeline = new Pipeline({ passes: [], textures: new Map() }, new MockBackend())
+    const spec = { param: 'volumeSize_chain_0' }
+
+    for (const invalid of [null, 2, Symbol('volumeSize'), 2n, Object.create(null)]) {
+        if (pipeline.isVolumeSizeUniform(invalid) !== false) {
+            throw new Error(`Expected non-string volume uniform name (${typeof invalid}) to be rejected`)
+        }
+        if (pipeline.dimensionReferencesScopedParam(spec, invalid) !== false) {
+            throw new Error(`Expected non-string scoped parameter name (${typeof invalid}) to be rejected`)
+        }
+    }
+    if (!pipeline.isVolumeSizeUniform(spec.param) ||
+        !pipeline.dimensionReferencesScopedParam(spec, 'volumeSize')) {
+        throw new Error('Expected the scoped volumeSize uniform to match')
+    }
+})
+
+test('Pipeline - clampVolumeSize leaves non-finite and non-positive sizes unchanged', () => {
+    const backend = new MockBackend()
+    backend.capabilities.maxTextureSize = 4096
+    const pipeline = new Pipeline({ passes: [], textures: new Map() }, backend)
+
+    for (const size of [NaN, Infinity, -Infinity, -128, 0, -0]) {
+        const actual = pipeline.clampVolumeSize(size)
+        if (!Object.is(actual, size)) {
+            throw new Error(`Expected invalid volume size ${size} to be returned unchanged, got ${actual}`)
+        }
+    }
+    if (pipeline._warnedVolumeClamps?.size) {
+        throw new Error('Expected invalid volume sizes to produce no clamp warnings')
+    }
+})
+
 test('Pipeline - Func sizing allocates scoped textures and resizes after host values arrive', async () => {
     const backend = new MockBackend()
     const fnValue = { fn: () => 8 }
