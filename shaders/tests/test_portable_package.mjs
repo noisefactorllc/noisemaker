@@ -11,6 +11,7 @@ import { CanvasRenderer, getEffect } from '../src/index.js'
 import * as grammar from '../src/portable/grammar.js'
 import { normalizeCapabilityDescriptor } from '../src/portable/descriptor.js'
 import { fileMapFromZip, loadPortablePackage, normalizePackagePath, packageFiles } from '../src/portable/package.js'
+import { readPackage } from '../../demo/shaders/lib/portable-host.js'
 
 const { INERT_PASS_KEYS, PASS_KEYS, RESOURCE_FORMS } = grammar
 
@@ -774,4 +775,120 @@ test('every public grammar vocabulary entry has an independent non-catalog fixtu
         if (absent.length) missing.push(`${label}: ${absent.join(', ')}`)
     }
     assert.deepEqual(missing, [], `public grammar entries missing independent fixtures:\n${missing.join('\n')}`)
+})
+
+test('Portable viewer readPackage fetches and stamps declared v2 shared includes for directory packages', async () => {
+    const def = v2(
+        'includeDemo',
+        { main: { program: 'main', inputs: {}, outputs: { fragColor: 'outputTex' } } },
+        { includes: ['shared/common.glsl', 'shared/nested/helper.wgsl'] }
+    )
+    const resources = new Map([
+        ['http://127.0.0.1/pkg/definition.json', { body: JSON.stringify(def), etag: '"def-1"' }],
+        ['http://127.0.0.1/pkg/glsl/main.glsl', {
+            body: '#version 300 es\nprecision highp float;\n#include "shared/common.glsl"\nout vec4 fragColor;\nvoid main() { fragColor = helperColor(); }\n',
+            etag: '"glsl-1"'
+        }],
+        ['http://127.0.0.1/pkg/wgsl/main.wgsl', {
+            body: '#include "shared/nested/helper.wgsl"\n@fragment fn main() -> @location(0) vec4<f32> { return helperColor(); }\n',
+            etag: '"wgsl-1"'
+        }],
+        ['http://127.0.0.1/pkg/shared/common.glsl', {
+            body: 'vec4 helperColor() { return vec4(1.0); }\n',
+            etag: '"inc-glsl-1"'
+        }],
+        ['http://127.0.0.1/pkg/shared/nested/helper.wgsl', {
+            body: 'fn helperColor() -> vec4<f32> { return vec4<f32>(1.0); }\n',
+            lastModified: 'Wed, 09 Dec 2026 00:00:00 GMT'
+        }]
+    ])
+
+    const requested = []
+    const mockFetch = async (url) => {
+        const href = url instanceof URL ? url.href : String(url)
+        requested.push(href)
+        const entry = resources.get(href)
+        if (!entry) {
+            return {
+                ok: false,
+                status: 404,
+                headers: new Headers(),
+                async arrayBuffer() { return new ArrayBuffer(0) }
+            }
+        }
+        const headers = new Headers()
+        if (entry.etag) headers.set('ETag', entry.etag)
+        if (entry.lastModified) headers.set('Last-Modified', entry.lastModified)
+        const bytes = new TextEncoder().encode(entry.body)
+        return {
+            ok: true,
+            status: 200,
+            headers,
+            async arrayBuffer() { return bytes.slice().buffer }
+        }
+    }
+
+    const { files: fetchedFiles, stamps } = await readPackage(new URL('http://127.0.0.1/pkg/'), mockFetch)
+
+    assert.equal(fetchedFiles.has('shared/common.glsl'), true)
+    assert.equal(fetchedFiles.has('shared/nested/helper.wgsl'), true)
+    assert.equal(stamps.get('http://127.0.0.1/pkg/shared/common.glsl'), '"inc-glsl-1"')
+    assert.equal(stamps.get('http://127.0.0.1/pkg/shared/nested/helper.wgsl'), 'Wed, 09 Dec 2026 00:00:00 GMT')
+
+    const packageMap = new Map([...fetchedFiles].map(([path, buf]) => [path, new Uint8Array(buf)]))
+    const loaded = loadPortablePackage(packageMap)
+    assert.deepEqual(loaded.diagnostics, [])
+    assert.match(loaded.shaders.main.glsl, /vec4 helperColor\(\)/)
+    assert.match(loaded.shaders.main.wgsl, /fn helperColor\(\)/)
+})
+
+test('Portable viewer readPackage deduplicates includes, refuses traversal/invalid entries, and watches missing valid includes', async () => {
+    const def = v2(
+        'includeGuardDemo',
+        { main: { program: 'main', inputs: {}, outputs: { fragColor: 'outputTex' } } },
+        {
+            includes: [
+                'shared/common.glsl',
+                'shared/common.glsl',
+                'shared/Common.glsl',
+                'shared/missing.glsl',
+                '../escape.glsl',
+                '/etc/passwd.glsl',
+                'shared/../escape.glsl',
+                'shared/not-a-shader.txt',
+                'glsl/main.glsl',
+                null,
+                42
+            ]
+        }
+    )
+    const resources = new Map([
+        ['http://127.0.0.1/pkg/definition.json', { body: JSON.stringify(def), etag: '"def-1"' }],
+        ['http://127.0.0.1/pkg/glsl/main.glsl', { body: FRAGMENT, etag: '"glsl-1"' }],
+        ['http://127.0.0.1/pkg/shared/common.glsl', { body: 'vec4 h() { return vec4(1.0); }\n', etag: '"inc-1"' }]
+    ])
+
+    const requested = []
+    const mockFetch = async (url) => {
+        const href = url instanceof URL ? url.href : String(url)
+        requested.push(href)
+        const entry = resources.get(href)
+        if (!entry) {
+            return { ok: false, status: 404, headers: new Headers(), async arrayBuffer() { return new ArrayBuffer(0) } }
+        }
+        const headers = new Headers()
+        if (entry.etag) headers.set('ETag', entry.etag)
+        const bytes = new TextEncoder().encode(entry.body)
+        return { ok: true, status: 200, headers, async arrayBuffer() { return bytes.slice().buffer } }
+    }
+
+    const { files: fetchedFiles, stamps } = await readPackage(new URL('http://127.0.0.1/pkg/'), mockFetch)
+
+    assert.equal(requested.filter(u => u === 'http://127.0.0.1/pkg/shared/common.glsl').length, 1)
+    assert.equal(requested.some(u => u.includes('Common.glsl')), false)
+    assert.equal(requested.some(u => u.includes('escape.glsl') || u.includes('passwd') || u.includes('not-a-shader.txt')), false)
+    assert.equal(fetchedFiles.has('shared/common.glsl'), true)
+    assert.equal(stamps.get('http://127.0.0.1/pkg/shared/common.glsl'), '"inc-1"')
+    assert.equal(stamps.has('http://127.0.0.1/pkg/shared/missing.glsl'), true)
+    assert.equal(stamps.get('http://127.0.0.1/pkg/shared/missing.glsl'), null)
 })

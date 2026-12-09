@@ -18,6 +18,7 @@
  * #status (class success or error) and the window.__portable* globals.
  */
 
+import { validateDeclaredIncludes } from '../../../shaders/src/portable/includes.js'
 import { fileMapFromZip } from '../../../shaders/src/portable/package.js'
 
 const SOURCE = 'portable-viewer'
@@ -25,52 +26,8 @@ const REALM_URL = new URL('../index.html?package=1', import.meta.url)
 const STARTER_URL = new URL('../../../shaders/portable/examples/gradient-sweep/', import.meta.url)
 const POLL_MS = 1000
 
-const statusEl = document.getElementById('status')
-const frames = document.getElementById('realms')
-
-const params = new URLSearchParams(location.search)
-let packageUrl = resolvePackageUrl(params.get('package'))
-let currentEffectId = effectIdOf(packageUrl)
-let requestedBackend = params.get('backend') === 'wgsl' ? 'wgsl' : 'glsl'
-let currentBackend = requestedBackend
-
-// The definition of the latest revision read, whether or not it was accepted.
-let definition = null
-// The parameters the user changed, replayed in every later realm.
-let edits = {}
-let pipelineGeneration = 0
-let revisionCounter = 0
-let latestRevision = 0
-// The visible realm: { frame, revision }.
-let visible = null
-// The realm loading the latest revision, if any.
-let candidate = null
-// The stamps of the files the latest revision read, by URL, and which have
-// been rebased against a HEAD response (see checkForChanges).
-let stamps = new Map()
-let headSeen = new Set()
-let reloading = false
-
-function resolvePackageUrl(value) {
-    const url = value ? new URL(value, location.href) : new URL(STARTER_URL)
-    if (!isZip(url) && !url.pathname.endsWith('/')) url.pathname += '/'
-    return url
-}
-
 function isZip(url) {
     return url.pathname.toLowerCase().endsWith('.zip')
-}
-
-// The id shade-mcp knows the effect by: its directory or archive name until
-// the harness selects one by id.
-function effectIdOf(url) {
-    const name = url.pathname.split('/').filter(Boolean).pop() || 'effect'
-    return isZip(url) ? name.replace(/\.zip$/i, '') : name
-}
-
-function setStatus(message, type = '') {
-    statusEl.textContent = message
-    statusEl.className = type
 }
 
 // A file's change validator: Last-Modified, or the ETag that static servers
@@ -79,11 +36,11 @@ function validator(response) {
     return response.ok ? (response.headers.get('Last-Modified') || response.headers.get('ETag')) : null
 }
 
-async function fetchFile(url, files, read, path, required) {
+async function fetchFile(url, files, read, path, required, fetchImpl = fetch) {
     // A file that does not answer at all is watched too, with no stamp, so
     // the viewer reloads once it answers.
     read.set(url.href, null)
-    const response = await fetch(url, { cache: 'no-store' })
+    const response = await fetchImpl(url, { cache: 'no-store' })
     read.set(url.href, validator(response))
     if (!response.ok) {
         if (required) throw new Error(`Failed to load ${path} (${response.status})`)
@@ -99,20 +56,29 @@ async function fetchFile(url, files, read, path, required) {
  * broken file and reloads once it changes. The caller watches the stamps only
  * if this read is still the latest one.
  */
-async function readPackage(url) {
+export async function readPackage(url, fetchImpl = fetch) {
     const files = new Map()
     const read = new Map()
     try {
-        await readFiles(url, files, read)
+        await readFiles(url, files, read, fetchImpl)
     } catch (error) {
         throw Object.assign(error instanceof Error ? error : new Error(String(error)), { stamps: read })
     }
     return { files, stamps: read }
 }
 
-async function readFiles(url, files, read) {
+function resolvePackageChildUrl(packageUrl, relativePath) {
+    const encoded = relativePath.split('/').map(encodeURIComponent).join('/')
+    const resolved = new URL(encoded, packageUrl)
+    if (resolved.origin !== packageUrl.origin || !resolved.pathname.startsWith(packageUrl.pathname)) {
+        return null
+    }
+    return resolved
+}
+
+async function readFiles(url, files, read, fetchImpl = fetch) {
     if (isZip(url)) {
-        const response = await fetch(url, { cache: 'no-store' })
+        const response = await fetchImpl(url, { cache: 'no-store' })
         read.set(url.href, validator(response))
         if (!response.ok) throw new Error(`Failed to load ${url.pathname} (${response.status})`)
         const archive = await fileMapFromZip(new Uint8Array(await response.arrayBuffer()))
@@ -120,7 +86,7 @@ async function readFiles(url, files, read) {
         for (const [path, bytes] of archive.files) files.set(path, bytes.slice().buffer)
         return
     }
-    await fetchFile(new URL('definition.json', url), files, read, 'definition.json', true)
+    await fetchFile(new URL('definition.json', url), files, read, 'definition.json', true, fetchImpl)
     let declared
     try {
         declared = JSON.parse(new TextDecoder().decode(files.get('definition.json')))
@@ -129,18 +95,30 @@ async function readFiles(url, files, read) {
     }
     const passes = Array.isArray(declared?.passes) ? declared.passes : Object.values(declared?.passes ?? {})
     const programs = [...new Set(passes.map(pass => pass?.program).filter(name => typeof name === 'string'))]
-    const wanted = ['help.md']
-    for (const program of programs) wanted.push(`glsl/${program}.glsl`, `wgsl/${program}.wgsl`)
+    const wanted = new Set(['help.md'])
+    for (const program of programs) {
+        wanted.add(`glsl/${program}.glsl`)
+        wanted.add(`wgsl/${program}.wgsl`)
+    }
     for (const declaration of Array.isArray(declared?.capabilities) ? declared.capabilities : []) {
         if (typeof declaration?.id === 'string' && Number.isInteger(declaration.version)) {
-            wanted.push(`capabilities/${declaration.id}/v${declaration.version}.json`)
+            wanted.add(`capabilities/${declaration.id}/v${declaration.version}.json`)
         }
     }
-    await Promise.all(wanted.map(path => fetchFile(new URL(path, url), files, read, path, false)))
+    for (const includePath of validateDeclaredIncludes(declared?.includes, [])) {
+        wanted.add(includePath)
+    }
+    await Promise.all([...wanted].map(path => {
+        const childUrl = resolvePackageChildUrl(url, path)
+        return childUrl ? fetchFile(childUrl, files, read, path, false, fetchImpl) : Promise.resolve()
+    }))
     // A program without a .glsl file can have split GLSL stages.
     const split = programs.filter(program => !files.has(`glsl/${program}.glsl`))
         .flatMap(program => [`glsl/${program}.vert`, `glsl/${program}.frag`])
-    await Promise.all(split.map(path => fetchFile(new URL(path, url), files, read, path, false)))
+    await Promise.all(split.map(path => {
+        const childUrl = resolvePackageChildUrl(url, path)
+        return childUrl ? fetchFile(childUrl, files, read, path, false, fetchImpl) : Promise.resolve()
+    }))
 }
 
 function readDefinition(files) {
@@ -161,6 +139,61 @@ function backendFor(files, requested) {
     if (has(requested)) return requested
     return requested === 'glsl' ? (has('wgsl') ? 'wgsl' : 'glsl') : (has('glsl') ? 'glsl' : 'wgsl')
 }
+
+function errorText(error) {
+    if (error && typeof error === 'object') {
+        if (Array.isArray(error.diagnostics) && error.diagnostics.length) {
+            return error.diagnostics.map(entry => entry.message || JSON.stringify(entry)).join('; ')
+        }
+        if (error.message) return error.message
+    }
+    return String(error)
+}
+
+function startPortableHost() {
+    const statusEl = document.getElementById('status')
+    const frames = document.getElementById('realms')
+
+    const params = new URLSearchParams(location.search)
+    let packageUrl = resolvePackageUrl(params.get('package'))
+    let currentEffectId = effectIdOf(packageUrl)
+    let requestedBackend = params.get('backend') === 'wgsl' ? 'wgsl' : 'glsl'
+    let currentBackend = requestedBackend
+
+    // The definition of the latest revision read, whether or not it was accepted.
+    let definition = null
+    // The parameters the user changed, replayed in every later realm.
+    let edits = {}
+    let pipelineGeneration = 0
+    let revisionCounter = 0
+    let latestRevision = 0
+    // The visible realm: { frame, revision }.
+    let visible = null
+    // The realm loading the latest revision, if any.
+    let candidate = null
+    // The stamps of the files the latest revision read, by URL, and which have
+    // been rebased against a HEAD response (see checkForChanges).
+    let stamps = new Map()
+    let headSeen = new Set()
+    let reloading = false
+
+    function resolvePackageUrl(value) {
+        const url = value ? new URL(value, location.href) : new URL(STARTER_URL)
+        if (!isZip(url) && !url.pathname.endsWith('/')) url.pathname += '/'
+        return url
+    }
+
+    // The id shade-mcp knows the effect by: its directory or archive name until
+    // the harness selects one by id.
+    function effectIdOf(url) {
+        const name = url.pathname.split('/').filter(Boolean).pop() || 'effect'
+        return isZip(url) ? name.replace(/\.zip$/i, '') : name
+    }
+
+    function setStatus(message, type = '') {
+        statusEl.textContent = message
+        statusEl.className = type
+    }
 
 function createRealm(backend) {
     const frame = document.createElement('iframe')
@@ -287,16 +320,6 @@ async function loadRevision(revision) {
     return { ok: true }
 }
 
-function errorText(error) {
-    if (error && typeof error === 'object') {
-        if (Array.isArray(error.diagnostics) && error.diagnostics.length) {
-            return error.diagnostics.map(entry => entry.message || JSON.stringify(entry)).join('; ')
-        }
-        if (error.message) return error.message
-    }
-    return String(error)
-}
-
 // Edits of the visible realm's package steps, replayed in later realms.
 window.addEventListener('message', event => {
     if (event.origin !== location.origin || event.source !== visible?.frame?.contentWindow) return
@@ -403,6 +426,11 @@ window.__portableSetBackend = async backend => {
     return result
 }
 
-setStatus('Loading effect...')
-setInterval(checkForChanges, POLL_MS)
-runLoad()
+    setStatus('Loading effect...')
+    setInterval(checkForChanges, POLL_MS)
+    runLoad()
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    startPortableHost()
+}
