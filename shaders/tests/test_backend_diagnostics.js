@@ -23,8 +23,11 @@ import test from 'node:test'
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import {
+    DiagnosticCollector,
     ShaderDiagnostic,
-    parseGLSLInfoLog
+    parseGLSLInfoLog,
+    parseWebGPUCompilationMessages,
+    toDiagnostic
 } from '../src/runtime/backends/diagnostics.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 
@@ -723,4 +726,67 @@ test('WebGPUBackend.injectDefines places injected consts after leading WGSL glob
         { MODE: 1 }
     )
     assert.ok(noDirectives.startsWith('const MODE: i32 = 1;\n@diagnostic('))
+})
+
+test('parseGLSLInfoLog parses CRLF and CR line endings without trailing carriage returns', () => {
+    const messages = parseGLSLInfoLog(
+        'ERROR: 0:12: undeclared\r\n'
+        + 'WARNING: 1:4: shadowed\r'
+        + 'extra info\r\n'
+    )
+    assert.deepEqual(messages, [
+        { severity: 'error', line: 12, column: undefined, message: 'undeclared' },
+        { severity: 'warning', line: 4, column: undefined, message: 'shadowed' },
+        { severity: 'info', line: undefined, column: undefined, message: 'extra info' }
+    ])
+})
+
+test('DiagnosticCollector enforces a bounded finite positive integer cap on invalid cap inputs', () => {
+    for (const badCap of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0, -5, '10', null]) {
+        const col = new DiagnosticCollector(badCap)
+        assert.ok(Number.isInteger(col.cap) && col.cap > 0, `invalid cap ${String(badCap)} normalizes to positive integer`)
+        for (let i = 0; i < col.cap + 25; i++) col.add({ i })
+        assert.equal(col.records.length, col.cap, `records stay bounded for cap ${String(badCap)}`)
+        assert.equal(col.records[col.records.length - 1].i, col.cap + 24)
+    }
+
+    const fractional = new DiagnosticCollector(3.9)
+    assert.equal(fractional.cap, 3)
+    for (let i = 0; i < 6; i++) fractional.add({ i })
+    assert.equal(fractional.records.length, 3)
+    assert.deepEqual(fractional.records.map(r => r.i), [3, 4, 5])
+})
+
+test('ShaderDiagnostic, parseWebGPUCompilationMessages, and toDiagnostic guard missing or null arguments', () => {
+    const emptyDiag = new ShaderDiagnostic()
+    assert.ok(emptyDiag instanceof ShaderDiagnostic)
+    assert.equal(emptyDiag.detail, '')
+    assert.deepEqual(emptyDiag.messages, [])
+
+    const nullDiag = new ShaderDiagnostic(null)
+    assert.ok(nullDiag instanceof ShaderDiagnostic)
+    assert.equal(nullDiag.detail, '')
+    assert.deepEqual(nullDiag.messages, [])
+
+    const gpuMessages = parseWebGPUCompilationMessages([
+        null,
+        undefined,
+        42,
+        { type: 'error', lineNum: 2, linePos: 7, message: 'bad' }
+    ])
+    assert.deepEqual(gpuMessages, [
+        { severity: 'error', line: 2, column: 7, message: 'bad' }
+    ])
+
+    const d1 = toDiagnostic(new Error('x'))
+    assert.ok(d1 instanceof ShaderDiagnostic)
+    assert.equal(d1.detail, 'x')
+    assert.equal(d1.backend, undefined)
+    assert.equal(d1.stage, undefined)
+
+    const d2 = toDiagnostic(new Error('ERROR: 0:9: boom\r\n'), null)
+    assert.ok(d2 instanceof ShaderDiagnostic)
+    assert.deepEqual(d2.messages, [
+        { severity: 'error', line: 9, column: undefined, message: 'boom' }
+    ])
 })

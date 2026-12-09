@@ -50,15 +50,19 @@ export const DIAGNOSTIC_CODES = Object.freeze({
  * keep their historical behavior (no new rejection) but now surface
  * structured records instead of silence.
  */
+const DEFAULT_COLLECTOR_CAP = 64
+
 export class DiagnosticCollector {
-    constructor(cap = 64) {
-        this.cap = cap
+    constructor(cap = DEFAULT_COLLECTOR_CAP) {
+        this.cap = typeof cap === 'number' && Number.isFinite(cap) && cap >= 1
+            ? Math.floor(cap)
+            : DEFAULT_COLLECTOR_CAP
         this.records = []
     }
 
     add(record) {
         this.records.push(record)
-        if (this.records.length > this.cap) this.records.shift()
+        while (this.records.length > this.cap) this.records.shift()
         return record
     }
 
@@ -94,21 +98,22 @@ export class ShaderDiagnostic extends Error {
      * @param {number} [spec.bindingIndex] parsed problem binding index
      */
     constructor(spec) {
-        const detail = spec.detail !== undefined && spec.detail !== null
-            ? String(spec.detail)
+        const s = spec && typeof spec === 'object' ? spec : {}
+        const detail = s.detail !== undefined && s.detail !== null
+            ? String(s.detail)
             : ''
         super(detail)
 
         this.name = 'ShaderDiagnostic'
-        if (spec.code !== undefined) this.code = spec.code
-        this.backend = spec.backend
-        this.stage = spec.stage
+        if (s.code !== undefined) this.code = s.code
+        this.backend = s.backend
+        this.stage = s.stage
         this.detail = detail
-        this.messages = spec.messages || []
+        this.messages = Array.isArray(s.messages) ? s.messages : []
 
-        if (spec.program !== undefined) this.program = spec.program
-        if (spec.source !== undefined) this.source = spec.source
-        if (spec.bindingIndex !== undefined) this.bindingIndex = spec.bindingIndex
+        if (s.program !== undefined) this.program = s.program
+        if (s.source !== undefined) this.source = s.source
+        if (s.bindingIndex !== undefined) this.bindingIndex = s.bindingIndex
     }
 }
 
@@ -124,7 +129,7 @@ export function parseGLSLInfoLog(log) {
     if (typeof log !== 'string' || log.length === 0) return []
 
     const messages = []
-    for (const line of log.split('\n')) {
+    for (const line of log.split(/\r\n|\r|\n/)) {
         if (line.length === 0) continue
         const match = /^(ERROR|WARNING):\s*\d+:(\d+):\s*(.*)$/.exec(line)
         if (match) {
@@ -155,12 +160,17 @@ export function parseGLSLInfoLog(log) {
 export function parseWebGPUCompilationMessages(entries) {
     if (!Array.isArray(entries)) return []
 
-    return entries.map(entry => ({
-        severity: entry.type,
-        line: typeof entry.lineNum === 'number' ? entry.lineNum : undefined,
-        column: typeof entry.linePos === 'number' ? entry.linePos : undefined,
-        message: entry.message
-    }))
+    const messages = []
+    for (const entry of entries) {
+        if (!entry || typeof entry !== 'object') continue
+        messages.push({
+            severity: entry.type,
+            line: typeof entry.lineNum === 'number' ? entry.lineNum : undefined,
+            column: typeof entry.linePos === 'number' ? entry.linePos : undefined,
+            message: entry.message
+        })
+    }
+    return messages
 }
 
 /**
@@ -198,6 +208,7 @@ export function parseDiagnosticText(text) {
 export function toDiagnostic(err, context) {
     if (err instanceof ShaderDiagnostic) return err
 
+    const ctx = context && typeof context === 'object' ? context : {}
     const detail = err && typeof err === 'object' && typeof err.message === 'string'
         ? err.message
         : String(err)
@@ -205,11 +216,11 @@ export function toDiagnostic(err, context) {
 
     return new ShaderDiagnostic({
         code: undefined,
-        backend: context.backend,
-        stage: context.stage,
+        backend: ctx.backend,
+        stage: ctx.stage,
         detail,
         messages: parsed.messages,
-        program: context.program,
+        program: ctx.program,
         bindingIndex: parsed.bindingIndex
     })
 }
