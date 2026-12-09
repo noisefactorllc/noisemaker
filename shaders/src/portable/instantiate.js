@@ -39,6 +39,38 @@ export const CATALOG_CONTEXT = Object.freeze({ catalog: true })
 
 const LIFECYCLE = ['onInit', 'onUpdate', 'asyncInit', 'onDestroy']
 
+function formatValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            const serialized = JSON.stringify(value)
+            if (typeof serialized === 'string') return serialized
+        } catch {
+            // Fall through to toStringTag / fallback
+        }
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
+function formatProviderError(error) {
+    let raw = error
+    try {
+        if (error !== null && error !== undefined && error.message !== undefined) {
+            raw = error.message
+        }
+    } catch {
+        raw = error
+    }
+    return formatValue(raw)
+}
+
 function refuse(diagnostics) {
     const error = new Error(`Portable effect: ${diagnostics.map(entry => entry.path ? `${entry.message} (${entry.path})` : entry.message).join('; ')}`)
     error.diagnostics = diagnostics
@@ -58,7 +90,7 @@ function checkLifecycle(lifecycle, provider, index) {
             diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} gave a ${hook} that is not a function` })
         }
     }
-    const declared = provider.descriptor.methods ?? []
+    const declared = Array.isArray(provider.descriptor?.methods) ? provider.descriptor.methods : []
     const hasMethods = lifecycle.methods !== undefined
     const methodsObj = hasMethods && lifecycle.methods !== null && typeof lifecycle.methods === 'object' && !Array.isArray(lifecycle.methods)
         ? lifecycle.methods
@@ -98,12 +130,18 @@ export function instantiatePortableEffect(packageData, options = {}) {
     }
     const namespace = definition.namespace ?? 'user'
     if (namespace !== 'user' && registrationContext !== CATALOG_CONTEXT) {
-        throw refuse([{ code: 'reserved-namespace', path: 'namespace', message: `namespace ${namespace} is the engine's; a package registers in user` }])
+        throw refuse([{ code: 'reserved-namespace', path: 'namespace', message: `namespace ${formatValue(namespace)} is the engine's; a package registers in user` }])
     }
     const composed = composeCapabilities(definition, { capabilities, host, recordEmptyUse: true })
     const config = { ...composed.fields, shaders, ...composed.hooks }
-    const effect = new Effect(config)
-    composed.attach(effect)
+    let effect
+    try {
+        effect = new Effect(config)
+        composed.attach(effect)
+    } catch (error) {
+        for (const controller of composed.controllers ?? []) controller.abort()
+        throw error
+    }
     return effect
 }
 
@@ -120,7 +158,8 @@ export function instantiatePortableEffect(packageData, options = {}) {
  * @param {object} definition - A catalog definition in the runtime form
  */
 export function composeCatalogCapabilities(definition) {
-    return composeCapabilities(definition, { capabilities: defaultCapabilityRegistry, host: {}, recordEmptyUse: false })
+    const { fields, hooks, methods, attach } = composeCapabilities(definition, { capabilities: defaultCapabilityRegistry, host: {}, recordEmptyUse: false })
+    return { fields, hooks, methods, attach }
 }
 
 function composeCapabilities(definition, { capabilities, host, recordEmptyUse }) {
@@ -150,9 +189,14 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
         })
     } catch (error) {
         for (const controller of controllers) controller.abort()
-        if (error?.diagnostics) throw error
-        let detail
-        try { detail = String(error?.message ?? error) } catch { detail = Object.prototype.toString.call(error) }
+        let hasDiagnostics = false
+        try {
+            hasDiagnostics = Boolean(error?.diagnostics)
+        } catch {
+            hasDiagnostics = false
+        }
+        if (hasDiagnostics) throw error
+        const detail = formatProviderError(error)
         throw refuse([{ code: 'failed-provider', path: `capabilities.${lifecycles.length}`, message: `a provider failed to create its lifecycle: ${detail}` }])
     }
 
@@ -172,7 +216,16 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
             const uniforms = {}
             for (const lifecycle of lifecycles) {
                 const returned = lifecycle.onUpdate?.call(this, context)
-                if (returned && typeof returned === 'object') Object.assign(uniforms, returned)
+                if (returned && typeof returned === 'object') {
+                    for (const [key, value] of Object.entries(returned)) {
+                        Object.defineProperty(uniforms, key, {
+                            value,
+                            writable: true,
+                            enumerable: true,
+                            configurable: true,
+                        })
+                    }
+                }
             }
             return uniforms
         }
@@ -197,36 +250,42 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
     const methods = {}
     const added = new Map()
     const problems = []
-    const probe = new Effect({ ...fields, ...config })
-    lifecycles.forEach((lifecycle, index) => {
-        for (const name of Object.keys(lifecycle.methods ?? {})) {
-            if (name.startsWith('_') || name in probe) {
-                problems.push({ code: 'invalid-provider', path: `capabilities.${index}`, message: `the method ${name} would replace a member of the effect` })
-            } else if (added.has(name)) {
-                problems.push({ code: 'duplicate-method', path: `capabilities.${index}`, message: `the method ${name} is also added by capabilities.${added.get(name)}` })
-            } else {
-                added.set(name, index)
-                const method = lifecycle.methods[name]
-                methods[name] = function (...args) { return method.apply(this, args) }
+    let use
+    try {
+        const probe = new Effect({ ...fields, ...config })
+        lifecycles.forEach((lifecycle, index) => {
+            for (const name of Object.keys(lifecycle.methods ?? {})) {
+                if (name.startsWith('_') || name in probe) {
+                    problems.push({ code: 'invalid-provider', path: `capabilities.${index}`, message: `the method ${name} would replace a member of the effect` })
+                } else if (added.has(name)) {
+                    problems.push({ code: 'duplicate-method', path: `capabilities.${index}`, message: `the method ${name} is also added by capabilities.${added.get(name)}` })
+                } else {
+                    added.set(name, index)
+                    const method = lifecycle.methods[name]
+                    methods[name] = function (...args) { return method.apply(this, args) }
+                }
             }
+        })
+        if (problems.length > 0) {
+            throw refuse(problems)
         }
-    })
-    if (problems.length > 0) {
+        // The parameters and resources whose change draws the effect again. A
+        // package records an empty use, which the pipeline reads as no dependency:
+        // without one, a change of any parameter draws an asyncInit again. A
+        // catalog effect records one only when it depends on something, as its
+        // module did before it was generated.
+        const dependencies = [...new Set(resolved.flatMap(({ declaration, provider }) => dependencyGlobals(declaration, provider.descriptor)))]
+        const resources = [...new Set(resolved.flatMap(({ declaration, provider }) => dependencyTextures(declaration, provider.descriptor)))]
+        use = resolved.length > 0 && (recordEmptyUse || dependencies.length || resources.length) ? { dependencies, resources } : null
+    } catch (error) {
         for (const controller of controllers) controller.abort()
-        throw refuse(problems)
+        throw error
     }
-    // The parameters and resources whose change draws the effect again. A
-    // package records an empty use, which the pipeline reads as no dependency:
-    // without one, a change of any parameter draws an asyncInit again. A
-    // catalog effect records one only when it depends on something, as its
-    // module did before it was generated.
-    const dependencies = [...new Set(resolved.flatMap(({ declaration, provider }) => dependencyGlobals(declaration, provider.descriptor)))]
-    const resources = [...new Set(resolved.flatMap(({ declaration, provider }) => dependencyTextures(declaration, provider.descriptor)))]
-    const use = resolved.length > 0 && (recordEmptyUse || dependencies.length || resources.length) ? { dependencies, resources } : null
     return {
         fields,
         hooks: config,
         methods,
+        controllers,
         attach(effect) {
             for (const [name, method] of Object.entries(methods)) {
                 if (!(name in effect)) effect[name] = method

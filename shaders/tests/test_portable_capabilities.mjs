@@ -1350,3 +1350,96 @@ test('worm-overlay handles negative seeds, own-property params, missing/null inp
     })
     assert.equal(typeof created.asyncInit, 'function')
 })
+
+test('instantiatePortableEffect guards onUpdate __proto__, aborts controllers on post-create throw, and formats non-string namespace or toxic provider errors (GAP-331)', () => {
+    // 1. Composed onUpdate must not let an own '__proto__' key hijack the uniforms prototype.
+    const protoRegistry = {
+        get: () => ({
+            id: 'example/proto',
+            version: 1,
+            descriptor: { id: 'example/proto', version: 1, methods: [] },
+            create() {
+                return {
+                    onUpdate() {
+                        return JSON.parse('{"__proto__":{"polluted":true},"alpha":0.5}')
+                    },
+                }
+            },
+        }),
+    }
+    const eff = instantiatePortableEffect(
+        { definition: { name: 'protoTest', namespace: 'user', passes: [], capabilities: [{ id: 'example/proto', version: 1 }] }, shaders: {} },
+        { capabilities: protoRegistry },
+    )
+    const uniforms = eff.onUpdate({})
+    assert.equal(Object.getPrototypeOf(uniforms), Object.prototype, 'composed onUpdate must preserve Object.prototype')
+    assert.equal(uniforms.polluted, undefined, 'own __proto__ key must not pollute prototype chain')
+    assert.equal(Object.hasOwn(uniforms, '__proto__'), true, 'own __proto__ key stays an own data property')
+    assert.equal(uniforms.alpha, 0.5)
+
+    // 2. Post-create throw during probe/methods validation must abort every created AbortController.
+    let aborted = false
+    let methodReads = 0
+    const leakRegistry = {
+        get: () => ({
+            id: 'example/late-throw',
+            version: 1,
+            descriptor: { id: 'example/late-throw', version: 1, methods: [] },
+            create({ signal }) {
+                signal.addEventListener('abort', () => { aborted = true })
+                return {
+                    get methods() {
+                        methodReads++
+                        if (methodReads <= 5) return {}
+                        throw new Error('late methods boom')
+                    },
+                }
+            },
+        }),
+    }
+    assert.throws(
+        () => instantiatePortableEffect(
+            { definition: { name: 'lateThrow', namespace: 'user', passes: [], capabilities: [{ id: 'example/late-throw', version: 1 }] }, shaders: {} },
+            { capabilities: leakRegistry },
+        ),
+        /late methods boom/,
+    )
+    assert.equal(aborted, true, 'controllers must be aborted when post-create method inspection throws')
+
+    // 3. Non-string namespace (null-prototype, Symbol) produces structured reserved-namespace refusal.
+    for (const badNamespace of [Object.create(null), Symbol('ns')]) {
+        assert.throws(
+            () => instantiatePortableEffect({ definition: { name: 'nsTest', namespace: badNamespace, passes: [] }, shaders: {} }),
+            error => {
+                assert.ok(Array.isArray(error.diagnostics), `expected structured refusal, got ${error}`)
+                assert.deepEqual(error.diagnostics.map(entry => [entry.code, entry.path]), [['reserved-namespace', 'namespace']])
+                return true
+            },
+        )
+    }
+
+    // 4. Toxic provider error with throwing toString and throwing [Symbol.toStringTag] produces failed-provider refusal.
+    const toxicError = {
+        toString() { throw new Error('toString boom') },
+        get [Symbol.toStringTag]() { throw new Error('toStringTag boom') },
+    }
+    const toxicRegistry = {
+        get: () => ({
+            id: 'example/toxic',
+            version: 1,
+            descriptor: { id: 'example/toxic', version: 1 },
+            create() { throw toxicError },
+        }),
+    }
+    assert.throws(
+        () => instantiatePortableEffect(
+            { definition: { name: 'toxicTest', namespace: 'user', passes: [], capabilities: [{ id: 'example/toxic', version: 1 }] }, shaders: {} },
+            { capabilities: toxicRegistry },
+        ),
+        error => {
+            assert.ok(Array.isArray(error.diagnostics), `expected structured refusal, got ${error}`)
+            assert.deepEqual(error.diagnostics.map(entry => [entry.code, entry.path]), [['failed-provider', 'capabilities.0']])
+            return true
+        },
+    )
+})
