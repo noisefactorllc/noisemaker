@@ -4697,6 +4697,7 @@ export class WebGPUBackend extends Backend {
             }
 
             const { offset, type } = entry
+            const isMat3 = type === 'mat3' || type === 'mat3x3' || type === 'mat3x3f' || type === 'mat3x3<f32>'
             const components = Number.isInteger(entry.components) && entry.components > 0
                 ? entry.components
                 : (type === 'vec2' || type === 'vec2f' || type === 'vec2i' || type === 'vec2u' || type === 'ivec2' || type === 'uvec2'
@@ -4705,9 +4706,9 @@ export class WebGPUBackend extends Backend {
                         ? 3
                         : type === 'vec4' || type === 'vec4f' || type === 'vec4i' || type === 'vec4u' || type === 'ivec4' || type === 'uvec4' || type === 'mat2' || type === 'mat2x2' || type === 'mat2x2f'
                             ? 4
-                            : type === 'mat3' || type === 'mat3x3' || type === 'mat3x3f'
-                                ? 9
-                                : type === 'mat4' || type === 'mat4x4' || type === 'mat4x4f'
+                            : isMat3
+                                ? 12
+                                : type === 'mat4' || type === 'mat4x4' || type === 'mat4x4f' || type === 'mat4x4<f32>'
                                     ? 16
                                     : Math.max(1, Math.floor((entry.size || 4) / 4)))
             const isInt = type === 'int' || type === 'i32' || type === 'ivec2' || type === 'ivec3' || type === 'ivec4' || type === 'vec2i' || type === 'vec3i' || type === 'vec4i'
@@ -4731,6 +4732,15 @@ export class WebGPUBackend extends Backend {
                         view.setUint32(offset, Math.round(value), true)
                     } else {
                         view.setFloat32(offset, value, true)
+                    }
+                }
+            } else if (isMat3 && isArrayLike && value.length <= 9) {
+                // mat3x3<f32>: 3 vec3 columns, each padded to 16-byte stride (48 bytes)
+                for (let col = 0; col < 3; col++) {
+                    for (let row = 0; row < 3; row++) {
+                        const idx = col * 3 + row
+                        if (idx >= value.length) break
+                        view.setFloat32(offset + col * 16 + row * 4, value[idx], true)
                     }
                 }
             } else if (isArrayLike) {

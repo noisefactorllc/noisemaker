@@ -157,4 +157,51 @@ describe('byte-form uniformLayout and TypedArray packing', () => {
         assert.deepEqual(Array.from(new Float32Array(gpuSlot.buffer, gpuSlot.byteOffset, 3)), [0.25, 0.5, 0.75])
         assert.deepEqual(Array.from(glSlot), Array.from(gpuSlot))
     })
+
+    test('WebGPUBackend and WebGL2Backend pad mat3 byte-form uniformLayout columns to 16-byte stride', () => {
+        const def = {
+            name: 'TestByteMat3',
+            passes: [{ program: 'main' }],
+            uniformLayout: {
+                type: 'byte',
+                layout: [
+                    { name: 'm', offset: 0, size: 48, type: 'mat3' },
+                    { name: 'm4', offset: 48, size: 64, type: 'mat4' },
+                ]
+            }
+        }
+        assert.deepEqual(validateEffectDefinition(def), [])
+
+        const gpu = new WebGPUBackend({ addEventListener() {} }, {}, {})
+        const gl = new WebGL2Backend({ getParameter: () => 16 }, {}, {})
+
+        const m3 = new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9])
+        const m4 = new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+        const expectedM3 = [1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0]
+
+        for (const variant of [
+            { m: m3, m4 },
+            { m: Array.from(m3), m4: Array.from(m4) },
+            { m: new Float32Array(expectedM3), m4 },
+        ]) {
+            const gpuPacked = gpu.packUniformsWithLayout(variant, def.uniformLayout)
+            const glPacked = gl.packUniformsWithLayout(variant, def.uniformLayout)
+            assert.equal(gpuPacked.byteLength, 112)
+            assert.equal(glPacked.byteLength, 112)
+            assert.deepEqual(Array.from(glPacked), Array.from(gpuPacked), 'WebGL2 mat3/mat4 bytes must match WebGPU')
+
+            const floats = Array.from(new Float32Array(gpuPacked.buffer, gpuPacked.byteOffset, 28))
+            assert.deepEqual(floats.slice(0, 12), expectedM3, 'mat3 must pack 3 columns at 16-byte stride')
+            assert.deepEqual(floats.slice(12, 28), Array.from(m4), 'mat4 must pack 16 contiguous floats')
+        }
+
+        // Explicit mat3x3 / mat3x3f / mat3x3<f32> names and explicit components: 9 also apply 16-byte column stride
+        for (const typeName of ['mat3x3', 'mat3x3f', 'mat3x3<f32>']) {
+            const layout = { type: 'byte', layout: [{ name: 'm', offset: 0, size: 48, type: typeName, components: 9 }] }
+            const gpuPacked = gpu.packUniformsWithLayout({ m: m3 }, layout)
+            const glPacked = gl.packUniformsWithLayout({ m: m3 }, layout)
+            assert.deepEqual(Array.from(new Float32Array(gpuPacked.buffer, gpuPacked.byteOffset, 12)), expectedM3)
+            assert.deepEqual(Array.from(glPacked), Array.from(gpuPacked))
+        }
+    })
 })
