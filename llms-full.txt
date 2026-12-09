@@ -4792,8 +4792,8 @@ Sources: Shade MCP `src/tools/resolve-effects.ts`; all tool registration files;
 
 This instance is the repository's `synth/testPattern` effect. The source
 blocks below are complete, not excerpts. Its definition and shader files are
-unchanged at the Noisemaker source snapshot named above. The current Shade MCP
-release is the source commit and immutable pin named there. The effect declares
+unchanged at the Noisemaker source snapshot named above. The configured Shade MCP
+server runs from the immutable pin in `.mcp.json`. The effect declares
 one pass; the DSL write to `o0` adds a terminal blit, yielding the two-pass
 expanded graph shown below. The configured MCP session validates the requested
 effect on both WebGL2 and WebGPU. Returned frame dimensions are authoritative;
