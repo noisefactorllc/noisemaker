@@ -126,4 +126,12 @@ assert.throws(
   /Duplicate argument: __proto__/,
 )
 
+// tokenize rejects non-string inputs with an explicit TypeError
+for (const invalid of [null, undefined, 123, {}, [], Symbol('src')]) {
+  assert.throws(
+    () => tokenize(invalid),
+    (err) => err instanceof TypeError && /string/i.test(err.message) && !err.message.includes('Cannot read properties'),
+  )
+}
+
 console.log('parser tests passed')

@@ -16,7 +16,12 @@ export * from '../constants.js'
 const settingsProxy = new Proxy(
   {},
   {
-    get: (_, prop) => (settings) => settings[prop],
+    get: (_, prop) => (settings) => {
+      if (settings == null || (typeof settings !== 'object' && typeof settings !== 'function')) {
+        return undefined
+      }
+      return Object.hasOwn(settings, prop) ? settings[prop] : undefined
+    },
   },
 )
 
@@ -87,6 +92,9 @@ export function mask_freq(...args) {
     throw new Error(`mask_freq(mask, repeat) requires exactly 2 arguments, received ${args.length}`)
   }
   const [mask, repeat] = args
+  if (typeof repeat !== 'number' || !Number.isFinite(repeat)) {
+    throw new RangeError('mask_freq(mask, repeat) repeat must be a finite number')
+  }
   const [h, w] = _maskShape(mask)
   return [Math.floor(h * 0.5 + h * repeat), Math.floor(w * 0.5 + w * repeat)]
 }
@@ -98,6 +106,9 @@ export function preset(...args) {
   const [name, settings = {}] = args
   if (typeof name !== 'string') {
     throw new Error('preset(name[, settings]) name must be a string')
+  }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    throw new TypeError('preset(name[, settings]) settings must be an object')
   }
   // Return a thunk that will instantiate the preset when invoked. This
   // avoids recursive construction while the preset table itself is being

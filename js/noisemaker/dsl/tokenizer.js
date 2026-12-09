@@ -33,6 +33,9 @@ function makeError(message, line, column) {
  * @returns {Array<object>}
  */
 export function tokenize(source) {
+  if (typeof source !== 'string') {
+    throw new TypeError('tokenize(source) requires a string')
+  }
   const tokens = []
   let i = 0
   let line = 1

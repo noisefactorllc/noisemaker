@@ -3,7 +3,7 @@ import { defaultContext } from './builtins.js'
 const MAX_ARRAY_REPEAT_LENGTH = 1_000_000
 
 function hasOwn(obj, key) {
-  return obj != null && Object.hasOwn(obj, key)
+  return obj != null && (typeof obj === 'object' || typeof obj === 'function') && Object.hasOwn(obj, key)
 }
 
 function defineOwnDataProperty(target, key, value) {
@@ -28,6 +28,20 @@ function repeatArray(arr, count) {
   return out
 }
 
+function arraySub(left, right) {
+  if (left.length !== right.length) {
+    throw new RangeError(`Array subtraction requires matching lengths, received ${left.length} and ${right.length}`)
+  }
+  return left.map((n, i) => n - right[i])
+}
+
+function arrayMul(left, right) {
+  if (left.length !== right.length) {
+    throw new RangeError(`Array multiplication requires matching lengths, received ${left.length} and ${right.length}`)
+  }
+  return left.map((n, i) => n * right[i])
+}
+
 function readSurfaceProperty(surface, prop) {
   if (surface == null) return undefined
   if (Object.hasOwn(surface, prop)) return surface[prop]
@@ -41,6 +55,9 @@ function readSurfaceProperty(surface, prop) {
 }
 
 function evalNode(node, ctx) {
+  if (!node || typeof node !== 'object') {
+    throw new TypeError('AST node must be an object')
+  }
   switch (node.type) {
     case 'NumberLiteral':
       return node.value
@@ -134,12 +151,12 @@ function evalNode(node, ctx) {
               if (typeof L === 'number' && Array.isArray(R)) return R.map((n) => L + n)
               return L + R
             case '-':
-              if (Array.isArray(L) && Array.isArray(R)) return L.map((n, i) => n - R[i])
+              if (Array.isArray(L) && Array.isArray(R)) return arraySub(L, R)
               if (Array.isArray(L) && typeof R === 'number') return L.map((n) => n - R)
               if (typeof L === 'number' && Array.isArray(R)) return R.map((n) => L - n)
               return L - R
             case '*':
-              if (Array.isArray(L) && Array.isArray(R)) return L.map((n, i) => n * R[i])
+              if (Array.isArray(L) && Array.isArray(R)) return arrayMul(L, R)
               if (Array.isArray(L) && typeof R === 'number') {
                 return repeatArray(L, R)
               }
@@ -167,12 +184,12 @@ function evalNode(node, ctx) {
           if (typeof l === 'number' && Array.isArray(r)) return r.map((n) => l + n)
           return l + r
         case '-':
-          if (Array.isArray(l) && Array.isArray(r)) return l.map((n, i) => n - r[i])
+          if (Array.isArray(l) && Array.isArray(r)) return arraySub(l, r)
           if (Array.isArray(l) && typeof r === 'number') return l.map((n) => n - r)
           if (typeof l === 'number' && Array.isArray(r)) return r.map((n) => l - n)
           return l - r
         case '*':
-          if (Array.isArray(l) && Array.isArray(r)) return l.map((n, i) => n * r[i])
+          if (Array.isArray(l) && Array.isArray(r)) return arrayMul(l, r)
           if (Array.isArray(l) && typeof r === 'number') {
             return repeatArray(l, r)
           }
@@ -194,15 +211,15 @@ function evalNode(node, ctx) {
     }
     case 'TernaryExpr': {
       const test = evalNode(node.test, ctx)
-      const consequent = evalNode(node.consequent, ctx)
-      const alternate = evalNode(node.alternate, ctx)
-      if (hasFunction(test) || hasFunction(consequent) || hasFunction(alternate)) {
-        return (settings) =>
-          resolveValue(test, settings)
-            ? resolveValue(consequent, settings)
-            : resolveValue(alternate, settings)
+      if (!hasFunction(test)) {
+        return test ? evalNode(node.consequent, ctx) : evalNode(node.alternate, ctx)
       }
-      return test ? consequent : alternate
+      return (settings) => {
+        const taken = resolveValue(test, settings)
+          ? evalNode(node.consequent, ctx)
+          : evalNode(node.alternate, ctx)
+        return resolveValue(taken, settings)
+      }
     }
     case 'CallExpr':
       return evalCall(node, ctx)
@@ -225,17 +242,37 @@ function evalArgs(arglist, ctx) {
   return { args: arr, params: null, paramNames: null }
 }
 
-function hasFunction(v) {
+function hasFunction(v, seen = new WeakSet()) {
   if (typeof v === 'function') return true
-  if (Array.isArray(v)) return v.some(hasFunction)
-  if (v && typeof v === 'object') return Object.values(v).some(hasFunction)
-  return false
+  if (!v || typeof v !== 'object') return false
+  if (seen.has(v)) return false
+  seen.add(v)
+  try {
+    if (Array.isArray(v)) {
+      for (let i = 0; i < v.length; i++) {
+        if (hasFunction(v[i], seen)) return true
+      }
+      return false
+    }
+    for (const val of Object.values(v)) {
+      if (hasFunction(val, seen)) return true
+    }
+    return false
+  } finally {
+    seen.delete(v)
+  }
 }
 
-function resolveValue(v, settings) {
+function resolveValue(v, settings, seen = new WeakMap()) {
   if (typeof v === 'function') return v(settings)
+  if (!v || typeof v !== 'object') return v
+  if (seen.has(v)) return seen.get(v)
   if (Array.isArray(v)) {
-    const out = v.map((x) => resolveValue(x, settings))
+    const out = []
+    seen.set(v, out)
+    for (let i = 0; i < v.length; i++) {
+      out.push(resolveValue(v[i], settings, seen))
+    }
     if (v.__enum && !Object.prototype.hasOwnProperty.call(out, '__enum')) {
       Object.defineProperty(out, '__enum', { value: v.__enum })
     }
@@ -244,14 +281,12 @@ function resolveValue(v, settings) {
     }
     return out
   }
-  if (v && typeof v === 'object') {
-    const out = {}
-    for (const [k, val] of Object.entries(v)) {
-      defineOwnDataProperty(out, k, resolveValue(val, settings))
-    }
-    return out
+  const out = {}
+  seen.set(v, out)
+  for (const [k, val] of Object.entries(v)) {
+    defineOwnDataProperty(out, k, resolveValue(val, settings, seen))
   }
-  return v
+  return out
 }
 
 function evalCall(node, ctx) {
@@ -286,5 +321,11 @@ function evalCall(node, ctx) {
 }
 
 export function evaluate(ast, ctx = defaultContext) {
+  if (!ast || typeof ast !== 'object' || !ast.body || typeof ast.body !== 'object') {
+    throw new TypeError('evaluate(ast[, ctx]) requires an AST object with a body node')
+  }
+  if (!ctx || typeof ctx !== 'object') {
+    throw new TypeError('evaluate(ast[, ctx]) requires a context object')
+  }
   return evalNode(ast.body, ctx)
 }
