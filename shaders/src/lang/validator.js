@@ -185,11 +185,30 @@ function callToSurface(node) {
  * @returns {object} PlannedChain {chain, out, final, diagnostics}
  */
 export function validate(ast, options = {}) {
+    if (!ast || typeof ast !== 'object' || Array.isArray(ast)) {
+        const result = {
+            plans: [],
+            diagnostics: [{
+                code: 'S001',
+                message: 'Invalid AST: expected an object',
+                severity: diagnostics.S001.severity,
+                nodeId: undefined
+            }],
+            render: null,
+            vars: [],
+            searchNamespaces: []
+        }
+        Object.defineProperty(result, 'letSources', { value: new Map(), enumerable: false })
+        Object.defineProperty(result, 'compileDecisions', { value: [], enumerable: false })
+        Object.defineProperty(result, 'planOrder', { value: [], enumerable: false })
+        return result
+    }
+    const opts = options && typeof options === 'object' ? options : {}
     const diagnosticsList = []
     // An element whose op a migration entry renamed or merged draws under the
     // op's first name, and an input under its own first name, so a migrated
     // program draws the values it drew before (migration-entries.js).
-    const migrationEntries = options.migrationEntries ?? MIGRATION_ENTRIES
+    const migrationEntries = opts.migrationEntries ?? MIGRATION_ENTRIES
     const drawOp = op => drawKeyEffectName(op, migrationEntries)
     const drawParam = (op, param) => drawKeyParamName(op, param, migrationEntries)
     function validDrawOrigin(call, op) {
@@ -1496,7 +1515,7 @@ export function validate(ast, options = {}) {
         for (let i = 0; i < specArgs.length; i++) {
             const def = specArgs[i]
             if (byIndex) posCursor = i
-            const fromKeyword = kw && kw[def.name] !== undefined
+            const fromKeyword = Boolean(kw && Object.hasOwn(kw, def.name) && kw[def.name] !== undefined)
             // A single positional hex colour claims a whole r/g/b
             // triple, and a keyword overrides its own member of it.
             // Detected at the 'r' slot whether or not a keyword has
@@ -1516,16 +1535,16 @@ export function validate(ast, options = {}) {
                     splatSource = source
                     posCursor++
                     const [r, g, b] = positional.value
-                    splatValues = {
+                    splatValues = Object.assign(Object.create(null), {
                         [def.name]: r,
                         [specArgs[i + 1].name]: g,
                         [specArgs[i + 2].name]: b
-                    }
+                    })
                 }
             }
             // A splatted colour supplies this slot: take the component
             // rather than consuming a positional for it.
-            if (!fromKeyword && splatValues && splatValues[def.name] !== undefined) {
+            if (!fromKeyword && splatValues && Object.hasOwn(splatValues, def.name) && splatValues[def.name] !== undefined) {
                 bound.push({ def, splat: splatValues[def.name], node: splatSource })
                 continue
             }
@@ -2607,7 +2626,7 @@ export function validate(ast, options = {}) {
                         (def.type === 'surface' || def.type === 'volume' || def.type === 'geometry')) {
                         authoredInputs.push(def.name)
                     }
-                    if (kw && kw[def.name] !== undefined) seen.add(def.name)
+                    if (kw && Object.hasOwn(kw, def.name) && kw[def.name] !== undefined) seen.add(def.name)
                     if (node?.type === 'Chain' && node.chain.some(entry => entry.type !== 'Call')) {
                         pushDiag('S001', node.chain[0], `Chain for argument '${def.name}' in ${call.name}() may contain only effect calls`)
                         args[argKey] = null
@@ -3248,7 +3267,7 @@ export function validate(ast, options = {}) {
                                 // Look up the referenced arg by its DSL name (def.name), NOT uniform name
                                 const ref = spec.args.find(d => d.name === def.defaultFrom)
                                 const refKey = ref ? ref.name : def.defaultFrom
-                                if (args[refKey] !== undefined) {
+                                if (Object.hasOwn(args, refKey) && args[refKey] !== undefined) {
                                     value = args[refKey]
                                 } else {
                                     value = def.default

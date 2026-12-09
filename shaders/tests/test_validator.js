@@ -1340,3 +1340,88 @@ test('AUTOMATION_FIELDS ignores Object.prototype AST node types without crashing
         assert.ok(res.diagnostics.some(d => d.code === 'S002'), `expected S002 diagnostic for node.type='${protoType}'`)
     }
 })
+
+test('validate handles null/non-object AST and null options cleanly (GAP-291)', 'search synth', () => {
+    for (const badAst of [null, undefined, 42, 'bad', []]) {
+        const res = validate(badAst)
+        assert.deepEqual(res.plans, [])
+        assert.equal(res.diagnostics.length, 1)
+        assert.equal(res.diagnostics[0].code, 'S001')
+        assert.equal(res.render, null)
+        assert.deepEqual(res.vars, [])
+        assert.deepEqual(res.searchNamespaces, [])
+    }
+    for (const badOpts of [null, undefined, 42, 'bad']) {
+        assert.throws(
+            () => validate({ plans: [] }, badOpts),
+            err => err instanceof Error && !(err instanceof TypeError) && err.message.includes("Missing required 'search' directive")
+        )
+        const res = validate({ namespace: { searchOrder: ['synth'] }, plans: [] }, badOpts)
+        assert.deepEqual(res.plans, [])
+        assert.deepEqual(res.diagnostics, [])
+        assert.equal(res.render, null)
+        assert.deepEqual(res.searchNamespaces, ['synth'])
+    }
+})
+
+test('bindArguments, hex color splat, and defaultFrom ignore Object.prototype keys (GAP-291)', 'search synth', () => {
+    withOpsMap(Object.create(null), () => {
+        withStarterOps(new Set(), () => {
+            registerOp('user.protoParam', {
+                name: 'protoParam',
+                args: [
+                    { name: 'r', type: 'float', default: 0 },
+                    { name: 'g', type: 'float', default: 0 },
+                    { name: 'b', type: 'float', default: 0 },
+                    { name: 'toString', type: 'float', default: 7 },
+                    { name: 'dep', type: 'float', default: 9, defaultFrom: 'valueOf' }
+                ]
+            })
+            registerOp('user.protoDefaultFrom', {
+                name: 'protoDefaultFrom',
+                args: [
+                    { name: 'valueOf', type: 'float', default: 11 },
+                    { name: 'dep', type: 'float', default: 9, defaultFrom: 'valueOf' }
+                ]
+            })
+            registerStarterOps(['user.protoParam', 'user.protoDefaultFrom'])
+
+            const splatRes = compile('search user\nprotoParam(#ff0000).write(o0)')
+            assert.deepEqual(splatRes.diagnostics, [])
+            assert.deepEqual(splatRes.plans[0].chain[0].args, {
+                r: 1,
+                g: 0,
+                b: 0,
+                toString: 7,
+                dep: 9
+            })
+
+            const mixedRes = compile('search user\nprotoParam(1, 2, 42, r: 0.5).write(o0)')
+            assert.deepEqual(mixedRes.diagnostics, [])
+            assert.deepEqual(mixedRes.plans[0].chain[0].args, {
+                r: 0.5,
+                g: 1,
+                b: 2,
+                toString: 42,
+                dep: 9
+            })
+
+            const kwRes = compile('search user\nprotoParam(toString: 3.5).write(o0)')
+            assert.deepEqual(kwRes.diagnostics, [])
+            assert.deepEqual(kwRes.plans[0].chain[0].args, {
+                r: 0,
+                g: 0,
+                b: 0,
+                toString: 3.5,
+                dep: 9
+            })
+
+            const dfRes = compile('search user\nprotoDefaultFrom(valueOf: 5).write(o0)')
+            assert.deepEqual(dfRes.diagnostics, [])
+            assert.deepEqual(dfRes.plans[0].chain[0].args, {
+                valueOf: 5,
+                dep: 5
+            })
+        })
+    })
+})
