@@ -75,7 +75,9 @@ export const mat4 = {
   },
   getRotation(out, m) {
     const sx = Math.fround(Math.hypot(m[0], m[1], m[2])), sy = Math.fround(Math.hypot(m[4], m[5], m[6])), sz = Math.fround(Math.hypot(m[8], m[9], m[10]))
-    const a = m[0] / sx, b = m[1] / sy, c = m[2] / sz, d = m[4] / sx, e = m[5] / sy, f = m[6] / sz, g = m[8] / sx, h = m[9] / sy, i = m[10] / sz
+    const a = sx ? m[0] / sx : 0, b = sx ? m[1] / sx : 0, c = sx ? m[2] / sx : 0
+    const d = sy ? m[4] / sy : 0, e = sy ? m[5] / sy : 0, f = sy ? m[6] / sy : 0
+    const g = sz ? m[8] / sz : 0, h = sz ? m[9] / sz : 0, i = sz ? m[10] / sz : 0
     const trace = a + e + i
     let t
     if (trace > 0) { t = Math.sqrt(trace + 1) * 2; out[3] = t / 4; out[0] = (f - h) / t; out[1] = (g - c) / t; out[2] = (b - d) / t }

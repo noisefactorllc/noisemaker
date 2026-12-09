@@ -69,9 +69,45 @@ approx(radToDeg(Math.PI / 2), 90)
   const rot = [30, 45, 60]
   const scl = [1, 1, 1]
   const m = composeTransform(pos, rot, scl)
-  const { position, scale } = decomposeTransform(m)
+  const { position, rotation, scale } = decomposeTransform(m)
   vecApprox(position, pos)
+  vecApprox(rotation, rot, 1e-3)
   vecApprox(scale, scl)
+}
+
+// mat4.getRotation and decomposeTransform round-trip under non-uniform scale across all Shepperd branches
+{
+  const cases = [
+    { pos: [1, 2, 3], rot: [30, 45, 60], scl: [2, 5, 10], principal: true },
+    { pos: [0, 0, 0], rot: [0, 0, 45], scl: [1, 10, 1], principal: true },
+    { pos: [1, -2, 3], rot: [170, 20, 10], scl: [2, 5, 10], principal: true },
+    { pos: [1, -2, 3], rot: [10, 170, 20], scl: [3, 7, 2], principal: false },
+    { pos: [1, -2, 3], rot: [10, 20, 170], scl: [4, 2, 9], principal: true }
+  ]
+  for (const { pos, rot, scl, principal } of cases) {
+    const m = composeTransform(pos, rot, scl)
+    const qOrig = eulerToQuat(rot)
+    const qGot = mat4.getRotation(new Float32Array(4), m)
+    const qLen = Math.hypot(qGot[0], qGot[1], qGot[2], qGot[3])
+    approx(qLen, 1.0, 1e-5)
+    const dot = Math.abs(qGot[0] * qOrig[0] + qGot[1] * qOrig[1] + qGot[2] * qOrig[2] + qGot[3] * qOrig[3])
+    approx(dot, 1.0, 1e-5)
+
+    const { position, rotation, scale } = decomposeTransform(m)
+    vecApprox(position, pos, 1e-4)
+    vecApprox(scale, scl, 1e-4)
+    if (principal) vecApprox(rotation, rot, 1e-3)
+    const recomposed = composeTransform(position, rotation, scale)
+    vecApprox(Array.from(recomposed), Array.from(m), 1e-4)
+  }
+
+  for (const scl of [[0, 2, 3], [2, 0, 3], [2, 3, 0], [0, 0, 0]]) {
+    const m = composeTransform([1, 2, 3], [30, 45, 60], scl)
+    const q = mat4.getRotation(new Float32Array(4), m)
+    for (let k = 0; k < 4; k++) {
+      assert.ok(Number.isFinite(q[k]), `expected finite quaternion component for scale [${scl}]`)
+    }
+  }
 }
 
 // lookAtMatrix writes into the caller's buffer and hands it back, so a render
