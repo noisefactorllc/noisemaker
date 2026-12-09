@@ -35,7 +35,7 @@ const SIGNATURES = {
 const AUTOMATION_ARGUMENTS = {
     Oscillator: { oscType: 'type', min: 'min', max: 'max', speed: 'speed', offset: 'offset', seed: 'seed' },
     Midi: { channel: 'channel', mode: 'mode', cc: 'cc', nrpn: 'nrpn', zone: 'zone', members: 'members', min: 'min', max: 'max', sensitivity: 'sensitivity' },
-    Audio: { band: 'band', min: 'min', max: 'max' }
+    Audio: { band: 'band', min: 'min', max: 'max', channel: 'channel' }
 }
 
 /** An error in a random call, reported with the node it concerns. */

@@ -814,3 +814,39 @@ test('a save by a let\'s name writes _skip: false where the let skips the elemen
     delete allSteps(plainLet.plans).find(s => s.op === 'filter.tint').args._skip
     assert.doesNotMatch(unparse(plainLet), /_skip/)
 })
+
+test('audio(channel: ...) resolves seeded random calls deterministically and preserves other draw keys', () => {
+    const src = 'search synth\nseed 7\nnoise(scaleX: audio(audioBand.low, channel: randInt(1, 4))).write(o0)\nrender(o0)'
+    const first = compile(src)
+    assert.deepEqual(first.diagnostics, [])
+    const audioArg = allSteps(first.plans)[0].args.scaleX
+    assert.equal(audioArg.type, 'Audio')
+    assert.equal(audioArg._invalid, false)
+    assert.equal(Number.isInteger(audioArg.channel), true)
+    assert.ok(audioArg.channel >= 1 && audioArg.channel <= 4)
+
+    // Determinism for the same seed and variation across seeds.
+    const repeat = compile(src)
+    assert.deepEqual(repeat.diagnostics, [])
+    assert.equal(allSteps(repeat.plans)[0].args.scaleX.channel, audioArg.channel)
+    const seen = new Set()
+    for (let s = 1; s <= 12; s++) {
+        const c = compile(src.replace('seed 7', `seed ${s}`))
+        assert.deepEqual(c.diagnostics, [])
+        const arg = allSteps(c.plans)[0].args.scaleX
+        assert.equal(arg._invalid, false)
+        assert.ok(Number.isInteger(arg.channel) && arg.channel >= 1 && arg.channel <= 4)
+        seen.add(arg.channel)
+    }
+    assert.ok(seen.size > 1, 'audio(channel: randInt(1, 4)) must vary across seeds')
+
+    // pick() on channel and stability of existing min/max draw keys when channel is added.
+    const withoutChannel = compile('search synth\nseed 7\nnoise(scaleX: audio(audioBand.low, min: rand(0, 0.4), max: 1)).write(o0)\nrender(o0)')
+    const withChannel = compile('search synth\nseed 7\nnoise(scaleX: audio(audioBand.low, min: rand(0, 0.4), max: 1, channel: pick(1, 2))).write(o0)\nrender(o0)')
+    assert.deepEqual(withoutChannel.diagnostics, [])
+    assert.deepEqual(withChannel.diagnostics, [])
+    const withArg = allSteps(withChannel.plans)[0].args.scaleX
+    assert.equal(withArg._invalid, false)
+    assert.ok(withArg.channel === 1 || withArg.channel === 2)
+    assert.equal(withArg.min, allSteps(withoutChannel.plans)[0].args.scaleX.min)
+})
