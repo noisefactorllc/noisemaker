@@ -10,7 +10,7 @@ import { validate, registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerEffect } from '../src/runtime/registry.js'
 import { expand } from '../src/runtime/expander.js'
-import { Effect } from '../src/runtime/effect.js'
+import { Effect, groupGlobalsByCategory, getCategories } from '../src/runtime/effect.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import attractor from '../effects/points/attractor/definition.js'
 import pointsEmit from '../effects/render/pointsEmit/definition.js'
@@ -129,4 +129,53 @@ test('points/attractor, made with new Effect({...}), carries outputXyz, outputVe
     assert.equal(attractor.outputXyz, 'global_xyz')
     assert.equal(attractor.outputVel, 'global_vel')
     assert.equal(attractor.outputRgba, 'global_rgba')
+})
+
+test('new Effect(null) constructs a default Effect instance without throwing', () => {
+    const fromNull = new Effect(null)
+    assert.ok(fromNull instanceof Effect)
+    assert.deepEqual(fromNull.state, {})
+    assert.deepEqual(fromNull.uniforms, {})
+    const fromUndefined = new Effect(undefined)
+    assert.deepEqual(fromUndefined.state, {})
+    assert.deepEqual(fromUndefined.uniforms, {})
+})
+
+test('groupGlobalsByCategory and getCategories handle Object.prototype category names, null specs, and null options', () => {
+    const globals = {
+        a: { ui: { category: 'toString' } },
+        b: { ui: { category: 'constructor' } },
+        c: { ui: { category: 'valueOf' } },
+        d: { ui: { category: '__proto__' } },
+        e: { ui: { category: 'toString' } }
+    }
+    const grouped = groupGlobalsByCategory(globals)
+    for (const cat of ['toString', 'constructor', 'valueOf', '__proto__']) {
+        assert.equal(Object.hasOwn(grouped, cat), true, `expected own category '${cat}'`)
+    }
+    assert.deepEqual(Object.keys(grouped), ['toString', 'constructor', 'valueOf', '__proto__'])
+    assert.deepEqual(grouped.toString.map(([k]) => k), ['a', 'e'])
+    assert.deepEqual(grouped.constructor.map(([k]) => k), ['b'])
+    assert.deepEqual(grouped.valueOf.map(([k]) => k), ['c'])
+    assert.deepEqual(Object.getOwnPropertyDescriptor(grouped, '__proto__').value.map(([k]) => k), ['d'])
+    assert.deepEqual(getCategories(globals), ['toString', 'constructor', 'valueOf', '__proto__'])
+
+    const withNullSpecs = groupGlobalsByCategory({
+        x: null,
+        y: undefined,
+        hiddenOne: { ui: { hidden: true } },
+        noControl: { ui: { control: false } }
+    })
+    assert.deepEqual(Object.keys(withNullSpecs), ['general'])
+    assert.deepEqual(withNullSpecs.general.map(([k]) => k), ['x', 'y'])
+
+    const withHidden = groupGlobalsByCategory({
+        x: null,
+        hiddenOne: { ui: { hidden: true } }
+    }, { includeHidden: true })
+    assert.deepEqual(withHidden.general.map(([k]) => k), ['x', 'hiddenOne'])
+
+    const withNullOptions = groupGlobalsByCategory({ x: {} }, null)
+    assert.deepEqual(Object.keys(withNullOptions), ['general'])
+    assert.deepEqual(withNullOptions.general.map(([k]) => k), ['x'])
 })

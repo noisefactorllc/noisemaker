@@ -70,52 +70,54 @@ export class Effect {
         this.state = {}
         this.uniforms = {}
 
+        const cfg = config && typeof config === 'object' ? config : {}
+
         // Apply config properties
-        if (config.name) this.name = config.name
-        if (config.namespace) this.namespace = config.namespace
-        if (config.func) this.func = config.func
-        if (config.description) this.description = config.description
-        if (config.tags) this.tags = config.tags
-        if (config.globals) this.globals = config.globals
-        if (config.passes) this.passes = config.passes
-        if (config.textures) this.textures = config.textures
-        if (config.textures3d) this.textures3d = config.textures3d
-        if (config.shaders) this.shaders = config.shaders
-        if (config.externalTexture) this.externalTexture = config.externalTexture
-        if (config.externalMesh) this.externalMesh = config.externalMesh
-        if (config.builtinMeshes) this.builtinMeshes = config.builtinMeshes
+        if (cfg.name) this.name = cfg.name
+        if (cfg.namespace) this.namespace = cfg.namespace
+        if (cfg.func) this.func = cfg.func
+        if (cfg.description) this.description = cfg.description
+        if (cfg.tags) this.tags = cfg.tags
+        if (cfg.globals) this.globals = cfg.globals
+        if (cfg.passes) this.passes = cfg.passes
+        if (cfg.textures) this.textures = cfg.textures
+        if (cfg.textures3d) this.textures3d = cfg.textures3d
+        if (cfg.shaders) this.shaders = cfg.shaders
+        if (cfg.externalTexture) this.externalTexture = cfg.externalTexture
+        if (cfg.externalMesh) this.externalMesh = cfg.externalMesh
+        if (cfg.builtinMeshes) this.builtinMeshes = cfg.builtinMeshes
         // The textures an effect hands on to the next effect in its chain.
-        if (config.outputTex) this.outputTex = config.outputTex
-        if (config.outputTex3d) this.outputTex3d = config.outputTex3d
-        if (config.outputGeo) this.outputGeo = config.outputGeo
-        if (config.outputXyz) this.outputXyz = config.outputXyz
-        if (config.outputVel) this.outputVel = config.outputVel
-        if (config.outputRgba) this.outputRgba = config.outputRgba
-        if (config.cooperatingGroups) this.cooperatingGroups = config.cooperatingGroups
-        if (config.uniformLayout) this.uniformLayout = config.uniformLayout
-        if (config.uniformLayouts) this.uniformLayouts = config.uniformLayouts
-        if (config.paramAliases) this.paramAliases = config.paramAliases
-        if (config.openCategories) this.openCategories = config.openCategories
-        if (config.defaultProgram) this.defaultProgram = config.defaultProgram
-        if (config.hidden) this.hidden = true
-        if (config.deprecatedBy) this.deprecatedBy = config.deprecatedBy
-        if (config.tiling !== undefined) this.tiling = config.tiling
-        if (config.tilingReason !== undefined) this.tilingReason = config.tilingReason
-        if (config.samplingRadius !== undefined) this.samplingRadius = config.samplingRadius
-        if (config.loopLevel !== undefined) this.loopLevel = config.loopLevel
+        if (cfg.outputTex) this.outputTex = cfg.outputTex
+        if (cfg.outputTex3d) this.outputTex3d = cfg.outputTex3d
+        if (cfg.outputGeo) this.outputGeo = cfg.outputGeo
+        if (cfg.outputXyz) this.outputXyz = cfg.outputXyz
+        if (cfg.outputVel) this.outputVel = cfg.outputVel
+        if (cfg.outputRgba) this.outputRgba = cfg.outputRgba
+        if (cfg.cooperatingGroups) this.cooperatingGroups = cfg.cooperatingGroups
+        if (cfg.uniformLayout) this.uniformLayout = cfg.uniformLayout
+        if (cfg.uniformLayouts) this.uniformLayouts = cfg.uniformLayouts
+        if (cfg.paramAliases) this.paramAliases = cfg.paramAliases
+        if (cfg.openCategories) this.openCategories = cfg.openCategories
+        if (cfg.defaultProgram) this.defaultProgram = cfg.defaultProgram
+        if (cfg.hidden) this.hidden = true
+        if (cfg.deprecatedBy) this.deprecatedBy = cfg.deprecatedBy
+        if (cfg.tiling !== undefined) this.tiling = cfg.tiling
+        if (cfg.tilingReason !== undefined) this.tilingReason = cfg.tilingReason
+        if (cfg.samplingRadius !== undefined) this.samplingRadius = cfg.samplingRadius
+        if (cfg.loopLevel !== undefined) this.loopLevel = cfg.loopLevel
         // Whether the effect starts a chain, which the manifest reads when the
         // definition declares it. It is not enumerable, so the effect's own
         // keys, its schema and a clone of it are what they were before the
         // Effect kept it: the effects that declare it are the same effects.
-        if (typeof config.starter === 'boolean') {
-            Object.defineProperty(this, 'starter', { value: config.starter, writable: true, configurable: true, enumerable: false })
+        if (typeof cfg.starter === 'boolean') {
+            Object.defineProperty(this, 'starter', { value: cfg.starter, writable: true, configurable: true, enumerable: false })
         }
 
         // Allow lifecycle hooks via config
-        if (config.onInit) this._configOnInit = config.onInit
-        if (config.onUpdate) this._configOnUpdate = config.onUpdate
-        if (config.onDestroy) this._configOnDestroy = config.onDestroy
-        if (config.asyncInit) this._configAsyncInit = config.asyncInit
+        if (cfg.onInit) this._configOnInit = cfg.onInit
+        if (cfg.onUpdate) this._configOnUpdate = cfg.onUpdate
+        if (cfg.onDestroy) this._configOnDestroy = cfg.onDestroy
+        if (cfg.asyncInit) this._configAsyncInit = cfg.asyncInit
     }
 
     /**
@@ -179,19 +181,19 @@ export function getUniformCategory(spec) {
  * @returns {Object.<string, Array<[string, object]>>} Categorized globals
  */
 export function groupGlobalsByCategory(globals, options = {}) {
-    const { includeHidden = false } = options
-    const categories = {}
+    const { includeHidden = false } = options && typeof options === 'object' ? options : {}
+    const categories = Object.create(null)
     const categoryOrder = []
 
-    if (!globals) return categories
+    if (!globals || typeof globals !== 'object') return {}
 
     for (const [key, spec] of Object.entries(globals)) {
         // Skip hidden controls unless requested
-        if (!includeHidden && (spec.ui?.control === false || spec.ui?.hidden === true)) continue
+        if (!includeHidden && (spec?.ui?.control === false || spec?.ui?.hidden === true)) continue
 
         const category = getUniformCategory(spec)
 
-        if (!categories[category]) {
+        if (!Object.hasOwn(categories, category)) {
             categories[category] = []
             // Track order, but defer 'general' to the end
             if (category !== DEFAULT_CATEGORY) {
@@ -203,14 +205,19 @@ export function groupGlobalsByCategory(globals, options = {}) {
     }
 
     // Add 'general' at the beginning if it exists
-    if (categories[DEFAULT_CATEGORY]) {
+    if (Object.hasOwn(categories, DEFAULT_CATEGORY)) {
         categoryOrder.unshift(DEFAULT_CATEGORY)
     }
 
-    // Return ordered object
+    // Return ordered object using own-property definition so '__proto__' is a data property
     const ordered = {}
     for (const cat of categoryOrder) {
-        ordered[cat] = categories[cat]
+        Object.defineProperty(ordered, cat, {
+            value: categories[cat],
+            writable: true,
+            enumerable: true,
+            configurable: true
+        })
     }
 
     return ordered
