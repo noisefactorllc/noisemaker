@@ -1,6 +1,16 @@
 // shaders/src/scene/volume-node.js
 import { SceneNode, hasId } from './node.js'
 
+function formatIdSuffix(value) {
+  if (typeof value === 'string') return value
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    return 'unknown'
+  }
+}
+
 /**
  * A density volume placed in the scene graph.
  *
@@ -24,7 +34,7 @@ export class VolumeNode extends SceneNode {
       scale,
       id
     } = options && typeof options === 'object' ? options : {}
-    super({ id: hasId(id) ? id : `volume_${surface}`, position, rotation, scale })
+    super({ id: hasId(id) ? id : `volume_${formatIdSuffix(surface)}`, position, rotation, scale })
     this.surface = surface
     this.threshold = threshold
     this.mode = mode

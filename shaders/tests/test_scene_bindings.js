@@ -440,4 +440,23 @@ for (const selector of [
   assert.strictEqual(validTarget._dirty, true, 'valid binding marks target dirty')
 }
 
+// GAP-332: wide finite binding ranges never overflow max - min to NaN
+{
+  const wideTarget = { _position: [0, 0, 0], _dirty: false, _markDirty() { this._dirty = true } }
+  const wideOsc = { type: 'Oscillator', oscType: 2, min: 0, max: 1, speed: 1, offset: 0, seed: 1 }
+  const wideBindings = [{
+    target: wideTarget,
+    channel: 'position',
+    index: 0,
+    descriptor: wideOsc,
+    range: { min: -1e308, max: 1e308 }
+  }]
+  evaluateBindings(wideBindings, 0)
+  assert.ok(Number.isFinite(wideTarget._position[0]), `percentage 0 on wide range must stay finite, got ${wideTarget._position[0]}`)
+  assert.strictEqual(wideTarget._position[0], -1e308, 'percentage 0 maps to range.min on wide range')
+  evaluateBindings(wideBindings, 0.5)
+  assert.ok(Number.isFinite(wideTarget._position[0]), `percentage 0.5 on wide range must stay finite, got ${wideTarget._position[0]}`)
+  assert.strictEqual(wideTarget._position[0], 0, 'percentage 0.5 maps to midpoint on symmetric wide range')
+}
+
 console.log('Scene bindings tests passed')

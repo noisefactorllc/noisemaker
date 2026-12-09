@@ -1,6 +1,16 @@
 // shaders/src/scene/mesh-node.js
 import { SceneNode, hasId } from './node.js'
 
+function formatIdSuffix(value) {
+  if (typeof value === 'string') return value
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    return 'unknown'
+  }
+}
+
 export class MeshNode extends SceneNode {
   constructor(options = {}) {
     const {
@@ -13,7 +23,7 @@ export class MeshNode extends SceneNode {
       scale,
       id
     } = options && typeof options === 'object' ? options : {}
-    super({ id: hasId(id) ? id : `mesh_${meshType}`, position, rotation, scale })
+    super({ id: hasId(id) ? id : `mesh_${formatIdSuffix(meshType)}`, position, rotation, scale })
     this.meshType = meshType
     this.meshParams = meshParams
     this.materialId = material

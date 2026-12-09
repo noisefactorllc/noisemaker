@@ -595,4 +595,21 @@ scene(
   assert.deepStrictEqual(Array.from(outNull), Array.from(outDefault))
 }
 
+// GAP-332: MeshNode and VolumeNode format non-string default IDs safely without TypeError
+{
+  const nullProtoMesh = new MeshNode({ meshType: Object.create(null) })
+  assert.strictEqual(typeof nullProtoMesh.id, 'string')
+  assert.ok(nullProtoMesh.id.startsWith('mesh_'))
+
+  const symMesh = new MeshNode({ meshType: Symbol('box') })
+  assert.strictEqual(symMesh.id, 'mesh_Symbol(box)')
+
+  const nullProtoVol = new VolumeNode({ surface: Object.create(null) })
+  assert.strictEqual(typeof nullProtoVol.id, 'string')
+  assert.ok(nullProtoVol.id.startsWith('volume_'))
+
+  const symVol = new VolumeNode({ surface: Symbol('vol0') })
+  assert.strictEqual(symVol.id, 'volume_Symbol(vol0)')
+}
+
 console.log('Scene tree tests passed')

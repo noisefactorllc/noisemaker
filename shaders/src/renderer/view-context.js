@@ -76,6 +76,22 @@ function copyInto(out, values, length) {
     return out
 }
 
+function formatKey(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            const serialized = JSON.stringify(value)
+            if (typeof serialized === 'string') return serialized
+        } catch {
+            // Fall through to tag
+        }
+        return '[unformattable]'
+    }
+}
+
 /**
  * The view context: the one place a frame's view is worked out.
  *
@@ -140,6 +156,9 @@ export class ViewContext {
             for (const projection of PROJECTIONS) this._sets[backend][projection] = matrixSet()
         }
         this._clip = new Float32Array(4)
+        this._scratchView = mat4.create()
+        this._scratchGlPerspective = mat4.create()
+        this._scratchGlOrthographic = mat4.create()
         /** Whether a frame owner holds the context (hold()). */
         this.held = false
     }
@@ -211,19 +230,34 @@ export class ViewContext {
      * @returns {ViewContext} this
      */
     latch(width, height, tileRegion = null, camera = this.camera) {
-        this.camera = camera
         const state = programCameraState(camera)
-        this.width = width
-        this.height = height
-        this.tileRegion = tileRegion
-        this.renderScale = tileRegion?.renderScale ?? 1
         const tile = resolveTile(tileRegion, width, height)
-        this.tile = tile
         const frameAspect = typeof width === 'number' && typeof height === 'number' &&
             Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
             ? width / height
             : 1
-        this.aspect = tile ? tile.fullWidth / tile.fullHeight : frameAspect
+        const aspect = tile ? tile.fullWidth / tile.fullHeight : frameAspect
+        const renderScale = tileRegion?.renderScale ?? 1
+        const tanHalfFov = Math.tan(degToRad(state.fov) * 0.5)
+
+        // Compute view and projection matrices into scratch buffers before
+        // mutating `this` so any validation error leaves the last latch intact.
+        lookAtMatrix(this._scratchView, state.pos, state.target, state.up)
+        if (tile) {
+            tileFrustumMatrix(this._scratchGlPerspective, state.fov, state.near, state.far, tile)
+            tileOrthographicMatrix(this._scratchGlOrthographic, state.height, state.near, state.far, tile)
+        } else {
+            perspectiveMatrix(this._scratchGlPerspective, state.fov, frameAspect, state.near, state.far)
+            orthographicMatrix(this._scratchGlOrthographic, state.height, frameAspect, state.near, state.far)
+        }
+
+        this.camera = camera
+        this.width = width
+        this.height = height
+        this.tileRegion = tileRegion
+        this.renderScale = renderScale
+        this.tile = tile
+        this.aspect = aspect
         copyInto(this.position, state.pos, 3)
         copyInto(this.target, state.target, 3)
         copyInto(this.up, state.up, 3)
@@ -231,17 +265,12 @@ export class ViewContext {
         this.orthoHeight = state.height
         this.near = state.near
         this.far = state.far
-        this.tanHalfFov = Math.tan(degToRad(state.fov) * 0.5)
+        this.tanHalfFov = tanHalfFov
 
-        lookAtMatrix(this.viewMatrix, state.pos, state.target, state.up)
+        copyInto(this.viewMatrix, this._scratchView, 16)
         const gl = this._sets.webgl2
-        if (tile) {
-            tileFrustumMatrix(gl.perspective.projection, state.fov, state.near, state.far, tile)
-            tileOrthographicMatrix(gl.orthographic.projection, state.height, state.near, state.far, tile)
-        } else {
-            perspectiveMatrix(gl.perspective.projection, state.fov, frameAspect, state.near, state.far)
-            orthographicMatrix(gl.orthographic.projection, state.height, frameAspect, state.near, state.far)
-        }
+        copyInto(gl.perspective.projection, this._scratchGlPerspective, 16)
+        copyInto(gl.orthographic.projection, this._scratchGlOrthographic, 16)
         for (const projection of PROJECTIONS) {
             toWebGPUClip(copyInto(this._sets.webgpu[projection].projection, gl[projection].projection, 16))
             for (const backend of BACKENDS) {
@@ -261,9 +290,9 @@ export class ViewContext {
      * @returns {{projection: Float32Array, viewProjection: Float32Array, inverseViewProjection: Float32Array}}
      */
     matrices(backend = 'webgl2', projection = 'perspective') {
-        const backendSets = Object.hasOwn(this._sets, backend) ? this._sets[backend] : null
-        const set = backendSets && Object.hasOwn(backendSets, projection) ? backendSets[projection] : null
-        if (!set) throw new RangeError(`no view matrices for backend '${String(backend)}' and projection '${String(projection)}'`)
+        const backendSets = typeof backend === 'string' && Object.hasOwn(this._sets, backend) ? this._sets[backend] : null
+        const set = backendSets && typeof projection === 'string' && Object.hasOwn(backendSets, projection) ? backendSets[projection] : null
+        if (!set) throw new RangeError(`no view matrices for backend '${formatKey(backend)}' and projection '${formatKey(projection)}'`)
         return set
     }
 

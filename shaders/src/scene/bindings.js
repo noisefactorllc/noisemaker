@@ -53,7 +53,11 @@ function bindingValue(binding, normalizedTime, externalState, nowMs) {
     if (!binding.range || typeof binding.range !== 'object' || !Number.isFinite(binding.range.min) || !Number.isFinite(binding.range.max)) {
         return percentage
     }
-    return binding.range.min + percentage * (binding.range.max - binding.range.min)
+    const span = binding.range.max - binding.range.min
+    if (!Number.isFinite(span)) {
+        return binding.range.min * (1 - percentage) + binding.range.max * percentage
+    }
+    return binding.range.min + percentage * span
 }
 
 /**

@@ -731,4 +731,40 @@ struct Uniforms {
     assert.equal(backend.parseWgslStructByteLayout(realArray), null)
 })
 
+check('ViewContext.latch stays atomic on failed projection and matrices formats null-prototype keys (GAP-332)', () => {
+    const view = new ViewContext()
+    view.latch(640, 480)
+    const prevCamera = view.camera
+    const prevPosition = [...view.position]
+    const prevTarget = [...view.target]
+    const prevUp = [...view.up]
+    const prevFov = view.fov
+    const prevNear = view.near
+    const prevFar = view.far
+    const prevView = Array.from(view.viewMatrix)
+    const prevGlProj = Array.from(view.matrices('webgl2', 'perspective').projection)
+    const prevGpuProj = Array.from(view.matrices('webgpu', 'perspective').projection)
+
+    const badCam = {
+        _state: { pos: [1, 2, 3], target: [0, 0, 0], up: [0, 1, 0], fov: 90, height: 4, near: 10, far: 5 }
+    }
+    assert.throws(() => view.latch(100, 200, null, badCam), RangeError)
+    assert.equal(view.camera, prevCamera, 'failed latch must preserve previous camera reference')
+    assert.equal(view.width, 640, 'failed latch must preserve previous width')
+    assert.equal(view.height, 480, 'failed latch must preserve previous height')
+    assert.equal(view.fov, prevFov, 'failed latch must preserve previous fov')
+    assert.equal(view.near, prevNear, 'failed latch must preserve previous near')
+    assert.equal(view.far, prevFar, 'failed latch must preserve previous far')
+    assert.deepEqual(view.position, prevPosition, 'failed latch must preserve previous position')
+    assert.deepEqual(view.target, prevTarget, 'failed latch must preserve previous target')
+    assert.deepEqual(view.up, prevUp, 'failed latch must preserve previous up')
+    assert.deepEqual(Array.from(view.viewMatrix), prevView, 'failed latch must preserve previous viewMatrix')
+    assert.deepEqual(Array.from(view.matrices('webgl2', 'perspective').projection), prevGlProj, 'failed latch must preserve previous webgl2 projection')
+    assert.deepEqual(Array.from(view.matrices('webgpu', 'perspective').projection), prevGpuProj, 'failed latch must preserve previous webgpu projection')
+
+    assert.throws(() => view.matrices(Object.create(null), 'perspective'), RangeError)
+    assert.throws(() => view.matrices('webgl2', Object.create(null)), RangeError)
+    assert.throws(() => view.matrices(Symbol('backend'), Symbol('proj')), RangeError)
+})
+
 console.log(`view context: ${checks} checks passed`)
