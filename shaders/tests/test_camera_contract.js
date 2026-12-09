@@ -401,7 +401,23 @@ check('orthographic takes the vertical extent height, the horizontal from the as
 check('a projection needs a known projection, backend and output size', () => {
     const camera = defaultProgramCamera()
     const out = new Float32Array(16)
-    assert.throws(() => projectionMatrix(out, camera, { width: 0, height: 1 }), RangeError)
+    for (const badOutput of [
+        null,
+        undefined,
+        { width: 0, height: 1 },
+        { width: 1, height: 0 },
+        { width: -10, height: 10 },
+        { width: 10, height: -10 },
+        { width: Number.NaN, height: 100 },
+        { width: 100, height: Number.NaN },
+        { width: Number.POSITIVE_INFINITY, height: Number.POSITIVE_INFINITY },
+        { width: Number.POSITIVE_INFINITY, height: 100 },
+        { width: 100, height: Number.POSITIVE_INFINITY },
+        { width: Number.NEGATIVE_INFINITY, height: 100 },
+        { width: '100', height: 100 }
+    ]) {
+        assert.throws(() => projectionMatrix(out, camera, badOutput), RangeError, `output=${String(badOutput?.width)}x${String(badOutput?.height)}`)
+    }
     assert.throws(() => projectionMatrix(out, camera, { width: 1, height: 1 }, { projection: 'fisheye' }), RangeError)
     assert.throws(() => projectionMatrix(out, camera, { width: 1, height: 1 }, { backend: 'metal' }), RangeError)
 })

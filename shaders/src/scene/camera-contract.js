@@ -497,7 +497,7 @@ export function viewMatrix(out, camera) {
  * @returns {Float32Array} out
  */
 export function projectionMatrix(out, camera, output, { projection = 'perspective', backend = 'webgl2' } = {}) {
-    if (!(output?.width > 0 && output?.height > 0)) {
+    if (!(Number.isFinite(output?.width) && Number.isFinite(output?.height) && output.width > 0 && output.height > 0)) {
         throw new RangeError('the output must have a positive width and height')
     }
     const aspect = output.width / output.height

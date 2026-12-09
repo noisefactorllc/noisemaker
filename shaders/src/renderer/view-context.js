@@ -59,10 +59,10 @@ export function resolveTile(region, width, height) {
     if (!Array.isArray(fullResolution) || fullResolution.length !== 2) return null
     const [x, y] = offset
     const [fullWidth, fullHeight] = fullResolution
-    for (const value of [x, y, fullWidth, fullHeight]) {
+    for (const value of [x, y, width, height, fullWidth, fullHeight]) {
         if (typeof value !== 'number' || !Number.isFinite(value)) return null
     }
-    if (fullWidth <= 0 || fullHeight <= 0) return null
+    if (width <= 0 || height <= 0 || fullWidth <= 0 || fullHeight <= 0) return null
     if (x === 0 && y === 0 && fullWidth === width && fullHeight === height) return null
     return { x, y, width, height, fullWidth, fullHeight }
 }
@@ -257,8 +257,9 @@ export class ViewContext {
      * @returns {{projection: Float32Array, viewProjection: Float32Array, inverseViewProjection: Float32Array}}
      */
     matrices(backend = 'webgl2', projection = 'perspective') {
-        const set = this._sets[backend]?.[projection]
-        if (!set) throw new RangeError(`no view matrices for backend '${backend}' and projection '${projection}'`)
+        const backendSets = Object.hasOwn(this._sets, backend) ? this._sets[backend] : null
+        const set = backendSets && Object.hasOwn(backendSets, projection) ? backendSets[projection] : null
+        if (!set) throw new RangeError(`no view matrices for backend '${String(backend)}' and projection '${String(projection)}'`)
         return set
     }
 

@@ -260,8 +260,34 @@ check('a region that is the whole image, or a malformed one, is no tile', () => 
     assert.equal(resolveTile({ offset: [0, 0], fullResolution: [64, 64] }, 64, 64), null)
     assert.equal(resolveTile({ offset: [0, 0], fullResolution: [0, 64] }, 64, 64), null)
     assert.equal(resolveTile({ offset: [Number.NaN, 0], fullResolution: [128, 64] }, 64, 64), null)
+    const validRegion = { offset: [0, 0], fullResolution: [1024, 1024] }
+    for (const [w, h] of [
+        [0, 512],
+        [512, 0],
+        [-10, 512],
+        [512, -10],
+        [Number.NaN, 512],
+        [512, Number.NaN],
+        [Number.POSITIVE_INFINITY, 512],
+        [512, Number.NEGATIVE_INFINITY],
+        ['64', 512],
+        [512, undefined]
+    ]) {
+        assert.equal(resolveTile(validRegion, w, h), null, `invalid tile size (${String(w)}, ${String(h)})`)
+    }
     assert.deepEqual(resolveTile({ offset: [64, 0], fullResolution: [128, 64] }, 64, 64),
         { x: 64, y: 0, width: 64, height: 64, fullWidth: 128, fullHeight: 64 })
+})
+
+check('ViewContext.matrices rejects unknown and inherited Object.prototype keys', () => {
+    const view = new ViewContext().latch(128, 128)
+    assert.throws(() => view.matrices('metal', 'perspective'), RangeError)
+    assert.throws(() => view.matrices('webgl2', 'fisheye'), RangeError)
+    assert.throws(() => view.matrices('constructor', 'toString'), RangeError)
+    assert.throws(() => view.matrices('__proto__', 'toString'), RangeError)
+    assert.throws(() => view.matrices('webgl2', 'toString'), RangeError)
+    assert.throws(() => view.matrices('webgl2', 'constructor'), RangeError)
+    assert.throws(() => view.matrices('toString', 'perspective'), RangeError)
 })
 
 check('a tile takes the full image\'s aspect and the render scale of its region', () => {
