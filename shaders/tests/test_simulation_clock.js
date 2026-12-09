@@ -224,6 +224,67 @@ test('a change of loop duration with the same steps per loop also seeks', () => 
     assert.equal(after.discontinuity, false)
 })
 
+test('nextStepTime() wraps negative and positive times into [0, 1) and handles non-finite inputs', () => {
+    const clock = new SimulationClock(10)
+    assert.equal(clock.nextStepTime(-0.5), 301 / 600)
+    assert.equal(clock.nextStepTime(-0.01), 595 / 600)
+    assert.equal(clock.nextStepTime(-1 / 600), 0)
+    assert.equal(clock.nextStepTime(1.5), 301 / 600)
+    for (const bad of [NaN, Infinity, -Infinity, 1e308, undefined]) {
+        const t = clock.nextStepTime(bad)
+        assert.equal(Number.isFinite(t), true, `unanchored nextStepTime(${String(bad)}) must be finite`)
+        assert.ok(t >= 0 && t < 1, `unanchored nextStepTime(${String(bad)}) must be in [0, 1), got ${t}`)
+        assert.equal(t, 0)
+    }
+    clock.advance(0.5)
+    for (const bad of [NaN, Infinity, -Infinity, 1e308]) {
+        const t = clock.nextStepTime(bad)
+        assert.equal(t, 301 / 600, `anchored nextStepTime(${String(bad)}) advances from lastStep`)
+    }
+})
+
+test('advance() and seek() ignore non-finite timestamps without wedging the clock', () => {
+    // Non-finite before start leaves the clock unanchored so the first valid render starts normally.
+    const cold = new SimulationClock(10)
+    for (const bad of [NaN, Infinity, -Infinity, 1e308]) {
+        const res = cold.advance(bad)
+        assert.deepEqual(res, { steps: [], start: false, discontinuity: false, seek: false, edit: false, deltaTime: 0 })
+        assert.equal(cold.startPending, true)
+        assert.equal(cold.lastStep, null)
+    }
+    const started = cold.advance(0.1)
+    assert.equal(started.start, true)
+    assert.deepEqual(started.steps, [60])
+
+    // Non-finite after start leaves _lastTime, _lastStep, and pending edit/seek state intact.
+    cold.markEdit()
+    for (const bad of [NaN, Infinity, -Infinity, 1e308]) {
+        const res = cold.advance(bad)
+        assert.deepEqual(res, { steps: [], start: false, discontinuity: false, seek: false, edit: false, deltaTime: 0 })
+        assert.equal(cold.lastStep, 60)
+    }
+    const edited = cold.advance(0.1, { stopped: true })
+    assert.equal(edited.edit, true)
+    assert.deepEqual(edited.steps, [61])
+    assert.deepEqual(cold.advance(0.1 + 1 / 600).steps, [61])
+
+    // Non-finite seek() leaves _lastStep and subsequent advances intact.
+    for (const bad of [NaN, Infinity, -Infinity, 1e308]) {
+        cold.seek(bad)
+        assert.equal(cold.lastStep, 61)
+    }
+    assert.deepEqual(cold.advance(0.1 + 2 / 600).steps, [62])
+
+    // Non-finite advance() while seekPending stays pending until a finite render arrives.
+    cold.setLoopDuration(20)
+    assert.equal(cold.seekPending, true)
+    assert.deepEqual(cold.advance(NaN).steps, [])
+    assert.equal(cold.seekPending, true)
+    const sought = cold.advance(0.25)
+    assert.equal(sought.seek, true)
+    assert.equal(cold.lastStep, 300)
+})
+
 for (const { name, fn } of tests) {
     try {
         await fn()

@@ -121,7 +121,7 @@ export class SimulationClock {
      * @param {number} t - Loop time in [0, 1)
      */
     seek(t) {
-        if (!this._anchored) return
+        if (!this._anchored || !this._isUsableTime(t)) return
         this._seekPending = false
         this._loops = 0
         this._lastTime = t
@@ -146,7 +146,10 @@ export class SimulationClock {
      * @returns {number}
      */
     nextStepTime(fromTime) {
-        return ((this._gridStep(fromTime) + 1) % this._n) / this._n
+        if (!this._isUsableTime(fromTime)) {
+            return this.stepTime(this._anchored ? this._lastStep + 1 : 0)
+        }
+        return this.stepTime(this._gridStep(fromTime) + 1)
     }
 
     /**
@@ -160,9 +163,10 @@ export class SimulationClock {
      *   after a start or a seek.
      */
     advance(t, { stopped = true } = {}) {
+        const result = { steps: [], start: false, discontinuity: false, seek: false, edit: false, deltaTime: 0 }
+        if (!this._isUsableTime(t)) return result
         const edit = this._editPending
         this._editPending = false
-        const result = { steps: [], start: false, discontinuity: false, seek: false, edit: false, deltaTime: 0 }
 
         if (!this._anchored) {
             this._anchor(t)
@@ -221,6 +225,10 @@ export class SimulationClock {
      */
     stepTime(g) {
         return (((g % this._n) + this._n) % this._n) / this._n
+    }
+
+    _isUsableTime(t) {
+        return typeof t === 'number' && Number.isFinite(t) && Number.isFinite(this._gridStep(t))
     }
 
     _gridStep(t) {
