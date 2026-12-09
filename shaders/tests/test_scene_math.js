@@ -533,4 +533,38 @@ console.log('Scene math tests passed')
     Array.from(viewUp(new Float64Array(3), [0, 1e200, 0], [0, 0, 0], [0, 1e200, 0])),
     [0, 0, -1],
   )
+
+  // Projection validators format null-prototype, Symbol, and unformattable inputs in RangeError instead of throwing TypeError.
+  const np = Object.create(null)
+  const unformattable = Object.create(null)
+  Object.defineProperty(unformattable, Symbol.toStringTag, { get() { throw new Error('no tag') } })
+  const baseTile = { x: 0, y: 0, width: 1, height: 1, fullWidth: 1, fullHeight: 1 }
+
+  for (const [bad, pattern] of [
+    [np, /\[object Object\]/],
+    [Symbol('p'), /Symbol\(p\)/],
+    [unformattable, /\[unformattable\]/],
+  ]) {
+    const out = new Float32Array(16)
+    const calls = [
+      () => perspectiveMatrix(out, bad, 1, 0.1, 100),
+      () => perspectiveMatrix(out, 60, bad, 0.1, 100),
+      () => perspectiveMatrix(out, 60, 1, bad, 100),
+      () => perspectiveMatrix(out, 60, 1, 0.1, bad),
+      () => orthographicMatrix(out, bad, 1, 0.1, 100),
+      () => orthographicMatrix(out, 10, bad, 0.1, 100),
+      () => orthographicMatrix(out, 10, 1, bad, 100),
+      () => orthographicMatrix(out, 10, 1, 0.1, bad),
+      () => tileFrustumMatrix(out, bad, 0.1, 100, baseTile),
+      () => tileFrustumMatrix(out, 60, 0.1, 100, { ...baseTile, x: bad }),
+      () => tileFrustumMatrix(out, 60, 0.1, 100, { ...baseTile, y: bad }),
+      () => tileFrustumMatrix(out, 60, 0.1, 100, { ...baseTile, width: bad }),
+      () => tileOrthographicMatrix(out, bad, 0.1, 100, baseTile),
+      () => tileOrthographicMatrix(out, 10, 0.1, 100, { ...baseTile, x: bad }),
+      () => tileOrthographicMatrix(out, 10, 0.1, 100, { ...baseTile, fullHeight: bad }),
+    ]
+    for (const fn of calls) {
+      assert.throws(fn, (err) => err instanceof RangeError && pattern.test(err.message))
+    }
+  }
 }

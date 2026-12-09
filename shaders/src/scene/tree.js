@@ -6,10 +6,23 @@ import { MeshNode } from './mesh-node.js'
 import { VolumeNode } from './volume-node.js'
 import { SURFACE } from '../stability.js'
 
+function formatValue(value) {
+  if (typeof value === 'string') return value
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable]'
+    }
+  }
+}
+
 /** A scene tree builds only the node types the stability registry lists. */
 function assertNodeType(type) {
-  if (!Object.hasOwn(SURFACE.nodeTypes, type)) {
-    throw new Error(`Unknown scene node type '${type}'`)
+  if (typeof type !== 'string' || !Object.hasOwn(SURFACE.nodeTypes, type)) {
+    throw new Error(`Unknown scene node type '${formatValue(type)}'`)
   }
 }
 
@@ -32,7 +45,7 @@ function programCameraFromIR(camera) {
   }
   for (const [from, to] of [['position', 'pos'], ['target', 'target'], ['up', 'up']]) {
     const v = src[from]
-    if (Array.isArray(v) || ArrayBuffer.isView(v)) fields[to] = [...v]
+    if (Array.isArray(v) || (ArrayBuffer.isView(v) && !(v instanceof DataView))) fields[to] = [...v]
   }
   if (fields.pos.length >= 3 && fields.target.length >= 3 &&
       [0, 1, 2].every(i => Math.fround(fields.pos[i]) === Math.fround(fields.target[i]))) {
@@ -124,7 +137,7 @@ export class SceneTree {
         if (!nodes[i] || !Array.isArray(desc?.children)) return
         for (const childIdx of desc.children) {
           if (!Number.isInteger(childIdx) || childIdx < 0 || childIdx >= nodes.length || !nodes[childIdx]) {
-            throw new RangeError(`SceneTree.fromIR child index ${childIdx} out of bounds for ${nodes.length} nodes`)
+            throw new RangeError(`SceneTree.fromIR child index ${formatValue(childIdx)} out of bounds for ${nodes.length} nodes`)
           }
           nodes[i].addChild(nodes[childIdx])
         }

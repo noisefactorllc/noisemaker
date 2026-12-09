@@ -593,6 +593,36 @@ scene(
   const outNull = projectionMatrix(new Float32Array(16), new ProgramCamera(), { width: 100, height: 100 }, null)
   const outDefault = projectionMatrix(new Float32Array(16), new ProgramCamera(), { width: 100, height: 100 })
   assert.deepStrictEqual(Array.from(outNull), Array.from(outDefault))
+
+  // SceneTree.fromIR ignores DataView camera vectors without throwing and keeps TypedArray vectors working
+  const dv = new DataView(new ArrayBuffer(12))
+  const dvTree = SceneTree.fromIR({ camera: { position: dv, target: dv, up: dv } })
+  assert.deepStrictEqual(dvTree.camera.pos, [0, 0, 5])
+  assert.deepStrictEqual(dvTree.camera.target, [0, 0, 0])
+  assert.deepStrictEqual(dvTree.camera.up, [0, 1, 0])
+
+  const taTree = SceneTree.fromIR({ camera: { position: new Float32Array([1, 2, 3]) } })
+  assert.deepStrictEqual(taTree.camera.pos, [1, 2, 3])
+
+  // SceneTree.fromIR formats Symbol, null-prototype, and unformattable node types and child indices cleanly
+  const nullProto = Object.create(null)
+  const unformattable = Object.create(null)
+  Object.defineProperty(unformattable, Symbol.toStringTag, { get() { throw new Error('no tag') } })
+
+  for (const [bad, pattern] of [
+    [Symbol('x'), /Symbol\(x\)/],
+    [nullProto, /\[object Object\]/],
+    [unformattable, /\[unformattable\]/],
+  ]) {
+    assert.throws(
+      () => SceneTree.fromIR({ nodes: [{ type: bad }] }),
+      (err) => err instanceof Error && !(err instanceof TypeError) && /Unknown scene node type/.test(err.message) && pattern.test(err.message)
+    )
+    assert.throws(
+      () => SceneTree.fromIR({ nodes: [{ type: 'group', children: [bad] }] }),
+      (err) => err instanceof RangeError && /child index/.test(err.message) && pattern.test(err.message)
+    )
+  }
 }
 
 // GAP-332: MeshNode and VolumeNode format non-string default IDs safely without TypeError

@@ -176,15 +176,28 @@ export function lookAtMatrix(out, eye, center, up) {
   return out
 }
 
+function formatValue(value) {
+  if (typeof value === 'string') return value
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable]'
+    }
+  }
+}
+
 function assertPositiveFinite(value, label) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    throw new RangeError(`${label} must be a positive finite number, got ${String(value)}`)
+    throw new RangeError(`${label} must be a positive finite number, got ${formatValue(value)}`)
   }
 }
 
 function assertPerspectiveFov(fovDeg) {
   if (typeof fovDeg !== 'number' || !Number.isFinite(fovDeg) || fovDeg <= 0 || fovDeg >= 180) {
-    throw new RangeError(`fovDeg must be a finite number strictly between 0 and 180, got ${String(fovDeg)}`)
+    throw new RangeError(`fovDeg must be a finite number strictly between 0 and 180, got ${formatValue(fovDeg)}`)
   }
   const f = 1 / Math.tan(degToRad(fovDeg) / 2)
   if (!Number.isFinite(f)) {
@@ -196,16 +209,16 @@ function assertPerspectivePlanes(near, far, allowInfiniteFar) {
   assertPositiveFinite(near, 'near')
   if (allowInfiniteFar && (far === null || far === undefined || far === Infinity)) return
   if (typeof far !== 'number' || !Number.isFinite(far) || far <= near) {
-    throw new RangeError(`far (${String(far)}) must be a finite number greater than near (${near})`)
+    throw new RangeError(`far (${formatValue(far)}) must be a finite number greater than near (${near})`)
   }
 }
 
 function assertOrthoPlanes(near, far) {
   if (typeof near !== 'number' || !Number.isFinite(near)) {
-    throw new RangeError(`near must be a finite number, got ${String(near)}`)
+    throw new RangeError(`near must be a finite number, got ${formatValue(near)}`)
   }
   if (typeof far !== 'number' || !Number.isFinite(far)) {
-    throw new RangeError(`far must be a finite number, got ${String(far)}`)
+    throw new RangeError(`far must be a finite number, got ${formatValue(far)}`)
   }
   if (far === near || !Number.isFinite(far - near)) {
     throw new RangeError(`far (${far}) and near (${near}) must be distinct with finite span`)
@@ -217,10 +230,10 @@ function assertTileRect(tile) {
     throw new RangeError('tile must be an object with finite offset and positive dimensions')
   }
   if (typeof tile.x !== 'number' || !Number.isFinite(tile.x)) {
-    throw new RangeError(`tile.x must be a finite number, got ${String(tile.x)}`)
+    throw new RangeError(`tile.x must be a finite number, got ${formatValue(tile.x)}`)
   }
   if (typeof tile.y !== 'number' || !Number.isFinite(tile.y)) {
-    throw new RangeError(`tile.y must be a finite number, got ${String(tile.y)}`)
+    throw new RangeError(`tile.y must be a finite number, got ${formatValue(tile.y)}`)
   }
   assertPositiveFinite(tile.width, 'tile.width')
   assertPositiveFinite(tile.height, 'tile.height')
