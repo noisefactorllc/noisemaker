@@ -60,7 +60,9 @@ export function parseShadersPragma(version) {
  *   - a Map or plain object keyed by exact version string (or `'*'` fallback)
  * Otherwise resolves to `${origin}/${version}` on the CDN (`https://shaders.noisedeck.app`).
  */
-export function resolveShadersPragmaSource(version, { legacyShadersOrigin, legacyShadersProvider } = {}) {
+export function resolveShadersPragmaSource(version, options = {}) {
+    const { legacyShadersOrigin, legacyShadersProvider } =
+        options && typeof options === 'object' ? options : {}
     const parsed = parseShadersPragma(version)
     let supplied = null
     if (typeof legacyShadersProvider === 'function') {
@@ -98,7 +100,10 @@ export function resolveShadersPragmaSource(version, { legacyShadersOrigin, legac
         }
     }
 
-    const origin = (legacyShadersOrigin || DEFAULT_SHADERS_CDN_ORIGIN).replace(/\/+$/, '')
+    const rawOrigin = typeof legacyShadersOrigin === 'string' && legacyShadersOrigin.trim()
+        ? legacyShadersOrigin.trim()
+        : DEFAULT_SHADERS_CDN_ORIGIN
+    const origin = rawOrigin.replace(/\/+$/, '')
     const baseUrl = `${origin}/${version}`
     return {
         ...parsed,
@@ -204,7 +209,8 @@ function normalizeBundledBaseHooks(instance) {
  * optionally exposing user-registered Portable effects (`user.*`) without
  * mutating 2.x's global registries.
  */
-export function withLegacyEdition(edition, fn, { userEffects = null } = {}) {
+export function withLegacyEdition(edition, fn, options = {}) {
+    const { userEffects = null } = options && typeof options === 'object' ? options : {}
     const addedUserKeys = []
     const addedUserOps = []
     const addedUserStarters = []
@@ -232,25 +238,32 @@ export function withLegacyEdition(edition, fn, { userEffects = null } = {}) {
             }
             const opKey = `user.${func}`
             if (!(opKey in edition.ops)) {
+                const userArgs = []
+                const userGlobals = inst.globals && typeof inst.globals === 'object'
+                    ? Object.entries(inst.globals)
+                    : []
+                for (const [name, spec] of userGlobals) {
+                    if (!spec || typeof spec !== 'object') continue
+                    let enumPath = spec.enum || spec.enumPath
+                    const hasChoices = spec.choices && typeof spec.choices === 'object' && !Array.isArray(spec.choices)
+                    if (hasChoices && !enumPath) enumPath = `user.${func}.${name}`
+                    userArgs.push({
+                        name,
+                        type: spec.type === 'vec4' ? 'color' : spec.type,
+                        default: spec.default,
+                        min: spec.min,
+                        max: spec.max,
+                        step: spec.step,
+                        uniform: spec.uniform,
+                        choices: hasChoices ? spec.choices : undefined,
+                        enum: enumPath,
+                        enumPath,
+                        ...(spec.inheritsSeed && { inheritsSeed: true }),
+                    })
+                }
                 edition.ops[opKey] = {
                     name: func,
-                    args: Object.entries(inst.globals || {}).map(([name, spec]) => {
-                        let enumPath = spec.enum || spec.enumPath
-                        if (spec.choices && !enumPath) enumPath = `user.${func}.${name}`
-                        return {
-                            name,
-                            type: spec.type === 'vec4' ? 'color' : spec.type,
-                            default: spec.default,
-                            min: spec.min,
-                            max: spec.max,
-                            step: spec.step,
-                            uniform: spec.uniform,
-                            choices: spec.choices,
-                            enum: enumPath,
-                            enumPath,
-                            ...(spec.inheritsSeed && { inheritsSeed: true }),
-                        }
-                    }),
+                    args: userArgs,
                 }
                 addedUserOps.push(opKey)
             }
@@ -312,7 +325,7 @@ function sanitizeLegacyEnumName(name) {
 export function registerLegacyEffectInEdition(edition, effect) {
     const { namespace, name: effectName, instance } = effect
     normalizeBundledBaseHooks(instance)
-    const choicesToRegister = {}
+    const choicesToRegister = Object.create(null)
 
     withLegacyEdition(edition, () => {
         const func = instance.func || effectName
@@ -321,13 +334,19 @@ export function registerLegacyEffectInEdition(edition, effect) {
         registerEffect(`${namespace}/${effectName}`, instance)
         registerEffect(`${namespace}.${effectName}`, instance)
 
-        const args = Object.entries(instance.globals || {}).map(([key, spec]) => {
+        const args = []
+        const globalEntries = instance.globals && typeof instance.globals === 'object'
+            ? Object.entries(instance.globals)
+            : []
+        for (const [key, spec] of globalEntries) {
+            if (!spec || typeof spec !== 'object') continue
             let enumPath = spec.enum || spec.enumPath
-            if (spec.choices && !enumPath) {
+            const hasChoices = spec.choices && typeof spec.choices === 'object' && !Array.isArray(spec.choices)
+            if (hasChoices && !enumPath) {
                 enumPath = `${namespace}.${func}.${key}`
-                if (!choicesToRegister[namespace]) choicesToRegister[namespace] = {}
-                if (!choicesToRegister[namespace][func]) choicesToRegister[namespace][func] = {}
-                const enumObj = {}
+                if (!Object.hasOwn(choicesToRegister, namespace)) choicesToRegister[namespace] = Object.create(null)
+                if (!Object.hasOwn(choicesToRegister[namespace], func)) choicesToRegister[namespace][func] = Object.create(null)
+                const enumObj = Object.create(null)
                 for (const [choiceName, choiceVal] of Object.entries(spec.choices)) {
                     if (choiceName.endsWith(':')) continue
                     enumObj[choiceName] = { type: 'Number', value: choiceVal }
@@ -346,7 +365,7 @@ export function registerLegacyEffectInEdition(edition, effect) {
                 max: spec.max,
                 step: spec.step,
                 uniform: spec.uniform,
-                choices: spec.choices,
+                choices: hasChoices ? spec.choices : undefined,
                 enum: enumPath,
                 enumPath,
             }
@@ -356,8 +375,8 @@ export function registerLegacyEffectInEdition(edition, effect) {
             if (spec.randChance !== undefined) argSpec.randChance = spec.randChance
             if (spec.randChoices !== undefined) argSpec.randChoices = spec.randChoices
             if (spec.inheritsSeed) argSpec.inheritsSeed = true
-            return argSpec
-        })
+            args.push(argSpec)
+        }
 
         const opSpec = { name: func, args }
         registerOp(`${namespace}.${func}`, opSpec)

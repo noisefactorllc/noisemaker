@@ -727,5 +727,72 @@ test('legacy 1.x edition enum store starts from standard language enums without 
     assert.equal(edition.enumStore.frozen.synth?.twoXOnlyEffect, undefined, '2.x effect choices must not leak into 1.x edition enum store')
 })
 
+test('resolveShadersPragmaSource, withLegacyEdition, and registerLegacyEffectInEdition guard null options/specs and prototype keys (GAP-247)', async () => {
+    const { createLegacyEdition, withLegacyEdition, registerLegacyEffectInEdition } = await import('../src/runtime/shaders-pragma.js')
+
+    const nullOpts = resolveShadersPragmaSource('1.0', null)
+    assert.equal(nullOpts.kind, 'cdn')
+    assert.equal(nullOpts.baseUrl, `${DEFAULT_SHADERS_CDN_ORIGIN}/1.0`)
+
+    const numOrigin = resolveShadersPragmaSource('1.0', { legacyShadersOrigin: 123 })
+    assert.equal(numOrigin.kind, 'cdn')
+    assert.equal(numOrigin.baseUrl, `${DEFAULT_SHADERS_CDN_ORIGIN}/1.0`)
+
+    const blankOrigin = resolveShadersPragmaSource('1.0', { legacyShadersOrigin: '   ' })
+    assert.equal(blankOrigin.baseUrl, `${DEFAULT_SHADERS_CDN_ORIGIN}/1.0`)
+
+    const ed = createLegacyEdition('1.0', null)
+    assert.equal(withLegacyEdition(ed, () => 42, null), 42)
+
+    const userEffectsWithNullSpec = new Map([
+        ['user/bad', {
+            name: 'bad',
+            instance: {
+                func: 'bad',
+                globals: {
+                    badSpec: null,
+                    goodSpec: { type: 'float', default: 1 },
+                },
+            },
+        }],
+    ])
+    assert.equal(withLegacyEdition(ed, () => 'ok', { userEffects: userEffectsWithNullSpec }), 'ok')
+
+    const hadToStringFoo = Object.hasOwn(Object.prototype.toString, 'foo')
+    const hadObjectMode = Object.hasOwn(Object, 'mode')
+    try {
+        registerLegacyEffectInEdition(ed, {
+            namespace: 'toString',
+            name: 'foo',
+            instance: {
+                func: 'foo',
+                globals: {
+                    mode: { type: 'int', default: 0, choices: { a: 0, b: 1, toString: 2 } },
+                    nullSpec: null,
+                    nonObjChoices: { type: 'int', default: 0, choices: 42 },
+                },
+            },
+        })
+        assert.equal(Object.hasOwn(Object.prototype.toString, 'foo'), hadToStringFoo, 'must not mutate Object.prototype.toString')
+        assert.equal(ed.enumStore.frozen.toString?.foo?.mode?.a?.value, 0)
+        assert.equal(ed.enumStore.frozen.toString?.foo?.mode?.toString?.value, 2)
+
+        registerLegacyEffectInEdition(ed, {
+            namespace: 'ns',
+            name: 'constructor',
+            instance: {
+                func: 'constructor',
+                globals: {
+                    mode: { type: 'int', default: 0, choices: { a: 0 } },
+                },
+            },
+        })
+        assert.equal(Object.hasOwn(Object, 'mode'), hadObjectMode, 'must not mutate global Object')
+    } finally {
+        if (!hadToStringFoo && Object.hasOwn(Object.prototype.toString, 'foo')) delete Object.prototype.toString.foo
+        if (!hadObjectMode && Object.hasOwn(Object, 'mode')) delete Object.mode
+    }
+})
+
 // Keep import referenced even if no test adds a global effect directly.
 assert.equal(typeof registerEffect, 'function')
