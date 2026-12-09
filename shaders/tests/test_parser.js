@@ -563,3 +563,34 @@ test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
         process.exitCode = 1
     }
 }
+
+{
+    try {
+        const nullProto = Object.create(null)
+        const malformedStreams = [
+            [{ type: 'SEARCH', lexeme: 'search', line: 1, col: 1 }, { type: 'IDENT', lexeme: Symbol('ns'), line: 1, col: 8 }],
+            [{ type: 'SEARCH', lexeme: 'search', line: 1, col: 1 }, { type: 'IDENT', lexeme: nullProto, line: 1, col: 8 }],
+            [{ type: 'IDENT', lexeme: 'foo', line: Symbol('l'), col: 1 }],
+            [{ type: 'IDENT', lexeme: 'foo', line: 1, col: nullProto }],
+            [{ type: 'IDENT', line: 1, col: 1 }],
+            [{ type: 'EOF', lexeme: Symbol('eof'), line: 1, col: 1 }]
+        ]
+        for (const stream of malformedStreams) {
+            let caught = null
+            try {
+                parse(stream)
+            } catch (err) {
+                caught = err
+            }
+            if (!(caught instanceof SyntaxError) || caught.diagnostic?.code !== 'P001') {
+                throw new Error(`Expected P001 SyntaxError for malformed token fields, got ${caught?.constructor?.name}: ${caught?.message}`)
+            }
+        }
+        console.log('PASS: parse() rejects non-string lexemes and non-number line/col with P001 SyntaxError (GAP-351)')
+    } catch (e) {
+        failed++
+        console.error('FAIL: parse() rejects non-string lexemes and non-number line/col with P001 SyntaxError (GAP-351)')
+        console.error(e)
+        process.exitCode = 1
+    }
+}

@@ -546,6 +546,52 @@ function assertSameFloats(actual, expected, label) {
   assert.equal(partialGeo.triangleCount, 1, 'triangleCount floors incomplete trailing indices')
 }
 
+// GAP-351: Geometry validates attribute buffers as numeric Array or TypedArray instead of silently allocating from numbers/strings or crashing on Symbol/BigInt/DataView
+{
+  const badBuffers = [
+    100,
+    '123',
+    Symbol('buf'),
+    new DataView(new ArrayBuffer(12)),
+    new BigInt64Array(3),
+    new BigUint64Array(3),
+    {},
+    Object.create(null)
+  ]
+  for (const bad of badBuffers) {
+    assert.throws(
+      () => new Geometry({ positions: bad }),
+      { name: 'TypeError', message: /positions/ },
+      'Geometry must reject invalid positions buffer with TypeError'
+    )
+    assert.throws(
+      () => new Geometry({ positions: [0, 0, 0], normals: bad }),
+      { name: 'TypeError', message: /normals/ },
+      'Geometry must reject invalid normals buffer with TypeError'
+    )
+    assert.throws(
+      () => new Geometry({ positions: [0, 0, 0], uvs: bad }),
+      { name: 'TypeError', message: /uvs/ },
+      'Geometry must reject invalid uvs buffer with TypeError'
+    )
+    assert.throws(
+      () => new Geometry({ positions: [0, 0, 0], indices: bad }),
+      { name: 'TypeError', message: /indices/ },
+      'Geometry must reject invalid indices buffer with TypeError'
+    )
+  }
+
+  // Valid numeric TypedArrays (Float64Array, Int16Array, Uint16Array) still construct cleanly
+  const typedGeo = new Geometry({
+    positions: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    normals: new Float64Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    uvs: new Float64Array([0, 0, 1, 0, 0, 1]),
+    indices: new Uint16Array([0, 1, 2])
+  })
+  assert.strictEqual(typedGeo.vertexCount, 3)
+  assert.strictEqual(typedGeo.triangleCount, 1)
+}
+
 /** Encode an ArrayBuffer as the base64 data: URI a JSON glTF embeds. */
 function dataURI(buffer) {
   const bytes = new Uint8Array(buffer)

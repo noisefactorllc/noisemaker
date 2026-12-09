@@ -26,8 +26,37 @@ export function meshTextureSize(vertexCount) {
   return { texWidth, texHeight }
 }
 
-function padFloat32Attribute(input, expectedLength) {
-  if (!input?.length) return new Float32Array(expectedLength)
+function isNumericArray(value) {
+  return Array.isArray(value) || (
+    ArrayBuffer.isView(value) &&
+    !(value instanceof DataView) &&
+    !(value instanceof BigInt64Array) &&
+    !(value instanceof BigUint64Array)
+  )
+}
+
+function toFloat32Attribute(input, label) {
+  if (input === undefined || input === null) return new Float32Array(0)
+  if (!isNumericArray(input)) {
+    throw new TypeError(`Geometry ${label} must be a numeric Array or TypedArray`)
+  }
+  return input instanceof Float32Array ? input : new Float32Array(input)
+}
+
+function toUint32Attribute(input, label) {
+  if (input === undefined || input === null) return new Uint32Array(0)
+  if (!isNumericArray(input)) {
+    throw new TypeError(`Geometry ${label} must be a numeric Array or TypedArray`)
+  }
+  return input instanceof Uint32Array ? input : new Uint32Array(input)
+}
+
+function padFloat32Attribute(input, expectedLength, label) {
+  if (input === undefined || input === null) return new Float32Array(expectedLength)
+  if (!isNumericArray(input)) {
+    throw new TypeError(`Geometry ${label} must be a numeric Array or TypedArray`)
+  }
+  if (!input.length) return new Float32Array(expectedLength)
   const src = input instanceof Float32Array ? input : new Float32Array(input)
   if (src.length >= expectedLength) return src
   const padded = new Float32Array(expectedLength)
@@ -47,11 +76,11 @@ export class Geometry {
    */
   constructor(attrs = {}) {
     const { positions, normals, uvs, indices } = attrs && typeof attrs === 'object' ? attrs : {}
-    this.positions = positions ? (positions instanceof Float32Array ? positions : new Float32Array(positions)) : new Float32Array(0)
+    this.positions = toFloat32Attribute(positions, 'positions')
     const vertexCount = Math.floor(this.positions.length / 3)
-    this.normals = padFloat32Attribute(normals, vertexCount * 3)
-    this.uvs = padFloat32Attribute(uvs, vertexCount * 2)
-    this.indices = indices ? (indices instanceof Uint32Array ? indices : new Uint32Array(indices)) : new Uint32Array(0)
+    this.normals = padFloat32Attribute(normals, vertexCount * 3, 'normals')
+    this.uvs = padFloat32Attribute(uvs, vertexCount * 2, 'uvs')
+    this.indices = toUint32Attribute(indices, 'indices')
   }
 
   get vertexCount() {

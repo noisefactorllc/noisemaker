@@ -92,7 +92,10 @@ function defineOwnProp(obj, key, value) {
 }
 
 function ownProp(obj, key) {
-    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+    return (typeof key === 'string' || typeof key === 'number') &&
+        obj && typeof obj === 'object' && Object.hasOwn(obj, key)
+        ? obj[key]
+        : undefined
 }
 
 const SYNTHETIC_EOF = Object.freeze({ type: 'EOF', lexeme: '', line: 1, col: 1 })
@@ -151,7 +154,15 @@ export function parse(tokens, options = {}) {
     }
     for (let i = 0; i < tokens.length; i++) {
         const tok = tokens[i]
-        if (!tok || typeof tok !== 'object' || typeof tok.type !== 'string') {
+        const validLexeme = tok && typeof tok === 'object' && (
+            tok.type === 'EOF'
+                ? (tok.lexeme === undefined || typeof tok.lexeme === 'string')
+                : typeof tok.lexeme === 'string'
+        )
+        const validLoc = tok && typeof tok === 'object' &&
+            (tok.line === undefined || typeof tok.line === 'number') &&
+            (tok.col === undefined || typeof tok.col === 'number')
+        if (!tok || typeof tok !== 'object' || typeof tok.type !== 'string' || !validLexeme || !validLoc) {
             throw parserError('P001', `Invalid token at index ${i}`, null)
         }
     }
