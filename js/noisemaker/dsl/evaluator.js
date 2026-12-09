@@ -1,5 +1,45 @@
 import { defaultContext } from './builtins.js'
 
+const MAX_ARRAY_REPEAT_LENGTH = 1_000_000
+
+function hasOwn(obj, key) {
+  return obj != null && Object.hasOwn(obj, key)
+}
+
+function defineOwnDataProperty(target, key, value) {
+  Object.defineProperty(target, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  })
+}
+
+function repeatArray(arr, count) {
+  if (!Number.isFinite(count) || !Number.isInteger(count) || count < 0) {
+    throw new RangeError(`Array repeat count must be a non-negative finite integer, received ${count}`)
+  }
+  if (count === 0 || arr.length === 0) return []
+  if (count * arr.length > MAX_ARRAY_REPEAT_LENGTH) {
+    throw new RangeError(`Array repeat result length ${count * arr.length} exceeds maximum ${MAX_ARRAY_REPEAT_LENGTH}`)
+  }
+  const out = []
+  for (let i = 0; i < count; i++) out.push(...arr)
+  return out
+}
+
+function readSurfaceProperty(surface, prop) {
+  if (surface == null) return undefined
+  if (Object.hasOwn(surface, prop)) return surface[prop]
+  const val = surface[prop]
+  if (prop === '__proto__') {
+    return val === Object.getPrototypeOf(surface) ? undefined : val
+  }
+  return Object.hasOwn(Object.prototype, prop) && val === Object.prototype[prop]
+    ? undefined
+    : val
+}
+
 function evalNode(node, ctx) {
   switch (node.type) {
     case 'NumberLiteral':
@@ -12,29 +52,37 @@ function evalNode(node, ctx) {
       return null
     case 'Identifier': {
       const name = node.name
-      if (ctx.operations[name]) return ctx.operations[name]
-      if (ctx.surfaces[name]) return ctx.surfaces[name]
-      if (ctx.enums && ctx.enums[name]) return ctx.enums[name]
+      if (hasOwn(ctx.operations, name) && ctx.operations[name]) return ctx.operations[name]
+      if (hasOwn(ctx.surfaces, name) && ctx.surfaces[name]) return ctx.surfaces[name]
+      if (hasOwn(ctx.enums, name) && ctx.enums[name]) return ctx.enums[name]
       return name
     }
     case 'MemberExpr': {
       const prop = node.property.name
-      if (node.object.type === 'Identifier' && ctx.enumMethods) {
+      if (node.object.type === 'Identifier') {
         const objName = node.object.name
-        const methods = ctx.enumMethods[objName]
-        if (methods && methods[prop]) {
-          return methods[prop]
+        if (hasOwn(ctx.enumMethods, objName)) {
+          const methods = ctx.enumMethods[objName]
+          if (hasOwn(methods, prop) && methods[prop]) {
+            return methods[prop]
+          }
+        }
+        if (hasOwn(ctx.surfaces, objName)) {
+          return readSurfaceProperty(ctx.surfaces[objName], prop)
         }
       }
       const objVal = evalNode(node.object, ctx)
-      return objVal?.[prop]
+      if (objVal !== null && (typeof objVal === 'object' || typeof objVal === 'function')) {
+        return Object.hasOwn(objVal, prop) ? objVal[prop] : undefined
+      }
+      return undefined
     }
     case 'ArrayExpr': {
       const arr = node.elements.map((el) => evalNode(el, ctx))
       const enumNames = node.elements.map((el) => {
         if (el.type !== 'MemberExpr' || el.object.type !== 'Identifier') return null
         const name = el.object.name
-        return ctx.enums?.[name] && typeof ctx.enums[name] === 'object' ? name : null
+        return hasOwn(ctx.enums, name) && ctx.enums[name] && typeof ctx.enums[name] === 'object' ? name : null
       })
       const enumName = enumNames[0]
       if (
@@ -55,7 +103,7 @@ function evalNode(node, ctx) {
     case 'ObjectExpr': {
       const out = {}
       for (const { key, value } of node.properties) {
-        out[key] = evalNode(value, ctx)
+        defineOwnDataProperty(out, key, evalNode(value, ctx))
       }
       return out
     }
@@ -93,14 +141,10 @@ function evalNode(node, ctx) {
             case '*':
               if (Array.isArray(L) && Array.isArray(R)) return L.map((n, i) => n * R[i])
               if (Array.isArray(L) && typeof R === 'number') {
-                const out = []
-                for (let i = 0; i < R; i++) out.push(...L)
-                return out
+                return repeatArray(L, R)
               }
               if (typeof L === 'number' && Array.isArray(R)) {
-                const out = []
-                for (let i = 0; i < L; i++) out.push(...R)
-                return out
+                return repeatArray(R, L)
               }
               return L * R
             case '/':
@@ -130,14 +174,10 @@ function evalNode(node, ctx) {
         case '*':
           if (Array.isArray(l) && Array.isArray(r)) return l.map((n, i) => n * r[i])
           if (Array.isArray(l) && typeof r === 'number') {
-            const out = []
-            for (let i = 0; i < r; i++) out.push(...l)
-            return out
+            return repeatArray(l, r)
           }
           if (typeof l === 'number' && Array.isArray(r)) {
-            const out = []
-            for (let i = 0; i < l; i++) out.push(...r)
-            return out
+            return repeatArray(r, l)
           }
           return l * r
         case '/':
@@ -176,7 +216,7 @@ function evalArgs(arglist, ctx) {
     const params = {}
     const names = []
     for (const [k, v] of Object.entries(arglist.named)) {
-      params[k] = evalNode(v, ctx)
+      defineOwnDataProperty(params, k, evalNode(v, ctx))
       names.push(k)
     }
     return { args: [params], params, paramNames: names }
@@ -207,7 +247,7 @@ function resolveValue(v, settings) {
   if (v && typeof v === 'object') {
     const out = {}
     for (const [k, val] of Object.entries(v)) {
-      out[k] = resolveValue(val, settings)
+      defineOwnDataProperty(out, k, resolveValue(val, settings))
     }
     return out
   }
@@ -220,7 +260,7 @@ function evalCall(node, ctx) {
   const callee = node.callee
   if (callee.type === 'Identifier') {
     const name = callee.name
-    const fn = ctx.operations[name]
+    const fn = hasOwn(ctx.operations, name) ? ctx.operations[name] : undefined
     if (typeof fn === 'function') {
       if (fn.__thunk || hasFunction(args) || hasFunction(input)) {
         return (settings) => fn(...resolveValue(args, settings))
