@@ -164,10 +164,15 @@ export function parseGLB(data) {
  * Internal shared implementation for both parseGLB and parseGLTF.
  */
 function formatGltfValue(value) {
+  if (typeof value === 'symbol') return value.toString()
   try {
     return String(value)
   } catch {
-    return Object.prototype.toString.call(value)
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable value]'
+    }
   }
 }
 

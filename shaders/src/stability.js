@@ -129,7 +129,7 @@ export const SURFACE = Object.freeze({
  * @returns {'experimental'|'stable'|undefined} undefined for an ID the registry does not hold
  */
 export function featureStability(id) {
-    return Object.hasOwn(FEATURES, id) ? FEATURES[id] : undefined
+    return typeof id === 'string' && Object.hasOwn(FEATURES, id) ? FEATURES[id] : undefined
 }
 
 /**

@@ -612,4 +612,29 @@ function packGLB(gltf, binData) {
   }
 }
 
+// parseGLTF rejects Symbol, null-prototype, and unformattable accessor componentType and type with descriptive Errors
+{
+  const np = Object.create(null)
+  const toxic = {
+    toString() { throw new Error('toxic toString') },
+    get [Symbol.toStringTag]() { throw new Error('toxic tag') },
+  }
+  for (const bad of [np, Symbol('c'), toxic]) {
+    assert.throws(
+      () => parseGLTF({
+        accessors: [{ componentType: bad, type: 'VEC3', count: 1 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+      }),
+      (err) => err instanceof Error && !(err instanceof TypeError) && /Unknown component type:/.test(err.message)
+    )
+    assert.throws(
+      () => parseGLTF({
+        accessors: [{ componentType: 5126, type: bad, count: 1 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+      }),
+      (err) => err instanceof Error && !(err instanceof TypeError) && /Unknown accessor type:/.test(err.message)
+    )
+  }
+}
+
 console.log('glTF loader tests passed')

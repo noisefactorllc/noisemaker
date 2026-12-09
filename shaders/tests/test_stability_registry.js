@@ -474,6 +474,9 @@ for (const wording of STATUS_WORDING) {
 for (const id of Object.keys(FEATURES)) assert.equal(featureStability(id), FEATURES[id])
 assert.equal(featureStability('scene.shadows'), undefined, 'an ID the registry does not hold has no stability')
 assert.equal(featureStability('toString'), undefined, 'an inherited property is not a feature')
+for (const badId of [Object.create(null), Symbol('feat'), null, undefined, 123, {}]) {
+    assert.equal(featureStability(badId), undefined, 'a non-string ID is not a feature')
+}
 assert.deepEqual(listFeatures().map((feature) => feature.id), Object.keys(FEATURES).sort(), 'every feature is listed, ordered by ID')
 assert.ok(listFeatures().every((feature) => feature.stability === FEATURES[feature.id]))
 

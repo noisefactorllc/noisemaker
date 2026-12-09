@@ -37,17 +37,31 @@ function extractMessage(message) {
  * @param {number} [options.contextLines=2] - Number of context lines before/after error
  * @returns {string} Formatted error string
  */
+function safeErrorString(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable error]'
+        }
+    }
+}
+
 export function formatDslError(source, error, options = {}) {
-    const { contextLines = 2 } = options
+    const { contextLines = 2 } = options && typeof options === 'object' ? options : {}
 
     if (!error || typeof error.message !== 'string') {
-        return error ? String(error) : 'Unknown error'
+        return error ? safeErrorString(error) : 'Unknown error'
     }
 
     const loc = parseLocation(error.message)
     const coreMessage = extractMessage(error.message)
 
-    if (!loc || !source) {
+    if (!loc || typeof source !== 'string' || !source) {
         // No location info, just return the message without stack
         return `SyntaxError: ${coreMessage}`
     }

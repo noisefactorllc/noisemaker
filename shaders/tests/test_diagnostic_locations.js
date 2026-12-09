@@ -885,3 +885,30 @@ test('caller-supplied tokens without source positions retain token coordinates a
         return true
     })
 })
+
+test('formatDslError handles null options, non-string source, and null-prototype or unformattable error values', async () => {
+    const { formatDslError } = await import('../src/lang/error-formatter.js')
+    const syntaxErr = new SyntaxError('Unexpected token at line 1 col 3')
+
+    const normal = formatDslError('abc', syntaxErr)
+    assert.ok(normal.includes('SyntaxError: Unexpected token'))
+    assert.ok(normal.includes('line 1, column 3'))
+    assert.equal(formatDslError('abc', syntaxErr, null), normal)
+    assert.equal(formatDslError('abc', syntaxErr, 42), normal)
+
+    assert.equal(formatDslError(123, syntaxErr), 'SyntaxError: Unexpected token')
+    assert.equal(formatDslError(null, syntaxErr), 'SyntaxError: Unexpected token')
+    assert.equal(formatDslError({}, syntaxErr), 'SyntaxError: Unexpected token')
+
+    const np = Object.create(null)
+    const toxic = {
+        toString() { throw new Error('toxic toString') },
+        get [Symbol.toStringTag]() { throw new Error('toxic tag') },
+    }
+    for (const badErr of [np, Symbol('err'), toxic]) {
+        const formatted = formatDslError('abc', badErr)
+        assert.equal(typeof formatted, 'string')
+        assert.ok(formatted.length > 0)
+    }
+    assert.equal(formatDslError('abc', null), 'Unknown error')
+})

@@ -748,4 +748,25 @@ scene(
   assert.deepStrictEqual(taNode.position, [2, 3, 4])
 }
 
+// SceneNode constructor and setters reject DataView inputs cleanly
+{
+  const dv = new DataView(new ArrayBuffer(16))
+  const fromCtor = new SceneNode({ position: dv, rotation: dv, scale: dv })
+  assert.deepStrictEqual(fromCtor.position, [0, 0, 0])
+  assert.deepStrictEqual(fromCtor.rotation, [0, 0, 0])
+  assert.deepStrictEqual(fromCtor.scale, [1, 1, 1])
+
+  const node = new SceneNode()
+  assert.throws(() => { node.position = dv }, TypeError)
+  assert.throws(() => { node.rotation = dv }, TypeError)
+  assert.throws(() => { node.scale = dv }, TypeError)
+  assert.deepStrictEqual(node.position, [0, 0, 0])
+  assert.deepStrictEqual(node.rotation, [0, 0, 0])
+  assert.deepStrictEqual(node.scale, [1, 1, 1])
+
+  // TypedArrays remain accepted
+  node.position = new Float32Array([1, 2, 3])
+  assert.deepStrictEqual(node.position, [1, 2, 3])
+}
+
 console.log('Scene tree tests passed')
