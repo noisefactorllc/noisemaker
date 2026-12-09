@@ -4,6 +4,7 @@ import { readdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
+import { normalizePortableDefinition } from '../src/portable/definition.js'
 import { Effect } from '../src/runtime/effect.js'
 
 // Full definition-grammar validation contract.
@@ -324,6 +325,115 @@ test('member-typed globals must resolve through the std enum tables', () => {
         ui: { label: 'member', control: 'dropdown' }
     }
     assert.deepEqual(validate(def2), [])
+})
+
+test('validateEffectDefinition and normalizePortableDefinition reject prototype enum paths, malformed percentages, non-positive dims, and scalar int array bounds', () => {
+    const cases = [
+        [
+            'prototype enum __proto__',
+            {
+                name: 'x',
+                namespace: 'user',
+                globals: { m: { type: 'int', enum: '__proto__', default: 0 } },
+                passes: [{ program: 'p', outputs: { color: 'outputTex' } }]
+            }
+        ],
+        [
+            'prototype enum constructor',
+            {
+                name: 'x',
+                namespace: 'user',
+                globals: { m: { type: 'int', enum: 'constructor', default: 0 } },
+                passes: [{ program: 'p', outputs: { color: 'outputTex' } }]
+            }
+        ],
+        [
+            'prototype enum toString',
+            {
+                name: 'x',
+                namespace: 'user',
+                globals: { m: { type: 'int', enum: 'toString', default: 0 } },
+                passes: [{ program: 'p', outputs: { color: 'outputTex' } }]
+            }
+        ],
+        [
+            'malformed percentage 50.5.5% and 1..2%',
+            {
+                name: 'x',
+                namespace: 'user',
+                textures: { t: { width: '50.5.5%', height: '1..2%' } },
+                passes: [{ program: 'p', outputs: { color: 'outputTex' } }]
+            }
+        ],
+        [
+            'non-positive scale and inverted clamp',
+            {
+                name: 'x',
+                namespace: 'user',
+                textures: {
+                    t: {
+                        width: { scale: -1, clamp: { min: 100, max: 10 } },
+                        height: { scale: 0 }
+                    }
+                },
+                passes: [{ program: 'p', outputs: { color: 'outputTex' } }]
+            }
+        ],
+        [
+            'non-positive clamp bounds',
+            {
+                name: 'x',
+                namespace: 'user',
+                textures: {
+                    t: {
+                        width: { scale: 0.5, clamp: { min: 0, max: 64 } },
+                        height: { scale: 0.5, clamp: { min: -4, max: -1 } }
+                    }
+                },
+                passes: [{ program: 'p', outputs: { color: 'outputTex' } }]
+            }
+        ],
+        [
+            'screenDivide non-positive default',
+            {
+                name: 'x',
+                namespace: 'user',
+                textures: { t: { width: { screenDivide: 'zoom', default: 0 }, height: { screenDivide: 'zoom', default: -2 } } },
+                passes: [{ program: 'p', outputs: { color: 'outputTex' } }]
+            }
+        ],
+        [
+            'array min/max bounds on scalar int',
+            {
+                name: 'x',
+                namespace: 'user',
+                globals: { n: { type: 'int', min: [1.5], max: [1e12], default: 2 } },
+                passes: [{ program: 'p', outputs: { color: 'outputTex' } }]
+            }
+        ],
+        [
+            'array min/max bounds on scalar float',
+            {
+                name: 'x',
+                namespace: 'user',
+                globals: { f: { type: 'float', min: [0], max: [1], default: 0.5 } },
+                passes: [{ program: 'p', outputs: { color: 'outputTex' } }]
+            }
+        ],
+    ]
+
+    for (const [label, def] of cases) {
+        const direct = validateEffectDefinition(def)
+        const v2Pkg = {
+            format: 'noisemaker.effect',
+            version: 2,
+            ...def,
+            passes: { main: { program: 'p', outputs: { color: 'outputTex' } } }
+        }
+        const portable = normalizePortableDefinition(v2Pkg).diagnostics
+        assert.ok(direct.length > 0, `validateEffectDefinition must diagnose ${label}`)
+        assert.ok(portable.length > 0, `normalizePortableDefinition must diagnose ${label}`)
+    }
 })
 
 test('duplicate and conflicting bindings and layouts are diagnosed', () => {

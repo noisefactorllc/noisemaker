@@ -52,7 +52,7 @@ const PIPELINE_INPUTS = new Set(PIPELINE_INPUT_LIST)
 
 const PIPELINE_OUTPUTS = new Set(PIPELINE_OUTPUT_LIST)
 
-const PERCENT_PATTERN = /^[\d.]+$/
+const PERCENT_PATTERN = /^(?:\d+(?:\.\d+)?|\.\d+)$/
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 
@@ -71,13 +71,13 @@ function resolveStdEnum(pathStr) {
     if (typeof pathStr !== 'string' || pathStr.length === 0) return null
     let node = stdEnums
     for (const part of pathStr.split('.')) {
-        if (node && typeof node === 'object' && node[part] !== undefined) {
+        if (node && typeof node === 'object' && Object.hasOwn(node, part) && node[part] !== undefined) {
             node = node[part]
         } else {
             return null
         }
     }
-    if (node && typeof node === 'object' && node.value !== undefined) {
+    if (node && typeof node === 'object' && Object.hasOwn(node, 'value') && node.value !== undefined) {
         return { kind: 'leaf', value: node.value }
     }
     if (node && typeof node === 'object') {
@@ -145,24 +145,27 @@ function validateDimSpec(spec, errors, label) {
             if (typeof spec.screenDivide !== 'string' || !spec.screenDivide) {
                 errors.push(`${label}: "screenDivide" must be a non-empty string`)
             }
-            if (spec.default !== undefined && !isFiniteNumber(spec.default)) {
-                errors.push(`${label}: "default" must be a finite number`)
+            if (spec.default !== undefined && (!isFiniteNumber(spec.default) || spec.default <= 0)) {
+                errors.push(`${label}: "default" must be a positive finite number`)
             }
             return
         }
         if (spec.scale !== undefined) {
-            if (!isFiniteNumber(spec.scale)) {
-                errors.push(`${label}: "scale" must be a finite number`)
+            if (!isFiniteNumber(spec.scale) || spec.scale <= 0) {
+                errors.push(`${label}: "scale" must be a positive finite number`)
             }
             if (spec.clamp !== undefined) {
                 if (!isObj(spec.clamp)) {
                     errors.push(`${label}: "clamp" must be an object`)
                 } else {
-                    if (spec.clamp.min !== undefined && !isFiniteNumber(spec.clamp.min)) {
-                        errors.push(`${label}: "clamp.min" must be a finite number`)
+                    if (spec.clamp.min !== undefined && (!isFiniteNumber(spec.clamp.min) || spec.clamp.min <= 0)) {
+                        errors.push(`${label}: "clamp.min" must be a positive finite number`)
                     }
-                    if (spec.clamp.max !== undefined && !isFiniteNumber(spec.clamp.max)) {
-                        errors.push(`${label}: "clamp.max" must be a finite number`)
+                    if (spec.clamp.max !== undefined && (!isFiniteNumber(spec.clamp.max) || spec.clamp.max <= 0)) {
+                        errors.push(`${label}: "clamp.max" must be a positive finite number`)
+                    }
+                    if (isFiniteNumber(spec.clamp.min) && isFiniteNumber(spec.clamp.max) && spec.clamp.min > spec.clamp.max) {
+                        errors.push(`${label}: "clamp.min" must not exceed "clamp.max"`)
                     }
                     for (const key of Object.keys(spec.clamp)) {
                         if (key !== 'min' && key !== 'max') {
@@ -525,12 +528,14 @@ function validateRangeBounds(spec, errors, label) {
                 errors.push(`${label}: "${field}" must be a finite integer with |value| < ${DISCRETE_INT_LIMIT} for type 'int'`)
             }
             boundValues[field] = [value]
-        } else if (Array.isArray(value) && value.length === dims && value.every(isFiniteNumber)) {
+        } else if (dims > 1 && Array.isArray(value) && value.length === dims && value.every(isFiniteNumber)) {
             boundValues[field] = value
+        } else if (dims === 1 && Array.isArray(value)) {
+            errors.push(`${label}: "${field}" must be a finite number for scalar type '${type ?? 'unknown'}'`)
         } else if (Array.isArray(value)) {
             errors.push(`${label}: "${field}" must be an array of ${dims} finite numbers for type '${type ?? 'unknown'}'`)
         } else {
-            errors.push(`${label}: "${field}" must be a finite number or an array of ${dims} finite numbers`)
+            errors.push(`${label}: "${field}" must be a finite number${dims > 1 ? ` or an array of ${dims} finite numbers` : ''}`)
         }
     }
 
