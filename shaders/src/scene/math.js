@@ -157,6 +157,58 @@ export function lookAtMatrix(out, eye, center, up) {
   return out
 }
 
+function assertPositiveFinite(value, label) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new RangeError(`${label} must be a positive finite number, got ${String(value)}`)
+  }
+}
+
+function assertPerspectiveFov(fovDeg) {
+  if (typeof fovDeg !== 'number' || !Number.isFinite(fovDeg) || fovDeg <= 0 || fovDeg >= 180) {
+    throw new RangeError(`fovDeg must be a finite number strictly between 0 and 180, got ${String(fovDeg)}`)
+  }
+  const f = 1 / Math.tan(degToRad(fovDeg) / 2)
+  if (!Number.isFinite(f)) {
+    throw new RangeError(`fovDeg ${fovDeg} produces a non-finite focal length`)
+  }
+}
+
+function assertPerspectivePlanes(near, far, allowInfiniteFar) {
+  assertPositiveFinite(near, 'near')
+  if (allowInfiniteFar && (far === null || far === undefined || far === Infinity)) return
+  if (typeof far !== 'number' || !Number.isFinite(far) || far <= near) {
+    throw new RangeError(`far (${String(far)}) must be a finite number greater than near (${near})`)
+  }
+}
+
+function assertOrthoPlanes(near, far) {
+  if (typeof near !== 'number' || !Number.isFinite(near)) {
+    throw new RangeError(`near must be a finite number, got ${String(near)}`)
+  }
+  if (typeof far !== 'number' || !Number.isFinite(far)) {
+    throw new RangeError(`far must be a finite number, got ${String(far)}`)
+  }
+  if (far === near || !Number.isFinite(far - near)) {
+    throw new RangeError(`far (${far}) and near (${near}) must be distinct with finite span`)
+  }
+}
+
+function assertTileRect(tile) {
+  if (!tile || typeof tile !== 'object') {
+    throw new RangeError('tile must be an object with finite offset and positive dimensions')
+  }
+  if (typeof tile.x !== 'number' || !Number.isFinite(tile.x)) {
+    throw new RangeError(`tile.x must be a finite number, got ${String(tile.x)}`)
+  }
+  if (typeof tile.y !== 'number' || !Number.isFinite(tile.y)) {
+    throw new RangeError(`tile.y must be a finite number, got ${String(tile.y)}`)
+  }
+  assertPositiveFinite(tile.width, 'tile.width')
+  assertPositiveFinite(tile.height, 'tile.height')
+  assertPositiveFinite(tile.fullWidth, 'tile.fullWidth')
+  assertPositiveFinite(tile.fullHeight, 'tile.fullHeight')
+}
+
 /**
  * Symmetric perspective projection, written into `out`.
  * @param {Float32Array} out - Destination matrix
@@ -167,6 +219,9 @@ export function lookAtMatrix(out, eye, center, up) {
  * @returns {Float32Array} out
  */
 export function perspectiveMatrix(out, fovDeg, aspect, near, far) {
+  assertPerspectiveFov(fovDeg)
+  assertPositiveFinite(aspect, 'aspect')
+  assertPerspectivePlanes(near, far, true)
   mat4.perspective(out, degToRad(fovDeg), aspect, near, far)
   return out
 }
@@ -212,6 +267,9 @@ export function perspectiveMatrix(out, fovDeg, aspect, near, far) {
  * @returns {Float32Array} out, the off-centre projection matrix for the tile
  */
 export function tileFrustumMatrix(out, fovDeg, near, far, tile) {
+  assertPerspectiveFov(fovDeg)
+  assertPerspectivePlanes(near, far, false)
+  assertTileRect(tile)
   const top = near * Math.tan(degToRad(fovDeg) * 0.5)
   const right = top * (tile.fullWidth / tile.fullHeight)
 
@@ -219,6 +277,10 @@ export function tileFrustumMatrix(out, fovDeg, near, far, tile) {
   const tileRight = -right + 2 * right * ((tile.x + tile.width) / tile.fullWidth)
   const bottom = -top + 2 * top * (tile.y / tile.fullHeight)
   const tileTop = -top + 2 * top * ((tile.y + tile.height) / tile.fullHeight)
+  if (!Number.isFinite(tileRight - left) || tileRight === left ||
+      !Number.isFinite(tileTop - bottom) || tileTop === bottom) {
+    throw new RangeError('tileFrustumMatrix bounds are degenerate')
+  }
 
   mat4.frustum(out, left, tileRight, bottom, tileTop, near, far)
   return out
@@ -236,6 +298,9 @@ export function tileFrustumMatrix(out, fovDeg, near, far, tile) {
  * @returns {Float32Array} out
  */
 export function orthographicMatrix(out, height, aspect, near, far) {
+  assertPositiveFinite(height, 'height')
+  assertPositiveFinite(aspect, 'aspect')
+  assertOrthoPlanes(near, far)
   const top = height / 2
   const right = top * aspect
   out.fill(0)
@@ -263,6 +328,9 @@ export function orthographicMatrix(out, height, aspect, near, far) {
  * @returns {Float32Array} out
  */
 export function tileOrthographicMatrix(out, height, near, far, tile) {
+  assertPositiveFinite(height, 'height')
+  assertOrthoPlanes(near, far)
+  assertTileRect(tile)
   const top = height / 2
   const right = top * (tile.fullWidth / tile.fullHeight)
 
@@ -270,6 +338,10 @@ export function tileOrthographicMatrix(out, height, near, far, tile) {
   const tileRight = -right + 2 * right * ((tile.x + tile.width) / tile.fullWidth)
   const bottom = -top + 2 * top * (tile.y / tile.fullHeight)
   const tileTop = -top + 2 * top * ((tile.y + tile.height) / tile.fullHeight)
+  if (!Number.isFinite(tileRight - left) || tileRight === left ||
+      !Number.isFinite(tileTop - bottom) || tileTop === bottom) {
+    throw new RangeError('tileOrthographicMatrix bounds are degenerate')
+  }
 
   out.fill(0)
   out[0] = 2 / (tileRight - left)

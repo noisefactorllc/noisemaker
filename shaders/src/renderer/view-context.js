@@ -219,7 +219,11 @@ export class ViewContext {
         this.renderScale = tileRegion?.renderScale ?? 1
         const tile = resolveTile(tileRegion, width, height)
         this.tile = tile
-        this.aspect = tile ? tile.fullWidth / tile.fullHeight : width / height
+        const frameAspect = typeof width === 'number' && typeof height === 'number' &&
+            Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
+            ? width / height
+            : 1
+        this.aspect = tile ? tile.fullWidth / tile.fullHeight : frameAspect
         copyInto(this.position, state.pos, 3)
         copyInto(this.target, state.target, 3)
         copyInto(this.up, state.up, 3)
@@ -235,8 +239,8 @@ export class ViewContext {
             tileFrustumMatrix(gl.perspective.projection, state.fov, state.near, state.far, tile)
             tileOrthographicMatrix(gl.orthographic.projection, state.height, state.near, state.far, tile)
         } else {
-            perspectiveMatrix(gl.perspective.projection, state.fov, width / height, state.near, state.far)
-            orthographicMatrix(gl.orthographic.projection, state.height, width / height, state.near, state.far)
+            perspectiveMatrix(gl.perspective.projection, state.fov, frameAspect, state.near, state.far)
+            orthographicMatrix(gl.orthographic.projection, state.height, frameAspect, state.near, state.far)
         }
         for (const projection of PROJECTIONS) {
             toWebGPUClip(copyInto(this._sets.webgpu[projection].projection, gl[projection].projection, 16))

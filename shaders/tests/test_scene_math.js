@@ -12,7 +12,9 @@ import {
   lookAtMatrix,
   viewUp,
   perspectiveMatrix,
+  orthographicMatrix,
   tileFrustumMatrix,
+  tileOrthographicMatrix,
   reflectPointAcrossPlane,
   reflectDirectionAcrossPlane,
   planeFromWorldMatrix
@@ -396,4 +398,90 @@ console.log('Scene math tests passed')
       }
     }
   }
+}
+
+// GAP-226: mat4.invert rejects non-finite inputs without mutating out, and
+// scene projection helpers throw RangeError on degenerate parameters without mutating out.
+{
+  const sentinel = () => mat4.fromValues(
+    2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17
+  )
+  const expectedSentinel = Array.from(sentinel())
+
+  for (const bad of [
+    mat4.fromValues(Infinity, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1),
+    mat4.fromValues(-Infinity, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1),
+    mat4.fromValues(NaN, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1),
+    mat4.fromValues(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, Infinity, 0, 0, 1)
+  ]) {
+    const out = sentinel()
+    assert.strictEqual(mat4.invert(out, bad), null, 'mat4.invert returns null on non-finite matrix')
+    assert.deepStrictEqual(Array.from(out), expectedSentinel, 'mat4.invert leaves out untouched on failure')
+  }
+
+  // Degenerate perspectiveMatrix parameters
+  for (const args of [
+    [0, 1, 0.1, 100],
+    [-30, 1, 0.1, 100],
+    [180, 1, 0.1, 100],
+    [NaN, 1, 0.1, 100],
+    [Infinity, 1, 0.1, 100],
+    [60, 0, 0.1, 100],
+    [60, -1, 0.1, 100],
+    [60, NaN, 0.1, 100],
+    [60, Infinity, 0.1, 100],
+    [60, 1, 0, 100],
+    [60, 1, -0.1, 100],
+    [60, 1, 1, 1],
+    [60, 1, 10, 5],
+    [60, 1, NaN, 100],
+    [60, 1, 0.1, NaN]
+  ]) {
+    const out = sentinel()
+    assert.throws(() => perspectiveMatrix(out, ...args), RangeError, `perspectiveMatrix rejects [${args}]`)
+    assert.deepStrictEqual(Array.from(out), expectedSentinel, 'perspectiveMatrix leaves out untouched on error')
+  }
+
+  // Degenerate orthographicMatrix parameters
+  for (const args of [
+    [0, 1, 0.1, 100],
+    [-2, 1, 0.1, 100],
+    [NaN, 1, 0.1, 100],
+    [Infinity, 1, 0.1, 100],
+    [2, 0, 0.1, 100],
+    [2, -1, 0.1, 100],
+    [2, NaN, 0.1, 100],
+    [2, 1, 5, 5],
+    [2, 1, NaN, 100],
+    [2, 1, 0.1, Infinity]
+  ]) {
+    const out = sentinel()
+    assert.throws(() => orthographicMatrix(out, ...args), RangeError, `orthographicMatrix rejects [${args}]`)
+    assert.deepStrictEqual(Array.from(out), expectedSentinel, 'orthographicMatrix leaves out untouched on error')
+  }
+
+  // Degenerate tileFrustumMatrix and tileOrthographicMatrix parameters
+  const goodTile = { x: 0, y: 0, width: 50, height: 50, fullWidth: 100, fullHeight: 100 }
+  const badTiles = [
+    null,
+    { x: 0, y: 0, width: 0, height: 10, fullWidth: 100, fullHeight: 100 },
+    { x: 0, y: 0, width: 10, height: 0, fullWidth: 100, fullHeight: 100 },
+    { x: 0, y: 0, width: 10, height: 10, fullWidth: 0, fullHeight: 100 },
+    { x: 0, y: 0, width: 10, height: 10, fullWidth: 100, fullHeight: 0 },
+    { x: NaN, y: 0, width: 10, height: 10, fullWidth: 100, fullHeight: 100 },
+    { x: 0, y: Infinity, width: 10, height: 10, fullWidth: 100, fullHeight: 100 }
+  ]
+  for (const badTile of badTiles) {
+    const out1 = sentinel()
+    assert.throws(() => tileFrustumMatrix(out1, 60, 0.1, 100, badTile), RangeError)
+    assert.deepStrictEqual(Array.from(out1), expectedSentinel)
+    const out2 = sentinel()
+    assert.throws(() => tileOrthographicMatrix(out2, 2, 0.1, 100, badTile), RangeError)
+    assert.deepStrictEqual(Array.from(out2), expectedSentinel)
+  }
+  assert.throws(() => tileFrustumMatrix(sentinel(), 0, 0.1, 100, goodTile), RangeError)
+  assert.throws(() => tileFrustumMatrix(sentinel(), 60, 1, 1, goodTile), RangeError)
+  assert.throws(() => tileFrustumMatrix(sentinel(), 60, 0.1, Infinity, goodTile), RangeError)
+  assert.throws(() => tileOrthographicMatrix(sentinel(), 0, 0.1, 100, goodTile), RangeError)
+  assert.throws(() => tileOrthographicMatrix(sentinel(), 2, 1, 1, goodTile), RangeError)
 }
