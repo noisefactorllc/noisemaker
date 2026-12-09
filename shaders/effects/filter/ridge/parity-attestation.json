@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/ridge",
-  "sourceHash": "621c8dc1f199e4d1dc5ca70fe6681cf82e3851fa24779b551d9dec49a1153814",
+  "sourceHash": "93536de56a405cdda63087a9ff696f9e58209ad3f279f1afd190a4a5f8f68d14",
   "caseHash": "b6289249a050e5a02c47f0643dfeed29139442d5c282672da0d981715385cad3",
   "resolution": [
     64,
