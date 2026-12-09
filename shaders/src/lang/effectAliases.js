@@ -36,6 +36,8 @@ export function withEffectAliasRegistry(nextRegistry, fn) {
  * @param {string} newName    Human-readable replacement name, e.g. 'adjust'
  */
 export function registerEffectAlias(oldOpName, newName) {
+    if (typeof oldOpName !== 'string' || !oldOpName) return
+    if (typeof newName !== 'string' || !newName) return
     Object.defineProperty(registry, oldOpName, {
         value: newName,
         writable: true,
@@ -53,7 +55,7 @@ export function registerEffectAlias(oldOpName, newName) {
 export function checkEffectAlias(opName) {
     if (typeof opName !== 'string' || !opName) return null
     const newName = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
-    if (!newName) return null
+    if (typeof newName !== 'string' || !newName) return null
     const oldName = opName.includes('.') ? opName.split('.').pop() : opName
     return `effect '${oldName}' is deprecated, use '${newName}' instead.`
 }

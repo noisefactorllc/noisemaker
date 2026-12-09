@@ -339,3 +339,42 @@ await testAsync('compileGraph rejects non-string source with explicit TypeError 
         }
     }
 })
+
+await testAsync('expand handles null-prototype and Symbol plan types and step keys without throwing coercion TypeError (GAP-348)', async () => {
+    const { unregisterEffect } = await import('../src/runtime/registry.js')
+    const toxic = Object.create(null)
+    Object.defineProperty(toxic, Symbol.toStringTag, {
+        get() { throw new Error('tag boom') }
+    })
+    for (const badType of [Object.create(null), Symbol('plan'), toxic]) {
+        const graph = expand({ plans: [{ type: badType }] })
+        if (!graph || !Array.isArray(graph.passes) || !Array.isArray(graph.errors) ||
+            !graph.errors.some(e => typeof e.message === 'string' && e.message.includes('control flow'))) {
+            throw new Error(`Expected control-flow error for non-string plan.type, got ${JSON.stringify(graph)}`)
+        }
+    }
+
+    registerEffect('user.srcGap348', {
+        name: 'srcGap348',
+        namespace: 'user',
+        passes: [{ program: 'main', outputs: { color: 'outputTex' }, uniforms: { badRef: Object.create(null) } }],
+        shaders: { main: { glsl: 'void main(){}' } }
+    })
+    try {
+        const graph = expand({
+            plans: [{
+                chain: [
+                    { op: Object.create(null), temp: 0, from: null, args: {} },
+                    { op: Symbol('missing'), temp: 1, from: null, args: {} },
+                    { op: 'user.srcGap348', temp: Object.create(null), from: null, args: {} }
+                ],
+                write: { kind: 'output', name: 'o0' }
+            }]
+        }, { shaderOverrides: {} })
+        if (!graph || !Array.isArray(graph.passes) || graph.errors.length < 2) {
+            throw new Error(`Expected expand to record missing-effect errors without throwing TypeError, got ${JSON.stringify(graph)}`)
+        }
+    } finally {
+        unregisterEffect('user.srcGap348')
+    }
+})

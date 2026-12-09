@@ -38,6 +38,8 @@ export function withParamAliasRegistry(nextRegistry, fn) {
  * @param {Object<string, string>} aliases  { oldParamName: newParamName }
  */
 export function registerParamAliases(opName, aliases) {
+    if (typeof opName !== 'string' || !opName) return
+    if (!aliases || typeof aliases !== 'object') return
     if (!Object.hasOwn(registry, opName)) {
         Object.defineProperty(registry, opName, {
             value: Object.create(null),
@@ -46,7 +48,16 @@ export function registerParamAliases(opName, aliases) {
             configurable: true,
         })
     }
-    Object.assign(registry[opName], aliases)
+    const target = registry[opName]
+    for (const [oldName, newName] of Object.entries(aliases)) {
+        if (typeof newName !== 'string' || !newName) continue
+        Object.defineProperty(target, oldName, {
+            value: newName,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        })
+    }
 }
 
 /**
@@ -56,6 +67,7 @@ export function registerParamAliases(opName, aliases) {
  * @returns {Object<string, string>} { oldName: newName } (empty when none)
  */
 export function getParamAliases(opName) {
+    if (typeof opName !== 'string' || !opName) return {}
     const aliases = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
     return aliases ? { ...aliases } : {}
 }
@@ -75,11 +87,13 @@ export function getParamAliases(opName) {
  */
 export function resolveParamAliases(opName, kwargs) {
     const warnings = []
+    if (typeof opName !== 'string' || !opName) return warnings
     if (!kwargs || typeof kwargs !== 'object') return warnings
     const aliases = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
-    if (!aliases) return warnings
+    if (!aliases || typeof aliases !== 'object') return warnings
 
     for (const [oldName, newName] of Object.entries(aliases)) {
+        if (typeof newName !== 'string' || !newName) continue
         if (!Object.hasOwn(kwargs, oldName)) continue
 
         // If the new name is NOT already present, migrate the value.

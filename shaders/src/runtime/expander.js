@@ -9,7 +9,22 @@ const OUTPUT_SURFACE_REF_PATTERN = /^o[0-7]$/
 const TEXTURE_ARG_KINDS = new Set(['temp', 'output', 'source', 'feedback', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'pipeline'])
 
 function hasOwn(obj, key) {
-    return obj != null && typeof obj === 'object' && Object.hasOwn(obj, key)
+    return (typeof key === 'string' || typeof key === 'number') &&
+        obj != null && typeof obj === 'object' && Object.hasOwn(obj, key)
+}
+
+function safeText(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
 }
 
 function ownProp(obj, key) {
@@ -430,7 +445,7 @@ export function expand(compilationResult, options = {}) {
         if (!Array.isArray(plan.chain)) {
             const keyword = (typeof plan.type === 'string' && Object.hasOwn(CONTROL_FLOW_KEYWORDS, plan.type))
                 ? CONTROL_FLOW_KEYWORDS[plan.type]
-                : plan.type
+                : safeText(plan.type)
             errors.push({ message: `The runtime does not yet execute control flow ('${keyword}')` })
             continue
         }
@@ -685,11 +700,14 @@ export function expand(compilationResult, options = {}) {
             const effectDef = getEffect(effectName)
 
             if (!effectDef) {
-                errors.push({ message: `Effect '${effectName}' not found`, step })
+                errors.push({ message: `Effect '${safeText(effectName)}' not found`, step })
                 continue
             }
 
-            const nodeId = `node_${step.temp}`
+            const tempKey = (typeof step.temp === 'string' || typeof step.temp === 'number')
+                ? step.temp
+                : safeText(step.temp)
+            const nodeId = `node_${tempKey}`
             // An element with an `_id:` keys its own state by its instance
             // identity and its resolved op name (elementStateKey), in place of
             // its chain and step position. Inside a part, the identity holds the
@@ -701,7 +719,7 @@ export function expand(compilationResult, options = {}) {
             const elementState = stateKey ? (elementKeys[identity] = { op: step.op, key: stateKey, state: {} }).state : null
             // Each element's own state names, keyed or by position, for a host
             // that moves an element's state as it names it (stateKeysOf()).
-            const stepRecord = (stepStateKeys[step.temp] = { op: step.op, state: {} })
+            const stepRecord = (stepStateKeys[tempKey] = { op: step.op, state: {} })
             const ownState = stepRecord.state
             const recordState = (name, keyed, own) => {
                 if (own) ownState[name] = keyed

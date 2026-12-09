@@ -223,3 +223,48 @@ test('faceDirection normalizes large finite coordinates and alias helpers valida
         }
     })
 })
+
+test('param and effect alias helpers ignore non-string op names and Symbol/null-prototype targets (GAP-348)', () => {
+    const nullProto = Object.create(null)
+    const sym = Symbol('alias')
+
+    const paramReg = Object.create(null)
+    withParamAliasRegistry(paramReg, () => {
+        for (const badOp of [nullProto, sym, null, undefined, 123, '']) {
+            registerParamAliases(badOp, { oldKey: 'newKey' })
+            assert.deepEqual(getParamAliases(badOp), {})
+            assert.deepEqual(resolveParamAliases(badOp, { oldKey: 1 }), [])
+        }
+        assert.deepEqual(Object.keys(paramReg), [], 'invalid op names must not pollute param alias registry')
+
+        // Non-string alias targets are ignored on registration and skipped safely if pre-populated in registry
+        registerParamAliases('ns.op', { a: sym, b: nullProto, c: '', validOld: 'validNew' })
+        assert.deepEqual(getParamAliases('ns.op'), { validOld: 'validNew' })
+
+        paramReg['ns.pre'] = { symOld: sym, nullProtoOld: nullProto, okOld: 'okNew' }
+        const kwargs = { symOld: 1, nullProtoOld: 2, okOld: 3 }
+        const warnings = resolveParamAliases('ns.pre', kwargs)
+        assert.equal(warnings.length, 1)
+        assert.equal(kwargs.symOld, 1)
+        assert.equal(kwargs.nullProtoOld, 2)
+        assert.equal(kwargs.okNew, 3)
+        assert.equal(Object.hasOwn(kwargs, 'okOld'), false)
+    })
+
+    const effectReg = Object.create(null)
+    withEffectAliasRegistry(effectReg, () => {
+        for (const badOp of [nullProto, sym, null, undefined, 123, '']) {
+            registerEffectAlias(badOp, 'replacement')
+            assert.equal(checkEffectAlias(badOp), null)
+        }
+        for (const badTarget of [nullProto, sym, null, undefined, 123, '']) {
+            registerEffectAlias('ns.badTarget', badTarget)
+        }
+        assert.deepEqual(Object.keys(effectReg), [], 'invalid effect alias keys/targets must not pollute registry')
+
+        effectReg['ns.preSym'] = sym
+        effectReg['ns.preNullProto'] = nullProto
+        assert.equal(checkEffectAlias('ns.preSym'), null)
+        assert.equal(checkEffectAlias('ns.preNullProto'), null)
+    })
+})

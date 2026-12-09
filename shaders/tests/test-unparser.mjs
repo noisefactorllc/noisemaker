@@ -1167,6 +1167,63 @@ test('unparse and formatValue handle null compiled, overrides, options, and plan
     assertIncludes(dagOut, '[1, 1, 1]', 'non-cyclic shared scene AST nodes must format normally');
 });
 
+test('unparse handles Symbol/null-prototype scene AST fields, null/NaN Color literals, and null-prototype ownProp keys (GAP-348)', () => {
+    const nullProto = Object.create(null);
+    const toxic = Object.create(null);
+    Object.defineProperty(toxic, Symbol.toStringTag, {
+        get() { throw new Error('tag boom'); }
+    });
+
+    // 1. Scene Call with Symbol, null-prototype, or toxic name formats safely without TypeError
+    for (const badName of [Symbol('s'), nullProto, toxic]) {
+        const out = unparse({ plans: [{ chain: [{ scene: true, args: { _ast: { type: 'Call', name: badName, args: [] } } }] }] });
+        assertEqual(typeof out, 'string', 'Call with unusual name must return string');
+        assertIncludes(out, '()', 'Call with unusual name must format empty call parens');
+    }
+
+    // 2. Scene Member with Symbol/null-prototype path entries or non-array path formats safely
+    const memberOut = unparse({
+        plans: [{ chain: [{ scene: true, args: { _ast: { type: 'Member', path: ['a', Symbol('b'), nullProto] } } }] }]
+    });
+    assertIncludes(memberOut, 'a.Symbol(b).', 'Member path must safely stringify Symbol and null-prototype entries');
+
+    const nonArrayMember = unparse({
+        plans: [{ chain: [{ scene: true, args: { _ast: { type: 'Member', path: 'not-an-array' } } }] }]
+    });
+    assertEqual(typeof nonArrayMember, 'string', 'Member with non-array path must not throw TypeError');
+
+    // 3. Unknown scene AST node type with Symbol/null-prototype/toxic type throws descriptive Error (not coercion TypeError)
+    for (const badType of [Symbol('t'), nullProto, toxic]) {
+        let caught = null;
+        try {
+            unparse({ plans: [{ chain: [{ scene: true, args: { _ast: { type: badType } } }] }] });
+        } catch (err) {
+            caught = err;
+        }
+        assert.ok(caught instanceof Error && !(caught instanceof TypeError),
+            `unknown scene AST type must throw Error not TypeError, got ${caught}`);
+        assertIncludes(caught.message, 'no scene emitter for AST node type', 'unknown AST type error must preserve diagnostic message');
+    }
+
+    // 4. Scene Color literal handles null, non-array, and NaN/Infinity channels without crashing or emitting #NaN
+    const nullColorOut = unparse({
+        plans: [{ chain: [{ scene: true, args: { _ast: { type: 'Color', value: null } } }] }]
+    });
+    assertIncludes(nullColorOut, '#000000', 'null Color value must fall back to valid hex literal');
+
+    const nanColorOut = unparse({
+        plans: [{ chain: [{ scene: true, args: { _ast: { type: 'Color', value: [NaN, Infinity, -Infinity, NaN] } } }] }]
+    });
+    assertNotIncludes(nanColorOut, 'NaN', 'Color literal must never emit NaN hex digits');
+    assertIncludes(nanColorOut, '#000000', 'non-finite Color channels must emit valid hex literal');
+
+    // 5. ownProp handles null-prototype step.op without throwing TypeError in Object.hasOwn
+    const nullProtoOpOut = unparse({
+        plans: [{ chain: [{ op: nullProto, temp: 0, args: {} }] }]
+    });
+    assertEqual(typeof nullProtoOpOut, 'string', 'null-prototype step.op must not crash ownProp');
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

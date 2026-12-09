@@ -31,7 +31,24 @@ function indexedName(names, index, fallback) {
 }
 
 function ownProp(obj, key) {
-    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+    return (typeof key === 'string' || typeof key === 'number') &&
+        obj && typeof obj === 'object' && Object.hasOwn(obj, key)
+        ? obj[key]
+        : undefined
+}
+
+function safeSceneToken(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
 }
 
 /**
@@ -209,6 +226,7 @@ function formatSceneAst(node, indent = null, active = new Set()) {
     try {
         switch (node.type) {
             case 'Call': {
+                const callName = safeSceneToken(node.name)
                 const positionals = node.args ?? []
                 const keywords = Object.entries(node.kwargs ?? {})
                 if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node).length > 0 &&
@@ -224,13 +242,13 @@ function formatSceneAst(node, indent = null, active = new Set()) {
                     for (const arg of positionals) {
                         entries.push({ node: arg, text: formatSceneAst(arg, inner, active) })
                     }
-                    return `${node.name}(\n${blockLines(entries, node, inner)}\n${indent})`
+                    return `${callName}(\n${blockLines(entries, node, inner)}\n${indent})`
                 }
                 const parts = positionals.map(arg => formatSceneAst(arg, null, active))
                 for (const [key, value] of keywords) {
                     parts.push(`${key}: ${formatSceneAst(value, null, active)}`)
                 }
-                return `${node.name}(${parts.join(', ')})`
+                return `${callName}(${parts.join(', ')})`
             }
             case 'Chain':
                 // A comment before a link of the chain goes on its own line, with
@@ -276,9 +294,9 @@ function formatSceneAst(node, indent = null, active = new Set()) {
                 return `${name}(${fields.map(([key, value]) => `${key}: ${formatSceneAst(value, null, active)}`).join(', ')})`
             }
             case 'Member':
-                return (node.path ?? []).join('.')
+                return Array.isArray(node.path) ? node.path.map(safeSceneToken).join('.') : ''
             case 'Ident':
-                return node.name
+                return safeSceneToken(node.name)
             case 'OutputRef':
             case 'VolRef':
             case 'GeoRef':
@@ -287,7 +305,7 @@ function formatSceneAst(node, indent = null, active = new Set()) {
             case 'RgbaRef':
             case 'VelRef':
             case 'XyzRef':
-                return node.name
+                return safeSceneToken(node.name)
             case 'String':
                 return formatStringLiteral(node.value)
             case 'Boolean':
@@ -301,7 +319,7 @@ function formatSceneAst(node, indent = null, active = new Set()) {
                 // `intensity: audio(...)` became `intensity: )` — silently
                 // corrupting the user's program. A loud failure is strictly
                 // better than a mangled round-trip.
-                throw new Error(`unparse: no scene emitter for AST node type '${node.type}'`)
+                throw new Error(`unparse: no scene emitter for AST node type '${safeSceneToken(node.type)}'`)
         }
     } finally {
         active.delete(node)
@@ -347,8 +365,17 @@ function toPlainDecimal(value) {
 
 /** Format an [r,g,b,a] colour back to a #RRGGBB / #RRGGBBAA literal. */
 function formatColorLiteral(components) {
-    const hex = (v) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0')
-    const [r, g, b, a = 1] = components
+    const hex = (v) => {
+        const n = typeof v === 'number' && Number.isFinite(v) ? v : 0
+        return Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0')
+    }
+    const arr = Array.isArray(components) || (ArrayBuffer.isView(components) && !(components instanceof DataView))
+        ? components
+        : []
+    const r = arr[0] ?? 0
+    const g = arr[1] ?? 0
+    const b = arr[2] ?? 0
+    const a = arr.length >= 4 && typeof arr[3] === 'number' && Number.isFinite(arr[3]) ? arr[3] : 1
     const base = `#${hex(r)}${hex(g)}${hex(b)}`
     return a >= 1 ? base : `${base}${hex(a)}`
 }
@@ -1132,14 +1159,15 @@ function unparseCall(call, options = {}) {
     }
 
     // Use multiline formatting only if more than 2 kwargs; 1-2 params stay inline
+    const callName = safeSceneToken(name)
     const hasKwargs = call.kwargs && Object.keys(call.kwargs).length > 0 && parts.length > 0
     if (multilineKwargs && hasKwargs && parts.length > 2) {
         // Multiline format: args indented 1 level (2 spaces) below parent's indent level
         // Parent indent is 0 for first call in chain, 2 for subsequent chained calls.
-        return `${name}(\n${parts.map(p => `${childIndent}${p}`).join(',\n')}\n${parentIndent})`
+        return `${callName}(\n${parts.map(p => `${childIndent}${p}`).join(',\n')}\n${parentIndent})`
     }
 
-    return `${name}(${parts.join(', ')})`
+    return `${callName}(${parts.join(', ')})`
 }
 
 /**
