@@ -22,6 +22,7 @@
 
 import { preflightEffect, mrtFormatBytes } from '../src/runtime/preflight.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
+import { loadPortablePackage } from '../src/portable/package.js'
 
 let passed = 0
 let failed = 0
@@ -286,6 +287,81 @@ await test('Pipeline.preflight() without shader specs skips source judgments', (
     const report = pipeline.preflight()
     assert.equal(report.backends.webgl2.authorable, true)
     assert.equal(report.backends.webgpu.authorable, true)
+})
+
+await test('Pipeline.preflight() tracks earlier-pass MRT demotions on shared attachments without mutating graph', () => {
+    const textures = new Map([
+        ['t1', { format: 'rgba32f' }],
+        ['t2', { format: 'rgba32f' }],
+        ['t3', { format: 'rgba8' }],
+        ['t4', { format: 'rgba32f' }],
+    ])
+    const graph = {
+        passes: [
+            { id: 'p1', name: 'p1', program: 'p1', outputs: { a: 't1', b: 't2', c: 't3' } },
+            { id: 'p2', name: 'p2', program: 'p2', outputs: { a: 't2', b: 't4', c: 't3' } },
+        ],
+        textures,
+    }
+    const caps = { maxColorBytesPerSample: 32, maxTextureSize: 8192, maxDrawBuffers: 8 }
+    const pipeline = new Pipeline(graph, new StubBackend(caps))
+    const report = pipeline.preflight()
+
+    assert.deepEqual(report.formatChanges, [
+        { texture: 't2', pass: 'p1', from: 'rgba32f', to: 'rgba16f', budget: 32 }
+    ])
+    // Preflight must not mutate the input graph texture specs.
+    assert.equal(graph.textures.get('t2').format, 'rgba32f')
+    assert.equal(graph.textures.get('t4').format, 'rgba32f')
+
+    // Runtime applyMrtFormatBudget() must match preflight exactly.
+    pipeline.applyMrtFormatBudget()
+    assert.equal(graph.textures.get('t1').format, 'rgba32f')
+    assert.equal(graph.textures.get('t2').format, 'rgba16f')
+    assert.equal(graph.textures.get('t3').format, 'rgba8')
+    assert.equal(graph.textures.get('t4').format, 'rgba32f')
+})
+
+await test('preflightEffect() handles Portable v2 object-map passes and textures3d clamps', () => {
+    const loaded = loadPortablePackage({
+        'definition.json': JSON.stringify({
+            format: 'noisemaker-portable-effect',
+            version: 2,
+            name: 'wgslOnlyV2',
+            func: 'wgslOnlyV2',
+            namespace: 'custom',
+            textures: {
+                a: { width: 8, height: 8, format: 'rgba32f' },
+                b: { width: 8, height: 8, format: 'rgba32f' },
+                c: { width: 8, height: 8, format: 'rgba8' },
+            },
+            textures3d: { vol: { width: 8192, height: 8192, depth: 8192, format: 'rgba16f' } },
+            passes: { emit: { program: 'main', inputs: {}, outputs: { pos: 'a', vel: 'b', col: 'c' } } },
+            outputTex: 'a',
+        }),
+        'wgsl/main.wgsl': '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }',
+    })
+    assert.deepEqual(loaded.diagnostics, [])
+    const report = preflightEffect(
+        loaded.definition,
+        { maxColorBytesPerSample: 32, maxDrawBuffers: 2, maxTextureSize: 4096 },
+        loaded.shaders
+    )
+    assert.equal(report.backends.webgl2.authorable, false)
+    assert.ok(report.backends.webgl2.reasons.some(r => r.includes("program 'main' has no GLSL source") && r.includes("pass 'emit'")))
+    assert.ok(report.backends.webgl2.reasons.some(r => r.includes("pass 'emit' writes 3 color attachments, device allows 2")))
+    assert.equal(report.backends.webgpu.authorable, false)
+    assert.ok(report.backends.webgpu.reasons.some(r => r.includes("pass 'emit' writes 3 color attachments, device allows 2")))
+    assert.deepEqual(report.formatChanges, [
+        { texture: 'b', pass: 'emit', from: 'rgba32f', to: 'rgba16f', budget: 32 }
+    ])
+    assert.deepEqual(report.clamps, [
+        { texture: 'vol', field: 'width', requested: 8192, limit: 4096 },
+        { texture: 'vol', field: 'height', requested: 8192, limit: 4096 },
+        { texture: 'vol', field: 'depth', requested: 8192, limit: 4096 },
+    ])
+    // Input definition stays unmutated.
+    assert.equal(loaded.definition.textures.b.format, 'rgba32f')
 })
 
 // ---------------------------------------------------------------------------

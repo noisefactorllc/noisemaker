@@ -89,16 +89,35 @@ function isGLSLBucket(bucket) {
 function definitionPasses(definition) {
     if (!definition || typeof definition !== 'object') return []
     if (Array.isArray(definition.passes)) return definition.passes
+    if (definition.passes && typeof definition.passes === 'object') {
+        return Object.entries(definition.passes).map(([name, pass]) => (
+            pass && typeof pass === 'object' && !pass.name ? { name, ...pass } : pass
+        ))
+    }
     return []
+}
+
+function toTextureMap(value) {
+    if (value instanceof Map) return value
+    if (value && typeof value === 'object') return new Map(Object.entries(value))
+    return null
 }
 
 function definitionTextures(definition) {
     if (!definition || typeof definition !== 'object') return null
-    if (definition.textures instanceof Map) return definition.textures
-    if (definition.textures && typeof definition.textures === 'object') {
-        return new Map(Object.entries(definition.textures))
+    const textures2d = toTextureMap(definition.textures)
+    const textures3d = toTextureMap(definition.textures3d)
+    if (!textures2d && !textures3d) return null
+    const combined = new Map()
+    if (textures2d) {
+        for (const [texId, spec] of textures2d) combined.set(texId, spec)
     }
-    return null
+    if (textures3d) {
+        for (const [texId, spec] of textures3d) {
+            if (!combined.has(texId)) combined.set(texId, spec)
+        }
+    }
+    return combined
 }
 
 /**
@@ -130,6 +149,10 @@ export function preflightEffect(definition, capabilities, shaders) {
     const budget = caps.maxColorBytesPerSample
     const maxDrawBuffers = caps.maxDrawBuffers
     const maxTextureSize = caps.maxTextureSize
+    const effectiveFormats = new Map()
+    const formatOf = (texId, spec) => (
+        effectiveFormats.has(texId) ? effectiveFormats.get(texId) : (spec && spec.format)
+    )
 
     for (const pass of passes) {
         const program = pass && pass.program
@@ -154,25 +177,29 @@ export function preflightEffect(definition, capabilities, shaders) {
             webgpuReasons.push(reason)
         }
 
-        // Predict the applyMrtFormatBudget() demotion for this pass.
+        // Predict the applyMrtFormatBudget() demotion for this pass, tracking
+        // earlier-pass demotions locally so shared attachments stay in lockstep
+        // with Pipeline.applyMrtFormatBudget() without mutating definitions.
         if (budget && outputCount > 1) {
             const entries = Object.values(pass.outputs).map((texId) => ({
                 texId,
                 spec: textures ? textures.get(texId) : undefined
             }))
-            let total = entries.reduce((sum, entry) => sum + mrtFormatBytes(entry.spec && entry.spec.format), 0)
+            let total = entries.reduce((sum, entry) => sum + mrtFormatBytes(formatOf(entry.texId, entry.spec)), 0)
             if (total > budget) {
                 for (let i = entries.length - 1; i >= 0 && total > budget; i--) {
                     const spec = entries[i].spec
                     if (!spec) continue
-                    if (spec.format === 'rgba32f' || spec.format === 'rgba32float') {
+                    const currentFormat = formatOf(entries[i].texId, spec)
+                    if (currentFormat === 'rgba32f' || currentFormat === 'rgba32float') {
                         formatChanges.push({
                             texture: entries[i].texId,
                             pass: pass.name || pass.id || program,
-                            from: spec.format,
+                            from: currentFormat,
                             to: 'rgba16f',
                             budget
                         })
+                        effectiveFormats.set(entries[i].texId, 'rgba16f')
                         total -= 8
                     }
                 }
