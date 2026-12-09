@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { compile, lex, parse } from '../src/lang/index.js'
 import { readFileSync } from 'node:fs'
 import { compileScene } from '../src/rendering/scene-compiler.js'
-import { registerStarterOps } from '../src/lang/validator.js'
+import { registerStarterOps, validate, withStarterOps } from '../src/lang/validator.js'
 import { ops, registerOp, withOpsMap } from '../src/lang/ops.js'
 
 registerOp('synth.noise', {
@@ -1312,5 +1312,31 @@ test('ops registry isolates Object.prototype keys and compile emits S003 for una
     for (const key of ['toString', 'constructor', 'valueOf', 'hasOwnProperty']) {
         const res = compile(`search synth\nlet x = ${key}\nnoise().write(o0)`)
         assert.deepEqual(res.diagnostics.map(d => d.code), ['S003'], `let x = ${key} must emit S003`)
+    }
+})
+
+test('prototype-named ops never invoke Object.prototype methods as validator hooks (GAP-229)', 'search synth', () => {
+    const protoNames = ['valueOf', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable', 'toString', 'constructor']
+    withOpsMap(Object.create(null), () => {
+        withStarterOps(new Set(), () => {
+            for (const name of protoNames) {
+                registerOp(`user.${name}`, { name, args: [] })
+                registerStarterOps([`user.${name}`])
+                const res = compile(`search user\n${name}().write(o0)`)
+                assert.deepEqual(res.diagnostics, [], `expected no diagnostics for op '${name}'`)
+                assert.equal(res.plans.length, 1, `expected 1 plan for op '${name}'`)
+                assert.equal(res.plans[0].chain[0].op, `user.${name}`, `compiled op preserved for '${name}'`)
+            }
+        })
+    })
+})
+
+test('AUTOMATION_FIELDS ignores Object.prototype AST node types without crashing (GAP-229)', 'search synth', () => {
+    for (const protoType of ['toString', 'constructor', 'valueOf', '__proto__']) {
+        const ast = parse(lex('search synth\nlet x = 1\nvecop(pos3: vec3(x, 0.2, 0.3)).write(o0)'))
+        const vecCall = ast.plans[0].chain[0]
+        vecCall.kwargs.pos3.args[1] = { type: protoType }
+        const res = validate(ast)
+        assert.ok(res.diagnostics.some(d => d.code === 'S002'), `expected S002 diagnostic for node.type='${protoType}'`)
     }
 })

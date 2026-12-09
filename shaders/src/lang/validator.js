@@ -67,13 +67,13 @@ const SURFACE_PASSTHROUGH_CALLS = new Set(['read'])
 // The scene vocabulary is what the stability registry lists.
 const SCENE_FUNCTIONS = new Set(Object.keys(SURFACE.sceneCalls))
 
-const validatorHooks = {}
+const validatorHooks = Object.create(null)
 
-const AUTOMATION_FIELDS = {
+const AUTOMATION_FIELDS = Object.freeze(Object.assign(Object.create(null), {
     Oscillator: ['oscType', 'min', 'max', 'speed', 'offset', 'seed'],
     Midi: ['channel', 'mode', 'min', 'max', 'sensitivity', 'name', 'id', 'cc', 'nrpn', 'zone', 'members'],
     Audio: ['band', 'min', 'max', 'channel', 'name', 'id']
-}
+}))
 const MAX_AUTOMATION_DEPTH = 8
 
 export function registerValidatorHook(name, hook) {
@@ -1251,7 +1251,7 @@ export function validate(ast, options = {}) {
         if (node.type === 'Unary') {
             return withLiteralSource(node, {...node, arg: substitute(node.arg, resolving)})
         }
-        if (AUTOMATION_FIELDS[node.type]) {
+        if (Object.hasOwn(AUTOMATION_FIELDS, node.type)) {
             const mapped = {...node}
             for (const field of AUTOMATION_FIELDS[node.type]) {
                 if (node[field] !== undefined) {
@@ -1865,7 +1865,7 @@ export function validate(ast, options = {}) {
         } else if (node.type === 'Member' && options.allowMember !== false) {
             const resolved = resolveEnum(node.path)
             value = resolved && resolved.type === 'Number' ? resolved.value : resolved
-        } else if (AUTOMATION_FIELDS[node.type] && options.allowAutomation) {
+        } else if (Object.hasOwn(AUTOMATION_FIELDS, node.type) && options.allowAutomation) {
             const compiled = compileAutomationDescriptor(node, depth + 1)
             if (compiled?._invalid) options.onInvalid?.()
             return compiled
@@ -2859,7 +2859,7 @@ export function validate(ast, options = {}) {
                                     } else {
                                         value.push(arg.value)
                                     }
-                                } else if (AUTOMATION_FIELDS[arg.type]) {
+                                } else if (Object.hasOwn(AUTOMATION_FIELDS, arg.type)) {
                                     value.push(compileAutomationDescriptor(arg))
                                 } else {
                                     pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)
@@ -3333,7 +3333,9 @@ export function validate(ast, options = {}) {
                     const extra = call.args[bindings.consumed]
                     pushDiag('S009', extra || call, `Too many positional arguments for ${call.name}(): '${call.name}' takes ${specArgs.length}`)
                 }
-                const hook = typeof call.name === 'string' ? validatorHooks[call.name] : null
+                const hook = typeof call.name === 'string' && Object.hasOwn(validatorHooks, call.name)
+                    ? validatorHooks[call.name]
+                    : null
                 if (typeof hook === 'function') {
                     const starterInfo = getStarterInfo(original)
                     const hookResult = hook({
