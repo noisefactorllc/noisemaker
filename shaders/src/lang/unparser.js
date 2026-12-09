@@ -26,6 +26,14 @@ const midiModeNames = ['noteChange', 'gateNote', 'gateVelocity', 'triggerNote', 
  */
 const audioBandNames = ['low', 'mid', 'high', 'vol', 'raw']
 
+function indexedName(names, index, fallback) {
+    return Number.isInteger(index) && index >= 0 && index < names.length ? names[index] : fallback
+}
+
+function ownProp(obj, key) {
+    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Format an AST expression node back to DSL
             if (expr.oscType?.type === 'Ident') {
@@ -66,7 +74,7 @@ function formatOscillator(osc) {
     if (osc._ast?.type === 'Oscillator') {
         return formatLetExpr(osc._ast)
     }
-    const typeName = oscKindNames[osc.oscType] || 'sine'
+    const typeName = indexedName(oscKindNames, osc.oscType, 'sine')
     const parts = [`type: oscKind.${typeName}`]
 
     // Only include non-default values
@@ -346,7 +354,7 @@ function formatMidi(midi) {
     if (midi.members !== undefined) parts.push(`members: ${midi.members}`)
 
     // Only include non-default values
-    const modeName = midiModeNames[midi.mode] || 'velocity'
+    const modeName = indexedName(midiModeNames, midi.mode, 'velocity')
     if (modeName !== 'velocity') {
         parts.push(`mode: midiMode.${modeName}`)
     }
@@ -381,7 +389,7 @@ function formatAudio(audio) {
     if (audio._ast?.type === 'Audio') {
         return formatLetExpr(audio._ast)
     }
-    const bandName = audioBandNames[audio.band] || 'low'
+    const bandName = indexedName(audioBandNames, audio.band, 'low')
     const parts = [`band: audioBand.${bandName}`]
 
     // Only include non-default values
@@ -592,8 +600,9 @@ function formatValue(value, spec, options = {}, sourceForm) {
         const parts = enumPath.split('.')
         let node = enums
         for (const part of parts) {
-            if (node && node[part]) {
-                node = node[part]
+            const next = ownProp(node, part)
+            if (next) {
+                node = next
             } else {
                 node = null
                 break
@@ -601,7 +610,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
         }
         if (node && typeof node === 'object') {
             for (const [name, val] of Object.entries(node)) {
-                const numVal = (val && typeof val === 'object' && 'value' in val) ? val.value : val
+                const numVal = (val && typeof val === 'object' && Object.hasOwn(val, 'value')) ? val.value : val
                 if (numVal === value) {
                     return name
                 }
@@ -1055,26 +1064,26 @@ function unparseCall(call, options = {}) {
             if (key === '_skip' && value === false && !call.writeSkipFalse) continue
 
             // Get spec from options if available
-            const spec = specs[key] || null
+            const spec = ownProp(specs, key) || null
             // When no effect definition is available (playground-style
             // `unparse(compile(src))` calls), fall back to the op schema the
             // validator itself used to fill defaults. This only feeds the
             // default-equality check below — formatting stays spec-less — so
             // kwargs that merely repeat an effect default stay suppressed and
             // inherited values don't leak into emitted text.
-            const defaultSpec = spec || options.schemaSpecs?.[key] || null
+            const defaultSpec = spec || ownProp(options.schemaSpecs, key) || null
             // Round-trip the source form for this key when the compiled
             // step carries a sidecar `argSources` (added when the source
             // contained a literal `[…]`). Absent for every existing
             // program — vec3()/vec4()/hex paths run unchanged.
-            const sourceForm = call.argSources?.[key]
+            const sourceForm = ownProp(call.argSources, key)
 
             // An inherited effect seed is drawn from the program seed; the
             // source never holds it.
-            if (call.inheritedSeeds?.[key]) continue
+            if (ownProp(call.inheritedSeeds, key)) continue
 
             // A value drawn by a random call is written as the call.
-            const randomSource = call.randomSources?.[key]
+            const randomSource = ownProp(call.randomSources, key)
             if (randomSource) {
                 parts.push(`${key}: ${formatLetExpr(randomSource, { ...options, letArguments: true })}`)
                 continue
@@ -1532,11 +1541,11 @@ function buildSourceCallEdits(compiled, overrides, options) {
             effectDef = getEffectDef(step.op, namespace)
         }
         const specs = effectDef?.globals || {}
-        const opSpec = ops[step.op]
-        const schemaSpecs = {}
+        const opSpec = ownProp(ops, step.op)
+        const schemaSpecs = Object.create(null)
         if (!effectDef && opSpec?.args) {
             for (const arg of opSpec.args) {
-                if (arg?.name && specs[arg.name] === undefined) schemaSpecs[arg.name] = arg
+                if (arg?.name && ownProp(specs, arg.name) === undefined) schemaSpecs[arg.name] = arg
             }
         }
 
@@ -1550,7 +1559,7 @@ function buildSourceCallEdits(compiled, overrides, options) {
                     if (key === '_skip') {
                         if (step.letSkips) changed.set('_skip', false)
                     } else {
-                        const defSpec = specs[key] ?? schemaSpecs[key]
+                        const defSpec = ownProp(specs, key) ?? ownProp(schemaSpecs, key)
                         if (defSpec?.default !== undefined) changed.set(key, defSpec.default)
                     }
                 } else if (argValueKey(step.args[key]) !== compiledKey) {
@@ -1564,10 +1573,11 @@ function buildSourceCallEdits(compiled, overrides, options) {
             if (key.startsWith('_') && key !== '_skip' && key !== '_id') continue
             if (key === 'volumeSize' && specs.volumeSize?.ui?.control === false) continue
             if (key === 'stateSize' && specs.stateSize?.ui?.control === false) continue
-            if (!key.startsWith('_') && effectDef && specs[key] === undefined) continue
-            if (step.args?.[key]?.kind === 'temp') continue
+            if (!key.startsWith('_') && effectDef && ownProp(specs, key) === undefined) continue
+            const stepArg = ownProp(step.args, key)
+            if (stepArg?.kind === 'temp') continue
 
-            const compiledVal = normalizeSurface(step.args?.[key])
+            const compiledVal = normalizeSurface(stepArg)
             const nextVal = normalizeSurface(rawOverride)
 
             if (key === '_skip') {
@@ -1580,7 +1590,8 @@ function buildSourceCallEdits(compiled, overrides, options) {
 
             if (nextVal && typeof nextVal === 'object' && nextVal._varRef) {
                 if (compiledVal?._varRef === nextVal._varRef) continue
-                if (sourceCall.kwargs?.[key]?.type === 'Ident' && sourceCall.kwargs[key].name === nextVal._varRef) continue
+                const sourceKwarg = ownProp(sourceCall.kwargs, key)
+                if (sourceKwarg?.type === 'Ident' && sourceKwarg.name === nextVal._varRef) continue
             }
 
             if (formatValue(nextVal) === formatValue(compiledVal)) continue
@@ -1588,7 +1599,7 @@ function buildSourceCallEdits(compiled, overrides, options) {
         }
 
         for (const key of step.pinnedSeeds || []) {
-            if (!changed.has(key) && sourceCall.kwargs?.[key] === undefined && step.args?.[key] !== undefined) {
+            if (!changed.has(key) && ownProp(sourceCall.kwargs, key) === undefined && ownProp(step.args, key) !== undefined) {
                 changed.set(key, step.args[key])
             }
         }
@@ -1624,9 +1635,10 @@ function buildSourceCallEdits(compiled, overrides, options) {
                         }
                     } else if (names.length > 1) {
                         for (const paramName of names) {
-                            if (!Object.hasOwn(nextKwargs, paramName) && !changed.has(paramName) && step.args?.[paramName] !== undefined) {
-                                const spec = specs[paramName] || null
-                                nextKwargs[paramName] = { type: '_RawDsl', text: formatValue(step.args[paramName], spec, options, step.argSources?.[paramName]) }
+                            const paramVal = ownProp(step.args, paramName)
+                            if (!Object.hasOwn(nextKwargs, paramName) && !changed.has(paramName) && paramVal !== undefined) {
+                                const spec = ownProp(specs, paramName) || null
+                                nextKwargs[paramName] = { type: '_RawDsl', text: formatValue(paramVal, spec, options, ownProp(step.argSources, paramName)) }
                             }
                         }
                     }
@@ -1652,14 +1664,14 @@ function buildSourceCallEdits(compiled, overrides, options) {
                 continue
             }
 
-            const spec = specs[key] || null
-            const defaultSpec = spec || schemaSpecs[key] || null
-            const sourceForm = step.argSources?.[key]
+            const spec = ownProp(specs, key) || null
+            const defaultSpec = spec || ownProp(schemaSpecs, key) || null
+            const sourceForm = ownProp(step.argSources, key)
             const formatted = formatValue(val, spec, options, sourceForm)
             const keepExplicit = step.letCall ||
                 step.authoredSeeds?.includes(key) ||
                 step.pinnedSeeds?.includes(key) ||
-                step.inheritedSeeds?.[key]
+                ownProp(step.inheritedSeeds, key)
 
             if (defaultSpec && defaultSpec.default !== undefined && !keepExplicit) {
                 const formattedDefault = formatValue(defaultSpec.default, spec, options)
@@ -2118,8 +2130,8 @@ export function unparse(compiled, overrides = {}, options = {}) {
             if (step.inheritedSeeds) call.inheritedSeeds = step.inheritedSeeds
             if (step.authoredSeeds) call.authoredSeeds = step.authoredSeeds
             for (const key of [...letCallDeleted, ...letCallEdited]) {
-                if (call.randomSources?.[key]) delete call.randomSources[key]
-                if (call.inheritedSeeds?.[key]) {
+                if (ownProp(call.randomSources, key)) delete call.randomSources[key]
+                if (ownProp(call.inheritedSeeds, key)) {
                     call.inheritedSeeds = { ...call.inheritedSeeds }
                     delete call.inheritedSeeds[key]
                 }
@@ -2139,13 +2151,14 @@ export function unparse(compiled, overrides = {}, options = {}) {
                     if (asLetCall && !key.startsWith('_') && !letCallKeys.has(key)) continue
 
                     // Handle surface references
+                    const sourceKwarg = ownProp(step.sourceCall?.kwargs, key)
                     if (value && typeof value === 'object' && value.kind && value.kind !== 'temp') {
                         call.kwargs[key] = value.name
                     } else if (value?.kind !== 'temp'
-                        && step.sourceCall?.kwargs?.[key]?.type === 'Ident'
-                        && options.visibleLets?.has(step.sourceCall.kwargs[key].name)
-                        && step.sourceArgValues?.[key] === argValueKey(value)) {
-                        call.kwargs[key] = { _varRef: step.sourceCall.kwargs[key].name }
+                        && sourceKwarg?.type === 'Ident'
+                        && options.visibleLets?.has(sourceKwarg.name)
+                        && ownProp(step.sourceArgValues, key) === argValueKey(value)) {
+                        call.kwargs[key] = { _varRef: sourceKwarg.name }
                     } else {
                         call.kwargs[key] = value
                     }
@@ -2158,19 +2171,19 @@ export function unparse(compiled, overrides = {}, options = {}) {
             // validator used to fill default values into step args, so the
             // unparser can still suppress kwargs that merely repeat a
             // default (including the consumer's inherited volumeSize).
-            const schemaSpecs = {}
+            const schemaSpecs = Object.create(null)
             if (!effectDef) {
-                const opSpec = ops[step.op]
+                const opSpec = ownProp(ops, step.op)
                 if (opSpec?.args) {
                     for (const arg of opSpec.args) {
-                        if (arg?.name && specs[arg.name] === undefined) {
+                        if (arg?.name && ownProp(specs, arg.name) === undefined) {
                             schemaSpecs[arg.name] = arg
                         }
                     }
                 }
             }
             for (const key of letCallDeleted) {
-                const spec = specs[key] ?? schemaSpecs[key]
+                const spec = ownProp(specs, key) ?? ownProp(schemaSpecs, key)
                 if (spec?.default !== undefined) call.kwargs[key] = spec.default
             }
 
@@ -2180,26 +2193,27 @@ export function unparse(compiled, overrides = {}, options = {}) {
             // Exception: internal _ prefixed args like _skip are always allowed
             if (asLetCall) call.keepKeys = letCallKeys
             for (const [key, value] of Object.entries(stepOverrides)) {
+                const stepArg = ownProp(step.args, key)
                 // ProgramState supplies the current value of every visible
                 // parameter as an override. Do not let an unchanged copy
                 // erase an authored literal-let reference recovered above.
                 // A real in-place edit has already failed the source-value
                 // comparison, so call.kwargs[key] is no longer a _varRef.
-                if (call.kwargs[key]?._varRef
-                    && formatValue(value) === formatValue(step.args?.[key])) continue
+                if (ownProp(call.kwargs, key)?._varRef
+                    && formatValue(value) === formatValue(stepArg)) continue
                 // A call of a let's name writes an override only where it
                 // changes the value, and keeps it even at the default.
                 if (asLetCall && !key.startsWith('_') && !letCallKeys.has(key)) {
-                    if (formatValue(value) === formatValue(step.args?.[key])) continue
+                    if (formatValue(value) === formatValue(stepArg)) continue
                     call.keepKeys.add(key)
                 }
                 // An override that changes a drawn value replaces its random
                 // call; one that repeats the drawn value keeps the call.
-                if (call.randomSources?.[key] && formatValue(value) !== formatValue(step.args?.[key])) {
+                if (ownProp(call.randomSources, key) && formatValue(value) !== formatValue(stepArg)) {
                     delete call.randomSources[key]
                 }
                 // An edited inherited seed becomes the effect's own seed.
-                if (call.inheritedSeeds?.[key] && formatValue(value) !== formatValue(step.args?.[key])) {
+                if (ownProp(call.inheritedSeeds, key) && formatValue(value) !== formatValue(stepArg)) {
                     call.inheritedSeeds = { ...call.inheritedSeeds }
                     delete call.inheritedSeeds[key]
                 }
@@ -2209,7 +2223,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
                 } else if (effectDef) {
                     // Effect definition exists - only include keys that are defined in globals
                     // This handles effects with empty globals (like loopEnd) correctly
-                    if (specs[key] !== undefined) {
+                    if (ownProp(specs, key) !== undefined) {
                         call.kwargs[key] = value
                     }
                 } else {
@@ -2234,7 +2248,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
                         !letCallDeleted.includes(key)
                         && !letCallEdited.includes(key)
                         && Object.hasOwn(call.kwargs, key)
-                        && formatValue(call.kwargs[key]) === formatValue(step.args?.[key]))
+                        && formatValue(call.kwargs[key]) === formatValue(ownProp(step.args, key)))
                     if (!unchanged) continue
                     call.leadingArgs = [...leadingArgs, source]
                     for (const key of names) delete call.kwargs[key]

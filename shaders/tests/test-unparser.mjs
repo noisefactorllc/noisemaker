@@ -1036,6 +1036,96 @@ test('unparse emits valid round-trippable DSL for out-of-range vec4 values and h
     assert.deepEqual(reparsedInRange.diagnostics, [], 'in-range vec4 recompile must succeed');
 });
 
+test('unparse bounds-checks automation name arrays and falls back on prototype or out-of-range keys', () => {
+    const cases = [
+        { oscType: 'toString', mode: 'toString', band: 'toString' },
+        { oscType: 'constructor', mode: 'constructor', band: 'constructor' },
+        { oscType: -1, mode: -1, band: -1 },
+        { oscType: 999, mode: 999, band: 999 },
+        { oscType: 1.5, mode: 1.5, band: 1.5 },
+    ];
+    for (const c of cases) {
+        const out = unparse({
+            searchNamespaces: ['synth'],
+            plans: [{
+                chain: [{
+                    op: 'synth.noise',
+                    args: {
+                        scaleX: { type: 'Oscillator', oscType: c.oscType, min: 0, max: 1, speed: 1, offset: 0, seed: 1 },
+                        scaleY: { type: 'Midi', channel: 1, mode: c.mode, min: 0, max: 1, sensitivity: 1 },
+                        seed: { type: 'Audio', band: c.band, min: 0, max: 1 },
+                    }
+                }],
+                write: { kind: 'output', name: 'o0' }
+            }]
+        });
+        assertNotIncludes(out, '[native code]', `case ${JSON.stringify(c)}: must not emit native function text`);
+        assertIncludes(out, 'scaleX: osc(type: oscKind.sine)', `case ${JSON.stringify(c)}: oscType fallback must be sine`);
+        assertIncludes(out, 'scaleY: midi(channel: 1)', `case ${JSON.stringify(c)}: midi mode fallback must be velocity (omitted default)`);
+        assertIncludes(out, 'seed: audio(band: audioBand.low)', `case ${JSON.stringify(c)}: audio band fallback must be low`);
+    }
+});
+
+test('unparse preserves prototype-named arguments and ignores prototype properties on maps and enums', () => {
+    const withInherited = unparse({
+        plans: [{
+            chain: [{ op: 'user.fx', args: { toString: 42 }, inheritedSeeds: {} }],
+            write: { kind: 'output', name: 'o0' }
+        }]
+    });
+    assertIncludes(withInherited, 'user.fx(toString: 42)', 'inheritedSeeds: {} must not drop prototype-named arg');
+
+    const withRandom = unparse({
+        plans: [{
+            chain: [{ op: 'user.fx', args: { toString: 42 }, randomSources: {} }],
+            write: { kind: 'output', name: 'o0' }
+        }]
+    });
+    assertNotIncludes(withRandom, '[native code]', 'randomSources: {} must not emit native function text');
+    assertIncludes(withRandom, 'user.fx(toString: 42)', 'randomSources: {} must preserve prototype-named arg');
+
+    const withArgSourcesAndSpecs = unparse({
+        plans: [{
+            chain: [{ op: 'user.fx', args: { toString: [1, 2], constructor: 7 }, argSources: {}, inheritedSeeds: {}, randomSources: {} }],
+            write: { kind: 'output', name: 'o0' }
+        }]
+    }, {}, { getEffectDef: () => ({ globals: {} }) });
+    assertNotIncludes(withArgSourcesAndSpecs, '[native code]', 'empty globals/argSources must not emit native function text');
+    assertIncludes(withArgSourcesAndSpecs, 'toString: vec2(1, 2)', 'prototype-named vector arg must format normally');
+    assertIncludes(withArgSourcesAndSpecs, 'constructor: 7', 'constructor arg must be preserved');
+
+    // Overrides for prototype-named keys must be ignored when absent from effect globals
+    const withProtoOverride = unparse({
+        plans: [{
+            chain: [{ op: 'user.fx', args: { scale: 1 } }],
+            write: { kind: 'output', name: 'o0' }
+        }]
+    }, { 0: { toString: 99, scale: 2 } }, { getEffectDef: () => ({ globals: { scale: { type: 'float', default: 1 } } }) });
+    assertIncludes(withProtoOverride, 'scale: 2', 'valid override must apply');
+    assertNotIncludes(withProtoOverride, 'toString:', 'prototype key absent from effect globals must not leak as override');
+
+    // Enum traversal must not resolve inherited/prototype properties
+    const inheritedEnums = Object.create({ leaked: { badName: 0 } });
+    inheritedEnums.validEnum = { alpha: 0 };
+    const withProtoEnum = unparse({
+        plans: [{
+            chain: [{ op: 'user.fx', args: { mode: 0, protoMode: 0 } }],
+            write: { kind: 'output', name: 'o0' }
+        }]
+    }, {}, {
+        enums: inheritedEnums,
+        getEffectDef: () => ({
+            globals: {
+                mode: { type: 'int', enum: 'leaked', default: 1 },
+                protoMode: { type: 'int', enum: 'toString', default: 1 }
+            }
+        })
+    });
+    assertIncludes(withProtoEnum, 'mode: 0', 'inherited enum path must not resolve prototype properties');
+    assertNotIncludes(withProtoEnum, 'badName', 'inherited enum entry must not leak');
+    assertIncludes(withProtoEnum, 'protoMode: 0', 'prototype enum path must leave numeric value intact');
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
