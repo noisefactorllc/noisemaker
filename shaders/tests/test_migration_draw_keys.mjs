@@ -9,7 +9,9 @@ import test from 'node:test'
 
 register(new URL('./seeded-draw-log-hooks.mjs', import.meta.url))
 
-const { CanvasRenderer, compile, unparse, migrate, getEffect, registerStarterOps, MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName } = await import('../src/index.js')
+const { CanvasRenderer, compile, unparse, migrate, getEffect, registerStarterOps, MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName, createNoisemakerPipeline } = await import('../src/index.js')
+const { getBlockCategoryType, DEFAULT_BLOCK_CATEGORY_TYPE } = await import('../src/lang/constants.js')
+const { revisionOf, isMergeOrRenameOrigin, isValidSplitOrigin, isValidDrawOrigin, drawKeySplitParamName } = await import('../src/lang/migration-entries.js')
 const { mergeIntoEnums } = await import('../src/lang/enums.js')
 const { ops, registerOp } = await import('../src/lang/ops.js')
 const { registerParamAliases } = await import('../src/lang/paramAliases.js')
@@ -647,4 +649,59 @@ test('revision 9 classic cellNoise merge preserves legacy classicNoisedeck.cellN
     const plainMigrated = migrate('search synth, filter, classicNoisedeck\ncellNoise(scale: 40, colorMode: palette, palette: barstow).write(o0)\ncellNoise(colorMode: monoInverse).write(o1)\nrender(o0)')
     assert.equal(plainMigrated.changed, true)
     assert.ok(!plainMigrated.source.includes('_drawOp'))
+})
+
+test('getBlockCategoryType isolates Object.prototype, migration-entries helpers guard null/malformed entries, and createNoisemakerPipeline validates canvas/options', async () => {
+    // 1. getBlockCategoryType ignores inherited Object.prototype keys while keeping own mappings
+    for (const protoKey of ['toString', 'constructor', 'valueOf', 'hasOwnProperty']) {
+        assert.equal(getBlockCategoryType(protoKey), DEFAULT_BLOCK_CATEGORY_TYPE, `proto key ${protoKey}`)
+    }
+    assert.equal(getBlockCategoryType('Synths'), 'synth')
+    assert.equal(getBlockCategoryType('Mixers'), 'mixer')
+    assert.equal(getBlockCategoryType('Post'), 'post')
+
+    // 2. migration-entries helpers handle null/non-array entries, null elements, and missing/non-finite revisions
+    assert.equal(revisionOf(null), 0)
+    assert.equal(revisionOf(undefined), 0)
+    assert.equal(revisionOf('bad'), 0)
+    assert.equal(revisionOf([null, undefined, {}, { revision: NaN }, { revision: Infinity }, { revision: '2' }]), 0)
+    assert.equal(revisionOf([null, { revision: NaN }, { revision: 3 }, { revision: 5 }]), 5)
+
+    for (const badEntries of [null, 'bad', [null, undefined, 42]]) {
+        assert.equal(drawKeyEffectName('synth.noise', badEntries), 'synth.noise')
+        assert.equal(drawKeyParamName('synth.noise', 'scaleX', badEntries), 'scaleX')
+        assert.equal(isMergeOrRenameOrigin('a', 'b', badEntries), false)
+        assert.equal(isValidSplitOrigin('a', 'b', badEntries), false)
+        assert.equal(isValidDrawOrigin('a', 'b', badEntries), false)
+        assert.equal(drawKeySplitParamName('a', 'b', 'c', badEntries), 'c')
+    }
+
+    // Valid entries mixed with null entries still resolve cleanly
+    const mixedEntries = [
+        null,
+        { revision: 2, kind: 'renameEffect', from: 'old.a', to: 'new.a' },
+        { revision: 2, kind: 'splitParam', fromOp: 'old.a', fromParam: 'oldP', toOp: 'new.b', toParam: 'newP' }
+    ]
+    assert.equal(drawKeyEffectName('new.a', mixedEntries), 'old.a')
+    assert.equal(isMergeOrRenameOrigin('old.a', 'new.a', mixedEntries), true)
+    assert.equal(isValidSplitOrigin('old.a', 'new.b', mixedEntries), true)
+    assert.equal(drawKeySplitParamName('old.a', 'new.b', 'newP', mixedEntries), 'oldP')
+
+    // 3. createNoisemakerPipeline validates canvas explicitly and normalizes null options
+    for (const badCanvas of [null, undefined, 'canvas', 123]) {
+        await assert.rejects(
+            () => createNoisemakerPipeline(badCanvas, '', null),
+            { name: 'TypeError', message: /createNoisemakerPipeline: canvas/ }
+        )
+    }
+    let nullOptsErr = null
+    try {
+        await createNoisemakerPipeline({ width: 1, height: 1 }, '', null)
+    } catch (err) {
+        nullOptsErr = err
+    }
+    if (nullOptsErr) {
+        assert.ok(!/preferWebGPU/.test(nullOptsErr.message),
+            `createNoisemakerPipeline with null options must not crash reading preferWebGPU: ${nullOptsErr.message}`)
+    }
 })

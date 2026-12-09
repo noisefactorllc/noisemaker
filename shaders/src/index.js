@@ -139,6 +139,10 @@ export { extractEffectsFromDsl } from '../../demo/shaders/lib/dsl-utils.js'
  * @returns {Promise<Pipeline>} Initialized pipeline
  */
 export async function createNoisemakerPipeline(canvas, source, options = {}) {
+    if (!canvas || typeof canvas !== 'object') {
+        throw new TypeError('createNoisemakerPipeline: canvas must be a non-null object')
+    }
+    const opts = options && typeof options === 'object' ? options : {}
     const width = canvas.width || 800
     const height = canvas.height || 600
 
@@ -146,7 +150,7 @@ export async function createNoisemakerPipeline(canvas, source, options = {}) {
         canvas,
         width,
         height,
-        preferWebGPU: options.preferWebGPU ?? true
+        preferWebGPU: opts.preferWebGPU ?? true
     })
 }
 

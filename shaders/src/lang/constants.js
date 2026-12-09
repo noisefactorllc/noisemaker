@@ -23,7 +23,9 @@ export function isStarterBlockCategory(category) {
 
 export function getBlockCategoryType(category) {
     if (typeof category !== 'string' || !category) { return DEFAULT_BLOCK_CATEGORY_TYPE }
-    return BLOCK_CATEGORY_TYPES[category] || DEFAULT_BLOCK_CATEGORY_TYPE
+    return Object.hasOwn(BLOCK_CATEGORY_TYPES, category)
+        ? BLOCK_CATEGORY_TYPES[category]
+        : DEFAULT_BLOCK_CATEGORY_TYPE
 }
 
 export { STARTER_BLOCK_CATEGORIES, BLOCK_CATEGORY_TYPES, DEFAULT_BLOCK_CATEGORY_TYPE }

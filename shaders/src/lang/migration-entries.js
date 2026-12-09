@@ -115,21 +115,29 @@ export const MIGRATION_ENTRIES = Object.freeze([
 /** The current migration revision: the highest revision among the entries. */
 export const MIGRATION_REVISION = revisionOf(MIGRATION_ENTRIES)
 
+function entryList(entries) {
+    return Array.isArray(entries) ? entries : []
+}
+
 /**
  * The highest revision among a set of entries, or 0 for none.
  * @param {object[]} entries
  * @returns {number}
  */
 export function revisionOf(entries) {
-    return entries.reduce((max, e) => Math.max(max, e.revision), 0)
+    return entryList(entries).reduce((max, e) => (
+        e && typeof e === 'object' && typeof e.revision === 'number' && Number.isFinite(e.revision)
+            ? Math.max(max, e.revision)
+            : max
+    ), 0)
 }
 
-const renamesEffect = e => e.kind === 'renameEffect' || e.kind === 'mergeEffect'
+const renamesEffect = e => Boolean(e && typeof e === 'object' && (e.kind === 'renameEffect' || e.kind === 'mergeEffect'))
 
 // The one entry that leads to `name`, or null. Where two entries lead to one
 // name, as two effects merged into one, the name is its own first name.
 function only(entries, test) {
-    const found = entries.filter(test)
+    const found = entryList(entries).filter(e => e && typeof e === 'object' && test(e))
     return found.length === 1 ? found[0] : null
 }
 
@@ -184,11 +192,12 @@ function opChain(op, entries) {
  */
 export function isMergeOrRenameOrigin(originOp, op, entries = MIGRATION_ENTRIES) {
     if (typeof originOp !== 'string' || !originOp || typeof op !== 'string' || !op) return false
+    const list = entryList(entries)
     const visited = new Set([originOp])
     const queue = [originOp]
     while (queue.length > 0) {
         const current = queue.shift()
-        for (const entry of entries) {
+        for (const entry of list) {
             if (!renamesEffect(entry) || entry.from !== current) continue
             if (entry.to === op) return true
             if (!visited.has(entry.to)) {
@@ -201,9 +210,10 @@ export function isMergeOrRenameOrigin(originOp, op, entries = MIGRATION_ENTRIES)
 }
 
 const matchesSplitTarget = (entry, originOp, op, entries) =>
-    (entry.kind === 'splitParam' || entry.kind === 'splitEffect') &&
-    (entry.fromOp === originOp || isMergeOrRenameOrigin(originOp, entry.fromOp, entries)) &&
-    (entry.toOp === op || isMergeOrRenameOrigin(entry.toOp, op, entries))
+    Boolean(entry && typeof entry === 'object' &&
+        (entry.kind === 'splitParam' || entry.kind === 'splitEffect') &&
+        (entry.fromOp === originOp || isMergeOrRenameOrigin(originOp, entry.fromOp, entries)) &&
+        (entry.toOp === op || isMergeOrRenameOrigin(entry.toOp, op, entries)))
 
 /**
  * Whether `op` is a recorded split-step target generated from `originOp`.
@@ -214,7 +224,8 @@ const matchesSplitTarget = (entry, originOp, op, entries) =>
  */
 export function isValidSplitOrigin(originOp, op, entries = MIGRATION_ENTRIES) {
     if (typeof originOp !== 'string' || !originOp || typeof op !== 'string' || !op) return false
-    return entries.some(entry => matchesSplitTarget(entry, originOp, op, entries))
+    const list = entryList(entries)
+    return list.some(entry => matchesSplitTarget(entry, originOp, op, list))
 }
 
 /**
@@ -239,6 +250,7 @@ export function isValidDrawOrigin(originOp, op, entries = MIGRATION_ENTRIES) {
  * @returns {string}
  */
 export function drawKeySplitParamName(originOp, op, param, entries = MIGRATION_ENTRIES) {
-    const entry = entries.find(e => e.kind === 'splitParam' && matchesSplitTarget(e, originOp, op, entries) && e.toParam === param)
-    return entry ? drawKeyParamName(originOp, entry.fromParam, entries) : drawKeyParamName(originOp, param, entries)
+    const list = entryList(entries)
+    const entry = list.find(e => e && typeof e === 'object' && e.kind === 'splitParam' && matchesSplitTarget(e, originOp, op, list) && e.toParam === param)
+    return entry ? drawKeyParamName(originOp, entry.fromParam, list) : drawKeyParamName(originOp, param, list)
 }
