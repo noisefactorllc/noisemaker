@@ -52,4 +52,18 @@ assert.strictEqual(q[3], 1) // identity quaternion w=1
   assert.deepStrictEqual(Array.from(mHugeUp, v => v + 0), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -5, 1])
 }
 
+// GAP-352: mat4.perspective, mat4.frustum, and mat4.lookAt avoid intermediate Float64 overflow
+{
+  const p = mat4.perspective(new Float64Array(16), Math.PI / 2, 1, 1e160, 2e160)
+  assert.strictEqual(p[10], -3)
+  assert.strictEqual(p[14], -4e160)
+
+  const f = mat4.frustum(new Float64Array(16), -1, 1, -1, 1, 1e160, 2e160)
+  assert.strictEqual(f[10], -3)
+  assert.strictEqual(f[14], -4e160)
+
+  const look = mat4.lookAt(new Float64Array(16), [1e308, 0, 0], [-1e308, 0, 0], [0, 1, 0])
+  assert.deepStrictEqual(Array.from(look.slice(0, 12), v => v + 0), [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0])
+}
+
 console.log('scene linear algebra smoke tests passed')

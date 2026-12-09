@@ -213,18 +213,35 @@ export const mat4 = {
   perspective(out, fovy, aspect, near, far) {
     const f = 1 / Math.tan(fovy / 2)
     out.fill(0); out[0] = f / aspect; out[5] = f; out[11] = -1
-    if (far != null && far !== Infinity) { const inv = 1 / (near - far); out[10] = (far + near) * inv; out[14] = 2 * far * near * inv }
+    if (far != null && far !== Infinity) {
+      const inv = 1 / (near - far)
+      out[10] = (far + near) * inv
+      const m14 = 2 * far * near * inv
+      out[14] = Number.isFinite(m14) ? m14 : 2 * near * (far * inv)
+    }
     else { out[10] = -1; out[14] = -2 * near }
     return out
   },
   frustum(out, left, right, bottom, top, near, far) {
     const rl = 1 / (right - left), tb = 1 / (top - bottom), nf = 1 / (near - far)
     out.fill(0); out[0] = 2 * near * rl; out[5] = 2 * near * tb; out[8] = (right + left) * rl; out[9] = (top + bottom) * tb
-    out[10] = (far + near) * nf; out[11] = -1; out[14] = 2 * far * near * nf
+    const m14 = 2 * far * near * nf
+    out[10] = (far + near) * nf; out[11] = -1; out[14] = Number.isFinite(m14) ? m14 : 2 * near * (far * nf)
     return out
   },
   lookAt(out, eye, center, up) {
     let zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2]
+    if (!Number.isFinite(zx) || !Number.isFinite(zy) || !Number.isFinite(zz)) {
+      const scale = Math.max(
+        Math.abs(eye[0]), Math.abs(eye[1]), Math.abs(eye[2]),
+        Math.abs(center[0]), Math.abs(center[1]), Math.abs(center[2])
+      )
+      if (scale > 0 && Number.isFinite(scale)) {
+        zx = (eye[0] / scale) - (center[0] / scale)
+        zy = (eye[1] / scale) - (center[1] / scale)
+        zz = (eye[2] / scale) - (center[2] / scale)
+      }
+    }
     if (Math.abs(zx) < 1e-6 && Math.abs(zy) < 1e-6 && Math.abs(zz) < 1e-6) return mat4.identity(out)
     normalize3Into(normalizeScratch, zx, zy, zz)
     zx = normalizeScratch[0]; zy = normalizeScratch[1]; zz = normalizeScratch[2]

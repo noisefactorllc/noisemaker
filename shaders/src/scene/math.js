@@ -125,6 +125,17 @@ export function viewUp(out, eye, center, up) {
     ux = u0; uy = u1; uz = u2
   } else {
     fx = center[0] - eye[0]; fy = center[1] - eye[1]; fz = center[2] - eye[2]
+    if (!Number.isFinite(fx) || !Number.isFinite(fy) || !Number.isFinite(fz)) {
+      const scale = Math.max(
+        Math.abs(eye[0]), Math.abs(eye[1]), Math.abs(eye[2]),
+        Math.abs(center[0]), Math.abs(center[1]), Math.abs(center[2])
+      )
+      if (scale > 0 && Number.isFinite(scale)) {
+        fx = (center[0] / scale) - (eye[0] / scale)
+        fy = (center[1] / scale) - (eye[1] / scale)
+        fz = (center[2] / scale) - (eye[2] / scale)
+      }
+    }
     ux = up[0]; uy = up[1]; uz = up[2]
   }
   const given = ux !== 0 || uy !== 0 || uz !== 0
@@ -276,7 +287,8 @@ export function perspectiveMatrix(out, fovDeg, aspect, near, far) {
   if (far != null && far !== Infinity) {
     const inv = 1 / (near - far)
     m10 = (far + near) * inv
-    m14 = 2 * far * near * inv
+    const rawM14 = 2 * far * near * inv
+    m14 = Number.isFinite(rawM14) ? rawM14 : 2 * near * (far * inv)
   }
   assertProjectionEntries(out, [m0, f, m10, m14], [], 'perspectiveMatrix')
   mat4.perspective(out, degToRad(fovDeg), aspect, near, far)
@@ -339,9 +351,11 @@ export function tileFrustumMatrix(out, fovDeg, near, far, tile) {
     throw new RangeError('tileFrustumMatrix bounds are degenerate')
   }
   const rl = 1 / (tileRight - left), tb = 1 / (tileTop - bottom), nf = 1 / (near - far)
+  const rawM14 = 2 * far * near * nf
+  const m14 = Number.isFinite(rawM14) ? rawM14 : 2 * near * (far * nf)
   assertProjectionEntries(
     out,
-    [2 * near * rl, 2 * near * tb, (far + near) * nf, 2 * far * near * nf],
+    [2 * near * rl, 2 * near * tb, (far + near) * nf, m14],
     [(tileRight + left) * rl, (tileTop + bottom) * tb],
     'tileFrustumMatrix'
   )

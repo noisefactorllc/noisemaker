@@ -568,3 +568,25 @@ console.log('Scene math tests passed')
     }
   }
 }
+
+// GAP-352: perspectiveMatrix/tileFrustumMatrix avoid intermediate 2*far*near overflow on Float64 outputs
+// and viewUp rescales overflowing center - eye vectors.
+{
+  const p64 = perspectiveMatrix(new Float64Array(16), 90, 1, 1e160, 2e160)
+  assert.strictEqual(p64[10], -3)
+  assert.strictEqual(p64[14], -4e160)
+
+  const tile = { x: 0, y: 0, width: 10, height: 10, fullWidth: 10, fullHeight: 10 }
+  const tf64 = tileFrustumMatrix(new Float64Array(16), 90, 1e160, 2e160, tile)
+  assert.strictEqual(tf64[10], -3)
+  assert.strictEqual(tf64[14], -4e160)
+
+  assert.deepStrictEqual(
+    Array.from(viewUp(new Float64Array(3), [0, 1e308, 0], [0, -1e308, 0], [0, 1, 0])),
+    [0, 0, -1]
+  )
+  assert.deepStrictEqual(
+    Array.from(viewUp(new Float64Array(3), [0, -1e308, 0], [0, 1e308, 0], [0, 1, 0])),
+    [0, 0, 1]
+  )
+}
