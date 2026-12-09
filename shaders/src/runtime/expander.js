@@ -584,6 +584,8 @@ export function expand(compilationResult, options = {}) {
                             stepIndex: step.temp
                         }
                         passes.push(geoBlitPass)
+
+                        ensureBlitProgram(programs)
                     }
                 }
 
@@ -1987,6 +1989,8 @@ export function expand(compilationResult, options = {}) {
                     uniforms: {}
                 }
                 passes.push(blitPass)
+
+                ensureBlitProgram(programs)
             }
         }
     }

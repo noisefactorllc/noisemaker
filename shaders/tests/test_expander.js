@@ -4,6 +4,10 @@ import { validate, registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerEffect } from '../src/runtime/registry.js'
 import { expand } from '../src/runtime/expander.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
+import { compileGraph } from '../src/runtime/compiler.js'
+import { CanvasRenderer } from '../src/renderer/canvas.js'
+import Noise3d from '../effects/synth3d/noise3d/definition.js'
 
 registerOp('synth.osc', {
     name: 'osc',
@@ -98,4 +102,72 @@ test('Expand Blend Chain', 'search synth, filter\nosc(10).blend(read(o0)).write(
     if (blit.program !== 'blit') throw new Error(`Expected blit third, got ${blit.program}`)
     if (blit.inputs.src !== 'node_1_out') throw new Error(`Expected blit src=node_1_out, got ${blit.inputs.src}`)
     if (blit.outputs.color !== 'global_o1') throw new Error(`Expected blit output global_o1, got ${blit.outputs.color}`)
+})
+
+async function testAsync(name, fn) {
+    try {
+        console.log(`Running test: ${name}`)
+        await fn()
+        console.log(`PASS: ${name}`)
+    } catch (e) {
+        console.error(`FAIL: ${name}`)
+        console.error(e)
+        failed++
+    }
+}
+
+function makeMockBackend() {
+    const backend = {
+        programs: new Map(),
+        textures: new Map(),
+        async compileProgram(id, spec) {
+            backend.programs.set(id, { id, spec })
+        },
+        releaseProgram() {}
+    }
+    return backend
+}
+
+await testAsync('Geo-only write3d(none, geo0) registers blit program and compiles cleanly', async () => {
+    const renderer = new CanvasRenderer({ canvas: null, width: 64, height: 64 })
+    const inst = typeof Noise3d === 'function' ? new Noise3d() : Noise3d
+    inst.shaders = { precompute: { fragment: '#version 300 es\nvoid main(){}' } }
+    renderer.registerEffectWithRuntime({ namespace: inst.namespace, name: inst.func, instance: inst })
+    registerStarterOps([inst.func, `${inst.namespace}.${inst.func}`])
+
+    const graph = compileGraph('search synth3d\nnoise3d().write3d(none, geo0)\nrender(o0)')
+    const geoBlit = graph.passes.find(p => p.id.endsWith('_write3d_geo_blit'))
+    if (!geoBlit || geoBlit.program !== 'blit') {
+        throw new Error(`Expected _write3d_geo_blit pass with program "blit", got ${JSON.stringify(graph.passes.map(p => `${p.id}:${p.program}`))}`)
+    }
+    if (!graph.programs.blit) {
+        throw new Error('Expected graph.programs.blit to be registered for geo-only write3d pass')
+    }
+    const backend = makeMockBackend()
+    await new Pipeline(graph, backend).compilePrograms(graph)
+    if (!backend.programs.has('blit')) {
+        throw new Error('Expected Pipeline.compilePrograms() to compile builtin blit program')
+    }
+})
+
+await testAsync('Plan final_blit without inline _write registers blit program and compiles cleanly', async () => {
+    const graph = expand({
+        plans: [{
+            chain: [{ op: '_read', builtin: true, temp: 0, args: { tex: { kind: 'output', name: 'o1' } }, from: null }],
+            write: { kind: 'output', name: 'o0' }
+        }],
+        render: { kind: 'output', name: 'o0' }
+    })
+    const finalBlit = graph.passes.find(p => p.id === 'final_blit_o0')
+    if (!finalBlit || finalBlit.program !== 'blit') {
+        throw new Error(`Expected final_blit_o0 pass with program "blit", got ${JSON.stringify(graph.passes.map(p => `${p.id}:${p.program}`))}`)
+    }
+    if (!graph.programs.blit) {
+        throw new Error('Expected graph.programs.blit to be registered for final_blit pass')
+    }
+    const backend = makeMockBackend()
+    await new Pipeline(graph, backend).compilePrograms(graph)
+    if (!backend.programs.has('blit')) {
+        throw new Error('Expected Pipeline.compilePrograms() to compile builtin blit program')
+    }
 })
