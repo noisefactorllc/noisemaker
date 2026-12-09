@@ -47,6 +47,38 @@ const TAU = Math.PI * 2
 const RADIAN_ROTATION_RENDERERS = new Set(['renderLandscape3d', 'pointsRender', 'pointsBillboardRender'])
 
 /**
+ * Format an arbitrary thrown value for diagnostic logging without throwing on
+ * null, primitives, cyclic objects, BigInt properties, or throwing getters.
+ * @param {unknown} err
+ * @returns {string}
+ */
+function formatPipelineError(err) {
+    if (err !== null && (typeof err === 'object' || typeof err === 'function')) {
+        try {
+            if (err.detail) return String(err.detail)
+        } catch {
+            // Ignore throwing getters when formatting diagnostics
+        }
+        try {
+            if (err.message) return String(err.message)
+        } catch {
+            // Ignore throwing getters when formatting diagnostics
+        }
+        try {
+            const serialized = JSON.stringify(err)
+            if (serialized !== undefined) return serialized
+        } catch {
+            // Fall through on cyclic objects or BigInt properties
+        }
+    }
+    try {
+        return String(err)
+    } catch {
+        return Object.prototype.toString.call(err)
+    }
+}
+
+/**
  * Whether a surface name is a state surface, which keeps its final bindings at
  * the end of a frame (swapBuffers()).
  * @param {string} name
@@ -3575,10 +3607,10 @@ export class Pipeline {
      * where passes reference programs that haven't been compiled yet.
      */
     render(time = 0, presentationTimestamp) {
-        // Skip rendering if compilation is in progress
+        // Skip rendering if disposed or compilation is in progress
         // This prevents ERR_PROGRAM_NOT_FOUND errors when the graph has been
         // updated but programs haven't finished compiling yet
-        if (this.isCompiling) {
+        if (this._disposed || this.isCompiling) {
             return
         }
 
@@ -3637,6 +3669,7 @@ export class Pipeline {
      *   cancelSceneSplit() take, or null when none began (while compiling)
      */
     renderBeforeScene(time) {
+        if (this._disposed) return null
         this.cancelSceneSplit()
         if (this.isCompiling) return null
         this._openFrame(time)
@@ -3677,7 +3710,7 @@ export class Pipeline {
      * @returns {boolean} Whether the frame was rendered and presented
      */
     renderAfterScene(split, presentationTimestamp) {
-        if (!this._sceneSplit || (split && split !== this._sceneSplit)) return false
+        if (this._disposed || !this._sceneSplit || (split && split !== this._sceneSplit)) return false
         const open = this.cancelSceneSplit()
         if (this.isCompiling) return false
         // A recompile during the scene render replaced the graph: render the
@@ -3773,7 +3806,7 @@ export class Pipeline {
                 passCount += this.executeGraphPass(passes[i], time)
             }
         } catch (loopErr) {
-            console.error(`[Pipeline.render] LOOP ERROR: ${loopErr.detail || loopErr.message || JSON.stringify(loopErr)}`)
+            console.error(`[Pipeline.render] LOOP ERROR: ${formatPipelineError(loopErr)}`)
             throw loopErr
         }
         return passCount
@@ -3864,7 +3897,7 @@ export class Pipeline {
                 count++
                 this.updateFrameSurfaceBindings(pass, state)
             } catch (err) {
-                console.error(`[Pipeline.render] ERROR executing pass ${pass.id}: ${err.detail || err.message || JSON.stringify(err)}`)
+                console.error(`[Pipeline.render] ERROR executing pass ${pass.id}: ${formatPipelineError(err)}`)
                 throw err
             }
 
@@ -3917,7 +3950,7 @@ export class Pipeline {
      * @param {number} time - Loop time in [0, 1)
      */
     advance(time) {
-        if (this.isCompiling) return
+        if (this._disposed || this.isCompiling) return
         const simulation = this._simulation
         const result = this.clock.advance(time, { stopped: !this._loopRunning })
         this._setTimeReference(time)
@@ -3972,9 +4005,12 @@ export class Pipeline {
                 this._passCount += this.executeGraphPass(passes[i], time, this._writtenSurfaces)
             }
         } catch (loopErr) {
-            console.error(`[Pipeline.render] LOOP ERROR: ${loopErr.detail || loopErr.message || JSON.stringify(loopErr)}`)
-            this.backend.endFrame()
-            this._frameOpen = false
+            try {
+                console.error(`[Pipeline.render] LOOP ERROR: ${formatPipelineError(loopErr)}`)
+            } finally {
+                this._frameOpen = false
+                this.backend?.endFrame?.()
+            }
             throw loopErr
         }
     }
@@ -3998,7 +4034,7 @@ export class Pipeline {
      * @param {number} [presentationTimestamp]
      */
     draw(presentationTimestamp) {
-        if (this.isCompiling || !this._writtenSurfaces) return
+        if (this._disposed || this.isCompiling || !this._writtenSurfaces) return
         // A recompile between advance() and draw(), for example during a scene
         // render, replaced the graph: render the new graph whole at this time.
         if (this.graph !== this._advancedGraph) {
@@ -4026,9 +4062,12 @@ export class Pipeline {
                     this._passCount += this.executeGraphPass(passes[i], this.lastTime, this._writtenSurfaces)
                 }
             } catch (loopErr) {
-                console.error(`[Pipeline.render] LOOP ERROR: ${loopErr.detail || loopErr.message || JSON.stringify(loopErr)}`)
-                this.backend.endFrame()
-                this._frameOpen = false
+                try {
+                    console.error(`[Pipeline.render] LOOP ERROR: ${formatPipelineError(loopErr)}`)
+                } finally {
+                    this._frameOpen = false
+                    this.backend?.endFrame?.()
+                }
                 throw loopErr
             }
         }
@@ -4080,7 +4119,10 @@ export class Pipeline {
      */
     updateGlobalUniforms(time, deltaTime) {
         const g = this.globalUniforms
-        const aspectValue = this.width / this.height
+        const safeWidth = (typeof this.width === 'number' && Number.isFinite(this.width) && this.width > 0) ? this.width : 1
+        const safeHeight = (typeof this.height === 'number' && Number.isFinite(this.height) && this.height > 0) ? this.height : 1
+        const rawAspect = safeWidth / safeHeight
+        const aspectValue = (Number.isFinite(rawAspect) && rawAspect > 0) ? rawAspect : 1.0
         // Update time-varying uniforms in place
         g.time = time
         g.deltaTime = deltaTime
@@ -4110,31 +4152,45 @@ export class Pipeline {
         if (this._fullResolution) {
             g.fullResolution[0] = this._fullResolution[0]
             g.fullResolution[1] = this._fullResolution[1]
+            const fullW = (typeof this._fullResolution[0] === 'number' && Number.isFinite(this._fullResolution[0]) && this._fullResolution[0] > 0)
+                ? this._fullResolution[0] : safeWidth
+            const fullH = (typeof this._fullResolution[1] === 'number' && Number.isFinite(this._fullResolution[1]) && this._fullResolution[1] > 0)
+                ? this._fullResolution[1] : safeHeight
             // When tiling, aspect ratio uses full image dimensions
-            const fullAspect = this._fullResolution[0] / this._fullResolution[1]
+            const rawFullAspect = fullW / fullH
+            const fullAspect = (Number.isFinite(rawFullAspect) && rawFullAspect > 0) ? rawFullAspect : 1.0
+            const fullAspectInv = 1.0 / fullAspect
+            const invW = 1.0 / fullW
+            const invH = 1.0 / fullH
             g.aspect = fullAspect
             g.aspectRatio = fullAspect
             // Correctly-rounded reciprocal of the aspect, used by rotate2D's
             // final rescale so neither backend evaluates an in-shader
             // division there (Dawn lowers divisions to approximate
             // reciprocal multiplies; ANGLE divides correctly).
-            g.aspectInv = 1.0 / fullAspect
+            g.aspectInv = Number.isFinite(fullAspectInv) ? fullAspectInv : 1.0
             // Correctly-rounded per-component reciprocals. Both shader mains
             // multiply by this instead of dividing: Dawn's relaxed math lowers
             // a vec2 division to an approximate reciprocal multiply while
             // ANGLE divides correctly, and the 1-2 ulp uv difference flips
             // sampler taps. A multiply of identical values is deterministic.
             g.invFullResolution = [
-                1.0 / this._fullResolution[0],
-                1.0 / this._fullResolution[1],
+                Number.isFinite(invW) ? invW : 0,
+                Number.isFinite(invH) ? invH : 0,
             ]
         } else {
             g.fullResolution[0] = this.width
             g.fullResolution[1] = this.height
+            const aspectInv = 1.0 / aspectValue
+            const invW = 1.0 / safeWidth
+            const invH = 1.0 / safeHeight
             g.aspect = aspectValue
             g.aspectRatio = aspectValue
-            g.aspectInv = 1.0 / aspectValue
-            g.invFullResolution = [1.0 / this.width, 1.0 / this.height]
+            g.aspectInv = Number.isFinite(aspectInv) ? aspectInv : 1.0
+            g.invFullResolution = [
+                Number.isFinite(invW) ? invW : 0,
+                Number.isFinite(invH) ? invH : 0,
+            ]
         }
         g.renderScale = this._renderScale || 1.0
 
@@ -4220,6 +4276,7 @@ export class Pipeline {
      * @returns {Object} Pass or proxy with resolved uniforms
      */
     resolvePassUniforms(pass, time) {
+        if (!pass || typeof pass !== 'object') return null
         if (!pass.uniforms) return pass
 
         const resolvedUniforms = this._resolvedUniforms
@@ -4278,14 +4335,27 @@ export class Pipeline {
      * Check if a pass should be skipped based on conditions
      */
     shouldSkipPass(pass) {
-        if (!pass.conditions) return false
+        if (!pass || typeof pass !== 'object' || !pass.conditions || typeof pass.conditions !== 'object') return false
 
         const { skipIf, runIf } = pass.conditions
+        const passUniforms = pass.uniforms && typeof pass.uniforms === 'object' ? pass.uniforms : null
+        const globalUniforms = this.globalUniforms && typeof this.globalUniforms === 'object' ? this.globalUniforms : null
+        const readUniform = (name) => {
+            if (passUniforms && Object.hasOwn(passUniforms, name)) {
+                const passVal = passUniforms[name]
+                if (passVal !== undefined && passVal !== null) return passVal
+            }
+            if (globalUniforms && Object.hasOwn(globalUniforms, name)) {
+                return globalUniforms[name]
+            }
+            return undefined
+        }
 
         // Check skipIf conditions - skip if ANY condition matches
-        if (skipIf) {
+        if (Array.isArray(skipIf)) {
             for (const condition of skipIf) {
-                const value = pass.uniforms?.[condition.uniform] ?? this.globalUniforms[condition.uniform]
+                if (!condition || typeof condition !== 'object') continue
+                const value = readUniform(condition.uniform)
                 if (value === condition.equals) {
                     return true
                 }
@@ -4293,10 +4363,11 @@ export class Pipeline {
         }
 
         // Check runIf conditions - skip if ANY condition doesn't match
-        if (runIf) {
+        if (Array.isArray(runIf)) {
             let shouldRun = true
             for (const condition of runIf) {
-                const value = pass.uniforms?.[condition.uniform] ?? this.globalUniforms[condition.uniform]
+                if (!condition || typeof condition !== 'object') continue
+                const value = readUniform(condition.uniform)
                 if (value !== condition.equals) {
                     shouldRun = false
                     break
@@ -4762,58 +4833,83 @@ export async function createPipeline(graph, options = {}) {
     // Determine backend
     if (opts.preferWebGPU && await WebGPUBackend.isAvailable()) {
         const adapter = await navigator.gpu.requestAdapter()
-        // Request higher limits for MRT with high-precision textures
-        // Default maxColorAttachmentBytesPerSample is 32, but we need 40+
-        // for 2x RGBA32Float (16 bytes each) + RGBA8Unorm (4 bytes) = 40 bytes
-        // Request the adapter's full 2D texture size: the default 8192 would
-        // cap a 128^3 volume atlas (128 x 16384) to 64^3, which WebGL2 keeps
-        // at 128^3 wherever MAX_TEXTURE_SIZE allows it.
-        // Also request float32-filterable for mesh data textures (rgba32float)
-        const requiredFeatures = []
-        if (adapter.features.has('float32-filterable')) {
-            requiredFeatures.push('float32-filterable')
-        }
-        const device = await adapter.requestDevice({
-            requiredFeatures,
-            requiredLimits: {
-                maxColorAttachmentBytesPerSample: Math.min(
-                    adapter.limits.maxColorAttachmentBytesPerSample,
-                    128  // Request up to 128 bytes for flexibility
-                ),
-                maxTextureDimension2D: adapter.limits.maxTextureDimension2D
+        if (adapter) {
+            // Request higher limits for MRT with high-precision textures
+            // Default maxColorAttachmentBytesPerSample is 32, but we need 40+
+            // for 2x RGBA32Float (16 bytes each) + RGBA8Unorm (4 bytes) = 40 bytes
+            // Request the adapter's full 2D texture size: the default 8192 would
+            // cap a 128^3 volume atlas (128 x 16384) to 64^3, which WebGL2 keeps
+            // at 128^3 wherever MAX_TEXTURE_SIZE allows it.
+            // Also request float32-filterable for mesh data textures (rgba32float)
+            const requiredFeatures = []
+            if (adapter.features?.has?.('float32-filterable')) {
+                requiredFeatures.push('float32-filterable')
             }
-        })
-        let context = null
-        let canvasOptions = {}
+            const device = await adapter.requestDevice({
+                requiredFeatures,
+                requiredLimits: {
+                    maxColorAttachmentBytesPerSample: Math.min(
+                        adapter.limits.maxColorAttachmentBytesPerSample,
+                        128  // Request up to 128 bytes for flexibility
+                    ),
+                    maxTextureDimension2D: adapter.limits.maxTextureDimension2D
+                }
+            })
+            let context = null
+            let canvasConfigured = false
+            try {
+                let canvasOptions = {}
+                if (opts.canvas) {
+                    context = opts.canvas.getContext('webgpu')
+                    if (context) {
+                        const configuration = {
+                            device: device,
+                            format: navigator.gpu.getPreferredCanvasFormat(),
+                            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
+                            alphaMode: 'premultiplied'
+                        }
+                        const requested = opts.colorOutput ?? SRGB
+                        const configured = configureWebGPUCanvas(context, configuration, { requested })
+                        canvasConfigured = true
+                        canvasOptions = {
+                            canvasConfiguration: configured.configuration,
+                            colorOutput: configured.colorOutput,
+                            colorRequest: { requested, configuration }
+                        }
+                    }
+                }
+                backend = new WebGPUBackend(device, context, canvasOptions)
+            } catch (setupError) {
+                if (canvasConfigured) {
+                    try {
+                        context?.unconfigure?.()
+                    } catch {
+                        // Best-effort canvas cleanup; preserve primary setup error.
+                    }
+                }
+                try {
+                    device?.destroy?.()
+                } catch {
+                    // Best-effort device cleanup; preserve primary setup error.
+                }
+                throw setupError
+            }
+        } else if (!opts.canvas) {
+            throw new Error('WebGPU adapter not available')
+        }
+    }
+    if (!backend) {
         if (opts.canvas) {
-            context = opts.canvas.getContext('webgpu')
-            if (context) {
-                const configuration = {
-                    device: device,
-                    format: navigator.gpu.getPreferredCanvasFormat(),
-                    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
-                    alphaMode: 'premultiplied'
-                }
-                const requested = opts.colorOutput ?? SRGB
-                const configured = configureWebGPUCanvas(context, configuration, { requested })
-                canvasOptions = {
-                    canvasConfiguration: configured.configuration,
-                    colorOutput: configured.colorOutput,
-                    colorRequest: { requested, configuration }
-                }
+            const gl = opts.canvas.getContext('webgl2', { preserveDrawingBuffer: true })
+            if (!gl) {
+                throw new Error('WebGL2 not available')
             }
+            const requested = opts.colorOutput ?? SRGB
+            const colorOutput = configureWebGL2Canvas(gl, { requested })
+            backend = new WebGL2Backend(gl, opts.canvas, { colorOutput, colorRequest: { requested } })
+        } else {
+            throw new Error('No backend available or canvas not provided')
         }
-        backend = new WebGPUBackend(device, context, canvasOptions)
-    } else if (opts.canvas) {
-        const gl = opts.canvas.getContext('webgl2', { preserveDrawingBuffer: true })
-        if (!gl) {
-            throw new Error('WebGL2 not available')
-        }
-        const requested = opts.colorOutput ?? SRGB
-        const colorOutput = configureWebGL2Canvas(gl, { requested })
-        backend = new WebGL2Backend(gl, opts.canvas, { colorOutput, colorRequest: { requested } })
-    } else {
-        throw new Error('No backend available or canvas not provided')
     }
 
     const pipeline = new Pipeline(graph, backend, opts)

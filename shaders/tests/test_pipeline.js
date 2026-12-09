@@ -6,6 +6,7 @@
 import { Pipeline, createPipeline, evaluateOscillator, evaluateMidi, evaluateAudio } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
 import { FrameExportQueue } from '../src/runtime/frame-export.js'
+import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { setCapabilityUse } from '../src/portable/capabilities.js'
 
 const tests = []
@@ -1905,6 +1906,334 @@ test('Pipeline - automation evaluators guard wide bounds and null inputs, option
     cycArr.push(cycArr)
     pNullOpts.checkAsyncRegen('node_0', 'depTest', { cfg: cycArr })
     if (regenStarts !== 2) throw new Error(`Cyclic array change should trigger regen cleanly, got ${regenStarts}`)
+})
+
+test('Pipeline - catch blocks safely format cyclic, null, and BigInt throws and always close frames', () => {
+    const cyclicErr = {}
+    cyclicErr.self = cyclicErr
+    const nullProtoCyclic = Object.create(null)
+    nullProtoCyclic.self = nullProtoCyclic
+    const thrownCases = [cyclicErr, nullProtoCyclic, null, 42n]
+
+    const savedConsoleError = console.error
+    console.error = () => {}
+    try {
+        // 1. advance() catch block must close frame and rethrow original error
+        for (const errVal of thrownCases) {
+            let endFrameCalls = 0
+            const fb = {
+                textures: new Map(),
+                beginFrame() {},
+                endFrame() { endFrameCalls++ },
+                abortFrame() {},
+                updateTextureFromSource() { throw errVal },
+                executePass() {},
+                present() {},
+                destroy() {}
+            }
+            const g = {
+                passes: [{ id: 'p0', program: 'prog0', inputs: { a: 't0' }, outputs: { color: 't0' } }],
+                textures: new Map()
+            }
+            const p = new Pipeline(g, fb)
+            p.width = 16
+            p.height = 16
+            p._simulation = p.analyzeSimulation()
+            p._pendingAsyncUploads.set('t0', { nodeId: 'n0', canvas: {}, generation: {} })
+
+            let caught = Symbol('not-caught')
+            try {
+                p.advance(0.1)
+            } catch (e) {
+                caught = e
+            }
+            if (caught !== errVal) {
+                throw new Error(`Expected advance() to rethrow exact original value, got ${String(caught)}`)
+            }
+            if (endFrameCalls !== 1) {
+                throw new Error(`Expected advance() catch to call endFrame once, got ${endFrameCalls}`)
+            }
+            if (p._frameOpen !== false) {
+                throw new Error('Expected advance() catch to reset _frameOpen to false')
+            }
+        }
+
+        // 2. draw() catch block must close frame and rethrow original error
+        for (const errVal of [cyclicErr, null]) {
+            let endFrameCalls = 0
+            const fb = {
+                textures: new Map(),
+                beginFrame() {},
+                endFrame() { endFrameCalls++ },
+                abortFrame() {},
+                executePass() { throw errVal },
+                present() {},
+                destroy() {}
+            }
+            const g = {
+                passes: [{ id: 'scene_draw', program: 'prog0', inputs: { scene: 'scene_color' }, outputs: { color: 'global_out' } }],
+                textures: new Map()
+            }
+            const p = new Pipeline(g, fb)
+            p.width = 16
+            p.height = 16
+            p._simulation = { stepPasses: new Set(), sceneDrawPasses: new Set([0]), stepSurfaces: new Set(), drawSurfaces: new Set() }
+            p._advancedGraph = g
+            p._writtenSurfaces = new Set()
+            p._frameOpen = true
+
+            let caught = Symbol('not-caught')
+            try {
+                p.draw(0)
+            } catch (e) {
+                caught = e
+            }
+            if (caught !== errVal) {
+                throw new Error(`Expected draw() to rethrow exact original value, got ${String(caught)}`)
+            }
+            if (endFrameCalls !== 1) {
+                throw new Error(`Expected draw() catch to call endFrame once, got ${endFrameCalls}`)
+            }
+            if (p._frameOpen !== false) {
+                throw new Error('Expected draw() catch to reset _frameOpen to false')
+            }
+        }
+
+        // 3. _runFramePasses() / executeGraphPass() / render() must rethrow exact value and abort frame
+        for (const errVal of [cyclicErr, null, 42n]) {
+            let abortFrameCalls = 0
+            const fb = {
+                textures: new Map(),
+                beginFrame() {},
+                endFrame() {},
+                abortFrame() { abortFrameCalls++ },
+                executePass() { throw errVal },
+                present() {},
+                destroy() {}
+            }
+            const g = {
+                passes: [{ id: 'p0', program: 'prog0', inputs: {}, outputs: { color: 'global_out' } }],
+                textures: new Map()
+            }
+            const p = new Pipeline(g, fb)
+            p.width = 16
+            p.height = 16
+
+            let caught = Symbol('not-caught')
+            try {
+                p.render(0)
+            } catch (e) {
+                caught = e
+            }
+            if (caught !== errVal) {
+                throw new Error(`Expected render() to rethrow exact original value, got ${String(caught)}`)
+            }
+            if (abortFrameCalls !== 1) {
+                throw new Error(`Expected render() to call abortFrame once, got ${abortFrameCalls}`)
+            }
+        }
+    } finally {
+        console.error = savedConsoleError
+    }
+})
+
+test('Pipeline - shouldSkipPass isolates Object.prototype and guards null inputs, resolvePassUniforms guards null', () => {
+    const p = new Pipeline({ passes: [] }, null)
+    p.globalUniforms.frame = 0
+
+    if (p.resolvePassUniforms(null, 0) !== null) {
+        throw new Error('Expected resolvePassUniforms(null, 0) to return null')
+    }
+    if (p.resolvePassUniforms(undefined, 0) !== null) {
+        throw new Error('Expected resolvePassUniforms(undefined, 0) to return null')
+    }
+
+    if (p.shouldSkipPass(null) !== false) {
+        throw new Error('Expected shouldSkipPass(null) === false')
+    }
+    if (p.shouldSkipPass(undefined) !== false) {
+        throw new Error('Expected shouldSkipPass(undefined) === false')
+    }
+    if (p.shouldSkipPass({ conditions: null }) !== false) {
+        throw new Error('Expected shouldSkipPass({ conditions: null }) === false')
+    }
+    if (p.shouldSkipPass({ uniforms: {}, conditions: { skipIf: [null, undefined], runIf: [null] } }) !== false) {
+        throw new Error('Expected shouldSkipPass to ignore null condition entries')
+    }
+    if (p.shouldSkipPass({ uniforms: {}, conditions: { skipIf: [{ uniform: 'toString', equals: Object.prototype.toString }] } }) !== false) {
+        throw new Error('Expected shouldSkipPass skipIf not to match inherited Object.prototype.toString')
+    }
+    if (p.shouldSkipPass({ uniforms: {}, conditions: { runIf: [{ uniform: 'toString', equals: Object.prototype.toString }] } }) !== true) {
+        throw new Error('Expected shouldSkipPass runIf not to match inherited Object.prototype.toString (so pass skips)')
+    }
+    if (p.shouldSkipPass({ uniforms: { toString: 7 }, conditions: { skipIf: [{ uniform: 'toString', equals: 7 }] } }) !== true) {
+        throw new Error('Expected shouldSkipPass skipIf to match own uniform named toString')
+    }
+    if (p.shouldSkipPass({ uniforms: {}, conditions: { runIf: [{ uniform: 'frame', equals: 0 }] } }) !== false) {
+        throw new Error('Expected shouldSkipPass runIf to match own globalUniforms.frame')
+    }
+})
+
+test('Pipeline - post-dispose render, advance, draw, and scene split methods are safe no-ops', () => {
+    let beginFrameCalls = 0
+    const p = new Pipeline({ passes: [] }, {
+        textures: new Map(),
+        destroy() {},
+        beginFrame() { beginFrameCalls++ },
+        endFrame() {}
+    })
+    p.dispose()
+
+    p.render(0)
+    p.advance(0.1)
+    p.draw(0)
+    if (p.renderBeforeScene(0) !== null) {
+        throw new Error('Expected renderBeforeScene after dispose to return null')
+    }
+    if (p.renderAfterScene() !== false) {
+        throw new Error('Expected renderAfterScene after dispose to return false')
+    }
+    if (beginFrameCalls !== 0) {
+        throw new Error(`Expected zero beginFrame calls after dispose, got ${beginFrameCalls}`)
+    }
+})
+
+test('Pipeline - updateGlobalUniforms keeps aspect, aspectInv, and invFullResolution finite for non-positive dimensions', () => {
+    const p = new Pipeline({ passes: [] }, null)
+    p.updateGlobalUniforms(0, 0)
+    for (const [label, val] of [
+        ['aspect', p.globalUniforms.aspect],
+        ['aspectRatio', p.globalUniforms.aspectRatio],
+        ['aspectInv', p.globalUniforms.aspectInv],
+        ['invFullResolution[0]', p.globalUniforms.invFullResolution[0]],
+        ['invFullResolution[1]', p.globalUniforms.invFullResolution[1]]
+    ]) {
+        if (!Number.isFinite(val)) {
+            throw new Error(`Expected finite ${label} at 0x0, got ${val}`)
+        }
+    }
+
+    p.width = -10
+    p.height = NaN
+    p._fullResolution = [0, -5]
+    p.updateGlobalUniforms(0.5, 0.016)
+    for (const [label, val] of [
+        ['aspect', p.globalUniforms.aspect],
+        ['aspectRatio', p.globalUniforms.aspectRatio],
+        ['aspectInv', p.globalUniforms.aspectInv],
+        ['invFullResolution[0]', p.globalUniforms.invFullResolution[0]],
+        ['invFullResolution[1]', p.globalUniforms.invFullResolution[1]]
+    ]) {
+        if (!Number.isFinite(val)) {
+            throw new Error(`Expected finite ${label} for invalid _fullResolution, got ${val}`)
+        }
+    }
+
+    // Valid positive dimensions remain exact
+    p._fullResolution = null
+    p.width = 160
+    p.height = 80
+    p.updateGlobalUniforms(0.25, 0.016)
+    if (p.globalUniforms.aspect !== 2 || p.globalUniforms.aspectInv !== 0.5) {
+        throw new Error(`Expected exact aspect=2 and aspectInv=0.5, got ${p.globalUniforms.aspect}, ${p.globalUniforms.aspectInv}`)
+    }
+    if (p.globalUniforms.invFullResolution[0] !== 1 / 160 || p.globalUniforms.invFullResolution[1] !== 1 / 80) {
+        throw new Error('Expected exact invFullResolution for 160x80')
+    }
+})
+
+test('createPipeline - handles null options, null WebGPU adapter, and destroys device on pre-backend setup throw', async () => {
+    // 1. Null options throws clean domain error instead of TypeError
+    let nullOptErr = null
+    try {
+        await createPipeline({ passes: [], textures: new Map() }, null)
+    } catch (err) {
+        nullOptErr = err
+    }
+    if (!nullOptErr || nullOptErr instanceof TypeError || !/No backend available/i.test(nullOptErr.message)) {
+        throw new Error(`Expected clear domain error for null options, got ${nullOptErr}`)
+    }
+
+    const savedGpu = globalThis.navigator?.gpu
+    const savedUsage = globalThis.GPUTextureUsage
+    const savedIsAvailable = WebGPUBackend.isAvailable
+
+    try {
+        if (!globalThis.navigator) globalThis.navigator = {}
+        globalThis.GPUTextureUsage = { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16 }
+        WebGPUBackend.isAvailable = async () => true
+
+        // 2. requestAdapter() === null without canvas throws clear error (not TypeError on null.features)
+        globalThis.navigator.gpu = {
+            requestAdapter: async () => null
+        }
+        let nullAdapterErr = null
+        try {
+            await createPipeline({ passes: [], textures: new Map() }, { preferWebGPU: true })
+        } catch (err) {
+            nullAdapterErr = err
+        }
+        if (!nullAdapterErr || nullAdapterErr instanceof TypeError || !/WebGPU adapter/i.test(nullAdapterErr.message)) {
+            throw new Error(`Expected clear WebGPU adapter error, got ${nullAdapterErr}`)
+        }
+
+        // 3. requestAdapter() === null with canvas falls back to WebGL2 path cleanly
+        let webgl2Requested = 0
+        let fallbackErr = null
+        try {
+            await createPipeline({ passes: [], textures: new Map() }, {
+                preferWebGPU: true,
+                canvas: {
+                    getContext(kind) {
+                        if (kind === 'webgl2') webgl2Requested++
+                        return null
+                    }
+                }
+            })
+        } catch (err) {
+            fallbackErr = err
+        }
+        if (webgl2Requested !== 1 || !fallbackErr || fallbackErr.message !== 'WebGL2 not available') {
+            throw new Error(`Expected fallback to WebGL2 when WebGPU adapter is null, got calls=${webgl2Requested}, err=${fallbackErr}`)
+        }
+
+        // 4. Pre-backend setup throw after requestDevice() destroys acquired GPUDevice
+        let deviceDestroyed = 0
+        globalThis.navigator.gpu = {
+            getPreferredCanvasFormat: () => 'bgra8unorm',
+            requestAdapter: async () => ({
+                features: new Set(),
+                limits: { maxColorAttachmentBytesPerSample: 32, maxTextureDimension2D: 8192 },
+                requestDevice: async () => ({
+                    destroy() { deviceDestroyed++ }
+                })
+            })
+        }
+        let configureErr = null
+        try {
+            await createPipeline({ passes: [], textures: new Map() }, {
+                preferWebGPU: true,
+                canvas: {
+                    getContext: () => ({
+                        configure() { throw new Error('simulated configure failure') }
+                    })
+                }
+            })
+        } catch (err) {
+            configureErr = err
+        }
+        if (!configureErr || configureErr.message !== 'simulated configure failure') {
+            throw new Error(`Expected simulated configure failure to propagate, got ${configureErr}`)
+        }
+        if (deviceDestroyed !== 1) {
+            throw new Error(`Expected GPUDevice.destroy() to be called once on setup error, got ${deviceDestroyed}`)
+        }
+    } finally {
+        if (globalThis.navigator) globalThis.navigator.gpu = savedGpu
+        if (savedUsage === undefined) delete globalThis.GPUTextureUsage
+        else globalThis.GPUTextureUsage = savedUsage
+        WebGPUBackend.isAvailable = savedIsAvailable
+    }
 })
 
 runTests()
