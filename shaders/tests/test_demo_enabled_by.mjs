@@ -47,4 +47,32 @@ ui._updateDependentControls()
 assert.equal(element.classList.has('disabled'), true, 'aperture 0 closes focal dist')
 assert.equal(element.inert, true)
 
+// Prototype isolation, null params, non-string condition.param, and cycle safety (GAP-358)
+const np = Object.create(null)
+assert.equal(enabled('toString', {}), false, 'inherited Object.prototype.toString must not satisfy string condition')
+assert.equal(enabled('constructor', {}), false, 'inherited Object.prototype.constructor must not satisfy string condition')
+assert.equal(enabled({ param: 'toString' }, {}), false, 'inherited Object.prototype.toString must not satisfy object condition')
+assert.equal(enabled('a', null), false, 'null params must not throw on string condition')
+assert.equal(enabled('a', undefined), false, 'undefined params must not throw on string condition')
+assert.equal(enabled({ param: 'a', eq: 1 }, null), false, 'null params must not throw on object condition')
+assert.equal(enabled({ param: np, eq: 1 }, {}), true, 'null-prototype condition.param must not throw TypeError')
+assert.equal(enabled({ param: Symbol('p'), eq: 1 }, {}), true, 'Symbol condition.param must not throw TypeError')
+
+const cycNot = {}
+cycNot.not = cycNot
+assert.equal(typeof enabled(cycNot, {}), 'boolean', 'cyclic not condition must terminate without stack overflow')
+
+const cycAnd = {}
+cycAnd.and = [cycAnd]
+assert.equal(typeof enabled(cycAnd, {}), 'boolean', 'cyclic and condition must terminate without stack overflow')
+
+const cycOr = {}
+cycOr.or = [cycOr]
+assert.equal(typeof enabled(cycOr, {}), 'boolean', 'cyclic or condition must terminate without stack overflow')
+
+// Non-cyclic shared DAG sub-condition must evaluate accurately in both branches
+const shared = { param: 'a', eq: 1 }
+assert.equal(enabled({ and: [shared, shared] }, { a: 0 }), false, 'shared DAG sub-condition must not false-positive as cycle')
+assert.equal(enabled({ and: [shared, shared] }, { a: 1 }), true, 'shared DAG sub-condition evaluates true when satisfied')
+
 console.log('PASS demo enabledBy gates stay open while an automation drives their condition')

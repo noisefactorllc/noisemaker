@@ -4285,10 +4285,12 @@ render(o1)`
      * @returns {boolean|null} null when the result depends on an automated value
      * @private
      */
-    _evaluateCondition(condition, params) {
+    _evaluateCondition(condition, params, visited = new WeakSet()) {
+        const hasParams = params !== null && typeof params === 'object'
+
         // Legacy string format: just a param name
         if (typeof condition === 'string') {
-            const value = params[condition]
+            const value = hasParams && Object.hasOwn(params, condition) ? params[condition] : undefined
             if (this._isAutomationValue(value)) return null
             return this._isControlEnabled(value)
         }
@@ -4298,79 +4300,87 @@ render(o1)`
             return true // Invalid condition, default to enabled
         }
 
-        // Handle OR conditions
-        if (Array.isArray(condition.or)) {
-            const results = condition.or.map(c => this._evaluateCondition(c, params))
-            if (results.includes(true)) return true
-            return results.includes(null) ? null : false
+        if (visited.has(condition)) {
+            return true
         }
+        visited.add(condition)
+        try {
+            // Handle OR conditions
+            if (Array.isArray(condition.or)) {
+                const results = condition.or.map(c => this._evaluateCondition(c, params, visited))
+                if (results.includes(true)) return true
+                return results.includes(null) ? null : false
+            }
 
-        // Handle AND conditions (explicit)
-        if (Array.isArray(condition.and)) {
-            const results = condition.and.map(c => this._evaluateCondition(c, params))
-            if (results.includes(false)) return false
-            return results.includes(null) ? null : true
+            // Handle AND conditions (explicit)
+            if (Array.isArray(condition.and)) {
+                const results = condition.and.map(c => this._evaluateCondition(c, params, visited))
+                if (results.includes(false)) return false
+                return results.includes(null) ? null : true
+            }
+
+            // Handle NOT condition
+            if (condition.not !== undefined) {
+                const result = this._evaluateCondition(condition.not, params, visited)
+                return result === null ? null : !result
+            }
+
+            // Standard condition object with param and operators
+            const paramName = condition.param
+            if (typeof paramName !== 'string' || !paramName) {
+                return true // No param specified, default to enabled
+            }
+
+            const value = hasParams && Object.hasOwn(params, paramName) ? params[paramName] : undefined
+            if (this._isAutomationValue(value)) return null
+
+            // If no operators specified, use legacy truthy check
+            const operators = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'notIn']
+            const hasOperator = operators.some(op => condition[op] !== undefined)
+
+            if (!hasOperator) {
+                return this._isControlEnabled(value)
+            }
+
+            // Evaluate all operators (AND logic for multiple operators)
+            let result = true
+
+            if (condition.eq !== undefined) {
+                result = result && this._valuesEqual(value, condition.eq)
+            }
+
+            if (condition.neq !== undefined) {
+                result = result && !this._valuesEqual(value, condition.neq)
+            }
+
+            if (condition.gt !== undefined) {
+                result = result && (typeof value === 'number' && value > condition.gt)
+            }
+
+            if (condition.gte !== undefined) {
+                result = result && (typeof value === 'number' && value >= condition.gte)
+            }
+
+            if (condition.lt !== undefined) {
+                result = result && (typeof value === 'number' && value < condition.lt)
+            }
+
+            if (condition.lte !== undefined) {
+                result = result && (typeof value === 'number' && value <= condition.lte)
+            }
+
+            if (condition.in !== undefined && Array.isArray(condition.in)) {
+                result = result && condition.in.some(v => this._valuesEqual(value, v))
+            }
+
+            if (condition.notIn !== undefined && Array.isArray(condition.notIn)) {
+                result = result && !condition.notIn.some(v => this._valuesEqual(value, v))
+            }
+
+            return result
+        } finally {
+            visited.delete(condition)
         }
-
-        // Handle NOT condition
-        if (condition.not !== undefined) {
-            const result = this._evaluateCondition(condition.not, params)
-            return result === null ? null : !result
-        }
-
-        // Standard condition object with param and operators
-        const paramName = condition.param
-        if (!paramName) {
-            return true // No param specified, default to enabled
-        }
-
-        const value = params[paramName]
-        if (this._isAutomationValue(value)) return null
-
-        // If no operators specified, use legacy truthy check
-        const operators = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'notIn']
-        const hasOperator = operators.some(op => condition[op] !== undefined)
-
-        if (!hasOperator) {
-            return this._isControlEnabled(value)
-        }
-
-        // Evaluate all operators (AND logic for multiple operators)
-        let result = true
-
-        if (condition.eq !== undefined) {
-            result = result && this._valuesEqual(value, condition.eq)
-        }
-
-        if (condition.neq !== undefined) {
-            result = result && !this._valuesEqual(value, condition.neq)
-        }
-
-        if (condition.gt !== undefined) {
-            result = result && (typeof value === 'number' && value > condition.gt)
-        }
-
-        if (condition.gte !== undefined) {
-            result = result && (typeof value === 'number' && value >= condition.gte)
-        }
-
-        if (condition.lt !== undefined) {
-            result = result && (typeof value === 'number' && value < condition.lt)
-        }
-
-        if (condition.lte !== undefined) {
-            result = result && (typeof value === 'number' && value <= condition.lte)
-        }
-
-        if (condition.in !== undefined && Array.isArray(condition.in)) {
-            result = result && condition.in.some(v => this._valuesEqual(value, v))
-        }
-
-        if (condition.notIn !== undefined && Array.isArray(condition.notIn)) {
-            result = result && !condition.notIn.some(v => this._valuesEqual(value, v))
-        }
-
-        return result
     }
 
     /**

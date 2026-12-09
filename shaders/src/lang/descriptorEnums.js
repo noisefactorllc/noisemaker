@@ -47,6 +47,7 @@ export function resolveStdEnumPath(path) {
     if (!Array.isArray(path) || path.length === 0) return undefined
     let cur = stdEnums
     for (const part of path) {
+        if (typeof part !== 'string') return undefined
         if (!cur || typeof cur !== 'object') return undefined
         if (!Object.prototype.hasOwnProperty.call(cur, part)) return undefined
         cur = cur[part]

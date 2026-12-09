@@ -36,6 +36,28 @@ function isAutomationBound(value) {
     return Boolean(value._varRef) || isAutomationDescriptor(value)
 }
 
+function safeParseFloat(value) {
+    if (typeof value === 'number') return value
+    if (typeof value === 'string') return parseFloat(value)
+    if (value === null || value === undefined || typeof value === 'symbol' || typeof value === 'boolean') return NaN
+    try {
+        return parseFloat(value)
+    } catch {
+        return NaN
+    }
+}
+
+function safeNumber(value) {
+    if (typeof value === 'number') return value
+    if (typeof value === 'string') return Number(value)
+    if (value === null || value === undefined || typeof value === 'symbol') return NaN
+    try {
+        return Number(value)
+    } catch {
+        return NaN
+    }
+}
+
 /**
  * @typedef {object} StepState
  * @property {string} effectKey - Effect identifier (e.g., "synth.noise")
@@ -233,6 +255,7 @@ export class ProgramState extends Emitter {
      * @param {Record<string, *>} values - Parameter values to set
      */
     setStepValues(stepKey, values) {
+        if (!values || typeof values !== 'object' || Array.isArray(values)) return
         this.batch(() => {
             for (const [paramName, value] of Object.entries(values)) {
                 this.setValue(stepKey, paramName, value)
@@ -288,8 +311,18 @@ export class ProgramState extends Emitter {
                 byStep.set(change.stepKey, { values: {}, previousValues: {} })
             }
             const group = byStep.get(change.stepKey)
-            group.values[change.paramName] = change.value
-            group.previousValues[change.paramName] = change.previousValue
+            Object.defineProperty(group.values, change.paramName, {
+                value: change.value,
+                writable: true,
+                enumerable: true,
+                configurable: true
+            })
+            Object.defineProperty(group.previousValues, change.paramName, {
+                value: change.previousValue,
+                writable: true,
+                enumerable: true,
+                configurable: true
+            })
         }
 
         // Emit stepchange for each affected step
@@ -1555,10 +1588,10 @@ export class ProgramState extends Emitter {
             const def = Array.isArray(fallback) ? fallback : []
             const out = new Array(len)
             for (let i = 0; i < len; i++) {
-                const defVal = i < def.length ? Number(def[i]) : 0
+                const defVal = i < def.length ? safeNumber(def[i]) : 0
                 const safeDef = Number.isFinite(defVal) ? defVal : 0
                 if (Array.isArray(raw) && i < raw.length) {
-                    const parsed = parseFloat(raw[i])
+                    const parsed = safeParseFloat(raw[i])
                     out[i] = Number.isFinite(parsed) ? parsed : safeDef
                 } else {
                     out[i] = safeDef
@@ -1569,11 +1602,11 @@ export class ProgramState extends Emitter {
 
         switch (spec.type) {
             case 'float': {
-                const parsed = parseFloat(value)
+                const parsed = safeParseFloat(value)
                 if (Number.isFinite(parsed)) {
                     value = parsed
                 } else {
-                    const fallback = Number(spec.default ?? 0)
+                    const fallback = safeNumber(spec.default ?? 0)
                     value = Number.isFinite(fallback) ? fallback : 0
                 }
                 if (Number.isFinite(spec.min)) value = Math.max(spec.min, value)

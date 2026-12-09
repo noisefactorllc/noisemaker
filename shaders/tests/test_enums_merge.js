@@ -5,6 +5,7 @@ import {
   mergeIntoIsolatedEnumStore,
 } from '../src/lang/enums.js'
 import { normalizeMemberPath } from '../src/lang/enumPaths.js'
+import { resolveStdEnumPath, resolveDescriptorEnum } from '../src/lang/descriptorEnums.js'
 
 // Enum sources can come from parsed JSON, where "__proto__" is an own key.
 const hostile = JSON.parse('{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"safeNs":{"a":{"type":"Number","value":1}}}')
@@ -78,5 +79,15 @@ assert.deepEqual(normalizeMemberPath(1), ['1'], 'normalizeMemberPath(1) must ret
 assert.equal(normalizeMemberPath(Infinity), null, 'normalizeMemberPath(Infinity) must return null')
 assert.equal(normalizeMemberPath(-Infinity), null, 'normalizeMemberPath(-Infinity) must return null')
 assert.equal(normalizeMemberPath(NaN), null, 'normalizeMemberPath(NaN) must return null')
+
+// resolveStdEnumPath and resolveDescriptorEnum reject non-string / null-prototype / Symbol path parts safely (GAP-358).
+const npEnumKey = Object.create(null)
+assert.equal(resolveStdEnumPath([npEnumKey]), undefined, 'resolveStdEnumPath([nullProto]) returns undefined')
+assert.equal(resolveStdEnumPath(['audioBand', npEnumKey]), undefined, 'resolveStdEnumPath nested nullProto returns undefined')
+assert.equal(resolveStdEnumPath([Symbol('k')]), undefined, 'resolveStdEnumPath([Symbol]) returns undefined')
+assert.equal(resolveStdEnumPath(['audioBand', 123]), undefined, 'resolveStdEnumPath non-string segment returns undefined')
+assert.equal(resolveDescriptorEnum({ type: 'Ident', name: npEnumKey }, 'audioBand'), undefined, 'resolveDescriptorEnum nullProto Ident returns undefined')
+assert.equal(resolveDescriptorEnum({ type: 'Ident', name: Symbol('b') }, 'audioBand'), undefined, 'resolveDescriptorEnum Symbol Ident returns undefined')
+assert.equal(resolveDescriptorEnum({ type: 'Ident', name: 'high' }, 'audioBand'), 2, 'resolveDescriptorEnum preserves valid audioBand.high lookup')
 
 console.log('PASS: enum merge ignores prototype-polluting keys, caller aliasing, and cycles')

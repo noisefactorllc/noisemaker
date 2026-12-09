@@ -1176,6 +1176,43 @@ console.log('\nTesting ProgramState search directive preservation...')
     console.log('  ✓ ProgramState color/float/vector validation, default cloning, own-property lookups, and null guards (GAP-246)')
 }
 
+// _validateValue Symbol/null-prototype handling, setStepValues null/non-object guards,
+// and _flushBatchedChanges __proto__ own-property isolation (GAP-358)
+{
+    const ps = new ProgramState()
+    const np = Object.create(null)
+    const throwingToString = { toString() { throw new Error('boom') } }
+
+    assert.strictEqual(ps._validateValue(Symbol('f'), { type: 'float', default: 0.5 }), 0.5)
+    assert.strictEqual(ps._validateValue(np, { type: 'float', default: 0.5 }), 0.5)
+    assert.strictEqual(ps._validateValue(throwingToString, { type: 'float', default: 0.5 }), 0.5)
+    assert.strictEqual(ps._validateValue(Symbol('f'), { type: 'float', default: np }), 0)
+    assert.deepStrictEqual(ps._validateValue([Symbol('x'), np], { type: 'vec2', default: [0.25, 0.75] }), [0.25, 0.75])
+    assert.deepStrictEqual(ps._validateValue([Symbol('r'), np, throwingToString], { type: 'vec3', default: [0.1, 0.2, 0.3] }), [0.1, 0.2, 0.3])
+    assert.deepStrictEqual(ps._validateValue([Symbol('x'), 2, np, 4], { type: 'vec4', default: [1, 2, 3, 4] }), [1, 2, 3, 4])
+    assert.deepStrictEqual(ps._validateValue([Symbol('r'), np, 0.5], { type: 'color', default: [0.1, 0.2, 0.3] }), [0.1, 0.2, 0.5])
+    assert.deepStrictEqual(ps._validateValue([Symbol('x'), np], { type: 'vec2', default: [Symbol('d'), np] }), [0, 0])
+
+    assert.doesNotThrow(() => ps.setStepValues('step_0', null))
+    assert.doesNotThrow(() => ps.setStepValues('step_0', undefined))
+    assert.doesNotThrow(() => ps.setStepValues('step_0', 42))
+    assert.doesNotThrow(() => ps.setStepValues('step_0', 'bad'))
+
+    let emitted = null
+    ps.on('stepchange', (ev) => { emitted = ev })
+    ps.batch(() => {
+        ps.setValue('step_0', '__proto__', { polluted: 1 })
+    })
+    assert.ok(emitted, 'batched __proto__ write must still emit stepchange')
+    assert.strictEqual(Object.getPrototypeOf(emitted.values), Object.prototype)
+    assert.strictEqual(Object.hasOwn(emitted.values, '__proto__'), true)
+    assert.strictEqual(emitted.values.polluted, undefined)
+    assert.strictEqual(Object.getPrototypeOf(emitted.previousValues), Object.prototype)
+    assert.strictEqual(Object.hasOwn(emitted.previousValues, '__proto__'), true)
+
+    console.log('  ✓ ProgramState _validateValue Symbol/null-prototype, setStepValues null/non-object, and _flushBatchedChanges __proto__ guards (GAP-358)')
+}
+
 // ============================================================================
 // Summary
 // ============================================================================
