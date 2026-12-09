@@ -90,6 +90,7 @@ export class WebGL2Backend extends Backend {
             this._gamutQuery.addEventListener('change', this._onGamutChange)
         }
         this.fbos = new Map() // texture_id -> framebuffer
+        this.mrtAttachments = new Map() // mrt_fbo_id -> Set<texture_id>
         this.depthBuffers = new Map() // fbo -> depth renderbuffer (for mesh rendering)
         this.fullscreenVAO = null
         this.fullscreenVBO = null
@@ -904,13 +905,18 @@ ${DISPLAY_P3_GLSL}
      * Create or retrieve an MRT FBO for multiple render targets
      * @param {string} id - Unique identifier for this MRT configuration
      * @param {Array<WebGLTexture>} textures - Array of texture handles to attach
+     * @param {Iterable<string>|null} [attachmentIds=null] - Exact texture IDs attached to this MRT FBO
      * @returns {WebGLFramebuffer}
      */
-    createMRTFBO(id, textures) {
+    createMRTFBO(id, textures, attachmentIds = null) {
         const gl = this.gl
 
         // Check if already cached
         if (this.fbos.has(id)) {
+            if (attachmentIds && !this.mrtAttachments?.has(id)) {
+                if (!this.mrtAttachments) this.mrtAttachments = new Map()
+                this.mrtAttachments.set(id, new Set(attachmentIds))
+            }
             return this.fbos.get(id)
         }
 
@@ -965,6 +971,10 @@ ${DISPLAY_P3_GLSL}
             gl.deleteFramebuffer(previousFbo)
         }
         this.fbos.set(id, fbo)
+        if (attachmentIds) {
+            if (!this.mrtAttachments) this.mrtAttachments = new Map()
+            this.mrtAttachments.set(id, new Set(attachmentIds))
+        }
         return fbo
     }
 
@@ -1161,7 +1171,7 @@ ${DISPLAY_P3_GLSL}
     moveTexture(fromId, toId) {
         const tex = this.textures.get(fromId)
         if (!tex || fromId === toId) return false
-        if (this.textures.has(toId)) this.destroyTexture(toId)
+        this.destroyTexture(toId)
         this.textures.set(toId, tex)
         this.textures.delete(fromId)
         // A framebuffer attached to the texture moves with it.
@@ -1170,6 +1180,9 @@ ${DISPLAY_P3_GLSL}
             this.fbos.delete(fromId)
             this.fbos.set(toId, fbo)
         }
+        // MRT FBOs are keyed by pass and output texture IDs; invalidate any
+        // MRT FBO referencing fromId so no stale FBO or depth buffer leaks.
+        this._invalidateMRTFBOs(fromId)
         return true
     }
 
@@ -1607,6 +1620,53 @@ ${MEDIA_DISPLAY_P3_GLSL}
         return { width, height, data: flipped }
     }
 
+    /**
+     * Check whether a cached MRT framebuffer attaches a given texture ID.
+     * Uses exact attachment metadata recorded by createMRTFBO when present,
+     * falling back to underscore-delimited segment matching on `mrt_` keys
+     * for FBO entries inserted without metadata.
+     * @param {string} fboId
+     * @param {string} texId
+     * @returns {boolean}
+     */
+    mrtAttachesTexture(fboId, texId) {
+        if (!texId || fboId === texId) return false
+        const attached = this.mrtAttachments?.get(fboId)
+        if (attached) {
+            return attached.has(texId)
+        }
+        if (!fboId.startsWith('mrt_')) return false
+        const suffix = fboId.slice(4)
+        let start = 0
+        while (start <= suffix.length - texId.length) {
+            const idx = suffix.indexOf(texId, start)
+            if (idx === -1) return false
+            const beforeOk = idx === 0 || suffix[idx - 1] === '_'
+            const afterIdx = idx + texId.length
+            const afterOk = afterIdx === suffix.length || suffix[afterIdx] === '_'
+            if (beforeOk && afterOk) return true
+            start = idx + 1
+        }
+        return false
+    }
+
+    _invalidateMRTFBOs(textureId) {
+        const gl = this.gl
+        const mrtToDelete = []
+        for (const fboId of this.fbos.keys()) {
+            if (this.mrtAttachesTexture(fboId, textureId)) {
+                mrtToDelete.push(fboId)
+            }
+        }
+        for (const mrtId of mrtToDelete) {
+            const mrtFbo = this.fbos.get(mrtId)
+            this.releaseDepthBuffer(mrtFbo)
+            gl.deleteFramebuffer(mrtFbo)
+            this.fbos.delete(mrtId)
+            this.mrtAttachments?.delete(mrtId)
+        }
+    }
+
     destroyTexture(id) {
         const gl = this.gl
         const tex = this.textures.get(id)
@@ -1626,22 +1686,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
             this.releaseDepthBuffer(fbo)
             gl.deleteFramebuffer(fbo)
             this.fbos.delete(id)
+            this.mrtAttachments?.delete(id)
         }
 
         // Also invalidate any MRT FBOs that reference this texture
-        // MRT FBO IDs contain the texture IDs in their name (e.g., "mrt_node_0_pass_0_texA_texB")
-        const mrtToDelete = []
-        for (const fboId of this.fbos.keys()) {
-            if (fboId.startsWith('mrt_') && fboId.includes(id)) {
-                mrtToDelete.push(fboId)
-            }
-        }
-        for (const mrtId of mrtToDelete) {
-            const mrtFbo = this.fbos.get(mrtId)
-            this.releaseDepthBuffer(mrtFbo)
-            gl.deleteFramebuffer(mrtFbo)
-            this.fbos.delete(mrtId)
-        }
+        this._invalidateMRTFBOs(id)
     }
 
     /**
@@ -2446,7 +2495,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             if (textures.length > 0) {
                 // Create unique ID for this MRT configuration
                 const mrtId = `mrt_${effectivePass.id}_${resolvedOutputIds.join('_')}`
-                fbo = this.createMRTFBO(mrtId, textures)
+                fbo = this.createMRTFBO(mrtId, textures, resolvedOutputIds)
                 mrtAttachmentCount = textures.length
             }
         } else {
@@ -3494,6 +3543,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             }
         }
         this.fbos.clear()
+        this.mrtAttachments?.clear()
 
         if (this._sceneMipReadFbo) {
             gl.deleteFramebuffer(this._sceneMipReadFbo)

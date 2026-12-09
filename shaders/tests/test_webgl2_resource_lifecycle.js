@@ -2027,6 +2027,215 @@ test('convertComputeToRender preserves storageTextures alone, outputs alone, and
     )
 })
 
+test('destroyTexture invalidates only MRT FBOs that actually attach the destroyed texture ID', async () => {
+    const { gl, live, doubleDeletes } = createTrackingGL()
+    const backend = new WebGL2Backend(gl, null)
+    await backend.init()
+
+    const spec = { width: 8, height: 8, format: 'rgba16f', usage: ['render', 'sample'] }
+    backend.createTexture('phys_1', spec)
+    backend.createTexture('phys_10', spec)
+    backend.createTexture('phys_11', spec)
+    backend.createTexture('a', spec)
+    backend.createTexture('a_b', spec)
+    backend.createTexture('c', spec)
+    backend.createTexture('pass0', spec)
+
+    // Exercise executePass -> createMRTFBO(mrtId, textures, resolvedOutputIds) end-to-end.
+    await backend.compileProgram('mrt_prog', VALID_SPEC)
+    backend.executePass(
+        { id: 'pass0', program: 'mrt_prog', inputs: {}, outputs: { a: 'phys_10', b: 'phys_11' } },
+        {}
+    )
+    const mrtPhys = backend.fbos.get('mrt_pass0_phys_10_phys_11')
+    assert(mrtPhys, 'executePass must cache MRT FBO under mrt_pass0_phys_10_phys_11')
+    assert(backend.mrtAttachments.get('mrt_pass0_phys_10_phys_11')?.has('phys_10') &&
+        backend.mrtAttachments.get('mrt_pass0_phys_10_phys_11')?.has('phys_11'),
+        'executePass must record exact attached texture IDs for the MRT FBO')
+    backend.ensureDepthBuffer(mrtPhys, 8, 8)
+
+    const mrtUnderscore = backend.createMRTFBO(
+        'mrt_pass0_a_b_c',
+        [backend.textures.get('a_b').handle, backend.textures.get('c').handle],
+        ['a_b', 'c']
+    )
+    backend.ensureDepthBuffer(mrtUnderscore, 8, 8)
+
+    // Unrecorded fallback entry (no mrtAttachments metadata): delimiter-bounded matching must hold.
+    const mrtFallback = backend.createMRTFBO(
+        'mrt_fallback_phys_10_phys_11',
+        [backend.textures.get('phys_10').handle, backend.textures.get('phys_11').handle]
+    )
+
+    backend.destroyTexture('phys_1')
+    assertEqual(backend.fbos.get('mrt_pass0_phys_10_phys_11'), mrtPhys,
+        'destroying phys_1 must not delete MRT FBO attaching phys_10/phys_11')
+    assert(live.framebuffers.has(mrtPhys), 'mrt_pass0_phys_10_phys_11 GL handle must stay live')
+    assert(backend.depthBuffers.has(mrtPhys), 'mrt_pass0_phys_10_phys_11 depth buffer must stay live')
+    assertEqual(backend.fbos.get('mrt_fallback_phys_10_phys_11'), mrtFallback,
+        'destroying phys_1 must not delete unrecorded fallback MRT FBO for phys_10/phys_11')
+
+    // Exact attachment tracking prevents collisions with embedded segments or pass IDs.
+    backend.destroyTexture('a')
+    backend.destroyTexture('pass0')
+    assertEqual(backend.fbos.get('mrt_pass0_a_b_c'), mrtUnderscore,
+        'destroying a or pass0 must not delete MRT FBO attaching a_b and c')
+    assert(backend.depthBuffers.has(mrtUnderscore), 'mrt_pass0_a_b_c depth buffer must stay live')
+
+    // Destroying an actually attached texture invalidates both recorded and fallback MRT FBOs.
+    backend.destroyTexture('phys_10')
+    assert(!backend.fbos.has('mrt_pass0_phys_10_phys_11'), 'MRT FBO attaching phys_10 must be deleted')
+    assert(!backend.mrtAttachments.has('mrt_pass0_phys_10_phys_11'), 'MRT attachment metadata must be removed')
+    assert(!live.framebuffers.has(mrtPhys), 'mrt_pass0_phys_10_phys_11 GL handle must be deleted')
+    assert(!backend.depthBuffers.has(mrtPhys), 'mrt_pass0_phys_10_phys_11 depth buffer must be released')
+    assert(!backend.fbos.has('mrt_fallback_phys_10_phys_11'), 'fallback MRT FBO attaching phys_10 must be deleted')
+    assert(!live.framebuffers.has(mrtFallback), 'fallback MRT FBO GL handle must be deleted')
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'MRT destroyTexture exact matching + destroy')
+})
+
+test('moveTexture invalidates MRT FBOs attaching fromId and cleans up pre-existing FBO at toId without a texture record', () => {
+    const { gl, live, doubleDeletes } = createTrackingGL()
+    const backend = new WebGL2Backend(gl, null)
+
+    const spec = { width: 8, height: 8, format: 'rgba16f', usage: ['render', 'sample'] }
+    backend.createTexture('node_0_xyz', spec)
+    backend.createTexture('node_0_vel', spec)
+    const singleXyzFbo = backend.fbos.get('node_0_xyz')
+
+    const mrtXyzVel = backend.createMRTFBO(
+        'mrt_pass0_node_0_xyz_node_0_vel',
+        [backend.textures.get('node_0_xyz').handle, backend.textures.get('node_0_vel').handle],
+        ['node_0_xyz', 'node_0_vel']
+    )
+    backend.ensureDepthBuffer(mrtXyzVel, 8, 8)
+
+    // Pre-existing FBO + depth buffer at toId even though this.textures does not contain toId.
+    const orphanToFbo = gl.createFramebuffer()
+    backend.fbos.set('custom_xyz', orphanToFbo)
+    backend.ensureDepthBuffer(orphanToFbo, 8, 8)
+    assert(!backend.textures.has('custom_xyz'), 'precondition: custom_xyz has no texture entry')
+
+    assertEqual(backend.moveTexture('node_0_xyz', 'custom_xyz'), true, 'moveTexture must succeed')
+
+    assert(!live.framebuffers.has(orphanToFbo), 'pre-existing FBO at toId must be deleted')
+    assert(!backend.depthBuffers.has(orphanToFbo), 'pre-existing FBO depth buffer at toId must be released')
+    assertEqual(backend.fbos.get('custom_xyz'), singleXyzFbo, 'single-texture FBO must move to toId')
+    assert(!backend.fbos.has('node_0_xyz'), 'fromId single-texture FBO key must be removed')
+    assert(!backend.fbos.has('mrt_pass0_node_0_xyz_node_0_vel'), 'MRT FBO attaching fromId must be invalidated')
+    assert(!backend.mrtAttachments.has('mrt_pass0_node_0_xyz_node_0_vel'), 'MRT attachment metadata must be cleared')
+    assert(!live.framebuffers.has(mrtXyzVel), 'invalidated MRT FBO GL handle must be deleted')
+    assert(!backend.depthBuffers.has(mrtXyzVel), 'invalidated MRT FBO depth buffer must be released')
+    assertEqual(live.renderbuffers.size, 0, 'all depth renderbuffers must be freed after moveTexture')
+
+    backend.destroyTexture('custom_xyz')
+    assert(!live.framebuffers.has(singleXyzFbo), 'moved single-texture FBO must be deleted with toId')
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'moveTexture MRT invalidation + destroy')
+})
+
+test('swapGraph parks and reclaims MRT FBOs by exact attachment IDs across refusal and commit', async () => {
+    const { gl, live, doubleDeletes } = createTrackingGL({ activeUniformBlocks: 1 })
+    const backend = new WebGL2Backend(gl, null)
+    await backend.init()
+
+    const texSpec = { width: 8, height: 8, format: 'rgba16f' }
+    const graphA = {
+        passes: [
+            { id: 'p0', program: 'prog_a', outputs: { a: 'phys_1', b: 'phys_10', c: 'phys_11' } },
+            { id: 'p1', program: 'prog_a', inputs: { src: 'phys_10' }, outputs: { color: 'o0' } }
+        ],
+        programs: new Map([['prog_a', VALID_SPEC]]),
+        textures: new Map([
+            ['phys_1', texSpec],
+            ['phys_10', texSpec],
+            ['phys_11', texSpec]
+        ])
+    }
+    const graphB = {
+        passes: [
+            { id: 'p0', program: 'prog_a', outputs: { a: 'phys_10', b: 'phys_11' } },
+            { id: 'p1', program: 'prog_a', inputs: { src: 'phys_10' }, outputs: { color: 'o0' } }
+        ],
+        programs: new Map([['prog_a', VALID_SPEC]]),
+        textures: new Map([
+            ['phys_10', texSpec],
+            ['phys_11', texSpec]
+        ])
+    }
+    const graphC = {
+        passes: [{ id: 'p0', program: 'prog_a', outputs: { color: 'o0' } }],
+        programs: new Map([['prog_a', VALID_SPEC]]),
+        textures: new Map()
+    }
+
+    const pipeline = new Pipeline(graphA, backend)
+    pipeline.width = 8
+    pipeline.height = 8
+    assert(swapGraph(pipeline, graphA), 'initial install of graphA must succeed')
+    await pipeline.compilePrograms(graphA)
+
+    const mrtKeep = backend.createMRTFBO(
+        'mrt_pass0_phys_10_phys_11',
+        [backend.textures.get('phys_10').handle, backend.textures.get('phys_11').handle],
+        ['phys_10', 'phys_11']
+    )
+    backend.ensureDepthBuffer(mrtKeep, 8, 8)
+
+    const mrtDrop = backend.createMRTFBO(
+        'mrt_pass0_phys_1_phys_11',
+        [backend.textures.get('phys_1').handle, backend.textures.get('phys_11').handle],
+        ['phys_1', 'phys_11']
+    )
+    backend.ensureDepthBuffer(mrtDrop, 8, 8)
+
+    // 1. Refused swap mid-rebuild (after recreateTextures parks dropped resources) restores parked MRT FBO and its attachment metadata.
+    const realPrune = pipeline.pruneUnreferencedPrograms.bind(pipeline)
+    let refuse = true
+    pipeline.pruneUnreferencedPrograms = (graph) => {
+        if (refuse) {
+            refuse = false
+            throw { code: 'ERR_SWAP_REFUSED' }
+        }
+        realPrune(graph)
+    }
+    assertEqual(swapGraph(pipeline, graphB), false, 'swap to graphB must refuse on pruneUnreferencedPrograms error')
+    pipeline.pruneUnreferencedPrograms = realPrune
+
+    assertEqual(backend.fbos.get('mrt_pass0_phys_10_phys_11'), mrtKeep, 'refused swap must preserve mrtKeep')
+    assertEqual(backend.fbos.get('mrt_pass0_phys_1_phys_11'), mrtDrop, 'refused swap must restore mrtDrop')
+    assert(backend.mrtAttachments.get('mrt_pass0_phys_1_phys_11')?.has('phys_1'),
+        'refused swap must restore mrtDrop attachment metadata')
+    assert(backend.depthBuffers.has(mrtKeep) && backend.depthBuffers.has(mrtDrop),
+        'refused swap must preserve both MRT depth buffers')
+
+    // 2. Committed swap dropping phys_1 reclaims mrtDrop and leaves mrtKeep untouched.
+    assert(swapGraph(pipeline, graphB), 'swap to graphB must succeed')
+    assertEqual(backend.fbos.get('mrt_pass0_phys_10_phys_11'), mrtKeep,
+        'dropping phys_1 in swapGraph must leave mrt_pass0_phys_10_phys_11 intact')
+    assert(live.framebuffers.has(mrtKeep), 'mrtKeep GL handle must stay live')
+    assert(backend.depthBuffers.has(mrtKeep), 'mrtKeep depth buffer must stay live')
+    assert(backend.mrtAttachments.get('mrt_pass0_phys_10_phys_11')?.has('phys_10'),
+        'mrtKeep attachment metadata must stay intact')
+    assert(!backend.fbos.has('mrt_pass0_phys_1_phys_11'), 'mrtDrop must be reclaimed')
+    assert(!backend.mrtAttachments.has('mrt_pass0_phys_1_phys_11'), 'mrtDrop metadata must be removed')
+    assert(!live.framebuffers.has(mrtDrop), 'mrtDrop GL handle must be deleted')
+    assert(!backend.depthBuffers.has(mrtDrop), 'mrtDrop depth buffer must be released')
+
+    // 3. Committed swap dropping BOTH phys_10 and phys_11 reclaims mrtKeep cleanly once.
+    assert(swapGraph(pipeline, graphC), 'swap to graphC must succeed')
+    assert(!backend.fbos.has('mrt_pass0_phys_10_phys_11'), 'mrtKeep must be reclaimed when both attachments drop')
+    assert(!backend.mrtAttachments.has('mrt_pass0_phys_10_phys_11'), 'mrtKeep metadata must be removed')
+    assert(!live.framebuffers.has(mrtKeep), 'mrtKeep GL handle must be deleted')
+    assert(!backend.depthBuffers.has(mrtKeep), 'mrtKeep depth buffer must be released')
+    assertEqual(doubleDeletes.length, 0, 'no GL double-deletes across MRT swaps')
+
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'swapGraph MRT parking + destroy')
+})
+
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {
