@@ -243,4 +243,36 @@ try {
   )
 }
 
+// Small-scale triangle normals, zero-weight degenerate triangles, and large finite explicit vn vectors (GAP-353)
+{
+  const smallYZ = parseOBJ('v 0 0 0\nv 0 0 1e-7\nv 0 1e-7 0\nf 1 2 3\n')
+  assert.deepStrictEqual(
+    Array.from(smallYZ.normals),
+    [1, 0, 0, 1, 0, 0, 1, 0, 0],
+    '1e-7 YZ triangle preserves true [1, 0, 0] normal instead of collapsing to [0, 0, 1]'
+  )
+
+  const withDegen = parseOBJ('v 0 0 0\nv 0 0 1\nv 0 1 0\nv 0 0 0\nf 1 2 3\nf 1 4 2\n')
+  assert.deepStrictEqual(
+    Array.from(withDegen.normals.slice(0, 9)),
+    [1, 0, 0, 1, 0, 0, 1, 0, 0],
+    'degenerate triangle must not pollute adjacent valid vertex smooth normals with [0, 0, 1]'
+  )
+
+  const onlyDegen = parseOBJ('v 0 0 0\nv 1 0 0\nv 2 0 0\nf 1 2 3\n')
+  assert.deepStrictEqual(
+    Array.from(onlyDegen.normals),
+    [0, 0, 1, 0, 0, 1, 0, 0, 1],
+    'vertices belonging only to degenerate triangles still fall back to [0, 0, 1]'
+  )
+
+  const largeVn = parseOBJ('v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 1.5e308 0 1.5e308\nf 1//1 2//1 3//1\n')
+  const expectedDiag = Math.SQRT1_2
+  for (let i = 0; i < 3; i++) {
+    assert.ok(Math.abs(largeVn.normals[i * 3] - expectedDiag) < 1e-5, `large vn x[${i}]`)
+    assert.ok(Math.abs(largeVn.normals[i * 3 + 1]) < 1e-5, `large vn y[${i}]`)
+    assert.ok(Math.abs(largeVn.normals[i * 3 + 2] - expectedDiag) < 1e-5, `large vn z[${i}]`)
+  }
+}
+
 console.log('Mesh OBJ generator tests passed')

@@ -331,9 +331,19 @@ const edgeCorners = [
  */
 function edgeInterpolationT(v1, v2, threshold) {
   if (!Number.isFinite(v1) || !Number.isFinite(v2)) return 0.5
-  const diff = v2 - v1
+  let diff = v2 - v1
+  let num = threshold - v1
+  if (!Number.isFinite(diff) || !Number.isFinite(num)) {
+    const scale = Math.max(Math.abs(v1), Math.abs(v2), Math.abs(threshold))
+    if (!(scale > 0) || !Number.isFinite(scale)) return 0.5
+    const sv1 = v1 / scale
+    const sv2 = v2 / scale
+    const sth = threshold / scale
+    diff = sv2 - sv1
+    num = sth - sv1
+  }
   if (!Number.isFinite(diff) || Math.abs(diff) < 1e-10) return 0.5
-  const t = (threshold - v1) / diff
+  const t = num / diff
   if (!Number.isFinite(t)) return 0.5
   return Math.min(Math.max(t, 0), 1)
 }
@@ -350,8 +360,11 @@ function interpolateVertex(p1, p2, v1, v2, threshold) {
 /**
  * Compute physical-space gradient at a grid point using finite differences
  * scaled by the actual physical span `(hi - lo) / (axisRes - 1)` on each axis.
+ * When `sampleScale` and `resScale` are provided (> 1), divides field samples and
+ * resolution factors by a shared positive factor to prevent Float64 overflow while
+ * preserving the relative magnitude between gradients on the same edge.
  */
-function computeGradient(field, x, y, z, xRes, yRes, zRes) {
+function computeGradient(field, x, y, z, xRes, yRes, zRes, sampleScale = 1, resScale = 1) {
   const idx = (xi, yi, zi) => zi * xRes * yRes + yi * xRes + xi
   const xLo = Math.max(0, x - 1)
   const xHi = Math.min(xRes - 1, x + 1)
@@ -360,11 +373,72 @@ function computeGradient(field, x, y, z, xRes, yRes, zRes) {
   const zLo = Math.max(0, z - 1)
   const zHi = Math.min(zRes - 1, z + 1)
 
-  const gx = xHi > xLo ? (field[idx(xHi, y, z)] - field[idx(xLo, y, z)]) * (xRes - 1) / (xHi - xLo) : 0
-  const gy = yHi > yLo ? (field[idx(x, yHi, z)] - field[idx(x, yLo, z)]) * (yRes - 1) / (yHi - yLo) : 0
-  const gz = zHi > zLo ? (field[idx(x, y, zHi)] - field[idx(x, y, zLo)]) * (zRes - 1) / (zHi - zLo) : 0
+  const gx = xHi > xLo
+    ? ((field[idx(xHi, y, z)] / sampleScale) - (field[idx(xLo, y, z)] / sampleScale)) * ((xRes - 1) / resScale) / (xHi - xLo)
+    : 0
+  const gy = yHi > yLo
+    ? ((field[idx(x, yHi, z)] / sampleScale) - (field[idx(x, yLo, z)] / sampleScale)) * ((yRes - 1) / resScale) / (yHi - yLo)
+    : 0
+  const gz = zHi > zLo
+    ? ((field[idx(x, y, zHi)] / sampleScale) - (field[idx(x, y, zLo)] / sampleScale)) * ((zRes - 1) / resScale) / (zHi - zLo)
+    : 0
 
   return [gx, gy, gz]
+}
+
+function maxFiniteStencilScale(field, x0, y0, z0, x1, y1, z1, xRes, yRes, zRes) {
+  const idx = (xi, yi, zi) => zi * xRes * yRes + yi * xRes + xi
+  let maxAbs = 0
+  for (const [cx, cy, cz] of [[x0, y0, z0], [x1, y1, z1]]) {
+    const samples = [
+      field[idx(Math.max(0, cx - 1), cy, cz)],
+      field[idx(Math.min(xRes - 1, cx + 1), cy, cz)],
+      field[idx(cx, Math.max(0, cy - 1), cz)],
+      field[idx(cx, Math.min(yRes - 1, cy + 1), cz)],
+      field[idx(cx, cy, Math.max(0, cz - 1))],
+      field[idx(cx, cy, Math.min(zRes - 1, cz + 1))]
+    ]
+    for (const s of samples) {
+      if (Number.isFinite(s)) {
+        const a = Math.abs(s)
+        if (a > maxAbs) maxAbs = a
+      }
+    }
+  }
+  return maxAbs
+}
+
+function interpolateEdgeNormal(field, x0, y0, z0, x1, y1, z1, xRes, yRes, zRes, t) {
+  const g0 = computeGradient(field, x0, y0, z0, xRes, yRes, zRes)
+  const g1 = computeGradient(field, x1, y1, z1, xRes, yRes, zRes)
+  const interp = [
+    g0[0] + t * (g1[0] - g0[0]),
+    g0[1] + t * (g1[1] - g0[1]),
+    g0[2] + t * (g1[2] - g0[2])
+  ]
+  if (
+    Number.isFinite(g0[0]) && Number.isFinite(g0[1]) && Number.isFinite(g0[2]) &&
+    Number.isFinite(g1[0]) && Number.isFinite(g1[1]) && Number.isFinite(g1[2]) &&
+    Number.isFinite(interp[0]) && Number.isFinite(interp[1]) && Number.isFinite(interp[2])
+  ) {
+    const len = Math.hypot(interp[0], interp[1], interp[2])
+    if (Number.isFinite(len)) {
+      if (len > 1e-10) {
+        return [interp[0] / len, interp[1] / len, interp[2] / len]
+      }
+      return null
+    }
+  }
+  const sampleScale = maxFiniteStencilScale(field, x0, y0, z0, x1, y1, z1, xRes, yRes, zRes)
+  if (!(sampleScale > 0)) return null
+  const resScale = Math.max(xRes - 1, yRes - 1, zRes - 1)
+  const sg0 = computeGradient(field, x0, y0, z0, xRes, yRes, zRes, sampleScale, resScale)
+  const sg1 = computeGradient(field, x1, y1, z1, xRes, yRes, zRes, sampleScale, resScale)
+  return normalize([
+    sg0[0] + t * (sg1[0] - sg0[0]),
+    sg0[1] + t * (sg1[1] - sg0[1]),
+    sg0[2] + t * (sg1[2] - sg0[2])
+  ])
 }
 
 /**
@@ -420,7 +494,7 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
     )
   }
   const expectedLength = xRes * yRes * zRes
-  if (!Number.isSafeInteger(expectedLength) || field.length < expectedLength) {
+  if (!Number.isSafeInteger(expectedLength) || !Number.isFinite(field.length) || field.length < expectedLength) {
     throw new RangeError(`marchingCubes field length ${field.length} is smaller than required ${expectedLength} (${xRes}x${yRes}x${zRes})`)
   }
   if (typeof threshold !== 'number' || !Number.isFinite(threshold)) {
@@ -485,16 +559,15 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
             // Compute normals at the two corner positions via gradient, then interpolate
             const co0 = cornerOffsets[c0]
             const co1 = cornerOffsets[c1]
-            const g0 = computeGradient(field, x + co0[0], y + co0[1], z + co0[2], xRes, yRes, zRes)
-            const g1 = computeGradient(field, x + co1[0], y + co1[1], z + co1[2], xRes, yRes, zRes)
-
             const t = edgeInterpolationT(cornerValues[c0], cornerValues[c1], threshold)
 
-            edgeNormals[e] = normalize([
-              g0[0] + t * (g1[0] - g0[0]),
-              g0[1] + t * (g1[1] - g0[1]),
-              g0[2] + t * (g1[2] - g0[2])
-            ])
+            edgeNormals[e] = interpolateEdgeNormal(
+              field,
+              x + co0[0], y + co0[1], z + co0[2],
+              x + co1[0], y + co1[1], z + co1[2],
+              xRes, yRes, zRes,
+              t
+            )
           }
         }
 

@@ -207,4 +207,54 @@ import { marchingCubes } from '../src/geometry/procedural.js'
   }
 }
 
+// Reject NaN field length and preserve scale-invariant edge interpolation and gradients on huge finite fields (GAP-353)
+{
+  assert.throws(
+    () => marchingCubes({ length: NaN }, 2, 2, 2, 0),
+    RangeError,
+    'non-finite field.length must be rejected with RangeError'
+  )
+
+  // Large finite span [-1e308, 1e308] with threshold 0.5e308 has exact crossing t = 0.75 (coord = +0.25)
+  const unitSpan = new Float64Array(8).fill(1)
+  unitSpan[0] = -1
+  const hugeSpan = new Float64Array(8).fill(1e308)
+  hugeSpan[0] = -1e308
+  const geoUnitSpan = marchingCubes(unitSpan, 2, 2, 2, 0.5)
+  const geoHugeSpan = marchingCubes(hugeSpan, 2, 2, 2, 0.5e308)
+  assert.strictEqual(geoHugeSpan.positions.length, geoUnitSpan.positions.length, 'huge span vertex count matches unit span')
+  for (let i = 0; i < geoUnitSpan.positions.length; i++) {
+    assert.ok(
+      Math.abs(geoHugeSpan.positions[i] - geoUnitSpan.positions[i]) < 1e-5,
+      `huge span position[${i}] = ${geoHugeSpan.positions[i]}, expected ${geoUnitSpan.positions[i]}`
+    )
+  }
+
+  // Large finite 5x5x5 ellipsoid field scaled by 1e308 matches unit-scale smooth gradient normals
+  const makeEllipsoid = (scale) => {
+    const N = 5
+    const f = new Float64Array(N * N * N)
+    for (let z = 0; z < N; z++) {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const nx = x / (N - 1) - 0.5
+          const ny = y / (N - 1) - 0.5
+          const nz = z / (N - 1) - 0.5
+          f[z * N * N + y * N + x] = (nx * nx + 2 * ny * ny + 3 * nz * nz - 0.25) * scale
+        }
+      }
+    }
+    return f
+  }
+  const geoUnitEllip = marchingCubes(makeEllipsoid(1), 5, 5, 5, 0)
+  const geoHugeEllip = marchingCubes(makeEllipsoid(1e308), 5, 5, 5, 0)
+  assert.strictEqual(geoHugeEllip.normals.length, geoUnitEllip.normals.length, 'huge ellipsoid normal count matches unit')
+  for (let i = 0; i < geoUnitEllip.normals.length; i++) {
+    assert.ok(
+      Math.abs(geoHugeEllip.normals[i] - geoUnitEllip.normals[i]) < 1e-5,
+      `huge ellipsoid normal[${i}] = ${geoHugeEllip.normals[i]}, expected ${geoUnitEllip.normals[i]}`
+    )
+  }
+}
+
 console.log('Procedural geometry tests passed')

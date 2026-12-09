@@ -324,35 +324,34 @@ export function createTorus(options = {}) {
   for (let j = 0; j <= segments; j++) {
     const u = j / segments
     const theta = u * Math.PI * 2 // angle around the main ring
+    const cosTheta = Math.cos(theta)
+    const sinTheta = Math.sin(theta)
 
     for (let i = 0; i <= tubeSegments; i++) {
       const v = i / tubeSegments
       const phi = v * Math.PI * 2 // angle around the tube
+      const cosPhi = Math.cos(phi)
+      const sinPhi = Math.sin(phi)
 
       // Position on the torus surface
-      const x = (radius + tube * Math.cos(phi)) * Math.cos(theta)
-      const y = tube * Math.sin(phi)
-      const z = (radius + tube * Math.cos(phi)) * Math.sin(theta)
+      const radial = radius + tube * cosPhi
+      const x = radial * cosTheta
+      const y = tube * sinPhi
+      const z = radial * sinTheta
 
       positions.push(x, y, z)
 
-      // Normal: direction from the ring center to the surface point
-      // Ring center at this theta: (radius * cos(theta), 0, radius * sin(theta))
-      const cx = radius * Math.cos(theta)
-      const cz = radius * Math.sin(theta)
-
-      const nx = x - cx
-      const ny = y
-      const nz = z - cz
-
-      const len = Math.hypot(nx, ny, nz)
-      if (Number.isFinite(len) && len > 0) {
-        normals.push(nx / len, ny / len, nz / len)
+      // Analytical outward unit normal from the ring center to the surface point.
+      // Computing directly from (phi, theta) avoids Float64 cancellation in x - cx
+      // when radius >> tube and overflow when radius + tube exceeds MAX_VALUE.
+      if (tube !== 0) {
+        const sign = tube < 0 ? -1 : 1
+        normals.push(sign * cosPhi * cosTheta, sign * sinPhi, sign * cosPhi * sinTheta)
       } else {
         // A zero-radius tube collapses the surface onto the ring, where the
         // surface normal is undefined; point it outward instead of dividing
         // by zero.
-        normals.push(Math.cos(theta), 0, Math.sin(theta))
+        normals.push(cosTheta, 0, sinTheta)
       }
 
       // The ring angle runs to the left seen from outside, so u falls with it.
@@ -396,10 +395,19 @@ export function createCone(options = {}) {
 
   const halfH = height / 2
 
-  // Slope normal components: radial and vertical parts of the side normal
-  const slope = Math.hypot(radius, height)
-  const nRadial = slope > 0 ? height / slope : 1
-  const nUp = slope > 0 ? radius / slope : 0
+  // Slope normal components: radial and vertical parts of the side normal.
+  // Rescale by max(|radius|, |height|) so Math.hypot never overflows to Infinity
+  // or underflows to 0 on extreme finite dimensions.
+  const slopeScale = Math.max(Math.abs(radius), Math.abs(height))
+  let nRadial = 1
+  let nUp = 0
+  if (slopeScale > 0) {
+    const sr = radius / slopeScale
+    const sh = height / slopeScale
+    const slope = Math.hypot(sr, sh)
+    nRadial = sh / slope
+    nUp = sr / slope
+  }
 
   // --- Side ---
   // The apex is duplicated per segment boundary so each side triangle gets a

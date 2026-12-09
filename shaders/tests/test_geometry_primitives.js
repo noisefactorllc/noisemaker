@@ -527,6 +527,41 @@ function assertTextureWhole(geo, label, partOf = () => 'surface') {
     const mag = Math.hypot(nx, ny, nz)
     assert.ok(Math.abs(mag - 1) < 1e-4, `huge-torus: normal ${i / 3} must be unit-length, got ${mag}`)
   }
+
+  // Verify createTorus preserves analytical normals across extreme radius/tube ratios
+  // and overflowing radius+tube sums without Float64 cancellation (GAP-353).
+  const refTorus = createTorus({ radius: 1, tube: 0.4, segments: 4, tubeSegments: 4 })
+  for (const [label, opts] of [
+    ['high-ratio-torus', { radius: 1e16, tube: 0.4, segments: 4, tubeSegments: 4 }],
+    ['overflow-sum-torus', { radius: 1.5e308, tube: 1.5e308, segments: 4, tubeSegments: 4 }]
+  ]) {
+    const geo = createTorus(opts)
+    assert.strictEqual(geo.normals.length, refTorus.normals.length, `${label}: matching normal count`)
+    for (let i = 0; i < refTorus.normals.length; i++) {
+      assert.ok(
+        Math.abs(geo.normals[i] - refTorus.normals[i]) < 1e-5,
+        `${label}: normal[${i}] = ${geo.normals[i]}, expected ${refTorus.normals[i]}`
+      )
+    }
+  }
+  const negTubeTorus = createTorus({ radius: 1e16, tube: -0.4, segments: 4, tubeSegments: 4 })
+  for (let i = 0; i < refTorus.normals.length; i++) {
+    assert.ok(
+      Math.abs(negTubeTorus.normals[i] + refTorus.normals[i]) < 1e-5,
+      `neg-tube-torus: normal[${i}] = ${negTubeTorus.normals[i]}, expected ${-refTorus.normals[i]}`
+    )
+  }
+
+  // Verify createCone rescales large finite (radius, height) so Math.hypot never overflows to zero normals (GAP-353).
+  const refCone = createCone({ radius: 1, height: 1, segments: 4 })
+  const hugeCone = createCone({ radius: 1.5e308, height: 1.5e308, segments: 4 })
+  assert.strictEqual(hugeCone.normals.length, refCone.normals.length, 'huge-cone: matching normal count')
+  for (let i = 0; i < refCone.normals.length; i++) {
+    assert.ok(
+      Math.abs(hugeCone.normals[i] - refCone.normals[i]) < 1e-5,
+      `huge-cone: normal[${i}] = ${hugeCone.normals[i]}, expected ${refCone.normals[i]}`
+    )
+  }
 }
 
 console.log('Geometry primitives tests passed')

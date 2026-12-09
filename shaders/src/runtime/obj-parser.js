@@ -68,10 +68,16 @@ export function parseOBJ(objText) {
                 const y = parseFloat(parts[2])
                 const z = parseFloat(parts[3])
                 if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
-                    const len = Math.hypot(x, y, z)
-                    if (Number.isFinite(len) && len > 0) {
-                        rawNormals.push(len === 1 ? [x, y, z] : [x / len, y / len, z / len])
-                        break
+                    const maxComp = Math.max(Math.abs(x), Math.abs(y), Math.abs(z))
+                    if (maxComp > 0) {
+                        const sx = x / maxComp
+                        const sy = y / maxComp
+                        const sz = z / maxComp
+                        const len = Math.hypot(sx, sy, sz)
+                        if (Number.isFinite(len) && len > 0) {
+                            rawNormals.push([sx / len, sy / len, sz / len])
+                            break
+                        }
                     }
                 }
                 rawNormals.push(null)
@@ -215,15 +221,17 @@ function computeFaceNormals(positions, normals, hasExplicitNormal = null) {
         }
         const eMax1 = Math.max(Math.abs(e1x), Math.abs(e1y), Math.abs(e1z))
         const eMax2 = Math.max(Math.abs(e2x), Math.abs(e2y), Math.abs(e2z))
-        if (eMax1 > 1e100) { e1x /= eMax1; e1y /= eMax1; e1z /= eMax1 }
-        if (eMax2 > 1e100) { e2x /= eMax2; e2y /= eMax2; e2z /= eMax2 }
+        if (eMax1 > 0) { e1x /= eMax1; e1y /= eMax1; e1z /= eMax1 }
+        if (eMax2 > 0) { e2x /= eMax2; e2y /= eMax2; e2z /= eMax2 }
 
         // Cross product: e1 × e2 gives outward normal for CCW
         let nx = e1y * e2z - e1z * e2y
         let ny = e1z * e2x - e1x * e2z
         let nz = e1x * e2y - e1y * e2x
 
-        // Normalize
+        // Normalize; degenerate faces record zero weight so they do not pollute
+        // smooth normals of adjacent valid faces (isolated degenerate vertices
+        // still fall back to [0, 0, 1] in Step 3).
         const len = Math.hypot(nx, ny, nz)
         if (Number.isFinite(len) && len > NORMAL_EPSILON) {
             nx /= len
@@ -232,7 +240,7 @@ function computeFaceNormals(positions, normals, hasExplicitNormal = null) {
         } else {
             nx = 0
             ny = 0
-            nz = 1
+            nz = 0
         }
 
         faceNormals[tri * 3] = nx
