@@ -1,5 +1,5 @@
 // shaders/src/scene/camera.js
-import { SceneNode, hasId } from './node.js'
+import { SceneNode, hasId, isVectorLike } from './node.js'
 import { mat4, lookAtMatrix, perspectiveMatrix, tileFrustumMatrix } from './math.js'
 
 function formatId(value) {
@@ -39,8 +39,8 @@ export class CameraNode extends SceneNode {
     this.fov = fov
     this.near = near
     this.far = far
-    this.target = Array.isArray(target) || ArrayBuffer.isView(target) ? [...target] : [0, 0, 0]
-    this.up = Array.isArray(up) || ArrayBuffer.isView(up) ? [...up] : [0, 1, 0]
+    this.target = isVectorLike(target) ? [...target] : [0, 0, 0]
+    this.up = isVectorLike(up) ? [...up] : [0, 1, 0]
     this._warnedParenting = false
     /**
      * Tile rectangle for tiled hi-res export, or null for a full frame.

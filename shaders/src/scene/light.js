@@ -1,5 +1,5 @@
 // shaders/src/scene/light.js
-import { SceneNode } from './node.js'
+import { SceneNode, isVectorLike } from './node.js'
 
 function formatType(value) {
   if (typeof value === 'string') return value
@@ -25,9 +25,9 @@ export class LightNode extends SceneNode {
       options && typeof options === 'object' ? options : {}
     super({ id: `light_${formatType(type)}`, position })
     this.lightType = type
-    this.color = Array.isArray(color) || ArrayBuffer.isView(color) ? [...color] : [1, 1, 1]
+    this.color = isVectorLike(color) ? [...color] : [1, 1, 1]
     this.intensity = intensity
-    this.direction = Array.isArray(direction) || ArrayBuffer.isView(direction) ? [...direction] : [0, -1, 0]
+    this.direction = isVectorLike(direction) ? [...direction] : [0, -1, 0]
     this.falloff = falloff != null ? falloff : 1
     // Spot cone half-angle in DEGREES. The DSL compiler (buildLight) and the
     // renderer (_buildLightingUniforms, which converts to radians) both use

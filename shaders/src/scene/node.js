@@ -10,8 +10,12 @@ export function hasId(id) {
   return id !== undefined && id !== null && id !== '' && !Number.isNaN(id)
 }
 
+export function isVectorLike(v) {
+  return Array.isArray(v) || (ArrayBuffer.isView(v) && !(v instanceof DataView))
+}
+
 function assertVec3(v, label) {
-  if ((!Array.isArray(v) && !ArrayBuffer.isView(v)) || v.length < 3) {
+  if (!isVectorLike(v) || v.length < 3) {
     throw new TypeError(`${label} requires a 3-element vector`)
   }
   return [v[0], v[1], v[2]]
@@ -24,9 +28,9 @@ export class SceneNode {
     this.parent = null
     this.children = []
 
-    this._position = Array.isArray(position) || ArrayBuffer.isView(position) ? [...position] : [0, 0, 0]
-    this._rotation = Array.isArray(rotation) || ArrayBuffer.isView(rotation) ? [...rotation] : [0, 0, 0]
-    this._scale = Array.isArray(scale) || ArrayBuffer.isView(scale) ? [...scale] : [1, 1, 1]
+    this._position = isVectorLike(position) ? [...position] : [0, 0, 0]
+    this._rotation = isVectorLike(rotation) ? [...rotation] : [0, 0, 0]
+    this._scale = isVectorLike(scale) ? [...scale] : [1, 1, 1]
 
     this._dirty = true
     this._localMatrix = mat4.create()
@@ -139,7 +143,7 @@ export class SceneNode {
     const dx = t[0] - this._position[0]
     const dy = t[1] - this._position[1]
     const dz = t[2] - this._position[2]
-    const dist = Math.sqrt(dx * dx + dz * dz)
+    const dist = Math.hypot(dx, dz)
     // Pitch (rotation around X): angle from horizontal
     this._rotation[0] = -Math.atan2(dy, dist) * 180 / Math.PI
     // Yaw (rotation around Y): angle in XZ plane

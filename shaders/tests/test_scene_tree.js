@@ -716,4 +716,36 @@ scene(
   }
 }
 
+// GAP-302: SceneNode.lookAt overflow-safe pitch and DataView vector guards
+{
+  const huge = new SceneNode()
+  huge.lookAt([1e200, 1e200, 0])
+  const unit = new SceneNode()
+  unit.lookAt([1, 1, 0])
+  assert.deepStrictEqual(huge.rotation, [-45, 90, 0])
+  assert.deepStrictEqual(huge.rotation, unit.rotation)
+
+  const dv = new DataView(new ArrayBuffer(12))
+  const dvNode = new SceneNode({ position: dv, rotation: dv, scale: dv })
+  assert.deepStrictEqual(dvNode.position, [0, 0, 0])
+  assert.deepStrictEqual(dvNode.rotation, [0, 0, 0])
+  assert.deepStrictEqual(dvNode.scale, [1, 1, 1])
+  assert.throws(() => dvNode.lookAt(dv), TypeError)
+
+  const dvCam = new CameraNode({ position: dv, target: dv, up: dv })
+  assert.deepStrictEqual(dvCam.position, [0, 0, 0])
+  assert.deepStrictEqual(dvCam.target, [0, 0, 0])
+  assert.deepStrictEqual(dvCam.up, [0, 1, 0])
+
+  const dvLight = new LightNode({ position: dv, color: dv, direction: dv })
+  assert.deepStrictEqual(dvLight.position, [0, 0, 0])
+  assert.deepStrictEqual(dvLight.color, [1, 1, 1])
+  assert.deepStrictEqual(dvLight.direction, [0, -1, 0])
+
+  // TypedArrays remain accepted and isolated
+  const ta = new Float32Array([2, 3, 4])
+  const taNode = new SceneNode({ position: ta })
+  assert.deepStrictEqual(taNode.position, [2, 3, 4])
+}
+
 console.log('Scene tree tests passed')
