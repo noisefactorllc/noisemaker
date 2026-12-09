@@ -2312,11 +2312,6 @@ export class WebGPUBackend extends Backend {
 
         const structBody = structMatch[2]
 
-        // Skip structs that contain array fields - they use different packing
-        if (/\barray\s*</.test(structBody)) {
-            return null
-        }
-
         // Skip structs that have comment annotations with component names
         // These should be handled by parseNamedStructLayout which properly maps
         // individual uniform names (width, height, time, etc.) to struct field components
@@ -2326,6 +2321,13 @@ export class WebGPUBackend extends Backend {
         // don't false-trigger the slot-based parser, which would mispack a struct of
         // plain named fields and leave the shader reading garbage uniforms.
         if (/\/\/\s*\(\s*\w+(?:\s*,\s*\w+)+\s*\)/.test(structBody)) {
+            return null
+        }
+
+        const cleanStructBody = this.stripWGSLComments(structBody)
+
+        // Skip structs that contain array fields - they use different packing
+        if (/\barray\s*</.test(cleanStructBody)) {
             return null
         }
 
@@ -2351,7 +2353,7 @@ export class WebGPUBackend extends Backend {
         let maxAlign = 4  // Track max alignment for struct size rounding
 
         let fieldMatch
-        while ((fieldMatch = fieldRegex.exec(structBody)) !== null) {
+        while ((fieldMatch = fieldRegex.exec(cleanStructBody)) !== null) {
             const fieldName = fieldMatch[1]
             const fieldType = fieldMatch[2].toLowerCase()
 

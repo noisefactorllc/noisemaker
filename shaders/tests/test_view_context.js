@@ -636,4 +636,73 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     }
 })
 
+check('parseWgslStructByteLayout ignores WGSL line, block, and nested block comments while keeping component-comment detection', () => {
+    const backend = new WebGPUBackend({ addEventListener() {} }, {}, {})
+    const cases = [
+        ['line comment field', `
+struct Uniforms {
+    // legacy: f32 (removed)
+    scale: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return vec4f(u.scale); }
+`],
+        ['block comment field', `
+struct Uniforms {
+    /* oldOffset: vec2f */
+    scale: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return vec4f(u.scale); }
+`],
+        ['nested block comment field', `
+struct Uniforms {
+    /* outer /* inner: vec4f */ stillComment: vec2f */
+    scale: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return vec4f(u.scale); }
+`],
+        ['comment mentioning array<...>', `
+struct Uniforms {
+    // previously array<vec4f, 4>
+    /* also array<f32, 2> */
+    scale: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return vec4f(u.scale); }
+`],
+    ]
+    for (const [label, source] of cases) {
+        const layout = backend.parseWgslStructByteLayout(source)
+        assert.ok(layout, `${label}: expected layout`)
+        assert.deepEqual(
+            layout.map(entry => ({ name: entry.name, offset: entry.offset, size: entry.size, type: entry.type, components: entry.components })),
+            [{ name: 'scale', offset: 0, size: 4, type: 'float', components: 1 }],
+            `${label}: field offsets must ignore comments`
+        )
+        assert.equal(layout.structSize, 4, `${label}: structSize must ignore comments`)
+    }
+
+    // Component-annotation comments (// (a, b, c, d)) still defer to parseNamedStructLayout.
+    const annotated = `
+struct Uniforms {
+    data: vec4f, // (time, width, height, aspect)
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return u.data; }
+`
+    assert.equal(backend.parseWgslStructByteLayout(annotated), null)
+
+    // Real array<...> field is still skipped.
+    const realArray = `
+struct Uniforms {
+    weights: array<vec4f, 4>,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return u.weights[0]; }
+`
+    assert.equal(backend.parseWgslStructByteLayout(realArray), null)
+})
+
 console.log(`view context: ${checks} checks passed`)
