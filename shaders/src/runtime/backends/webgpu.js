@@ -155,14 +155,53 @@ function float16ToFloat32(h) {
 const DEPTH_TEXTURE_CACHE_LIMIT = 4
 
 /**
- * Strip WGSL line and block comments so brace/paren scanning is not fooled by
- * a `{`, `}` or `)` that only exists inside a comment. WGSL has no string
- * literals, so a plain scan is safe.
+ * Strip WGSL line and nested block comments so brace/paren/declaration
+ * scanning is not fooled by tokens inside comments. WGSL has no string
+ * literals and supports nested block comments, so a single lexical pass
+ * preserves line structure and token boundaries safely.
  * @param {string} source
  * @returns {string}
  */
 function stripWgslComments(source) {
-    return source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, '')
+    if (!source) return ''
+    let stripped = ''
+    let blockDepth = 0
+
+    for (let i = 0; i < source.length;) {
+        const char = source[i]
+        const next = source[i + 1]
+
+        if (blockDepth > 0) {
+            if (char === '/' && next === '*') {
+                stripped += '  '
+                blockDepth++
+                i += 2
+            } else if (char === '*' && next === '/') {
+                stripped += '  '
+                blockDepth--
+                i += 2
+            } else {
+                stripped += char === '\n' ? '\n' : ' '
+                i++
+            }
+        } else if (char === '/' && next === '/') {
+            stripped += '  '
+            i += 2
+            while (i < source.length && source[i] !== '\n') {
+                stripped += ' '
+                i++
+            }
+        } else if (char === '/' && next === '*') {
+            stripped += '  '
+            blockDepth = 1
+            i += 2
+        } else {
+            stripped += char
+            i++
+        }
+    }
+
+    return stripped
 }
 
 /**
@@ -2000,17 +2039,18 @@ export class WebGPUBackend extends Backend {
      * which Dawn rejects.
      */
     parseDeclaredUniformBufferSize(source) {
+        const cleaned = stripWgslComments(source)
         // Find any struct used as a uniform binding.
-        const bindingRegex = /var<uniform>\s+\w+\s*:\s*(\w+)\s*;/g
+        const bindingRegex = /\bvar\s*<\s*uniform\s*>\s+\w+\s*:\s*(\w+)\s*;/g
         let largestSize = 0
         let bindingMatch
-        while ((bindingMatch = bindingRegex.exec(source)) !== null) {
+        while ((bindingMatch = bindingRegex.exec(cleaned)) !== null) {
             const structName = bindingMatch[1]
             // Find the matching struct declaration.
-            const body = extractWgslStructBody(source, structName)
+            const body = extractWgslStructBody(cleaned, structName)
             if (body === null) continue
-            // Compute the byte size of the struct body.
-            const size = this.computeWgslStructSize(body)
+            // Compute the byte size of the struct body, resolving nested structs.
+            const size = this.computeWgslStructSize(body, cleaned, new Set([structName]))
             if (size > largestSize) largestSize = size
         }
         return largestSize
@@ -2202,9 +2242,9 @@ export class WebGPUBackend extends Backend {
      * doubt, since over-allocation is harmless but under-allocation causes
      * Dawn to reject the bind group.
      */
-    computeWgslStructSize(body) {
-        // Strip line comments so they don't interfere with field parsing.
-        const cleaned = body.replace(/\/\/[^\n]*/g, '')
+    _computeWgslStructLayout(body, source = null, visiting = new Set()) {
+        // Strip comments so they don't interfere with field parsing.
+        const cleaned = stripWgslComments(body)
 
         // Split the struct body into fields at top-level commas only —
         // commas inside `<>` (generic args like `array<vec4<f32>, 2>`) must
@@ -2235,29 +2275,34 @@ export class WebGPUBackend extends Backend {
             const colonIdx = field.indexOf(':')
             if (colonIdx < 0) continue
             const typeExpr = field.slice(colonIdx + 1).trim()
-            const { size, align } = this.computeWgslTypeSize(typeExpr)
+            const { size, align } = this.computeWgslTypeSize(typeExpr, source, visiting)
             if (size === 0) continue
             offset = Math.ceil(offset / align) * align
             offset += size
             if (align > maxAlign) maxAlign = align
         }
         // WGSL struct size is rounded up to the largest member alignment.
-        return Math.ceil(offset / maxAlign) * maxAlign
+        return { size: Math.ceil(offset / maxAlign) * maxAlign, align: maxAlign }
+    }
+
+    computeWgslStructSize(body, source = null, visiting = new Set()) {
+        return this._computeWgslStructLayout(body, source, visiting).size
     }
 
     /**
-     * Compute size + alignment for a WGSL type expression. Returns
-     * { size: 0, align: 4 } for unrecognized types.
+     * Compute size + alignment for a WGSL type expression. Resolves nested
+     * struct types against `source` when provided. Returns `{ size: 0, align: 4 }`
+     * for unrecognized types.
      */
-    computeWgslTypeSize(typeExpr) {
+    computeWgslTypeSize(typeExpr, source = null, visiting = new Set()) {
         // array<T, N> — N is required for uniform-buffer use
         const arrayMatch = /^array\s*<\s*(.+?)\s*,\s*(\d+)\s*>$/.exec(typeExpr)
         if (arrayMatch) {
             const elemType = arrayMatch[1]
             const count = parseInt(arrayMatch[2], 10)
-            const elem = this.computeWgslTypeSize(elemType)
-            // For uniform buffers, the array stride is rounded up to 16.
-            const stride = Math.max(elem.size, 16)
+            const elem = this.computeWgslTypeSize(elemType, source, visiting)
+            // For uniform buffers, the array element stride rounds up to 16 bytes.
+            const stride = elem.size > 0 ? Math.ceil(elem.size / 16) * 16 : 16
             return { size: stride * count, align: Math.max(elem.align, 16) }
         }
         // Scalars and vectors
@@ -2291,7 +2336,22 @@ export class WebGPUBackend extends Backend {
             'mat4x4<f32>': { size: 64, align: 16 },
             'mat4x4f': { size: 64, align: 16 },
         }
-        return map[t] || { size: 0, align: 4 }
+        if (map[t]) return map[t]
+        if (source && /^[A-Za-z_]\w*$/.test(t) && !visiting.has(t)) {
+            const nestedBody = extractWgslStructBody(source, t)
+            if (nestedBody !== null) {
+                const nextVisiting = new Set(visiting)
+                nextVisiting.add(t)
+                const nested = this._computeWgslStructLayout(nestedBody, source, nextVisiting)
+                if (nested.size > 0) {
+                    return {
+                        size: Math.ceil(nested.size / 16) * 16,
+                        align: Math.max(nested.align, 16)
+                    }
+                }
+            }
+        }
+        return { size: 0, align: 4 }
     }
 
     /**
@@ -2764,44 +2824,7 @@ export class WebGPUBackend extends Backend {
     }
 
     stripWGSLComments(source) {
-        let stripped = ''
-        let blockDepth = 0
-
-        for (let i = 0; i < source.length;) {
-            const char = source[i]
-            const next = source[i + 1]
-
-            if (blockDepth > 0) {
-                if (char === '/' && next === '*') {
-                    stripped += '  '
-                    blockDepth++
-                    i += 2
-                } else if (char === '*' && next === '/') {
-                    stripped += '  '
-                    blockDepth--
-                    i += 2
-                } else {
-                    stripped += char === '\n' ? '\n' : ' '
-                    i++
-                }
-            } else if (char === '/' && next === '/') {
-                stripped += '  '
-                i += 2
-                while (i < source.length && source[i] !== '\n') {
-                    stripped += ' '
-                    i++
-                }
-            } else if (char === '/' && next === '*') {
-                stripped += '  '
-                blockDepth = 1
-                i += 2
-            } else {
-                stripped += char
-                i++
-            }
-        }
-
-        return stripped
+        return stripWgslComments(source)
     }
 
     getDefaultVertexModule() {

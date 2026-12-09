@@ -159,5 +159,68 @@ test('parseDeclaredUniformBufferSize sizes a struct past a brace comment', () =>
         'the uniform buffer floor must cover u_lightCount, not stop at the comment')
 })
 
+test('extractWgslStructBody handles // /* line comments and nested block comments', () => {
+    const wgslLineBlock = `
+// note: /* starts in a line comment
+struct FragOut {
+    @location(0) albedo: vec4f,
+    @location(1) normal: vec4f,
+}
+// end */
+`
+    const lineBody = extractWgslStructBody(wgslLineBlock, 'FragOut')
+    assert.ok(lineBody && lineBody.includes('albedo') && lineBody.includes('normal'),
+        `line-comment /* must not swallow struct body, got: ${JSON.stringify(lineBody)}`)
+
+    const wgslNested = `
+struct FragOut {
+    @location(0) color: vec4f,
+    /* outer /* inner */ } @location(1) fake: vec4f, */
+    @location(1) normal: vec4f,
+}
+`
+    const nestedBody = extractWgslStructBody(wgslNested, 'FragOut')
+    assert.ok(nestedBody && nestedBody.includes('color') && nestedBody.includes('normal'),
+        `nested block comment must not truncate struct body, got: ${JSON.stringify(nestedBody)}`)
+    assert.ok(!nestedBody.includes('fake'), 'commented fake member must be stripped')
+})
+
+test('parseDeclaredUniformBufferSize ignores commented var<uniform> declarations', () => {
+    const wgsl = `
+// var<uniform> unusedLine: HugeUnused;
+/* outer /* inner */ var<uniform> unusedBlock: HugeUnused; */
+struct HugeUnused { data: array<vec4f, 64> }
+struct Small { v: vec4f }
+@group(0) @binding(0) var<uniform> u: Small;
+`
+    assert.strictEqual(backend().parseDeclaredUniformBufferSize(wgsl), 16,
+        'commented var<uniform> declarations must not inflate declared buffer size')
+})
+
+test('parseDeclaredUniformBufferSize resolves direct nested structs, struct arrays, and 16-byte array strides', () => {
+    const wgslNestedStructs = `
+struct Light { pos: vec4f, color: vec4f, dir: vec4f, extra: vec4f }
+struct SceneLights { primary: Light, lights: array<Light, 4> }
+@group(0) @binding(0) var<uniform> sceneLights: SceneLights;
+`
+    assert.strictEqual(backend().parseDeclaredUniformBufferSize(wgslNestedStructs), 320,
+        'SceneLights with direct nested Light (64) + array<Light, 4> (256) must size to 320 bytes')
+
+    const wgslNonMultiple16 = `
+struct Pair24 { a: vec2f, b: vec2f, c: vec2f }
+struct Container { items: array<Pair24, 3> }
+@group(0) @binding(0) var<uniform> container: Container;
+`
+    assert.strictEqual(backend().parseDeclaredUniformBufferSize(wgslNonMultiple16), 96,
+        '24-byte struct element stride in uniform array must round up to 32 bytes (3 * 32 = 96)')
+
+    const wgslCycle = `
+struct SelfRef { selfField: SelfRef, x: vec4f }
+@group(0) @binding(0) var<uniform> cyc: SelfRef;
+`
+    assert.strictEqual(backend().parseDeclaredUniformBufferSize(wgslCycle), 16,
+        'cyclic struct references must terminate safely without stack overflow')
+})
+
 console.log(`\nWebGPU struct layout: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

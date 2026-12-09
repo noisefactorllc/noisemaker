@@ -16,7 +16,7 @@
  */
 
 import assert from 'node:assert'
-import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
+import { WebGPUBackend, countFragmentOutputs } from '../src/runtime/backends/webgpu.js'
 
 let passed = 0
 let failed = 0
@@ -201,6 +201,41 @@ await test('the legacy bind group path names the program it cannot serve', async
         () => backend.createLegacyBindGroup({ id: 'gbuf_pass', program: 'scene_mesh_gbuf' }, info, {}),
         /@location/,
         'the failure must say why there is no pipeline to take a layout from')
+})
+
+await test('countFragmentOutputs and MRT deferral survive // /* line comments and nested block comments', async () => {
+    const wgslLineBlock = `
+// note: /* starts in a line comment
+struct FragOut {
+    @location(0) albedo: vec4f,
+    @location(1) normal: vec4f,
+    @location(2) depth: vec4f,
+    @location(3) emissive: vec4f,
+}
+// end */
+@fragment fn main() -> FragOut { var o: FragOut; return o; }
+`
+    assert.strictEqual(countFragmentOutputs(wgslLineBlock, 'main'), 4,
+        'line-comment /* must not delete live MRT struct before a later */')
+
+    const { backend: b1, renderPipelines: p1 } = stubBackend()
+    await b1.compileProgram('mrt_line_comment', { vertexWGSL: MESH_VERTEX, fragment: wgslLineBlock })
+    assert.strictEqual(p1.length, 0, '4-output MRT shader with // /* comment must not build eager single-target pipeline')
+
+    const wgslNested = `
+struct FragOut {
+    @location(0) color: vec4f,
+    /* outer /* inner */ } @location(1) fake: vec4f, */
+    @location(1) normal: vec4f,
+}
+@fragment fn main() -> FragOut { var o: FragOut; return o; }
+`
+    assert.strictEqual(countFragmentOutputs(wgslNested, 'main'), 2,
+        'nested block comment containing } must not truncate MRT output struct')
+
+    const { backend: b2, renderPipelines: p2 } = stubBackend()
+    await b2.compileProgram('mrt_nested_comment', { vertexWGSL: MESH_VERTEX, fragment: wgslNested })
+    assert.strictEqual(p2.length, 0, '2-output MRT shader with nested block comment must not build eager single-target pipeline')
 })
 
 console.log(`\nWebGPU MRT pipeline: ${passed} passed, ${failed} failed`)
