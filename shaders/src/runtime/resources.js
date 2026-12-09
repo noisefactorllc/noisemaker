@@ -183,23 +183,33 @@ export function allocateResources(passes) {
             }
         }
 
-        // 2. Release Inputs (Last Uses). A pass may read one texture under
-        // several names (lighting's inputTex and heightMap); release it once,
-        // or its slot is handed to two textures that are live together.
+        // 2. Release textures whose liveness ends at this pass (both resolved
+        // inputs and outputs/storageTextures). A pass may touch one texture
+        // under several names (lighting's inputTex and heightMap, or both input
+        // and output); release it at most once so its slot is never handed to
+        // two textures that are live together.
+        const touched = new Set()
         if (pass.inputs) {
-            new Set(Object.values(pass.inputs).map(inputId => aliases.get(inputId) ?? inputId)).forEach(texId => {
-                if (typeof texId !== 'string' || texId.startsWith('global_')) return
+            for (const inputId of Object.values(pass.inputs)) {
+                const texId = aliases.get(inputId) ?? inputId
+                if (typeof texId === 'string') touched.add(texId)
+            }
+        }
+        for (const texId of passOutputTextures(pass)) {
+            touched.add(texId)
+        }
+        for (const texId of touched) {
+            if (texId.startsWith('global_')) continue
 
-                const l = lifetime.get(texId)
-                // If this pass is the END of the texture's life, release it.
-                if (l && l.end === i) {
-                    const physId = allocations.get(texId)
-                    if (physId) {
-                        // It becomes available AFTER this pass is done.
-                        freeList.push({ id: physId, availableAfter: i })
-                    }
+            const l = lifetime.get(texId)
+            // If this pass is the END of the texture's life, release it.
+            if (l && l.end === i) {
+                const physId = allocations.get(texId)
+                if (physId) {
+                    // It becomes available AFTER this pass is done.
+                    freeList.push({ id: physId, availableAfter: i })
                 }
-            })
+            }
         }
     }
 

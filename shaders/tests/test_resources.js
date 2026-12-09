@@ -104,3 +104,92 @@ test('Resource Allocation - Branching', () => {
     // A released after 2. D starts at 3. Yes.
     if (physD !== physA) throw new Error(`D should reuse A. D=${physD}, A=${physA}`)
 })
+
+function assertNoOverlappingAliasing(passes, alloc) {
+    const lifetime = analyzeLiveness(passes)
+    const entries = [...alloc.entries()]
+    for (let i = 0; i < entries.length; i++) {
+        const [aId, aPhys] = entries[i]
+        const lA = lifetime.get(aId)
+        for (let j = i + 1; j < entries.length; j++) {
+            const [bId, bPhys] = entries[j]
+            if (aPhys !== bPhys) continue
+            const lB = lifetime.get(bId)
+            if (lA.start <= lB.end && lB.start <= lA.end) {
+                throw new Error(`Live textures ${aId} (${lA.start}..${lA.end}) and ${bId} (${lB.start}..${lB.end}) aliased to ${aPhys}`)
+            }
+        }
+    }
+}
+
+test('Resource Allocation - Dead/Unread Outputs Reuse Slots', () => {
+    const passes = []
+    for (let i = 0; i < 6; i++) {
+        passes.push({
+            id: `p${i}`,
+            inputs: i > 0 ? { src: `live_${i - 1}` } : {},
+            outputs: { dead: `dead_${i}`, live: `live_${i}` }
+        })
+    }
+
+    const alloc = allocateResources(passes)
+    const uniquePhys = new Set(alloc.values()).size
+    if (uniquePhys !== 3) {
+        throw new Error(`Expected 3 physical slots for 6-pass dead+live chain, got ${uniquePhys}: ${JSON.stringify(Object.fromEntries(alloc))}`)
+    }
+    assertNoOverlappingAliasing(passes, alloc)
+})
+
+test('Resource Allocation - Write-Last Texture Releases After Final Write', () => {
+    const passes = [
+        { id: 'p0', outputs: { out: 'A' } },
+        { id: 'p1', inputs: { src: 'A' }, outputs: { out: 'B' } },
+        { id: 'p2', inputs: { src: 'B' }, outputs: { out: 'A' } },
+        { id: 'p3', outputs: { out: 'C' } },
+        { id: 'p4', inputs: { src: 'C' } }
+    ]
+
+    const alloc = allocateResources(passes)
+    if (alloc.get('C') !== alloc.get('A') && alloc.get('C') !== alloc.get('B')) {
+        throw new Error(`Expected C to reuse a freed slot, got ${JSON.stringify(Object.fromEntries(alloc))}`)
+    }
+    // Both A and B end at pass 2, so pass 3 and pass 4 should need at most 2 physical slots total.
+    const uniquePhys = new Set(alloc.values()).size
+    if (uniquePhys !== 2) {
+        throw new Error(`Expected 2 physical slots total, got ${uniquePhys}: ${JSON.stringify(Object.fromEntries(alloc))}`)
+    }
+    assertNoOverlappingAliasing(passes, alloc)
+})
+
+test('Resource Allocation - Texture Read and Written at l.end Released Only Once', () => {
+    const passes = [
+        { id: 'p0', outputs: { out: 'A' } },
+        { id: 'p1', inputs: { src1: 'A', src2: 'A' }, storageTextures: { dst: 'A' } },
+        { id: 'p2', outputs: { out1: 'B', out2: 'C' } },
+        { id: 'p3', inputs: { b: 'B', c: 'C' } }
+    ]
+
+    const alloc = allocateResources(passes)
+    if (alloc.get('B') === alloc.get('C')) {
+        throw new Error(`Concurrently live B and C aliased to ${alloc.get('B')} due to duplicate release of A`)
+    }
+    if (alloc.get('B') !== alloc.get('A') && alloc.get('C') !== alloc.get('A')) {
+        throw new Error(`Expected one of B/C to reuse A's freed slot: ${JSON.stringify(Object.fromEntries(alloc))}`)
+    }
+    assertNoOverlappingAliasing(passes, alloc)
+})
+
+test('Resource Allocation - Write-Only Compute Storage Target Releases Slot', () => {
+    const passes = [
+        { id: 'p0', storageTextures: { out: 'S0' } },
+        { id: 'p1', storageTextures: { out: 'S1' } },
+        { id: 'p2', storageTextures: { out: 'S2' } }
+    ]
+
+    const alloc = allocateResources(passes)
+    const uniquePhys = new Set(alloc.values()).size
+    if (uniquePhys !== 1) {
+        throw new Error(`Expected 1 physical slot across sequential write-only storage targets, got ${uniquePhys}: ${JSON.stringify(Object.fromEntries(alloc))}`)
+    }
+    assertNoOverlappingAliasing(passes, alloc)
+})
