@@ -1052,3 +1052,126 @@ test('catalog static tiling declaration and inference check passes across all ca
     })
     assert.equal(cli.status, 0, `${cli.stdout}\n${cli.stderr}`)
 })
+
+test('evaluateSamplingRadius and computeProgramOverlap handle null options, empty prod, cycles, finite overflow, and prototype keys', () => {
+    // 1. Empty prod combinator evaluates to 0, matching empty max/sum
+    assert.equal(evaluateSamplingRadius({ prod: [] }), 0)
+    assert.equal(evaluateSamplingRadius({ max: [] }), 0)
+    assert.equal(evaluateSamplingRadius({ sum: [] }), 0)
+
+    // 2. Null or non-object options do not throw
+    assert.equal(evaluateSamplingRadius(5, {}, null), 5)
+    assert.equal(evaluateSamplingRadius({ px: 4, renderScale: true }, null, null), 4)
+    const nullOptsOverlap = computeProgramOverlap({ plans: [], render: 'o0' }, null)
+    assert.equal(nullOptsOverlap.canTile, false)
+    assert.equal(nullOptsOverlap.overlap, null)
+
+    // 3. Cyclic and deeply nested samplingRadius objects do not overflow the stack
+    const cyclic = {}
+    cyclic.max = [cyclic]
+    assert.equal(evaluateSamplingRadius(cyclic), 0)
+
+    const cyclicSum = {}
+    cyclicSum.sum = [4, cyclicSum]
+    assert.equal(evaluateSamplingRadius(cyclicSum), 4)
+
+    // Shared non-cyclic DAG sub-spec still evaluates both branches accurately
+    const shared = { px: 6 }
+    assert.equal(evaluateSamplingRadius({ sum: [shared, shared] }), 12)
+
+    let deep = { px: 3 }
+    for (let i = 0; i < 64; i++) deep = { max: [deep] }
+    assert.equal(evaluateSamplingRadius(deep), 0)
+
+    // 4. prod with zero and huge finite factors does not produce NaN
+    assert.equal(evaluateSamplingRadius({ prod: [1e308, 10, 0] }), 0)
+
+    // 5. Non-finite step radius or accumulated overlap overflow fails closed in computeProgramOverlap
+    const stepOverflow = computeProgramOverlap(
+        { plans: [{ chain: [{ op: 'blur', temp: 0, args: { r: 10 } }], final: 0, write: 'o0' }], render: 'o0' },
+        {
+            getEffect: () => ({
+                tiling: 'overlap',
+                samplingRadius: { param: 'r', scale: 1e308 },
+                globals: { r: { type: 'float', default: 1 } }
+            })
+        }
+    )
+    assert.equal(stepOverflow.canTile, false)
+    assert.equal(stepOverflow.overlap, null)
+    assert.ok(stepOverflow.blockers.length > 0 && /non-finite|overflow/i.test(stepOverflow.blockers[0].reason))
+    assert.ok(!Object.values(stepOverflow.stepRadii).some(v => !Number.isFinite(v)))
+
+    const pxOverflow = computeProgramOverlap(
+        { plans: [{ chain: [{ op: 'blur', temp: 0, args: {} }], final: 0, write: 'o0' }], render: 'o0' },
+        {
+            renderScale: 10,
+            getEffect: () => ({
+                tiling: 'overlap',
+                samplingRadius: { px: 1e308, renderScale: true },
+                globals: {}
+            })
+        }
+    )
+    assert.equal(pxOverflow.canTile, false)
+    assert.equal(pxOverflow.overlap, null)
+    assert.ok(pxOverflow.blockers.length > 0)
+
+    const sumOverflow = computeProgramOverlap(
+        { plans: [{ chain: [{ op: 'blur', temp: 0, args: {} }], final: 0, write: 'o0' }], render: 'o0' },
+        {
+            getEffect: () => ({
+                tiling: 'overlap',
+                samplingRadius: { sum: [1e308, 1e308] },
+                globals: {}
+            })
+        }
+    )
+    assert.equal(sumOverflow.canTile, false)
+    assert.equal(sumOverflow.overlap, null)
+    assert.ok(sumOverflow.blockers.length > 0)
+
+    const accumOverflow = computeProgramOverlap(
+        {
+            plans: [{
+                chain: [
+                    { op: 'big', temp: 0, args: {} },
+                    { op: 'big', temp: 1, from: 0, args: {} },
+                ],
+                final: 1,
+                write: 'o0'
+            }],
+            render: 'o0'
+        },
+        {
+            getEffect: () => ({
+                tiling: 'overlap',
+                samplingRadius: { px: 1e308 },
+                globals: {}
+            })
+        }
+    )
+    assert.equal(accumOverflow.canTile, false)
+    assert.equal(accumOverflow.overlap, null)
+    assert.ok(accumOverflow.blockers.length > 0 && /overflow|non-finite/i.test(accumOverflow.blockers[0].reason))
+
+    // 6. Prototype keys in globals and spec.choices are ignored via Object.hasOwn
+    const inheritedGlobals = Object.create({ leaked: { type: 'float', default: 99 } })
+    assert.equal(
+        evaluateSamplingRadius({ param: 'leaked' }, {}, { globals: inheritedGlobals }),
+        0
+    )
+    assert.equal(
+        evaluateSamplingRadius({ param: 'toString' }, {}, { globals: {} }),
+        0
+    )
+    const inheritedChoices = Object.create({ leakedChoice: 77 })
+    assert.equal(
+        evaluateSamplingRadius(
+            { param: 'mode' },
+            { mode: 'leakedChoice' },
+            { globals: { mode: { type: 'int', default: 5, choices: inheritedChoices } } }
+        ),
+        5
+    )
+})

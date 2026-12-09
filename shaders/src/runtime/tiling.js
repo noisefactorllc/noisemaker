@@ -53,6 +53,7 @@ function resolveEnum(path) {
 }
 
 const MAX_AUTOMATION_BOUND_DEPTH = 16
+const MAX_SAMPLING_RADIUS_DEPTH = 16
 
 function isAutomationDescriptor(value) {
     if (!isRecord(value)) return false
@@ -90,8 +91,8 @@ function resolveAutomationNormalizedBounds(desc, depth = 0, seen = new Set()) {
 }
 
 function resolveParamBounds(paramName, paramValues, globals) {
-    const spec = isRecord(globals) ? globals[paramName] : null
-    const raw = paramValues && Object.prototype.hasOwnProperty.call(paramValues, paramName)
+    const spec = isRecord(globals) && Object.hasOwn(globals, paramName) ? globals[paramName] : null
+    const raw = paramValues && typeof paramValues === 'object' && Object.hasOwn(paramValues, paramName)
         ? paramValues[paramName]
         : spec?.default
 
@@ -99,7 +100,7 @@ function resolveParamBounds(paramName, paramValues, globals) {
         return [raw, raw]
     }
     if (typeof raw === 'string') {
-        if (isRecord(spec?.choices) && isFiniteNumber(spec.choices[raw])) {
+        if (isRecord(spec?.choices) && Object.hasOwn(spec.choices, raw) && isFiniteNumber(spec.choices[raw])) {
             return [spec.choices[raw], spec.choices[raw]]
         }
         const enumVal = resolveEnum(raw)
@@ -113,8 +114,12 @@ function resolveParamBounds(paramName, paramValues, globals) {
             if (hasExplicitBounds || isNumericRange) {
                 const rangeMin = isFiniteNumber(spec?.min) ? spec.min : 0
                 const rangeMax = isFiniteNumber(spec?.max) ? spec.max : 100
-                let vLo = rangeMin + nLo * (rangeMax - rangeMin)
-                let vHi = rangeMin + nHi * (rangeMax - rangeMin)
+                const lerp = (t) => {
+                    const direct = rangeMin + t * (rangeMax - rangeMin)
+                    return Number.isFinite(direct) ? direct : rangeMin * (1 - t) + rangeMax * t
+                }
+                let vLo = lerp(nLo)
+                let vHi = lerp(nHi)
                 if (spec?.type === 'int') {
                     const specLo = Math.min(rangeMin, rangeMax)
                     const specHi = Math.max(rangeMin, rangeMax)
@@ -152,23 +157,18 @@ function resolveParamBounds(paramName, paramValues, globals) {
  * @param {{ renderScale?: number, globals?: Record<string, object> }} [options={}]
  * @returns {number}
  */
-export function evaluateSamplingRadius(spec, paramValues = {}, options = {}) {
-    const renderScale = isFiniteNumber(options.renderScale) && options.renderScale > 0
-        ? options.renderScale
-        : 1
-    const globals = options.globals || null
-
+function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, depth, seen) {
     if (typeof spec === 'number') {
         return Number.isFinite(spec) && spec > 0 ? spec : 0
     }
-    if (!isRecord(spec)) return 0
+    if (!isRecord(spec) || depth > MAX_SAMPLING_RADIUS_DEPTH || seen.has(spec)) return 0
 
-    if (Object.prototype.hasOwnProperty.call(spec, 'px')) {
+    if (Object.hasOwn(spec, 'px')) {
         const base = isFiniteNumber(spec.px) && spec.px > 0 ? spec.px : 0
         return spec.renderScale ? base * renderScale : base
     }
 
-    if (Object.prototype.hasOwnProperty.call(spec, 'param')) {
+    if (Object.hasOwn(spec, 'param')) {
         const [lo, hi] = resolveParamBounds(spec.param, paramValues, globals)
         const scale = isFiniteNumber(spec.scale) ? spec.scale : 1
         const add = isFiniteNumber(spec.add) ? spec.add : 0
@@ -178,6 +178,7 @@ export function evaluateSamplingRadius(spec, paramValues = {}, options = {}) {
             if (spec.renderScale) r *= renderScale
             if (isFiniteNumber(spec.min)) r = Math.max(spec.min, r)
             if (isFiniteNumber(spec.max)) r = Math.min(spec.max, r)
+            if (Number.isNaN(r)) return Number.POSITIVE_INFINITY
             return Math.max(0, r)
         }
         const candidates = [evalOne(lo), evalOne(hi)]
@@ -185,16 +186,46 @@ export function evaluateSamplingRadius(spec, paramValues = {}, options = {}) {
         return Math.max(...candidates)
     }
 
-    if (Array.isArray(spec.max)) {
-        return spec.max.reduce((acc, item) => Math.max(acc, evaluateSamplingRadius(item, paramValues, options)), 0)
+    seen.add(spec)
+    try {
+        if (Object.hasOwn(spec, 'max') && Array.isArray(spec.max)) {
+            return spec.max.reduce((acc, item) => Math.max(acc, evaluateSamplingRadiusInner(item, paramValues, renderScale, globals, depth + 1, seen)), 0)
+        }
+        if (Object.hasOwn(spec, 'sum') && Array.isArray(spec.sum)) {
+            return spec.sum.reduce((acc, item) => acc + evaluateSamplingRadiusInner(item, paramValues, renderScale, globals, depth + 1, seen), 0)
+        }
+        if (Object.hasOwn(spec, 'prod') && Array.isArray(spec.prod)) {
+            if (spec.prod.length === 0) return 0
+            let product = 1
+            let sawZero = false
+            let sawNonFinite = false
+            for (const item of spec.prod) {
+                const value = evaluateSamplingRadiusInner(item, paramValues, renderScale, globals, depth + 1, seen)
+                if (!Number.isFinite(value)) {
+                    sawNonFinite = true
+                } else if (value === 0) {
+                    sawZero = true
+                } else {
+                    product *= value
+                }
+            }
+            if (sawNonFinite) return Number.POSITIVE_INFINITY
+            if (sawZero) return 0
+            return product
+        }
+        return 0
+    } finally {
+        seen.delete(spec)
     }
-    if (Array.isArray(spec.sum)) {
-        return spec.sum.reduce((acc, item) => acc + evaluateSamplingRadius(item, paramValues, options), 0)
-    }
-    if (Array.isArray(spec.prod)) {
-        return spec.prod.reduce((acc, item) => acc * evaluateSamplingRadius(item, paramValues, options), 1)
-    }
-    return 0
+}
+
+export function evaluateSamplingRadius(spec, paramValues = {}, options = {}) {
+    const opts = isRecord(options) ? options : {}
+    const renderScale = isFiniteNumber(opts.renderScale) && opts.renderScale > 0
+        ? opts.renderScale
+        : 1
+    const globals = isRecord(opts.globals) ? opts.globals : null
+    return evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, 0, new Set())
 }
 
 function surfaceKeyForRef(ref) {
@@ -291,9 +322,10 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
         }
     }
 
-    const lookupEffect = typeof options.getEffect === 'function' ? options.getEffect : getEffect
-    const renderScale = isFiniteNumber(options.renderScale) && options.renderScale > 0
-        ? options.renderScale
+    const opts = isRecord(options) ? options : {}
+    const lookupEffect = typeof opts.getEffect === 'function' ? opts.getEffect : getEffect
+    const renderScale = isFiniteNumber(opts.renderScale) && opts.renderScale > 0
+        ? opts.renderScale
         : 1
 
     const plans = Array.isArray(compiled?.plans) ? compiled.plans : []
@@ -487,7 +519,10 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                         const seenVolumeSurfaces = new Set()
                         for (const node of sceneIR.nodes || []) {
                             if (node?.type === 'mesh' && node.material) {
-                                const albedoSurface = sceneIR.materials?.[node.material]?.albedoSurface
+                                const mat = isRecord(sceneIR.materials) && Object.hasOwn(sceneIR.materials, node.material)
+                                    ? sceneIR.materials[node.material]
+                                    : null
+                                const albedoSurface = mat?.albedoSurface
                                 if (typeof albedoSurface === 'string' && albedoSurface.length > 0 && !seenAlbedoSurfaces.has(albedoSurface)) {
                                     seenAlbedoSurfaces.add(albedoSurface)
                                     addBlocker(inheritedBlockers, {
@@ -572,6 +607,14 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                     renderScale,
                     globals: effectDef.globals
                 })
+                if (!Number.isFinite(ownRadius)) {
+                    addBlocker(inheritedBlockers, {
+                        step: temp ?? null,
+                        op: step.op,
+                        reason: `effect '${step.op}' evaluated a non-finite sampling radius`
+                    })
+                    ownRadius = Number.NaN
+                }
             } else if (mode === 'exact') {
                 ownRadius = 0
             } else {
@@ -582,8 +625,22 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 })
             }
 
-            stepRadii[`${planIndex}:${temp}`] = ownRadius
-            tempRadius.set(temp, maxUpstream + ownRadius)
+            if (Number.isFinite(ownRadius)) {
+                stepRadii[`${planIndex}:${temp}`] = ownRadius
+                const nextRadius = maxUpstream + ownRadius
+                if (!Number.isFinite(nextRadius)) {
+                    addBlocker(inheritedBlockers, {
+                        step: temp ?? null,
+                        op: step.op,
+                        reason: `effect '${step.op}' overflowed accumulated overlap radius`
+                    })
+                    tempRadius.set(temp, maxUpstream)
+                } else {
+                    tempRadius.set(temp, nextRadius)
+                }
+            } else {
+                tempRadius.set(temp, maxUpstream)
+            }
             tempBlockers.set(temp, inheritedBlockers)
             prevTemp = temp
             chainFinalTemp = temp
@@ -635,6 +692,14 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 for (const b of planTailBlockers[i] || []) addBlocker(blockers, b)
             }
         }
+    }
+
+    if (!Number.isFinite(maxOverlap)) {
+        addBlocker(blockers, {
+            step: null,
+            op: 'overlap',
+            reason: 'accumulated program overlap is non-finite'
+        })
     }
 
     if (blockers.length > 0) {
