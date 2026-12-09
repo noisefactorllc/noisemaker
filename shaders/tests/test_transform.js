@@ -6,8 +6,10 @@ import { lex } from '../src/lang/lexer.js'
 import { parse } from '../src/lang/parser.js'
 import { validate, registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
+import { registerParamAliases } from '../src/lang/paramAliases.js'
 import { replaceEffect, listSteps, getCompatibleReplacements } from '../src/lang/transform.js'
 import { unparse } from '../src/lang/unparser.js'
+import { expand } from '../src/runtime/expander.js'
 
 // Register test effects
 registerOp('synth.noise', {
@@ -768,6 +770,129 @@ test('shaders 1 editions reject inline starters across listSteps, replaceEffect,
         assertTrue(preflight.success, `${pragma}: preflight lookup should succeed`)
         assertTrue(preflight.incompatible.includes('synth.solid'), `${pragma}: starters must stay incompatible under preflight`)
     }
+})
+
+// ============================================================================
+// Alias canonicalization and stale compiler sidecar cleanup (GAP-183)
+// ============================================================================
+
+registerOp('synth.seededNoise', {
+    name: 'seededNoise',
+    args: [
+        { name: 'scale', type: 'float', default: 10, min: 1, max: 20 },
+        { name: 'seed', type: 'int', default: 1, min: 0, max: 10000, inheritsSeed: true },
+        { name: 'pos', type: 'vec3', default: [0, 0, 0] }
+    ]
+})
+registerOp('synth.seededVoronoi', {
+    name: 'seededVoronoi',
+    args: [
+        { name: 'scale', type: 'float', default: 10, min: 1, max: 20 },
+        { name: 'seed', type: 'int', default: 1, min: 0, max: 10000, inheritsSeed: true }
+    ]
+})
+registerStarterOps(['synth.seededNoise', 'synth.seededVoronoi'])
+
+registerOp('filter.aliasBlur', {
+    name: 'aliasBlur',
+    args: [
+        { name: 'radius', type: 'float', default: 5, min: 0, max: 50 }
+    ]
+})
+registerParamAliases('filter.aliasBlur', { blurRadius: 'radius' })
+registerEffect('synth.seededNoise', {
+    namespace: 'synth',
+    name: 'seededNoise',
+    func: 'seededNoise',
+    globals: { scale: { type: 'float', default: 10, uniform: 'u_scale' } },
+    passes: [{ name: 'main', program: 'seededNoise', outputs: { fragColor: 'outputTex' } }]
+})
+registerEffect('filter.aliasBlur', {
+    namespace: 'filter',
+    name: 'aliasBlur',
+    func: 'aliasBlur',
+    paramAliases: { blurRadius: 'radius' },
+    globals: { radius: { type: 'float', default: 5, min: 0, max: 50, uniform: 'u_radius' } },
+    passes: [{ name: 'main', program: 'aliasBlur', inputs: { inputTex: 'inputTex' }, outputs: { fragColor: 'outputTex' } }]
+})
+
+test('replaceEffect - clears stale randomSources, inheritedSeeds, and sidecar metadata', () => {
+    const compiled = compile('search synth\nseed 7\nseededNoise(scale: rand(1, 20), pos: [1, 2, 3]).write(o0)\nrender(o0)')
+    const stepBefore = compiled.plans[0].chain[0]
+    assertTrue(stepBefore.randomSources?.scale, 'Precondition: source step carries randomSources')
+    assertTrue(stepBefore.inheritedSeeds?.seed, 'Precondition: source step carries inheritedSeeds')
+    assertEqual(stepBefore.argSources?.pos, 'array', 'Precondition: source step carries argSources')
+    assertTrue(stepBefore.rawKwargs, 'Precondition: source step carries rawKwargs')
+    assertTrue(stepBefore.sourceCall, 'Precondition: source step carries non-configurable sourceCall')
+
+    const steps = listSteps(compiled).filter(s => s.kind === 'effect')
+    const replaced = replaceEffect(compiled, steps[0].stepIndex, 'synth.seededVoronoi', { scale: 4, seed: 99 })
+    assertTrue(replaced.success, 'Replacement should succeed')
+
+    const newStep = replaced.program.plans[0].chain[0]
+    for (const staleKey of [
+        'randomSources', 'inheritedSeeds', 'authoredSeeds', 'argSources', 'rawKwargs',
+        'sourceCall', 'sourceArgValues', 'sourcePositionalParams', 'pinnedSeeds',
+        'occurrence', 'keyName'
+    ]) {
+        assertEqual(Object.hasOwn(newStep, staleKey), false, `Replaced step must not keep stale '${staleKey}'`)
+    }
+
+    const dsl = unparse(replaced.program)
+    assertFalse(dsl.includes('rand('), `Unparsed replacement must not leak stale rand(): ${dsl}`)
+    assertTrue(dsl.includes('seededVoronoi('), `Unparsed replacement must name seededVoronoi: ${dsl}`)
+    assertTrue(dsl.includes('scale: 4'), `Unparsed replacement must emit scale: 4: ${dsl}`)
+    assertTrue(dsl.includes('seed: 99'), `Unparsed replacement must emit explicit seed: 99: ${dsl}`)
+})
+
+test('replaceEffect - clears non-configurable letCall and sourceArgValues sidecars without throwing', () => {
+    const compiled = compile('search synth\nlet s = 5\nlet base = seededNoise(scale: s)\nbase().write(o0)\nrender(o0)')
+    const stepBefore = compiled.plans[0].chain[0]
+    assertEqual(stepBefore.letCall, 'base', 'Precondition: step carries non-configurable letCall')
+    assertTrue(stepBefore.sourceCall, 'Precondition: step carries non-configurable sourceCall')
+    stepBefore.pinnedSeeds = ['seed']
+
+    const steps = listSteps(compiled).filter(s => s.kind === 'effect')
+    const replaced = replaceEffect(compiled, steps[0].stepIndex, 'synth.seededVoronoi', { scale: 5, seed: 12 })
+    assertTrue(replaced.success, 'Replacing a let-called step must succeed without throwing on non-configurable sidecars')
+
+    const newStep = replaced.program.plans[0].chain[0]
+    for (const staleKey of [
+        'letCall', 'letCallOp', 'letCallArgs', 'letCallKeys',
+        'letCallIdFromLet', 'letCallDrawOpFromLet', 'letSkips',
+        'sourceCall', 'sourceArgValues', 'sourcePositionalParams', 'pinnedSeeds'
+    ]) {
+        assertEqual(Object.hasOwn(newStep, staleKey), false, `Replaced step must clear '${staleKey}'`)
+    }
+
+    const dsl = unparse(replaced.program)
+    assertTrue(dsl.includes('seededVoronoi(scale: 5, seed: 12)'), `Unparsed replacement should emit explicit args, got: ${dsl}`)
+})
+
+test('replaceEffect - canonicalizes registered param aliases for expand and unparse', () => {
+    const compiled = compile('search synth, filter\nseededNoise().aliasBlur(radius: 2).write(o0)\nrender(o0)')
+    const steps = listSteps(compiled).filter(s => s.kind === 'effect')
+
+    const replaced = replaceEffect(compiled, steps[1].stepIndex, 'filter.aliasBlur', { blurRadius: 12 }, { preflight: true })
+    assertTrue(replaced.success, 'Replacement using registered param alias must succeed with preflight')
+
+    const stepArgs = replaced.program.plans[0].chain[1].args
+    assertEqual(stepArgs.radius, 12, 'Alias value must populate canonical parameter name')
+    assertEqual(Object.hasOwn(stepArgs, 'blurRadius'), false, 'Raw alias key must not remain in step.args')
+
+    const expanded = expand(replaced.program)
+    const blurPass = expanded.passes.find(p => p.program.includes('aliasBlur'))
+    assertEqual(blurPass?.uniforms?.u_radius, 12, 'expand() must bind canonical uniform from aliased arg')
+
+    const dsl = unparse(replaced.program)
+    assertTrue(dsl.includes('aliasBlur(radius: 12)'), `unparse() must emit canonical arg name, got: ${dsl}`)
+    assertFalse(dsl.includes('blurRadius'), `unparse() must not emit raw alias name, got: ${dsl}`)
+
+    // Explicit canonical arg takes precedence when both alias and canonical are passed.
+    const both = replaceEffect(compiled, steps[1].stepIndex, 'filter.aliasBlur', { blurRadius: 12, radius: 7 }, { preflight: true })
+    assertTrue(both.success, 'Replacement passing both alias and canonical arg should succeed')
+    assertEqual(both.program.plans[0].chain[1].args.radius, 7, 'Explicit canonical arg must win over alias')
+    assertEqual(Object.hasOwn(both.program.plans[0].chain[1].args, 'blurRadius'), false, 'Raw alias key must not remain when canonical is also passed')
 })
 
 console.log('\nAll transform tests completed!')

@@ -32,6 +32,33 @@ function deepClone(obj, clones = new WeakMap()) {
 }
 
 /**
+ * Per-step compiler sidecar fields that describe the replaced step's original
+ * AST, let-call origin, random draws, seed inheritance, or occurrence identity.
+ * Several are defined non-configurable by validator.js, so replaceEffect()
+ * rebuilds the step object omitting these keys rather than calling `delete`.
+ */
+const STALE_REPLACED_STEP_FIELDS = new Set([
+    'randomSources',
+    'inheritedSeeds',
+    'authoredSeeds',
+    'argSources',
+    'rawKwargs',
+    'sourceCall',
+    'sourceArgValues',
+    'sourcePositionalParams',
+    'letCall',
+    'letCallOp',
+    'letCallArgs',
+    'letCallKeys',
+    'letCallIdFromLet',
+    'letCallDrawOpFromLet',
+    'letSkips',
+    'pinnedSeeds',
+    'occurrence',
+    'keyName'
+])
+
+/**
  * Whether an op is a compiler-emitted builtin rather than a user effect.
  * The validator emits these with a leading underscore (_read, _write, _write3d,
  * _subchain_begin, ...); no registered effect op can start with one.
@@ -488,31 +515,8 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         }
     }
 
-    // Clone the program for immutability
-    const newProgram = deepClone(compiled)
-
-    // Build new args with defaults from effect spec
-    const finalArgs = {}
-    const specArgs = newSpec.args || []
-
-    // First, set defaults for all params
-    // Use def.name (DSL parameter name), NOT def.uniform (shader uniform name)
-    for (const def of specArgs) {
-        if (def.default !== undefined) {
-            finalArgs[def.name] = def.default
-        }
-    }
-
-    // Apply provided args (with rounding for floats - max 3 decimal places)
-    for (const [key, value] of Object.entries(newArgs)) {
-        if (typeof value === 'number' && !Number.isInteger(value)) {
-            finalArgs[key] = Math.round(value * 1000) / 1000
-        } else {
-            finalArgs[key] = value
-        }
-    }
-
-    // Get the resolved effect name (with namespace if needed)
+    // Get the resolved effect name (with namespace if needed) before building
+    // args so registered parameter aliases resolve against the target effect.
     let resolvedNewName = newEffectName
     let effectNamespace = null
 
@@ -566,21 +570,59 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         }
     }
 
+    // Clone the program for immutability
+    const newProgram = deepClone(compiled)
+
+    // Build new args with defaults from effect spec
+    const finalArgs = {}
+    const specArgs = newSpec.args || []
+
+    // First, set defaults for all params
+    // Use def.name (DSL parameter name), NOT def.uniform (shader uniform name)
+    for (const def of specArgs) {
+        if (def.default !== undefined) {
+            finalArgs[def.name] = Array.isArray(def.default) ? def.default.slice() : def.default
+        }
+    }
+
+    // Apply provided args, canonicalizing registered param aliases so expand()
+    // and unparse() see canonical keys. Explicit canonical args win over aliases.
+    const aliases = aliasMapFor(resolvedNewName)
+    const providedArgs = newArgs || {}
+    const roundArgValue = (value) => (typeof value === 'number' && !Number.isInteger(value))
+        ? Math.round(value * 1000) / 1000
+        : value
+    for (const [key, value] of Object.entries(providedArgs)) {
+        const canonical = Object.hasOwn(aliases, key) ? aliases[key] : null
+        if (!canonical || Object.hasOwn(providedArgs, canonical)) continue
+        finalArgs[canonical] = roundArgValue(value)
+    }
+    for (const [key, value] of Object.entries(providedArgs)) {
+        if (Object.hasOwn(aliases, key)) continue
+        finalArgs[key] = roundArgValue(value)
+    }
+
     // Ensure the namespace is in searchNamespaces so unparser can strip it
     if (effectNamespace && !newProgram.searchNamespaces.includes(effectNamespace)) {
         newProgram.searchNamespaces = [...newProgram.searchNamespaces, effectNamespace]
     }
 
-    // Update the step
-    const newStep = newProgram.plans[planIndex].chain[chainIndex]
+    // Rebuild the replaced step without stale compiler sidecar metadata from
+    // the old step (including non-configurable letCall*/sourceCall* fields).
+    const prevStep = newProgram.plans[planIndex].chain[chainIndex]
+    const newStep = {}
+    for (const key of Reflect.ownKeys(prevStep)) {
+        if (typeof key === 'string' && STALE_REPLACED_STEP_FIELDS.has(key)) continue
+        Object.defineProperty(newStep, key, Object.getOwnPropertyDescriptor(prevStep, key))
+    }
+    newProgram.plans[planIndex].chain[chainIndex] = newStep
     newStep.op = resolvedNewName
     newStep.args = finalArgs
 
     // Maintain inline-starter metadata matching validator.js
     if (!isStarterPosition && newIsStarter && !isLegacy1x) {
         newStep.inlineStarter = true
-        const aliases = aliasMapFor(resolvedNewName)
-        const authoredCanonical = new Set(Object.keys(newArgs || {}).map(key => aliases[key] || key))
+        const authoredCanonical = new Set(Object.keys(providedArgs).map(key => (Object.hasOwn(aliases, key) ? aliases[key] : key)))
         const authoredInputs = []
         for (const def of specArgs) {
             if (authoredCanonical.has(def.name) &&
