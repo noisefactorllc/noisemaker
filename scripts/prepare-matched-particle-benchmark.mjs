@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+const baselineRevision = '5a0a12ef1ffb7f44cff0fcfd8aba06c205d70bc5'
+const corpusHash = '957223c33dca0e4709edfa186b504640c1cb613f6524d0a613cc3b24bfed91a9'
+const toolHashes = {
+    'bench.mjs': '68eb4e41cd5e0ab745f8608aa0f62e4ecfef26d8606c34eba59a55688b557183',
+    'page.js': '0ec24f11a86ed50033962b8b0bd5ca091a68eaf9d13fc16ad73e5441a04adb27',
+    'loadrule.py': '650f48744bc5fc6f2ffcd5acabc244cb33e84dbecdd4736344148f8e160eb049',
+    'sxs.mjs': 'aadf3eb45d3d0322ad1880b19b5ecf2ae646b7ddd34e4a41c771cdfd701c53c5',
+    'sxs.py': '534df64a7b9ac545e74e4b346da91f74bfefd3f15f405c0030bfed6a94ea8c76',
+}
+
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
+
+function replaceOnce(source, anchor, replacement) {
+    const position = source.indexOf(anchor)
+    assert.ok(position !== -1 && position === source.lastIndexOf(anchor), `Expected a unique benchmark anchor: ${anchor}`)
+    return source.slice(0, position) + replacement + source.slice(position + anchor.length)
+}
+
+function buildMatchedBench(source) {
+    const pageRoute = "    else if (path === '/__bench/page.js') file = join(toolDir, 'page.js')"
+    const withHelper = replaceOnce(source, pageRoute,
+        `${pageRoute}\n    else if (path === '/__bench/matched-particle-workload.js') file = join(toolDir, 'matched-particle-workload.js')`)
+    return replaceOnce(withHelper, 'syncedFrames: 60 }, 180_000)',
+        `syncedFrames: 60, particleWorkload: { stateSize: program.matchedParticleStateSize, apply: revision === '${baselineRevision}' } }, 180_000)`)
+}
+
+function buildMatchedPage(source) {
+    let page = `import { installMatchedParticleWorkload, readMatchedParticleCount } from './matched-particle-workload.js'\n${source}`
+    page = replaceOnce(page, 'warmup, frames, syncedFrames }) => {', 'warmup, frames, syncedFrames, particleWorkload }) => {')
+    page = replaceOnce(page, '  marks.effectsLoaded = performance.now()',
+        '  if (particleWorkload.apply) installMatchedParticleWorkload(renderer, particleWorkload.stateSize)\n  marks.effectsLoaded = performance.now()')
+    page = replaceOnce(page, '  marks.firstFrame = performance.now()',
+        '  marks.firstFrame = performance.now()\n  const matchedParticleCount = readMatchedParticleCount(renderer.pipeline, particleWorkload.stateSize)')
+    page = replaceOnce(page, '  let editMs = null', '  let editMs = null\n  let editedParticleCount = null')
+    page = replaceOnce(page, '    editMs = performance.now() - begin',
+        '    editMs = performance.now() - begin\n    editedParticleCount = readMatchedParticleCount(renderer.pipeline, particleWorkload.stateSize)')
+    return replaceOnce(page, '    editMs,', '    editMs,\n    matchedParticleCount,\n    editedParticleCount,')
+}
+
+function buildMatchedDriver(source) {
+    // The original driver retains the full corpus and soak. This copy measures the matched inputs.
+    const soakStart = source.indexOf('  if (process.exitCode !== 3) {\n    for (const engine')
+    const cleanup = source.indexOf('\n} finally {', soakStart)
+    assert.ok(soakStart >= 0 && cleanup > soakStart, 'Expected the original side-by-side soak and cleanup')
+    return source.slice(0, soakStart) + "  if (process.exitCode !== 3) log({ kind: 'end' })" + source.slice(cleanup)
+}
+
+const [configPath, outputPath] = process.argv.slice(2)
+assert.ok(configPath && outputPath, 'Usage: node scripts/prepare-matched-particle-benchmark.mjs <d03-config> <new-run-directory>')
+const config = JSON.parse(readFileSync(configPath, 'utf8'))
+assert.equal(config.revisions?.A, baselineRevision, 'Expected the pinned particle baseline')
+const corpus = readFileSync(config.programs)
+assert.equal(sha256(corpus), corpusHash, 'Expected the pinned curated corpus')
+const originalPrograms = JSON.parse(corpus).programs
+const fixture = readFileSync(new URL('../shaders/tests/fixtures/w25/matched-particle-programs.json', import.meta.url))
+const copies = JSON.parse(fixture).programs
+for (const [id, copy] of Object.entries(copies)) {
+    assert.equal(copy.dsl, originalPrograms[id]?.dsl.replaceAll('\r\n', '\n'), `Expected the original DSL for ${id}`)
+    assert.equal(sha256(copy.dsl), copy.dslSha256, `Unexpected DSL hash for ${id}`)
+    const [emitter] = copy.dsl.matchAll(/\.pointsEmit\(stateSize:\s*x(\d+)\)/g)
+    assert.equal(Number(emitter?.[1]), copy.matchedParticleStateSize, `Unexpected authored particle size for ${id}`)
+}
+
+const tools = Object.fromEntries(Object.entries(toolHashes).map(([file, hash]) => {
+    const source = readFileSync(join(config.tool, file), 'utf8')
+    assert.equal(sha256(source), hash, `Expected the pinned benchmark source for ${file}`)
+    return [file, source]
+}))
+tools['bench.mjs'] = buildMatchedBench(tools['bench.mjs'])
+tools['page.js'] = buildMatchedPage(tools['page.js'])
+tools['sxs.mjs'] = buildMatchedDriver(tools['sxs.mjs'])
+tools['matched-particle-workload.js'] = readFileSync(new URL('../shaders/tests/matched-particle-workload.js', import.meta.url))
+
+const dir = resolve(outputPath)
+const tool = join(dir, 'tool')
+const programs = join(dir, 'programs.json')
+mkdirSync(dir, { mode: 0o700 })
+mkdirSync(tool, { mode: 0o700 })
+for (const [file, source] of Object.entries(tools)) writeFileSync(join(tool, file), source)
+writeFileSync(programs, fixture)
+const matched = {
+    ...config,
+    tool,
+    programs,
+    out: join(dir, 'results'),
+    only: Object.keys(copies),
+    toolSha256: Object.fromEntries(Object.entries(tools).map(([file, source]) => [file, sha256(source)])),
+}
+writeFileSync(join(dir, 'config.json'), `${JSON.stringify(matched, null, 2)}\n`, { mode: 0o600 })

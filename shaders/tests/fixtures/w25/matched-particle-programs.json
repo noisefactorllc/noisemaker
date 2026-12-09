@@ -1,0 +1,44 @@
+{
+  "programs": {
+    "blaster:GyzQxg": {
+      "title": "solar prominence",
+      "author": "Alex Ayars",
+      "license": "MIT",
+      "dslSha256": "7d459a915a719f9cb14b9f4cf66f44ba303ef12902b1cb0ceec2f5de7ebcab31",
+      "matchedParticleStateSize": 1024,
+      "dsl": "search synth, filter, render, points, mixer, user\n\nnoise(\n  type: bSpline4x4,\n  scaleX: 100,\n  scaleY: 100,\n  seed: 61,\n  ridges: true,\n  loopScale: 100,\n  speed: 100\n)\n  .subchain(name: \"flow field particles\", id: \"lkjw\") {\n    .pointsEmit(stateSize: x1024)\n    .flow(\n      behavior: chaotic,\n      stride: 89,\n      strideDeviation: 0.5,\n      kink: 5\n    )\n    .pointsRender(\n      density: 100,\n      intensity: 74.59,\n      inputIntensity: 21.46\n    )\n    .pointsBillboardRender(\n      shapeMode: soft,\n      depositOpacity: 81.31,\n      pointSize: 14.42,\n      sizeVariation: 100,\n      seed: 0,\n      density: 0.78,\n      intensity: 44.72,\n      inputIntensity: 18.23\n    )\n  }\n  .blur()\n  .write(o0)\n\nnavierStokes(\n  tex: read(o0),\n  zoom: x4,\n  iterations: 40,\n  smoothing: bSpline4x4,\n  speed: 145,\n  dyeDecay: 97.52,\n  velocityDecay: 100,\n  inputForce: 1,\n  inputDye: 1,\n  inputIntensity: 6.01\n)\n  .palette(\n    index: solaris,\n    offset: 22,\n    alpha: 0.5\n  )\n  .lighting(\n    normalStrength: 2.81,\n    specularIntensity: 0.7,\n    shininess: 130,\n    reflection: 21.8,\n    refraction: 23,\n    aberration: 18.4\n  )\n  .adjust(\n    saturation: 1.11,\n    brightness: 1.6,\n    contrast: 0.72\n  )\n  .subchain(name: \"lens effects\", id: \"dpxp\") {\n    .temporalAberration(\n      redDelay: 4.7,\n      greenDelay: 1.8,\n      blueDelay: 0,\n      _skip: true\n    )\n    .bloom(taps: 15)\n    .lens(displacement: -0.28)\n    .vignette(brightness: 0.36, alpha: 0.45)\n  }\n  .grain(alpha: 0.18, _skip: true)\n  .write(o1)\n\nrender(o1)"
+    },
+    "blaster:u_8aBg": {
+      "title": "Orange Slosher",
+      "author": "Alex Ayars",
+      "license": "MIT",
+      "dslSha256": "e0c083445a843a137e76fbba4572c897a6a0b034956253910dd61b9638493e08",
+      "matchedParticleStateSize": 1024,
+      "dsl": "search synth, filter, render, points, mixer\n\nperlin(\n  scale: 100,\n  octaves: 2,\n  dimensions: 3,\n  seed: 48\n)\n  .subchain(name: \"flow field particles\", id: \"lkjw\") {\n    .pointsEmit(stateSize: x1024)\n    .flow(\n      behavior: chaotic,\n      stride: 51,\n      strideDeviation: 0.5,\n      kink: 5.4\n    )\n    .pointsRender(\n      density: 100,\n      intensity: 74.59,\n      inputIntensity: 21.46\n    )\n    .pointsBillboardRender(\n      shapeMode: soft,\n      depositOpacity: 100,\n      pointSize: 33.19,\n      sizeVariation: 100,\n      seed: 0,\n      density: 0.78,\n      intensity: 44.72,\n      inputIntensity: 18.23\n    )\n  }\n  .blur()\n  .write(o0)\n\nnavierStokes(\n  tex: read(o0),\n  zoom: x4,\n  iterations: 40,\n  smoothing: bSpline4x4,\n  speed: 145,\n  dyeDecay: 97.52,\n  velocityDecay: 100,\n  inputForce: 1,\n  inputDye: 1,\n  inputIntensity: 6.01\n)\n  .palette(\n    index: solaris,\n    offset: 7,\n    alpha: 0.67\n  )\n  .lighting(\n    normalStrength: 5,\n    smoothing: 1.8,\n    specularIntensity: 0.7,\n    shininess: 130,\n    reflection: 21.8,\n    refraction: 23,\n    aberration: 18.4\n  )\n  .adjust(brightness: 1.9, contrast: 0.8)\n  .subchain(name: \"lens effects\", id: \"dpxp\") {\n    .temporalAberration(\n      redDelay: 4.7,\n      greenDelay: 1.8,\n      blueDelay: 0,\n      _skip: true\n    )\n    .bloom(taps: 15)\n    .lens(displacement: -0.28)\n    .vignette(brightness: 0.36, alpha: 0.45)\n  }\n  .grain(alpha: 0.18, _skip: true)\n  .write(o1)\n\nrender(o1)\n"
+    },
+    "blaster:2ifcpA": {
+      "title": "chaos",
+      "author": "Alex Ayars",
+      "license": "MIT",
+      "dslSha256": "84391daafccc020e166618ef9039c11f817eed0fe7a6c1b50700fcb902b74115",
+      "matchedParticleStateSize": 1024,
+      "dsl": "search synth, filter, render, points, mixer\n\nperlin(\n  scale: 100,\n  dimensions: 3,\n  ridges: true\n)\n  .subchain(name: \"flow field particles\", id: \"lkjw\") {\n    .pointsEmit(stateSize: x1024)\n    .flow(\n      behavior: chaotic,\n      stride: 51,\n      strideDeviation: 0.5,\n      kink: 5.4\n    )\n    .pointsRender(\n      density: 100,\n      intensity: 71.37,\n      inputIntensity: 21.46\n    )\n    .pointsBillboardRender(\n      shapeMode: soft,\n      depositOpacity: 100,\n      pointSize: 33.19,\n      sizeVariation: 100,\n      seed: 0,\n      density: 0.78,\n      intensity: 44.72,\n      inputIntensity: 18.23\n    )\n  }\n  .blur()\n  .write(o0)\n\nnavierStokes(\n  tex: read(o0),\n  zoom: x4,\n  iterations: 40,\n  smoothing: bSpline4x4,\n  speed: 145,\n  dyeDecay: 97.52,\n  velocityDecay: 100,\n  inputForce: 1,\n  inputDye: 1,\n  inputIntensity: 6.01\n)\n  .palette(\n    index: silvermane,\n    offset: 16,\n    alpha: 0.67\n  )\n  .lighting(\n    normalStrength: 5,\n    smoothing: 1.8,\n    specularIntensity: 0.7,\n    shininess: 130,\n    reflection: 21.8,\n    refraction: 23,\n    aberration: 18.4\n  )\n  .adjust(brightness: 1.9, contrast: 0.8)\n  .subchain(name: \"lens effects\", id: \"dpxp\") {\n    .temporalAberration(\n      redDelay: 4.7,\n      greenDelay: 1.8,\n      blueDelay: 0\n    )\n    .bloom(taps: 15)\n    .lens(displacement: -0.28)\n    .vignette(brightness: 0.36, alpha: 0.45)\n  }\n  .grain(alpha: 0.18)\n  .write(o1)\n\nrender(o1)"
+    },
+    "blaster:0BgVzw": {
+      "title": "house party",
+      "author": "Alex Ayars",
+      "license": "MIT",
+      "dslSha256": "06e72f7777194c86269c8818c4d783daaebc4f39df2acb7d8a7ef70e806d41bb",
+      "matchedParticleStateSize": 2048,
+      "dsl": "search synth, filter, render, points, mixer\n\nperlin(octaves: 6, ridges: true)\n  .subchain(name: \"flow field particles\", id: \"lkjw\") {\n    .pointsEmit(stateSize: x2048)\n    .flow(\n      behavior: randomMix,\n      stride: 39,\n      kink: 5.9\n    )\n    .flock(\n      separation: 2.8,\n      alignment: 1.4,\n      cohesion: 2.9,\n      perceptionRadius: 35,\n      separationRadius: 41,\n      maxSpeed: 6.8,\n      maxForce: 0.74,\n      wallMargin: 10,\n      noiseWeight: 0\n    )\n    .life(\n      typeCount: 8,\n      friction: 0.08,\n      matrixSeed: 0\n    )\n    .pointsRender(\n      density: 100,\n      intensity: 73.61,\n      inputIntensity: 59.72\n    )\n    .pointsBillboardRender(\n      shapeMode: soft,\n      depositOpacity: 100,\n      pointSize: 33.19,\n      sizeVariation: 100,\n      seed: 0,\n      density: 0.78,\n      intensity: 44.72,\n      inputIntensity: 100\n    )\n  }\n  .blur()\n  .write(o0)\n\nnavierStokes(\n  tex: read(o0),\n  zoom: x4,\n  iterations: 40,\n  smoothing: bSpline4x4,\n  speed: 145,\n  dyeDecay: 97.52,\n  velocityDecay: 100,\n  inputForce: 1,\n  inputDye: 1,\n  inputIntensity: 6.01\n)\n  .palette(\n    index: silvermane,\n    offset: 13,\n    alpha: 0.67\n  )\n  .lighting(\n    normalStrength: 5,\n    specularIntensity: 0.7,\n    shininess: 130,\n    reflection: 21.8,\n    refraction: 23,\n    aberration: 18.4\n  )\n  .adjust(brightness: 1.9, contrast: 0.8)\n  .subchain(name: \"lens effects\", id: \"dpxp\") {\n    .temporalAberration(redDelay: 8, blueDelay: 0)\n    .bloom(taps: 15)\n    .lens(displacement: -0.28)\n    .vignette(brightness: 0.36, alpha: 0.45)\n  }\n  .grain(alpha: 0.18)\n  .write(o1)\n\nrender(o1)"
+    },
+    "blaster:JSBacg": {
+      "title": "food safety standards",
+      "author": "Alex Ayars",
+      "license": "MIT",
+      "dslSha256": "80cf6c065041ca0a79ed683b3b4bead5f7bc9897c4c7fe4bf98872459be56ffc",
+      "matchedParticleStateSize": 2048,
+      "dsl": "search synth, filter, render, points, mixer\n\nperlin(octaves: 6, ridges: true)\n  .subchain(name: \"flow field particles\", id: \"lkjw\") {\n    .pointsEmit(stateSize: x2048)\n    .flow(\n      behavior: randomMix,\n      stride: 30,\n      strideDeviation: 0.5,\n      kink: 7.9\n    )\n    .life(\n      typeCount: 8,\n      friction: 0.08,\n      matrixSeed: 0\n    )\n    .pointsRender(\n      density: 100,\n      intensity: 85.86,\n      inputIntensity: 59.72\n    )\n    .pointsBillboardRender(\n      shapeMode: soft,\n      depositOpacity: 100,\n      pointSize: 47.39,\n      sizeVariation: 100,\n      seed: 0,\n      density: 0.78,\n      intensity: 39.38,\n      inputIntensity: 100\n    )\n  }\n  .blur()\n  .write(o0)\n\nnavierStokes(\n  tex: read(o0),\n  zoom: x4,\n  iterations: 40,\n  smoothing: bSpline4x4,\n  speed: 145,\n  dyeDecay: 97.52,\n  velocityDecay: 100,\n  inputForce: 1,\n  inputDye: 1,\n  inputIntensity: 6.01\n)\n  .palette(\n    index: solaris,\n    offset: 6,\n    alpha: 0.76\n  )\n  .lighting(\n    normalStrength: 5,\n    smoothing: 2.1,\n    specularIntensity: 0.7,\n    shininess: 130,\n    reflection: 21.8,\n    refraction: 23,\n    aberration: 18.4\n  )\n  .adjust(brightness: 1.9, contrast: 0.8)\n  .write(o1)\n\nrender(o1)"
+    }
+  }
+}
