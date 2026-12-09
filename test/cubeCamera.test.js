@@ -92,4 +92,30 @@ for (let A = 0; A < 6; A++) for (let ea = 0; ea < 4; ea++) {
 }
 assert.ok(worstEdgeGap < 1e-9, `cube edges must coincide across adjacent faces (worst gap ${worstEdgeGap})`)
 
+// GAP-220: input validation on face indices, u/v coordinates, and direction vectors
+for (const badFace of [-1, 6, 99, 1.5, NaN, Infinity, '0', 'toString', null, undefined]) {
+  assert.throws(() => faceRight(badFace), RangeError, `faceRight(${String(badFace)}) throws RangeError`)
+  assert.throws(() => faceDirection(badFace, 0, 0), RangeError, `faceDirection(${String(badFace)}, 0, 0) throws RangeError`)
+  assert.throws(() => faceBasisMat3(badFace), RangeError, `faceBasisMat3(${String(badFace)}) throws RangeError`)
+}
+for (const [u, v] of [[NaN, 0], [0, NaN], [Infinity, 0], [0, -Infinity], ['0', 0], [0, undefined]]) {
+  assert.throws(() => faceDirection(0, u, v), RangeError, `faceDirection(0, ${String(u)}, ${String(v)}) throws RangeError`)
+}
+for (const badDir of [
+  null,
+  undefined,
+  [],
+  [1, 2],
+  [0, 0, 0],
+  [NaN, 0, 0],
+  [0, NaN, 0],
+  [0, 0, NaN],
+  [Infinity, 0, 0],
+  [Infinity, Infinity, 0],
+  [0, -Infinity, 1],
+  ['1', 0, 0],
+]) {
+  assert.throws(() => directionToFaceUV(badDir), RangeError, `directionToFaceUV(${String(badDir)}) throws RangeError`)
+}
+
 console.log('All cubeCamera tests passed')

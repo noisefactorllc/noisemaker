@@ -63,4 +63,62 @@ for (let A = 0; A < 6; A++) {
 assert.strictEqual(interiorBorders, 5, `expected 5 interior cross borders, found ${interiorBorders}`)
 assert.ok(worstLayoutGap < 1e-9, `worst cross-layout border gap ${worstLayoutGap}`)
 
+// GAP-220: crossLayout rejects malformed face arrays, non-positive/NaN/non-square/mismatched dimensions,
+// and non-Uint8Array or truncated face data buffers.
+assert.throws(
+  () => crossLayout(null),
+  (err) => err instanceof TypeError && /array of 6 faces/i.test(err.message),
+  'crossLayout(null) throws descriptive TypeError'
+)
+assert.throws(() => crossLayout([]), RangeError, 'crossLayout([]) throws RangeError')
+assert.throws(() => crossLayout(faces.slice(0, 5)), RangeError, 'crossLayout(5 faces) throws RangeError')
+assert.throws(
+  () => crossLayout([null, ...faces.slice(1)]),
+  (err) => err instanceof TypeError && /face 0 must be an object/i.test(err.message),
+  'crossLayout with null face throws descriptive TypeError'
+)
+for (const badSize of [0, -2, 1.5, NaN, Infinity, '2']) {
+  assert.throws(
+    () => crossLayout(Array.from({ length: 6 }, () => ({ width: badSize, height: badSize, data: new Uint8Array(16) }))),
+    RangeError,
+    `crossLayout with size ${String(badSize)} throws RangeError`
+  )
+}
+assert.throws(
+  () => crossLayout([
+    { width: 2, height: 3, data: new Uint8Array(24) },
+    ...faces.slice(1),
+  ]),
+  RangeError,
+  'crossLayout rejects non-square face'
+)
+assert.throws(
+  () => crossLayout([
+    face(2, 2, 0),
+    face(1, 1, 10),
+    face(2, 2, 20),
+    face(2, 2, 30),
+    face(2, 2, 40),
+    face(2, 2, 50),
+  ]),
+  RangeError,
+  'crossLayout rejects mismatched face dimensions'
+)
+assert.throws(
+  () => crossLayout([
+    { width: 2, height: 2, data: new Array(16).fill(0) },
+    ...faces.slice(1),
+  ]),
+  TypeError,
+  'crossLayout rejects non-Uint8Array face data'
+)
+assert.throws(
+  () => crossLayout([
+    { width: 2, height: 2, data: new Uint8Array(12) },
+    ...faces.slice(1),
+  ]),
+  RangeError,
+  'crossLayout rejects truncated face data buffer'
+)
+
 console.log('All cubeExport tests passed')

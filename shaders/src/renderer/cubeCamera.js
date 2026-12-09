@@ -29,14 +29,24 @@ const normalize = (v) => {
   return [v[0] / l, v[1] / l, v[2] / l]
 }
 
+function assertValidFace(face) {
+  if (!Number.isInteger(face) || face < 0 || face >= CUBE_FACES.length) {
+    throw new RangeError(`Cube face index must be an integer in 0..5, got ${String(face)}`)
+  }
+  return CUBE_FACES[face]
+}
+
 // right = cross(up, forward) so (right, up, forward) is right-handed.
 export function faceRight(face) {
-  const f = CUBE_FACES[face]
+  const f = assertValidFace(face)
   return cross(f.up, f.forward)
 }
 
 export function faceDirection(face, u, v) {
-  const f = CUBE_FACES[face]
+  const f = assertValidFace(face)
+  if (typeof u !== 'number' || !Number.isFinite(u) || typeof v !== 'number' || !Number.isFinite(v)) {
+    throw new RangeError(`faceDirection u and v must be finite numbers, got (${String(u)}, ${String(v)})`)
+  }
   const r = faceRight(face)
   return normalize([
     f.forward[0] + u * r[0] + v * f.up[0],
@@ -48,6 +58,20 @@ export function faceDirection(face, u, v) {
 // Inverse, correct by construction: choose the face whose forward axis is most
 // aligned with dir, then recover (u, v) by projecting onto that face's basis.
 export function directionToFaceUV(dir) {
+  if (!dir || typeof dir !== 'object' || typeof dir.length !== 'number' || dir.length < 3) {
+    throw new RangeError('directionToFaceUV requires a 3-element numeric vector')
+  }
+  const dx = dir[0], dy = dir[1], dz = dir[2]
+  if (
+    typeof dx !== 'number' || !Number.isFinite(dx) ||
+    typeof dy !== 'number' || !Number.isFinite(dy) ||
+    typeof dz !== 'number' || !Number.isFinite(dz)
+  ) {
+    throw new RangeError('directionToFaceUV requires finite vector components')
+  }
+  if (!(Math.hypot(dx, dy, dz) > 0)) {
+    throw new RangeError('directionToFaceUV requires a non-zero direction vector')
+  }
   let best = 0, bestDot = -Infinity
   for (let face = 0; face < 6; face++) {
     const d = dot(dir, CUBE_FACES[face].forward)
@@ -61,7 +85,7 @@ export function directionToFaceUV(dir) {
 // Column-major [right | up | forward] for a mat3 uniform. The shader computes
 // dir = normalize(basis * vec3(u, v, 1)).
 export function faceBasisMat3(face) {
-  const f = CUBE_FACES[face]
+  const f = assertValidFace(face)
   const r = faceRight(face)
   return [r[0], r[1], r[2], f.up[0], f.up[1], f.up[2], f.forward[0], f.forward[1], f.forward[2]]
 }

@@ -27,7 +27,40 @@ export const CROSS_CELL = [
 ]
 
 export function crossLayout(faces) {
-  const size = faces[0].width
+  if (!Array.isArray(faces)) {
+    throw new TypeError('crossLayout requires an array of 6 faces')
+  }
+  if (faces.length !== 6) {
+    throw new RangeError(`crossLayout requires 6 faces, got ${faces.length}`)
+  }
+  const first = faces[0]
+  if (!first || typeof first !== 'object') {
+    throw new TypeError('crossLayout face 0 must be an object')
+  }
+  const size = first.width
+  if (!Number.isInteger(size) || size <= 0) {
+    throw new RangeError(`crossLayout face size must be a positive integer, got ${String(size)}`)
+  }
+  const expectedBytes = size * size * 4
+  for (let f = 0; f < 6; f++) {
+    const face = faces[f]
+    if (!face || typeof face !== 'object') {
+      throw new TypeError(`crossLayout face ${f} must be an object`)
+    }
+    if (face.width !== size || face.height !== size) {
+      throw new RangeError(
+        `crossLayout face ${f} dimensions (${String(face.width)}x${String(face.height)}) must match ${size}x${size}`
+      )
+    }
+    if (!(face.data instanceof Uint8Array)) {
+      throw new TypeError(`crossLayout face ${f} data must be a Uint8Array`)
+    }
+    if (face.data.byteLength < expectedBytes) {
+      throw new RangeError(
+        `crossLayout face ${f} data is too short (${face.data.byteLength} < ${expectedBytes} bytes)`
+      )
+    }
+  }
   const W = size * 4, H = size * 3
   const data = new Uint8Array(W * H * 4)
   for (let f = 0; f < 6; f++) {
