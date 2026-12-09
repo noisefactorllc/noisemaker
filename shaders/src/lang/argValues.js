@@ -6,39 +6,47 @@
  * validator records it for the values a let call compiled to, and the
  * unparser compares it to find a value a host changed in place.
  */
-function serializeArgValue(raw, key, active) {
+const MAX_TO_JSON_DEPTH = 32
+
+function serializeArgValue(raw, key, active, toJsonDepth = 0) {
     if (raw === null) return 'null'
     if (raw && typeof raw === 'object') {
         if (active.has(raw)) return JSON.stringify(`\u0000circular:${active.get(raw)}`)
         active.set(raw, active.size)
         try {
-            const v = typeof raw.toJSON === 'function' ? raw.toJSON(key) : raw
-            if (v !== raw) return serializeArgValue(v, key, active)
+            let v = raw
+            if (typeof raw.toJSON === 'function') {
+                if (toJsonDepth >= MAX_TO_JSON_DEPTH) {
+                    return JSON.stringify('\u0000circular:toJSON')
+                }
+                v = raw.toJSON(key)
+                if (v !== raw) return serializeArgValue(v, key, active, toJsonDepth + 1)
+            }
             if (Array.isArray(v)) {
                 const items = v.map((item, index) => {
-                    const encoded = serializeArgValue(item, String(index), active)
+                    const encoded = serializeArgValue(item, String(index), active, toJsonDepth)
                     return encoded === undefined ? 'null' : encoded
                 })
                 return `[${items.join(',')}]`
             }
             if (v instanceof Map) {
                 const entries = [...v].map(([entryKey, entryVal]) => {
-                    const k = serializeArgValue(entryKey, '0', active)
-                    const val = serializeArgValue(entryVal, '1', active)
+                    const k = serializeArgValue(entryKey, '0', active, toJsonDepth)
+                    const val = serializeArgValue(entryVal, '1', active, toJsonDepth)
                     return `[${k === undefined ? 'null' : k},${val === undefined ? 'null' : val}]`
                 })
                 return `{${JSON.stringify('\u0000map')}:[${entries.join(',')}]}`
             }
             if (v instanceof Set) {
                 const items = [...v].map((item, index) => {
-                    const encoded = serializeArgValue(item, String(index), active)
+                    const encoded = serializeArgValue(item, String(index), active, toJsonDepth)
                     return encoded === undefined ? 'null' : encoded
                 })
                 return `{${JSON.stringify('\u0000set')}:[${items.join(',')}]}`
             }
             const parts = []
             for (const k of Object.keys(v).sort()) {
-                const encoded = serializeArgValue(v[k], k, active)
+                const encoded = serializeArgValue(v[k], k, active, toJsonDepth)
                 if (encoded !== undefined) parts.push(`${JSON.stringify(k)}:${encoded}`)
             }
             return `{${parts.join(',')}}`

@@ -167,7 +167,8 @@ export const DEFAULT_CATEGORY = 'general'
  * @returns {string} The category name (defaults to 'general')
  */
 export function getUniformCategory(spec) {
-    return spec?.ui?.category || DEFAULT_CATEGORY
+    const category = spec?.ui?.category
+    return typeof category === 'string' && category ? category : DEFAULT_CATEGORY
 }
 
 /**

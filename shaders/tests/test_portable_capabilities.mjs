@@ -1443,3 +1443,50 @@ test('instantiatePortableEffect guards onUpdate __proto__, aborts controllers on
         },
     )
 })
+
+test('worm-overlay rejects incomplete recipes and null recipe, and tolerates Symbol or null-prototype params (GAP-342)', async () => {
+    const { checkWormOverlayRecipe, drawWormOverlay, WORM_OVERLAY_RECIPES } = await import('../src/portable/providers/worm-overlay.js')
+
+    // 1. Incomplete recipes missing layers, layerSeed, density, or object color.random must be refused
+    const incomplete = {
+        color: { random: true },
+        behavior: { name: 'obedient' },
+        kink: {},
+        duration: {},
+        flowFreq: {},
+        lineWidth: { divide: 1 },
+    }
+    assert.throws(() => checkWormOverlayRecipe(incomplete), /worm overlay recipe is refused/)
+    assert.throws(() => checkWormOverlayRecipe({ ...WORM_OVERLAY_RECIPES.strayHair, layers: undefined }), /layers/)
+    assert.throws(() => checkWormOverlayRecipe({ ...WORM_OVERLAY_RECIPES.strayHair, layers: 0 }), /layers/)
+    assert.throws(() => checkWormOverlayRecipe({ ...WORM_OVERLAY_RECIPES.strayHair, layerSeed: null }), /layerSeed/)
+    assert.throws(() => checkWormOverlayRecipe({ ...WORM_OVERLAY_RECIPES.strayHair, density: null }), /density/)
+    assert.throws(() => checkWormOverlayRecipe({ ...WORM_OVERLAY_RECIPES.strayHair, color: { random: true, alpha: 0.5 } }), /color\.random/)
+
+    // 2. drawWormOverlay rejects null / non-object recipe with explicit TypeError
+    const fakeCanvas = { getContext: () => ({ clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, drawImage() {} }) }
+    for (const badRecipe of [null, undefined, 42, []]) {
+        await assert.rejects(
+            () => drawWormOverlay(badRecipe, {}, 'tex', { updateTexture() {}, width: 8, height: 8, params: {} }, { createCanvas: () => fakeCanvas }),
+            (err) => err instanceof TypeError && /recipe/i.test(err.message)
+        )
+    }
+
+    // 3. drawWormOverlay tolerates Symbol and null-prototype seed/density params without crashing in cache key or layerSeed math
+    const np = Object.create(null)
+    for (const params of [
+        { s: Symbol('seed'), d: 1 },
+        { s: np, d: Symbol('density') },
+        { s: 1, d: np },
+    ]) {
+        let uploads = 0
+        await drawWormOverlay(
+            WORM_OVERLAY_RECIPES.strayHair,
+            { seed: 's', density: 'd' },
+            'tex',
+            { updateTexture() { uploads++ }, width: 8, height: 8, params },
+            { createCanvas: () => fakeCanvas }
+        )
+        assert.ok(uploads >= 1, 'expected overlay upload to succeed with sanitized seed/density')
+    }
+})

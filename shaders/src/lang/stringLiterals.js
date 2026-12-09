@@ -7,6 +7,9 @@
  * escapes remain byte-for-byte compatible.
  */
 export function decodeJsonStringLiteralContent(raw) {
+    if (typeof raw !== 'string') {
+        throw new TypeError('decodeJsonStringLiteralContent requires a string')
+    }
     try {
         return JSON.parse(`"${raw}"`)
     } catch {

@@ -169,6 +169,9 @@ function defaultCreateCanvas(width, height) {
  * @param {{key: string|null, canvas: object|null}} [cache] - The full trace, kept for the next tile
  */
 export async function drawWormOverlay(recipe, parameters, texture, context, host = {}, cache = null) {
+    if (!recipe || typeof recipe !== 'object' || Array.isArray(recipe)) {
+        throw new TypeError('drawWormOverlay requires a recipe object')
+    }
     if (!context || typeof context !== 'object') {
         throw new TypeError('drawWormOverlay requires a context object')
     }
@@ -185,10 +188,12 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
     const safeParameters = parameters && typeof parameters === 'object' ? parameters : {}
     const safeParams = params && typeof params === 'object' ? params : {}
     const seedKey = safeParameters.seed
-    const seed = (seedKey !== undefined && Object.hasOwn(safeParams, seedKey) ? safeParams[seedKey] : undefined) || 1
+    const rawSeed = typeof seedKey === 'string' && Object.hasOwn(safeParams, seedKey) ? safeParams[seedKey] : undefined
+    const seed = (typeof rawSeed === 'number' && Number.isFinite(rawSeed) ? rawSeed : undefined) || 1
     const densityKey = safeParameters.density
-    const density = densityKey !== undefined && Object.hasOwn(safeParams, densityKey) && safeParams[densityKey] !== undefined
-        ? safeParams[densityKey]
+    const rawDensity = typeof densityKey === 'string' && Object.hasOwn(safeParams, densityKey) ? safeParams[densityKey] : undefined
+    const density = typeof rawDensity === 'number' && Number.isFinite(rawDensity)
+        ? rawDensity
         : recipe.densityDefault
     const createCanvas = host?.createCanvas ?? defaultCreateCanvas
     const cancelCheck = typeof isCancelled === 'function' ? isCancelled : () => false
@@ -277,12 +282,46 @@ export function checkWormOverlayRecipe(recipe) {
         throw new Error('the worm overlay recipe is refused: recipe must be an object')
     }
     const problems = []
-    const { color, behavior } = recipe
+    if (!Number.isInteger(recipe.layers) || recipe.layers < 1) {
+        problems.push('layers must be a positive integer')
+    }
+    const { layerSeed, density, color, behavior } = recipe
+    if (!layerSeed || typeof layerSeed !== 'object' || Array.isArray(layerSeed)) {
+        problems.push('layerSeed must be an object')
+    } else {
+        for (const key of ['multiply', 'step', 'offset']) {
+            if (typeof layerSeed[key] !== 'number' || !Number.isFinite(layerSeed[key])) {
+                problems.push(`layerSeed.${key} must be a finite number`)
+            }
+        }
+    }
+    if (!density || typeof density !== 'object' || Array.isArray(density)) {
+        problems.push('density must be an object')
+    } else {
+        for (const key of ['base', 'scale']) {
+            if (typeof density[key] !== 'number' || !Number.isFinite(density[key])) {
+                problems.push(`density.${key} must be a finite number`)
+            }
+        }
+    }
     if (!color || typeof color !== 'object' || Array.isArray(color)) {
         problems.push('color must be an object')
     } else {
-        if (Boolean(color.random) === Boolean(color.rgb)) problems.push('color gives one of random and rgb')
-        if (color.rgb && (!Array.isArray(color.rgb) || color.rgb.length !== 3)) problems.push('color.rgb holds red, green and blue')
+        const hasRandom = color.random !== undefined
+        const hasRgb = color.rgb !== undefined
+        if (hasRandom === hasRgb) problems.push('color gives one of random and rgb')
+        if (hasRandom) {
+            if (!color.random || typeof color.random !== 'object' || Array.isArray(color.random)) {
+                problems.push('color.random must be an object')
+            } else {
+                for (const key of ['scale', 'offset']) {
+                    if (typeof color.random[key] !== 'number' || !Number.isFinite(color.random[key])) {
+                        problems.push(`color.random.${key} must be a finite number`)
+                    }
+                }
+            }
+        }
+        if (hasRgb && (!Array.isArray(color.rgb) || color.rgb.length !== 3)) problems.push('color.rgb holds red, green and blue')
     }
     if (!behavior || typeof behavior !== 'object' || Array.isArray(behavior)) {
         problems.push('behavior must be an object')

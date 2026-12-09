@@ -178,4 +178,14 @@ test('groupGlobalsByCategory and getCategories handle Object.prototype category 
     const withNullOptions = groupGlobalsByCategory({ x: {} }, null)
     assert.deepEqual(Object.keys(withNullOptions), ['general'])
     assert.deepEqual(withNullOptions.general.map(([k]) => k), ['x'])
+
+    // GAP-342: non-string ui.category values including Object.create(null) and Symbol fall back to 'general'
+    const nonStringGrouped = groupGlobalsByCategory({
+        a: { ui: { category: Object.create(null) } },
+        b: { ui: { category: Symbol('cat') } },
+        c: { ui: { category: 42 } },
+        d: { ui: { category: '' } },
+    })
+    assert.deepEqual(Object.keys(nonStringGrouped), ['general'])
+    assert.deepEqual(nonStringGrouped.general.map(([k]) => k), ['a', 'b', 'c', 'd'])
 })

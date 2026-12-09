@@ -974,3 +974,21 @@ test('argValueKey, containsRandom, and resolveRandom handle cycles, BigInt value
     assert.equal(pinnedWithNullCtx.type, 'Number')
     assert.equal(pinnedWithNullCtx.value, randFrom(drawU32(1, PIN_KEY)))
 })
+
+test('argValueKey bounds recursive toJSON chains and decodeJsonStringLiteralContent rejects non-strings (GAP-342)', async () => {
+    const { decodeJsonStringLiteralContent } = await import('../src/lang/stringLiterals.js')
+
+    const directToJson = function toJSON() { return { toJSON: directToJson } }
+    assert.equal(typeof argValueKey({ toJSON: directToJson }), 'string')
+
+    const nestedToJson = function toJSON() { return [{ toJSON: nestedToJson }] }
+    assert.equal(typeof argValueKey({ toJSON: nestedToJson }), 'string')
+
+    // Valid shallow toJSON still serializes normally
+    assert.equal(argValueKey(new Date(0)), JSON.stringify('1970-01-01T00:00:00.000Z'))
+
+    for (const nonString of [null, undefined, 123, Symbol('x'), Object.create(null), {}, []]) {
+        assert.throws(() => decodeJsonStringLiteralContent(nonString), TypeError)
+    }
+    assert.equal(decodeJsonStringLiteralContent('hello\\nworld'), 'hello\nworld')
+})
