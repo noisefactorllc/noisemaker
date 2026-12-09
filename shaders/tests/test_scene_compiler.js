@@ -1970,4 +1970,24 @@ scene(
   }
 }
 
+// Directional and spot light() dir vectors must have non-zero float32 length.
+{
+  for (const [label, program] of [
+    ['directional zero', 'scene(light(type: "directional", dir: [0, 0, 0]), mesh("sphere")).write(o0)'],
+    ['directional float32 underflow', 'scene(light(type: "directional", dir: [0.0000000000000000000000001, 0, 0]), mesh("sphere")).write(o0)'],
+    ['spot zero', 'scene(light(type: "spot", pos: [0, 3, 3], dir: [0, 0, 0]), mesh("sphere")).write(o0)'],
+    ['spot float32 underflow', 'scene(light(type: "spot", pos: [0, 3, 3], dir: [0, 0, 0.0000000000000000000000000000000000000000000001]), mesh("sphere")).write(o0)']
+  ]) {
+    assert.throws(
+      () => irFor(`search synth\n${program}\nrender(o0)`),
+      err => err instanceof SyntaxError && /dir.*non-zero/i.test(err.message) && /line [1-9]\d* col [1-9]\d*/.test(err.message),
+      `${label}: expected SyntaxError with source location for zero-length light dir`
+    )
+  }
+  // Valid non-zero directional and spot dirs continue to compile cleanly.
+  const validIr = irFor('search synth\nscene(light(type: "directional", dir: [1, -1, 0]), light(type: "spot", pos: [0, 3, 3], dir: [0, -1, -1]), mesh("sphere")).write(o0)\nrender(o0)')
+  assert.deepStrictEqual(validIr.lights[0].direction, [1, -1, 0])
+  assert.deepStrictEqual(validIr.lights[1].direction, [0, -1, -1])
+}
+
 console.log('Scene compiler tests passed')

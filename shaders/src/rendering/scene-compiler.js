@@ -750,6 +750,16 @@ function lightIntensity(call) {
     return value
 }
 
+function assertNonZeroLightDir(dir, call) {
+    const fx = Math.fround(dir[0])
+    const fy = Math.fround(dir[1])
+    const fz = Math.fround(dir[2])
+    const lenSq = Math.fround(Math.fround(fx * fx) + Math.fround(fy * fy) + Math.fround(fz * fz))
+    if (!(Math.fround(Math.hypot(fx, fy, fz)) > 0) || lenSq === 0) {
+        throw sceneError('light() dir must have non-zero length', located(call.kwargs?.dir, call))
+    }
+}
+
 function buildLight(call) {
     const type = kw(call, 'type') ?? 'directional'
     if (!LIGHT_TYPES.has(type)) {
@@ -771,6 +781,7 @@ function buildLight(call) {
     }
     if (type === 'directional') {
         light.direction = vectorKw(call, 'dir', [0, -1, 0], 3)
+        assertNonZeroLightDir(light.direction, call)
     } else {
         light.position = vectorKw(call, 'pos', [0, 0, 0], 3)
         light.falloff = numberKw(call, 'falloff', 1, {
@@ -779,6 +790,7 @@ function buildLight(call) {
         })
         if (type === 'spot') {
             light.direction = vectorKw(call, 'dir', [0, -1, 0], 3)
+            assertNonZeroLightDir(light.direction, call)
             light.angle = numberKw(call, 'angle', 45, { min: 0, max: 180, rangeLabel: 'between 0 and 180 degrees' })
             light.penumbra = numberKw(call, 'penumbra', 0.1, { min: 0, max: 1, rangeLabel: 'between 0 and 1' })
         }

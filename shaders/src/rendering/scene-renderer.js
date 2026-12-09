@@ -249,6 +249,26 @@ const DEFAULT_LIGHT_COLOR = Object.freeze([1, 1, 1])
 const ZERO_LIGHT_COLOR = Object.freeze([0, 0, 0])
 const DEFAULT_LIGHT_DIRECTION = Object.freeze([0, -1, 0])
 
+function safeLightDirection(dir) {
+  if (!dir || dir.length < 3) return DEFAULT_LIGHT_DIRECTION
+  const x = Number(dir[0])
+  const y = Number(dir[1])
+  const z = Number(dir[2])
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+    return DEFAULT_LIGHT_DIRECTION
+  }
+  const fx = Math.fround(x)
+  const fy = Math.fround(y)
+  const fz = Math.fround(z)
+  const lenSq = Math.fround(Math.fround(fx * fx) + Math.fround(fy * fy) + Math.fround(fz * fz))
+  if (lenSq === 0) return DEFAULT_LIGHT_DIRECTION
+  if (!Number.isFinite(lenSq)) {
+    const len = Math.hypot(x, y, z)
+    return len > 0 && Number.isFinite(len) ? [x / len, y / len, z / len] : DEFAULT_LIGHT_DIRECTION
+  }
+  return dir
+}
+
 /** The main G-buffer's targets, for the nothing-drew clear. */
 const GBUF_OUTPUTS = Object.freeze({
   color0: 'scene_gbuf_albedo_metallic',
@@ -1422,7 +1442,7 @@ export class SceneRenderer {
         uniforms[keys.color] = light.color || DEFAULT_LIGHT_COLOR
         uniforms[keys.intensity] = light.intensity ?? 1
         uniforms[keys.lightType] = LIGHT_TYPE_CODE[light.lightType] ?? 0
-        uniforms[keys.direction] = light.direction || DEFAULT_LIGHT_DIRECTION
+        uniforms[keys.direction] = safeLightDirection(light.direction)
         const angleRad = Math.min(Math.max(light.angle ?? 45, 0), 180) * Math.PI / 180
         const outerRad = Math.min(angleRad * (1 + Math.max(light.penumbra ?? 0.1, 0)), Math.PI)
         uniforms[keys.cosInner] = Math.cos(angleRad)

@@ -2903,4 +2903,25 @@ function recordingBackend() {
   assert.strictEqual(main3.inputs.u_volumeAtlas, 'global_vol0')
 }
 
+// Host LightNode zero-length or float32-underflow light directions fall back
+// to DEFAULT_LIGHT_DIRECTION ([0, -1, 0]), and float32-overflowing vectors normalize safely.
+{
+  const renderer = new SceneRenderer(null, null)
+  const lights = [
+    { lightType: 'directional', direction: [0, 0, 0], color: [1, 1, 1], intensity: 1 },
+    { lightType: 'spot', position: [0, 3, 3], direction: [0, 0, 0], color: [1, 1, 1], intensity: 1 },
+    { lightType: 'directional', direction: [1e-25, 0, 0], color: [1, 1, 1], intensity: 1 },
+    { lightType: 'directional', direction: [1e20, 0, 0], color: [1, 1, 1], intensity: 1 },
+    { lightType: 'directional', direction: [1, -1, 0], color: [1, 1, 1], intensity: 1 }
+  ]
+  const state = { pass: { uniforms: {} }, lightCount: -1 }
+  renderer._buildLightingUniforms(state, [0, 0, 5], lights, [0, 0, 0], [0.1, 0.1, 0.1], [0.1, 0.1, 0.1], 0, 0, 0, 0)
+  const u = state.pass.uniforms
+  assert.deepStrictEqual(u['u_lights[0].direction'], [0, -1, 0], 'zero directional dir falls back to default')
+  assert.deepStrictEqual(u['u_lights[1].direction'], [0, -1, 0], 'zero spot dir falls back to default')
+  assert.deepStrictEqual(u['u_lights[2].direction'], [0, -1, 0], 'float32-underflow dir falls back to default')
+  assert.deepStrictEqual(u['u_lights[3].direction'], [1, 0, 0], 'float32-overflow dir normalizes safely')
+  assert.deepStrictEqual(u['u_lights[4].direction'], [1, -1, 0], 'valid non-zero dir preserved')
+}
+
 console.log('Scene renderer tests passed')
