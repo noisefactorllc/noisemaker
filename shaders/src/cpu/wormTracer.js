@@ -50,7 +50,13 @@ export class SeededRNG {
         return this.next() / 4294967295
     }
     int(min, max) {
-        return min + (this.next() % (max - min + 1))
+        const draw = this.next()
+        const lo = Math.trunc(Math.min(min, max))
+        const hi = Math.trunc(Math.max(min, max))
+        if (!Number.isFinite(lo) || !Number.isFinite(hi)) return 0
+        const span = hi - lo + 1
+        if (!Number.isFinite(span) || span <= 1) return lo
+        return lo + (draw % span)
     }
     normal(mean = 0, std = 1) {
         const u1 = Math.max(this.float(), 1e-10)
@@ -64,16 +70,19 @@ export class SeededRNG {
  * Returns Float32Array of w*h values in [0, 1].
  */
 function valueNoiseField(w, h, freq, rng) {
-    const gw = Math.ceil(freq) + 2
-    const gh = Math.ceil(freq) + 2
+    const safeW = Number.isFinite(w) && w > 0 ? Math.max(1, Math.floor(w)) : 0
+    const safeH = Number.isFinite(h) && h > 0 ? Math.max(1, Math.floor(h)) : 0
+    const safeFreq = Number.isFinite(freq) && freq > 0 ? freq : 0
+    const gw = Math.ceil(safeFreq) + 2
+    const gh = Math.ceil(safeFreq) + 2
     const grid = new Float32Array(gw * gh)
     for (let i = 0; i < grid.length; i++) grid[i] = rng.float()
 
-    const field = new Float32Array(w * h)
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            const fx = (x / w) * freq
-            const fy = (y / h) * freq
+    const field = new Float32Array(safeW * safeH)
+    for (let y = 0; y < safeH; y++) {
+        for (let x = 0; x < safeW; x++) {
+            const fx = (x / safeW) * safeFreq
+            const fy = (y / safeH) * safeFreq
             const ix = Math.floor(fx)
             const iy = Math.floor(fy)
             const dx = fx - ix
@@ -84,7 +93,7 @@ function valueNoiseField(w, h, freq, rng) {
             const tr = grid[iy * gw + ix + 1]
             const bl = grid[(iy + 1) * gw + ix]
             const br = grid[(iy + 1) * gw + ix + 1]
-            field[y * w + x] = (tl * (1 - sx) + tr * sx) * (1 - sy) +
+            field[y * safeW + x] = (tl * (1 - sx) + tr * sx) * (1 - sy) +
                                 (bl * (1 - sx) + br * sx) * sy
         }
     }
@@ -117,7 +126,15 @@ export async function traceWorms(ctx, opts) {
         width, height, seed, density, kink, stride, strideDeviation,
         duration, behavior, flowFreq, colorFn, lineWidth,
         isCancelled, onProgress
-    } = opts
+    } = opts || {}
+
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+        throw new RangeError(`traceWorms: width and height must be positive finite numbers (got ${width}x${height})`)
+    }
+    const checkCancelled = typeof isCancelled === 'function' ? isCancelled : () => false
+    const fieldW = Math.max(1, Math.floor(width))
+    const fieldH = Math.max(1, Math.floor(height))
+    const safeFlowFreq = Number.isFinite(flowFreq) && flowFreq > 0 ? flowFreq : 0
 
     // Progress is uploaded after every third worm and at the end, as it always
     // was. The event loop gets a turn at the end of each time slice instead;
@@ -135,7 +152,7 @@ export async function traceWorms(ctx, opts) {
     const strideScale = maxDim / 1024
 
     // Generate flow field
-    const flowField = valueNoiseField(width, height, flowFreq, new SeededRNG(seed * 31337))
+    const flowField = valueNoiseField(fieldW, fieldH, safeFlowFreq, new SeededRNG(seed * 31337))
 
     // Worm count from density
     const count = Math.max(1, Math.floor(maxDim * density))
@@ -163,7 +180,7 @@ export async function traceWorms(ctx, opts) {
 
     // Trace each worm
     for (let w = 0; w < count; w++) {
-        if (isCancelled()) return
+        if (checkCancelled()) return
 
         const worm = worms[w]
         const { r, g, b, a } = worm.color
@@ -177,9 +194,9 @@ export async function traceWorms(ctx, opts) {
             const exposure = 1 - Math.abs(1 - t * 2)
 
             // Flow field lookup (wrap coordinates)
-            const fx = Math.floor(((wx % width) + width) % width)
-            const fy = Math.floor(((wy % height) + height) % height)
-            const fieldVal = flowField[fy * width + fx]
+            const fx = Math.min(fieldW - 1, Math.floor(((wx % fieldW) + fieldW) % fieldW))
+            const fy = Math.min(fieldH - 1, Math.floor(((wy % fieldH) + fieldH) % fieldH))
+            const fieldVal = flowField[fy * fieldW + fx]
             let angle = fieldVal * TAU * kink
 
             if (behavior === 'obedient') {

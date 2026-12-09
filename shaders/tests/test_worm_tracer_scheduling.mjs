@@ -212,3 +212,52 @@ test('with the real event loop, a trace completes without zero-delay timers', as
     assert.equal(ops.length, wormCount(configs[2]) * strokesPerWorm(configs[2]))
     assert.equal(timers, 0)
 })
+
+test('SeededRNG.int normalizes reversed and adjacent bounds without NaN (GAP-236)', () => {
+    const rng = new tracer.SeededRNG(1)
+    for (let i = 0; i < 32; i++) {
+        const adj = rng.int(5, 4)
+        assert.ok(Number.isInteger(adj) && adj >= 4 && adj <= 5, `int(5, 4) out of [4, 5]: ${adj}`)
+        const rev = rng.int(5, 2)
+        assert.ok(Number.isInteger(rev) && rev >= 2 && rev <= 5, `int(5, 2) out of [2, 5]: ${rev}`)
+        assert.equal(rng.int(3, 3), 3, 'equal bounds return bound')
+    }
+    assert.ok(Number.isFinite(rng.int(NaN, 5)), 'non-finite bound returns finite integer')
+})
+
+test('traceWorms guards negative/non-finite flowFreq, invalid dimensions, and omitted isCancelled (GAP-236)', async () => {
+    for (const badFreq of [-1, -5.5, NaN, Infinity, -Infinity]) {
+        const coords = []
+        const ctx = {
+            canvas: {},
+            beginPath() {},
+            moveTo(x, y) { coords.push(x, y) },
+            lineTo(x, y) { coords.push(x, y) },
+            stroke() {},
+        }
+        await tracer.traceWorms(ctx, {
+            width: 8, height: 8, seed: 1, density: 0.25, kink: 1, stride: 1, strideDeviation: 0,
+            duration: 1, behavior: 'obedient', flowFreq: badFreq,
+            colorFn: () => ({ r: 1, g: 1, b: 1, a: 1 }),
+            lineWidth: 1,
+        })
+        assert.ok(coords.length > 0, `flowFreq=${String(badFreq)} should emit segments`)
+        for (const c of coords) {
+            assert.ok(Number.isFinite(c), `flowFreq=${String(badFreq)} emitted non-finite coordinate ${c}`)
+        }
+    }
+
+    const noopCtx = { canvas: {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} }
+    for (const [w, h] of [[0, 8], [8, 0], [-4, 8], [8, -4], [NaN, 8], [8, Infinity]]) {
+        await assert.rejects(
+            () => tracer.traceWorms(noopCtx, {
+                width: w, height: h, seed: 1, density: 0.2, kink: 1, stride: 1, strideDeviation: 0,
+                duration: 1, behavior: 'obedient', flowFreq: 2,
+                colorFn: () => ({ r: 1, g: 1, b: 1, a: 1 }),
+                lineWidth: 1,
+            }),
+            RangeError,
+            `invalid dimensions ${w}x${h} must reject with RangeError`
+        )
+    }
+})
