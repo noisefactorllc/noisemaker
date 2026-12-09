@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/lensWarp",
-  "sourceHash": "9e8b65caa531a37ff7d88c3c3c9405e9c055833ec94a55c20b78937e4af07269",
+  "sourceHash": "3533acee87dae40d2f28e69ac5aa35d4b86acfbfeffe7c5dd2dc73cd38369bb8",
   "caseHash": "d8dffaf1c273ba5766c05f0cf36053a657e973c555d26a761fbd6169efdc2a75",
   "resolution": [
     64,
