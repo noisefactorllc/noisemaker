@@ -746,6 +746,144 @@ await test('conditionally written outputs are never pooled', async () => {
 })
 
 // ---------------------------------------------------------------------------
+// Part 6: dispose(null) and pooled alias single-destroy lifecycle guarantees
+// ---------------------------------------------------------------------------
+
+await test('Pipeline.dispose(null) normalizes null options without leaking resources', async () => {
+    const graph = compile('search synth\npoolProbeA().write(o0)\nrender(o0)')
+    const backend = new RecordingBackend()
+    let backendDestroyed = 0
+    backend.destroy = () => { backendDestroyed++ }
+    const pipeline = new Pipeline(graph, backend)
+    await pipeline.init(64, 64)
+    assert.ok(backend.textures.size > 0, 'precondition: pipeline owns backend textures')
+
+    assert.doesNotThrow(() => pipeline.dispose(null),
+        'dispose(null) must not throw TypeError')
+    assert.equal(pipeline._disposed, true, 'pipeline must be marked disposed')
+    assert.equal(backend.textures.size, 0, 'all backend textures must be released on dispose(null)')
+    assert.equal(backendDestroyed, 1, 'backend.destroy must be called once')
+
+    // Subsequent dispose() stays an idempotent no-op
+    pipeline.dispose()
+    assert.equal(backendDestroyed, 1, 'second dispose() must be a no-op')
+})
+
+await test('pooled texture aliases destroy each physical record once across resize, regroup, and dispose', async () => {
+    const destroyedRecords = []
+    let nextHandle = 1
+    class HandleTrackingBackend extends RecordingBackend {
+        createTexture(id, spec) {
+            const rec = super.createTexture(id, spec)
+            rec.handle = `H_${nextHandle++}`
+            return rec
+        }
+
+        destroyTexture(id) {
+            const rec = this.textures.get(id)
+            if (rec) destroyedRecords.push({ id, handle: rec.handle })
+            super.destroyTexture(id)
+        }
+    }
+
+    const graph = compile('search synth\npoolProbeA().write(o0)\nrender(o0)')
+    const backend = new HandleTrackingBackend()
+    const pipeline = new Pipeline(graph, backend, { texturePooling: true })
+    await pipeline.init(64, 64)
+
+    const initialShared = backend.textures.get('node_0_texA')
+    assert.equal(initialShared, backend.textures.get('node_0_texC'),
+        'precondition: texA and texC share one physical record')
+
+    // 1. Resize must destroy initialShared exactly once
+    destroyedRecords.length = 0
+    pipeline.resize(32, 32)
+    const resizeDestroys = destroyedRecords.filter(d => d.handle === initialShared.handle)
+    assert.equal(resizeDestroys.length, 1,
+        `resize must destroy pooled handle ${initialShared.handle} once, got ${JSON.stringify(resizeDestroys)}`)
+    const resizedShared = backend.textures.get('node_0_texA')
+    assert.equal(resizedShared, backend.textures.get('node_0_texC'),
+        'texA and texC must stay aliased to the new record after resize')
+
+    // 2. releaseRegroupedTextures must destroy resizedShared exactly once
+    destroyedRecords.length = 0
+    pipeline.releaseRegroupedTextures(
+        new Map([['node_0_texA', 'node_0_texA'], ['node_0_texC', 'node_0_texA']]),
+        new Map()
+    )
+    const regroupDestroys = destroyedRecords.filter(d => d.handle === resizedShared.handle)
+    assert.equal(regroupDestroys.length, 1,
+        `releaseRegroupedTextures must destroy pooled handle ${resizedShared.handle} once, got ${JSON.stringify(regroupDestroys)}`)
+    assert.equal(backend.textures.has('node_0_texA'), false)
+    assert.equal(backend.textures.has('node_0_texC'), false)
+
+    // Recreate pool and verify dispose() destroys each physical handle once
+    pipeline.recreateGraphTextures()
+    const finalShared = backend.textures.get('node_0_texA')
+    assert.equal(finalShared, backend.textures.get('node_0_texC'),
+        'precondition: recreated pool aliases texA and texC')
+    destroyedRecords.length = 0
+    pipeline.dispose()
+    const disposeDestroys = destroyedRecords.filter(d => d.handle === finalShared.handle)
+    assert.equal(disposeDestroys.length, 1,
+        `dispose() must destroy pooled handle ${finalShared.handle} once, got ${JSON.stringify(disposeDestroys)}`)
+    assert.equal(backend.textures.size, 0, 'dispose() must clear all texture entries including aliases')
+})
+
+await test('pooled alias resize cleans up secondary per-id FBO without double-deleting texture handle', async () => {
+    const deletedHandles = []
+    const deletedFbos = []
+    let nextHandle = 1
+    const backend = {
+        textures: new Map(),
+        fbos: new Map(),
+        createTexture(id, spec) {
+            this.textures.set(id, { ...spec, handle: `GL_${nextHandle++}` })
+        },
+        destroyTexture(id) {
+            const rec = this.textures.get(id)
+            if (rec) {
+                deletedHandles.push(rec.handle)
+                this.textures.delete(id)
+            }
+            if (this.fbos.has(id)) {
+                deletedFbos.push(id)
+                this.fbos.delete(id)
+            }
+        }
+    }
+    const graph = {
+        passes: [
+            { id: 'p0', outputs: { out: 'tA' } },
+            { id: 'p1', inputs: { in: 'tA' }, outputs: { out: 'tB' } }
+        ],
+        textures: new Map([
+            ['tA', { width: 'screen', height: 'screen', format: 'rgba8unorm' }],
+            ['tB', { width: 'screen', height: 'screen', format: 'rgba8unorm' }]
+        ]),
+        allocations: new Map([['tA', 'phys0'], ['tB', 'phys0']])
+    }
+    const pipeline = new Pipeline(graph, backend, { texturePooling: true })
+    pipeline.width = 64
+    pipeline.height = 64
+    pipeline.recreateGraphTextures()
+    backend.fbos.set('tA', { fbo: 'A' })
+    backend.fbos.set('tB', { fbo: 'B' })
+
+    deletedHandles.length = 0
+    deletedFbos.length = 0
+    pipeline.width = 128
+    pipeline.height = 128
+    pipeline.recreateGraphTextures()
+
+    assert.deepEqual(deletedHandles, ['GL_1'], 'old GL texture handle must be deleted once')
+    assert.ok(deletedFbos.includes('tA') && deletedFbos.includes('tB'),
+        `stale FBOs for both primary and alias must be invalidated, got ${JSON.stringify(deletedFbos)}`)
+    assert.equal(backend.textures.get('tA'), backend.textures.get('tB'),
+        'alias must point to the newly allocated texture record')
+})
+
+// ---------------------------------------------------------------------------
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

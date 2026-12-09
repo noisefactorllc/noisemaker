@@ -2478,7 +2478,8 @@ export class Pipeline {
         this._textureAliases = this.texturePooling
             ? this.buildTexturePoolingPlan()
             : new Map()
-        this.releaseRegroupedTextures(previousAliases, this._textureAliases)
+        const destroyedRecords = new Set()
+        this.releaseRegroupedTextures(previousAliases, this._textureAliases, destroyedRecords)
 
         for (const [texId, spec] of this.graph.textures.entries()) {
             // Check if this is a global surface (double-buffered)
@@ -2572,6 +2573,7 @@ export class Pipeline {
 
                 // Destroy old texture (persistent textures keep their contents through
                 // backend.copyTexture resampling)
+                if (existingTex) destroyedRecords.add(existingTex)
                 if (spec.is3D) {
                     const depth = this.resolveDimension(spec.depth, width, uniforms)
                     this.backend.destroyTexture(texId)
@@ -2590,7 +2592,7 @@ export class Pipeline {
                 }
             }
         }
-        this.applyTextureAliases()
+        this.applyTextureAliases(destroyedRecords)
         this.refreshMipTargets()
     }
 
@@ -2723,12 +2725,46 @@ export class Pipeline {
         return aliases
     }
 
+    _hasBackendFboFor(texId) {
+        if (this.backend?.fbos?.has?.(texId)) return true
+        if (this.backend?.mrtAttachments instanceof Map) {
+            for (const ids of this.backend.mrtAttachments.values()) {
+                if (ids?.has?.(texId)) return true
+            }
+        }
+        return false
+    }
+
+    _isTextureRecordReferencedElsewhere(record, excludeId) {
+        const textures = this.backend?.textures
+        if (!textures) return false
+        for (const [id, entry] of textures) {
+            if (id !== excludeId && entry === record) return true
+        }
+        return false
+    }
+
+    _releaseTextureOrAlias(texId, destroyedRecords) {
+        const textures = this.backend?.textures
+        const record = textures?.get?.(texId)
+        if (!record) return
+        if (destroyedRecords.has(record)) {
+            textures.delete(texId)
+            if (this._hasBackendFboFor(texId)) {
+                this.backend.destroyTexture(texId)
+            }
+            return
+        }
+        destroyedRecords.add(record)
+        this.backend.destroyTexture(texId)
+    }
+
     /**
      * Destroy backend textures of pooling groups whose membership changed
      * since the previous plan, so the recreation loop rebuilds them with the
      * correct (standalone or re-grouped) sharing.
      */
-    releaseRegroupedTextures(previousAliases, nextAliases) {
+    releaseRegroupedTextures(previousAliases, nextAliases, destroyedRecords = new Set()) {
         if (!(previousAliases instanceof Map) || previousAliases.size === 0) return
         const groups = new Map()
         for (const [member, storage] of previousAliases) {
@@ -2740,7 +2776,7 @@ export class Pipeline {
             if (unchanged) continue
             for (const member of members) {
                 if (this.backend.textures?.has?.(member)) {
-                    this.backend.destroyTexture(member)
+                    this._releaseTextureOrAlias(member, destroyedRecords)
                 }
             }
         }
@@ -2751,16 +2787,26 @@ export class Pipeline {
      * shared storage record, so pass execution binds the same texture through
      * either id.
      */
-    applyTextureAliases() {
+    applyTextureAliases(destroyedRecords = new Set()) {
+        const textures = this.backend?.textures
+        if (!textures) return
         for (const [member, storage] of this._textureAliases) {
             if (member === storage) continue
-            const record = this.backend.textures?.get?.(storage)
+            const record = textures.get(storage)
             if (!record) continue
-            const existing = this.backend.textures?.get?.(member)
+            const existing = textures.get(member)
             if (existing && existing !== record) {
-                this.backend.destroyTexture(member)
+                if (destroyedRecords.has(existing) || this._isTextureRecordReferencedElsewhere(existing, member)) {
+                    textures.delete(member)
+                    if (this._hasBackendFboFor(member)) {
+                        this.backend.destroyTexture(member)
+                    }
+                } else {
+                    destroyedRecords.add(existing)
+                    this.backend.destroyTexture(member)
+                }
             }
-            this.backend.textures?.set?.(member, record)
+            textures.set(member, record)
         }
     }
 
@@ -4555,10 +4601,11 @@ export class Pipeline {
      * @param {boolean} [options.backendLost=false] - Skip unsafe GPU cleanup when the backend is already lost
      */
     dispose(options = {}) {
+        const opts = options && typeof options === 'object' ? options : {}
         if (this._disposed) return
         this._disposed = true
 
-        const { loseContext = false, backendLost = false } = options
+        const { loseContext = false, backendLost = false } = opts
         let firstError
 
         const captureError = (error) => {
@@ -4619,9 +4666,10 @@ export class Pipeline {
             // media inputs, and async-init uploads. A single sweep of the backend
             // texture registry destroys each one exactly once.
             if (this.backend?.textures) {
+                const destroyedRecords = new Set()
                 for (const texId of Array.from(this.backend.textures.keys())) {
                     try {
-                        this.backend.destroyTexture(texId)
+                        this._releaseTextureOrAlias(texId, destroyedRecords)
                     } catch (error) {
                         captureError(error)
                     }
