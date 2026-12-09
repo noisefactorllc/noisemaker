@@ -102,4 +102,28 @@ for (const [name, list, effect, arg, expected] of [
   assert.strictEqual(node.value, expected, `${name} ${effect}(${arg}:)`)
 }
 
+// Empty and truncated inputs must report Unexpected token: EOF (not TypeError)
+for (const truncated of ['', '1 +', '1 *', '-', '(', 'foo(', 'foo(a:', 'foo(a: 1,', '[1, ', '{ a:', '1 ? 2 :', '1 if true else']) {
+  assert.throws(
+    () => parse(tokenize(truncated), false),
+    (err) => {
+      assert.ok(!(err instanceof TypeError), `${JSON.stringify(truncated)} threw TypeError: ${err.message}`)
+      assert.strictEqual(err.message, 'Unexpected token: EOF', `${JSON.stringify(truncated)} message`)
+      return true
+    },
+  )
+}
+
+// Named argument __proto__ must not mutate the argument map prototype
+const protoArgAst = parse(tokenize('foo(__proto__: 1, a: 2)'), false)
+const namedArgs = protoArgAst.body.args.named
+assert.strictEqual(Object.getPrototypeOf(namedArgs), Object.prototype)
+assert.strictEqual(Object.hasOwn(namedArgs, '__proto__'), true)
+assert.strictEqual(namedArgs['__proto__'].value, 1)
+assert.strictEqual(namedArgs.a.value, 2)
+assert.throws(
+  () => parse(tokenize('foo(__proto__: 1, __proto__: 2)'), false),
+  /Duplicate argument: __proto__/,
+)
+
 console.log('parser tests passed')

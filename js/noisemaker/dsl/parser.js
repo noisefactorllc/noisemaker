@@ -209,7 +209,12 @@ export function parse(tokens, enforcePresetKeys = true) {
         if (Object.prototype.hasOwnProperty.call(named, arg.name)) {
           throw new Error(`Duplicate argument: ${arg.name}`)
         }
-        named[arg.name] = arg.value
+        Object.defineProperty(named, arg.name, {
+          value: arg.value,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        })
       } else {
         if (usingNamed === true) {
           throw new Error('Cannot mix positional and named arguments')
@@ -227,6 +232,7 @@ export function parse(tokens, enforcePresetKeys = true) {
 
   function parseArg() {
     const t = peek()
+    if (!t) unexpected(t)
     const next = peek(1)
     if (t.type === 'identifier' && (next?.type === ':' || next?.type === '=')) {
       const name = consume('identifier').value
@@ -244,6 +250,7 @@ export function parse(tokens, enforcePresetKeys = true) {
 
   function parsePrimary() {
     const t = peek()
+    if (!t) unexpected(t)
     if (t.type === 'number') {
       consume('number')
       return { type: 'NumberLiteral', value: t.value }
