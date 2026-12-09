@@ -206,7 +206,16 @@ export class VolumeRenderer {
       clear: false,
       uniforms
     }
-    state = { pass, uniforms, inputs, invModelMatrix, normalMatrix, baseColorRgba, meshId: handle.meshId }
+    state = {
+      pass,
+      uniforms,
+      inputs,
+      invModelMatrix,
+      normalMatrix,
+      baseColorRgba,
+      meshId: handle.meshId,
+      surface: node.surface
+    }
     byNode.set(node, state)
     return state
   }
@@ -266,7 +275,12 @@ export class VolumeRenderer {
       const emission = boundedNumber(mat.emission, 0, 0, Number.POSITIVE_INFINITY)
 
       const state = this._passState(passId, node, handle)
-      const { pass, uniforms, invModelMatrix, normalMatrix, baseColorRgba } = state
+      const { pass, uniforms, inputs, invModelMatrix, normalMatrix, baseColorRgba } = state
+
+      if (state.surface !== node.surface) {
+        state.surface = node.surface
+        inputs.u_volumeAtlas = `global_${node.surface}`
+      }
 
       // World -> local carries the ray into the box's own [-1,1] space. A
       // singular transform has no such inverse; identity (and one warning) is

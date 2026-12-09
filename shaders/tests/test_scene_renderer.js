@@ -2,9 +2,11 @@ import assert from 'assert'
 import { readFileSync } from 'fs'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
+import { VolumeRenderer } from '../src/rendering/volume-renderer.js'
 
 import { SceneTree } from '../src/scene/tree.js'
 import { CameraNode } from '../src/scene/camera.js'
+import { VolumeNode } from '../src/scene/volume-node.js'
 import { mat4, vec3, lookAtMatrix, perspectiveMatrix } from '../src/scene/math.js'
 import { CUBE_FACES, faceBasisMat3 } from '../src/renderer/cubeCamera.js'
 
@@ -2854,6 +2856,51 @@ function recordingBackend() {
   assert.ok(Math.abs(u['u_lights[4].cosInner'] - Math.cos(45 * Math.PI / 180)) < 1e-12)
   assert.ok(Math.abs(u['u_lights[4].cosOuter'] - Math.cos(49.5 * Math.PI / 180)) < 1e-12)
   assert.ok(u['u_lights[4].cosOuter'] < u['u_lights[4].cosInner'])
+}
+
+// VolumeRenderer.buildVolumePasses refreshes u_volumeAtlas when VolumeNode.surface
+// changes while preserving per-node pass state object reuse across frames and variants.
+{
+  const stubMeshRenderer = {
+    getGeometry: () => ({ meshId: 'box_1', texWidth: 16, vertexCount: 36 })
+  }
+  const volumeRenderer = new VolumeRenderer(stubMeshRenderer)
+  const node = new VolumeNode({ surface: 'vol0', mode: 'smooth', threshold: 0.4 })
+  const cam = new CameraNode()
+
+  const main1 = volumeRenderer.buildVolumePasses([node], {}, cam, 640, 480)[0]
+  const planar1 = volumeRenderer.buildVolumePasses([node], {}, cam, 640, 480, { passId: 'scene_planar_gbuf' })[0]
+  assert.strictEqual(main1.inputs.u_volumeAtlas, 'global_vol0')
+  assert.strictEqual(planar1.inputs.u_volumeAtlas, 'global_vol0')
+  assert.strictEqual(main1.uniforms.u_mode, 0)
+  assert.strictEqual(main1.uniforms.u_threshold, 0.4)
+
+  // Unchanged frame reuses pass, inputs, and cached atlas binding string.
+  const mainSame = volumeRenderer.buildVolumePasses([node], {}, cam, 640, 480)[0]
+  assert.strictEqual(mainSame, main1, 'unchanged frame must reuse pass object')
+  assert.strictEqual(mainSame.inputs, main1.inputs, 'unchanged frame must reuse inputs object')
+  assert.strictEqual(mainSame.inputs.u_volumeAtlas, 'global_vol0')
+
+  // Mutating node.surface refreshes u_volumeAtlas in place on every variant.
+  node.surface = 'vol1'
+  node.mode = 'voxel'
+  node.threshold = 0.7
+  const main2 = volumeRenderer.buildVolumePasses([node], {}, cam, 640, 480)[0]
+  const planar2 = volumeRenderer.buildVolumePasses([node], {}, cam, 640, 480, { passId: 'scene_planar_gbuf' })[0]
+  assert.strictEqual(main2, main1, 'surface update must preserve main pass object identity')
+  assert.strictEqual(main2.inputs, main1.inputs, 'surface update must preserve main inputs object identity')
+  assert.strictEqual(main2.inputs.u_volumeAtlas, 'global_vol1', 'main pass must track updated node.surface')
+  assert.strictEqual(main2.uniforms.u_mode, 1)
+  assert.strictEqual(main2.uniforms.u_threshold, 0.7)
+  assert.strictEqual(planar2, planar1, 'surface update must preserve secondary variant pass identity')
+  assert.strictEqual(planar2.inputs, planar1.inputs, 'surface update must preserve secondary variant inputs identity')
+  assert.strictEqual(planar2.inputs.u_volumeAtlas, 'global_vol1', 'secondary variant must track updated node.surface')
+
+  // Switching back to the original surface updates in place again.
+  node.surface = 'vol0'
+  const main3 = volumeRenderer.buildVolumePasses([node], {}, cam, 640, 480)[0]
+  assert.strictEqual(main3, main1)
+  assert.strictEqual(main3.inputs.u_volumeAtlas, 'global_vol0')
 }
 
 console.log('Scene renderer tests passed')
