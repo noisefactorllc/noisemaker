@@ -61,6 +61,7 @@ export function webgpuConfiguredColorSpace(context) {
  * @returns {'srgb'|'display-p3'}
  */
 export function configureWebGPUColorOutput(context, configuration, fallback = { ...configuration, colorSpace: SRGB }) {
+    if (typeof context?.configure !== 'function') return SRGB
     try {
         context.configure({ ...configuration, colorSpace: DISPLAY_P3, toneMapping: { mode: 'standard' } })
         if (webgpuConfiguredColorSpace(context) === DISPLAY_P3) return DISPLAY_P3
@@ -102,10 +103,19 @@ const RENDER_ATTACHMENT = 0x10
  * @param {object} [options.env=globalThis] - Provides matchMedia
  * @returns {{colorOutput: 'srgb'|'display-p3', configuration: GPUCanvasConfiguration}}
  */
-export function configureWebGPUCanvas(context, configuration, { requested = SRGB, env = globalThis } = {}) {
+export function configureWebGPUCanvas(context, configuration, options = {}) {
+    const { requested = SRGB, env = globalThis } = options && typeof options === 'object' ? options : {}
+    if (typeof context?.configure !== 'function') {
+        return { colorOutput: SRGB, configuration }
+    }
     if (requested === DISPLAY_P3 && displaySupportsP3(env)) {
-        const wide = { ...configuration, format: P3_CANVAS_FORMAT, usage: (configuration.usage ?? RENDER_ATTACHMENT) | COPY_SRC }
-        if (configureWebGPUColorOutput(context, wide, configuration) === DISPLAY_P3) {
+        const config = configuration && typeof configuration === 'object' ? configuration : null
+        if (!config) {
+            context.configure(configuration)
+            return { colorOutput: SRGB, configuration }
+        }
+        const wide = { ...config, format: P3_CANVAS_FORMAT, usage: (config.usage ?? RENDER_ATTACHMENT) | COPY_SRC }
+        if (configureWebGPUColorOutput(context, wide, config) === DISPLAY_P3) {
             return { colorOutput: DISPLAY_P3, configuration: { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode: 'standard' } } }
         }
         return { colorOutput: SRGB, configuration }
@@ -135,7 +145,7 @@ export function gamutQuery(env = globalThis) {
  * @returns {'srgb'|'display-p3'}
  */
 export function configureWebGL2ColorOutput(gl) {
-    if (!gl || !('drawingBufferColorSpace' in gl)) return SRGB
+    if (typeof gl !== 'object' || gl === null || !('drawingBufferColorSpace' in gl)) return SRGB
     try {
         gl.drawingBufferColorSpace = DISPLAY_P3
     } catch {
@@ -200,7 +210,8 @@ function setDrawingBufferFormat(gl, format) {
  * @param {object} [options.env=globalThis] - Provides matchMedia
  * @returns {'srgb'|'display-p3'}
  */
-export function configureWebGL2Canvas(gl, { requested = SRGB, env = globalThis } = {}) {
+export function configureWebGL2Canvas(gl, options = {}) {
+    const { requested = SRGB, env = globalThis } = options && typeof options === 'object' ? options : {}
     if (requested === DISPLAY_P3 && displaySupportsP3(env) && configureWebGL2ColorOutput(gl) === DISPLAY_P3 &&
         setDrawingBufferFormat(gl, RGBA16F)) {
         return DISPLAY_P3
@@ -217,7 +228,7 @@ export function configureWebGL2Canvas(gl, { requested = SRGB, env = globalThis }
  * @param {WebGL2RenderingContext} gl
  */
 export function restoreWebGL2Canvas(gl) {
-    if (!gl || !('drawingBufferColorSpace' in gl)) return
+    if (typeof gl !== 'object' || gl === null || !('drawingBufferColorSpace' in gl)) return
     if (gl.drawingBufferColorSpace !== SRGB) {
         try {
             gl.drawingBufferColorSpace = SRGB
@@ -246,7 +257,8 @@ export function restoreWebGL2Canvas(gl) {
  * @param {GPUCanvasConfiguration} [options.configuration] - For 'webgpu'
  * @returns {'srgb'|'display-p3'}
  */
-export function resolveColorOutput({ requested = SRGB, backend, env = globalThis, gl, context, configuration } = {}) {
+export function resolveColorOutput(options = {}) {
+    const { requested = SRGB, backend, env = globalThis, gl, context, configuration } = options && typeof options === 'object' ? options : {}
     if (requested !== DISPLAY_P3 || !displaySupportsP3(env)) return SRGB
     if (backend === 'webgpu') return context && configuration ? configureWebGPUColorOutput(context, configuration) : SRGB
     if (backend === 'webgl2') return configureWebGL2ColorOutput(gl)

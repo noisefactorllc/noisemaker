@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-    COLOR_OUTPUTS, DISPLAY_P3, SRGB, configureWebGL2ColorOutput, configureWebGPUColorOutput,
-    displaySupportsP3, resolveColorOutput, webgpuConfiguredColorSpace,
+    COLOR_OUTPUTS, DISPLAY_P3, SRGB, configureWebGL2Canvas, configureWebGL2ColorOutput,
+    configureWebGPUCanvas, configureWebGPUColorOutput, displaySupportsP3, resolveColorOutput,
+    restoreWebGL2Canvas, webgpuConfiguredColorSpace,
 } from '../src/runtime/color-output.js'
 
 const display = matches => ({ matchMedia: query => ({ media: query, matches: query === '(color-gamut: p3)' && matches }) })
@@ -111,4 +112,32 @@ test('the resolved output is display-p3 only when it is requested and every chec
     assert.equal(untouched.configures.length, 0, 'an sRGB display is not configured for P3')
     assert.equal(resolveColorOutput({ requested: DISPLAY_P3, backend: 'cpu', env: display(true) }), SRGB)
     assert.equal(resolveColorOutput({ requested: 'rec2020', backend: 'webgl2', env: display(true), gl: webgl2Context() }), SRGB, 'only display-p3 asks for wide gamut')
+})
+
+test('color-output helpers fail closed to srgb on null options, primitive contexts, and invalid WebGPU contexts', () => {
+    const p3Env = display(true)
+
+    assert.equal(configureWebGPUColorOutput(null, configuration), SRGB)
+    assert.equal(configureWebGPUColorOutput({}, configuration), SRGB)
+
+    const mockCtx = { configure() {} }
+    assert.deepEqual(configureWebGPUCanvas(mockCtx, configuration, null), { colorOutput: SRGB, configuration })
+    assert.deepEqual(configureWebGPUCanvas(mockCtx, null, { requested: DISPLAY_P3, env: p3Env }), { colorOutput: SRGB, configuration: null })
+    assert.deepEqual(configureWebGPUCanvas({}, configuration, { requested: DISPLAY_P3, env: p3Env }), { colorOutput: SRGB, configuration })
+
+    assert.equal(configureWebGL2ColorOutput(42), SRGB)
+    assert.equal(configureWebGL2ColorOutput('gl'), SRGB)
+    assert.doesNotThrow(() => restoreWebGL2Canvas(42))
+    assert.doesNotThrow(() => restoreWebGL2Canvas('gl'))
+    assert.equal(configureWebGL2Canvas(null, null), SRGB)
+    assert.equal(configureWebGL2Canvas(42, null), SRGB)
+
+    assert.equal(resolveColorOutput(null), SRGB)
+    assert.equal(resolveColorOutput({
+        requested: DISPLAY_P3,
+        backend: 'webgpu',
+        env: p3Env,
+        context: {},
+        configuration: {}
+    }), SRGB)
 })
