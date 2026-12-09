@@ -1206,8 +1206,8 @@ test('WGSL type/uniform lookups isolate Object.prototype, packUniformsWithLayout
     assertEqual(backend._resolveUniformAlias('constructor', {}), undefined, '_resolveUniformAlias must ignore Object.prototype.constructor')
     assertEqual(backend._resolveUniformAlias('toString', { toString: 42 }), 42, '_resolveUniformAlias returns own property values')
 
-    // packUniformsWithLayout must tolerate null layout or null layout entries
-    assertEqual(backend.packUniformsWithLayout({}, null).byteLength, 0, 'packUniformsWithLayout handles null layout')
+    // packUniformsWithLayout must tolerate null layout or null layout entries (16-byte zeroed view matching WebGL2)
+    assertEqual(backend.packUniformsWithLayout({}, null).byteLength, 16, 'packUniformsWithLayout handles null layout')
     const packedObj = backend.packUniformsWithLayout({ x: 3.5 }, { bad: null, x: { slot: 0, components: 'x' } })
     assertEqual(new DataView(packedObj.buffer, packedObj.byteOffset, packedObj.byteLength).getFloat32(0, true), 3.5, 'packUniformsWithLayout skips null object spec entries')
     const packedArr = backend.packUniformsWithLayout({ x: 2.5 }, [null, { name: 'x', slot: 0, components: 'x' }])

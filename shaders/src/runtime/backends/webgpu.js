@@ -4921,7 +4921,7 @@ export class WebGPUBackend extends Backend {
 
     packUniformsWithLayout(uniforms, layout) {
         if (!layout || typeof layout !== 'object') {
-            return new Uint8Array(0)
+            return new Uint8Array(16)
         }
         // Check for byte-based layout format
         if (!Array.isArray(layout) && layout.type === 'byte' && Array.isArray(layout.layout)) {
@@ -4941,18 +4941,14 @@ export class WebGPUBackend extends Backend {
 
         // Find the maximum slot index to determine buffer size
         let maxSlot = 0
-        let hasEntry = false
         for (const entry of layoutArray) {
             if (!entry || typeof entry !== 'object') continue
-            hasEntry = true
-            maxSlot = Math.max(maxSlot, entry.slot)
+            if (Number.isFinite(entry.slot) && entry.slot >= 0) {
+                maxSlot = Math.max(maxSlot, entry.slot)
+            }
         }
 
-        if (!hasEntry) {
-            return new Uint8Array(0)
-        }
-
-        // Each slot is a vec4 (16 bytes)
+        // Each slot is a vec4 (16 bytes); empty layouts return a 16-byte zeroed buffer like WebGL2
         const bufferSize = (maxSlot + 1) * 16
         const buffer = new ArrayBuffer(bufferSize)
         const view = new DataView(buffer)
@@ -4962,6 +4958,7 @@ export class WebGPUBackend extends Backend {
 
         for (const entry of layoutArray) {
             if (!entry || typeof entry !== 'object') continue
+            if (!Number.isFinite(entry.slot) || entry.slot < 0 || typeof entry.components !== 'string') continue
             const value = this._resolveUniformAlias(entry.name, uniforms)
             if (value === undefined || value === null) {
                 continue
@@ -5029,10 +5026,15 @@ export class WebGPUBackend extends Backend {
      * @returns {Uint8Array}
      */
     packUniformsWithByteLayout(uniforms, layout) {
+        if (!Array.isArray(layout)) {
+            return new Uint8Array(16)
+        }
         // Use structSize if available, otherwise calculate from entries
         let totalSize = layout.structSize || 0
         if (!totalSize) {
             for (const entry of layout) {
+                if (!entry || typeof entry !== 'object') continue
+                if (!Number.isFinite(entry.offset) || !Number.isFinite(entry.size)) continue
                 totalSize = Math.max(totalSize, entry.offset + entry.size)
             }
         }
@@ -5043,12 +5045,14 @@ export class WebGPUBackend extends Backend {
         const view = new DataView(buffer)
 
         for (const entry of layout) {
+            if (!entry || typeof entry !== 'object') continue
             const value = this._resolveUniformAlias(entry.name, uniforms, { includeChannelCount: true })
             if (value === undefined || value === null) {
                 continue
             }
 
             const { offset, type } = entry
+            if (!Number.isFinite(offset) || offset < 0) continue
             const isMat3 = type === 'mat3' || type === 'mat3x3' || type === 'mat3x3f' || type === 'mat3x3<f32>'
             const components = Number.isInteger(entry.components) && entry.components > 0
                 ? entry.components

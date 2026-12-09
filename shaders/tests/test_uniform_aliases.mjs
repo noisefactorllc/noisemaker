@@ -222,4 +222,75 @@ describe('byte-form uniformLayout and TypedArray packing', () => {
             assert.deepEqual(Array.from(glPacked), Array.from(gpuPacked))
         }
     })
+
+    test('WebGPUBackend and WebGL2Backend agree on null layouts, null uniforms, null layout entries, and own-property alias lookup', () => {
+        const gpu = new WebGPUBackend({ addEventListener() {} }, {}, {})
+        const gl = new WebGL2Backend({ getParameter: () => 16 }, {}, {})
+        const zero16 = new Array(16).fill(0)
+
+        // _resolveUniformAlias must isolate Object.prototype and tolerate non-object uniforms
+        for (const backend of [gl, gpu]) {
+            assert.equal(backend._resolveUniformAlias('toString', {}), undefined)
+            assert.equal(backend._resolveUniformAlias('constructor', {}), undefined)
+            assert.equal(backend._resolveUniformAlias('foo', Object.create({ foo: 12 })), undefined)
+            assert.equal(backend._resolveUniformAlias('a', null), undefined)
+            assert.equal(backend._resolveUniformAlias('a', 42), undefined)
+            assert.equal(backend._resolveUniformAlias('toString', { toString: 5 }), 5)
+        }
+
+        // Null, empty, and all-null slot/object/byte layouts return matching 16-byte zeroed buffers on both backends
+        const emptyLayouts = [
+            null,
+            undefined,
+            [],
+            [null, undefined],
+            {},
+            { bad: null },
+            { type: 'byte', layout: [] },
+            { type: 'byte', layout: [null, undefined] },
+        ]
+        for (const layout of emptyLayouts) {
+            const glPacked = gl.packUniformsWithLayout({}, layout)
+            const gpuPacked = gpu.packUniformsWithLayout({}, layout)
+            assert.equal(glPacked.byteLength, 16)
+            assert.equal(gpuPacked.byteLength, 16)
+            assert.deepEqual(Array.from(glPacked), zero16)
+            assert.deepEqual(Array.from(gpuPacked), zero16)
+        }
+
+        // Direct packUniformsWithByteLayout handles null layout and null entries identically
+        for (const byteLayout of [null, [null]]) {
+            const glPacked = gl.packUniformsWithByteLayout({}, byteLayout)
+            const gpuPacked = gpu.packUniformsWithByteLayout({}, byteLayout)
+            assert.equal(glPacked.byteLength, 16)
+            assert.equal(gpuPacked.byteLength, 16)
+            assert.deepEqual(Array.from(glPacked), zero16)
+            assert.deepEqual(Array.from(gpuPacked), zero16)
+        }
+        assert.equal(gl.getPackedUniformLayoutSize({ type: 'byte', layout: [null] }), 16)
+
+        // Null uniforms with valid slot and byte layouts pack to 16 zeroed bytes without throwing
+        const slotLayout = [{ name: 'a', slot: 0, components: 'x' }]
+        const byteLayout = { type: 'byte', layout: [{ name: 'a', offset: 0, size: 4, type: 'f32' }] }
+        for (const layout of [slotLayout, byteLayout]) {
+            const glPacked = gl.packUniformsWithLayout(null, layout)
+            const gpuPacked = gpu.packUniformsWithLayout(null, layout)
+            assert.equal(glPacked.byteLength, 16)
+            assert.equal(gpuPacked.byteLength, 16)
+            assert.deepEqual(Array.from(glPacked), zero16)
+            assert.deepEqual(Array.from(gpuPacked), zero16)
+        }
+
+        // Mixed null and valid entries in slot and byte layouts skip nulls and pack valid uniforms identically
+        const mixedSlot = [null, { name: 'a', slot: 0, components: 'x' }]
+        const mixedByte = { type: 'byte', layout: [null, { name: 'a', offset: 0, size: 4, type: 'f32' }] }
+        for (const layout of [mixedSlot, mixedByte]) {
+            const glPacked = gl.packUniformsWithLayout({ a: 3.25 }, layout)
+            const gpuPacked = gpu.packUniformsWithLayout({ a: 3.25 }, layout)
+            assert.equal(glPacked.byteLength, 16)
+            assert.equal(gpuPacked.byteLength, 16)
+            assert.equal(new DataView(glPacked.buffer, glPacked.byteOffset, glPacked.byteLength).getFloat32(0, true), 3.25)
+            assert.deepEqual(Array.from(gpuPacked), Array.from(glPacked))
+        }
+    })
 })
