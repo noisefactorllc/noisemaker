@@ -642,3 +642,138 @@ test('missing textureId and unexpected fence status safely format null-prototype
     assert.equal(adapter.poll(slot), true)
     assert.doesNotThrow(() => adapter.read(slot))
 })
+
+test('createSlot rejects non-string and null-prototype alphaMode with descriptive TypeError', () => {
+    const badAlphaModes = [
+        Object.create(null),
+        Symbol('alpha'),
+        { toString() { throw new Error('alpha boom') } },
+        123,
+        null,
+        undefined
+    ]
+
+    for (const alphaMode of badAlphaModes) {
+        const { adapter } = makeHarness()
+        assert.throws(
+            () => adapter.createSlot(0, { ...DESCRIPTOR, alphaMode }),
+            error => error instanceof TypeError &&
+                error.message === "WebGL2 frame export alphaMode must be 'opaque', 'straight', or 'premultiplied'"
+        )
+        assert.equal(adapter._slotCount, 0)
+    }
+})
+
+test('cleanup and teardown paths preserve and rethrow falsy thrown values', () => {
+    const falsyValues = [0, '', false, null, undefined]
+
+    for (const falsy of falsyValues) {
+        // destroySlot via _destroyResources preserves first falsy throw over later truthy error
+        {
+            const { gl, adapter } = makeHarness()
+            const slot = adapter.createSlot(0, DESCRIPTOR)
+            let textureDeleted = false
+            let programDeleted = false
+            gl.deleteBuffer = () => { throw falsy }
+            gl.deleteTexture = () => { textureDeleted = true; throw new Error('later texture error') }
+            gl.deleteProgram = () => { programDeleted = true; throw new Error('later program error') }
+
+            let caught = Symbol('not-caught')
+            try {
+                adapter.destroySlot(slot)
+            } catch (err) {
+                caught = err
+            }
+            assert.strictEqual(caught, falsy)
+            assert.equal(textureDeleted, true)
+            assert.equal(programDeleted, true)
+            assert.equal(slot.destroyed, true)
+            assert.equal(adapter._slotCount, 0)
+        }
+
+        // destroySlot via _destroyProgram preserves falsy throw when resource cleanup succeeds
+        {
+            const { gl, adapter } = makeHarness()
+            const slot = adapter.createSlot(0, DESCRIPTOR)
+            gl.deleteProgram = () => { throw falsy }
+
+            let caught = Symbol('not-caught')
+            try {
+                adapter.destroySlot(slot)
+            } catch (err) {
+                caught = err
+            }
+            assert.strictEqual(caught, falsy)
+            assert.equal(adapter._slotCount, 0)
+        }
+
+        // read cleanup preserves first falsy throw over later fence deletion error
+        {
+            const { gl, adapter } = makeHarness()
+            const slot = adapter.createSlot(0, DESCRIPTOR)
+            adapter.begin(slot, 'source', 1)
+            gl.waitStatus = gl.ALREADY_SIGNALED
+            assert.equal(adapter.poll(slot), true)
+
+            const origBindBuffer = gl.bindBuffer.bind(gl)
+            let syncDeleted = false
+            gl.bindBuffer = (target, buffer) => {
+                if (buffer === null) throw falsy
+                return origBindBuffer(target, buffer)
+            }
+            gl.deleteSync = () => { syncDeleted = true; throw new Error('later sync error') }
+
+            let caught = Symbol('not-caught')
+            try {
+                adapter.read(slot)
+            } catch (err) {
+                caught = err
+            }
+            assert.strictEqual(caught, falsy)
+            assert.equal(syncDeleted, true)
+            assert.equal(slot.fence, null)
+        }
+
+        // _linkProgram shader cleanup preserves first falsy throw and deletes linked program
+        {
+            const { gl, adapter } = makeHarness()
+            let deleteShaderCalls = 0
+            let programDeleted = false
+            gl.deleteShader = () => {
+                deleteShaderCalls++
+                if (deleteShaderCalls === 1) throw falsy
+                throw new Error('later shader delete error')
+            }
+            gl.deleteProgram = () => { programDeleted = true }
+
+            let caught = Symbol('not-caught')
+            try {
+                adapter.createSlot(0, DESCRIPTOR)
+            } catch (err) {
+                caught = err
+            }
+            assert.strictEqual(caught, falsy)
+            assert.equal(deleteShaderCalls, 2)
+            assert.equal(programDeleted, true)
+            assert.equal(adapter._program, null)
+            assert.equal(adapter._slotCount, 0)
+        }
+
+        // _resetState preserves first falsy throw while running remaining reset steps
+        {
+            const { gl, adapter } = makeHarness()
+            let fbReset = false
+            gl.bindBuffer = () => { throw falsy }
+            gl.bindFramebuffer = () => { fbReset = true; throw new Error('later fb error') }
+
+            let caught = Symbol('not-caught')
+            try {
+                adapter._resetState()
+            } catch (err) {
+                caught = err
+            }
+            assert.strictEqual(caught, falsy)
+            assert.equal(fbReset, true)
+        }
+    }
+})

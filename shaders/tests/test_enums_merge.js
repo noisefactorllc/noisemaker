@@ -62,6 +62,16 @@ assert.equal(mergeIntoIsolatedEnumStore(null, { a: 1 }), null, 'mergeIntoIsolate
 assert.equal(mergeIntoIsolatedEnumStore(null, null), null, 'mergeIntoIsolatedEnumStore(null, null) returns null')
 assert.equal(mergeIntoIsolatedEnumStore({}, { a: 1 }), null, 'mergeIntoIsolatedEnumStore({}, obj) returns null')
 
+// Non-plain-object / primitive / array baseTree inputs normalize to empty object stores.
+for (const invalidBase of [123, 'abc', [1, 2], true, Symbol('enum'), null, undefined]) {
+  const store = createIsolatedEnumStore(invalidBase)
+  assert.deepEqual(store.mutable, {}, `createIsolatedEnumStore(${String(invalidBase)}) mutable must be {}`)
+  assert.deepEqual(store.frozen, {}, `createIsolatedEnumStore(${String(invalidBase)}) frozen must be {}`)
+  assert.equal(Object.isFrozen(store.frozen), true, `createIsolatedEnumStore(${String(invalidBase)}) frozen must be frozen`)
+  const merged = mergeIntoIsolatedEnumStore(store, { ns: { ok: 1 } })
+  assert.deepEqual(merged, { ns: { ok: 1 } }, `createIsolatedEnumStore(${String(invalidBase)}) store must remain mergeable`)
+}
+
 // normalizeMemberPath preserves numeric 0 and rejects non-finite numbers.
 assert.deepEqual(normalizeMemberPath(0), ['0'], 'normalizeMemberPath(0) must return ["0"]')
 assert.deepEqual(normalizeMemberPath(1), ['1'], 'normalizeMemberPath(1) must return ["1"]')

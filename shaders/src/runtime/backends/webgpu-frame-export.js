@@ -133,8 +133,10 @@ function validateDescriptor(descriptor) {
     return { rowStride, bytesPerRow, bufferSize, packedSize }
 }
 
+const NO_ERROR = Symbol('no-error')
+
 function firstError(current, error) {
-    return current || error
+    return current !== NO_ERROR ? current : error
 }
 
 function formatValue(value) {
@@ -391,7 +393,7 @@ export class WebGPUFrameExportAdapter {
         slot.state = 'destroyed'
         slot.error = null
         slot.mapPromise = null
-        let error = null
+        let error = NO_ERROR
 
         if (previousState === 'pending' || previousState === 'ready') {
             try {
@@ -416,7 +418,7 @@ export class WebGPUFrameExportAdapter {
             this._slotCount--
         }
         if (this._slotCount === 0) this._destroyShared()
-        if (error) throw error
+        if (error !== NO_ERROR) throw error
     }
 
     _assertUsableSlot(slot) {

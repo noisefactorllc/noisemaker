@@ -892,3 +892,72 @@ test('missing textureId diagnostics safely format null-prototype, symbol, and th
     }
     assert.doesNotThrow(() => adapter.begin(slot, 'source', 2))
 })
+
+test('destroySlot preserves and rethrows falsy thrown values without skipping later cleanup', () => {
+    const falsyValues = [0, '', false, null, undefined]
+
+    for (const falsy of falsyValues) {
+        // Pending slot: unmap throws falsy, texture and buffer destroy still run and later truthy error does not overwrite it
+        {
+            const { adapter } = makeHarness()
+            const slot = adapter.createSlot(0, DESCRIPTOR)
+            adapter.begin(slot, 'source', 1)
+
+            let textureDestroyed = false
+            let bufferDestroyed = false
+            slot.buffer.unmap = () => { throw falsy }
+            slot.resolveTexture.destroy = () => { textureDestroyed = true; throw new Error('later texture error') }
+            slot.buffer.destroy = () => { bufferDestroyed = true; throw new Error('later buffer error') }
+
+            let caught = Symbol('not-caught')
+            try {
+                adapter.destroySlot(slot)
+            } catch (err) {
+                caught = err
+            }
+            assert.strictEqual(caught, falsy)
+            assert.equal(textureDestroyed, true)
+            assert.equal(bufferDestroyed, true)
+            assert.equal(slot.destroyed, true)
+            assert.equal(slot.state, 'destroyed')
+            assert.equal(adapter._slotCount, 0)
+            assert.equal(adapter._shared, null)
+        }
+
+        // Idle slot: resolveTexture.destroy throws falsy, buffer.destroy still runs
+        {
+            const { adapter } = makeHarness()
+            const slot = adapter.createSlot(0, DESCRIPTOR)
+
+            let bufferDestroyed = false
+            slot.resolveTexture.destroy = () => { throw falsy }
+            slot.buffer.destroy = () => { bufferDestroyed = true; throw new Error('later buffer error') }
+
+            let caught = Symbol('not-caught')
+            try {
+                adapter.destroySlot(slot)
+            } catch (err) {
+                caught = err
+            }
+            assert.strictEqual(caught, falsy)
+            assert.equal(bufferDestroyed, true)
+            assert.equal(adapter._slotCount, 0)
+        }
+
+        // Idle slot: buffer.destroy throws falsy when texture destroy succeeds
+        {
+            const { adapter } = makeHarness()
+            const slot = adapter.createSlot(0, DESCRIPTOR)
+            slot.buffer.destroy = () => { throw falsy }
+
+            let caught = Symbol('not-caught')
+            try {
+                adapter.destroySlot(slot)
+            } catch (err) {
+                caught = err
+            }
+            assert.strictEqual(caught, falsy)
+            assert.equal(adapter._slotCount, 0)
+        }
+    }
+})

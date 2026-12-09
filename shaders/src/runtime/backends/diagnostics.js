@@ -100,7 +100,7 @@ export class ShaderDiagnostic extends Error {
     constructor(spec) {
         const s = spec && typeof spec === 'object' ? spec : {}
         const detail = s.detail !== undefined && s.detail !== null
-            ? String(s.detail)
+            ? safeToString(s.detail)
             : ''
         super(detail)
 

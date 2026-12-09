@@ -79,7 +79,7 @@ function validateDescriptor(descriptor) {
     if (descriptor.colorSpace !== 'srgb' && descriptor.colorSpace !== 'display-p3') {
         throw new TypeError("WebGL2 frame export colorSpace must be 'srgb' or 'display-p3'")
     }
-    if (!Object.hasOwn(ALPHA_MODE, descriptor.alphaMode)) {
+    if (typeof descriptor.alphaMode !== 'string' || !Object.hasOwn(ALPHA_MODE, descriptor.alphaMode)) {
         throw new TypeError("WebGL2 frame export alphaMode must be 'opaque', 'straight', or 'premultiplied'")
     }
     if (!Number.isFinite(descriptor.fps) || descriptor.fps <= 0) {
@@ -97,8 +97,10 @@ function deleteIfPresent(gl, method, value) {
     if (value) gl[method](value)
 }
 
+const NO_ERROR = Symbol('no-error')
+
 function firstError(current, error) {
-    return current || error
+    return current !== NO_ERROR ? current : error
 }
 
 function formatValue(value) {
@@ -329,7 +331,7 @@ export class WebGL2FrameExportAdapter {
         const gl = this.gl
         let frame = null
         let readFailed = false
-        let cleanupError = null
+        let cleanupError = NO_ERROR
         try {
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.pbo)
             gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, slot.data)
@@ -349,7 +351,7 @@ export class WebGL2FrameExportAdapter {
                 cleanupError = firstError(cleanupError, error)
             }
         }
-        if (!readFailed && cleanupError) throw cleanupError
+        if (!readFailed && cleanupError !== NO_ERROR) throw cleanupError
         return frame
     }
 
@@ -364,7 +366,7 @@ export class WebGL2FrameExportAdapter {
         if (this._slotCount === 0) {
             error = firstError(error, this._destroyProgram())
         }
-        if (error) throw error
+        if (error !== NO_ERROR) throw error
     }
 
     _assertUsableSlot(slot) {
@@ -423,7 +425,7 @@ export class WebGL2FrameExportAdapter {
         let handle = null
         let program = null
         let failed = false
-        let cleanupError = null
+        let cleanupError = NO_ERROR
         try {
             vertexShader = this._compileShader(gl.VERTEX_SHADER, DEFAULT_VERTEX_SHADER)
             fragmentShader = this._compileShader(gl.FRAGMENT_SHADER, fragmentSource)
@@ -462,7 +464,7 @@ export class WebGL2FrameExportAdapter {
                 cleanupError = firstError(cleanupError, error)
             }
         }
-        if (!failed && cleanupError) {
+        if (!failed && cleanupError !== NO_ERROR) {
             try {
                 deleteIfPresent(gl, 'deleteProgram', handle)
             } catch {
@@ -475,7 +477,7 @@ export class WebGL2FrameExportAdapter {
 
     _resetState() {
         const gl = this.gl
-        let error = null
+        let error = NO_ERROR
         for (const step of [
             () => gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null),
             () => gl.bindVertexArray(null),
@@ -489,7 +491,7 @@ export class WebGL2FrameExportAdapter {
                 error = firstError(error, stepError)
             }
         }
-        if (error) throw error
+        if (error !== NO_ERROR) throw error
     }
 
     _deleteFence(slot) {
@@ -508,7 +510,7 @@ export class WebGL2FrameExportAdapter {
         slot.pbo = null
         slot.framebuffer = null
         slot.texture = null
-        let error = null
+        let error = NO_ERROR
         try {
             this._deleteFence(slot)
         } catch (fenceError) {
@@ -537,7 +539,7 @@ export class WebGL2FrameExportAdapter {
         const displayP3Program = this._displayP3Program
         this._program = null
         this._displayP3Program = null
-        let error = null
+        let error = NO_ERROR
         for (const entry of [program, displayP3Program]) {
             if (!entry) continue
             try {

@@ -105,7 +105,9 @@ export async function mergeIntoEnums(source, mergeEnumsFn) {
 
 /** Create an isolated mutable/frozen enum store initialized from a base tree. */
 export function createIsolatedEnumStore(baseTree = null) {
-  const mutable = baseTree ? deepClone(baseTree) : {}
+  const mutable = baseTree && typeof baseTree === 'object' && !Array.isArray(baseTree)
+    ? deepClone(baseTree)
+    : {}
   const frozen = deepFreezeEnumTree(deepClone(mutable))
   return { mutable, frozen }
 }

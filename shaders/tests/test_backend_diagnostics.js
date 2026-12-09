@@ -819,3 +819,28 @@ test('GAP-321: toDiagnostic stringifies null-prototype objects, symbols, throwin
         assert.equal(d.detail, expected)
     }
 })
+
+test('ShaderDiagnostic safely formats null-prototype, symbol, and unformattable detail values', () => {
+    const nullProto = Object.create(null)
+    const dNullProto = new ShaderDiagnostic({ code: 'ERR', backend: 'webgl2', stage: 'compile', detail: nullProto })
+    assert.equal(dNullProto.detail, '[object Object]')
+    assert.equal(dNullProto.message, '[object Object]')
+
+    const dSym = new ShaderDiagnostic({ code: 'ERR', backend: 'webgpu', stage: 'compile', detail: Symbol('detail-sym') })
+    assert.equal(dSym.detail, 'Symbol(detail-sym)')
+    assert.equal(dSym.message, 'Symbol(detail-sym)')
+
+    const throwingToString = { toString() { throw new Error('toString boom') } }
+    const dThrowing = new ShaderDiagnostic({ code: 'ERR', backend: 'webgl2', stage: 'link', detail: throwingToString })
+    assert.equal(dThrowing.detail, '[object Object]')
+
+    const unformattable = {
+        toString() { throw new Error('toString boom') },
+        get [Symbol.toStringTag]() { throw new Error('tag boom') }
+    }
+    const dUnformattable = new ShaderDiagnostic({ code: 'ERR', backend: 'webgpu', stage: 'bind', detail: unformattable })
+    assert.equal(dUnformattable.detail, '[Unformattable error]')
+
+    assert.equal(new ShaderDiagnostic({ detail: null }).detail, '')
+    assert.equal(new ShaderDiagnostic({ detail: undefined }).detail, '')
+})
