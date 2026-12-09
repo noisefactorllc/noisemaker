@@ -489,6 +489,7 @@ function indentOf(whitespace) {
 /** A number as the migration writes it: at most six decimals, no exponent. */
 export function formatNumber(value) {
     if (!Number.isFinite(value)) throw new RangeError(`cannot write ${value}`)
+    if (Math.abs(value) >= 1e21) return BigInt(value).toString()
     let text = Math.abs(value) >= 1e15 ? value.toFixed(0) : value.toFixed(6)
     if (text.includes('.')) text = text.replace(/0+$/, '').replace(/\.$/, '')
     return text === '-0' ? '0' : text
@@ -562,11 +563,13 @@ const matmul3 = (a, b) => a.map(row => [0, 1, 2].map(c => row[0] * b[0][c] + row
 // ------------------------------------------------------- values and bindings
 
 const DESCRIPTORS = new Set(['Oscillator', 'Midi', 'Audio'])
+const OSC_KINDS = freezeTable({
+    sine: 0, tri: 1, saw: 2, sawInv: 3, square: 4, noise: 5, noise1d: 5, noise2d: 6
+})
 
 function oscKind(node) {
     const name = node?.type === 'Ident' ? node.name : node?.type === 'Member' ? node.path[node.path.length - 1] : null
-    const kinds = { sine: 0, tri: 1, saw: 2, sawInv: 3, square: 4, noise: 5, noise1d: 5, noise2d: 6 }
-    if (name in kinds) return kinds[name]
+    if (typeof name === 'string' && Object.hasOwn(OSC_KINDS, name)) return OSC_KINDS[name]
     if (node?.type === 'Number') return node.value
     return 0
 }
@@ -635,6 +638,7 @@ function entry(caseNumber, renderer, input, value, note) {
  * @returns {{source: string, report: object[]}}
  */
 export function migrateCamera(text) {
+    if (typeof text !== 'string') throw new TypeError('migrateCamera() takes the program text')
     const header = readHeader(text)
     const parseable = parseableText(text, header)
     const src = new Source(parseable)

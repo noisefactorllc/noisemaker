@@ -11,7 +11,7 @@ import { lex } from '../src/lang/lexer.js'
 import { parse } from '../src/lang/parser.js'
 import {
     ISOMETRIC_ROTATION, ISOMETRIC_ZOOM, MIGRATION_ENTRIES, MIGRATION_REVISION,
-    drawKeyEffectName, drawKeyParamName, formatEndpoint, migrate, writeMigrationDirective
+    drawKeyEffectName, drawKeyParamName, formatEndpoint, formatNumber, migrate, migrateCamera, writeMigrationDirective
 } from '../src/lang/migration.js'
 import * as langIndex from '../src/lang/index.js'
 import { evaluateOscillator } from '../src/runtime/pipeline.js'
@@ -1522,4 +1522,43 @@ test('migrate ignores Object.prototype effect names, rejects prototype rule name
     const protoViewMode = migrate('search synth, render\nnoise().pointsRender(viewMode: toString).write(o0)')
     assert.ok(protoViewMode.report.some(e => e.kind === 'unsupported' && e.input === 'viewMode'),
         JSON.stringify(protoViewMode.report))
+})
+
+test('formatNumber/formatEndpoint avoid exponent notation for >=1e21, oscKind isolates Object.prototype, and migrateCamera validates text', () => {
+    for (const value of [1e21, -1e21, 1.25e21, Number.MAX_VALUE, -Number.MAX_VALUE]) {
+        const numText = formatNumber(value)
+        const endText = formatEndpoint(value)
+        assert.ok(!/[eE]/.test(numText), `formatNumber(${value}) emitted exponent: ${numText}`)
+        assert.ok(!/[eE]/.test(endText), `formatEndpoint(${value}) emitted exponent: ${endText}`)
+        assert.equal(Number(numText), value, `formatNumber(${value}) must round-trip`)
+        assert.equal(Number(endText), value, `formatEndpoint(${value}) must round-trip`)
+    }
+    const tokens = lex(formatNumber(1e21)).map(t => [t.type, t.lexeme])
+    assert.deepEqual(tokens, [['NUMBER', '1000000000000000000000'], ['EOF', '']])
+
+    // oscKind must ignore Object.prototype keys so toString/constructor fall back to 0 (sine) like unknown names
+    const makeProgram = (typeName) => [
+        'search synth, render',
+        `noise().pointsRender(viewMode: perspective, fieldOfView: osc(type: ${typeName}, min: 0, max: 1, offset: 0.25)).write(o0)`,
+        'noise().pointsRender(viewMode: perspective, fieldOfView: 60).write(o1)',
+        'render(o0)'
+    ].join('\n')
+    const expected = migrateCamera(makeProgram('sine'))
+    const expectedCase3 = expected.report.find(e => e.case === 3)
+    assert.ok(expectedCase3, 'expected case 3 report entry for multi-renderer bound fieldOfView')
+    for (const protoKey of ['toString', 'constructor', 'valueOf']) {
+        const res = migrateCamera(makeProgram(protoKey))
+        const c3 = res.report.find(e => e.case === 3)
+        assert.equal(c3?.value, expectedCase3.value,
+            `oscKind('${protoKey}') should fall back to sine (0), matching case-3 time-0 fov ${expectedCase3.value}, got ${c3?.value}`)
+    }
+
+    // migrateCamera validates string input consistently with migrate()
+    for (const bad of [null, undefined, 123, {}]) {
+        assert.throws(
+            () => migrateCamera(bad),
+            { name: 'TypeError', message: /migrateCamera\(\) takes the program text/ },
+            `migrateCamera(${String(bad)}) should throw descriptive TypeError`
+        )
+    }
 })
