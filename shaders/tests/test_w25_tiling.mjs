@@ -1175,3 +1175,49 @@ test('evaluateSamplingRadius and computeProgramOverlap handle null options, empt
         5
     )
 })
+
+test('tiling-spec viewportCoversOutputs isolates Object.prototype keys and dimSpecsEqual handles cyclic specs', () => {
+    // Prototype output name on a screen-sized viewport must not resolve Object.prototype.toString
+    const protoRes = inferEffectTilingRestrictions({
+        textures: {},
+        passes: [{
+            program: 'p',
+            inputs: {},
+            outputs: { color: 'toString' },
+            viewport: { x: 0, y: 0, width: 'screen', height: 'screen' }
+        }]
+    })
+    assert.deepEqual(protoRes, { requiresNone: false, reasons: [] })
+
+    // Cyclic equal dimension specs must terminate without stack overflow and cover outputs
+    const a = {}
+    a.k = a
+    const b = {}
+    b.k = b
+    const cycEqualRes = inferEffectTilingRestrictions({
+        textures: { t: { width: a, height: 'screen' } },
+        passes: [{
+            program: 'p',
+            inputs: {},
+            outputs: { color: 't' },
+            viewport: { x: 0, y: 0, width: b, height: 'screen' }
+        }]
+    })
+    assert.deepEqual(cycEqualRes, { requiresNone: false, reasons: [] })
+
+    // Cyclic unequal dimension specs must terminate without stack overflow and report uncovered output
+    const c = { x: 1 }
+    c.k = c
+    const d = { x: 2 }
+    d.k = d
+    const cycDiffRes = inferEffectTilingRestrictions({
+        textures: { t: { width: c, height: 'screen' } },
+        passes: [{
+            program: 'p',
+            inputs: {},
+            outputs: { color: 't' },
+            viewport: { x: 0, y: 0, width: d, height: 'screen' }
+        }]
+    })
+    assert.equal(cycDiffRes.requiresNone, true)
+})

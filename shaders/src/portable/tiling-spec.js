@@ -315,15 +315,22 @@ function normalizePassesArray(def) {
     return []
 }
 
-function dimSpecsEqual(a, b) {
+function dimSpecsEqual(a, b, seen = new WeakMap()) {
     if (a === b) return true
     const norm = v => (v === 'full' || v === '100%') ? 'screen' : v
     if (norm(a) === norm(b)) return true
     if (!isRecord(a) || !isRecord(b)) return false
+    let paired = seen.get(a)
+    if (paired && paired.has(b)) return true
+    if (!paired) {
+        paired = new WeakSet()
+        seen.set(a, paired)
+    }
+    paired.add(b)
     const ka = Object.keys(a).filter(k => a[k] !== undefined).sort()
     const kb = Object.keys(b).filter(k => b[k] !== undefined).sort()
     if (ka.length !== kb.length) return false
-    return ka.every((k, i) => k === kb[i] && dimSpecsEqual(a[k], b[k]))
+    return ka.every((k, i) => k === kb[i] && dimSpecsEqual(a[k], b[k], seen))
 }
 
 function viewportCoversOutputs(pass, textures) {
@@ -342,8 +349,8 @@ function viewportCoversOutputs(pass, textures) {
     if (outputs.length === 0) return false
     return outputs.every(id => {
         if (typeof id !== 'string') return false
-        const spec = textures[id]
-        if (!spec) {
+        const spec = Object.hasOwn(textures, id) ? textures[id] : undefined
+        if (!isRecord(spec)) {
             return dimSpecsEqual(widthSpec, 'screen') && dimSpecsEqual(heightSpec, 'screen')
         }
         return dimSpecsEqual(spec.width, widthSpec) && dimSpecsEqual(spec.height, heightSpec)
