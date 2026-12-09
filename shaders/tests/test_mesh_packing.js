@@ -402,6 +402,77 @@ function assertSameFloats(actual, expected, label) {
   assert.strictEqual(cached.vertexCount, expected.vertexCount, 'cached glTF vertexCount')
 }
 
+// parseOBJ computes face normals for mixed-vn faces without overwriting explicit vn normals
+{
+  const mixedObj = [
+    'v 0 0 0', 'v 0 0 1', 'v 1 0 0',
+    'v 0 2 0', 'v 0 2 1', 'v 1 2 0',
+    'vn 0 1 0',
+    'f 1//1 2//1 3//1',
+    'f 4 5 6'
+  ].join('\n')
+  const geo = parseOBJ(mixedObj)
+  assert.strictEqual(geo.vertexCount, 6, 'mixed-vn OBJ has 6 vertices')
+  // Face 1 keeps explicit vn (0, 1, 0)
+  assertSameFloats(geo.normals.subarray(0, 9), new Float32Array([
+    0, 1, 0,
+    0, 1, 0,
+    0, 1, 0
+  ]), 'mixed-vn face 1 keeps explicit normal')
+  // Face 2 (v4=(0,2,0), v6=(1,2,0), v5=(0,2,1) after CCW reversal) has outward normal (0, -1, 0)
+  assertSameFloats(geo.normals.subarray(9, 18), new Float32Array([
+    0, -1, 0,
+    0, -1, 0,
+    0, -1, 0
+  ]), 'mixed-vn face 2 receives computed face normal')
+}
+
+// parseOBJ preserves true normals on small non-degenerate triangles (0.005 edge length)
+{
+  const smallObj = [
+    'v 0 0 0',
+    'v 0 0 0.005',
+    'v 0.005 0 0',
+    'f 1 2 3'
+  ].join('\n')
+  const geo = parseOBJ(smallObj)
+  assertSameFloats(geo.normals, new Float32Array([
+    0, -1, 0,
+    0, -1, 0,
+    0, -1, 0
+  ]), 'small 0.005 XZ triangle keeps computed (0, -1, 0) normal')
+}
+
+// parseOBJ normalizes non-unit vn vectors and falls back to computed face normals on zero/non-finite vn
+{
+  const nonUnitObj = [
+    'v 0 0 0', 'v 1 0 0', 'v 0 1 0',
+    'v 0 2 0', 'v 0 2 1', 'v 1 2 0',
+    'vn 3 0 4',
+    'vn 0 0 0',
+    'vn NaN 1 0',
+    'f 1//1 2//1 3//1',
+    'f 4//2 5//2 6//2',
+    'f 4//3 5//3 6//3'
+  ].join('\n')
+  const geo = parseOBJ(nonUnitObj)
+  for (let i = 0; i < 3; i++) {
+    assert.ok(Math.abs(geo.normals[i * 3] - 0.6) < 1e-6, 'non-unit vn x normalized to 0.6')
+    assert.ok(Math.abs(geo.normals[i * 3 + 1] - 0) < 1e-6, 'non-unit vn y normalized to 0')
+    assert.ok(Math.abs(geo.normals[i * 3 + 2] - 0.8) < 1e-6, 'non-unit vn z normalized to 0.8')
+  }
+  assertSameFloats(geo.normals.subarray(9, 18), new Float32Array([
+    0, -1, 0,
+    0, -1, 0,
+    0, -1, 0
+  ]), 'zero-length vn falls back to computed face normal')
+  assertSameFloats(geo.normals.subarray(18, 27), new Float32Array([
+    0, -1, 0,
+    0, -1, 0,
+    0, -1, 0
+  ]), 'non-finite vn falls back to computed face normal')
+}
+
 /** Encode an ArrayBuffer as the base64 data: URI a JSON glTF embeds. */
 function dataURI(buffer) {
   const bytes = new Uint8Array(buffer)

@@ -31,6 +31,8 @@ export function parseOBJ(objText) {
     const positions = []
     const normals = []
     const uvs = []
+    const hasExplicitNormal = []
+    let needsComputedNormals = false
 
     const lines = objText.split('\n')
 
@@ -53,11 +55,18 @@ export function parseOBJ(objText) {
             }
 
             case 'vn': {
-                // Vertex normal: vn x y z
-                const x = parseFloat(parts[1]) || 0
-                const y = parseFloat(parts[2]) || 0
-                const z = parseFloat(parts[3]) || 0
-                rawNormals.push([x, y, z])
+                // Vertex normal: vn x y z (normalize to unit length; null if zero or non-finite)
+                const x = parseFloat(parts[1])
+                const y = parseFloat(parts[2])
+                const z = parseFloat(parts[3])
+                if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+                    const len = Math.hypot(x, y, z)
+                    if (Number.isFinite(len) && len > 0) {
+                        rawNormals.push(len === 1 ? [x, y, z] : [x / len, y / len, z / len])
+                        break
+                    }
+                }
+                rawNormals.push(null)
                 break
             }
 
@@ -116,12 +125,16 @@ export function parseOBJ(objText) {
             positions.push(0, 0, 0)
         }
 
-        // Normal (optional, will be computed later if missing)
-        if (v.vnIdx >= 0 && v.vnIdx < rawNormals.length) {
-            normals.push(...rawNormals[v.vnIdx])
+        // Normal (optional, computed below when omitted or invalid)
+        const explicitNormal = (v.vnIdx >= 0 && v.vnIdx < rawNormals.length) ? rawNormals[v.vnIdx] : null
+        if (explicitNormal) {
+            normals.push(...explicitNormal)
+            hasExplicitNormal.push(true)
         } else {
-            // Placeholder - will compute face normals if needed
+            // Placeholder - will be replaced by computed face normals
             normals.push(0, 0, 1)
+            hasExplicitNormal.push(false)
+            needsComputedNormals = true
         }
 
         // UV (optional)
@@ -134,9 +147,9 @@ export function parseOBJ(objText) {
 
     const vertexCount = positions.length / 3
 
-    // If no normals were provided, compute face normals
-    if (rawNormals.length === 0 && vertexCount > 0) {
-        computeFaceNormals(positions, normals)
+    // Fill computed normals for any vertices lacking a valid explicit vn normal
+    if (needsComputedNormals && vertexCount > 0) {
+        computeFaceNormals(positions, normals, hasExplicitNormal)
     }
 
     const indices = new Uint32Array(vertexCount)
@@ -156,7 +169,8 @@ export function parseOBJ(objText) {
  * @param {number[]} positions - Flat array of xyz positions
  * @param {number[]} normals - Flat array to fill with normals (modified in place)
  */
-function computeFaceNormals(positions, normals) {
+function computeFaceNormals(positions, normals, hasExplicitNormal = null) {
+    const NORMAL_EPSILON = 1e-12
     const vertexCount = positions.length / 3
     const triangleCount = vertexCount / 3
 
@@ -182,8 +196,8 @@ function computeFaceNormals(positions, normals) {
         let nz = e1x * e2y - e1y * e2x
 
         // Normalize
-        const len = Math.sqrt(nx * nx + ny * ny + nz * nz)
-        if (len > 0.0001) {
+        const len = Math.hypot(nx, ny, nz)
+        if (Number.isFinite(len) && len > NORMAL_EPSILON) {
             nx /= len
             ny /= len
             nz /= len
@@ -226,8 +240,8 @@ function computeFaceNormals(positions, normals) {
 
     // Step 3: Normalize accumulated normals
     for (const acc of posToNormal.values()) {
-        const len = Math.sqrt(acc.nx * acc.nx + acc.ny * acc.ny + acc.nz * acc.nz)
-        if (len > 0.0001) {
+        const len = Math.hypot(acc.nx, acc.ny, acc.nz)
+        if (Number.isFinite(len) && len > NORMAL_EPSILON) {
             acc.nx /= len
             acc.ny /= len
             acc.nz /= len
@@ -238,8 +252,9 @@ function computeFaceNormals(positions, normals) {
         }
     }
 
-    // Step 4: Assign averaged normals to each vertex
+    // Step 4: Assign averaged normals to each vertex lacking a valid explicit normal
     for (let v = 0; v < vertexCount; v++) {
+        if (hasExplicitNormal && hasExplicitNormal[v]) continue
         const px = positions[v * 3]
         const py = positions[v * 3 + 1]
         const pz = positions[v * 3 + 2]
