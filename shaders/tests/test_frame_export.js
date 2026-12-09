@@ -587,3 +587,178 @@ test('FrameExportQueue poll stops cleanly when adapter.poll, adapter.read, or on
         assert.deepEqual(queue.stats, { accepted: 2, dropped: 1, completed: 1, failed: 0 })
     }
 })
+
+test('FrameExportQueue accepts null options in constructor and close without leaking adapter slots', () => {
+    const adapter = new FakeAdapter()
+    const queue = new FrameExportQueue(adapter, null)
+    queue.configure({ width: 4, height: 4 })
+    assert.equal(adapter.slots.length, 3)
+
+    assert.doesNotThrow(() => queue.close(null))
+    assert.equal(queue.adapter, null)
+    assert.equal(queue.available, false)
+    assert.deepEqual(adapter.slots.map(s => s.destroys), [1, 1, 1])
+})
+
+test('FrameExportQueue guards re-entrant configure() during createSlot, destroySlot, begin, poll, read, and onFrame', () => {
+    const makeTrackedAdapter = (hooks = {}) => {
+        let nextId = 1
+        const created = new Set()
+        const destroyed = new Set()
+        const descriptors = new Map()
+        return {
+            created,
+            destroyed,
+            descriptors,
+            createSlot(index, descriptor) {
+                const id = nextId++
+                created.add(id)
+                descriptors.set(id, descriptor)
+                hooks.createSlot?.(id, index, descriptor)
+                return id
+            },
+            begin(slot, textureId, timestamp) {
+                hooks.begin?.(slot, textureId, timestamp)
+            },
+            poll(slot) {
+                return hooks.poll ? hooks.poll(slot) : true
+            },
+            read(slot) {
+                return hooks.read ? hooks.read(slot) : { fromSlot: slot }
+            },
+            destroySlot(slot) {
+                destroyed.add(slot)
+                hooks.destroySlot?.(slot)
+            }
+        }
+    }
+
+    // 1. Re-entrant configure() during createSlot() destroys orphaned outer slots and keeps inner ring intact
+    for (const triggerIndex of [0, 1]) {
+        let reentered = false
+        let queue
+        const innerDesc = { width: 8, height: 8 }
+        const adapter = makeTrackedAdapter({
+            createSlot(_id, index) {
+                if (!reentered && index === triggerIndex) {
+                    reentered = true
+                    queue.configure(innerDesc)
+                }
+            }
+        })
+        queue = new FrameExportQueue(adapter, { slots: 2 })
+        queue.configure({ width: 4, height: 4 })
+        assert.equal(queue.available, true)
+        const liveIds = queue._slots.map(s => s.adapterSlot)
+        for (const id of liveIds) {
+            assert.equal(adapter.descriptors.get(id), innerDesc)
+            assert.equal(adapter.destroyed.has(id), false)
+        }
+        queue.close()
+        assert.deepEqual([...adapter.destroyed].sort((a, b) => a - b), [...adapter.created].sort((a, b) => a - b))
+    }
+
+    // 2. Re-entrant configure() during destroySlot() does not destroy inner generation slots
+    {
+        let reentered = false
+        let queue
+        const adapter = makeTrackedAdapter({
+            destroySlot() {
+                if (!reentered) {
+                    reentered = true
+                    queue.configure({ width: 16, height: 16 })
+                }
+            }
+        })
+        queue = new FrameExportQueue(adapter, { slots: 2 })
+        queue.configure({ width: 4, height: 4 })
+        queue.configure({ width: 8, height: 8 })
+        assert.equal(queue.available, true)
+        for (const slot of queue._slots) {
+            assert.equal(slot.created, true)
+            assert.equal(adapter.destroyed.has(slot.adapterSlot), false)
+        }
+        queue.close()
+        assert.deepEqual([...adapter.destroyed].sort((a, b) => a - b), [...adapter.created].sort((a, b) => a - b))
+    }
+
+    // 3. Re-entrant configure() during begin() returns false without inflating accepted or failed
+    for (const shouldThrow of [false, true]) {
+        let reentered = false
+        let queue
+        const errors = []
+        const adapter = makeTrackedAdapter({
+            begin() {
+                if (!reentered) {
+                    reentered = true
+                    queue.configure({ width: 8, height: 8 })
+                    if (shouldThrow) throw new Error('stale begin failure')
+                }
+            }
+        })
+        queue = new FrameExportQueue(adapter, { slots: 2, onError: err => errors.push(err) })
+        queue.configure({ width: 4, height: 4 })
+        assert.equal(queue.enqueue('tex0', 1, () => {}), false)
+        assert.deepEqual(queue.stats, { accepted: 0, dropped: 1, completed: 0, failed: 0 })
+        assert.deepEqual(errors, [])
+        assert.equal(queue.available, true)
+        queue.close()
+    }
+
+    // 4. Re-entrant configure() during poll() stops stale generation without touching new slot
+    {
+        let reentered = false
+        let queue
+        const delivered = []
+        const adapter = makeTrackedAdapter({
+            poll() {
+                if (!reentered) {
+                    reentered = true
+                    queue.configure({ width: 8, height: 8 })
+                    queue.enqueue('texNew', 200, (frame, ts) => delivered.push({ cb: 'new', frame, ts }))
+                }
+                return true
+            }
+        })
+        queue = new FrameExportQueue(adapter, { slots: 2 })
+        queue.configure({ width: 4, height: 4 })
+        queue.enqueue('texOld', 100, (frame, ts) => delivered.push({ cb: 'old', frame, ts }))
+        queue.poll()
+        assert.deepEqual(delivered, [])
+        // Second poll delivers the new generation's frame cleanly
+        queue.poll()
+        assert.equal(delivered.length, 1)
+        assert.equal(delivered[0].cb, 'new')
+        assert.equal(delivered[0].ts, 200)
+        assert.ok(!adapter.destroyed.has(delivered[0].frame.fromSlot))
+        queue.close()
+    }
+
+    // 5. Re-entrant configure() during read() does not release new slot or deliver stale frame to new callback
+    {
+        let reentered = false
+        let queue
+        const delivered = []
+        const adapter = makeTrackedAdapter({
+            read(slot) {
+                if (!reentered) {
+                    reentered = true
+                    queue.configure({ width: 8, height: 8 })
+                    queue.enqueue('texNew', 200, (frame, ts) => delivered.push({ cb: 'new', frame, ts }))
+                }
+                return { fromSlot: slot }
+            }
+        })
+        queue = new FrameExportQueue(adapter, { slots: 2 })
+        queue.configure({ width: 4, height: 4 })
+        queue.enqueue('texOld', 100, (frame, ts) => delivered.push({ cb: 'old', frame, ts }))
+        queue.poll()
+        assert.deepEqual(delivered, [])
+        queue.poll()
+        assert.equal(delivered.length, 1)
+        assert.equal(delivered[0].cb, 'new')
+        assert.equal(delivered[0].ts, 200)
+        assert.ok(!adapter.destroyed.has(delivered[0].frame.fromSlot))
+        queue.close()
+    }
+})

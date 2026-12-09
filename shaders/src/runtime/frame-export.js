@@ -10,8 +10,10 @@ function validateAdapter(adapter) {
 }
 
 export class FrameExportQueue {
-    constructor(adapter, { slots = 3, onError } = {}) {
+    constructor(adapter, options = {}) {
         validateAdapter(adapter)
+        const opts = options && typeof options === 'object' ? options : {}
+        const { slots = 3, onError } = opts
         if (!Number.isInteger(slots) || slots < 2 || slots > 8) {
             throw new RangeError('Frame export slots must be an integer from 2 through 8')
         }
@@ -33,6 +35,7 @@ export class FrameExportQueue {
         this._configured = false
         this._closed = false
         this._backendLost = false
+        this._generation = 0
         this.stats = { accepted: 0, dropped: 0, completed: 0, failed: 0 }
     }
 
@@ -48,19 +51,24 @@ export class FrameExportQueue {
     configure(descriptor) {
         if (this._closed) return
 
-        const destroyError = this._destroySlots()
-        this._configured = false
-        if (destroyError) throw destroyError
-        if (this._closed) return
-
+        const gen = ++this._generation
         const adapter = this.adapter
+        this._configured = false
+        const destroyError = this._destroySlots(adapter, gen)
+        if (destroyError) throw destroyError
+        if (this._closed || this._generation !== gen) return
+
         try {
             for (let i = 0; i < this._slots.length; i++) {
                 const record = this._slots[i]
                 const adapterSlot = adapter.createSlot(i, descriptor)
-                if (this._closed) {
+                if (this._closed || this._generation !== gen) {
                     if (!this._backendLost) {
-                        adapter.destroySlot(adapterSlot)
+                        try {
+                            adapter.destroySlot(adapterSlot)
+                        } catch (cleanupError) {
+                            this._report(cleanupError)
+                        }
                     }
                     return
                 }
@@ -68,12 +76,13 @@ export class FrameExportQueue {
                 record.created = true
             }
         } catch (error) {
-            if (!this._closed) {
-                const cleanupError = this._destroySlots()
+            if (!this._closed && this._generation === gen) {
+                const cleanupError = this._destroySlots(adapter, gen)
                 if (cleanupError) this._report(cleanupError)
             }
             throw error
         }
+        if (this._closed || this._generation !== gen) return
         this._configured = true
     }
 
@@ -98,6 +107,7 @@ export class FrameExportQueue {
             return false
         }
 
+        const gen = this._generation
         record.pending = true
         record.textureId = textureId
         record.timestamp = timestamp
@@ -106,13 +116,13 @@ export class FrameExportQueue {
         try {
             this.adapter.begin(record.adapterSlot, textureId, timestamp)
         } catch (error) {
-            if (this._closed) return false
+            if (this._closed || this._generation !== gen) return false
             this._release(record)
             this.stats.failed++
             this._report(error)
             return false
         }
-        if (this._closed || !this._configured) return false
+        if (this._closed || !this._configured || this._generation !== gen) return false
 
         this.stats.accepted++
         return true
@@ -121,6 +131,7 @@ export class FrameExportQueue {
     poll() {
         if (!this._configured || this._closed) return
 
+        const gen = this._generation
         const adapter = this.adapter
         for (let i = 0; i < this._slots.length; i++) {
             const record = this._slots[i]
@@ -132,19 +143,19 @@ export class FrameExportQueue {
             let context
             try {
                 const ready = adapter.poll(record.adapterSlot)
-                if (this._closed) return
+                if (this._closed || this._generation !== gen) return
                 if (ready === false) continue
                 if (ready !== true) {
                     throw new TypeError('Frame export adapter poll must return a boolean')
                 }
 
                 frame = adapter.read(record.adapterSlot)
-                if (this._closed) return
+                if (this._closed || this._generation !== gen) return
                 timestamp = record.timestamp
                 onFrame = record.onFrame
                 context = record.context
             } catch (error) {
-                if (this._closed) return
+                if (this._closed || this._generation !== gen) return
                 this._release(record)
                 this.stats.failed++
                 this._report(error)
@@ -159,23 +170,26 @@ export class FrameExportQueue {
                 this.stats.failed++
                 this._report(error)
             }
-            if (this._closed) return
+            if (this._closed || this._generation !== gen) return
         }
     }
 
     close(options = {}) {
         if (this._closed) return
 
+        const opts = options && typeof options === 'object' ? options : {}
         this._closed = true
-        this._backendLost = options.backendLost === true
+        this._generation++
+        this._backendLost = opts.backendLost === true
         this._configured = false
+        const adapter = this.adapter
+        this.adapter = null
         let destroyError
         if (this._backendLost) {
             this._abandonSlots()
         } else {
-            destroyError = this._destroySlots()
+            destroyError = this._destroySlots(adapter)
         }
-        this.adapter = null
         if (destroyError) throw destroyError
     }
 
@@ -192,10 +206,11 @@ export class FrameExportQueue {
         this._release(record)
     }
 
-    _destroySlots() {
+    _destroySlots(adapter = this.adapter, expectedGen = undefined) {
         let firstError
 
         for (let i = 0; i < this._slots.length; i++) {
+            if (expectedGen !== undefined && this._generation !== expectedGen) break
             const record = this._slots[i]
             if (!record.created) continue
 
@@ -204,7 +219,7 @@ export class FrameExportQueue {
             record.adapterSlot = null
             this._drop(record)
             try {
-                this.adapter.destroySlot(adapterSlot)
+                adapter.destroySlot(adapterSlot)
             } catch (error) {
                 if (!firstError) firstError = error
             }
