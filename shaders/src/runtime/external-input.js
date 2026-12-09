@@ -1635,9 +1635,17 @@ export class AudioInputManager {
         const selected = requirements?.selected ?? []
         const enumerated = await this._enumerateInputDevices()
         if (token !== this._syncToken) return []
-        const inventory = enumerated ?? []
+        const inventory = enumerated ? [...enumerated] : []
+        // Retain the active browser-selected capture when its deviceId was
+        // filtered out of enumeration (e.g. Chrome's 'default' pseudo-device)
+        // and no enumerated device shares its label.
+        if (enumerated !== null && this._deviceId && this._deviceName &&
+            this._captures.has(this._deviceId) &&
+            !inventory.some(device => device.id === this._deviceId || device.name === this._deviceName)) {
+            inventory.push({ id: this._deviceId, name: this._deviceName })
+        }
         if (this._audioState) {
-            this._audioState.setDeviceInventory(enumerated)
+            this._audioState.setDeviceInventory(enumerated === null ? null : inventory)
         }
         const unmet = []
         const wanted = new Map()

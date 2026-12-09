@@ -1523,6 +1523,77 @@ await asyncTest('AudioInputManager does not emit channel shortfall for an ambigu
     })
 })
 
+await asyncTest('AudioInputManager resolves browser-selected pseudo-device capture by name when unique', async () => {
+    const audioState = new AudioState()
+    let selected = [
+        { id: null, name: 'Default - Mic', channel: 1, needsRaw: false }
+    ]
+    const manager = new AudioInputManager({
+        setAudioState: () => audioState,
+        pipeline: {
+            getAudioInputRequirements: () => ({
+                needsLegacy: true,
+                needsLegacyRaw: false,
+                selected
+            })
+        }
+    })
+    let devices = [
+        { kind: 'audioinput', deviceId: 'default', label: 'Default - Mic' },
+        { kind: 'audioinput', deviceId: 'dev-1', label: 'Mic' }
+    ]
+    let getUserMediaCalls = 0
+    const warnings = []
+    await withAudioManagerEnvironment({
+        warnings,
+        enumerateDevices: async () => devices,
+        getUserMedia: async () => {
+            getUserMediaCalls++
+            const track = {
+                label: 'Default - Mic',
+                getSettings: () => ({ deviceId: 'default', channelCount: 1 }),
+                stop: () => {}
+            }
+            return { getAudioTracks: () => [track], getTracks: () => [track] }
+        }
+    }, async ({ rafCallbacks }) => {
+        assertEqual(await manager.enable(), true, 'manager should enable with Chrome default pseudo-device capture')
+        tick(rafCallbacks)
+        audioState.setChannelValues('default', 1, { low: 0.75, mid: 0.4, high: 0.2, vol: 0.5 })
+
+        assertEqual(getUserMediaCalls, 1, 'pseudo-device default capture must not open a redundant stream')
+        assertEqual(warnings.length, 0, 'unique browser-selected pseudo-device name must not emit unmet warnings')
+        assert(audioState.getDeviceChannelState({ name: 'Default - Mic', channel: 1 }),
+            'AudioState name lookup must resolve browser-selected pseudo-device capture')
+        assertApprox(
+            evaluateAudio({ type: 'Audio', band: 0, min: 0.2, max: 1, name: 'Default - Mic', channel: 1 }, audioState),
+            0.8, 0.0001, 'evaluateAudio must read live channel values from pseudo-device capture'
+        )
+
+        // Channel shortfall still warns against the pseudo-device capture.
+        selected = [{ id: null, name: 'Default - Mic', channel: 2, needsRaw: false }]
+        await manager._syncCaptures()
+        assert(warnings.some(message => message.includes('Default - Mic channel 2 (captured device only exposes 1 channel(s))')),
+            'pseudo-device capture must still report channel shortfall')
+
+        // Duplicate physical devices sharing the label stay ambiguous and inert.
+        warnings.length = 0
+        selected = [{ id: null, name: 'Default - Mic', channel: 1, needsRaw: false }]
+        devices = [
+            { kind: 'audioinput', deviceId: 'default', label: 'Default - Mic' },
+            { kind: 'audioinput', deviceId: 'dev-1', label: 'Default - Mic' },
+            { kind: 'audioinput', deviceId: 'dev-2', label: 'Default - Mic' }
+        ]
+        await manager._syncCaptures()
+        assert(warnings.some(message => message.includes('Default - Mic channel 1 (name matches multiple devices)')),
+            'duplicate enumerated devices sharing the default capture label must stay ambiguous')
+        assertEqual(audioState.getDeviceChannelState({ name: 'Default - Mic', channel: 1 }), null,
+            'ambiguous name must stay inert even when default pseudo-device capture shares the label')
+
+        manager.disable()
+    })
+})
+
 await asyncTest('AudioInputManager warns when an already-captured device lacks the requested channel', async () => {
     const audioState = new AudioState()
     // Every fixture capture exposes 2 channels, so channel-3 requirements
