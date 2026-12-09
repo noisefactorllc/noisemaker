@@ -329,11 +329,17 @@ const edgeCorners = [
 /**
  * Linearly interpolate position on an edge between two corners based on field values and threshold.
  */
+function edgeInterpolationT(v1, v2, threshold) {
+  if (!Number.isFinite(v1) || !Number.isFinite(v2)) return 0.5
+  const diff = v2 - v1
+  if (!Number.isFinite(diff) || Math.abs(diff) < 1e-10) return 0.5
+  const t = (threshold - v1) / diff
+  if (!Number.isFinite(t)) return 0.5
+  return Math.min(Math.max(t, 0), 1)
+}
+
 function interpolateVertex(p1, p2, v1, v2, threshold) {
-  if (Math.abs(v1 - v2) < 1e-10) {
-    return [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5, (p1[2] + p2[2]) * 0.5]
-  }
-  const t = (threshold - v1) / (v2 - v1)
+  const t = edgeInterpolationT(v1, v2, threshold)
   return [
     p1[0] + t * (p2[0] - p1[0]),
     p1[1] + t * (p2[1] - p1[1]),
@@ -365,8 +371,11 @@ function computeGradient(field, x, y, z, xRes, yRes, zRes) {
  * Normalize a 3D vector in place and return it, or null when degenerate.
  */
 function normalize(v) {
+  if (!Number.isFinite(v[0]) || !Number.isFinite(v[1]) || !Number.isFinite(v[2])) {
+    return null
+  }
   const len = Math.hypot(v[0], v[1], v[2])
-  if (len > 1e-10) {
+  if (Number.isFinite(len) && len > 1e-10) {
     v[0] /= len
     v[1] /= len
     v[2] /= len
@@ -386,6 +395,24 @@ function normalize(v) {
  * @returns {Geometry} The extracted triangle mesh
  */
 export function marchingCubes(field, xRes, yRes, zRes, threshold) {
+  if (field == null || typeof field !== 'object' || typeof field.length !== 'number') {
+    throw new TypeError('marchingCubes field must be an array-like scalar buffer')
+  }
+  if (
+    !Number.isSafeInteger(xRes) || xRes < 2 ||
+    !Number.isSafeInteger(yRes) || yRes < 2 ||
+    !Number.isSafeInteger(zRes) || zRes < 2
+  ) {
+    throw new RangeError(`marchingCubes dimensions must be finite integers >= 2, got ${xRes}x${yRes}x${zRes}`)
+  }
+  const expectedLength = xRes * yRes * zRes
+  if (!Number.isSafeInteger(expectedLength) || field.length < expectedLength) {
+    throw new RangeError(`marchingCubes field length ${field.length} is smaller than required ${expectedLength} (${xRes}x${yRes}x${zRes})`)
+  }
+  if (typeof threshold !== 'number' || !Number.isFinite(threshold)) {
+    throw new RangeError(`marchingCubes threshold must be a finite number, got ${threshold}`)
+  }
+
   const positions = []
   const normals = []
   const indices = []
@@ -447,9 +474,7 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
             const g0 = computeGradient(field, x + co0[0], y + co0[1], z + co0[2], xRes, yRes, zRes)
             const g1 = computeGradient(field, x + co1[0], y + co1[1], z + co1[2], xRes, yRes, zRes)
 
-            const t = Math.abs(cornerValues[c1] - cornerValues[c0]) < 1e-10
-              ? 0.5
-              : (threshold - cornerValues[c0]) / (cornerValues[c1] - cornerValues[c0])
+            const t = edgeInterpolationT(cornerValues[c0], cornerValues[c1], threshold)
 
             edgeNormals[e] = normalize([
               g0[0] + t * (g1[0] - g0[0]),

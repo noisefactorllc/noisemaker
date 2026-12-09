@@ -164,4 +164,47 @@ import { marchingCubes } from '../src/geometry/procedural.js'
   }
 }
 
+// Validation of field buffer, dimensions, threshold, and non-finite scalar values (GAP-254)
+{
+  const validField = new Float32Array(8).fill(1)
+  assert.throws(() => marchingCubes(null, 2, 2, 2, 0), TypeError, 'null field rejected')
+  assert.throws(() => marchingCubes(undefined, 2, 2, 2, 0), TypeError, 'undefined field rejected')
+  assert.throws(() => marchingCubes(new Float32Array([-1]), 2, 2, 2, 0), RangeError, 'truncated field rejected')
+
+  for (const badRes of [0, 1, -2, 2.5, NaN, Infinity, -Infinity]) {
+    assert.throws(() => marchingCubes(validField, badRes, 2, 2, 0), RangeError, `xRes=${badRes} rejected`)
+    assert.throws(() => marchingCubes(validField, 2, badRes, 2, 0), RangeError, `yRes=${badRes} rejected`)
+    assert.throws(() => marchingCubes(validField, 2, 2, badRes, 0), RangeError, `zRes=${badRes} rejected`)
+  }
+  for (const badThreshold of [NaN, Infinity, -Infinity, '0', null]) {
+    assert.throws(() => marchingCubes(validField, 2, 2, 2, badThreshold), RangeError, `threshold=${badThreshold} rejected`)
+  }
+
+  // Non-finite scalar values (-Infinity beside +Infinity) must never emit NaN/Infinity positions or normals
+  const infField = new Float32Array(8).fill(Infinity)
+  infField[0] = -Infinity
+  const geoInf = marchingCubes(infField, 2, 2, 2, 0)
+  assert.ok(geoInf.vertexCount > 0, 'infinite field emits geometry')
+  for (let i = 0; i < geoInf.positions.length; i++) {
+    assert.ok(Number.isFinite(geoInf.positions[i]), `geoInf.positions[${i}] must be finite`)
+  }
+  for (let i = 0; i < geoInf.normals.length; i++) {
+    assert.ok(Number.isFinite(geoInf.normals[i]), `geoInf.normals[${i}] must be finite`)
+  }
+  for (let i = 0; i < geoInf.vertexCount; i++) {
+    const len = Math.hypot(geoInf.normals[i * 3], geoInf.normals[i * 3 + 1], geoInf.normals[i * 3 + 2])
+    assert.ok(Math.abs(len - 1) < 1e-5, `geoInf normal ${i} must be unit length, got ${len}`)
+  }
+
+  // Mixed NaN and finite scalar values must also produce strictly finite output
+  const nanField = new Float32Array([-1, 1, NaN, 1, 1, 1, 1, 1])
+  const geoNan = marchingCubes(nanField, 2, 2, 2, 0)
+  for (let i = 0; i < geoNan.positions.length; i++) {
+    assert.ok(Number.isFinite(geoNan.positions[i]), `geoNan.positions[${i}] must be finite`)
+  }
+  for (let i = 0; i < geoNan.normals.length; i++) {
+    assert.ok(Number.isFinite(geoNan.normals[i]), `geoNan.normals[${i}] must be finite`)
+  }
+}
+
 console.log('Procedural geometry tests passed')
