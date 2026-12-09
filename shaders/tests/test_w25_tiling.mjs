@@ -789,6 +789,20 @@ test('computeProgramOverlap tracks scene() surface, environment, and volume read
     assert.ok(missingAst.blockers.length > 0)
 })
 
+test('computeProgramOverlap fails closed when a scene reads a feedback-produced surface', () => {
+    // The producer here reads o0 before the program writes it (previous-frame
+    // feedback); the scene then maps that surface across the whole mesh, so
+    // the report names both causes.
+    const feedbackScene = computeProgramOverlap(
+        'search synth, mixer\nnoise().blendMode(blendTex: o0).write(o0)\nscene(mesh("sphere").material(surface(o0))).write(o1)\nrender(o1)')
+    assert.equal(feedbackScene.canTile, false)
+    assert.equal(feedbackScene.overlap, null)
+    assert.ok(feedbackScene.blockers.some(b => /reads surface 'o0' before it is written in the current frame/.test(b.reason)),
+        JSON.stringify(feedbackScene.blockers))
+    assert.ok(feedbackScene.blockers.some(b => /scene material surface\(o0\) samples full-frame 2D surface/.test(b.reason)),
+        JSON.stringify(feedbackScene.blockers))
+})
+
 test('computeProgramOverlap and evaluateSamplingRadius scale osc(), midi(), audio(), and nested automation bounds onto spec ranges', () => {
     // Compiled osc(), midi(), audio(), let-bound, inverted, and nested descriptors on blur (radiusX 0..50) and bloom (radius 1..128)
     const programCases = [

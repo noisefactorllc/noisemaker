@@ -342,6 +342,63 @@ try {
         }
     }
 
+    // scene() tiling: the reporter must match what tiled rendering does. A
+    // solid-color scene reads nothing from the 2D pipeline, so its tile
+    // matches the full-frame crop bit for bit and stays tileable. A scene
+    // whose material or environment samples surface(oN) maps the tile-cropped
+    // texture across the whole mesh or skybox, so the tile diverges and
+    // computeProgramOverlap() must fail closed.
+    const SCENE_CASES = [
+        {
+            name: 'scene_solid_control',
+            dsl: 'search synth\nscene(mesh("sphere").material(solid(color: [0.2, 0.4, 0.8]))).write(o1)\nrender(o1)',
+            canTile: true,
+        },
+        {
+            name: 'scene_surface_read',
+            dsl: 'search synth\nnoise().write(o0)\nscene(mesh("sphere").material(surface(o0))).write(o1)\nrender(o1)',
+            canTile: false,
+        },
+        {
+            name: 'scene_environment_read',
+            dsl: 'search synth\nnoise().write(o0)\nscene(environment(o0), mesh("sphere").material(solid(color: [1, 1, 1]).pbr(metallic: 1, roughness: 0))).write(o1)\nrender(o1)',
+            canTile: false,
+        },
+        {
+            name: 'scene_group_surface_read',
+            dsl: 'search synth\nnoise().write(o0)\nscene(group(mesh("sphere").material(surface(o0)), mesh("box").material(solid(color: [0.5, 0.5, 0.5])))).write(o1)\nrender(o1)',
+            canTile: false,
+        },
+    ]
+    for (const [preferWebGPU, label] of [[false, 'WebGL2'], [true, 'WebGPU']]) {
+        for (const c of SCENE_CASES) {
+            try {
+                const full = await install(preferWebGPU, FULL, FULL)
+                const ov = await full.page.evaluate(dsl => window.computeProgramOverlap(dsl, { renderScale: 1 }), c.dsl)
+                assert.equal(ov.canTile, c.canTile, `${label}/${c.name}: expected canTile=${c.canTile}`)
+                assert.equal(await full.page.evaluate(d => window.renderDsl(d), c.dsl), label)
+                const fullImg = await capture(full.page)
+                assert.deepEqual(full.errors, [], `${label}: full ${c.name} browser errors`)
+                await full.page.close()
+
+                const tile = await install(preferWebGPU, TILE, TILE)
+                assert.equal(await tile.page.evaluate(({ d, region }) => window.renderDsl(d, region),
+                    { d: c.dsl, region: { offset: OFFSET, fullResolution: [FULL, FULL] } }), label)
+                const tileImg = await capture(tile.page)
+                assert.deepEqual(tile.errors, [], `${label}: tile ${c.name} browser errors`)
+                await tile.page.close()
+
+                const { max } = interiorMaxDiff(tileImg, cropFromBottomLeft(fullImg, OFFSET, TILE, TILE), 0)
+                const ok = c.canTile ? max <= TOL : max > TOL
+                results.push({ name: c.name, label, max, ok })
+                console.log(`${ok ? 'PASS' : 'FAIL'} ${label.padEnd(7)} ${c.name.padEnd(24)} canTile=${ov.canTile} tile-vs-crop maxDiff=${max}`)
+            } catch (err) {
+                results.push({ name: c.name, label, max: -1, ok: false })
+                console.log(`ERR  ${label.padEnd(7)} ${c.name.padEnd(24)} ${String(err.message || err).slice(0, 90).replace(/\s+/g, ' ')}`)
+            }
+        }
+    }
+
     // Required WGSL mutation control: ignoring tileOffset on WGSL must compile cleanly and fail WebGPU comparison.
     {
         const loadedNoise = readDefinitionJson(path.join(repoRoot, 'shaders/effects/synth/noise'), { catalog: true })
