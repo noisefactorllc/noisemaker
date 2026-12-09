@@ -20,6 +20,32 @@ function deepClone(obj, clones = new WeakMap()) {
         return obj
     }
     if (clones.has(obj)) return clones.get(obj)
+    if (obj instanceof Map) {
+        const cloned = new Map()
+        clones.set(obj, cloned)
+        for (const [k, v] of obj.entries()) {
+            cloned.set(deepClone(k, clones), deepClone(v, clones))
+        }
+        for (const key of Reflect.ownKeys(obj)) {
+            const descriptor = Object.getOwnPropertyDescriptor(obj, key)
+            if ('value' in descriptor) descriptor.value = deepClone(descriptor.value, clones)
+            Object.defineProperty(cloned, key, descriptor)
+        }
+        return cloned
+    }
+    if (obj instanceof Set) {
+        const cloned = new Set()
+        clones.set(obj, cloned)
+        for (const v of obj.values()) {
+            cloned.add(deepClone(v, clones))
+        }
+        for (const key of Reflect.ownKeys(obj)) {
+            const descriptor = Object.getOwnPropertyDescriptor(obj, key)
+            if ('value' in descriptor) descriptor.value = deepClone(descriptor.value, clones)
+            Object.defineProperty(cloned, key, descriptor)
+        }
+        return cloned
+    }
     const cloned = Array.isArray(obj) ? [] : {}
     clones.set(obj, cloned)
     // Keep private statement-order fields and their shared plan references.
@@ -332,6 +358,7 @@ function predictPassesAndOutputs(instance) {
  * @returns {object} Prediction with `issues` (hard problems) and informative fields
  */
 export function predictReplacement(resolvedName, spec, newArgs, oldInstance, options = {}) {
+    const safeOptions = (options && typeof options === 'object') ? options : {}
     const instance = getEffectInstance(resolvedName)
     const prediction = {
         effect: resolvedName,
@@ -360,7 +387,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
     const aliases = aliasMapFor(resolvedName)
     const accepted = collectAcceptedArgNames(spec, instance, aliases)
 
-    const provided = newArgs || {}
+    const provided = (newArgs && typeof newArgs === 'object') ? newArgs : {}
     const resolveAlias = (key) => (Object.hasOwn(aliases, key) ? aliases[key] : key)
     const providedCanonical = new Set(Object.keys(provided).map(resolveAlias))
     for (const key of Object.keys(provided)) {
@@ -442,7 +469,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
             }
         }
     }
-    prediction.backendSupport = predictBackendSupport(instance, resolvedName, options.manifest)
+    prediction.backendSupport = predictBackendSupport(instance, resolvedName, safeOptions.manifest)
 
     return prediction
 }
@@ -475,8 +502,12 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     if (!compiled?.plans) {
         return { success: false, error: 'Invalid compiled program: missing plans' }
     }
+    if (typeof newEffectName !== 'string' || newEffectName.trim() === '') {
+        return { success: false, error: 'Invalid replacement effect name: expected a non-empty string' }
+    }
 
-    const searchOrder = options.searchOrder || compiled.searchNamespaces || []
+    const safeOptions = (options && typeof options === 'object') ? options : {}
+    const searchOrder = safeOptions.searchOrder || compiled.searchNamespaces || []
 
     // Find the step to replace
     const location = findStepByIndex(compiled, stepIndex)
@@ -578,9 +609,9 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         newSpec,
         newArgs,
         getEffectInstance(oldEffectName),
-        options
+        safeOptions
     )
-    if (options.preflight === true && prediction.issues.length > 0) {
+    if (safeOptions.preflight === true && prediction.issues.length > 0) {
         const messages = prediction.issues.map(issue => issue.message)
         return {
             success: false,
@@ -607,7 +638,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     // Apply provided args, canonicalizing registered param aliases so expand()
     // and unparse() see canonical keys. Explicit canonical args win over aliases.
     const aliases = aliasMapFor(resolvedNewName)
-    const providedArgs = newArgs || {}
+    const providedArgs = (newArgs && typeof newArgs === 'object') ? newArgs : {}
     const roundArgValue = (value) => {
         if (typeof value === 'number' && !Number.isInteger(value)) {
             return Math.round(value * 1000) / 1000
@@ -628,8 +659,13 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     }
 
     // Ensure the namespace is in searchNamespaces so unparser can strip it
-    if (effectNamespace && !newProgram.searchNamespaces.includes(effectNamespace)) {
-        newProgram.searchNamespaces = [...newProgram.searchNamespaces, effectNamespace]
+    if (effectNamespace) {
+        const namespaces = Array.isArray(newProgram.searchNamespaces) ? newProgram.searchNamespaces : []
+        if (!namespaces.includes(effectNamespace)) {
+            newProgram.searchNamespaces = [...namespaces, effectNamespace]
+        } else if (!Array.isArray(newProgram.searchNamespaces)) {
+            newProgram.searchNamespaces = namespaces
+        }
     }
 
     // Rebuild the replaced step without stale compiler sidecar metadata from
@@ -691,7 +727,8 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
 export function listSteps(compiled, options = {}) {
     if (!compiled?.plans) return []
 
-    const searchOrder = options.searchOrder || compiled.searchNamespaces || []
+    const safeOptions = (options && typeof options === 'object') ? options : {}
+    const searchOrder = safeOptions.searchOrder || compiled.searchNamespaces || []
     const allowInlineStarters = !isLegacy1xProgram(compiled)
     const steps = []
 
@@ -751,7 +788,8 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
         return { success: false, error: 'Invalid compiled program: missing plans' }
     }
 
-    const searchOrder = options.searchOrder || compiled.searchNamespaces || []
+    const safeOptions = (options && typeof options === 'object') ? options : {}
+    const searchOrder = safeOptions.searchOrder || compiled.searchNamespaces || []
 
     const location = findStepByIndex(compiled, stepIndex)
     if (!location) {
@@ -785,7 +823,7 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
             ops[opName],
             {},
             oldInstance,
-            options
+            safeOptions
         )
         if (isStarter) {
             starters.push(opName)
@@ -794,7 +832,7 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
         }
     }
 
-    if (options.preflight === true) {
+    if (safeOptions.preflight === true) {
         // Opt-in: move candidates whose prediction found hard issues out of
         // the compatible list, with the reason attached.
         const blocked = []

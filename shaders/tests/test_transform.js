@@ -8,6 +8,7 @@ import { validate, registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerParamAliases } from '../src/lang/paramAliases.js'
 import { replaceEffect, listSteps, getCompatibleReplacements, predictReplacement } from '../src/lang/transform.js'
+import { bindingOf, pinParameter } from '../src/lang/seeding.js'
 import { unparse } from '../src/lang/unparser.js'
 import { expand } from '../src/runtime/expander.js'
 
@@ -1065,6 +1066,64 @@ test('replaceEffect - rejects unregistered Object.prototype names', () => {
         assertFalse(result.success, `replaceEffect must reject prototype name '${protoName}'`)
         assertTrue(result.error.includes('not found'), `Expected not-found error for '${protoName}', got: ${result.error}`)
     }
+})
+
+test('replaceEffect - preserves Map/Set structures for seeding.js, handles omitted searchNamespaces, and guards null options/names', () => {
+    // 1. Random let binding survives replaceEffect on another step: compiled.letSources and step.letBindings stay Maps
+    const compiled = compile('search synth, filter\nseed 7\nlet s = rand(1, 10)\nnoise(scale: s).blur(5).write(o0)')
+    assertTrue(compiled.letSources instanceof Map, 'precondition: compiled.letSources is a Map')
+    const steps = listSteps(compiled).filter(s => s.kind === 'effect')
+    const blurStep = steps.find(s => s.effectName === 'filter.blur')
+    assertTrue(Boolean(blurStep), 'precondition: blur step found')
+
+    const res = replaceEffect(compiled, blurStep.stepIndex, 'filter.bloom')
+    assertTrue(res.success, `replaceEffect should succeed: ${res.error}`)
+    assertTrue(res.program.letSources instanceof Map, 'replaceEffect must preserve compiled.letSources as a Map')
+    assertTrue(res.program.letSources !== compiled.letSources, 'replaceEffect must clone compiled.letSources, not alias it')
+    const bindingAfter = bindingOf(res.program, 0, 'scale')
+    assertTrue(bindingAfter && bindingAfter.kind === 'random' && bindingAfter.let === 's',
+        `bindingOf on untouched random-let step must still work after replaceEffect, got: ${JSON.stringify(bindingAfter)}`)
+    assertTrue(pinParameter(res.program, 0, 'scale') === true,
+        'pinParameter on untouched random-let step must succeed after replaceEffect')
+
+    // Verify Set cloning as well (preserve Set instance and contents without aliasing)
+    const setOrig = new Set(['a', 'b'])
+    compiled._testSet = setOrig
+    const resWithSet = replaceEffect(compiled, blurStep.stepIndex, 'filter.bloom')
+    delete compiled._testSet
+    assertTrue(resWithSet.success)
+    assertTrue(resWithSet.program._testSet instanceof Set, 'deepClone must preserve Set instances')
+    assertTrue(resWithSet.program._testSet !== setOrig, 'deepClone must clone Set instances without aliasing')
+    assertTrue(resWithSet.program._testSet.has('a') && resWithSet.program._testSet.has('b'))
+
+    // 2. Omitted searchNamespaces does not throw when adding replacement namespace
+    const noNS = {
+        plans: [{
+            chain: [
+                { op: 'synth.noise', temp: 0, args: {}, from: null },
+                { op: 'filter.blur', temp: 1, args: {}, from: 0 }
+            ]
+        }]
+    }
+    const noNsRes = replaceEffect(noNS, 1, 'filter.bloom')
+    assertTrue(noNsRes.success, `replaceEffect with omitted searchNamespaces should succeed: ${noNsRes.error}`)
+    assertTrue(Array.isArray(noNsRes.program.searchNamespaces) && noNsRes.program.searchNamespaces.includes('filter'),
+        'replaceEffect must initialize searchNamespaces when omitted')
+
+    // 3. Null options and non-string newEffectName handled cleanly
+    assertTrue(replaceEffect(compiled, blurStep.stepIndex, 'filter.bloom', {}, null).success,
+        'replaceEffect with null options must succeed')
+    for (const badName of [null, undefined, '', 123, {}]) {
+        const badRes = replaceEffect(compiled, blurStep.stepIndex, badName)
+        assertFalse(badRes.success, `replaceEffect with invalid newEffectName ${String(badName)} must fail cleanly`)
+        assertTrue(typeof badRes.error === 'string' && badRes.error.length > 0)
+    }
+    assertTrue(Array.isArray(listSteps(compiled, null)) && listSteps(compiled, null).length > 0,
+        'listSteps with null options must succeed')
+    assertTrue(getCompatibleReplacements(compiled, blurStep.stepIndex, null).success,
+        'getCompatibleReplacements with null options must succeed')
+    const pred = predictReplacement('filter.bloom', null, {}, null, null)
+    assertEqual(pred.effect, 'filter.bloom', 'predictReplacement with null options must succeed')
 })
 
 console.log('\nAll transform tests completed!')
