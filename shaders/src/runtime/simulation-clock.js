@@ -41,6 +41,7 @@ export function stepsPerLoop(loopDuration) {
  * @returns {number}
  */
 export function jumpLimit(n) {
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 1) return 1
     return Math.min(30, Math.ceil(n / 2))
 }
 
@@ -162,7 +163,8 @@ export class SimulationClock {
      *   loop time since the previous render, with the wrap counted as +1, and 0
      *   after a start or a seek.
      */
-    advance(t, { stopped = true } = {}) {
+    advance(t, options = {}) {
+        const { stopped = true } = options && typeof options === 'object' ? options : {}
         const result = { steps: [], start: false, discontinuity: false, seek: false, edit: false, deltaTime: 0 }
         if (!this._isUsableTime(t)) return result
         const edit = this._editPending
@@ -191,7 +193,8 @@ export class SimulationClock {
         const due = target - this._lastStep
         const deltaTime = sameTime ? 0 : (loops - this._loops) + (t - this._lastTime)
 
-        if (due > this.jumpLimit) {
+        if (!Number.isSafeInteger(target) || !Number.isSafeInteger(target + 1) || !Number.isSafeInteger(due) ||
+            due < 0 || due > this.jumpLimit || deltaTime < 0) {
             this._anchor(t)
             result.discontinuity = true
             result.steps.push(this._lastStep)
@@ -224,11 +227,14 @@ export class SimulationClock {
      * @returns {number}
      */
     stepTime(g) {
+        if (typeof g !== 'number' || !Number.isFinite(g)) return 0
         return (((g % this._n) + this._n) % this._n) / this._n
     }
 
     _isUsableTime(t) {
-        return typeof t === 'number' && Number.isFinite(t) && Number.isFinite(this._gridStep(t))
+        if (typeof t !== 'number' || !Number.isFinite(t)) return false
+        const step = this._gridStep(t)
+        return Number.isSafeInteger(step) && Number.isSafeInteger(step + 1) && Number.isSafeInteger(step - 1)
     }
 
     _gridStep(t) {

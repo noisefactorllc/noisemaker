@@ -285,6 +285,50 @@ test('advance() and seek() ignore non-finite timestamps without wedging the cloc
     assert.equal(cold.lastStep, 300)
 })
 
+test('jumpLimit() and stepTime() guard invalid and non-finite inputs', () => {
+    for (const bad of [NaN, Infinity, -Infinity, 0, -5, null, undefined]) {
+        assert.equal(jumpLimit(bad), 1, `jumpLimit(${String(bad)}) must fall back to 1`)
+    }
+    const clock = new SimulationClock(10)
+    for (const bad of [NaN, Infinity, -Infinity, null, undefined]) {
+        assert.equal(clock.stepTime(bad), 0, `stepTime(${String(bad)}) must fall back to 0`)
+    }
+})
+
+test('advance() normalizes null/non-object options, rejects unsafe >MAX_SAFE_INTEGER timestamps, and treats negative jumps as discontinuities', () => {
+    // null / non-object options normalize to { stopped: true } without TypeError
+    const clock = new SimulationClock(10)
+    const first = clock.advance(0.1, null)
+    assert.equal(first.start, true)
+    assert.deepEqual(first.steps, [60])
+    clock.markEdit()
+    const edited = clock.advance(0.1, null)
+    assert.equal(edited.edit, true)
+    assert.deepEqual(edited.steps, [61])
+    assert.deepEqual(clock.advance(0.1, 'invalid').steps, [])
+
+    // Timestamps whose grid step exceeds MAX_SAFE_INTEGER are rejected as unusable
+    const unsafeClock = new SimulationClock(10)
+    assert.equal(unsafeClock._isUsableTime(1e15), false)
+    assert.equal(unsafeClock._isUsableTime(-1e15), false)
+    assert.equal(unsafeClock._isUsableTime(Number.MAX_SAFE_INTEGER / 600), false)
+    const ignored = unsafeClock.advance(1e15)
+    assert.deepEqual(ignored, { steps: [], start: false, discontinuity: false, seek: false, edit: false, deltaTime: 0 })
+    assert.equal(unsafeClock.startPending, true)
+    assert.equal(unsafeClock.lastStep, null)
+    assert.equal(unsafeClock.nextStepTime(1e15), 0)
+
+    // Large negative jump must re-anchor as a discontinuity with deltaTime 0, never negative deltaTime
+    const negClock = new SimulationClock(10)
+    negClock.advance(0)
+    const jump = negClock.advance(-100)
+    assert.equal(jump.discontinuity, true)
+    assert.equal(jump.deltaTime, 0)
+    assert.deepEqual(jump.steps, [-60000])
+    assert.equal(negClock.stepsSinceStart, 1)
+    assert.equal(negClock.lastStep, -60000)
+})
+
 for (const { name, fn } of tests) {
     try {
         await fn()
