@@ -276,7 +276,7 @@ export function isValidNamespace(namespaceId) {
  * @returns {object|null} Tag definition or null if not found
  */
 export function getTagDefinition(tagId) {
-    return TAG_DEFINITIONS[tagId] || null
+    return Object.hasOwn(TAG_DEFINITIONS, tagId) ? TAG_DEFINITIONS[tagId] : null
 }
 
 /**

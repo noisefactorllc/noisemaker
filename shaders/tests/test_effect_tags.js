@@ -15,7 +15,7 @@
 import { readdirSync, existsSync, statSync } from 'fs'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { VALID_TAGS } from '../src/runtime/tags.js'
+import { VALID_TAGS, getTagDefinition } from '../src/runtime/tags.js'
 import { readCatalogMetadata } from '../../scripts/lib/portable-catalog.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -74,6 +74,19 @@ test('every defined tag is used by at least one effect (no dead tags)', () => {
             'TAG_DEFINITIONS contains tags no effect uses. Remove them from ' +
             'src/runtime/tags.js, or tag an effect:\n  ' + dead.join(', ')
         )
+    }
+})
+
+test('getTagDefinition returns null for unknown and Object.prototype keys', () => {
+    for (const key of ['toString', 'constructor', 'valueOf', '__proto__', 'nonexistent']) {
+        const def = getTagDefinition(key)
+        if (def !== null) {
+            throw new Error(`Expected getTagDefinition(${JSON.stringify(key)}) to return null, got ${typeof def}`)
+        }
+    }
+    const valid = getTagDefinition(VALID_TAGS[0])
+    if (!valid || typeof valid !== 'object') {
+        throw new Error(`Expected getTagDefinition(${JSON.stringify(VALID_TAGS[0])}) to return a tag object`)
     }
 })
 

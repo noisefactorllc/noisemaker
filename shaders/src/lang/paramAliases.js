@@ -32,8 +32,13 @@ export function withParamAliasRegistry(nextRegistry, fn) {
  * @param {Object<string, string>} aliases  { oldParamName: newParamName }
  */
 export function registerParamAliases(opName, aliases) {
-    if (!registry[opName]) {
-        registry[opName] = Object.create(null)
+    if (!Object.hasOwn(registry, opName)) {
+        Object.defineProperty(registry, opName, {
+            value: Object.create(null),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        })
     }
     Object.assign(registry[opName], aliases)
 }
@@ -45,7 +50,7 @@ export function registerParamAliases(opName, aliases) {
  * @returns {Object<string, string>} { oldName: newName } (empty when none)
  */
 export function getParamAliases(opName) {
-    const aliases = registry[opName]
+    const aliases = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
     return aliases ? { ...aliases } : {}
 }
 
@@ -64,17 +69,20 @@ export function getParamAliases(opName) {
  */
 export function resolveParamAliases(opName, kwargs) {
     const warnings = []
-    const aliases = registry[opName]
+    const aliases = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
     if (!aliases) return warnings
 
-    for (const oldName in aliases) {
-        if (!(oldName in kwargs)) continue
-
-        const newName = aliases[oldName]
+    for (const [oldName, newName] of Object.entries(aliases)) {
+        if (!Object.hasOwn(kwargs, oldName)) continue
 
         // If the new name is NOT already present, migrate the value.
-        if (!(newName in kwargs)) {
-            kwargs[newName] = kwargs[oldName]
+        if (!Object.hasOwn(kwargs, newName)) {
+            Object.defineProperty(kwargs, newName, {
+                value: kwargs[oldName],
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            })
         }
 
         // Always remove the old key.

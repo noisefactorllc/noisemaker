@@ -2,6 +2,17 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { CanvasRenderer, compile, registerStarterOps, predictReplacement, replaceEffect, listSteps } from '../src/index.js'
 import { ops } from '../src/lang/ops.js'
+import {
+    withParamAliasRegistry,
+    registerParamAliases,
+    getParamAliases,
+    resolveParamAliases,
+} from '../src/lang/paramAliases.js'
+import {
+    withEffectAliasRegistry,
+    registerEffectAlias,
+    checkEffectAlias,
+} from '../src/lang/effectAliases.js'
 import noise from '../effects/synth/noise/definition.js'
 import blendMode from '../effects/mixer/blendMode/definition.js'
 import lighting from '../effects/filter/lighting/definition.js'
@@ -112,4 +123,56 @@ test('renamed input-texture parameters resolve legacy aliases with S007 until 20
         assert.deepEqual(aliased.plans[1].chain[stepIdx].args, canonical.plans[1].chain[stepIdx].args)
         assert.equal(oldName in aliased.plans[1].chain[stepIdx].args, false)
     }
+})
+
+test('param and effect alias registries ignore Object.prototype keys and preserve migrated prototype-named targets', () => {
+    const plainParamReg = {}
+    withParamAliasRegistry(plainParamReg, () => {
+        for (const protoKey of ['toString', 'constructor', 'valueOf', '__proto__']) {
+            assert.deepEqual(getParamAliases(protoKey), {})
+            assert.deepEqual(resolveParamAliases(protoKey, { oldKey: 1 }), [])
+        }
+
+        // Registering under an Object.prototype op name on a plain registry must store an own alias map
+        // without mutating Object.prototype.toString.
+        registerParamAliases('toString', { oldKey: 'newKey' })
+        assert.equal(Object.hasOwn(plainParamReg, 'toString'), true)
+        assert.equal(Object.hasOwn(Object.prototype.toString, 'oldKey'), false)
+        assert.deepEqual(getParamAliases('toString'), { oldKey: 'newKey' })
+        const migratedProtoOp = { oldKey: 7 }
+        const protoOpWarnings = resolveParamAliases('toString', migratedProtoOp)
+        assert.equal(protoOpWarnings.length, 1)
+        assert.equal(migratedProtoOp.newKey, 7)
+        assert.equal(Object.hasOwn(migratedProtoOp, 'oldKey'), false)
+
+        // Migrating to a target matching an Object.prototype key must preserve the value as an own property.
+        registerParamAliases('test.op', { oldKey: 'toString' })
+        const kwargs = { oldKey: 42 }
+        const warnings = resolveParamAliases('test.op', kwargs)
+        assert.equal(warnings.length, 1)
+        assert.equal(Object.hasOwn(kwargs, 'toString'), true)
+        assert.equal(kwargs.toString, 42)
+        assert.equal(Object.hasOwn(kwargs, 'oldKey'), false)
+
+        // Inherited oldKey on kwargs must not trigger migration or deprecation warnings.
+        const proto = { oldKey: 99 }
+        const inheritedKwargs = Object.create(proto)
+        const inheritedWarnings = resolveParamAliases('test.op', inheritedKwargs)
+        assert.deepEqual(inheritedWarnings, [])
+        assert.deepEqual(Object.keys(inheritedKwargs), [])
+    })
+
+    const plainEffectReg = {}
+    withEffectAliasRegistry(plainEffectReg, () => {
+        for (const protoKey of ['toString', 'constructor', 'valueOf', '__proto__']) {
+            assert.equal(checkEffectAlias(protoKey), null)
+        }
+
+        registerEffectAlias('toString', 'replacement')
+        assert.equal(Object.hasOwn(plainEffectReg, 'toString'), true)
+        assert.equal(
+            checkEffectAlias('toString'),
+            "effect 'toString' is deprecated, use 'replacement' instead."
+        )
+    })
 })

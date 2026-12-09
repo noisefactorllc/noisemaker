@@ -30,7 +30,12 @@ export function withEffectAliasRegistry(nextRegistry, fn) {
  * @param {string} newName    Human-readable replacement name, e.g. 'adjust'
  */
 export function registerEffectAlias(oldOpName, newName) {
-    registry[oldOpName] = newName
+    Object.defineProperty(registry, oldOpName, {
+        value: newName,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
 }
 
 /**
@@ -40,7 +45,7 @@ export function registerEffectAlias(oldOpName, newName) {
  * @returns {string|null}  Deprecation warning string, or null if not deprecated
  */
 export function checkEffectAlias(opName) {
-    const newName = registry[opName]
+    const newName = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
     if (!newName) return null
     const oldName = opName.includes('.') ? opName.split('.').pop() : opName
     return `effect '${oldName}' is deprecated, use '${newName}' instead.`
