@@ -936,3 +936,69 @@ test('validateDeclaredIncludes rejects empty-stem dotfiles at any subdirectory d
         ],
     )
 })
+
+test('loadPortablePackage diagnoses non-object legacy passes and omitted pass.program without matching glsl/undefined.glsl', () => {
+    for (const badPass of [null, 42, 'main', []]) {
+        const result = loadPortablePackage({
+            'definition.json': JSON.stringify({ passes: [badPass] }),
+            'glsl/undefined.glsl': FRAGMENT,
+        })
+        assert.equal(result.profile, 'legacy')
+        refused(result, 'invalid-value', 'passes.0')
+    }
+
+    for (const badPass of [{}, { program: '' }, { program: '   ' }, { program: 123 }, { program: null }]) {
+        const result = loadPortablePackage({
+            'definition.json': JSON.stringify({ passes: [badPass] }),
+            'glsl/undefined.glsl': FRAGMENT,
+        })
+        assert.equal(result.profile, 'legacy')
+        refused(result, 'missing-field', 'passes.0.program')
+    }
+
+    const mixed = loadPortablePackage({
+        'definition.json': JSON.stringify({ passes: [{ program: 'main' }, null, {}] }),
+        'glsl/main.glsl': FRAGMENT,
+        'glsl/undefined.glsl': FRAGMENT,
+    })
+    assert.equal(mixed.profile, 'legacy')
+    assert.equal(mixed.definition, null)
+    assert.deepEqual(
+        mixed.diagnostics.map(entry => [entry.code, entry.path]),
+        [
+            ['invalid-value', 'passes.1'],
+            ['missing-field', 'passes.2.program'],
+        ],
+    )
+})
+
+test('readFileMap rejects arrays and diagnoses BigInt, Symbol, null-prototype, cyclic, and throwing Map keys without throwing', () => {
+    const arrayMap = readFileMap(['a'])
+    assert.equal(arrayMap.files, null)
+    assert.deepEqual(arrayMap.diagnostics.map(entry => entry.code), ['not-a-file-map'])
+
+    const arrayPkg = loadPortablePackage(['a'])
+    refused(arrayPkg, 'not-a-file-map')
+
+    const cyclic = {}
+    cyclic.self = cyclic
+    const throwingKey = {
+        toString() { throw new Error('toString boom') },
+        toJSON() { throw new Error('toJSON boom') },
+    }
+    const badKeys = [
+        1n,
+        Symbol('bad-path'),
+        Object.create(null),
+        cyclic,
+        throwingKey,
+    ]
+    for (const key of badKeys) {
+        const res = readFileMap(new Map([[key, 'x']]))
+        assert.equal(res.files, null)
+        assert.equal(res.diagnostics.length, 1)
+        assert.equal(res.diagnostics[0].code, 'invalid-path')
+        assert.equal(typeof res.diagnostics[0].path, 'string')
+        assert.equal(typeof res.diagnostics[0].message, 'string')
+    }
+})

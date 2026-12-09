@@ -109,6 +109,32 @@ function decodeText(bytes) {
     }
 }
 
+function safeString(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return typeof value
+        }
+    }
+}
+
+function formatPath(value) {
+    if (typeof value === 'string') return JSON.stringify(value)
+    try {
+        const json = JSON.stringify(value)
+        if (json !== undefined) return json
+    } catch {
+        // Fall back to safeString for BigInt, cyclic objects, or throwing toJSON.
+    }
+    return safeString(value)
+}
+
 /**
  * Read a file map into normal paths and bytes. Two paths that normalize to one,
  * or that differ only in case, are refused: one of them would overwrite the
@@ -121,7 +147,9 @@ function decodeText(bytes) {
  */
 export function readFileMap(files, options = {}) {
     const { copy = true } = options && typeof options === 'object' ? options : {}
-    const entries = files instanceof Map ? [...files] : (files && typeof files === 'object' ? Object.entries(files) : null)
+    const entries = files instanceof Map
+        ? [...files]
+        : (files && typeof files === 'object' && !Array.isArray(files) ? Object.entries(files) : null)
     if (!entries) return { files: null, diagnostics: [diagnostic('not-a-file-map', '', 'a package is a map of paths to file contents')] }
     const diagnostics = []
     const normal = new Map()
@@ -129,7 +157,7 @@ export function readFileMap(files, options = {}) {
     for (const [path, content] of entries) {
         const name = normalizePackagePath(path)
         if (name === null) {
-            diagnostics.push(diagnostic('invalid-path', String(path), `${JSON.stringify(path)} is not a relative path inside the package`))
+            diagnostics.push(diagnostic('invalid-path', safeString(path), `${formatPath(path)} is not a relative path inside the package`))
             continue
         }
         if (JUNK.test(name)) continue
@@ -317,7 +345,20 @@ export function loadPortablePackage(files, options = {}) {
             diagnostics.push(diagnostic('missing-stage', `shaders/${program}`, `glsl/${program}.vert needs glsl/${program}.frag`))
         }
     }
-    const programs = [...new Set(passes.map(pass => pass.program))]
+    const programSet = new Set()
+    for (let index = 0; index < passes.length; index++) {
+        const pass = passes[index]
+        if (!pass || typeof pass !== 'object' || Array.isArray(pass)) {
+            diagnostics.push(diagnostic('invalid-value', `passes.${index}`, `passes.${index} must be a pass object`))
+            continue
+        }
+        if (typeof pass.program !== 'string' || pass.program.trim().length === 0) {
+            diagnostics.push(diagnostic('missing-field', `passes.${index}.program`, `passes.${index}.program must name a shader program`))
+            continue
+        }
+        programSet.add(pass.program)
+    }
+    const programs = [...programSet]
     for (const program of programs) {
         if (!stagesOf(shaders, program)) {
             diagnostics.push(diagnostic('missing-shader', `shaders/${program}`,
