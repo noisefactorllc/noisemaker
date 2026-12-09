@@ -767,4 +767,46 @@ check('ViewContext.latch stays atomic on failed projection and matrices formats 
     assert.throws(() => view.matrices(Symbol('backend'), Symbol('proj')), RangeError)
 })
 
+check('GAP-292: ViewContext guards null options, null constructor/copyFrom/writeGlobals args, non-positive latch dims, and zero clip w', () => {
+    // 1. new ViewContext(null) defaults cleanly to a fresh ProgramCamera and latches without throwing.
+    const vcNullCam = new ViewContext(null)
+    assert.ok(vcNullCam.camera instanceof ProgramCamera)
+    assert.doesNotThrow(() => vcNullCam.latch(100, 100))
+
+    // 2. viewToClip and pixelToWorld treat null options as {}.
+    const vc = new ViewContext().latch(100, 100)
+    assert.deepEqual(
+        vc.viewToClip([0, 0, 0, 0], [0, 0, -1], null),
+        vc.viewToClip([0, 0, 0, 0], [0, 0, -1])
+    )
+    assert.deepEqual(
+        vc.pixelToWorld([0, 0, 0], 50, 50, 0.5, null),
+        vc.pixelToWorld([0, 0, 0], 50, 50, 0.5)
+    )
+
+    // 3. copyFrom(null) and writeGlobals(null, 'webgl2') throw descriptive TypeErrors.
+    assert.throws(() => vc.copyFrom(null), err => err instanceof TypeError && /ViewContext/.test(err.message))
+    assert.throws(() => vc.writeGlobals(null, 'webgl2'), err => err instanceof TypeError && /globals/.test(err.message))
+
+    // 4. latch(0, 0) / negative / non-finite dimensions normalize consistently with frameAspect=1 so pixelToWorld stays finite.
+    for (const [w, h] of [[0, 0], [-10, 50], [NaN, 100], [100, Infinity]]) {
+        const vcBad = new ViewContext().latch(w, h)
+        assert.ok(vcBad.width > 0 && Number.isFinite(vcBad.width), `normalized width for (${w}, ${h})`)
+        assert.ok(vcBad.height > 0 && Number.isFinite(vcBad.height), `normalized height for (${w}, ${h})`)
+        assert.equal(vcBad.aspect, 1)
+        const world = vcBad.pixelToWorld([0, 0, 0], 0, 0, 0.5)
+        assert.ok(world.every(Number.isFinite), `pixelToWorld finite for (${w}, ${h}): ${world}`)
+    }
+
+    // 5. Singular zeroed inverseViewProjection (clip[3] === 0) and zeroed width guard against NaN/Infinity.
+    const vcSing = new ViewContext().latch(100, 100)
+    vcSing.matrices('webgl2', 'perspective').inverseViewProjection.fill(0)
+    const singWorld = vcSing.pixelToWorld([1, 2, 3], 50, 50, 0.5)
+    assert.deepEqual(singWorld, [0, 0, 0])
+
+    const vcZeroW = new ViewContext().latch(100, 100)
+    vcZeroW.width = 0
+    assert.deepEqual(vcZeroW.pixelToWorld([1, 2, 3], 50, 50, 0.5), [0, 0, 0])
+})
+
 console.log(`view context: ${checks} checks passed`)

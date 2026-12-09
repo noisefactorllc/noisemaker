@@ -127,8 +127,11 @@ export class ViewContext {
      *   when omitted
      */
     constructor(camera = new ProgramCamera()) {
+        if (camera != null && typeof camera !== 'object') {
+            throw new TypeError('ViewContext camera must be a ProgramCamera')
+        }
         /** @type {ProgramCamera} */
-        this.camera = camera
+        this.camera = camera ?? new ProgramCamera()
         this.width = 1
         this.height = 1
         /** The full image's width over its height, which a tile also takes. */
@@ -190,6 +193,9 @@ export class ViewContext {
      * @returns {ViewContext} this
      */
     copyFrom(view) {
+        if (!view || typeof view !== 'object' || !view._sets) {
+            throw new TypeError('ViewContext.copyFrom requires a ViewContext')
+        }
         this.camera = view.camera
         this.width = view.width
         this.height = view.height
@@ -230,12 +236,12 @@ export class ViewContext {
      * @returns {ViewContext} this
      */
     latch(width, height, tileRegion = null, camera = this.camera) {
-        const state = programCameraState(camera)
-        const tile = resolveTile(tileRegion, width, height)
-        const frameAspect = typeof width === 'number' && typeof height === 'number' &&
+        const activeCamera = camera ?? this.camera ?? new ProgramCamera()
+        const state = programCameraState(activeCamera)
+        const validSize = typeof width === 'number' && typeof height === 'number' &&
             Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
-            ? width / height
-            : 1
+        const tile = resolveTile(tileRegion, width, height)
+        const frameAspect = validSize ? width / height : 1
         const aspect = tile ? tile.fullWidth / tile.fullHeight : frameAspect
         const renderScale = tileRegion?.renderScale ?? 1
         const tanHalfFov = Math.tan(degToRad(state.fov) * 0.5)
@@ -251,9 +257,9 @@ export class ViewContext {
             orthographicMatrix(this._scratchGlOrthographic, state.height, frameAspect, state.near, state.far)
         }
 
-        this.camera = camera
-        this.width = width
-        this.height = height
+        this.camera = activeCamera
+        this.width = validSize ? width : 1
+        this.height = validSize ? height : 1
         this.tileRegion = tileRegion
         this.renderScale = renderScale
         this.tile = tile
@@ -320,7 +326,8 @@ export class ViewContext {
      * @param {{backend?: 'webgl2'|'webgpu', projection?: 'perspective'|'orthographic'}} [options]
      * @returns {number[]|Float32Array} out
      */
-    viewToClip(out, point, { backend = 'webgl2', projection = 'perspective' } = {}) {
+    viewToClip(out, point, options = {}) {
+        const { backend = 'webgl2', projection = 'perspective' } = options && typeof options === 'object' ? options : {}
         const m = this.matrices(backend, projection).projection
         const x = point[0]
         const y = point[1]
@@ -346,13 +353,20 @@ export class ViewContext {
      * @param {{backend?: 'webgl2'|'webgpu', projection?: 'perspective'|'orthographic'}} [options]
      * @returns {number[]|Float32Array} out
      */
-    pixelToWorld(out, x, y, depth, { backend = 'webgl2', projection = 'perspective' } = {}) {
+    pixelToWorld(out, x, y, depth, options = {}) {
+        const { backend = 'webgl2', projection = 'perspective' } = options && typeof options === 'object' ? options : {}
         const m = this.matrices(backend, projection).inverseViewProjection
         const tile = this.tile
         const left = tile ? tile.x : 0
         const bottom = tile ? tile.y : 0
         const width = tile ? tile.width : this.width
         const height = tile ? tile.height : this.height
+        if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
+            out[0] = 0
+            out[1] = 0
+            out[2] = 0
+            return out
+        }
         const ndcX = 2 * (x - left) / width - 1
         const imageY = 2 * (y - bottom) / height - 1
         // WebGPU clip Y is negated (toWebGPUClip), and its depth is clip Z.
@@ -362,9 +376,16 @@ export class ViewContext {
         for (let row = 0; row < 4; row++) {
             clip[row] = m[row] * ndcX + m[4 + row] * ndcY + m[8 + row] * ndcZ + m[12 + row]
         }
-        out[0] = clip[0] / clip[3]
-        out[1] = clip[1] / clip[3]
-        out[2] = clip[2] / clip[3]
+        const w = clip[3]
+        if (!Number.isFinite(w) || w === 0) {
+            out[0] = 0
+            out[1] = 0
+            out[2] = 0
+            return out
+        }
+        out[0] = clip[0] / w
+        out[1] = clip[1] / w
+        out[2] = clip[2] / w
         return out
     }
 
@@ -378,6 +399,9 @@ export class ViewContext {
      * @returns {object} globals
      */
     writeGlobals(globals, backend) {
+        if (!globals || typeof globals !== 'object') {
+            throw new TypeError('ViewContext.writeGlobals requires a globals object')
+        }
         const set = this.matrices(backend, 'perspective')
         if (!Array.isArray(globals.viewMatrix)) globals.viewMatrix = new Array(16).fill(0)
         if (!Array.isArray(globals.projectionMatrix)) globals.projectionMatrix = new Array(16).fill(0)
