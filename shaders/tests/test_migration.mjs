@@ -1497,3 +1497,29 @@ test('walkWithLets scopes block-local lets and evaluates statement-order and sel
         `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\npart inner { noise().write(o0) }\npart outer {\n  let noise = solid()\n  use(pick(inner, inner))\n}\nuse(outer)\nrender(o0)`
     )
 })
+
+test('migrate ignores Object.prototype effect names, rejects prototype rule names, and accepts null options', () => {
+    for (const protoName of ['toString', 'constructor', 'valueOf']) {
+        const src = `search user\n${protoName}().write(o0)`
+        const result = migrate(src)
+        assert.equal(result.source, `search user\nmigration ${MIGRATION_REVISION}\n${protoName}().write(o0)`)
+        assert.deepEqual(result.report, [])
+    }
+
+    for (const protoRule of ['toString', 'constructor', 'valueOf']) {
+        assert.throws(
+            () => migrate('search synth\nnoise().write(o0)', {
+                entries: [{ kind: 'rule', revision: 1, name: protoRule }]
+            }),
+            new RegExp(`no migration rule named '${protoRule}'`)
+        )
+    }
+
+    const withNullOpts = migrate('search synth\nnoise().write(o0)', null)
+    assert.equal(withNullOpts.source, `search synth\nmigration ${MIGRATION_REVISION}\nnoise().write(o0)`)
+    assert.deepEqual(withNullOpts.report, [])
+
+    const protoViewMode = migrate('search synth, render\nnoise().pointsRender(viewMode: toString).write(o0)')
+    assert.ok(protoViewMode.report.some(e => e.kind === 'unsupported' && e.input === 'viewMode'),
+        JSON.stringify(protoViewMode.report))
+})

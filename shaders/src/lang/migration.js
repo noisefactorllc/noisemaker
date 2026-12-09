@@ -48,13 +48,15 @@ export function focalLength(fovDegrees) {
 /** A 1.x renderer's field of view, which its shaders clamp to 10 to 150 degrees. */
 const legacyFov = fov => Math.min(150, Math.max(10, fov))
 
+const freezeTable = (obj) => Object.freeze(Object.assign(Object.create(null), obj))
+
 // The 1.x inputs that the camera rules read. They are fixed here because a
 // program for an earlier revision is read against the effects it was written
 // for, not the current ones.
 const ROTATE = { min: 0, max: 6.283185 }
 const POS_XY = { min: -50, max: 50 }
 const POS_Z = { min: -200, max: 200 }
-const LEGACY = Object.freeze({
+const LEGACY = freezeTable({
     rotateX: { default: 0.3, ...ROTATE },
     rotateY: { default: 0, ...ROTATE },
     rotateZ: { default: 0, ...ROTATE },
@@ -72,7 +74,7 @@ const LEGACY = Object.freeze({
 })
 
 // The current inputs' ranges.
-const RANGE = Object.freeze({
+const RANGE = freezeTable({
     rotation: { min: 0, max: 360 },
     translation: { min: -100, max: 100 },
     zoom: { min: 0.01, max: 100 },
@@ -80,7 +82,7 @@ const RANGE = Object.freeze({
     fov: { min: 1, max: 179 }
 })
 
-const RENDERERS = Object.freeze({
+const RENDERERS = freezeTable({
     renderLandscape3d: { kind: 'landscape', id: 'render/renderLandscape3d' },
     pointsRender: { kind: 'points', id: 'render/pointsRender' },
     pointsBillboardRender: { kind: 'billboard', id: 'render/pointsBillboardRender' }
@@ -88,11 +90,11 @@ const RENDERERS = Object.freeze({
 
 // Positional arguments bind in definition order. These are the 1.x inputs
 // before the first one that the camera rules read.
-const POSITIONAL_LIMIT = Object.freeze({ landscape: 3, points: 3, billboard: 11 })
+const POSITIONAL_LIMIT = freezeTable({ landscape: 3, points: 3, billboard: 11 })
 
 const CAMERA_INPUTS = ['rotateX', 'rotateY', 'rotateZ', 'posX', 'posY', 'posZ', 'viewScale', 'fieldOfView']
 const DISTANCES = ['focalDistance', 'sizeDistance', 'brightnessDistance']
-const VIEW_MODES = Object.freeze({ flat: 0, ortho: 1, perspective: 2 })
+const VIEW_MODES = freezeTable({ flat: 0, ortho: 1, perspective: 2 })
 const MODE_NAMES = ['flat', 'ortho', 'perspective']
 
 /**
@@ -120,7 +122,7 @@ export const MIGRATED_CAMERA = Object.freeze({ pos: Object.freeze([0, 0, 2]), ta
 /** The orthographic camera that a migrated meshRender-only program declares, apart from its height. */
 export const MESH_MIGRATED_CAMERA = Object.freeze({ pos: Object.freeze([0, 0, 10]), target: Object.freeze([0, 0, 0]), up: Object.freeze([0, 1, 0]), fov: 60, height: 2 })
 
-const MESH_LEGACY = Object.freeze({
+const MESH_LEGACY = freezeTable({
     offsetX: { default: 0, min: -5, max: 5 },
     offsetY: { default: 0, min: -5, max: 5 },
     offsetZ: { default: 0, min: -5, max: 5 },
@@ -132,7 +134,7 @@ const MESH_LEGACY = Object.freeze({
     viewScale: { default: 1, min: 0.1, max: 10 }
 })
 
-const MESH_RANGE = Object.freeze({
+const MESH_RANGE = freezeTable({
     offset: { min: -5, max: 5 },
     rotation: { min: -180, max: 180 },
     translation: { min: -100, max: 100 },
@@ -140,7 +142,7 @@ const MESH_RANGE = Object.freeze({
 })
 
 const MESH_LEGACY_INPUTS = ['offsetX', 'offsetY', 'offsetZ', 'rotateX', 'rotateY', 'rotateZ', 'posX', 'posY', 'viewScale']
-const LIT3D_LEGACY = Object.freeze({
+const LIT3D_LEGACY = freezeTable({
     cameraPosition: Object.freeze({ default: Object.freeze([0, 0.1425, 1]), min: -1, max: 1, scale: 3.5 }),
     lightDirection: Object.freeze({ default: Object.freeze([0.5, 0.5, 1]) })
 })
@@ -152,7 +154,7 @@ const LIT3D_LEGACY = Object.freeze({
  * and returns `{ source, report, pragma }`; `pragma: true` means the rule gave
  * the program the 1.x shader pragma, and no later rule runs.
  */
-const RULES = Object.freeze({
+const RULES = freezeTable({
     camera: (text) => migrateCamera(text),
     moveEffects: (text, context) => migrateMoveEffects(text, context),
     discreteInts: (text) => migrateDiscreteInts(text),
@@ -180,7 +182,7 @@ const RULES = Object.freeze({
  */
 export function migrate(source, options = {}) {
     if (typeof source !== 'string') throw new TypeError('migrate() takes the program text')
-    const entries = options.entries ?? MIGRATION_ENTRIES
+    const entries = (options ?? {}).entries ?? MIGRATION_ENTRIES
     const current = revisionOf(entries)
     const header = readHeader(source)
     const from = header.migration?.value ?? 0
@@ -1531,7 +1533,7 @@ function migrateMoveEffects(text, { entries = MIGRATION_ENTRIES, revision } = {}
 }
 
 // Discrete parameters converted from float to int at migration revision 3.
-const DISCRETE_INT_TARGETS = Object.freeze({
+const DISCRETE_INT_TARGETS = freezeTable({
     bloom: Object.freeze({
         ns: 'filter',
         effect: 'filter.bloom',
@@ -1818,7 +1820,7 @@ function migrateDiscreteInts(text) {
         const aliasMap = target.aliases || null
         for (const item of span.items) {
             if (!item.name) continue
-            const canonical = (aliasMap && aliasMap[item.name]) || item.name
+            const canonical = (aliasMap && Object.hasOwn(aliasMap, item.name) && aliasMap[item.name]) || item.name
             kwSlots.add(canonical)
         }
         const unfilledSlots = target.argNames.filter((name) => !kwSlots.has(name))
