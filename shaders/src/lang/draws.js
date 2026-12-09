@@ -147,6 +147,9 @@ export function randFrom(u, min = 0, max = 1) {
     }
     const f = (u >>> 8) / TWO_24
     const d = max - min
+    if (!Number.isFinite(d)) {
+        return min * (1 - f) + max * f
+    }
     const m = f * d
     return min + m
 }
@@ -195,8 +198,10 @@ function toHexByte(c) {
  * randColor(h:, s:, v:): a hex color. A component left out is drawn; h wraps,
  * s and v must be from 0 to 1.
  */
-export function randColorFrom(u, { h, s, v } = {}) {
+export function randColorFrom(u, options = {}) {
     assertUint32(u, 'draw')
+    const opts = options && typeof options === 'object' ? options : {}
+    let { h, s, v } = opts
     if (h === undefined) h = randFrom(colorComponentDraw(u, 'h'))
     if (s === undefined) s = randFrom(colorComponentDraw(u, 's'))
     if (v === undefined) v = randFrom(colorComponentDraw(u, 'v'))

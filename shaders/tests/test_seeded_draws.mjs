@@ -249,3 +249,22 @@ test('invalid arguments are errors', () => {
         assert.throws(() => calls[call](...args.map(fromJson)), errorTypes[error], `${call}(${JSON.stringify(args)})`)
     }
 })
+
+test('randFrom handles wide finite spans without overflowing to NaN or Infinity', () => {
+    for (const [min, max] of [[-1e308, 1e308], [1e308, -1e308], [-Number.MAX_VALUE, Number.MAX_VALUE]]) {
+        const lo = Math.min(min, max)
+        const hi = Math.max(min, max)
+        assert.equal(randFrom(0, min, max), min)
+        assert.equal(randFrom(255, min, max), min)
+        for (const u of [1000, 0x80000000, 0xffffffff]) {
+            const value = randFrom(u, min, max)
+            assert.ok(Number.isFinite(value), `expected finite value for u=${u}, bounds=[${min}, ${max}], got ${value}`)
+            assert.ok(value >= lo && value <= hi, `expected ${value} in [${lo}, ${hi}]`)
+        }
+    }
+})
+
+test('randColorFrom treats null or non-object options as empty defaults', () => {
+    assert.equal(randColorFrom(0, null), randColorFrom(0))
+    assert.equal(randColorFrom(0x12345678, null), randColorFrom(0x12345678))
+})
