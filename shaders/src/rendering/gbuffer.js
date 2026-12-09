@@ -13,12 +13,26 @@
  *   RT3  R32F     depth
  */
 
+function assertPositiveDimension(value, name) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw new RangeError(`GBufferConfig ${name} must be a positive integer, got ${String(value)}`)
+  }
+}
+
+function assertPositiveLightCount(numLights) {
+  if (typeof numLights !== 'number' || !Number.isInteger(numLights) || numLights < 1) {
+    throw new RangeError(`GBufferConfig numLights must be a positive integer, got ${String(numLights)}`)
+  }
+}
+
 export class GBufferConfig {
   /**
    * @param {number} width  - framebuffer width in pixels
    * @param {number} height - framebuffer height in pixels
    */
   constructor(width, height) {
+    assertPositiveDimension(width, 'width')
+    assertPositiveDimension(height, 'height')
     this.width = width
     this.height = height
     this.targets = [
@@ -35,6 +49,8 @@ export class GBufferConfig {
    * @param {number} h - new height
    */
   resize(w, h) {
+    assertPositiveDimension(w, 'width')
+    assertPositiveDimension(h, 'height')
     this.width = w
     this.height = h
   }
@@ -66,6 +82,7 @@ export class GBufferConfig {
    * @returns {string}
    */
   getDeferredLightingShader(backend, numLights) {
+    assertPositiveLightCount(numLights)
     if (backend === 'wgsl') return deferredLightingWGSL(numLights)
     return deferredLightingGLSL(numLights)
   }
