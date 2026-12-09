@@ -977,3 +977,41 @@ test('compiledRecompileKey and ProgramState.setSeed recompile on seeded scene() 
         assert.equal(events[0][1].recompile, false)
     }
 })
+
+test('compiledRecompileKey distinguishes shaders pragma, scene automation, and camera bindings while ignoring whitespace/line shifts', () => {
+    const base = 'search synth\nnoise().write(o0)\nrender(o0)'
+    const pragma1 = 'search synth\nshaders 1\nnoise().write(o0)\nrender(o0)'
+    const pragmaWhitespace = 'search synth\n\nshaders 1\n\nnoise().write(o0)\nrender(o0)'
+    assert.notEqual(
+        compiledRecompileKey(compile(pragma1)),
+        compiledRecompileKey(compile(base)),
+        'adding or removing shaders 1 pragma must change compiledRecompileKey'
+    )
+    assert.equal(
+        compiledRecompileKey(compile(pragma1)),
+        compiledRecompileKey(compile(pragmaWhitespace)),
+        'whitespace/line-number shifts must not change compiledRecompileKey'
+    )
+
+    const sc1 = 'search synth\nscene(camera(pos: [0, 0, 5]), mesh("sphere")).write(o0)\nrender(o0)'
+    const sc2 = 'search synth\nscene(camera(pos: [0, 0, 10]), mesh("box", pos: [osc(min: -1, max: 1), 0, 0])).write(o0)\nrender(o0)'
+    const sc2Shifted = 'search synth\n\nscene(\n  camera(pos: [0, 0, 10]),\n  mesh("box", pos: [osc(min: -1, max: 1), 0, 0])\n).write(o0)\nrender(o0)'
+    assert.notEqual(
+        compiledRecompileKey(compile(sc1)),
+        compiledRecompileKey(compile(sc2)),
+        'scene() structure and automation binding changes must alter compiledRecompileKey'
+    )
+    assert.equal(
+        compiledRecompileKey(compile(sc2)),
+        compiledRecompileKey(compile(sc2Shifted)),
+        'scene() formatting/line shifts must keep compiledRecompileKey identical'
+    )
+
+    const camLiteral = 'search synth\ncamera(fov: 45, pos: [0, 0, 5])\nnoise().write(o0)\nrender(o0)'
+    const camOsc = 'search synth\ncamera(fov: osc(min: 30, max: 90), pos: [0, 0, 5])\nnoise().write(o0)\nrender(o0)'
+    assert.notEqual(
+        compiledRecompileKey(compile(camLiteral)),
+        compiledRecompileKey(compile(camOsc)),
+        'top-level camera() binding changes must alter compiledRecompileKey'
+    )
+})

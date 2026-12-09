@@ -461,6 +461,7 @@ export function compiledRecompileKey(compiled, { getEffect } = {}) {
         decisions: compiled.compileDecisions ?? [],
         render: compiled.render ?? null,
         gamut: compiled.gamut ?? null,
+        shaders: compiled.shaders ?? null,
         cameraStatement: compiled.cameraStatement?.call
             ? normalizeAstValue(compiled.cameraStatement.call)
             : (compiled.cameraStatement ? normalizeAstValue(compiled.cameraStatement) : null),
