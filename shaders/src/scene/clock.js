@@ -7,6 +7,11 @@
  * only what survives both: monotonic-per-tick `delta`, plus `elapsed` and
  * `frame`. Loop position belongs to the canvas (`_loopDuration`), not here.
  */
+function diffSeconds(toMs, fromMs) {
+  const diffMs = toMs - fromMs
+  return Number.isFinite(diffMs) ? diffMs / 1000 : (toMs / 1000) - (fromMs / 1000)
+}
+
 export class Clock {
   constructor() {
     this.elapsed = 0
@@ -30,9 +35,10 @@ export class Clock {
     // wrapped loop position. A negative delta is meaningless to consumers
     // (it would run integrators backwards), so report no elapsed time for
     // the wrap frame instead.
-    const delta = (timeMs - this._lastTime) / 1000
+    const delta = diffSeconds(timeMs, this._lastTime)
     this.delta = delta > 0 ? delta : 0
-    this.elapsed = (timeMs - this._startTime) / 1000
+    const elapsed = diffSeconds(timeMs, this._startTime)
+    this.elapsed = elapsed > 0 ? elapsed : 0
     this._lastTime = timeMs
     this.frame++
   }

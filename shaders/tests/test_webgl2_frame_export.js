@@ -615,3 +615,30 @@ test('read, poll, and createSlot failure paths isolate cleanup errors and preser
         assert.deepEqual(gl.deleted.program, gl.created.program)
     }
 })
+
+test('missing textureId and unexpected fence status safely format null-prototype, symbol, and throwing values', () => {
+    const { gl, adapter } = makeHarness()
+    const slot = adapter.createSlot(0, DESCRIPTOR)
+    const badValues = [
+        Object.create(null),
+        Symbol('missing-tex'),
+        { toString() { throw new Error('id boom') } }
+    ]
+
+    for (const badId of badValues) {
+        assert.throws(() => adapter.begin(slot, badId, 1), /WebGL2 frame export texture .* not found/)
+        assert.equal(slot.fence, null)
+    }
+
+    for (const badStatus of badValues) {
+        adapter.begin(slot, 'source', 1)
+        gl.waitStatus = badStatus
+        assert.throws(() => adapter.poll(slot), /Unexpected WebGL2 frame export fence status:/)
+        assert.equal(slot.fence, null)
+    }
+
+    assert.doesNotThrow(() => adapter.begin(slot, 'source', 2))
+    gl.waitStatus = gl.ALREADY_SIGNALED
+    assert.equal(adapter.poll(slot), true)
+    assert.doesNotThrow(() => adapter.read(slot))
+})

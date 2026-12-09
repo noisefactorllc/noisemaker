@@ -831,3 +831,64 @@ test('WebGPUBackend.readPixels computes bytesPerRow and decodes r8unorm, rg8unor
         else globalThis.GPUMapMode = prevMapMode
     }
 })
+
+test('mapAsync rejections with null-prototype, symbol, or throwing values never trigger unhandled rejections or wedge slots', async () => {
+    const unhandled = []
+    const onUnhandled = reason => unhandled.push(reason)
+    process.on('unhandledRejection', onUnhandled)
+    try {
+        const throwingToString = { toString() { throw new Error('toString boom') } }
+        const throwingTag = {
+            toString() { throw new Error('toString boom') },
+            get [Symbol.toStringTag]() { throw new Error('tag boom') }
+        }
+        const rejections = [
+            Object.create(null),
+            Symbol('map-failed'),
+            throwingToString,
+            throwingTag,
+            null,
+            undefined,
+            42,
+            'string reason'
+        ]
+
+        for (const reason of rejections) {
+            const { adapter } = makeHarness()
+            const slot = adapter.createSlot(0, DESCRIPTOR)
+
+            adapter.begin(slot, 'source', 1)
+            await rejectLastMap(slot, reason)
+            await new Promise(resolve => setImmediate(resolve))
+
+            assert.equal(slot.state, 'failed')
+            assert.throws(() => adapter.poll(slot), error => error instanceof Error)
+            assert.equal(slot.state, 'idle')
+
+            assert.doesNotThrow(() => adapter.begin(slot, 'source', 2))
+            await fulfillLastMap(slot)
+            assert.equal(adapter.poll(slot), true)
+            assert.doesNotThrow(() => adapter.read(slot))
+        }
+
+        assert.deepEqual(unhandled, [])
+    } finally {
+        process.off('unhandledRejection', onUnhandled)
+    }
+})
+
+test('missing textureId diagnostics safely format null-prototype, symbol, and throwing keys', () => {
+    const { adapter } = makeHarness()
+    const slot = adapter.createSlot(0, DESCRIPTOR)
+    const badIds = [
+        Object.create(null),
+        Symbol('missing-tex'),
+        { toString() { throw new Error('id boom') } }
+    ]
+
+    for (const badId of badIds) {
+        assert.throws(() => adapter.begin(slot, badId, 1), /WebGPU frame export texture .* not found/)
+        assert.equal(slot.state, 'idle')
+    }
+    assert.doesNotThrow(() => adapter.begin(slot, 'source', 2))
+})

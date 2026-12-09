@@ -137,6 +137,20 @@ function firstError(current, error) {
     return current || error
 }
 
+function formatValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return typeof value
+        }
+    }
+}
+
 export class WebGPUFrameExportAdapter {
     constructor(backend, gpuConstants = globalThis) {
         if (!backend?.device || !backend?.queue || !(backend.textures instanceof Map)) {
@@ -239,11 +253,11 @@ export class WebGPUFrameExportAdapter {
 
         const source = this.backend.textures.get(textureId)
         if (!source?.handle || !source?.view) {
-            throw new Error(`WebGPU frame export texture ${String(textureId)} not found`)
+            throw new Error(`WebGPU frame export texture ${formatValue(textureId)} not found`)
         }
         if (source.width !== slot.width || source.height !== slot.height) {
             throw new Error(
-                `WebGPU frame export source extent ${String(source.width)}x${String(source.height)} ` +
+                `WebGPU frame export source extent ${formatValue(source.width)}x${formatValue(source.height)} ` +
                 `does not match configured extent ${slot.width}x${slot.height}`
             )
         }
@@ -305,7 +319,7 @@ export class WebGPUFrameExportAdapter {
                 error => {
                     if (slot.destroyed || slot.generation !== token || slot.state !== 'pending') return
                     slot.mapPromise = null
-                    slot.error = error instanceof Error ? error : new Error(String(error))
+                    slot.error = error instanceof Error ? error : new Error(formatValue(error))
                     slot.state = 'failed'
                 }
             )

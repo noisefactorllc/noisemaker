@@ -101,6 +101,20 @@ function firstError(current, error) {
     return current || error
 }
 
+function formatValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return typeof value
+        }
+    }
+}
+
 export class WebGL2FrameExportAdapter {
     constructor(backend) {
         if (!backend?.gl || !(backend.textures instanceof Map)) {
@@ -218,11 +232,11 @@ export class WebGL2FrameExportAdapter {
 
         const source = this.backend.textures.get(textureId)
         if (!source?.handle) {
-            throw new Error(`WebGL2 frame export texture ${String(textureId)} not found`)
+            throw new Error(`WebGL2 frame export texture ${formatValue(textureId)} not found`)
         }
         if (source.width !== slot.width || source.height !== slot.height) {
             throw new Error(
-                `WebGL2 frame export source extent ${String(source.width)}x${String(source.height)} ` +
+                `WebGL2 frame export source extent ${formatValue(source.width)}x${formatValue(source.height)} ` +
                 `does not match configured extent ${slot.width}x${slot.height}`
             )
         }
@@ -303,7 +317,7 @@ export class WebGL2FrameExportAdapter {
         if (status === gl.WAIT_FAILED) {
             throw new Error('WebGL2 frame export fence wait failed')
         }
-        throw new Error(`Unexpected WebGL2 frame export fence status: ${String(status)}`)
+        throw new Error(`Unexpected WebGL2 frame export fence status: ${formatValue(status)}`)
     }
 
     read(slot) {

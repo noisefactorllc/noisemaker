@@ -108,4 +108,38 @@ function approx(a, b, eps = 0.01) {
   approx(c2.delta, 1)
 }
 
+// Wide finite timestamps never overflow delta or elapsed to Infinity, and
+// loop wraps below _startTime never report a negative elapsed time.
+{
+  const wide = new Clock()
+  wide.tick(-1e308)
+  wide.tick(1e308)
+  assert.strictEqual(wide.frame, 2)
+  assert.ok(Number.isFinite(wide.delta) && wide.delta > 0, `expected finite positive delta, got ${wide.delta}`)
+  assert.ok(Number.isFinite(wide.elapsed) && wide.elapsed > 0, `expected finite positive elapsed, got ${wide.elapsed}`)
+
+  const extreme = new Clock()
+  extreme.tick(-Number.MAX_VALUE)
+  extreme.tick(Number.MAX_VALUE)
+  assert.ok(Number.isFinite(extreme.delta) && extreme.delta > 0, `expected finite delta at MAX_VALUE, got ${extreme.delta}`)
+  assert.ok(Number.isFinite(extreme.elapsed) && extreme.elapsed > 0, `expected finite elapsed at MAX_VALUE, got ${extreme.elapsed}`)
+
+  const reverseWide = new Clock()
+  reverseWide.tick(1e308)
+  reverseWide.tick(-1e308)
+  assert.strictEqual(reverseWide.delta, 0)
+  assert.strictEqual(reverseWide.elapsed, 0)
+
+  const wrapped = new Clock()
+  wrapped.tick(5000)
+  wrapped.tick(1000)
+  assert.strictEqual(wrapped.frame, 2)
+  assert.strictEqual(wrapped.delta, 0)
+  assert.strictEqual(wrapped.elapsed, 0)
+  wrapped.tick(6000)
+  assert.strictEqual(wrapped.frame, 3)
+  approx(wrapped.delta, 5)
+  approx(wrapped.elapsed, 1)
+}
+
 console.log('Clock tests passed')
