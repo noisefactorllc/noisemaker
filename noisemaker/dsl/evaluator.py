@@ -149,9 +149,12 @@ def _eval_node(node, ctx):
         if not _has_function(test):
             branch = "consequent" if test else "alternate"
             return _eval_node(node[branch], ctx)
-        consequent = _eval_node(node["consequent"], ctx)
-        alternate = _eval_node(node["alternate"], ctx)
-        return lambda settings: (_resolve_value(consequent, settings) if _resolve_value(test, settings) else _resolve_value(alternate, settings))
+
+        def resolve_branch(settings):
+            branch = "consequent" if _resolve_value(test, settings) else "alternate"
+            return _resolve_value(_eval_node(node[branch], ctx), settings)
+
+        return resolve_branch
     if t == "CallExpr":
         return _eval_call(node, ctx)
     raise ValueError(f"Unsupported node type: {t}")

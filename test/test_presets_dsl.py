@@ -31,6 +31,30 @@ def test_static_ternary_evaluates_only_the_selected_branch(condition, expected):
     assert calls == ["choose", expected]
 
 
+@pytest.mark.parametrize(("choose_first", "selected"), [(True, "first"), (False, "second")])
+def test_settings_dependent_ternary_evaluates_only_the_selected_branch(choose_first, selected):
+    calls = []
+
+    def choose():
+        def resolve(settings):
+            calls.append("choose")
+            return settings["choose_first"]
+
+        return resolve
+
+    def read(key):
+        calls.append(key)
+        return lambda settings: settings[key]
+
+    ast = parse(tokenize('choose() ? read("first") : read("second")'))
+    deferred = evaluate(ast, {"operations": {"choose": choose, "read": read}})
+    assert calls == []
+
+    settings = {"choose_first": choose_first, "first": 1, "second": 2}
+    assert deferred(settings) == settings[selected]
+    assert calls == ["choose", selected]
+
+
 @pytest.mark.parametrize(
     ("source", "expected"),
     [("_hidden", "_hidden"), ("sample._hidden", None), ("public", "fixture"), ("sample.public", "fixture")],
