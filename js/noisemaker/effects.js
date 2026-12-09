@@ -1657,6 +1657,19 @@ register("lowpoly", lowpoly, {
   distMetric: DistanceMetric.euclidean,
 })
 
+function formatEffectValue(value) {
+  if (typeof value === "symbol") return value.toString()
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return "[unformattable value]"
+    }
+  }
+}
+
 export async function kaleido(
   tensor,
   shape,
@@ -1672,6 +1685,11 @@ export async function kaleido(
   pointCorners = false,
   xy = null,
 ) {
+  if (!Number.isFinite(sides) || sides <= 0) {
+    throw new RangeError(
+      `kaleido sides must be a positive finite number, received ${formatEffectValue(sides)}`,
+    )
+  }
   const [h, w, c] = shape
   const valueShape = [h, w, 1]
   let xyArg = null
@@ -2324,6 +2342,14 @@ register("conv_feedback", convFeedback, { iterations: 100, alpha: 0.5 })
 
 export function blendLayers(control, shape, feather = 1, ...layers) {
   let layerCount = layers.length
+  if (layerCount === 0) {
+    throw new Error("blendLayers requires at least one layer")
+  }
+  if (!Number.isFinite(feather)) {
+    throw new RangeError(
+      `blendLayers feather must be a finite number, received ${formatEffectValue(feather)}`,
+    )
+  }
   const controlNorm = normalize(control)
   const ctrl = controlNorm.read()
   const [h, w, c] = shape
@@ -2343,8 +2369,11 @@ export function blendLayers(control, shape, feather = 1, ...layers) {
     const f1 = (floors[i] + 1) % layerCount
     const base = i * c
     const fract = Math.fround(scaled[i] - Math.floor(scaled[i]))
-    const ramp = Math.max(Math.fround(fract - edge), 0)
-    const t = Math.min(Math.fround(ramp / featherF), 1)
+    let t = 0
+    if (featherF > 0) {
+      const ramp = Math.max(Math.fround(fract - edge), 0)
+      t = Math.min(Math.fround(ramp / featherF), 1)
+    }
     const inv = Math.fround(1 - t)
     const l0 = layerData[f0]
     const l1 = layerData[f1]
@@ -2518,6 +2547,11 @@ export function offsetIndex(yIndex, height, xIndex, width) {
 }
 
 export async function posterize(tensor, shape, time, speed, levels = 9) {
+  if (!Number.isFinite(levels) || levels < 0) {
+    throw new RangeError(
+      `posterize levels must be a non-negative finite number, received ${formatEffectValue(levels)}`,
+    )
+  }
   if (levels === 0) return tensor
   const outShape = shape.slice()
   if (outShape.length < 3 || outShape[2] == null) {
@@ -2571,6 +2605,11 @@ export async function posterize(tensor, shape, time, speed, levels = 9) {
 register("posterize", posterize, { levels: 9 })
 
 export async function smoothstep(tensor, shape, time, speed, a = 0, b = 1) {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) {
+    throw new RangeError(
+      `smoothstep bounds must be finite numbers, received a=${formatEffectValue(a)}, b=${formatEffectValue(b)}`,
+    )
+  }
   let delta = b - a
   if (!delta) {
     delta = 1
@@ -2598,7 +2637,13 @@ export function convolve(
   alpha = 1,
 ) {
   let kernelArr = kernel
-  if (!Array.isArray(kernelArr[0])) {
+  if (kernelArr == null) {
+    throw new TypeError("convolve requires a kernel matrix or ValueMask")
+  }
+  if (!Array.isArray(kernelArr) || !Array.isArray(kernelArr[0])) {
+    if (typeof kernel !== "number" && typeof kernel !== "string") {
+      throw new TypeError("convolve requires a 2D kernel array or valid ValueMask")
+    }
     const kTensor = maskValues(kernel)[0]
     const [kh, kw] = maskShape(kernel)
     const flat = kTensor.read()
@@ -2706,8 +2751,8 @@ export async function palette(tensor, shape, time, speed, name = null, alpha = 1
   const [h, w, c] = shape
   if (c === 1 || c === 2) return tensor
 
-  const p = PALETTES[name]
-  if (!p) throw new Error(`Unknown palette ${name}`)
+  const p = typeof name === "string" && Object.hasOwn(PALETTES, name) ? PALETTES[name] : undefined
+  if (!p) throw new Error(`Unknown palette ${formatEffectValue(name)}`)
 
   let alphaChan = null
   let baseTensor = tensor
@@ -4321,6 +4366,11 @@ register("lightLeak", lightLeak, { alpha: 0.25 })
 register("light_leak", lightLeak, { alpha: 0.25 })
 
 export async function dither(tensor, shape, time, speed, levels = 2) {
+  if (!Number.isFinite(levels) || levels <= 0) {
+    throw new RangeError(
+      `dither levels must be a positive finite number, received ${formatEffectValue(levels)}`,
+    )
+  }
   const [h, w, c] = shape
   const noise = await values(Math.max(h, w), [h, w, 1], {
     ctx: tensor.ctx,

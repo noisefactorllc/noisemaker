@@ -1281,4 +1281,60 @@ const fxOut = await readTensorData(fxaaEffect(fxTensor, [3, 3, 3], 0, 1))
 const fxExpected = loadFixture("fxaaEffect.json")
 arraysClose(Array.from(fxOut), fxExpected)
 
+// GAP-334 regression checks: palette own-property lookup, blendLayers/dither/posterize/kaleido/smoothstep/convolve guards
+{
+  const unitTensor = Tensor.fromArray(null, new Float32Array(4 * 4 * 3).fill(0.5), [4, 4, 3])
+  const ctrlTensor = Tensor.fromArray(null, new Float32Array(4 * 4).fill(0.25), [4, 4, 1])
+
+  await assert.rejects(
+    () => palette(unitTensor, [4, 4, 3], 0, 1, "toString"),
+    (err) => err instanceof Error && !(err instanceof TypeError) && /Unknown palette toString/.test(err.message),
+  )
+  await assert.rejects(
+    () => palette(unitTensor, [4, 4, 3], 0, 1, Symbol("p")),
+    (err) => err instanceof Error && !(err instanceof TypeError) && /Unknown palette Symbol\(p\)/.test(err.message),
+  )
+  await assert.rejects(
+    () => palette(unitTensor, [4, 4, 3], 0, 1, Object.create(null)),
+    (err) => err instanceof Error && !(err instanceof TypeError) && /Unknown palette/.test(err.message),
+  )
+
+  const zeroFeather = await readTensorData(blendLayers(ctrlTensor, [4, 4, 3], 0, unitTensor, unitTensor))
+  assert.strictEqual(zeroFeather.length, 48)
+  assert.ok(Array.from(zeroFeather).every(Number.isFinite), "blendLayers(feather=0) must stay finite")
+  assert.throws(
+    () => blendLayers(ctrlTensor, [4, 4, 3], 1),
+    (err) => err instanceof Error && !(err instanceof TypeError) && /at least one layer/i.test(err.message),
+  )
+  assert.throws(
+    () => blendLayers(ctrlTensor, [4, 4, 3], NaN, unitTensor),
+    RangeError,
+  )
+
+  await assert.rejects(() => dither(unitTensor, [4, 4, 3], 0, 1, 0), RangeError)
+  await assert.rejects(() => dither(unitTensor, [4, 4, 3], 0, 1, -2), RangeError)
+  await assert.rejects(() => dither(unitTensor, [4, 4, 3], 0, 1, NaN), RangeError)
+
+  await assert.rejects(() => posterize(unitTensor, [4, 4, 3], 0, 1, NaN), RangeError)
+  await assert.rejects(() => posterize(unitTensor, [4, 4, 3], 0, 1, Infinity), RangeError)
+  await assert.rejects(() => posterize(unitTensor, [4, 4, 3], 0, 1, -1), RangeError)
+  assert.strictEqual(await posterize(unitTensor, [4, 4, 3], 0, 1, 0), unitTensor)
+
+  await assert.rejects(() => kaleido(unitTensor, [4, 4, 3], 0, 1, 0), RangeError)
+  await assert.rejects(() => kaleido(unitTensor, [4, 4, 3], 0, 1, -3), RangeError)
+  await assert.rejects(() => kaleido(unitTensor, [4, 4, 3], 0, 1, NaN), RangeError)
+
+  await assert.rejects(() => smoothstep(unitTensor, [4, 4, 3], 0, 1, NaN, 1), RangeError)
+  await assert.rejects(() => smoothstep(unitTensor, [4, 4, 3], 0, 1, 0, Infinity), RangeError)
+
+  assert.throws(
+    () => convolve(unitTensor, [4, 4, 3], 0, 1, null),
+    (err) => err instanceof TypeError && /kernel/i.test(err.message),
+  )
+  assert.throws(
+    () => convolve(unitTensor, [4, 4, 3], 0, 1, []),
+    (err) => err instanceof TypeError && /kernel/i.test(err.message),
+  )
+}
+
 console.log("Effects tests passed")
