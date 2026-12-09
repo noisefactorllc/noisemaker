@@ -1,7 +1,7 @@
 import assert from 'assert'
 import { readFileSync } from 'fs'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
-import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
+import { MeshRenderer, invertOrIdentity } from '../src/rendering/mesh-renderer.js'
 import { VolumeRenderer } from '../src/rendering/volume-renderer.js'
 
 import { SceneTree } from '../src/scene/tree.js'
@@ -3029,6 +3029,41 @@ function recordingBackend() {
       `renderCubemapFace(${String(badFace)}) must reject with RangeError`
     )
   }
+}
+
+// GAP-276: MeshRenderer.getGeometry handles cyclic meshParams, buildMeshPasses/buildVolumePasses guard null opts/lists, and invertOrIdentity guards null nodes
+{
+  const meshRenderer = new MeshRenderer(null)
+  const volumeRenderer = new VolumeRenderer(meshRenderer)
+  const cam = new CameraNode()
+
+  const cyclicParams = { size: 2 }
+  cyclicParams.self = cyclicParams
+  const h1 = meshRenderer.getGeometry('box', cyclicParams)
+  const h2 = meshRenderer.getGeometry('box', cyclicParams)
+  assert.ok(h1 && h1.vertexCount > 0, 'getGeometry must succeed on cyclic meshParams')
+  assert.strictEqual(h1, h2, 'getGeometry must reuse cached geometry for identical cyclic meshParams')
+
+  assert.deepStrictEqual(meshRenderer.buildMeshPasses([], {}, cam, 100, 100, null), [])
+  assert.deepStrictEqual(meshRenderer.buildMeshPasses(null, {}, cam, 100, 100), [])
+  assert.deepStrictEqual(meshRenderer.buildMeshPasses(null, {}, cam, 100, 100, null), [])
+  const singleMesh = [new MeshNode({ meshType: 'box' })]
+  assert.strictEqual(meshRenderer.buildMeshPasses(singleMesh, {}, cam, 100, 100, null).length, 1)
+
+  assert.deepStrictEqual(volumeRenderer.buildVolumePasses([], {}, cam, 100, 100, null), [])
+  assert.deepStrictEqual(volumeRenderer.buildVolumePasses(null, {}, cam, 100, 100), [])
+  assert.deepStrictEqual(volumeRenderer.buildVolumePasses(null, {}, cam, 100, 100, null), [])
+  const singleVol = [new VolumeNode({ surface: 'vol0' })]
+  assert.strictEqual(volumeRenderer.buildVolumePasses(singleVol, {}, cam, 100, 100, null).length, 1)
+
+  const out = new Float32Array(16)
+  const singular = new Float32Array(16)
+  const inverted = invertOrIdentity(out, singular, null, 'mesh')
+  assert.strictEqual(inverted, false, 'invertOrIdentity on singular matrix with null node returns false')
+  assert.strictEqual(out[0], 1)
+  assert.strictEqual(out[5], 1)
+  assert.strictEqual(out[10], 1)
+  assert.strictEqual(out[15], 1)
 }
 
 console.log('Scene renderer tests passed')

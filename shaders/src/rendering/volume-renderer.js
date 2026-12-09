@@ -242,13 +242,14 @@ export class VolumeRenderer {
    *   mesh list came out empty.
    */
   buildVolumePasses(volumeNodes, materials, camera, width, height, opts = {}) {
-    const passId = opts.passId ?? SCENE_GBUFFER_PASS_ID
+    const safeOpts = opts && typeof opts === 'object' ? opts : {}
+    const passId = safeOpts.passId ?? SCENE_GBUFFER_PASS_ID
     // Reused across frames; the caller consumes it before asking for the same
     // variant again. See MeshRenderer._variantState.
     const variant = this._variantState(passId)
     const passes = variant.passes
     passes.length = 0
-    if (volumeNodes.length === 0) return passes
+    if (!Array.isArray(volumeNodes) || volumeNodes.length === 0) return passes
 
     const handle = this.meshRenderer.getGeometry('box', BOX_PARAMS)
     if (!handle) return passes
@@ -257,13 +258,14 @@ export class VolumeRenderer {
     const viewMatrix = mat4.copy(variant.viewMatrix, camera.getViewMatrix())
     const projMatrix = mat4.copy(variant.projMatrix, camera.getProjectionMatrix(aspect))
     const cameraPos = camera._position || DEFAULT_CAMERA_POSITION
-    const firstClear = opts.firstClear === true
-    const outputs = opts.outputs ?? DEFAULT_OUTPUTS
-    const clipPlane = opts.clipPlane ?? DEFAULT_CLIP_PLANE
-    const clipEnabled = opts.clipPlane ? 1 : 0
+    const firstClear = safeOpts.firstClear === true
+    const outputs = safeOpts.outputs ?? DEFAULT_OUTPUTS
+    const clipPlane = safeOpts.clipPlane ?? DEFAULT_CLIP_PLANE
+    const clipEnabled = safeOpts.clipPlane ? 1 : 0
 
     for (let i = 0; i < volumeNodes.length; i++) {
       const node = volumeNodes[i]
+      if (!node) continue
       const modelMatrix = node.getWorldMatrix()
 
       const rawMaterial = (node.materialId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))

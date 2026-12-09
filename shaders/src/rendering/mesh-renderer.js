@@ -70,16 +70,35 @@ const SINGULAR_WARNED = new WeakSet()
 export function invertOrIdentity(out, modelMatrix, node, kind) {
   if (mat4.invert(out, modelMatrix)) return true
   mat4.identity(out)
-  if (!SINGULAR_WARNED.has(node)) {
-    SINGULAR_WARNED.add(node)
-    const scale = Array.isArray(node._scale) ? node._scale.join(', ') : 'unknown'
+  const hasNodeObj = node !== null && typeof node === 'object'
+  if (!hasNodeObj || !SINGULAR_WARNED.has(node)) {
+    if (hasNodeObj) SINGULAR_WARNED.add(node)
+    const scale = hasNodeObj && Array.isArray(node._scale) ? node._scale.join(', ') : 'unknown'
+    const id = hasNodeObj ? node.id : 'unknown'
     console.warn(
-      `Scene ${kind} '${node.id}' has a singular world transform (scale [${scale}]) ` +
+      `Scene ${kind} '${id}' has a singular world transform (scale [${scale}]) ` +
       'and cannot be inverted; falling back to an identity transform. ' +
       'A scale with a zero axis is the usual cause.'
     )
   }
   return false
+}
+
+function serializeMeshParams(value, seen = new WeakSet()) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? String(value)
+  if (seen.has(value)) return '"[Circular]"'
+  seen.add(value)
+  try {
+    if (Array.isArray(value)) {
+      return '[' + value.map(item => serializeMeshParams(item, seen)).join(',') + ']'
+    }
+    const entries = Object.keys(value)
+      .filter(k => value[k] !== undefined && typeof value[k] !== 'function' && typeof value[k] !== 'symbol')
+      .map(k => `${JSON.stringify(k)}:${serializeMeshParams(value[k], seen)}`)
+    return '{' + entries.join(',') + '}'
+  } finally {
+    seen.delete(value)
+  }
 }
 
 function finiteVector(value, length, fallback) {
@@ -234,7 +253,11 @@ export class MeshRenderer {
     const params = meshParams && typeof meshParams === 'object' ? meshParams : EMPTY_MESH_PARAMS
     let paramsKey = this._geometryKeys.get(params)
     if (paramsKey === undefined) {
-      paramsKey = JSON.stringify(params)
+      try {
+        paramsKey = JSON.stringify(params)
+      } catch {
+        paramsKey = serializeMeshParams(params)
+      }
       this._geometryKeys.set(params, paramsKey)
     }
     const key = `${meshType}\0${paramsKey}`
@@ -269,24 +292,27 @@ export class MeshRenderer {
    *   passes null and omits the input (the shader branch never samples it).
    */
   buildMeshPasses(meshNodes, materials, camera, width, height, opts = {}) {
-    const aspect = width / height
-    const albedoFallback = opts.albedoFallbackTexture ?? null
-    const outputs = opts.outputs ?? DEFAULT_OUTPUTS
-    const passId = opts.passId ?? SCENE_GBUFFER_PASS_ID
+    const safeOpts = opts && typeof opts === 'object' ? opts : {}
+    const passId = safeOpts.passId ?? SCENE_GBUFFER_PASS_ID
     // Reused across frames. The caller consumes the list before asking for the
     // same variant again — each executePass runs synchronously inside the
     // frame's own loop — so refilling it in place is safe.
     const variant = this._variantState(passId)
     const passes = variant.passes
     passes.length = 0
+    if (!Array.isArray(meshNodes) || meshNodes.length === 0) return passes
+
+    const aspect = width / height
+    const albedoFallback = safeOpts.albedoFallbackTexture ?? null
+    const outputs = safeOpts.outputs ?? DEFAULT_OUTPUTS
     const viewMatrix = mat4.copy(variant.viewMatrix, camera.getViewMatrix())
     const projMatrix = mat4.copy(variant.projMatrix, camera.getProjectionMatrix(aspect))
-    const clipPlane = opts.clipPlane ?? DEFAULT_CLIP_PLANE
-    const clipEnabled = opts.clipPlane ? 1 : 0
+    const clipPlane = safeOpts.clipPlane ?? DEFAULT_CLIP_PLANE
+    const clipEnabled = safeOpts.clipPlane ? 1 : 0
 
     for (let i = 0; i < meshNodes.length; i++) {
       const node = meshNodes[i]
-      if (node === opts.excludeNode) continue
+      if (!node || node === safeOpts.excludeNode) continue
       const handle = this.getGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
       if (!handle) continue
 
@@ -333,7 +359,7 @@ export class MeshRenderer {
       baseColorRgba[2] = baseColor[2]
       baseColorRgba[3] = 1.0
 
-      pass.cullMode = opts.cullMode ?? 'back'
+      pass.cullMode = safeOpts.cullMode ?? 'back'
       pass.count = handle.vertexCount
       pass.outputs = outputs
       pass.clear = passes.length === 0  // only first included mesh clears G-buffer
