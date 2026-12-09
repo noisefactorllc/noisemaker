@@ -713,4 +713,19 @@ test('GAP-285: validator never throws on cyclic enabledBy, cyclic/BigInt feature
     const strTexErrs = validate(dStrTex)
     assert.ok(strTexErrs.some(e => /inputs\['src'\] references unsupported texture '0'/.test(e)), strTexErrs.join(' | '))
     assert.ok(strTexErrs.some(e => /outputs\['color'\] references unsupported output '1'/.test(e)), strTexErrs.join(' | '))
+
+    // 5. Toxic objects whose toString() and [Symbol.toStringTag] getter both throw must diagnose cleanly without throwing (GAP-338).
+    const toxicVal = Object.create(null)
+    Object.defineProperty(toxicVal, Symbol.toStringTag, {
+        get() { throw new Error('tag') }
+    })
+    const dToxicControl = validDefinition()
+    dToxicControl.globals.amount.ui.control = toxicVal
+    const toxicControlErrs = validate(dToxicControl)
+    assert.ok(toxicControlErrs.some(e => /unknown control/.test(e)), toxicControlErrs.join(' | '))
+
+    const dToxicFeature = validDefinition()
+    dToxicFeature.feature = toxicVal
+    const toxicFeatureErrs = validate(dToxicFeature)
+    assert.ok(toxicFeatureErrs.some(e => /"feature"/.test(e)), toxicFeatureErrs.join(' | '))
 })

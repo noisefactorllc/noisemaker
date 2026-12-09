@@ -59,6 +59,48 @@ function join(path, key) {
     return path ? `${path}.${key}` : String(key)
 }
 
+function formatDiagnosticValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') {
+        return String(value)
+    }
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable object]'
+        }
+    }
+}
+
+function formatDiagnosticError(error) {
+    if (error !== null && typeof error === 'object') {
+        try {
+            const message = error.message
+            if (message !== undefined) return formatDiagnosticValue(message)
+        } catch {
+            // Fall through to safe error formatting.
+        }
+    }
+    return formatDiagnosticValue(error)
+}
+
+function formatDiagnosticJsonValue(value) {
+    if (typeof value === 'bigint') return `${value}n`
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        const json = JSON.stringify(value)
+        if (json !== undefined) return json
+    } catch {
+        // Fall through to safe string representation for cyclic or non-JSON values.
+    }
+    return formatDiagnosticValue(value)
+}
+
 // The deepest nesting a package may have. A declaration nests a few levels;
 // a limit keeps a deep file from exhausting the stack.
 const MAX_DEPTH = 64
@@ -133,7 +175,7 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
         }
         return copy
     } catch (error) {
-        diagnostics.push(diagnostic('invalid-value', path, `${path || 'the package'} could not be read: ${error?.message ?? error}`))
+        diagnostics.push(diagnostic('invalid-value', path, `${path || 'the package'} could not be read: ${formatDiagnosticError(error)}`))
         return undefined
     } finally {
         state.open.delete(value)
@@ -480,7 +522,7 @@ export function normalizePortableDefinition(pkg, options = {}) {
         return {
             profile: null,
             definition: null,
-            diagnostics: [diagnostic('invalid-value', 'format', `format could not be read: ${error?.message ?? error}`)],
+            diagnostics: [diagnostic('invalid-value', 'format', `format could not be read: ${formatDiagnosticError(error)}`)],
         }
     }
     if (formatProp.kind === 'accessor') {
@@ -499,7 +541,7 @@ export function normalizePortableDefinition(pkg, options = {}) {
             return {
                 profile: 'legacy',
                 definition: null,
-                diagnostics: [diagnostic('invalid-value', 'passes', `passes could not be read: ${error?.message ?? error}`)],
+                diagnostics: [diagnostic('invalid-value', 'passes', `passes could not be read: ${formatDiagnosticError(error)}`)],
             }
         }
         if (passesProp.kind === 'accessor') {
@@ -533,7 +575,7 @@ export function normalizePortableDefinition(pkg, options = {}) {
     try {
         versionProp = readOwnDataProperty(pkg, 'version')
     } catch (error) {
-        diagnostics.push(diagnostic('invalid-value', 'version', `version could not be read: ${error?.message ?? error}`))
+        diagnostics.push(diagnostic('invalid-value', 'version', `version could not be read: ${formatDiagnosticError(error)}`))
         return { profile: null, definition: null, diagnostics }
     }
     if (versionProp.kind === 'accessor') {
@@ -544,7 +586,7 @@ export function normalizePortableDefinition(pkg, options = {}) {
         diagnostics.push(diagnostic('unsupported-version', 'version',
             versionProp.kind === 'missing' || versionProp.value === undefined
                 ? `a package with a format marker states version ${PORTABLE_VERSION}`
-                : `version ${JSON.stringify(versionProp.value)} is not supported; this core reads version ${PORTABLE_VERSION}. ` +
+                : `version ${formatDiagnosticJsonValue(versionProp.value)} is not supported; this core reads version ${PORTABLE_VERSION}. ` +
                     'A legacy package carries neither format nor version'))
         return { profile: null, definition: null, diagnostics }
     }
@@ -558,7 +600,7 @@ export function normalizePortableDefinition(pkg, options = {}) {
             shaders = shadersProp.value
         }
     } catch (error) {
-        diagnostics.push(diagnostic('invalid-value', 'shaders', `shaders could not be read: ${error?.message ?? error}`))
+        diagnostics.push(diagnostic('invalid-value', 'shaders', `shaders could not be read: ${formatDiagnosticError(error)}`))
     }
 
     const declared = readPackageValue(pkg, '', diagnostics, { open: new Set() }, 0, {
@@ -654,7 +696,7 @@ export function toPortablePackage(declaration) {
                 }
                 const { name, ...pass } = entry
                 if (typeof name !== 'string' || !IDENTIFIER.test(name)) {
-                    throw new RangeError(`toPortablePackage pass at index ${index} must have a DSL identifier name, got ${JSON.stringify(name)}`)
+                    throw new RangeError(`toPortablePackage pass at index ${index} must have a DSL identifier name, got ${formatDiagnosticJsonValue(name)}`)
                 }
                 if (RESERVED_KEYS.includes(name)) {
                     throw new RangeError(`toPortablePackage pass at index ${index} uses reserved pass name ${JSON.stringify(name)}`)

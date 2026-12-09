@@ -74,7 +74,11 @@ function formatDiagnosticValue(value) {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable object]'
+        }
     }
 }
 

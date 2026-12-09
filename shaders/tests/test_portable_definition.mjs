@@ -12,6 +12,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { normalizePortableDefinition, toPortablePackage } from '../src/portable/definition.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const VALIDATOR = path.join(ROOT, 'scripts/validate-portable.mjs')
@@ -52,5 +53,85 @@ test('a package without a readable definition.json fails', () => {
         assert.match(unreadable.stderr, /FAIL: definition\.json is not JSON/, unreadable.output)
     } finally {
         rmSync(dir, { recursive: true, force: true })
+    }
+})
+
+test('normalizePortableDefinition and toPortablePackage handle BigInt, cyclic, Symbol, and null-prototype Proxy errors safely (GAP-338)', () => {
+    const cyclic = {}
+    cyclic.self = cyclic
+
+    const toxicError = Object.create(null)
+    Object.defineProperty(toxicError, 'message', {
+        get() { throw new Error('message getter boom') }
+    })
+    Object.defineProperty(toxicError, Symbol.toStringTag, {
+        get() { throw new Error('tag getter boom') }
+    })
+
+    // 1. BigInt, cyclic, Symbol, and toxic version values return structured diagnostics without throwing
+    for (const badVersion of [2n, cyclic, Symbol('v2'), toxicError]) {
+        const res = normalizePortableDefinition({
+            format: 'noisemaker-portable-effect',
+            version: badVersion,
+        })
+        assert.equal(res.profile, null)
+        assert.equal(res.definition, null)
+        assert.ok(res.diagnostics.some(d => d.code === 'unsupported-version' && d.path === 'version'))
+    }
+
+    // 2. Proxy traps throwing null-prototype, Symbol, or toxic errors return structured diagnostics across all catch paths
+    for (const thrown of [Object.create(null), Symbol('proxy-boom'), toxicError]) {
+        const formatProxy = new Proxy({}, {
+            getOwnPropertyDescriptor() { throw thrown },
+        })
+        const formatRes = normalizePortableDefinition(formatProxy)
+        assert.equal(formatRes.definition, null)
+        assert.ok(formatRes.diagnostics.some(d => d.code === 'invalid-value' && d.path === 'format'))
+
+        const passesProxy = new Proxy({}, {
+            getOwnPropertyDescriptor(target, prop) {
+                if (prop === 'passes') throw thrown
+                return undefined
+            },
+        })
+        const passesRes = normalizePortableDefinition(passesProxy)
+        assert.equal(passesRes.definition, null)
+        assert.ok(passesRes.diagnostics.some(d => d.code === 'invalid-value' && d.path === 'passes'))
+
+        const versionProxy = new Proxy({ format: 'noisemaker-portable-effect' }, {
+            getOwnPropertyDescriptor(target, prop) {
+                if (prop === 'version') throw thrown
+                return Reflect.getOwnPropertyDescriptor(target, prop)
+            },
+        })
+        const versionRes = normalizePortableDefinition(versionProxy)
+        assert.equal(versionRes.definition, null)
+        assert.ok(versionRes.diagnostics.some(d => d.code === 'invalid-value' && d.path === 'version'))
+
+        const shadersProxy = new Proxy({ format: 'noisemaker-portable-effect', version: 2, name: 'x', passes: { main: { program: 'p' } } }, {
+            getOwnPropertyDescriptor(target, prop) {
+                if (prop === 'shaders') throw thrown
+                return Reflect.getOwnPropertyDescriptor(target, prop)
+            },
+        })
+        const shadersRes = normalizePortableDefinition(shadersProxy)
+        assert.equal(shadersRes.definition, null)
+        assert.ok(shadersRes.diagnostics.some(d => d.code === 'invalid-value' && d.path === 'shaders'))
+
+        const keysProxy = new Proxy({ format: 'noisemaker-portable-effect', version: 2 }, {
+            ownKeys() { throw thrown },
+        })
+        const keysRes = normalizePortableDefinition(keysProxy)
+        assert.equal(keysRes.definition, null)
+        assert.ok(keysRes.diagnostics.some(d => d.code === 'invalid-value'))
+    }
+
+    // 3. toPortablePackage throws RangeError (never raw JSON.stringify TypeError) on BigInt, cyclic, Symbol, or toxic pass names
+    for (const badName of [1n, cyclic, Symbol('pass'), toxicError]) {
+        assert.throws(
+            () => toPortablePackage({ passes: [{ name: badName, program: 'p' }] }),
+            (err) => err instanceof RangeError && /DSL identifier name/.test(err.message),
+            `toPortablePackage must throw RangeError for ${typeof badName}`
+        )
     }
 })
