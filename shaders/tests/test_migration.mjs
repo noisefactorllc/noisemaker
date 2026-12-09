@@ -1395,3 +1395,72 @@ test('writeMigrationDirective and migrate handle single-line semicolon programs 
     assert.equal(lineCommentOut, `search synth // keep on search line\nmigration ${MIGRATION_REVISION}\nnoise().write(o0)\nrender(o0)`)
     assert.equal(parse(lex(lineCommentOut)).migration?.value, MIGRATION_REVISION)
 })
+
+test('walkWithLets scopes block-local lets and evaluates statement-order and self-shadowing lets', () => {
+    // 1. Block-local lets inside if / elif / else / maybe shadow calls inside their own block
+    //    without leaking to sibling blocks or outer statements.
+    const ifCaustic = migrate(
+        'search classicNoisedeck, synth\nif (true) {\n  let caustic = solid()\n  caustic().write(o0)\n}\nrender(o0)'
+    )
+    assert.equal(
+        ifCaustic.source,
+        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\nif (true) {\n  let caustic = solid()\n  caustic().write(o0)\n}\nrender(o0)`
+    )
+    assert.ok(!ifCaustic.source.includes('shaders 1'), 'if-local let caustic must not trigger shaders 1 pragma')
+
+    const ifNoiseAndLeak = migrate(
+        'search classicNoisedeck, synth\nif (true) {\n  let noise = solid()\n  noise().write(o0)\n} elif (false) {\n  noise(xScale: 50).write(o0)\n} else {\n  let noise = solid()\n  noise().write(o0)\n}\nnoise(xScale: 50).write(o1)\nrender(o1)'
+    )
+    assert.equal(
+        ifNoiseAndLeak.source,
+        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\nif (true) {\n  let noise = solid()\n  noise().write(o0)\n} elif (false) {\n  noise(scaleX: 50, colorMode: hsv).write(o0)\n} else {\n  let noise = solid()\n  noise().write(o0)\n}\nnoise(scaleX: 50, colorMode: hsv).write(o1)\nrender(o1)`
+    )
+
+    const maybeShapesAndLeak = migrate(
+        'search classicNoisedeck, synth\nmaybe (0.5) {\n  let shapes = solid()\n  shapes().write(o0)\n}\nshapes().write(o1)\nrender(o1)'
+    )
+    assert.ok(maybeShapesAndLeak.source.includes('  let shapes = solid()\n  shapes().write(o0)\n}'), maybeShapesAndLeak.source)
+    assert.ok(maybeShapesAndLeak.source.includes('}\nshape().from('), maybeShapesAndLeak.source)
+
+    // 2. Top-level and part-level lets do not hoist over earlier effect calls.
+    const letAfterCall = migrate(
+        'search classicNoisedeck\nnoise(xScale: 50).write(o0)\nlet noise = 1\nrender(o0)'
+    )
+    assert.equal(
+        letAfterCall.source,
+        `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nfrom(synth, noise(scaleX: 50, colorMode: hsv)).write(o0)\nlet noise = 1\nrender(o0)`
+    )
+
+    const partOrder = migrate(
+        'search classicNoisedeck, synth\npart p {\n  noise(xScale: 50).write(o0)\n  let noise = solid()\n  noise().write(o1)\n}\nuse(p)\nrender(o1)'
+    )
+    assert.equal(
+        partOrder.source,
+        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\npart p {\n  noise(scaleX: 50, colorMode: hsv).write(o0)\n  let noise = solid()\n  noise().write(o1)\n}\nuse(p)\nrender(o1)`
+    )
+
+    // 3. Self-shadowing let right-hand sides are migrated before the new binding takes effect.
+    const selfShadowTop = migrate(
+        'search classicNoisedeck\nlet noise = noise(xScale: 50)\nnoise().write(o0)\nrender(o0)'
+    )
+    assert.equal(
+        selfShadowTop.source,
+        `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nlet noise = from(synth, noise(scaleX: 50, colorMode: hsv))\nnoise().write(o0)\nrender(o0)`
+    )
+
+    const selfShadowPart = migrate(
+        'search classicNoisedeck, synth\npart p {\n  let noise = noise(xScale: 50)\n  noise().write(o0)\n}\nuse(p)\nrender(o0)'
+    )
+    assert.equal(
+        selfShadowPart.source,
+        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\npart p {\n  let noise = noise(scaleX: 50, colorMode: hsv)\n  noise().write(o0)\n}\nuse(p)\nrender(o0)`
+    )
+
+    const selfShadowIf = migrate(
+        'search classicNoisedeck, synth\nif (true) {\n  let noise = noise(xScale: 50)\n  noise().write(o0)\n}\nrender(o0)'
+    )
+    assert.equal(
+        selfShadowIf.source,
+        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\nif (true) {\n  let noise = noise(scaleX: 50, colorMode: hsv)\n  noise().write(o0)\n}\nrender(o0)`
+    )
+})

@@ -1196,7 +1196,23 @@ const BUILTIN_PRE_MOVE_NAMESPACES = new Set([
 ])
 
 // Walk an AST while tracking the enclosing `let` names visible at each node,
-// so a chain head calling a `let`-bound value is not mistaken for an effect.
+// matching validator.js's statement-order and block-level `let` scoping so a
+// chain head calling a `let`-bound value is not mistaken for an effect.
+function walkBlockWithLets(statements, visit, outerLets) {
+    if (!Array.isArray(statements)) return
+    const lets = new Set(outerLets)
+    for (const stmt of statements) {
+        if (!stmt || typeof stmt !== 'object') continue
+        if (stmt.type === 'VarAssign') {
+            visit(stmt, lets)
+            walkWithLets(stmt.expr, visit, lets)
+            if (typeof stmt.name === 'string') lets.add(stmt.name)
+            continue
+        }
+        walkWithLets(stmt, visit, lets)
+    }
+}
+
 function walkWithLets(node, visit, outerLets = new Set()) {
     if (!node || typeof node !== 'object') return
     if (Array.isArray(node)) {
@@ -1205,24 +1221,82 @@ function walkWithLets(node, visit, outerLets = new Set()) {
     }
     if (node.type === 'Program') {
         const lets = new Set(outerLets)
-        for (const v of node.vars ?? []) {
-            if (v?.type === 'VarAssign' && typeof v.name === 'string') lets.add(v.name)
+        const plans = Array.isArray(node.plans) ? node.plans : []
+        const vars = Array.isArray(node.vars) ? node.vars : []
+        const parts = Array.isArray(node.parts) ? node.parts : []
+        const cameraStatements = Array.isArray(node.cameraStatements) ? node.cameraStatements : []
+        let nextVar = 0
+        let nextPart = 0
+        let nextCamera = 0
+
+        const walkVar = (v) => {
+            if (!v || typeof v !== 'object') return
+            if (v.type === 'VarAssign') {
+                visit(v, lets)
+                walkWithLets(v.expr, visit, lets)
+                if (typeof v.name === 'string') lets.add(v.name)
+            } else {
+                walkWithLets(v, visit, lets)
+            }
         }
-        for (const [key, value] of Object.entries(node)) {
-            if (key === 'loc') continue
-            walkWithLets(value, visit, lets)
+        const walkVarsToCount = (count) => {
+            while (nextVar < vars.length && nextVar < count) {
+                walkVar(vars[nextVar++])
+            }
         }
+        const walkVarsBefore = (planIndex) => {
+            while (nextVar < vars.length && (vars[nextVar]?.planIndex ?? 0) <= planIndex) {
+                walkVar(vars[nextVar++])
+            }
+        }
+        const walkPartsBefore = (planIndex) => {
+            while (nextPart < parts.length && (parts[nextPart]?.planIndex ?? 0) <= planIndex) {
+                walkWithLets(parts[nextPart++], visit, lets)
+            }
+        }
+        const walkCamerasBefore = (planIndex) => {
+            while (nextCamera < cameraStatements.length &&
+                (cameraStatements[nextCamera]?.planIndex ?? 0) <= planIndex) {
+                const stmt = cameraStatements[nextCamera++]
+                walkVarsToCount(stmt.varsBefore ?? 0)
+                walkWithLets(stmt, visit, lets)
+            }
+        }
+
+        for (let index = 0; index < plans.length; index++) {
+            walkCamerasBefore(index)
+            walkVarsBefore(index)
+            walkPartsBefore(index)
+            walkWithLets(plans[index], visit, lets)
+        }
+        walkCamerasBefore(Infinity)
+        walkVarsBefore(Infinity)
+        walkPartsBefore(Infinity)
+        if (node.render) walkWithLets(node.render, visit, lets)
         return
     }
     if (node.type === 'PartDecl') {
-        const lets = new Set(outerLets)
-        for (const item of node.body ?? []) {
-            if (item?.type === 'VarAssign' && typeof item.name === 'string') lets.add(item.name)
+        walkBlockWithLets(node.body, visit, outerLets)
+        return
+    }
+    if (node.type === 'IfStmt') {
+        visit(node, outerLets)
+        walkWithLets(node.condition, visit, outerLets)
+        walkBlockWithLets(node.then, visit, outerLets)
+        for (const branch of node.elif ?? []) {
+            if (!branch || typeof branch !== 'object') continue
+            walkWithLets(branch.condition, visit, outerLets)
+            walkBlockWithLets(branch.then, visit, outerLets)
         }
-        for (const [key, value] of Object.entries(node)) {
-            if (key === 'loc') continue
-            walkWithLets(value, visit, lets)
+        if (node.else) {
+            walkBlockWithLets(node.else, visit, outerLets)
         }
+        return
+    }
+    if (node.type === 'MaybeStmt') {
+        visit(node, outerLets)
+        walkWithLets(node.probability, visit, outerLets)
+        walkBlockWithLets(node.body, visit, outerLets)
         return
     }
     if (typeof node.type === 'string') visit(node, outerLets)
