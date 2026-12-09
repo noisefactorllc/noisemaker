@@ -6,7 +6,7 @@
  */
 
 import { MidiState, MidiChannelState, MidiInputManager, AudioInputManager, AudioState } from '../src/runtime/external-input.js'
-import { Pipeline } from '../src/runtime/pipeline.js'
+import { Pipeline, evaluateAudio } from '../src/runtime/pipeline.js'
 
 let passCount = 0
 let failCount = 0
@@ -1418,6 +1418,108 @@ await asyncTest('AudioInputManager warns instead of silently dropping uncapturab
             'an ambiguous name should be warned about, never silently captured')
         assertEqual(audioState.getDeviceChannelState({ id: 'missing-device', channel: 1 }), null,
             'an uncapturable device must not resolve')
+    })
+})
+
+await asyncTest('AudioInputManager propagates device inventory and blocks ambiguous names on the browser-selected capture', async () => {
+    const audioState = new AudioState()
+    const requirements = {
+        needsLegacy: true,
+        needsLegacyRaw: false,
+        selected: [
+            { id: null, name: 'USB Interface', channel: 1, needsRaw: false }
+        ]
+    }
+    const manager = new AudioInputManager({
+        setAudioState: () => audioState,
+        pipeline: { getAudioInputRequirements: () => requirements }
+    })
+    let devices = [
+        { kind: 'audioinput', deviceId: 'dev-1', label: 'USB Interface' },
+        { kind: 'audioinput', deviceId: 'dev-2', label: 'USB Interface' }
+    ]
+    const warnings = []
+    await withAudioManagerEnvironment({
+        warnings,
+        enumerateDevices: async () => devices,
+        getUserMedia: async () => {
+            const track = {
+                label: 'USB Interface',
+                getSettings: () => ({ deviceId: 'dev-1', channelCount: 2 }),
+                stop: () => {}
+            }
+            return { getAudioTracks: () => [track], getTracks: () => [track] }
+        }
+    }, async ({ rafCallbacks }) => {
+        assertEqual(await manager.enable(), true, 'manager should enable with ambiguous browser-selected capture')
+        tick(rafCallbacks)
+        audioState.setChannelValues('dev-1', 1, { low: 0.9, mid: 0.5, high: 0.2, vol: 0.6 })
+
+        assert(audioState._deviceInventory instanceof Map,
+            'syncCaptures must propagate enumerated input inventory into AudioState')
+        assert(warnings.some(message => message.includes('USB Interface channel 1 (name matches multiple devices)')),
+            'duplicate name including browser-selected device must warn as ambiguous')
+        assertEqual(audioState.getDeviceChannelState({ name: 'USB Interface', channel: 1 }), null,
+            'name-only selector must stay inert when inventory has duplicate names')
+        assertEqual(evaluateAudio({ type: 'Audio', band: 0, min: 0.2, max: 1, name: 'USB Interface', channel: 1 }, audioState), 0.2,
+            'evaluateAudio must return min for ambiguous name-only selector')
+
+        const byId = audioState.getDeviceChannelState({ id: 'dev-1', channel: 1 })
+        assert(byId, 'exact id selector must still resolve when duplicate names exist')
+        assertApprox(evaluateAudio({ type: 'Audio', band: 0, min: 0.2, max: 1, id: 'dev-1', name: 'USB Interface', channel: 1 }, audioState),
+            0.92, 0.0001, 'exact id selector must evaluate live channel values')
+
+        // Removing the duplicate restores unique name resolution on the next sync.
+        devices = [{ kind: 'audioinput', deviceId: 'dev-1', label: 'USB Interface' }]
+        await manager._syncCaptures()
+        assertEqual(manager._lastUnmetWarning, '', 'clearing the duplicate must clear the ambiguity warning')
+        assert(audioState.getDeviceChannelState({ name: 'USB Interface', channel: 1 }),
+            'unique name should resolve once the duplicate disconnects')
+        assertApprox(evaluateAudio({ type: 'Audio', band: 0, min: 0.2, max: 1, name: 'USB Interface', channel: 1 }, audioState),
+            0.92, 0.0001, 'unique name should evaluate live channel values after recovery')
+
+        // Teardown clears device inventory on AudioState.
+        manager.disable()
+        assertEqual(audioState._deviceInventory, null, 'disable must clear AudioState device inventory')
+    })
+})
+
+await asyncTest('AudioInputManager does not emit channel shortfall for an ambiguous browser-selected name', async () => {
+    const audioState = new AudioState()
+    const requirements = {
+        needsLegacy: true,
+        needsLegacyRaw: false,
+        selected: [
+            { id: null, name: 'USB Interface', channel: 3, needsRaw: false }
+        ]
+    }
+    const manager = new AudioInputManager({
+        setAudioState: () => audioState,
+        pipeline: { getAudioInputRequirements: () => requirements }
+    })
+    const warnings = []
+    await withAudioManagerEnvironment({
+        warnings,
+        enumerateDevices: async () => [
+            { kind: 'audioinput', deviceId: 'dev-1', label: 'USB Interface' },
+            { kind: 'audioinput', deviceId: 'dev-2', label: 'USB Interface' }
+        ],
+        getUserMedia: async () => {
+            const track = {
+                label: 'USB Interface',
+                getSettings: () => ({ deviceId: 'dev-1', channelCount: 2 }),
+                stop: () => {}
+            }
+            return { getAudioTracks: () => [track], getTracks: () => [track] }
+        }
+    }, async () => {
+        assertEqual(await manager.enable(), true, 'manager should enable')
+        const combined = warnings.join('\n')
+        assert(combined.includes('USB Interface channel 3 (name matches multiple devices)'),
+            'ambiguous name must emit multiple-devices warning')
+        assert(!combined.includes('only exposes 2'),
+            'ambiguous name must not also report channel shortfall against the browser-selected capture')
+        manager.disable()
     })
 })
 

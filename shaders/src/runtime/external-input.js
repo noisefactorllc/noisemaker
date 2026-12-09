@@ -606,8 +606,12 @@ export class AudioState {
 
     /** Supply complete device discovery independently of the devices being captured. */
     setDeviceInventory(devices) {
+        if (devices == null) {
+            this._deviceInventory = null
+            return
+        }
         const names = new Map()
-        for (const device of devices || []) {
+        for (const device of devices) {
             if (device.connected === false || typeof device.id !== 'string' || !device.id ||
                 typeof device.name !== 'string' || !device.name) continue
             const previous = names.get(device.name)
@@ -1445,6 +1449,7 @@ export class AudioInputManager {
             if (this._deviceId && !capturedIds.includes(this._deviceId)) {
                 this._audioState.disconnectDevice(this._deviceId)
             }
+            this._audioState.setDeviceInventory(null)
         }
         this._captures.clear()
         this._deviceId = null
@@ -1599,12 +1604,14 @@ export class AudioInputManager {
         return `${label} channel ${requirement.channel} (captured device only exposes ${available} channel(s))`
     }
 
-    /** Enumerate audio input devices (empty when enumeration is unavailable). */
+    /** Enumerate audio input devices (null when enumeration is unavailable). */
     async _enumerateInputDevices() {
         try {
-            const devices = await navigator.mediaDevices.enumerateDevices?.()
+            if (typeof navigator?.mediaDevices?.enumerateDevices !== 'function') return null
+            const devices = await navigator.mediaDevices.enumerateDevices()
+            if (!Array.isArray(devices)) return null
             const inventory = []
-            for (const device of devices || []) {
+            for (const device of devices) {
                 if (device.kind !== 'audioinput') continue
                 if (typeof device.deviceId !== 'string' || !device.deviceId ||
                     device.deviceId === 'default' || device.deviceId === 'communications') continue
@@ -1612,7 +1619,7 @@ export class AudioInputManager {
             }
             return inventory
         } catch {
-            return []
+            return null
         }
     }
 
@@ -1626,8 +1633,12 @@ export class AudioInputManager {
         const token = ++this._syncToken
         const requirements = this._renderer?.pipeline?.getAudioInputRequirements?.()
         const selected = requirements?.selected ?? []
-        const inventory = await this._enumerateInputDevices()
+        const enumerated = await this._enumerateInputDevices()
         if (token !== this._syncToken) return []
+        const inventory = enumerated ?? []
+        if (this._audioState) {
+            this._audioState.setDeviceInventory(enumerated)
+        }
         const unmet = []
         const wanted = new Map()
 
@@ -1640,22 +1651,24 @@ export class AudioInputManager {
                 deviceId = requirement.id
                 deviceName = inventory.find(device => device.id === requirement.id)?.name ||
                     this._captures.get(deviceId)?.deviceName || ''
-            } else if (this._deviceId && this._deviceName && requirement.name === this._deviceName &&
-                this._captures.has(this._deviceId)) {
-                // The named device is the browser-selected capture itself.
-                continue
             } else {
                 const matches = inventory.filter(device => device.name === requirement.name)
+                if (matches.length > 1) {
+                    unmet.push(`${requirement.name} channel ${requirement.channel} (name matches multiple devices)`)
+                    continue
+                }
                 if (matches.length === 1) {
                     deviceId = matches[0].id
                     deviceName = requirement.name
                     if (deviceId === this._deviceId) continue
+                } else if (enumerated === null && this._deviceId && this._deviceName &&
+                    requirement.name === this._deviceName && this._captures.has(this._deviceId)) {
+                    // Enumeration is unavailable; fall back to the browser-selected capture.
+                    continue
                 } else {
                     const captured = [...this._captures.values()]
                         .filter(capture => capture.deviceName === requirement.name)
-                    if (matches.length > 1) {
-                        unmet.push(`${requirement.name} channel ${requirement.channel} (name matches multiple devices)`)
-                    } else if (captured.length === 1) {
+                    if (captured.length === 1) {
                         unmet.push(`${requirement.name} channel ${requirement.channel} (no deviceId available)`)
                     } else {
                         unmet.push(`${requirement.name} channel ${requirement.channel} (not found among input devices)`)
@@ -1714,9 +1727,9 @@ export class AudioInputManager {
                 const matches = inventory.filter(device => device.name === requirement.name)
                 if (matches.length === 1) {
                     capture = this._captures.get(matches[0].id) ?? null
-                } else {
-                    capture = [...this._captures.values()]
-                        .find(entry => entry.deviceName === requirement.name) ?? null
+                } else if (matches.length === 0 && enumerated === null &&
+                    this._deviceId && this._deviceName === requirement.name) {
+                    capture = this._captures.get(this._deviceId) ?? null
                 }
             }
             const shortfall = capture ? this._channelShortfall(capture, requirement) : null
