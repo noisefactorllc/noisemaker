@@ -14,6 +14,12 @@ const defaultRegistry = Object.create(null)
 let registry = defaultRegistry
 
 export function withEffectAliasRegistry(nextRegistry, fn) {
+    if (!nextRegistry || typeof nextRegistry !== 'object' || Array.isArray(nextRegistry)) {
+        throw new TypeError('withEffectAliasRegistry: nextRegistry must be a non-null object')
+    }
+    if (typeof fn !== 'function') {
+        throw new TypeError('withEffectAliasRegistry: fn must be a function')
+    }
     const prev = registry
     registry = nextRegistry
     try {
@@ -45,6 +51,7 @@ export function registerEffectAlias(oldOpName, newName) {
  * @returns {string|null}  Deprecation warning string, or null if not deprecated
  */
 export function checkEffectAlias(opName) {
+    if (typeof opName !== 'string' || !opName) return null
     const newName = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
     if (!newName) return null
     const oldName = opName.includes('.') ? opName.split('.').pop() : opName

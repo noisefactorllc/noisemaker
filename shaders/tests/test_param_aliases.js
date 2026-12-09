@@ -13,6 +13,7 @@ import {
     registerEffectAlias,
     checkEffectAlias,
 } from '../src/lang/effectAliases.js'
+import { faceDirection } from '../src/renderer/cubeCamera.js'
 import noise from '../effects/synth/noise/definition.js'
 import blendMode from '../effects/mixer/blendMode/definition.js'
 import lighting from '../effects/filter/lighting/definition.js'
@@ -174,5 +175,51 @@ test('param and effect alias registries ignore Object.prototype keys and preserv
             checkEffectAlias('toString'),
             "effect 'toString' is deprecated, use 'replacement' instead."
         )
+    })
+})
+
+test('faceDirection normalizes large finite coordinates and alias helpers validate registries, kwargs, and op names', () => {
+    // 1. faceDirection rescales large finite (u, v) without overflowing Math.hypot to Infinity
+    const d0 = faceDirection(0, 1.5e308, 1.5e308)
+    const len0 = Math.hypot(d0[0], d0[1], d0[2])
+    assert.ok(Number.isFinite(len0) && Math.abs(len0 - 1) < 1e-12, `expected unit vector, got ${JSON.stringify(d0)} (len=${len0})`)
+    assert.ok(Math.abs(d0[1] - (-Math.SQRT1_2)) < 1e-12, `expected y=-SQRT1_2, got ${d0[1]}`)
+    assert.ok(Math.abs(d0[2] - Math.SQRT1_2) < 1e-12, `expected z=+SQRT1_2, got ${d0[2]}`)
+
+    for (let face = 0; face < 6; face++) {
+        const d = faceDirection(face, -1.5e308, 1.5e308)
+        const l = Math.hypot(d[0], d[1], d[2])
+        assert.ok(Number.isFinite(l) && Math.abs(l - 1) < 1e-12, `face ${face} large coords len=${l}`)
+    }
+
+    // 2. withParamAliasRegistry and withEffectAliasRegistry reject invalid registries/callbacks upfront without altering state
+    const activeParam = Object.create(null)
+    withParamAliasRegistry(activeParam, () => {
+        registerParamAliases('keep.op', { oldP: 'newP' })
+        for (const badReg of [null, undefined, 'reg', 123, []]) {
+            assert.throws(() => withParamAliasRegistry(badReg, () => {}), TypeError)
+        }
+        assert.throws(() => withParamAliasRegistry(Object.create(null), null), TypeError)
+        assert.deepEqual(getParamAliases('keep.op'), { oldP: 'newP' })
+
+        // resolveParamAliases returns [] cleanly for null/non-object kwargs even when aliases exist
+        for (const badKw of [null, undefined, 'kw', 42]) {
+            assert.deepEqual(resolveParamAliases('keep.op', badKw), [])
+        }
+    })
+
+    const activeEffect = Object.create(null)
+    withEffectAliasRegistry(activeEffect, () => {
+        registerEffectAlias('123', 'replacement')
+        for (const badReg of [null, undefined, 'reg', 123, []]) {
+            assert.throws(() => withEffectAliasRegistry(badReg, () => {}), TypeError)
+        }
+        assert.throws(() => withEffectAliasRegistry(Object.create(null), null), TypeError)
+        assert.equal(checkEffectAlias('123'), "effect '123' is deprecated, use 'replacement' instead.")
+
+        // checkEffectAlias guards non-string opName without throwing opName.includes TypeError
+        for (const badOp of [123, null, undefined, {}, []]) {
+            assert.equal(checkEffectAlias(badOp), null)
+        }
     })
 })

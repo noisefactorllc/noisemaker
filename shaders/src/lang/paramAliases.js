@@ -16,6 +16,12 @@ const defaultRegistry = Object.create(null)
 let registry = defaultRegistry
 
 export function withParamAliasRegistry(nextRegistry, fn) {
+    if (!nextRegistry || typeof nextRegistry !== 'object' || Array.isArray(nextRegistry)) {
+        throw new TypeError('withParamAliasRegistry: nextRegistry must be a non-null object')
+    }
+    if (typeof fn !== 'function') {
+        throw new TypeError('withParamAliasRegistry: fn must be a function')
+    }
     const prev = registry
     registry = nextRegistry
     try {
@@ -69,6 +75,7 @@ export function getParamAliases(opName) {
  */
 export function resolveParamAliases(opName, kwargs) {
     const warnings = []
+    if (!kwargs || typeof kwargs !== 'object') return warnings
     const aliases = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
     if (!aliases) return warnings
 

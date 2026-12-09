@@ -25,6 +25,14 @@ const cross = (a, b) => [
 ]
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const normalize = (v) => {
+  const maxAbs = Math.max(Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2]))
+  if (maxAbs > 1e150) {
+    const sx = v[0] / maxAbs
+    const sy = v[1] / maxAbs
+    const sz = v[2] / maxAbs
+    const sl = Math.hypot(sx, sy, sz)
+    return [sx / sl, sy / sl, sz / sl]
+  }
   const l = Math.hypot(v[0], v[1], v[2])
   return [v[0] / l, v[1] / l, v[2] / l]
 }
