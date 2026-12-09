@@ -1598,3 +1598,78 @@ test('checkWormOverlayRecipe rejects invalid formula modulus, non-finite numeric
         assert.throws(() => checkWormOverlayRecipe(recipe), pattern, `expected refusal for ${label}`)
     }
 })
+
+test('descriptor handles BigInt in sameDescriptor, null-prototype Proxy errors in readData, and own-property globals in checkBindings (GAP-323)', async () => {
+    const { checkCapabilityDeclarations, normalizeCapabilityDescriptor, sameDescriptor } = await import('../src/portable/descriptor.js')
+
+    // 1. sameDescriptor handles BigInt without throwing TypeError and keeps distinct types separate
+    assert.equal(sameDescriptor(1n, 1n), true)
+    assert.equal(sameDescriptor(1n, 2n), false)
+    assert.equal(sameDescriptor(1n, 1), false)
+    assert.equal(sameDescriptor(1n, '<BigInt:1>'), false)
+    assert.equal(sameDescriptor({ a: 1n, b: [2n] }, { b: [2n], a: 1n }), true)
+    assert.equal(sameDescriptor({ a: 1n }, { a: 2n }), false)
+    const cyclicA = {}
+    cyclicA.self = cyclicA
+    const cyclicB = {}
+    cyclicB.self = cyclicB
+    assert.equal(sameDescriptor(cyclicA, cyclicB), true)
+
+    // 2. readData formats null-prototype and toxic Proxy errors without throwing from its catch block
+    const nullProtoProxy = new Proxy({}, { ownKeys() { throw Object.create(null) } })
+    const topResult = normalizeCapabilityDescriptor(nullProtoProxy)
+    assert.equal(topResult.descriptor, null)
+    assert.equal(topResult.diagnostics.length, 1)
+    assert.equal(topResult.diagnostics[0].code, 'invalid-value')
+    assert.equal(topResult.diagnostics[0].path, '')
+    assert.ok(!topResult.diagnostics[0].message.includes('Cannot convert object to primitive value'),
+        `unexpected error-formatting failure: ${topResult.diagnostics[0].message}`)
+
+    const childResult = normalizeCapabilityDescriptor({ nested: nullProtoProxy })
+    assert.equal(childResult.descriptor, null)
+    assert.equal(childResult.diagnostics.length, 1)
+    assert.equal(childResult.diagnostics[0].code, 'invalid-value')
+    assert.equal(childResult.diagnostics[0].path, 'nested')
+    assert.ok(!childResult.diagnostics[0].message.includes('Cannot convert object to primitive value'),
+        `unexpected error-formatting failure: ${childResult.diagnostics[0].message}`)
+
+    const toxicErr = {
+        get message() { throw new Error('message trap') },
+        toString() { throw new Error('toString trap') },
+        get [Symbol.toStringTag]() { throw new Error('toStringTag trap') },
+    }
+    const toxicProxy = new Proxy({}, { ownKeys() { throw toxicErr } })
+    const toxicResult = normalizeCapabilityDescriptor({ bad: toxicProxy })
+    assert.equal(toxicResult.descriptor, null)
+    assert.equal(toxicResult.diagnostics[0].code, 'invalid-value')
+    assert.equal(toxicResult.diagnostics[0].path, 'bad')
+
+    // 3. checkBindings reads globals through own properties only
+    const descriptor = {
+        id: 'example/cap',
+        version: 1,
+        bindings: { parameters: { tint: { types: ['float'], required: true } } },
+    }
+    const inheritedGlobals = Object.create({ toString: { type: 'float' } })
+    const inheritedCheck = checkCapabilityDeclarations(
+        {
+            globals: inheritedGlobals,
+            capabilities: [{ id: 'example/cap', version: 1, bindings: { parameters: { tint: 'toString' } } }],
+        },
+        [descriptor],
+    )
+    assert.equal(inheritedCheck.complete, false)
+    assert.equal(inheritedCheck.diagnostics.length, 1)
+    assert.equal(inheritedCheck.diagnostics[0].code, 'invalid-binding')
+    assert.equal(inheritedCheck.diagnostics[0].path, 'capabilities.0.bindings.parameters.tint')
+
+    const ownCheck = checkCapabilityDeclarations(
+        {
+            globals: { tintParam: { type: 'float' } },
+            capabilities: [{ id: 'example/cap', version: 1, bindings: { parameters: { tint: 'tintParam' } } }],
+        },
+        [descriptor],
+    )
+    assert.equal(ownCheck.complete, true)
+    assert.deepEqual(ownCheck.diagnostics, [])
+})

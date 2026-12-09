@@ -65,6 +65,27 @@ function diagnostic(code, path, message) {
     return { code, path, message }
 }
 
+function formatError(error) {
+    try {
+        const message = error !== null && (typeof error === 'object' || typeof error === 'function')
+            ? error.message
+            : undefined
+        if (typeof message === 'string' && message.length > 0) return message
+        if (message !== undefined && message !== null) return String(message)
+    } catch {
+        // Fall through to formatting the thrown value directly.
+    }
+    try {
+        return String(error)
+    } catch {
+        try {
+            return Object.prototype.toString.call(error)
+        } catch {
+            return 'unformattable error'
+        }
+    }
+}
+
 function join(path, key) {
     return path ? `${path}.${key}` : String(key)
 }
@@ -110,7 +131,7 @@ function readData(value, path, diagnostics, state = { copies: new Map(), heights
         return readObject(value, path, diagnostics, state, depth)
     } catch (error) {
         state.open.delete(value)
-        diagnostics.push(diagnostic('invalid-value', path, `${path || 'the descriptor'} could not be read: ${error?.message ?? error}`))
+        diagnostics.push(diagnostic('invalid-value', path, `${path || 'the descriptor'} could not be read: ${formatError(error)}`))
         return undefined
     }
 }
@@ -201,6 +222,7 @@ function canonical(value, active = new Map()) {
             active.delete(value)
         }
     }
+    if (typeof value === 'bigint') return `<BigInt:${value.toString()}>`
     return JSON.stringify(value)
 }
 
@@ -381,7 +403,7 @@ export function normalizeCapabilityDescriptor(raw) {
     try {
         data = readData(raw, '', diagnostics)
     } catch (error) {
-        return { descriptor: null, diagnostics: [diagnostic('invalid-value', '', `the descriptor could not be read: ${error?.message ?? error}`)] }
+        return { descriptor: null, diagnostics: [diagnostic('invalid-value', '', `the descriptor could not be read: ${formatError(error)}`)] }
     }
     if (diagnostics.length > 0) return { descriptor: null, diagnostics }
     if (!isRecord(data)) return { descriptor: null, diagnostics: [diagnostic('invalid-value', '', 'a capability descriptor is an object')] }
@@ -532,7 +554,8 @@ function checkBindings(declaration, descriptor, globals, path, diagnostics) {
                 continue
             }
             const types = slots[role].types
-            const type = globals?.[name]?.type
+            const globalEntry = isRecord(globals) && Object.hasOwn(globals, name) ? globals[name] : undefined
+            const type = globalEntry?.type
             if (kind === 'parameters' && types && !types.includes(type)) {
                 diagnostics.push(diagnostic('invalid-binding', rolePath, `${rolePath}: the role takes a ${types.join(' or ')} global, and ${name} is ${type}`))
             }
