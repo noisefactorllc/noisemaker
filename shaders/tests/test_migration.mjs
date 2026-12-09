@@ -1463,4 +1463,37 @@ test('walkWithLets scopes block-local lets and evaluates statement-order and sel
         selfShadowIf.source,
         `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\nif (true) {\n  let noise = noise(scaleX: 50, colorMode: hsv)\n  noise().write(o0)\n}\nrender(o0)`
     )
+
+    // 4. Part bodies expand with the caller's let scope at use(), not declaration position.
+    const partUsedAfterLet = migrate(
+        'search classicNoisedeck, synth\npart p { noise().write(o0) }\nsolid().write(o1)\nlet noise = solid()\nuse(p)\nrender(o0)'
+    )
+    assert.equal(
+        partUsedAfterLet.source,
+        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\npart p { noise().write(o0) }\nsolid().write(o1)\nlet noise = solid()\nuse(p)\nrender(o0)`
+    )
+
+    const partUsedBeforeLet = migrate(
+        'search classicNoisedeck, synth\npart p { noise(xScale: 50).write(o0) }\nuse(p)\nlet noise = solid()\nrender(o0)'
+    )
+    assert.equal(
+        partUsedBeforeLet.source,
+        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\npart p { noise(scaleX: 50, colorMode: hsv).write(o0) }\nuse(p)\nlet noise = solid()\nrender(o0)`
+    )
+
+    const partUsedInIfWithLet = migrate(
+        'search classicNoisedeck, synth\npart p { noise().write(o0) }\nif (true) {\n  let noise = solid()\n  use(p)\n}\nrender(o0)'
+    )
+    assert.equal(
+        partUsedInIfWithLet.source,
+        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\npart p { noise().write(o0) }\nif (true) {\n  let noise = solid()\n  use(p)\n}\nrender(o0)`
+    )
+
+    const partNestedAndPickUse = migrate(
+        'search classicNoisedeck, synth\npart inner { noise().write(o0) }\npart outer {\n  let noise = solid()\n  use(pick(inner, inner))\n}\nuse(outer)\nrender(o0)'
+    )
+    assert.equal(
+        partNestedAndPickUse.source,
+        `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\npart inner { noise().write(o0) }\npart outer {\n  let noise = solid()\n  use(pick(inner, inner))\n}\nuse(outer)\nrender(o0)`
+    )
 })

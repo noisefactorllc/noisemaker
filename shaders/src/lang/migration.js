@@ -1195,28 +1195,44 @@ const BUILTIN_PRE_MOVE_NAMESPACES = new Set([
     'synth', 'filter', 'mixer', 'render', 'points', 'synth3d', 'filter3d', 'classicNoisedeck'
 ])
 
+// Collect part names referenced by a `use(...)` target (direct Ident or pick(...)).
+function collectUseTargetNames(target, out) {
+    if (!target || typeof target !== 'object') return
+    if (Array.isArray(target)) {
+        for (const item of target) collectUseTargetNames(item, out)
+        return
+    }
+    if (target.type === 'Ident' && typeof target.name === 'string') {
+        out.add(target.name)
+        return
+    }
+    if (target.type === 'Random' && Array.isArray(target.args)) {
+        for (const arg of target.args) collectUseTargetNames(arg, out)
+    }
+}
+
 // Walk an AST while tracking the enclosing `let` names visible at each node,
-// matching validator.js's statement-order and block-level `let` scoping so a
-// chain head calling a `let`-bound value is not mistaken for an effect.
-function walkBlockWithLets(statements, visit, outerLets) {
+// matching validator.js's statement-order, block-level, and part-use `let`
+// scoping so a chain head calling a `let`-bound value is not mistaken for an effect.
+function walkBlockWithLets(statements, visit, outerLets, onUse = null) {
     if (!Array.isArray(statements)) return
     const lets = new Set(outerLets)
     for (const stmt of statements) {
         if (!stmt || typeof stmt !== 'object') continue
         if (stmt.type === 'VarAssign') {
             visit(stmt, lets)
-            walkWithLets(stmt.expr, visit, lets)
+            walkWithLets(stmt.expr, visit, lets, onUse)
             if (typeof stmt.name === 'string') lets.add(stmt.name)
             continue
         }
-        walkWithLets(stmt, visit, lets)
+        walkWithLets(stmt, visit, lets, onUse)
     }
 }
 
-function walkWithLets(node, visit, outerLets = new Set()) {
+function walkWithLets(node, visit, outerLets = new Set(), onUse = null) {
     if (!node || typeof node !== 'object') return
     if (Array.isArray(node)) {
-        for (const item of node) walkWithLets(item, visit, outerLets)
+        for (const item of node) walkWithLets(item, visit, outerLets, onUse)
         return
     }
     if (node.type === 'Program') {
@@ -1225,18 +1241,41 @@ function walkWithLets(node, visit, outerLets = new Set()) {
         const vars = Array.isArray(node.vars) ? node.vars : []
         const parts = Array.isArray(node.parts) ? node.parts : []
         const cameraStatements = Array.isArray(node.cameraStatements) ? node.cameraStatements : []
+        const partDeclLets = new Map()
+        const partUseLets = new Map()
         let nextVar = 0
         let nextPart = 0
         let nextCamera = 0
+
+        const recordUse = (useNode, useLets) => {
+            const names = new Set()
+            collectUseTargetNames(useNode.target, names)
+            let changed = false
+            for (const name of names) {
+                let targetSet = partUseLets.get(name)
+                if (!targetSet) {
+                    targetSet = new Set()
+                    partUseLets.set(name, targetSet)
+                    changed = true
+                }
+                for (const letName of useLets) {
+                    if (!targetSet.has(letName)) {
+                        targetSet.add(letName)
+                        changed = true
+                    }
+                }
+            }
+            return changed
+        }
 
         const walkVar = (v) => {
             if (!v || typeof v !== 'object') return
             if (v.type === 'VarAssign') {
                 visit(v, lets)
-                walkWithLets(v.expr, visit, lets)
+                walkWithLets(v.expr, visit, lets, recordUse)
                 if (typeof v.name === 'string') lets.add(v.name)
             } else {
-                walkWithLets(v, visit, lets)
+                walkWithLets(v, visit, lets, recordUse)
             }
         }
         const walkVarsToCount = (count) => {
@@ -1249,9 +1288,9 @@ function walkWithLets(node, visit, outerLets = new Set()) {
                 walkVar(vars[nextVar++])
             }
         }
-        const walkPartsBefore = (planIndex) => {
+        const snapshotPartsBefore = (planIndex) => {
             while (nextPart < parts.length && (parts[nextPart]?.planIndex ?? 0) <= planIndex) {
-                walkWithLets(parts[nextPart++], visit, lets)
+                partDeclLets.set(parts[nextPart++], new Set(lets))
             }
         }
         const walkCamerasBefore = (planIndex) => {
@@ -1259,50 +1298,73 @@ function walkWithLets(node, visit, outerLets = new Set()) {
                 (cameraStatements[nextCamera]?.planIndex ?? 0) <= planIndex) {
                 const stmt = cameraStatements[nextCamera++]
                 walkVarsToCount(stmt.varsBefore ?? 0)
-                walkWithLets(stmt, visit, lets)
+                walkWithLets(stmt, visit, lets, recordUse)
             }
         }
 
         for (let index = 0; index < plans.length; index++) {
             walkCamerasBefore(index)
             walkVarsBefore(index)
-            walkPartsBefore(index)
-            walkWithLets(plans[index], visit, lets)
+            snapshotPartsBefore(index)
+            walkWithLets(plans[index], visit, lets, recordUse)
         }
         walkCamerasBefore(Infinity)
         walkVarsBefore(Infinity)
-        walkPartsBefore(Infinity)
-        if (node.render) walkWithLets(node.render, visit, lets)
+        snapshotPartsBefore(Infinity)
+        if (node.render) walkWithLets(node.render, visit, lets, recordUse)
+
+        // Propagate caller-site let scopes through nested use() calls in parts
+        // (matching validator.js withPart() use-time expansion, bounded on cycles).
+        const noop = () => {}
+        let changed = true
+        while (changed) {
+            changed = false
+            for (const part of parts) {
+                const partLets = partUseLets.get(part?.name)
+                if (!partLets) continue
+                walkWithLets(part, noop, partLets, (useNode, useLets) => {
+                    if (recordUse(useNode, useLets)) changed = true
+                })
+            }
+        }
+
+        for (const part of parts) {
+            const partLets = partUseLets.get(part?.name) ?? partDeclLets.get(part) ?? outerLets
+            walkWithLets(part, visit, partLets)
+        }
         return
     }
     if (node.type === 'PartDecl') {
-        walkBlockWithLets(node.body, visit, outerLets)
+        walkBlockWithLets(node.body, visit, outerLets, onUse)
         return
     }
     if (node.type === 'IfStmt') {
         visit(node, outerLets)
-        walkWithLets(node.condition, visit, outerLets)
-        walkBlockWithLets(node.then, visit, outerLets)
+        walkWithLets(node.condition, visit, outerLets, onUse)
+        walkBlockWithLets(node.then, visit, outerLets, onUse)
         for (const branch of node.elif ?? []) {
             if (!branch || typeof branch !== 'object') continue
-            walkWithLets(branch.condition, visit, outerLets)
-            walkBlockWithLets(branch.then, visit, outerLets)
+            walkWithLets(branch.condition, visit, outerLets, onUse)
+            walkBlockWithLets(branch.then, visit, outerLets, onUse)
         }
         if (node.else) {
-            walkBlockWithLets(node.else, visit, outerLets)
+            walkBlockWithLets(node.else, visit, outerLets, onUse)
         }
         return
     }
     if (node.type === 'MaybeStmt') {
         visit(node, outerLets)
-        walkWithLets(node.probability, visit, outerLets)
-        walkBlockWithLets(node.body, visit, outerLets)
+        walkWithLets(node.probability, visit, outerLets, onUse)
+        walkBlockWithLets(node.body, visit, outerLets, onUse)
         return
+    }
+    if (node.type === 'Use' && onUse) {
+        onUse(node, outerLets)
     }
     if (typeof node.type === 'string') visit(node, outerLets)
     for (const [key, value] of Object.entries(node)) {
         if (key === 'loc') continue
-        walkWithLets(value, visit, outerLets)
+        walkWithLets(value, visit, outerLets, onUse)
     }
 }
 
