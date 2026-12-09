@@ -297,6 +297,62 @@ await test('an untiled canvas hands the scene renderer no region', async () => {
         'the default is untiled')
 })
 
+await test('a stored tile region replays onto initial, replacement, post-dispose, and post-switchBackend pipelines', async () => {
+    const makeFakePipeline = (id) => ({
+        id,
+        tileRegion: null,
+        setTileRegion(region) { this.tileRegion = region },
+        clearTileRegion() { this.tileRegion = null },
+        setLoopDuration() {},
+        setLoopRunning() {},
+        compilePrograms: async () => {},
+        restorePrograms() {},
+        dispose() {},
+        backend: { programs: new Map(), textures: new Map(), releaseProgram() {} },
+        graph: { passes: [], textures: new Map(), mediaSteps: [] },
+    })
+    const renderer = new CanvasRenderer({ canvas: null, width: 64, height: 64 })
+    let seq = 0
+    renderer._createRuntime = async () => makeFakePipeline(++seq)
+    const dsl = 'search synth\nread(o0).write(o0)\nrender(o0)'
+    const region = { offset: [64, 128], fullResolution: [256, 256], renderScale: 1 }
+
+    // 1. setTileRegion before initial compile
+    renderer.setTileRegion(region)
+    await renderer.compile(dsl)
+    assert.strictEqual(renderer._pipeline.id, 1)
+    assert.deepStrictEqual(renderer._pipeline.tileRegion, region,
+        'initial pipeline must receive stored _tileRegion')
+
+    // 2. Replacement pipeline rebuild (fake pipeline has no swapGraph, taking replacement branch)
+    await renderer.compile(dsl)
+    assert.strictEqual(renderer._pipeline.id, 2)
+    assert.deepStrictEqual(renderer._pipeline.tileRegion, region,
+        'replacement pipeline must receive stored _tileRegion')
+
+    // 3. Recompile after dispose()
+    await renderer.dispose()
+    await renderer.compile(dsl)
+    assert.strictEqual(renderer._pipeline.id, 3)
+    assert.deepStrictEqual(renderer._pipeline.tileRegion, region,
+        'pipeline created after dispose() must receive stored _tileRegion')
+
+    // 4. Recompile after switchBackend('wgsl')
+    await renderer.switchBackend('wgsl')
+    assert.strictEqual(renderer._pipeline, null)
+    await renderer.compile(dsl)
+    assert.strictEqual(renderer._pipeline.id, 4)
+    assert.deepStrictEqual(renderer._pipeline.tileRegion, region,
+        'pipeline created after switchBackend() + compile() must receive stored _tileRegion')
+
+    // 5. Recompile after clearTileRegion() stays untiled
+    renderer.clearTileRegion()
+    await renderer.compile(dsl)
+    assert.strictEqual(renderer._pipeline.id, 5)
+    assert.strictEqual(renderer._pipeline.tileRegion, null,
+        'pipeline created after clearTileRegion() must remain untiled')
+})
+
 await test('createRuntime reuses an already-compiled graph', async () => {
     // A scene program needs no registered effect definitions, which do not
     // load under node — only scene syntax and pipeline builtins.

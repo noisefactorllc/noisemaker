@@ -2172,6 +2172,9 @@ export class CanvasRenderer {
             this._pipeline = initialPipeline
             this._pipeline.setLoopDuration?.(this._loopDuration)
             this._pipeline.setLoopRunning?.(this._isRunning)
+            if (this._tileRegion) {
+                this._pipeline.setTileRegion?.(this._tileRegion)
+            }
             this._watchDeviceLoss(initialPipeline)
             // Apply external input state to new pipeline
             if (this._midiState) {
@@ -2300,6 +2303,9 @@ export class CanvasRenderer {
                     this._pipeline = replacementPipeline
                     this._pipeline.setLoopDuration?.(this._loopDuration)
                     this._pipeline.setLoopRunning?.(this._isRunning)
+                    if (this._tileRegion) {
+                        this._pipeline.setTileRegion?.(this._tileRegion)
+                    }
                     this._watchDeviceLoss(replacementPipeline)
                     // Scene bindings read midi()/audio() through
                     // pipeline.externalState. Dropped here, every one of them
