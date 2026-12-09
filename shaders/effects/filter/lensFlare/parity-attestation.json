@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/lensFlare",
-  "sourceHash": "da14e0d7200b2c520995b2f4209b71ebbb2bccf239135bd37d216ec91ac80244",
+  "sourceHash": "3ec9b3bcefbef798cf3e745703c1840217fdd77131ab9152288b7dfc02759116",
   "caseHash": "00e4eafb9a75225f4ae06f84f5901c67782ed037c966b8cf96212ecb300aa043",
   "resolution": [
     64,
