@@ -92,3 +92,30 @@ test('removeAllListeners("") clears only the empty-string event and keeps other 
     emitter.emit('keep', 2)
     assert.equal(keptCalls, 1)
 })
+
+test('emit isolates throwing handlers for Symbol, null-prototype, and unformattable event keys', () => {
+    const emitter = new Emitter()
+    const origError = console.error
+    const logged = []
+    console.error = (...args) => logged.push(args)
+    try {
+        const toxic = {
+            toString() { throw new Error('toxic toString') },
+            get [Symbol.toStringTag]() { throw new Error('toxic tag') },
+        }
+        for (const key of [Symbol('ev'), Object.create(null), toxic]) {
+            let secondRan = false
+            emitter.on(key, () => { throw new Error('boom') })
+            emitter.on(key, () => { secondRan = true })
+            assert.doesNotThrow(() => emitter.emit(key, 'payload'))
+            assert.equal(secondRan, true, 'subsequent listener must still run when prior listener throws')
+        }
+        assert.equal(logged.length, 3)
+        for (const [prefix] of logged) {
+            assert.equal(typeof prefix, 'string')
+            assert.ok(prefix.startsWith('[Emitter] Error in '))
+        }
+    } finally {
+        console.error = origError
+    }
+})

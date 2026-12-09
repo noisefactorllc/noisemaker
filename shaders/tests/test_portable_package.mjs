@@ -1002,3 +1002,69 @@ test('readFileMap rejects arrays and diagnoses BigInt, Symbol, null-prototype, c
         assert.equal(typeof res.diagnostics[0].message, 'string')
     }
 })
+
+test('loadPortablePackage, packageProgram, errorText, and readPackage handle Symbol, BigInt, cyclic, null, and null-prototype inputs', async () => {
+    const { packageProgram, errorText: realmErrorText } = await import('../../demo/shaders/lib/portable-realm.js')
+    const hostMod = await import('../../demo/shaders/lib/portable-host.js')
+    const hostErrorText = hostMod.errorText
+
+    const np = Object.create(null)
+    const cyclic = {}
+    cyclic.self = cyclic
+    const toxic = {
+        toString() { throw new Error('toxic toString') },
+        get [Symbol.toStringTag]() { throw new Error('toxic tag') },
+    }
+
+    // loadPortablePackage backend option validation
+    for (const badBackend of [np, Symbol('wgsl'), 123, 'vulkan', 'toString']) {
+        const res = loadPortablePackage({}, { backend: badBackend })
+        refused(res, 'unsupported-backend')
+    }
+
+    // packageProgram null / non-object definition and bad func guards
+    for (const badDef of [null, undefined, 42, 'def', {}, { func: np }, { func: Symbol('f') }]) {
+        assert.throws(
+            () => packageProgram(badDef, true),
+            err => err instanceof TypeError && /definition/i.test(err.message) && !err.message.includes('Cannot read properties'),
+        )
+    }
+
+    // errorText in both portable-realm.js and portable-host.js
+    assert.equal(typeof hostErrorText, 'function', 'portable-host.js must export errorText')
+    for (const fn of [realmErrorText, hostErrorText]) {
+        assert.equal(fn(new Error('plain')), 'plain')
+        assert.equal(fn({ diagnostics: [{ message: 'a' }, { code: 'b' }] }), 'a; {"code":"b"}')
+        for (const bad of [
+            np,
+            Symbol('err'),
+            toxic,
+            { message: np },
+            { message: Symbol('m') },
+            { diagnostics: [null] },
+            { diagnostics: [undefined] },
+            { diagnostics: [{ a: 1n }] },
+            { diagnostics: [cyclic] },
+            { diagnostics: [np, Symbol('d'), toxic] },
+            { diagnostics: [{ message: np }] },
+        ]) {
+            const text = fn(bad)
+            assert.equal(typeof text, 'string')
+            assert.ok(text.length > 0)
+        }
+    }
+
+    // readPackage preserves stamps when fetchImpl rejects with null-prototype, Symbol, or toxic values
+    for (const reason of [np, Symbol('net-fail'), toxic]) {
+        const pkgUrl = new URL('http://example.com/pkg/')
+        let caught = null
+        try {
+            await readPackage(pkgUrl, () => Promise.reject(reason))
+        } catch (err) {
+            caught = err
+        }
+        assert.ok(caught instanceof Error, 'readPackage must reject with an Error instance')
+        assert.ok(caught.stamps instanceof Map, 'readPackage rejection must preserve stamps Map')
+        assert.equal(caught.stamps.has('http://example.com/pkg/definition.json'), true)
+    }
+})

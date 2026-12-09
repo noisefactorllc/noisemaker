@@ -34,21 +34,62 @@ const PACKAGE_BACKEND = { glsl: 'webgl2', wgsl: 'webgpu' }
  * program on the 2.x line, so it carries the migration directive.
  */
 export function packageProgram(definition, isStarter) {
+    if (!definition || typeof definition !== 'object' || Array.isArray(definition)) {
+        throw new TypeError('packageProgram requires a definition object')
+    }
     if (typeof definition.defaultProgram === 'string' && definition.defaultProgram.trim()) return writeMigrationDirective(definition.defaultProgram)
     if (!isStarter) throw new Error('A portable filter or volume renderer needs a defaultProgram with its input chain.')
+    if (typeof definition.func !== 'string' || !definition.func.trim()) {
+        throw new TypeError('packageProgram requires a non-empty string definition.func for a starter without defaultProgram')
+    }
     const renderVolume = definition.outputTex3d ? '.render3d()' : ''
     return writeMigrationDirective(`search user, render\n${definition.func}()${renderVolume}.write(o0)\nrender(o0)`)
+}
+
+function safeString(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable value]'
+        }
+    }
+}
+
+function formatDiagnostic(entry) {
+    if (entry && typeof entry === 'object') {
+        try {
+            if (typeof entry.message === 'string' && entry.message) return entry.message
+        } catch {
+            // Fall through to safe formatting on throwing message getter.
+        }
+        try {
+            const json = JSON.stringify(entry)
+            if (typeof json === 'string') return json
+        } catch {
+            // BigInt, cyclic reference, or throwing getter/toJSON.
+        }
+    }
+    return safeString(entry)
 }
 
 /** The text of an error, with a package's diagnostics joined. */
 export function errorText(error) {
     if (error && typeof error === 'object') {
-        if (Array.isArray(error.diagnostics) && error.diagnostics.length) {
-            return error.diagnostics.map(entry => entry.message || JSON.stringify(entry)).join('; ')
+        try {
+            if (Array.isArray(error.diagnostics) && error.diagnostics.length) {
+                return Array.from(error.diagnostics, formatDiagnostic).join('; ')
+            }
+            if (typeof error.message === 'string' && error.message) return error.message
+        } catch {
+            // Fall through to safeString on throwing property getters.
         }
-        if (error.message) return error.message
     }
-    return String(error)
+    return safeString(error)
 }
 
 /**

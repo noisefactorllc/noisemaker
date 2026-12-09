@@ -7,6 +7,20 @@
  * @module lib/emitter
  */
 
+function formatEventName(event) {
+    if (typeof event === 'string') return event
+    if (typeof event === 'symbol') return event.toString()
+    try {
+        return String(event)
+    } catch {
+        try {
+            return Object.prototype.toString.call(event)
+        } catch {
+            return '[unformattable event]'
+        }
+    }
+}
+
 export class Emitter {
     #listeners = new Map()
     #onceOriginals = new WeakMap()
@@ -71,7 +85,7 @@ export class Emitter {
             try {
                 handler(data)
             } catch (err) {
-                console.error(`[Emitter] Error in ${event} handler:`, err)
+                console.error(`[Emitter] Error in ${formatEventName(event)} handler:`, err)
             }
         }
     }

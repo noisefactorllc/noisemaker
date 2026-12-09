@@ -77,11 +77,11 @@ test('every defined tag is used by at least one effect (no dead tags)', () => {
     }
 })
 
-test('getTagDefinition returns null for unknown and Object.prototype keys', () => {
-    for (const key of ['toString', 'constructor', 'valueOf', '__proto__', 'nonexistent']) {
+test('getTagDefinition returns null for unknown, non-string, and Object.prototype keys', () => {
+    for (const key of ['toString', 'constructor', 'valueOf', '__proto__', 'nonexistent', Object.create(null), Symbol('tag'), null, undefined, 123, {}]) {
         const def = getTagDefinition(key)
         if (def !== null) {
-            throw new Error(`Expected getTagDefinition(${JSON.stringify(key)}) to return null, got ${typeof def}`)
+            throw new Error(`Expected getTagDefinition to return null, got ${typeof def}`)
         }
     }
     const valid = getTagDefinition(VALID_TAGS[0])

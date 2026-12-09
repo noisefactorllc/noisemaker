@@ -62,7 +62,7 @@ export async function readPackage(url, fetchImpl = fetch) {
     try {
         await readFiles(url, files, read, fetchImpl)
     } catch (error) {
-        throw Object.assign(error instanceof Error ? error : new Error(String(error)), { stamps: read })
+        throw Object.assign(error instanceof Error ? error : new Error(safeString(error)), { stamps: read })
     }
     return { files, stamps: read }
 }
@@ -140,14 +140,49 @@ function backendFor(files, requested) {
     return requested === 'glsl' ? (has('wgsl') ? 'wgsl' : 'glsl') : (has('glsl') ? 'glsl' : 'wgsl')
 }
 
-function errorText(error) {
-    if (error && typeof error === 'object') {
-        if (Array.isArray(error.diagnostics) && error.diagnostics.length) {
-            return error.diagnostics.map(entry => entry.message || JSON.stringify(entry)).join('; ')
+function safeString(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable value]'
         }
-        if (error.message) return error.message
     }
-    return String(error)
+}
+
+function formatDiagnostic(entry) {
+    if (entry && typeof entry === 'object') {
+        try {
+            if (typeof entry.message === 'string' && entry.message) return entry.message
+        } catch {
+            // Fall through to safe formatting on throwing message getter.
+        }
+        try {
+            const json = JSON.stringify(entry)
+            if (typeof json === 'string') return json
+        } catch {
+            // BigInt, cyclic reference, or throwing getter/toJSON.
+        }
+    }
+    return safeString(entry)
+}
+
+export function errorText(error) {
+    if (error && typeof error === 'object') {
+        try {
+            if (Array.isArray(error.diagnostics) && error.diagnostics.length) {
+                return Array.from(error.diagnostics, formatDiagnostic).join('; ')
+            }
+            if (typeof error.message === 'string' && error.message) return error.message
+        } catch {
+            // Fall through to safeString on throwing property getters.
+        }
+    }
+    return safeString(error)
 }
 
 function startPortableHost() {

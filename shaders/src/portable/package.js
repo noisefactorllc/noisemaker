@@ -218,7 +218,7 @@ export function loadPortablePackage(files, options = {}) {
         profile, definition: null, shaders: null, assets: null, help: null, files: null,
         capabilities: null, capabilityDescriptors: null, diagnostics,
     })
-    if (backend !== undefined && !Object.hasOwn(BACKEND_LANGUAGE, backend)) {
+    if (backend !== undefined && (typeof backend !== 'string' || !Object.hasOwn(BACKEND_LANGUAGE, backend))) {
         return failed([diagnostic('unsupported-backend', '', `backend must be ${Object.keys(BACKEND_LANGUAGE).join(' or ')}`)])
     }
     const given = capabilityDescriptors ?? []

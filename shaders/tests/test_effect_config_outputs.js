@@ -188,4 +188,14 @@ test('groupGlobalsByCategory and getCategories handle Object.prototype category 
     })
     assert.deepEqual(Object.keys(nonStringGrouped), ['general'])
     assert.deepEqual(nonStringGrouped.general.map(([k]) => k), ['a', 'b', 'c', 'd'])
+
+    const withBadCategories = groupGlobalsByCategory({
+        a: { ui: { category: Object.create(null) } },
+        b: { ui: { category: Symbol('cat') } },
+        c: { ui: { category: 123 } },
+        d: { ui: { category: '' } },
+    })
+    assert.deepEqual(Object.keys(withBadCategories), ['general'])
+    assert.deepEqual(withBadCategories.general.map(([k]) => k), ['a', 'b', 'c', 'd'])
+    assert.deepEqual(getCategories({ a: { ui: { category: Object.create(null) } } }), ['general'])
 })
