@@ -433,7 +433,8 @@ export class CanvasRenderer {
 
         // Effect-string localization (opt-in; English unless a locale is set)
         this._locale = null
-        this._strings = {}
+        this._localeSeq = 0
+        this._strings = Object.create(null)
 
         // Enum registry (shared with lang system)
         this._enums = {}
@@ -1368,13 +1369,33 @@ export class CanvasRenderer {
      * @param {number} height - New height
      */
     resize(width, height) {
-        this._width = width
-        this._height = height
-        if (this._sceneRenderer) {
-            this._sceneRenderer.resize(width, height)
+        if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
+            throw new RangeError(`CanvasRenderer resize dimensions must be positive integers, got ${width}x${height}`)
         }
-        if (this._pipeline && this._pipeline.resize) {
-            this._pipeline.resize(width, height)
+        const prevWidth = this._width
+        const prevHeight = this._height
+        let sceneResized = false
+        try {
+            if (this._sceneRenderer) {
+                this._sceneRenderer.resize(width, height)
+                sceneResized = true
+            }
+            if (this._pipeline && this._pipeline.resize) {
+                this._pipeline.resize(width, height)
+            }
+            this._width = width
+            this._height = height
+        } catch (err) {
+            if (sceneResized && this._sceneRenderer && Number.isInteger(prevWidth) && prevWidth >= 1 && Number.isInteger(prevHeight) && prevHeight >= 1) {
+                try {
+                    this._sceneRenderer.resize(prevWidth, prevHeight)
+                } catch {
+                    // Preserve original resize failure
+                }
+            }
+            this._width = prevWidth
+            this._height = prevHeight
+            throw err
         }
     }
 
@@ -2648,20 +2669,34 @@ export class CanvasRenderer {
         try {
             manifestRes = await fetch(manifestUrl)
         } catch (err) {
-            throw new Error(`Could not load shader manifest ${manifestUrl}: ${err.message}`, { cause: err })
+            const detail = err instanceof Error ? err.message : String(err)
+            throw new Error(`Could not load shader manifest ${manifestUrl}: ${detail}`, { cause: err })
         }
         if (!manifestRes.ok) {
             throw new Error(`Could not load shader manifest ${manifestUrl}: HTTP ${manifestRes.status}`)
         }
+        let parsed
         try {
-            this._manifest = await manifestRes.json()
+            parsed = await manifestRes.json()
         } catch (err) {
-            throw new Error(`Could not read shader manifest ${manifestUrl}: ${err.message}`, { cause: err })
+            const detail = err instanceof Error ? err.message : String(err)
+            throw new Error(`Could not read shader manifest ${manifestUrl}: ${detail}`, { cause: err })
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error(`Could not read shader manifest ${manifestUrl}: expected JSON object`)
         }
 
         // Register starter ops from manifest
+        const nextManifest = {}
         const starterNames = []
-        for (const [effectId, entry] of Object.entries(this._manifest)) {
+        for (const [effectId, entry] of Object.entries(parsed)) {
+            if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+            Object.defineProperty(nextManifest, effectId, {
+                value: entry,
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            })
             if (entry.starter) {
                 const parts = effectId.split('/')
                 if (parts.length === 2) {
@@ -2670,6 +2705,7 @@ export class CanvasRenderer {
                 }
             }
         }
+        this._manifest = nextManifest
         registerStarterOps(starterNames)
 
         // Initialize enums
@@ -2718,11 +2754,19 @@ export class CanvasRenderer {
      * @returns {Promise<string|null>} the active locale
      */
     async setLocale(locale) {
-        this._locale = locale || null
-        if (!this._locale) return this._locale
-        if (!this._strings.en) this._strings.en = await this._fetchStrings('en')
-        if (this._locale !== 'en' && !this._strings[this._locale]) {
-            this._strings[this._locale] = await this._fetchStrings(this._locale)
+        const seq = ++this._localeSeq
+        const target = typeof locale === 'string' && locale ? locale : null
+        this._locale = target
+        if (!target) return null
+        if (!Object.hasOwn(this._strings, 'en')) {
+            const enCatalog = await this._fetchStrings('en')
+            if (this._localeSeq !== seq || this._locale !== target) return this._locale
+            this._strings.en = enCatalog
+        }
+        if (target !== 'en' && !Object.hasOwn(this._strings, target)) {
+            const localeCatalog = await this._fetchStrings(target)
+            if (this._localeSeq !== seq || this._locale !== target) return this._locale
+            this._strings[target] = localeCatalog
         }
         return this._locale
     }
@@ -2744,9 +2788,11 @@ export class CanvasRenderer {
         if (this._locale) {
             // Treat null/missing/empty as "no translation" so a blank locale
             // value falls back to English rather than rendering an empty label.
-            const hit = this._strings[this._locale]?.[id]
+            const localeCatalog = Object.hasOwn(this._strings, this._locale) ? this._strings[this._locale] : null
+            const hit = localeCatalog && Object.hasOwn(localeCatalog, id) ? localeCatalog[id] : null
             if (hit) return hit
-            const base = this._strings.en?.[id]
+            const enCatalog = Object.hasOwn(this._strings, 'en') ? this._strings.en : null
+            const base = enCatalog && Object.hasOwn(enCatalog, id) ? enCatalog[id] : null
             if (base) return base
         }
         return fallback
@@ -2761,11 +2807,16 @@ export class CanvasRenderer {
     async _fetchStrings(locale) {
         try {
             const res = await fetch(`${this._basePath}/effects/strings.${locale}.json`)
-            if (res.ok) return await res.json()
+            if (res.ok) {
+                const parsed = await res.json()
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                    return Object.assign(Object.create(null), parsed)
+                }
+            }
         } catch {
             // fall through to empty catalog
         }
-        return {}
+        return Object.create(null)
     }
 
     /**
@@ -2803,14 +2854,18 @@ export class CanvasRenderer {
      * @returns {Promise<void>}
      */
     async loadEffectShaders(effect) {
+        if (!effect || typeof effect !== 'object') return
         const { namespace, name: effectName, instance } = effect
+        if (!instance || typeof instance !== 'object' || !Array.isArray(instance.passes)) return
         const effectId = `${namespace}/${effectName}`
         const basePath = `${this._basePath}/effects/${namespace}/${effectName}`
-        const effectManifest = this._manifest[effectId]
+        const effectManifest = this._manifest && typeof this._manifest === 'object' && Object.hasOwn(this._manifest, effectId)
+            ? this._manifest[effectId]
+            : null
 
-        if (!instance.passes || !effectManifest) return
+        if (!effectManifest || typeof effectManifest !== 'object') return
 
-        if (!instance.shaders) instance.shaders = {}
+        if (!instance.shaders || typeof instance.shaders !== 'object') instance.shaders = {}
 
         const shaderPromises = []
 
@@ -2836,19 +2891,22 @@ export class CanvasRenderer {
             return { bytes: new TextEncoder().encode(text), text }
         }
 
-        const loadedBuckets = {}
+        const loadedBuckets = Object.create(null)
         const stageEntries = []
         const seenStages = new Set()
+        const glslMap = effectManifest.glsl && typeof effectManifest.glsl === 'object' ? effectManifest.glsl : null
+        const wgslMap = effectManifest.wgsl && typeof effectManifest.wgsl === 'object' ? effectManifest.wgsl : null
 
         for (const pass of instance.passes) {
-            if (!pass.program) continue
+            if (!pass || typeof pass !== 'object' || typeof pass.program !== 'string' || !pass.program) continue
 
             const prog = pass.program
-            const shaderBucket = loadedBuckets[prog] ?? (loadedBuckets[prog] = {})
+            const getBucket = () => (Object.hasOwn(loadedBuckets, prog) ? loadedBuckets[prog] : (loadedBuckets[prog] = {}))
 
             // GLSL loading
-            const glslInfo = effectManifest.glsl?.[prog]
+            const glslInfo = glslMap && Object.hasOwn(glslMap, prog) ? glslMap[prog] : null
             if (glslInfo === 'combined') {
+                const shaderBucket = getBucket()
                 const stagePath = `glsl/${prog}.glsl`
                 if (!seenStages.has(stagePath)) {
                     seenStages.add(stagePath)
@@ -2861,8 +2919,9 @@ export class CanvasRenderer {
                             })
                     )
                 }
-            } else if (glslInfo) {
+            } else if (glslInfo && typeof glslInfo === 'object') {
                 if (glslInfo.v) {
+                    const shaderBucket = getBucket()
                     const stagePath = `glsl/${prog}.vert`
                     if (!seenStages.has(stagePath)) {
                         seenStages.add(stagePath)
@@ -2877,6 +2936,7 @@ export class CanvasRenderer {
                     }
                 }
                 if (glslInfo.f) {
+                    const shaderBucket = getBucket()
                     const stagePath = `glsl/${prog}.frag`
                     if (!seenStages.has(stagePath)) {
                         seenStages.add(stagePath)
@@ -2893,7 +2953,8 @@ export class CanvasRenderer {
             }
 
             // WGSL loading
-            if (effectManifest.wgsl?.[prog]) {
+            if (wgslMap && Object.hasOwn(wgslMap, prog) && wgslMap[prog]) {
+                const shaderBucket = getBucket()
                 const stagePath = `wgsl/${prog}.wgsl`
                 if (!seenStages.has(stagePath)) {
                     seenStages.add(stagePath)
@@ -2935,7 +2996,15 @@ export class CanvasRenderer {
         }
 
         for (const [prog, bucket] of Object.entries(loadedBuckets)) {
-            instance.shaders[prog] = { ...(instance.shaders[prog] || {}), ...bucket }
+            const existing = Object.hasOwn(instance.shaders, prog) && instance.shaders[prog] && typeof instance.shaders[prog] === 'object'
+                ? instance.shaders[prog]
+                : {}
+            Object.defineProperty(instance.shaders, prog, {
+                value: { ...existing, ...bucket },
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            })
         }
     }
 

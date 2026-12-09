@@ -221,3 +221,235 @@ test('CanvasRenderer.setLoopDuration ignores non-positive, non-finite, and non-n
     assert.deepEqual(pipelineDurations, [5])
     assert.equal(renderer.stepFrame(0), 1 / 300)
 })
+
+test('loadEffectShaders isolates Object.prototype keys and guards invalid effects/passes', async () => {
+    const renderer = new CanvasRenderer({})
+    renderer._manifest = {
+        'synth/test': { glsl: {}, wgsl: {} },
+        'synth/normal': { glsl: { main: 'combined' }, wgsl: { main: true } },
+    }
+    const fetchedUrls = []
+    const prevFetch = globalThis.fetch
+    globalThis.fetch = async (url) => {
+        fetchedUrls.push(String(url))
+        return {
+            ok: true,
+            async arrayBuffer() {
+                return new TextEncoder().encode('// shader').buffer
+            },
+            async text() {
+                return '// shader'
+            },
+        }
+    }
+    try {
+        // Invalid effect inputs return cleanly without throwing
+        await renderer.loadEffectShaders(null)
+        await renderer.loadEffectShaders(undefined)
+        await renderer.loadEffectShaders({})
+        await renderer.loadEffectShaders({ namespace: 'synth', name: 'test', instance: {} })
+        await renderer.loadEffectShaders({ namespace: 'synth', name: 'test', instance: { passes: [null, {}] } })
+
+        // Prototype-key program name must neither fetch inherited entries nor mutate Object.prototype.toString
+        const protoEffect = {
+            namespace: 'synth',
+            name: 'test',
+            instance: { passes: [{ program: 'toString' }, { program: 'constructor' }] },
+        }
+        await renderer.loadEffectShaders(protoEffect)
+        assert.deepEqual(fetchedUrls, [])
+        assert.deepEqual(Object.keys(Object.prototype.toString), [])
+        assert.equal(Object.hasOwn(Object.prototype.toString, 'wgsl'), false)
+
+        // Prototype-key manifest lookup must not resolve Object.prototype properties
+        await renderer.loadEffectShaders({
+            namespace: 'toString',
+            name: 'valueOf',
+            instance: { passes: [{ program: 'main' }] },
+        })
+        assert.deepEqual(fetchedUrls, [])
+
+        // Normal manifest shader loading continues to work
+        const normalEffect = {
+            namespace: 'synth',
+            name: 'normal',
+            instance: { passes: [{ program: 'main' }] },
+        }
+        await renderer.loadEffectShaders(normalEffect)
+        assert.equal(fetchedUrls.length, 2)
+        assert.equal(normalEffect.instance.shaders.main.glsl, '// shader')
+        assert.equal(normalEffect.instance.shaders.main.wgsl, '// shader')
+    } finally {
+        delete Object.prototype.toString.wgsl
+        delete Object.prototype.toString.glsl
+        globalThis.fetch = prevFetch
+    }
+})
+
+test('setLocale uses null-prototype catalogs, isolates prototype names, and cancels stale concurrent fetches', async () => {
+    const fetched = []
+    let resolveEn
+    let resolveFr
+    const prevFetch = globalThis.fetch
+    globalThis.fetch = async (url) => {
+        const s = String(url)
+        fetched.push(s)
+        if (s.endsWith('strings.en.json')) {
+            if (resolveEn) {
+                return new Promise((resolve) => {
+                    const orig = resolveEn
+                    resolveEn = () => {
+                        resolve({ ok: true, async json() { return { 'a/b': 'English' } } })
+                        orig()
+                    }
+                })
+            }
+            return { ok: true, async json() { return { 'a/b': 'English' } } }
+        }
+        if (s.endsWith('strings.fr.json')) {
+            if (resolveFr) {
+                return new Promise((resolve) => {
+                    const orig = resolveFr
+                    resolveFr = () => {
+                        resolve({ ok: true, async json() { return { 'a/b': 'Francais' } } })
+                        orig()
+                    }
+                })
+            }
+            return { ok: true, async json() { return { 'a/b': 'Francais' } } }
+        }
+        return { ok: false, status: 404 }
+    }
+    try {
+        // Prototype locale name must not resolve Object.prototype.toString
+        const r1 = new CanvasRenderer({})
+        assert.equal(Object.getPrototypeOf(r1._strings), null)
+        await r1.setLocale('toString')
+        assert.equal(r1.localize('name', 'fallback'), 'fallback')
+        assert.equal(r1.localize('toString', 'fallback'), 'fallback')
+        assert.equal(r1.localize('a/b', 'fallback'), 'English')
+        assert.ok(fetched.some((u) => u.endsWith('strings.toString.json')))
+
+        // Concurrent setLocale('fr') cancelled by setLocale(null) must not fetch strings.null.json or commit stale catalogs
+        fetched.length = 0
+        const r2 = new CanvasRenderer({})
+        let enGate
+        resolveEn = () => {}
+        const pEnReady = new Promise((r) => { enGate = r })
+        const origFetch = globalThis.fetch
+        let releaseEn
+        globalThis.fetch = async (url) => {
+            const s = String(url)
+            fetched.push(s)
+            if (s.endsWith('strings.en.json')) {
+                enGate()
+                return new Promise((resolve) => {
+                    releaseEn = () => resolve({ ok: true, async json() { return { 'a/b': 'English' } } })
+                })
+            }
+            return origFetch(url)
+        }
+        const pFr = r2.setLocale('fr')
+        await pEnReady
+        await r2.setLocale(null)
+        releaseEn()
+        await pFr
+        assert.equal(r2.getLocale(), null)
+        assert.equal(fetched.some((u) => u.includes('strings.null.json')), false)
+        assert.equal(fetched.some((u) => u.includes('strings.fr.json')), false)
+        assert.equal(Object.hasOwn(r2._strings, 'null'), false)
+        assert.equal(Object.hasOwn(r2._strings, 'en'), false)
+
+        // Normal locale switch works cleanly
+        globalThis.fetch = origFetch
+        resolveEn = null
+        resolveFr = null
+        const r3 = new CanvasRenderer({})
+        assert.equal(await r3.setLocale('fr'), 'fr')
+        assert.equal(r3.localize('a/b', 'fallback'), 'Francais')
+    } finally {
+        globalThis.fetch = prevFetch
+    }
+})
+
+test('CanvasRenderer.resize validates positive integer dimensions and preserves prior state on failure', () => {
+    const renderer = new CanvasRenderer({ width: 512, height: 512 })
+    const sceneCalls = []
+    const pipeCalls = []
+    renderer._sceneRenderer = {
+        resize(w, h) {
+            sceneCalls.push([w, h])
+            if (w === 128) throw new Error('scene resize failed')
+        },
+    }
+    renderer._pipeline = {
+        resize(w, h) {
+            pipeCalls.push([w, h])
+            if (w === 256) throw new Error('pipeline resize failed')
+        },
+    }
+
+    for (const [w, h] of [[0, 0], [0, 512], [512, 0], [-10, 512], [NaN, 512], [512, Infinity], [12.5, 512], ['512', 512]]) {
+        assert.throws(() => renderer.resize(w, h), RangeError)
+        assert.equal(renderer._width, 512)
+        assert.equal(renderer._height, 512)
+    }
+    assert.deepEqual(sceneCalls, [])
+    assert.deepEqual(pipeCalls, [])
+
+    assert.throws(() => renderer.resize(128, 128), /scene resize failed/)
+    assert.equal(renderer._width, 512)
+    assert.equal(renderer._height, 512)
+
+    assert.throws(() => renderer.resize(256, 256), /pipeline resize failed/)
+    assert.equal(renderer._width, 512)
+    assert.equal(renderer._height, 512)
+    assert.deepEqual(sceneCalls.at(-1), [512, 512])
+
+    renderer.resize(640, 480)
+    assert.equal(renderer._width, 640)
+    assert.equal(renderer._height, 480)
+    assert.deepEqual(sceneCalls.at(-1), [640, 480])
+    assert.deepEqual(pipeCalls.at(-1), [640, 480])
+})
+
+test('loadManifest rejects non-object JSON without clobbering manifest, handles non-Error rejections, and skips null entries', async () => {
+    const prevFetch = globalThis.fetch
+    try {
+        const renderer = new CanvasRenderer({})
+        const existing = Object.assign(Object.create(null), { 'synth/keep': { starter: true } })
+        renderer._manifest = existing
+
+        for (const badPayload of [null, 42, 'bad', []]) {
+            globalThis.fetch = async () => ({ ok: true, async json() { return badPayload } })
+            await assert.rejects(() => renderer.loadManifest(), /expected JSON object/)
+            assert.equal(renderer._manifest, existing)
+        }
+
+        // Non-Error rejections construct clean diagnostic errors
+        globalThis.fetch = async () => { throw null }
+        await assert.rejects(() => renderer.loadManifest(), /Could not load shader manifest.*null/)
+
+        globalThis.fetch = async () => ({ ok: true, async json() { throw 'corrupt' } })
+        await assert.rejects(() => renderer.loadManifest(), /Could not read shader manifest.*corrupt/)
+
+        // Null and non-object entries are skipped cleanly while valid entries load
+        globalThis.fetch = async () => ({
+            ok: true,
+            async json() {
+                return {
+                    'synth/nullEntry': null,
+                    'synth/badEntry': 'nope',
+                    'synth/good': { starter: true, description: 'ok' },
+                }
+            },
+        })
+        const manifest = await renderer.loadManifest()
+        assert.equal(Object.getPrototypeOf(manifest), Object.prototype)
+        assert.equal(Object.hasOwn(manifest, 'synth/nullEntry'), false)
+        assert.equal(Object.hasOwn(manifest, 'synth/badEntry'), false)
+        assert.equal(manifest['synth/good'].description, 'ok')
+    } finally {
+        globalThis.fetch = prevFetch
+    }
+})
