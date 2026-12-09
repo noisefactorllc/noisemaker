@@ -431,4 +431,77 @@ check('a refusal warns again after the graph is swapped by a recompile', () => {
         `the refusal must warn again against the new graph: ${JSON.stringify(afterWarnings)}`)
 })
 
+// Multi-write ordering: the active write3d reaching scene() governs validation
+// and runtime scope pinning.
+check('x64 followed by x32 writing vol0 before scene() fails with ERR_VOLUME_ATLAS_SIZE', () => {
+    const src = `search synth3d
+noise3d(speed: 0, seed: 4, scale: 3, volumeSize: x64).write3d(vol0, geo0)
+noise3d(speed: 0, seed: 4, scale: 3, volumeSize: x32).write3d(vol0, geo0)
+scene(
+  ${CAMERA},
+  volume(vol0, threshold: 0.5)
+).write(o0)
+render(o0)`
+    const err = compileError(src)
+    assert.ok(err, 'later x32 write before scene() must fail')
+    assert.strictEqual(err.code, 'ERR_VOLUME_ATLAS_SIZE')
+})
+
+check('x32 followed by x64 writing vol0 before scene() compiles and pins the active x64 chain', () => {
+    const src = `search synth3d
+noise3d(speed: 0, seed: 4, scale: 3, volumeSize: x32).write3d(vol0, geo0)
+noise3d(speed: 0, seed: 4, scale: 3, volumeSize: x64).write3d(vol0, geo0)
+scene(
+  ${CAMERA},
+  volume(vol0, threshold: 0.5)
+).write(o0)
+render(o0)`
+    const graph = compileGraph(src)
+    assert.deepStrictEqual(graph.sceneVolumeAtlasScopes, {
+        volumeSize_chain_1: { surface: 'vol0', size: 64 }
+    })
+})
+
+check('x64 before scene() followed by x32 after scene() keeps the pre-scene x64 producer', () => {
+    const src = `search synth3d
+noise3d(speed: 0, seed: 4, scale: 3, volumeSize: x64).write3d(vol0, geo0)
+scene(
+  ${CAMERA},
+  volume(vol0, threshold: 0.5)
+).write(o0)
+noise3d(speed: 0, seed: 4, scale: 3, volumeSize: x32).write3d(vol0, geo0)
+render(o0)`
+    const graph = compileGraph(src)
+    assert.deepStrictEqual(graph.sceneVolumeAtlasScopes, {
+        volumeSize_chain_0: { surface: 'vol0', size: 64 }
+    })
+})
+
+check('previous-frame volume reads after scene() validate the last write3d in the frame', () => {
+    const badPrevFrame = `search synth3d
+scene(
+  ${CAMERA},
+  volume(vol0, threshold: 0.5)
+).write(o0)
+noise3d(speed: 0, seed: 4, scale: 3, volumeSize: x64).write3d(vol0, geo0)
+noise3d(speed: 0, seed: 4, scale: 3, volumeSize: x32).write3d(vol0, geo0)
+render(o0)`
+    const err = compileError(badPrevFrame)
+    assert.ok(err, 'last previous-frame writer at x32 must fail')
+    assert.strictEqual(err.code, 'ERR_VOLUME_ATLAS_SIZE')
+
+    const goodPrevFrame = `search synth3d
+scene(
+  ${CAMERA},
+  volume(vol0, threshold: 0.5)
+).write(o0)
+noise3d(speed: 0, seed: 4, scale: 3, volumeSize: x32).write3d(vol0, geo0)
+noise3d(speed: 0, seed: 4, scale: 3, volumeSize: x64).write3d(vol0, geo0)
+render(o0)`
+    const graph = compileGraph(goodPrevFrame)
+    assert.deepStrictEqual(graph.sceneVolumeAtlasScopes, {
+        volumeSize_chain_2: { surface: 'vol0', size: 64 }
+    })
+})
+
 console.log(`Volume atlas size tests passed (${passed})`)

@@ -7,7 +7,7 @@ import { compile } from '../lang/index.js'
 import { expand } from './expander.js'
 import { allocateResources } from './resources.js'
 import { createPipeline } from './pipeline.js'
-import { compileScene, compileProgramCamera } from '../rendering/scene-compiler.js'
+import { compileScene, compileProgramCamera, SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 
 /**
  * Compile DSL source into an executable graph
@@ -154,23 +154,36 @@ function findSceneVolumeProducers(sceneIR, passes) {
     }
     if (marched.size === 0) return []
 
-    // Texture id -> the pass that produces it, so a blit's source resolves to
-    // the effect pass whose uniforms carry the chain's resolved volumeSize.
+    const firstSceneIdx = passes.findIndex(pass => Object.values(pass.inputs || {}).includes(SCENE_COLOR_TEXTURE))
+    const sceneStart = firstSceneIdx < 0 ? passes.length : firstSceneIdx
+
+    // Texture id -> the latest pass that produced it up to this point in pass
+    // order, so each write3d blit resolves to its active producer pass carrying
+    // the chain's resolved volumeSize.
     const producerOf = new Map()
-    for (const pass of passes) {
+    const beforeScene = new Map()
+    const lastInFrame = new Map()
+    for (let i = 0; i < passes.length; i++) {
+        const pass = passes[i]
+        const colorOut = pass.outputs?.color
+        if (typeof colorOut === 'string' && colorOut.startsWith('global_')) {
+            const surface = colorOut.slice('global_'.length)
+            if (marched.has(surface)) {
+                const producer = pass.inputs?.src !== undefined ? producerOf.get(pass.inputs.src) : pass
+                if (producer) {
+                    if (i < sceneStart) beforeScene.set(surface, producer)
+                    lastInFrame.set(surface, producer)
+                }
+            }
+        }
         for (const texId of Object.values(pass.outputs || {})) {
-            if (!producerOf.has(texId)) producerOf.set(texId, pass)
+            producerOf.set(texId, pass)
         }
     }
 
     const found = []
     for (const surface of [...marched].sort()) {
-        const blit = passes.find(p => p.outputs?.color === `global_${surface}`)
-        // No write3d into this surface: nothing was produced at any size, which
-        // is an empty volume, not a decode mismatch.
-        if (!blit) continue
-
-        const producer = producerOf.get(blit.inputs?.src)
+        const producer = beforeScene.get(surface) ?? lastInFrame.get(surface)
         if (!producer) continue
         found.push({ surface, producer })
     }
