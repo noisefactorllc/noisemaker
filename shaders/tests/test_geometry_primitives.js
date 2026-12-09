@@ -453,4 +453,50 @@ function assertTextureWhole(geo, label, partOf = () => 'surface') {
   assert.ok(inner.every(({ vAxis }) => vAxis[1] < 0), 'torus: the wall facing the hole shows a texture half-turned')
 }
 
+// Non-finite counts and dimensions fall back to finite defaults without empty meshes, NaN buffers, or infinite loops.
+{
+  // Check NaN cases first so unpatched code fails fast instead of hanging on Infinity loops.
+  const nanCases = [
+    ['sphere-segments-NaN', () => createSphere({ segments: Number.NaN })],
+    ['sphere-radius-NaN', () => createSphere({ radius: Number.NaN })],
+    ['sphere-radius-Inf', () => createSphere({ radius: Number.POSITIVE_INFINITY })],
+    ['box-size-NaN', () => createBox({ size: [Number.NaN, 1, 1] })],
+    ['box-size-Inf', () => createBox({ size: [1, Number.NEGATIVE_INFINITY, 2] })],
+    ['box-size-invalid', () => createBox({ size: null })],
+    ['plane-width-NaN', () => createPlane({ width: Number.NaN, height: Number.POSITIVE_INFINITY })],
+    ['cylinder-segments-NaN', () => createCylinder({ segments: Number.NaN })],
+    ['cylinder-dims-NaN', () => createCylinder({ radius: Number.NaN, height: Number.POSITIVE_INFINITY })],
+    ['torus-segments-NaN', () => createTorus({ segments: Number.NaN, tubeSegments: Number.NaN })],
+    ['torus-dims-NaN', () => createTorus({ radius: Number.NaN, tube: Number.POSITIVE_INFINITY })],
+    ['cone-segments-NaN', () => createCone({ segments: Number.NaN })],
+    ['cone-dims-NaN', () => createCone({ radius: Number.NaN, height: Number.NEGATIVE_INFINITY })],
+    ['capsule-rings-NaN', () => createCapsule({ segments: Number.NaN, rings: Number.NaN })],
+    ['capsule-dims-NaN', () => createCapsule({ radius: Number.NaN, height: Number.POSITIVE_INFINITY })],
+    ['icosphere-subdivisions-NaN', () => createIcosphere({ subdivisions: Number.NaN })],
+    ['icosphere-radius-NaN', () => createIcosphere({ radius: Number.NaN })]
+  ]
+  for (const [label, build] of nanCases) {
+    const geo = build()
+    assertGeometry(geo, label)
+    assert.ok(geo.indices.length > 0, `${label}: indices must be non-empty`)
+  }
+
+  // Verify Infinity / -Infinity counts terminate and produce finite non-empty geometry.
+  const infCountCases = [
+    ['sphere-segments-Inf', () => createSphere({ segments: Number.POSITIVE_INFINITY })],
+    ['sphere-segments-NegInf', () => createSphere({ segments: Number.NEGATIVE_INFINITY })],
+    ['cylinder-segments-Inf', () => createCylinder({ segments: Number.POSITIVE_INFINITY })],
+    ['torus-segments-Inf', () => createTorus({ segments: Number.POSITIVE_INFINITY, tubeSegments: Number.POSITIVE_INFINITY })],
+    ['cone-segments-Inf', () => createCone({ segments: Number.POSITIVE_INFINITY })],
+    ['capsule-Inf', () => createCapsule({ segments: Number.POSITIVE_INFINITY, rings: Number.POSITIVE_INFINITY })],
+    ['icosphere-subdivisions-Inf', () => createIcosphere({ subdivisions: Number.POSITIVE_INFINITY })],
+    ['icosphere-subdivisions-NegInf', () => createIcosphere({ subdivisions: Number.NEGATIVE_INFINITY })]
+  ]
+  for (const [label, build] of infCountCases) {
+    const geo = build()
+    assertGeometry(geo, label)
+    assert.ok(geo.indices.length > 0, `${label}: indices must be non-empty`)
+  }
+}
+
 console.log('Geometry primitives tests passed')

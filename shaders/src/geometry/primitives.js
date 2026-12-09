@@ -19,8 +19,17 @@ import { Geometry } from './geometry.js'
  * @param {number} n
  * @returns {number}
  */
-function segmentCount(n) {
-  return Math.max(3, Math.floor(n))
+function finiteDimension(value, fallback) {
+  return (typeof value === 'number' && Number.isFinite(value)) ? value : fallback
+}
+
+function clampedCount(n, min, fallback) {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return fallback
+  return Math.max(min, Math.floor(n))
+}
+
+function segmentCount(n, fallback = 32) {
+  return clampedCount(n, 3, fallback)
 }
 
 /**
@@ -31,8 +40,9 @@ function segmentCount(n) {
  *   latitude), clamped to a whole number of at least 3
  * @returns {Geometry}
  */
-export function createSphere({ radius = 1, segments = 32 } = {}) {
-  const widthSegments = segmentCount(segments)
+export function createSphere({ radius: radiusIn = 1, segments = 32 } = {}) {
+  const radius = finiteDimension(radiusIn, 1)
+  const widthSegments = segmentCount(segments, 32)
   const heightSegments = Math.max(2, Math.floor(widthSegments / 2))
 
   const positions = []
@@ -88,7 +98,10 @@ export function createSphere({ radius = 1, segments = 32 } = {}) {
  * @returns {Geometry}
  */
 export function createBox({ size = [1, 1, 1] } = {}) {
-  const [w, h, d] = [size[0] / 2, size[1] / 2, size[2] / 2]
+  const sx = finiteDimension(Array.isArray(size) ? size[0] : undefined, 1)
+  const sy = finiteDimension(Array.isArray(size) ? size[1] : undefined, 1)
+  const sz = finiteDimension(Array.isArray(size) ? size[2] : undefined, 1)
+  const [w, h, d] = [sx / 2, sy / 2, sz / 2]
 
   // Each face: 4 unique vertices (for correct normals), 2 triangles
   // 6 faces * 4 verts = 24 vertices, 6 faces * 6 indices = 36 indices
@@ -145,7 +158,9 @@ export function createBox({ size = [1, 1, 1] } = {}) {
  * @param {number} [opts.height=1]
  * @returns {Geometry}
  */
-export function createPlane({ width = 1, height = 1 } = {}) {
+export function createPlane({ width: widthIn = 1, height: heightIn = 1 } = {}) {
+  const width = finiteDimension(widthIn, 1)
+  const height = finiteDimension(heightIn, 1)
   const hw = width / 2
   const hh = height / 2
 
@@ -187,8 +202,10 @@ export function createPlane({ width = 1, height = 1 } = {}) {
  * @param {number} [opts.segments=32] - Clamped to a whole number of at least 3
  * @returns {Geometry}
  */
-export function createCylinder({ radius = 1, height = 2, segments: segmentsIn = 32 } = {}) {
-  const segments = segmentCount(segmentsIn)
+export function createCylinder({ radius: radiusIn = 1, height: heightIn = 2, segments: segmentsIn = 32 } = {}) {
+  const radius = finiteDimension(radiusIn, 1)
+  const height = finiteDimension(heightIn, 2)
+  const segments = segmentCount(segmentsIn, 32)
   const positions = []
   const normals = []
   const uvs = []
@@ -281,13 +298,15 @@ export function createCylinder({ radius = 1, height = 2, segments: segmentsIn = 
  * @returns {Geometry}
  */
 export function createTorus({
-  radius = 1,
-  tube = 0.4,
+  radius: radiusIn = 1,
+  tube: tubeIn = 0.4,
   segments: segmentsIn = 32,
   tubeSegments: tubeSegmentsIn = 16
 } = {}) {
-  const segments = segmentCount(segmentsIn)
-  const tubeSegments = segmentCount(tubeSegmentsIn)
+  const radius = finiteDimension(radiusIn, 1)
+  const tube = finiteDimension(tubeIn, 0.4)
+  const segments = segmentCount(segmentsIn, 32)
+  const tubeSegments = segmentCount(tubeSegmentsIn, 16)
   const positions = []
   const normals = []
   const uvs = []
@@ -356,8 +375,10 @@ export function createTorus({
  * @param {number} [opts.segments=32] - Clamped to a whole number of at least 3
  * @returns {Geometry}
  */
-export function createCone({ radius = 1, height = 2, segments: segmentsIn = 32 } = {}) {
-  const segments = segmentCount(segmentsIn)
+export function createCone({ radius: radiusIn = 1, height: heightIn = 2, segments: segmentsIn = 32 } = {}) {
+  const radius = finiteDimension(radiusIn, 1)
+  const height = finiteDimension(heightIn, 2)
+  const segments = segmentCount(segmentsIn, 32)
   const positions = []
   const normals = []
   const uvs = []
@@ -432,15 +453,17 @@ export function createCone({ radius = 1, height = 2, segments: segmentsIn = 32 }
  * @returns {Geometry}
  */
 export function createCapsule({
-  radius = 0.5,
-  height = 2,
+  radius: radiusIn = 0.5,
+  height: heightIn = 2,
   segments: segmentsIn = 32,
   rings: ringsIn = 8
 } = {}) {
-  const segments = segmentCount(segmentsIn)
+  const radius = finiteDimension(radiusIn, 0.5)
+  const height = finiteDimension(heightIn, 2)
+  const segments = segmentCount(segmentsIn, 32)
   // One ring per hemisphere is the minimum: fewer leaves no latitude band at
   // all, and row/rings divides by zero.
-  const rings = Math.max(1, Math.floor(ringsIn))
+  const rings = clampedCount(ringsIn, 1, 8)
   const positions = []
   const normals = []
   const uvs = []
@@ -508,9 +531,10 @@ export function createCapsule({
  *   whole number of at least 0
  * @returns {Geometry}
  */
-export function createIcosphere({ radius = 1, subdivisions: subdivisionsIn = 2 } = {}) {
+export function createIcosphere({ radius: radiusIn = 1, subdivisions: subdivisionsIn = 2 } = {}) {
+  const radius = finiteDimension(radiusIn, 1)
   // Zero is the bare icosahedron; fractional levels do not exist.
-  const subdivisions = Math.max(0, Math.floor(subdivisionsIn))
+  const subdivisions = clampedCount(subdivisionsIn, 0, 2)
   const t = (1 + Math.sqrt(5)) / 2
 
   const normalize = (v) => {
