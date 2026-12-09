@@ -63,31 +63,80 @@ function join(path, key) {
 // a limit keeps a deep file from exhausting the stack.
 const MAX_DEPTH = 64
 
-// Reserved keys and executable values, at any depth up to MAX_DEPTH.
-function scanValues(value, path, diagnostics, seen = new Set(), depth = 0) {
+function readOwnDataProperty(obj, key) {
+    const desc = Object.getOwnPropertyDescriptor(obj, key)
+    if (!desc) return { kind: 'missing', value: undefined }
+    if (!('value' in desc)) return { kind: 'accessor', value: undefined }
+    return { kind: 'data', value: desc.value }
+}
+
+// Read package data strictly through own data property descriptors so getters
+// never execute, reserved keys are diagnosed, cycles are diagnosed, and depth
+// is bounded by MAX_DEPTH.
+function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopLevelKeys = null } = {}) {
     if (typeof value === 'function') {
         diagnostics.push(diagnostic('function-value', path, `${path || 'the package'} is a function; a package holds data only`))
-        return
+        return undefined
     }
     if (typeof value === 'string') {
         if (FUNCTION_SOURCE.test(value)) {
             diagnostics.push(diagnostic('function-string', path, `${path} holds function source; a package holds data only`))
         }
-        return
+        return value
     }
-    if (!value || typeof value !== 'object' || seen.has(value)) return
+    if (!value || typeof value !== 'object') return value
+    if (state.open.has(value)) {
+        diagnostics.push(diagnostic('cyclic-value', path, `${path || 'the package'} refers to itself`))
+        return undefined
+    }
     if (depth >= MAX_DEPTH) {
         diagnostics.push(diagnostic('too-deep', path, `${path || 'the package'} nests deeper than ${MAX_DEPTH} levels`))
-        return
+        return undefined
     }
-    seen.add(value)
-    for (const key of Object.keys(value)) {
-        const childPath = join(path, key)
-        if (RESERVED_KEYS.includes(key)) {
-            diagnostics.push(diagnostic('reserved-key', childPath, `${childPath} uses the reserved key ${key}`))
-            continue
+    state.open.add(value)
+    try {
+        if (Array.isArray(value)) {
+            const copy = []
+            for (let i = 0; i < value.length; i++) {
+                const childPath = join(path, i)
+                const prop = Object.getOwnPropertyDescriptor(value, i)
+                if (!prop) {
+                    copy.push(undefined)
+                    continue
+                }
+                if (!('value' in prop)) {
+                    diagnostics.push(diagnostic('accessor-value', childPath, `${childPath} is an accessor; a package holds data only`))
+                    continue
+                }
+                copy.push(readPackageValue(prop.value, childPath, diagnostics, state, depth + 1))
+            }
+            return copy
         }
-        scanValues(value[key], childPath, diagnostics, seen, depth + 1)
+        const copy = {}
+        for (const key of Object.keys(value)) {
+            if (depth === 0 && skipTopLevelKeys && skipTopLevelKeys.has(key)) continue
+            const childPath = join(path, key)
+            if (RESERVED_KEYS.includes(key)) {
+                diagnostics.push(diagnostic('reserved-key', childPath, `${childPath} uses the reserved key ${key}`))
+                continue
+            }
+            const prop = Object.getOwnPropertyDescriptor(value, key)
+            if (!prop || !('value' in prop)) {
+                diagnostics.push(diagnostic('accessor-value', childPath, `${childPath} is an accessor; a package holds data only`))
+                continue
+            }
+            if (depth === 0 && LIFECYCLE_KEYS.includes(key)) {
+                copy[key] = undefined
+                continue
+            }
+            copy[key] = readPackageValue(prop.value, childPath, diagnostics, state, depth + 1)
+        }
+        return copy
+    } catch (error) {
+        diagnostics.push(diagnostic('invalid-value', path, `${path || 'the package'} could not be read: ${error?.message ?? error}`))
+        return undefined
+    } finally {
+        state.open.delete(value)
     }
 }
 
@@ -418,15 +467,52 @@ function normalizePasses(passes, diagnostics) {
  *   shader sources a host loaded beside it (registerPortableEffect's input)
  * @returns {{profile: 'legacy'|'v2'|null, definition: object|null, diagnostics: Array<{code: string, path: string, message: string}>}}
  */
-export function normalizePortableDefinition(pkg, { loadedShaders = false } = {}) {
+export function normalizePortableDefinition(pkg, options = {}) {
+    const { loadedShaders = false } = options && typeof options === 'object' ? options : {}
     if (!isRecord(pkg)) {
         return { profile: null, definition: null, diagnostics: [diagnostic('not-an-object', '', 'a package is a JSON object')] }
     }
-    if (pkg.format === undefined) {
+
+    let formatProp
+    try {
+        formatProp = readOwnDataProperty(pkg, 'format')
+    } catch (error) {
+        return {
+            profile: null,
+            definition: null,
+            diagnostics: [diagnostic('invalid-value', 'format', `format could not be read: ${error?.message ?? error}`)],
+        }
+    }
+    if (formatProp.kind === 'accessor') {
+        return {
+            profile: null,
+            definition: null,
+            diagnostics: [diagnostic('accessor-value', 'format', 'format is an accessor; a package holds data only')],
+        }
+    }
+
+    if (formatProp.kind === 'missing' || formatProp.value === undefined) {
+        let passesProp
+        try {
+            passesProp = readOwnDataProperty(pkg, 'passes')
+        } catch (error) {
+            return {
+                profile: 'legacy',
+                definition: null,
+                diagnostics: [diagnostic('invalid-value', 'passes', `passes could not be read: ${error?.message ?? error}`)],
+            }
+        }
+        if (passesProp.kind === 'accessor') {
+            return {
+                profile: 'legacy',
+                definition: null,
+                diagnostics: [diagnostic('accessor-value', 'passes', 'passes is an accessor; a package holds data only')],
+            }
+        }
         // Passes keyed by name are the version 2 form, which no core ever
         // registered without its marker: say so here, instead of leaving the
         // author with the legacy path's "passes must be a nonempty array".
-        if (isRecord(pkg.passes)) {
+        if (passesProp.kind === 'data' && isRecord(passesProp.value)) {
             return {
                 profile: 'legacy',
                 definition: null,
@@ -438,21 +524,46 @@ export function normalizePortableDefinition(pkg, { loadedShaders = false } = {})
     }
 
     const diagnostics = []
-    if (pkg.format !== PORTABLE_FORMAT) {
+    if (formatProp.value !== PORTABLE_FORMAT) {
         diagnostics.push(diagnostic('unsupported-format', 'format', `format must be "${PORTABLE_FORMAT}"`))
         return { profile: null, definition: null, diagnostics }
     }
-    if (pkg.version !== PORTABLE_VERSION) {
+
+    let versionProp
+    try {
+        versionProp = readOwnDataProperty(pkg, 'version')
+    } catch (error) {
+        diagnostics.push(diagnostic('invalid-value', 'version', `version could not be read: ${error?.message ?? error}`))
+        return { profile: null, definition: null, diagnostics }
+    }
+    if (versionProp.kind === 'accessor') {
+        diagnostics.push(diagnostic('accessor-value', 'version', 'version is an accessor; a package holds data only'))
+        return { profile: null, definition: null, diagnostics }
+    }
+    if (versionProp.value !== PORTABLE_VERSION) {
         diagnostics.push(diagnostic('unsupported-version', 'version',
-            pkg.version === undefined
+            versionProp.kind === 'missing' || versionProp.value === undefined
                 ? `a package with a format marker states version ${PORTABLE_VERSION}`
-                : `version ${JSON.stringify(pkg.version)} is not supported; this core reads version ${PORTABLE_VERSION}. ` +
+                : `version ${JSON.stringify(versionProp.value)} is not supported; this core reads version ${PORTABLE_VERSION}. ` +
                     'A legacy package carries neither format nor version'))
         return { profile: null, definition: null, diagnostics }
     }
 
-    const { shaders, ...declared } = pkg
-    scanValues(omit(declared, LIFECYCLE_KEYS), '', diagnostics)
+    let shaders
+    try {
+        const shadersProp = readOwnDataProperty(pkg, 'shaders')
+        if (shadersProp.kind === 'accessor') {
+            diagnostics.push(diagnostic('accessor-value', 'shaders', 'shaders is an accessor; a package holds data only'))
+        } else {
+            shaders = shadersProp.value
+        }
+    } catch (error) {
+        diagnostics.push(diagnostic('invalid-value', 'shaders', `shaders could not be read: ${error?.message ?? error}`))
+    }
+
+    const declared = readPackageValue(pkg, '', diagnostics, { open: new Set() }, 0, {
+        skipTopLevelKeys: new Set(['shaders']),
+    }) || {}
     for (const key of Object.keys(declared)) {
         if (PACKAGE_KEYS.includes(key) || RESERVED_KEYS.includes(key)) continue
         if (key === 'paramAliases') {
@@ -525,12 +636,39 @@ export function normalizePortableDefinition(pkg, { loadedShaders = false } = {})
  * @returns {object}
  */
 export function toPortablePackage(declaration) {
+    if (!isRecord(declaration)) {
+        throw new TypeError('toPortablePackage requires a declaration object')
+    }
     const pkg = { format: PORTABLE_FORMAT, version: PORTABLE_VERSION }
     for (const key of Object.keys(declaration)) {
         if (!PACKAGE_KEYS.includes(key) || MARKER_KEYS.includes(key)) continue
         if (key === 'passes') {
+            if (!Array.isArray(declaration.passes)) {
+                throw new TypeError('toPortablePackage requires declaration.passes to be an array')
+            }
             pkg.passes = {}
-            for (const { name, ...pass } of declaration.passes) pkg.passes[name] = pass
+            for (let index = 0; index < declaration.passes.length; index++) {
+                const entry = declaration.passes[index]
+                if (!isRecord(entry)) {
+                    throw new TypeError(`toPortablePackage pass at index ${index} must be an object`)
+                }
+                const { name, ...pass } = entry
+                if (typeof name !== 'string' || !IDENTIFIER.test(name)) {
+                    throw new RangeError(`toPortablePackage pass at index ${index} must have a DSL identifier name, got ${JSON.stringify(name)}`)
+                }
+                if (RESERVED_KEYS.includes(name)) {
+                    throw new RangeError(`toPortablePackage pass at index ${index} uses reserved pass name ${JSON.stringify(name)}`)
+                }
+                if (Object.hasOwn(pkg.passes, name)) {
+                    throw new RangeError(`toPortablePackage duplicate pass name ${JSON.stringify(name)}`)
+                }
+                Object.defineProperty(pkg.passes, name, {
+                    value: pass,
+                    writable: true,
+                    enumerable: true,
+                    configurable: true,
+                })
+            }
         } else {
             pkg[key] = declaration[key]
         }

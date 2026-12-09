@@ -550,3 +550,80 @@ test('the published 1.x reference core refuses a version 2 package outright', as
     const effect = await new core.CanvasRenderer().registerPortableEffect(legacy)
     assert.equal(effect.instance.func, 'waveOld')
 })
+
+test('normalizePortableDefinition guards null options, refuses accessors without invoking them, and diagnoses cycles (GAP-261)', () => {
+    const nullOpts = normalizePortableDefinition(minimal(), null)
+    assert.equal(nullOpts.profile, 'v2')
+    assert.deepEqual(nullOpts.diagnostics, [])
+    assert.ok(nullOpts.definition)
+
+    // Accessor on a top-level field must never be invoked and must report accessor-value
+    const topGetterPkg = minimal()
+    let topGetterRan = false
+    Object.defineProperty(topGetterPkg, 'description', {
+        enumerable: true,
+        get() {
+            topGetterRan = true
+            throw new Error('top getter boom')
+        },
+    })
+    const topGetterRes = normalizePortableDefinition(topGetterPkg)
+    assert.equal(topGetterRan, false, 'top-level getter must never execute')
+    assert.equal(topGetterRes.definition, null)
+    assert.ok(topGetterRes.diagnostics.some(d => d.code === 'accessor-value' && d.path === 'description'))
+
+    // Accessor on format or nested field must also never execute
+    const formatGetterPkg = {}
+    let formatGetterRan = false
+    Object.defineProperty(formatGetterPkg, 'format', {
+        enumerable: true,
+        get() {
+            formatGetterRan = true
+            throw new Error('format getter boom')
+        },
+    })
+    const formatGetterRes = normalizePortableDefinition(formatGetterPkg)
+    assert.equal(formatGetterRan, false, 'format getter must never execute')
+    assert.equal(formatGetterRes.definition, null)
+    assert.ok(formatGetterRes.diagnostics.some(d => d.code === 'accessor-value' && d.path === 'format'))
+
+    const nestedGetterPkg = minimal()
+    let nestedGetterRan = false
+    Object.defineProperty(nestedGetterPkg.passes.main, 'program', {
+        enumerable: true,
+        get() {
+            nestedGetterRan = true
+            throw new Error('nested getter boom')
+        },
+    })
+    const nestedGetterRes = normalizePortableDefinition(nestedGetterPkg)
+    assert.equal(nestedGetterRan, false, 'nested getter must never execute')
+    assert.equal(nestedGetterRes.definition, null)
+    assert.ok(nestedGetterRes.diagnostics.some(d => d.code === 'accessor-value' && d.path === 'passes.main.program'))
+
+    // Cyclic object references must produce a diagnostic rather than being silently ignored
+    const cyclicPkg = minimal()
+    cyclicPkg.globals.speed.ui = { label: 'Speed' }
+    cyclicPkg.globals.speed.ui.self = cyclicPkg.globals.speed.ui
+    const cyclicRes = normalizePortableDefinition(cyclicPkg)
+    assert.equal(cyclicRes.definition, null)
+    assert.ok(cyclicRes.diagnostics.some(d => d.code === 'cyclic-value' && d.path === 'globals.speed.ui.self'))
+})
+
+test('toPortablePackage rejects non-object declarations and missing, invalid, reserved, or duplicate pass names (GAP-261)', () => {
+    for (const badDecl of [null, undefined, [], 'str', 42]) {
+        assert.throws(() => toPortablePackage(badDecl), TypeError)
+    }
+    assert.throws(() => toPortablePackage({ passes: 'not-an-array' }), TypeError)
+    assert.throws(() => toPortablePackage({ passes: [null] }), TypeError)
+    assert.throws(() => toPortablePackage({ passes: [{ program: 'p' }] }), RangeError)
+    assert.throws(() => toPortablePackage({ passes: [{ name: '', program: 'p' }] }), RangeError)
+    assert.throws(() => toPortablePackage({ passes: [{ name: 'bad-name', program: 'p' }] }), RangeError)
+    assert.throws(() => toPortablePackage({ passes: [{ name: '__proto__', program: 'p' }] }), RangeError)
+    assert.throws(() => toPortablePackage({ passes: [{ name: 'constructor', program: 'p' }] }), RangeError)
+    assert.throws(() => toPortablePackage({ passes: [{ name: 'prototype', program: 'p' }] }), RangeError)
+    assert.throws(
+        () => toPortablePackage({ passes: [{ name: 'main', program: 'p1' }, { name: 'main', program: 'p2' }] }),
+        RangeError,
+    )
+})
