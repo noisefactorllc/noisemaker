@@ -1,7 +1,7 @@
 import { Geometry } from './geometry.js'
 
-// Texture coordinates of the scene's mesh primitives (sphere, box, plane,
-// cylinder, torus). A material samples a 2D program at uv with u to the right
+// Texture coordinates of the mesh primitives (sphere, box, plane, cylinder,
+// torus, cone, capsule, icosphere). A material samples a 2D program at uv with u to the right
 // of the program and v to its top. Seen from outside, each face shows the
 // program upright and unmirrored: u runs to the viewer's right, and v runs up
 // on a face that stands. On a face that lies flat, v runs the way a viewer on
@@ -383,13 +383,13 @@ export function createCone({ radius = 1, height = 2, segments: segmentsIn = 32 }
     // Base vertex
     positions.push(cx * radius, -halfH, cz * radius)
     normals.push(cx * nRadial, nUp, cz * nRadial)
-    uvs.push(u, 0)
+    uvs.push(1 - u, 0)
 
     // Apex vertex, normal taken at the midpoint of the segment it spans
     const thetaMid = ((i + 0.5) / segments) * Math.PI * 2
     positions.push(0, halfH, 0)
     normals.push(Math.cos(thetaMid) * nRadial, nUp, Math.sin(thetaMid) * nRadial)
-    uvs.push((i + 0.5) / segments, 1)
+    uvs.push(1 - (i + 0.5) / segments, 1)
   }
 
   for (let i = 0; i < segments; i++) {
@@ -474,7 +474,7 @@ export function createCapsule({
 
       positions.push(nx * radius, ny * radius + yOffset, nz * radius)
       normals.push(nx, ny, nz)
-      uvs.push(u, v)
+      uvs.push(u, 1 - v)
     }
   }
 
@@ -572,8 +572,8 @@ export function createIcosphere({ radius = 1, subdivisions: subdivisionsIn = 2 }
     // Spherical mapping. Vertices are shared across the seam, so the u wrap
     // is discontinuous there — fine for lighting, approximate for texturing.
     uvs.push(
-      0.5 + Math.atan2(v[2], v[0]) / (Math.PI * 2),
-      0.5 - Math.asin(Math.max(-1, Math.min(1, v[1]))) / Math.PI
+      0.5 - Math.atan2(v[2], v[0]) / (Math.PI * 2),
+      0.5 + Math.asin(Math.max(-1, Math.min(1, v[1]))) / Math.PI
     )
   }
 
