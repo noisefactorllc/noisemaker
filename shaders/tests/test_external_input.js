@@ -1833,6 +1833,95 @@ await asyncTest('AudioInputManager coalesces concurrent enable requests and isol
     })
 })
 
+await asyncTest('AudioInputManager keeps active selected captures open across _syncCaptures ticks and propagates smoothing', async () => {
+    const events = []
+    let selectedRequirements = [{ id: 'dev-usb', name: null, channel: 1 }]
+    const audioState = new AudioState()
+    const manager = new AudioInputManager({
+        setAudioState: () => audioState,
+        pipeline: {
+            getAudioInputRequirements: () => ({
+                needsLegacy: false,
+                needsLegacyRaw: false,
+                selected: selectedRequirements
+            })
+        }
+    })
+
+    const makeStream = (deviceId, label) => {
+        const track = {
+            label,
+            getSettings: () => ({ deviceId, channelCount: 2 }),
+            stop: () => { events.push(`stop:${deviceId}`) }
+        }
+        return { getAudioTracks: () => [track], getTracks: () => [track] }
+    }
+
+    await withAudioManagerEnvironment({
+        enumerateDevices: async () => [
+            { kind: 'audioinput', deviceId: 'dev-default', label: 'Built-in Mic' },
+            { kind: 'audioinput', deviceId: 'dev-usb', label: 'USB Interface' },
+            { kind: 'audioinput', deviceId: 'dev-aux', label: 'Aux Interface' }
+        ],
+        getUserMedia: async (constraints) => {
+            const exact = constraints?.audio?.deviceId?.exact
+            if (exact === 'dev-usb') {
+                events.push('open:dev-usb')
+                return makeStream('dev-usb', 'USB Interface')
+            }
+            if (exact === 'dev-aux') {
+                events.push('open:dev-aux')
+                return makeStream('dev-aux', 'Aux Interface')
+            }
+            events.push('open:dev-default')
+            return makeStream('dev-default', 'Built-in Mic')
+        }
+    }, async () => {
+        assertEqual(await manager.enable(), true, 'manager should enable cleanly')
+        assertEqual(JSON.stringify(events), JSON.stringify(['open:dev-default', 'open:dev-usb']),
+            'initial enable should open default and required id-selected capture once')
+
+        // Subsequent _syncCaptures ticks with the same id requirement must keep dev-usb open.
+        assertEqual((await manager._syncCaptures()).length, 0, 'second sync tick should have zero unmet requirements')
+        assertEqual((await manager._syncCaptures()).length, 0, 'third sync tick should have zero unmet requirements')
+        assertEqual(JSON.stringify(events), JSON.stringify(['open:dev-default', 'open:dev-usb']),
+            'repeated _syncCaptures ticks must not stop or reopen an already-open id-selected capture')
+        assert(manager._captures.has('dev-usb'), 'dev-usb capture must remain active')
+
+        // Propagate smoothing to aggregate analyser and all per-channel analysers across captures.
+        manager.smoothing = 0.25
+        assertEqual(manager._analyser.smoothingTimeConstant, 0.25, 'aggregate analyser smoothing must update')
+        for (const [deviceId, capture] of manager._captures) {
+            assert(capture.channels.length === 2, `${deviceId} capture should have 2 channel analysers`)
+            for (const channel of capture.channels) {
+                assertEqual(channel.analyser.smoothingTimeConstant, 0.25,
+                    `${deviceId} per-channel analyser smoothing must update`)
+            }
+        }
+
+        // Switch requirement to a name-selected device: dev-usb tears down, dev-aux opens once and stays open.
+        selectedRequirements = [{ id: null, name: 'Aux Interface', channel: 2 }]
+        assertEqual((await manager._syncCaptures()).length, 0, 'name-selected sync should open dev-aux cleanly')
+        assert(!manager._captures.has('dev-usb'), 'unneeded dev-usb capture must be torn down')
+        assert(manager._captures.has('dev-aux'), 'name-selected dev-aux capture must be open')
+        assertEqual((await manager._syncCaptures()).length, 0, 'second name-selected tick must keep dev-aux open')
+        assertEqual(JSON.stringify(events), JSON.stringify([
+            'open:dev-default', 'open:dev-usb', 'stop:dev-usb', 'open:dev-aux'
+        ]), 'name-selected capture must open once and stay open across repeated ticks')
+
+        // Clearing requirements tears down dev-aux while keeping the default capture open.
+        selectedRequirements = []
+        assertEqual((await manager._syncCaptures()).length, 0, 'clearing requirements should succeed')
+        assert(!manager._captures.has('dev-aux'), 'cleared dev-aux capture must be torn down')
+        assert(manager._captures.has('dev-default'), 'default capture must remain open')
+        assertEqual(JSON.stringify(events), JSON.stringify([
+            'open:dev-default', 'open:dev-usb', 'stop:dev-usb', 'open:dev-aux', 'stop:dev-aux'
+        ]), 'clearing requirements must tear down non-default capture cleanly')
+
+        manager.disable()
+    })
+})
+
 // ============================================================================
 // Summary
 // ============================================================================

@@ -1482,6 +1482,13 @@ export class AudioInputManager {
         if (this._analyser) {
             this._analyser.smoothingTimeConstant = this._smoothing
         }
+        for (const capture of this._captures.values()) {
+            for (const channel of capture.channels || []) {
+                if (channel?.analyser) {
+                    channel.analyser.smoothingTimeConstant = this._smoothing
+                }
+            }
+        }
     }
 
     /**
@@ -1629,9 +1636,10 @@ export class AudioInputManager {
             let deviceId = null
             let deviceName = ''
             if (requirement.id) {
-                if (requirement.id === this._deviceId || this._captures.has(requirement.id)) continue
+                if (requirement.id === this._deviceId) continue
                 deviceId = requirement.id
-                deviceName = inventory.find(device => device.id === requirement.id)?.name || ''
+                deviceName = inventory.find(device => device.id === requirement.id)?.name ||
+                    this._captures.get(deviceId)?.deviceName || ''
             } else if (this._deviceId && this._deviceName && requirement.name === this._deviceName &&
                 this._captures.has(this._deviceId)) {
                 // The named device is the browser-selected capture itself.
@@ -1641,7 +1649,7 @@ export class AudioInputManager {
                 if (matches.length === 1) {
                     deviceId = matches[0].id
                     deviceName = requirement.name
-                    if (deviceId === this._deviceId || this._captures.has(deviceId)) continue
+                    if (deviceId === this._deviceId) continue
                 } else {
                     const captured = [...this._captures.values()]
                         .filter(capture => capture.deviceName === requirement.name)
@@ -1668,6 +1676,7 @@ export class AudioInputManager {
         }
 
         for (const [deviceId, deviceName] of wanted) {
+            if (this._captures.has(deviceId)) continue
             if (token !== this._syncToken) return unmet
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({
