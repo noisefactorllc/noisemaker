@@ -2546,7 +2546,15 @@ ${MEDIA_DISPLAY_P3_GLSL}
     }
 
     normalizePackedUniformLayout(layout) {
-        if (Array.isArray(layout)) return layout.filter(entry => entry && typeof entry === 'object')
+        if (Array.isArray(layout)) {
+            for (let i = 0; i < layout.length; i++) {
+                const entry = layout[i]
+                if (!entry || typeof entry !== 'object') {
+                    return layout.filter(item => item && typeof item === 'object')
+                }
+            }
+            return layout
+        }
         if (!layout || typeof layout !== 'object') return []
 
         const layoutArray = []
@@ -3071,7 +3079,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
         // texture (transparent black), as WebGPU binds its dummy texture. Left
         // alone it would keep unit 0 and sample the first input instead.
         if (program?.uniforms && typeof program.uniforms === 'object') {
-            for (const name of Object.keys(program.uniforms)) {
+            for (const name in program.uniforms) {
+                if (!Object.hasOwn(program.uniforms, name)) continue
                 if (Object.hasOwn(inputs, name) || name.endsWith(']')) continue
                 const uniform = program.uniforms[name]
                 if (uniform.type !== gl.SAMPLER_2D || uniform.size !== 1) continue
@@ -3097,7 +3106,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
         // Bind pass uniforms first (from DSL/effect defaults, includes resolved oscillators)
         if (pass.uniforms) {
-            for (const name of Object.keys(pass.uniforms)) {
+            for (const name in pass.uniforms) {
+                if (!Object.hasOwn(pass.uniforms, name)) continue
                 const uniform = Object.hasOwn(programUniforms, name) ? programUniforms[name] : null
                 if (!uniform) continue
                 const value = pass.uniforms[name]
@@ -3110,7 +3120,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
         // Then bind globalUniforms (time, resolution, etc.) but SKIP any already in pass.uniforms
         // Pass uniforms take precedence because they contain resolved automation values (oscillators, midi, audio)
         if (state.globalUniforms) {
-            for (const name of Object.keys(state.globalUniforms)) {
+            for (const name in state.globalUniforms) {
+                if (!Object.hasOwn(state.globalUniforms, name)) continue
                 // Skip if pass.uniforms already set this - pass.uniforms has the resolved oscillator value
                 if (pass.uniforms && Object.hasOwn(pass.uniforms, name)) continue
                 const uniform = Object.hasOwn(programUniforms, name) ? programUniforms[name] : null
@@ -3135,7 +3146,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
         mergedKeys.length = 0
 
         if (pass.uniforms) {
-            for (const key of Object.keys(pass.uniforms)) {
+            for (const key in pass.uniforms) {
+                if (!Object.hasOwn(pass.uniforms, key)) continue
                 const val = pass.uniforms[key]
                 if (val !== undefined) {
                     merged[key] = val
@@ -3145,7 +3157,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
         }
 
         if (state.globalUniforms) {
-            for (const key of Object.keys(state.globalUniforms)) {
+            for (const key in state.globalUniforms) {
+                if (!Object.hasOwn(state.globalUniforms, key)) continue
                 if (pass.uniforms && Object.hasOwn(pass.uniforms, key)) continue
                 const val = state.globalUniforms[key]
                 if (val !== undefined) {

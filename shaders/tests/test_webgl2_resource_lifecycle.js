@@ -2428,6 +2428,49 @@ test('compileProgram guards null spec and null createProgram, present guards nul
         { uniforms: { toString: { location: 1, type: gl.FLOAT, size: 1 } } },
         { globalUniforms: { toString: 3.5 } }
     )
+    // bindTextures / bindUniforms / bindUniformBlocks must preserve zero Object.keys allocations while ignoring inherited keys
+    const protoProgramUniforms = Object.create({
+        inheritedSampler: { location: 9, type: gl.SAMPLER_2D, size: 1 },
+        inheritedUniform: { location: 10, type: gl.FLOAT, size: 1 }
+    })
+    protoProgramUniforms.tex = { location: 0, type: gl.SAMPLER_2D, size: 1 }
+    protoProgramUniforms.uPass = { location: 1, type: gl.FLOAT, size: 1 }
+    protoProgramUniforms.uGlobal = { location: 2, type: gl.FLOAT, size: 1 }
+    const protoPassUniforms = Object.create({ inheritedUniform: 99, uGlobal: 77 })
+    protoPassUniforms.uPass = 1.25
+    const protoGlobalUniforms = Object.create({ inheritedUniform: 88 })
+    protoGlobalUniforms.uGlobal = 2.5
+    const blockLayout = [
+        { name: 'uPass', slot: 0, components: 'x' },
+        { name: 'uGlobal', slot: 0, components: 'y' },
+        { name: 'inheritedUniform', slot: 0, components: 'z' }
+    ]
+    const blockProgram = {
+        uniforms: protoProgramUniforms,
+        uniformBlocks: [{ bindingPoint: 0, buffer: gl.createBuffer(), size: 16, layout: blockLayout }]
+    }
+    const origObjectKeys = Object.keys
+    let hotLoopKeyAllocations = 0
+    Object.keys = (obj) => {
+        if (obj === protoProgramUniforms || obj === protoPassUniforms || obj === protoGlobalUniforms) {
+            hotLoopKeyAllocations++
+        }
+        return origObjectKeys(obj)
+    }
+    try {
+        backend.bindTextures({ inputs: {} }, blockProgram, { globalTextures: {}, readSurfaces: {} })
+        backend.bindUniforms({ uniforms: protoPassUniforms }, blockProgram, { globalUniforms: protoGlobalUniforms })
+        backend.bindUniformBlocks({ uniforms: protoPassUniforms }, blockProgram, { globalUniforms: protoGlobalUniforms })
+        assertEqual(hotLoopKeyAllocations, 0, 'bindTextures/bindUniforms/bindUniformBlocks must not call Object.keys on hot-path uniform maps')
+        assertEqual(backend._mergedUniforms.uPass, 1.25, 'own pass uniform must merge into uniform block')
+        assertEqual(backend._mergedUniforms.uGlobal, 2.5, 'own global uniform must not be shadowed by inherited pass key')
+        assertEqual(backend._mergedUniforms.inheritedUniform, undefined, 'inherited prototype uniforms must not merge into uniform block')
+        assertEqual(backend.normalizePackedUniformLayout(blockLayout), blockLayout, 'normalizePackedUniformLayout must return valid array layouts without copying')
+    } finally {
+        Object.keys = origObjectKeys
+        gl.deleteBuffer(blockProgram.uniformBlocks[0].buffer)
+    }
+
     backend.destroy()
     assertAllReleased(live, doubleDeletes, 'GAP-280 compileProgram/present/uniform isolation')
 })
