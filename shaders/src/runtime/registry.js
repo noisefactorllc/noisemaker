@@ -18,6 +18,12 @@ export function getAllEffects() {
 }
 
 export function withEffectsMap(nextEffects, fn) {
+    if (!nextEffects || typeof nextEffects.get !== 'function' || typeof nextEffects.set !== 'function' || typeof nextEffects.delete !== 'function') {
+        throw new TypeError('withEffectsMap requires a Map-compatible effects store')
+    }
+    if (typeof fn !== 'function') {
+        throw new TypeError('withEffectsMap requires a callback function')
+    }
     const prev = effects
     effects = nextEffects
     try {

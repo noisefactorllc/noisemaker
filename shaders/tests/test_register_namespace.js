@@ -9,7 +9,9 @@ import {
     registerNamespace,
     unregisterNamespace
 } from '../src/runtime/tags.js'
-import { registerEffect, getEffect, unregisterEffect } from '../src/runtime/registry.js'
+import { registerEffect, getEffect, unregisterEffect, withEffectsMap } from '../src/runtime/registry.js'
+import { ops, withOpsMap } from '../src/lang/ops.js'
+import stdEnums, { createIsolatedEnumStore, withEnumsStore } from '../src/lang/enums.js'
 import { parse } from '../src/lang/parser.js'
 import * as engineIndex from '../src/index.js'
 
@@ -369,6 +371,59 @@ test('unregisterEffect returns false on second call', () => {
 
 test('unregisterEffect is re-exported from index.js', () => {
     assertEquals(typeof engineIndex.unregisterEffect, 'function', 'engineIndex.unregisterEffect')
+})
+
+test('registerNamespace rejects Object.prototype keys and prototype without breaking NAMESPACE_DESCRIPTIONS (GAP-305)', () => {
+    const before = [...VALID_NAMESPACES]
+    const reserved = ['toString', 'valueOf', 'constructor', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString', 'prototype']
+    for (const key of reserved) {
+        assertThrows(() => registerNamespace(key, { description: 'custom' }), 'reserved', `registerNamespace('${key}')`)
+        assertEquals(isValidNamespace(key), false, `'${key}' must not become valid namespace`)
+    }
+    assertEquals(JSON.stringify(VALID_NAMESPACES), JSON.stringify(before), 'VALID_NAMESPACES unchanged')
+    assertEquals(String(NAMESPACE_DESCRIPTIONS), '[object Object]', 'String(NAMESPACE_DESCRIPTIONS) intact')
+})
+
+test('withOpsMap, withEffectsMap, and withEnumsStore validate stores and callbacks upfront (GAP-305)', () => {
+    const assertExplicitTypeError = (fn, expectedFragment, label) => {
+        let caught = null
+        try {
+            fn()
+        } catch (e) {
+            caught = e
+        }
+        assert(
+            caught instanceof TypeError && caught.message.includes(expectedFragment) && !caught.message.includes('Cannot read properties'),
+            `${label}: expected TypeError mentioning ${expectedFragment}, got ${caught}`
+        )
+    }
+
+    let called = false
+    for (const badMap of [null, undefined, 42, 'bad', []]) {
+        assertExplicitTypeError(() => withOpsMap(badMap, () => { called = true; return ops.x }), 'withOpsMap', `withOpsMap(${String(badMap)})`)
+    }
+    assertExplicitTypeError(() => withOpsMap(Object.create(null), null), 'withOpsMap', 'withOpsMap non-fn')
+    assertEquals(called, false, 'withOpsMap callback must not run on invalid store')
+
+    for (const badStore of [null, undefined, {}, [], 42, 'bad']) {
+        assertExplicitTypeError(() => withEffectsMap(badStore, () => { called = true; return getEffect('x') }), 'withEffectsMap', `withEffectsMap(${String(badStore)})`)
+    }
+    assertExplicitTypeError(() => withEffectsMap(new Map(), null), 'withEffectsMap', 'withEffectsMap non-fn')
+    assertEquals(called, false, 'withEffectsMap callback must not run on invalid store')
+
+    for (const badEnumStore of [null, undefined, {}, { mutable: {} }, { frozen: {} }, 42]) {
+        assertExplicitTypeError(() => withEnumsStore(badEnumStore, () => { called = true; return stdEnums }), 'withEnumsStore', `withEnumsStore(${String(badEnumStore)})`)
+    }
+    assertExplicitTypeError(() => withEnumsStore(createIsolatedEnumStore(), null), 'withEnumsStore', 'withEnumsStore non-fn')
+    assertEquals(called, false, 'withEnumsStore callback must not run on invalid store')
+
+    // Valid isolated stores continue to work and restore cleanly
+    assertEquals(withOpsMap(Object.create(null), () => { ops['user.probe'] = 1; return ops['user.probe'] }), 1, 'valid withOpsMap')
+    assertEquals(ops['user.probe'], undefined, 'withOpsMap restored')
+    assertEquals(withEffectsMap(new Map(), () => { registerEffect('user/probe', { ok: true }); return getEffect('user/probe')?.ok }), true, 'valid withEffectsMap')
+    assertEquals(getEffect('user/probe'), undefined, 'withEffectsMap restored')
+    const iso = createIsolatedEnumStore()
+    assertEquals(withEnumsStore(iso, () => typeof stdEnums), 'object', 'valid withEnumsStore')
 })
 
 if (failures > 0) {

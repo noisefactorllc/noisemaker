@@ -123,6 +123,12 @@ export function mergeIntoIsolatedEnumStore(store, source) {
 
 /** Synchronously activate an isolated enum store for the duration of `fn()`. */
 export function withEnumsStore(store, fn) {
+  if (!store || typeof store !== 'object' || !store.mutable || typeof store.mutable !== 'object' || !store.frozen || typeof store.frozen !== 'object') {
+    throw new TypeError('withEnumsStore requires an enum store with mutable and frozen objects')
+  }
+  if (typeof fn !== 'function') {
+    throw new TypeError('withEnumsStore requires a callback function')
+  }
   const prevMutable = mutableEnums
   const prevFrozen = frozenEnums
   mutableEnums = store.mutable

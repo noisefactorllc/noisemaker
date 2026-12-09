@@ -288,6 +288,8 @@ export function getNamespaceDescription(namespaceId) {
     return _namespaces.get(namespaceId) ?? null
 }
 
+const _RESERVED_OBJECT_KEYS = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype'])
+
 /**
  * Register a new effect namespace. Once registered the id is accepted by
  * the DSL parser's `search` directive and by `isValidNamespace`.
@@ -323,6 +325,9 @@ export function registerNamespace(id, descriptor) {
     }
     if (_RESERVED_FUNCTION_NAMES.includes(id)) {
         throw new Error(`Cannot register namespace '${id}': reserved function name`)
+    }
+    if (_RESERVED_OBJECT_KEYS.has(id)) {
+        throw new Error(`Cannot register namespace '${id}': reserved Object.prototype key`)
     }
     if (_builtinIds.has(id)) {
         throw new Error(`Cannot register namespace '${id}': built-in namespace`)

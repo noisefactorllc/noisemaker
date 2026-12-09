@@ -37,6 +37,12 @@ export function registerOp(name, spec) {
 }
 
 export function withOpsMap(nextOps, fn) {
+    if (!nextOps || typeof nextOps !== 'object' || Array.isArray(nextOps)) {
+        throw new TypeError('withOpsMap requires a non-null object map')
+    }
+    if (typeof fn !== 'function') {
+        throw new TypeError('withOpsMap requires a callback function')
+    }
     const prev = activeOps
     activeOps = nextOps
     try {
