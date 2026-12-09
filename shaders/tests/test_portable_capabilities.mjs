@@ -1519,3 +1519,32 @@ test('media-dimensions sanitizes negative/non-finite dimensions and guards null 
     eff.state.imageHeight = Infinity
     assert.deepEqual(md.onUpdate.call(eff), { imageSize: [1, 1] })
 })
+
+test('capabilities helpers guard null declarations, null registry, and null inputs (GAP-307)', async () => {
+    const {
+        resolvePortableCapabilities,
+        providerContext,
+        dependencyGlobals,
+        dependencyTextures,
+    } = await import('../src/portable/capabilities.js')
+
+    const nullDecl = resolvePortableCapabilities({ capabilities: [null] })
+    assert.deepEqual(nullDecl.resolved, [])
+    assert.ok(nullDecl.diagnostics.some(d => d.path === 'capabilities.0'))
+
+    const nullReg = resolvePortableCapabilities({ capabilities: [{ id: 'a/b', version: 1 }] }, null)
+    assert.deepEqual(nullReg.resolved, [])
+    assert.ok(nullReg.diagnostics.some(d => d.code === 'missing-provider' && d.path === 'capabilities.0'))
+
+    assert.throws(
+        () => providerContext(null, null),
+        err => err instanceof TypeError && err.message.includes('providerContext') && !err.message.includes('Cannot read properties')
+    )
+    const calls = []
+    const ctx = providerContext({ updateTexture: (n, s, o) => calls.push([n, s, o]) }, null)
+    ctx.updateTexture('tex', 'src')
+    assert.deepEqual(calls, [['tex', 'src', { orientation: 'flipY' }]])
+
+    assert.deepEqual(dependencyGlobals(null, null), [])
+    assert.deepEqual(dependencyTextures(null, null), [])
+})

@@ -110,16 +110,24 @@ export function getPortableCapability(id, version) {
  * @returns {{resolved: Array<{declaration: object, provider: object}>, diagnostics: Array}}
  */
 export function resolvePortableCapabilities(definition, registry = defaultCapabilityRegistry) {
+    const activeRegistry = registry == null ? defaultCapabilityRegistry : registry
+    if (typeof activeRegistry !== 'object' || typeof activeRegistry.get !== 'function' || typeof activeRegistry.versions !== 'function') {
+        throw new TypeError('resolvePortableCapabilities requires a capability registry')
+    }
     const declarations = Array.isArray(definition?.capabilities) ? definition.capabilities : []
     const resolved = []
     const diagnostics = []
     declarations.forEach((declaration, index) => {
-        const provider = registry.get(declaration.id, declaration.version)
+        if (!declaration || typeof declaration !== 'object') {
+            diagnostics.push(diagnostic('invalid-capability', `capabilities.${index}`, 'capability declaration must be an object'))
+            return
+        }
+        const provider = activeRegistry.get(declaration.id, declaration.version)
         if (provider) {
             resolved.push({ declaration, provider })
             return
         }
-        const versions = registry.versions(declaration.id)
+        const versions = activeRegistry.versions(declaration.id)
         diagnostics.push(versions.length > 0
             ? diagnostic('incompatible-provider', `capabilities.${index}.version`,
                 `${declaration.id} is provided for version ${versions.join(', ')}, not ${declaration.version}`)
@@ -169,7 +177,10 @@ export function capabilityUseOf(effect) {
  * @returns {object}
  */
 export function providerContext(context, descriptor) {
-    const orientation = descriptor.uploadOrientation ?? 'flipY'
+    if (!context || typeof context !== 'object') {
+        throw new TypeError('providerContext requires an asyncInit context object')
+    }
+    const orientation = descriptor && typeof descriptor === 'object' ? (descriptor.uploadOrientation ?? 'flipY') : 'flipY'
     return {
         ...context,
         updateTexture: (name, source) => context.updateTexture(name, source, { orientation }),
@@ -183,8 +194,10 @@ export function providerContext(context, descriptor) {
  * @returns {string[]}
  */
 export function dependencyGlobals(declaration, descriptor) {
-    const roles = descriptor.dependencies?.parameters ?? []
-    const bound = declaration.bindings?.parameters ?? {}
+    const roles = Array.isArray(descriptor?.dependencies?.parameters) ? descriptor.dependencies.parameters : []
+    const bound = declaration?.bindings?.parameters && typeof declaration.bindings.parameters === 'object'
+        ? declaration.bindings.parameters
+        : {}
     return roles.filter(role => Object.hasOwn(bound, role)).map(role => bound[role])
 }
 
@@ -195,7 +208,9 @@ export function dependencyGlobals(declaration, descriptor) {
  * @returns {string[]}
  */
 export function dependencyTextures(declaration, descriptor) {
-    const roles = descriptor.dependencies?.resources ?? []
-    const bound = declaration.bindings?.textures ?? {}
+    const roles = Array.isArray(descriptor?.dependencies?.resources) ? descriptor.dependencies.resources : []
+    const bound = declaration?.bindings?.textures && typeof declaration.bindings.textures === 'object'
+        ? declaration.bindings.textures
+        : {}
     return roles.filter(role => Object.hasOwn(bound, role)).map(role => bound[role])
 }

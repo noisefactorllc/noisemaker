@@ -82,15 +82,21 @@ function encodeUtf8(value) {
     return ENCODER.encode(String(value))
 }
 
+function hasNonEmptyIncludeStem(entry, lang) {
+    const basename = entry.slice(entry.lastIndexOf('/') + 1)
+    return basename.length > lang.length + 1
+}
+
 /**
  * Validate a Portable v2 `includes` declaration array.
  * Must be a unique, normalized-path, UTF-8 lexical-sorted list of `shared/*.glsl`
  * or `shared/*.wgsl` paths.
  */
 export function validateDeclaredIncludes(includes, diagnostics) {
+    const diag = Array.isArray(diagnostics) ? diagnostics : []
     if (includes === undefined) return []
     if (!Array.isArray(includes)) {
-        diagnostics.push(diagnostic('invalid-value', 'includes', 'includes must be an array of normalized shared/ shader paths'))
+        diag.push(diagnostic('invalid-value', 'includes', 'includes must be an array of normalized shared/ shader paths'))
         return []
     }
     const seen = new Set()
@@ -100,31 +106,30 @@ export function validateDeclaredIncludes(includes, diagnostics) {
         const entry = includes[i]
         const itemPath = `includes.${i}`
         if (typeof entry !== 'string' || entry.length === 0) {
-            diagnostics.push(diagnostic('invalid-value', itemPath, `${itemPath} must be a non-empty shared/ shader path`))
+            diag.push(diagnostic('invalid-value', itemPath, `${itemPath} must be a non-empty shared/ shader path`))
             continue
         }
         const normalized = normalizePath(entry)
         if (normalized === null || normalized !== entry || !entry.startsWith(SHARED_DIRECTORY)) {
-            diagnostics.push(diagnostic('invalid-include-path', itemPath, `${itemPath}: ${JSON.stringify(entry)} must be a normalized shared/ path`))
+            diag.push(diagnostic('invalid-include-path', itemPath, `${itemPath}: ${JSON.stringify(entry)} must be a normalized shared/ path`))
             continue
         }
         const lang = includeLanguageOf(entry)
-        const basename = entry.slice(entry.lastIndexOf('/') + 1)
-        if (!lang || basename.length <= lang.length + 1) {
-            diagnostics.push(diagnostic('invalid-include-path', itemPath, `${itemPath}: ${JSON.stringify(entry)} must end with .glsl or .wgsl under shared/`))
+        if (!lang || !hasNonEmptyIncludeStem(entry, lang)) {
+            diag.push(diagnostic('invalid-include-path', itemPath, `${itemPath}: ${JSON.stringify(entry)} must end with .glsl or .wgsl under shared/`))
             continue
         }
         if (seen.has(entry)) {
-            diagnostics.push(diagnostic('duplicate-include', itemPath, `${itemPath}: ${entry} is declared more than once`))
+            diag.push(diagnostic('duplicate-include', itemPath, `${itemPath}: ${entry} is declared more than once`))
             continue
         }
         const folded = foldCase(entry)
         if (foldedSeen.has(folded)) {
-            diagnostics.push(diagnostic('duplicate-include', itemPath, `${itemPath}: ${entry} collides case-insensitively with ${foldedSeen.get(folded)}`))
+            diag.push(diagnostic('duplicate-include', itemPath, `${itemPath}: ${entry} collides case-insensitively with ${foldedSeen.get(folded)}`))
             continue
         }
         if (valid.length > 0 && compareUtf8Bytes(valid[valid.length - 1], entry) >= 0) {
-            diagnostics.push(diagnostic('unsorted-includes', itemPath, `${itemPath}: includes must be sorted in UTF-8 lexical order (${valid[valid.length - 1]} before ${entry})`))
+            diag.push(diagnostic('unsorted-includes', itemPath, `${itemPath}: includes must be sorted in UTF-8 lexical order (${valid[valid.length - 1]} before ${entry})`))
         }
         seen.add(entry)
         foldedSeen.set(folded, entry)
@@ -138,7 +143,9 @@ export function validateDeclaredIncludes(includes, diagnostics) {
  * (`\r\n`, `\n`, or `''`), and compute each line's active (comment-stripped)
  * view with full multi-line block-comment and line-comment tracking.
  */
-function scanPhysicalLines(source, { nestedBlockComments = false } = {}) {
+function scanPhysicalLines(source, options = {}) {
+    if (typeof source !== 'string') return []
+    const { nestedBlockComments = false } = options && typeof options === 'object' ? options : {}
     const lines = []
     let pos = 0
     let blockCommentDepth = 0
@@ -187,6 +194,11 @@ function scanPhysicalLines(source, { nestedBlockComments = false } = {}) {
             if (!inString && body[i] === '/' && body[i + 1] === '/') {
                 break
             }
+            if (inString && body[i] === '\\' && i + 1 < body.length) {
+                active += body[i] + body[i + 1]
+                i += 2
+                continue
+            }
             if (body[i] === '"') {
                 inString = !inString
             }
@@ -203,7 +215,11 @@ function scanPhysicalLines(source, { nestedBlockComments = false } = {}) {
  * Scan shader source for active `#include` directives (and forbidden
  * `#version`/`enable`/`requires` directives inside included files).
  */
-export function scanIncludeDirectives(source, language, stagePath, { isIncluded = false } = {}) {
+export function scanIncludeDirectives(source, language, stagePath, options = {}) {
+    const { isIncluded = false } = options && typeof options === 'object' ? options : {}
+    if (typeof source !== 'string') {
+        return { lines: [], directives: [], diagnostics: [] }
+    }
     const lines = scanPhysicalLines(source, { nestedBlockComments: language === 'wgsl' })
     const directives = []
     const diagnostics = []
@@ -252,6 +268,14 @@ export function scanIncludeDirectives(source, language, stagePath, { isIncluded 
             continue
         }
         const targetLang = includeLanguageOf(target)
+        if (targetLang && !hasNonEmptyIncludeStem(target, targetLang)) {
+            diagnostics.push(diagnostic(
+                'invalid-include-path',
+                stagePath,
+                `${stagePath}:${line.lineNumber}: invalid include path ${JSON.stringify(target)}`,
+            ))
+            continue
+        }
         if (targetLang !== language) {
             diagnostics.push(diagnostic(
                 'include-language-mismatch',
@@ -269,14 +293,17 @@ export function scanIncludeDirectives(source, language, stagePath, { isIncluded 
 /**
  * Recursively expand `#include "shared/..."` directives for one authored stage.
  */
-export function resolveStageIncludes({
-    stagePath,
-    source,
-    language,
-    declaredIncludes = [],
-    fileMap = new Map(),
-}) {
-    const declaredSet = new Set(declaredIncludes)
+export function resolveStageIncludes(options = {}) {
+    const {
+        stagePath = '',
+        source = '',
+        language = '',
+        declaredIncludes = [],
+        fileMap = new Map(),
+    } = options && typeof options === 'object' ? options : {}
+    const declaredList = Array.isArray(declaredIncludes) ? declaredIncludes : []
+    const files = fileMap instanceof Map ? fileMap : new Map()
+    const declaredSet = new Set(declaredList)
     const includedInStage = new Set()
     const diagnostics = []
 
@@ -317,7 +344,7 @@ export function resolveStageIncludes({
                 ))
                 continue
             }
-            const rawBytes = fileMap.get(target)
+            const rawBytes = files.get(target)
             if (rawBytes === undefined) {
                 diagnostics.push(diagnostic(
                     'missing-include',
@@ -358,30 +385,34 @@ export function resolveStageIncludes({
  * before any backend filtering, enforces `shared/` reservation, and checks
  * reachability of every declared dependency.
  */
-export function resolvePackageIncludes({
-    stageEntries,
-    declaredIncludes = [],
-    fileMap = new Map(),
-}) {
+export function resolvePackageIncludes(options = {}) {
+    const {
+        stageEntries = [],
+        declaredIncludes = [],
+        fileMap = new Map(),
+    } = options && typeof options === 'object' ? options : {}
+    const entries = Array.isArray(stageEntries) ? stageEntries : []
+    const declaredList = Array.isArray(declaredIncludes) ? declaredIncludes : []
+    const files = fileMap instanceof Map ? fileMap : new Map()
     const diagnostics = []
-    const declaredSet = new Set(declaredIncludes)
+    const declaredSet = new Set(declaredList)
     const reachedAny = new Set()
     const expandedByStagePath = new Map()
     const reachableByStagePath = new Map()
 
     // 1. Validate every declared include exists and is valid UTF-8.
-    for (const dep of declaredIncludes) {
-        if (!fileMap.has(dep)) {
+    for (const dep of declaredList) {
+        if (!files.has(dep)) {
             diagnostics.push(diagnostic('missing-include', dep, `declared include ${dep} is missing from the package`))
             continue
         }
-        if (decodeUtf8(fileMap.get(dep)) === null) {
+        if (decodeUtf8(files.get(dep)) === null) {
             diagnostics.push(diagnostic('invalid-encoding', dep, `${dep} must be valid UTF-8`))
         }
     }
 
     // 2. Enforce `shared/` reservation: no undeclared file under shared/.
-    for (const filePath of fileMap.keys()) {
+    for (const filePath of files.keys()) {
         if (filePath.startsWith(SHARED_DIRECTORY) && !declaredSet.has(filePath)) {
             diagnostics.push(diagnostic(
                 'undeclared-shared-file',
@@ -392,13 +423,14 @@ export function resolvePackageIncludes({
     }
 
     // 3. Expand every authored stage across all languages.
-    for (const entry of stageEntries) {
+    for (const entry of entries) {
+        if (!entry || typeof entry !== 'object') continue
         const res = resolveStageIncludes({
             stagePath: entry.stagePath,
             source: entry.source,
             language: entry.language,
-            declaredIncludes,
-            fileMap,
+            declaredIncludes: declaredList,
+            fileMap: files,
         })
         diagnostics.push(...res.diagnostics)
         expandedByStagePath.set(entry.stagePath, res.expanded)
@@ -407,8 +439,8 @@ export function resolvePackageIncludes({
     }
 
     // 4. Every declared include must be reachable from at least one authored stage.
-    for (const dep of declaredIncludes) {
-        if (!reachedAny.has(dep) && fileMap.has(dep)) {
+    for (const dep of declaredList) {
+        if (!reachedAny.has(dep) && files.has(dep)) {
             diagnostics.push(diagnostic(
                 'unused-include',
                 dep,
@@ -516,17 +548,25 @@ function u64be(length) {
  *           for dep in sorted(reachable): frame(depPath) || frame(depBytes))
  * where frame(x) = u64be(x.byteLength) || x.
  */
-export function computeStageIncludeDigest({ stagePath, sourceBytes, reachableIncludes = [], fileMap = new Map() }) {
+export function computeStageIncludeDigest(options = {}) {
+    const {
+        stagePath = '',
+        sourceBytes = new Uint8Array(0),
+        reachableIncludes = [],
+        fileMap = new Map(),
+    } = options && typeof options === 'object' ? options : {}
+    const files = fileMap instanceof Map ? fileMap : new Map()
+    const deps = Array.isArray(reachableIncludes) ? reachableIncludes : []
     const chunks = [ENCODER.encode(INCLUDE_DIGEST_DOMAIN)]
-    const stagePathBytes = encodeUtf8(stagePath)
-    const stageRaw = encodeUtf8(sourceBytes)
+    const stagePathBytes = encodeUtf8(typeof stagePath === 'string' ? stagePath : '')
+    const stageRaw = encodeUtf8(sourceBytes ?? new Uint8Array(0))
     chunks.push(u64be(stagePathBytes.byteLength), stagePathBytes)
     chunks.push(u64be(stageRaw.byteLength), stageRaw)
 
-    const sortedDeps = [...new Set(reachableIncludes)].sort(compareUtf8Bytes)
+    const sortedDeps = [...new Set(deps)].sort(compareUtf8Bytes)
     for (const depPath of sortedDeps) {
         const depPathBytes = encodeUtf8(depPath)
-        const depRaw = encodeUtf8(fileMap.get(depPath) ?? new Uint8Array(0))
+        const depRaw = encodeUtf8(files.get(depPath) ?? new Uint8Array(0))
         chunks.push(u64be(depPathBytes.byteLength), depPathBytes)
         chunks.push(u64be(depRaw.byteLength), depRaw)
     }

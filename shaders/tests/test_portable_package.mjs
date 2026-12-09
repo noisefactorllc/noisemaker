@@ -1068,3 +1068,43 @@ test('loadPortablePackage, packageProgram, errorText, and readPackage handle Sym
         assert.equal(caught.stamps.has('http://example.com/pkg/definition.json'), true)
     }
 })
+
+test('portable includes reject empty-stem dotfiles, handle escaped quotes in strings, and guard null inputs (GAP-307)', async () => {
+    const {
+        scanIncludeDirectives,
+        validateDeclaredIncludes,
+        resolveStageIncludes,
+        resolvePackageIncludes,
+        computeStageIncludeDigest,
+    } = await import('../src/portable/includes.js')
+
+    for (const badPath of ['shared/.glsl', 'shared/sub/.glsl', 'shared/.wgsl', 'shared/a/b/.wgsl']) {
+        const lang = badPath.endsWith('.wgsl') ? 'wgsl' : 'glsl'
+        const scanned = scanIncludeDirectives(`#include "${badPath}"\n`, lang, `frag.${lang}`)
+        assert.deepEqual(scanned.directives, [], `dotfile ${badPath} must not emit a directive`)
+        assert.ok(
+            scanned.diagnostics.some(d => d.code === 'invalid-include-path'),
+            `dotfile ${badPath} must emit invalid-include-path: ${JSON.stringify(scanned.diagnostics)}`
+        )
+    }
+
+    const escapedSrc = 'const s = "hello \\" /*";\n#include "shared/a.glsl"\n'
+    const escapedRes = scanIncludeDirectives(escapedSrc, 'glsl', 'frag.glsl')
+    assert.deepEqual(escapedRes.diagnostics, [])
+    assert.deepEqual(escapedRes.directives, [{ lineNumber: 2, target: 'shared/a.glsl', eol: '\n' }])
+
+    // Escaped backslash immediately before closing quote still allows following block comment
+    const backslashClose = 'const s = "hello\\\\"; /*\n#include "shared/a.glsl"\n*/\n'
+    const backslashRes = scanIncludeDirectives(backslashClose, 'glsl', 'frag.glsl')
+    assert.deepEqual(backslashRes.directives, [])
+
+    assert.deepEqual(scanIncludeDirectives(null, 'glsl', 'a.glsl'), { lines: [], directives: [], diagnostics: [] })
+    assert.deepEqual(validateDeclaredIncludes(123, null), [])
+    const stageNull = resolveStageIncludes(null)
+    assert.equal(stageNull.expanded, '')
+    assert.deepEqual(stageNull.diagnostics, [])
+    const pkgNull = resolvePackageIncludes(null)
+    assert.deepEqual(pkgNull.diagnostics, [])
+    const digestNull = computeStageIncludeDigest(null)
+    assert.match(digestNull, /^[0-9a-f]{64}$/)
+})
