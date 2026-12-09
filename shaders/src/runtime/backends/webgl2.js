@@ -2764,8 +2764,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
         // Map compute outputs to render outputs
         // Compute shaders typically write to storage buffers/textures
         // For GPGPU, we write to framebuffer color attachments
+        renderPass.outputs = {}
         if (pass.storageTextures) {
-            renderPass.outputs = {}
             for (const [key, texId] of Object.entries(pass.storageTextures)) {
                 // Map storage texture to render output
                 renderPass.outputs[key] = texId
@@ -2774,7 +2774,6 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
         // If outputs exist but use compute conventions (outputBuffer -> fragColor)
         if (pass.outputs && Object.keys(pass.outputs).length > 0) {
-            renderPass.outputs = {}
             for (const [key, texId] of Object.entries(pass.outputs)) {
                 // Normalize output names
                 const normalizedKey = key === 'outputBuffer' ? 'color' : key
@@ -2783,7 +2782,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         }
 
         // Ensure we have at least one output
-        if (!renderPass.outputs || Object.keys(renderPass.outputs).length === 0) {
+        if (Object.keys(renderPass.outputs).length === 0) {
             renderPass.outputs = { color: 'outputTex' }
         }
 

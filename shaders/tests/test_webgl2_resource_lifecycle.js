@@ -1977,6 +1977,56 @@ test('WebGL2Backend program cache evicts LRU entries past its cap and bypasses c
     assertAllReleased(live, doubleDeletes, 'program cache LRU eviction + lost context + destroy')
 })
 
+test('convertComputeToRender preserves storageTextures alone, outputs alone, and both combined', async () => {
+    const backend = new WebGL2Backend({})
+
+    const storageOnly = backend.convertComputeToRender({
+        id: 'sim_storage',
+        type: 'compute',
+        storageTextures: { stateOut: 'tex_state', velOut: 'tex_vel' }
+    })
+    assert(storageOnly.type === 'render', `expected render type, got ${storageOnly.type}`)
+    assert(storageOnly._originalType === 'compute', `expected _originalType compute, got ${storageOnly._originalType}`)
+    assert(
+        JSON.stringify(storageOnly.outputs) === JSON.stringify({ stateOut: 'tex_state', velOut: 'tex_vel' }),
+        `storageOnly outputs mismatch: ${JSON.stringify(storageOnly.outputs)}`
+    )
+
+    const outputsOnly = backend.convertComputeToRender({
+        id: 'sim_outputs',
+        type: 'compute',
+        outputs: { outputBuffer: 'tex_main', auxOut: 'tex_aux' }
+    })
+    assert(
+        JSON.stringify(outputsOnly.outputs) === JSON.stringify({ color: 'tex_main', auxOut: 'tex_aux' }),
+        `outputsOnly outputs mismatch: ${JSON.stringify(outputsOnly.outputs)}`
+    )
+
+    const combined = backend.convertComputeToRender({
+        id: 'sim_combined',
+        type: 'compute',
+        storageTextures: { stateOut: 'tex_state' },
+        outputs: { outputBuffer: 'tex_main', auxOut: 'tex_aux' }
+    })
+    assert(
+        JSON.stringify(combined.outputs) === JSON.stringify({
+            stateOut: 'tex_state',
+            color: 'tex_main',
+            auxOut: 'tex_aux'
+        }),
+        `combined outputs must retain storageTextures alongside normalized outputs, got ${JSON.stringify(combined.outputs)}`
+    )
+
+    const empty = backend.convertComputeToRender({
+        id: 'sim_empty',
+        type: 'compute'
+    })
+    assert(
+        JSON.stringify(empty.outputs) === JSON.stringify({ color: 'outputTex' }),
+        `empty outputs mismatch: ${JSON.stringify(empty.outputs)}`
+    )
+})
+
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {
