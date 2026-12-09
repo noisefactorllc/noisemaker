@@ -251,3 +251,31 @@ test('Liveness and Resource Allocation - Guard Null Pass Lists, Null Entries, an
         throw new Error(`Expected B to reuse A's freed slot in mixed passes: ${JSON.stringify(Object.fromEntries(mixedAlloc))}`)
     }
 })
+
+test('Non-string nodeId and stateId values are ignored without template coercion crashes', () => {
+    const nullProto = Object.create(null)
+    const passes = [
+        { nodeId: 'node_0', outputs: { out: 'node_0_out' } },
+        { nodeId: Symbol('n'), inputs: { a: 'x' }, outputs: { o: 'y' } },
+        { nodeId: nullProto, inputs: { a: 'node_0_inputColor' }, outputs: { o: 'z' } },
+        { nodeId: 'node_1', stateId: nullProto, inputs: { a: 'x' }, outputs: { o: 'w' } },
+        { nodeId: 'node_2', stateId: Symbol('s'), inputs: { a: 'node_2_inputColor' }, outputs: { o: 'v' } },
+        { nodeId: 'node_3', inputs: { inputColor: 'node_3_inputColor' }, outputs: { out: 'node_3_out' } }
+    ]
+
+    const liveness = analyzeLiveness(passes)
+    if (!liveness.has('x') || !liveness.has('y') || !liveness.has('w')) {
+        throw new Error(`Expected valid string textures to be analyzed, got ${JSON.stringify([...liveness.keys()])}`)
+    }
+    const n0 = liveness.get('node_0_out')
+    if (!n0 || n0.start !== 0 || n0.end !== 5) {
+        throw new Error(`Expected valid string node_3 alias to still extend node_0_out liveness to 5, got ${JSON.stringify(n0)}`)
+    }
+
+    const alloc = allocateResources(passes)
+    for (const tex of ['node_0_out', 'y', 'z', 'w', 'v', 'node_3_out']) {
+        if (!alloc.has(tex)) {
+            throw new Error(`Expected ${tex} to receive a physical allocation`)
+        }
+    }
+})

@@ -64,6 +64,7 @@ function collectWrittenTextures(passes) {
  * @returns {string|null} Upstream texture id, or null when nothing precedes it
  */
 function findUpstreamChainTexture(passes, index, nodeId) {
+    if (typeof nodeId !== 'string' || !nodeId) return null
     const ownOutput = `${nodeId}_out`
     for (let i = index - 1; i >= 0; i--) {
         for (const texId of passOutputTextures(passes[i])) {
@@ -98,12 +99,14 @@ function buildInputAliases(passes) {
 
     for (let i = 0; i < passes.length; i++) {
         const pass = passes[i]
-        if (!isRecord(pass) || !isRecord(pass.inputs) || !pass.nodeId) continue
+        if (!isRecord(pass) || !isRecord(pass.inputs)) continue
+        if (typeof pass.nodeId !== 'string' || !pass.nodeId) continue
+        const ownId = pass.stateId ?? pass.nodeId
+        if (typeof ownId !== 'string' || !ownId) continue
 
         for (const texId of Object.values(pass.inputs)) {
             if (typeof texId !== 'string') continue
             if (written.has(texId) || aliases.has(texId)) continue
-            const ownId = pass.stateId ?? pass.nodeId
             if (!PIPELINE_COLOR_INPUTS.some(name => texId === `${ownId}_${name}`)) continue
 
             const upstream = findUpstreamChainTexture(passes, i, pass.nodeId)

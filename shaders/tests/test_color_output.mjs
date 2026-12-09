@@ -4,8 +4,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
     COLOR_OUTPUTS, DISPLAY_P3, SRGB, configureWebGL2Canvas, configureWebGL2ColorOutput,
-    configureWebGPUCanvas, configureWebGPUColorOutput, displaySupportsP3, resolveColorOutput,
-    restoreWebGL2Canvas, webgpuConfiguredColorSpace,
+    configureWebGPUCanvas, configureWebGPUColorOutput, displaySupportsP3, refuseScreenOutput,
+    resolveColorOutput, restoreWebGL2Canvas, webgpuConfiguredColorSpace,
 } from '../src/runtime/color-output.js'
 
 const display = matches => ({ matchMedia: query => ({ media: query, matches: query === '(color-gamut: p3)' && matches }) })
@@ -140,4 +140,24 @@ test('color-output helpers fail closed to srgb on null options, primitive contex
         context: {},
         configuration: {}
     }), SRGB)
+})
+
+test('refuseScreenOutput formats Symbol, null-prototype, and unformattable passIds without TypeError', () => {
+    const nullProto = Object.create(null)
+    const unformattable = Object.create(null)
+    Object.defineProperty(unformattable, Symbol.toStringTag, { get() { throw new Error('no tag') } })
+
+    assert.doesNotThrow(() => refuseScreenOutput(SRGB, Symbol('p')))
+    assert.doesNotThrow(() => refuseScreenOutput(SRGB, nullProto))
+
+    for (const [passId, expected] of [
+        [Symbol('p'), /Pass Symbol\(p\) writes to screen/],
+        [nullProto, /Pass \[object Object\] writes to screen/],
+        [unformattable, /Pass \[unformattable\] writes to screen/],
+    ]) {
+        assert.throws(
+            () => refuseScreenOutput(DISPLAY_P3, passId),
+            (err) => err instanceof Error && !(err instanceof TypeError) && expected.test(err.message)
+        )
+    }
 })

@@ -524,3 +524,33 @@ test('SinkManager.configure does not double-configure downstream sinks on re-ent
 
     assert.deepEqual(downstreamWidths, [200])
 })
+
+test('SinkManager.close rethrows falsy thrown values and preserves first thrown value', () => {
+    for (const falsy of [null, 0, '', false, undefined]) {
+        const manager = new SinkManager()
+        let secondClosed = false
+        manager.add({
+            configure() {},
+            submit() { return true },
+            close() { throw falsy }
+        })
+        manager.add({
+            configure() {},
+            submit() { return true },
+            close() {
+                secondClosed = true
+                throw new Error('later error must not shadow first falsy throw')
+            }
+        })
+
+        let caught = Symbol('not-caught')
+        try {
+            manager.close()
+        } catch (error) {
+            caught = error
+        }
+
+        assert.equal(secondClosed, true, `subsequent sink must still close for ${String(falsy)}`)
+        assert.equal(Object.is(caught, falsy), true, `expected first falsy throw ${String(falsy)}, got ${String(caught)}`)
+    }
+})

@@ -492,6 +492,42 @@ await test('preflightEffect ignores string/array pass.outputs, isolates Object.p
     }
 })
 
+await test('preflightEffect formats Symbol and null-prototype program and pass names without TypeError', () => {
+    const nullProto = Object.create(null)
+    const unformattable = Object.create(null)
+    Object.defineProperty(unformattable, Symbol.toStringTag, { get() { throw new Error('no tag') } })
+    const shaders = { x: { glsl: 'void main(){}' } }
+
+    const symReport = preflightEffect(
+        { passes: [{ program: Symbol('p'), outputs: { a: 't0', b: 't1' } }] },
+        { maxDrawBuffers: 1 },
+        shaders
+    )
+    assert.equal(symReport.backends.webgl2.authorable, false)
+    assert.equal(symReport.backends.webgpu.authorable, false)
+    assert.ok(symReport.backends.webgl2.reasons.some(r => r.includes("program 'Symbol(p)'")))
+    assert.ok(symReport.backends.webgl2.reasons.some(r => r.includes("pass 'Symbol(p)' writes 2 color attachments")))
+
+    const nullProtoReport = preflightEffect(
+        { passes: [{ program: nullProto, name: Symbol('n'), outputs: { a: 't0', b: 't1' } }] },
+        { maxDrawBuffers: 1 },
+        shaders
+    )
+    assert.equal(nullProtoReport.backends.webgl2.authorable, false)
+    assert.equal(nullProtoReport.backends.webgpu.authorable, false)
+    assert.ok(nullProtoReport.backends.webgl2.reasons.some(r => r.includes("program '[object Object]'") && r.includes("pass 'Symbol(n)'")))
+    assert.ok(nullProtoReport.backends.webgl2.reasons.some(r => r.includes("pass 'Symbol(n)' writes 2 color attachments")))
+
+    const unformattableReport = preflightEffect(
+        { passes: [{ program: 'x', name: unformattable, outputs: { a: 't0', b: 't1' } }] },
+        { maxDrawBuffers: 1 },
+        shaders
+    )
+    assert.equal(unformattableReport.backends.webgl2.authorable, false)
+    assert.equal(unformattableReport.backends.webgpu.authorable, false)
+    assert.ok(unformattableReport.backends.webgpu.reasons.some(r => r.includes("pass '[unformattable]'")))
+})
+
 // ---------------------------------------------------------------------------
 
 console.log(`\n${passed} passed, ${failed} failed`)

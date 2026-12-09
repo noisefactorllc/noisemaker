@@ -81,9 +81,19 @@ function release(gl) {
 
 function formatMode(value) {
     try {
-        return JSON.stringify(value)
+        const serialized = JSON.stringify(value)
+        if (serialized !== undefined) return serialized
     } catch {
+        // Fall through to string formatting for cyclic objects, BigInt, or throwing getters.
+    }
+    try {
         return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
     }
 }
 

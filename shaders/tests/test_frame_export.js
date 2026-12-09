@@ -762,3 +762,79 @@ test('FrameExportQueue guards re-entrant configure() during createSlot, destroyS
         queue.close()
     }
 })
+
+test('FrameExportQueue teardown propagates and reports falsy destroySlot throws', () => {
+    for (const falsy of [0, null, '', false, undefined]) {
+        // 1. close() rethrows first falsy destroySlot throw while destroying remaining slots
+        const destroyedClose = []
+        const qClose = new FrameExportQueue({
+            createSlot(i) { return `slot_${i}` },
+            begin() {},
+            poll() { return false },
+            read() { return null },
+            destroySlot(slot) {
+                destroyedClose.push(slot)
+                if (slot === 'slot_0') throw falsy
+                throw new Error('later close error must not overwrite first falsy throw')
+            }
+        }, { slots: 2 })
+        qClose.configure({ width: 4, height: 4 })
+
+        let caughtClose = Symbol('not-caught')
+        try {
+            qClose.close()
+        } catch (error) {
+            caughtClose = error
+        }
+        assert.deepEqual(destroyedClose, ['slot_0', 'slot_1'])
+        assert.equal(Object.is(caughtClose, falsy), true, `close() must rethrow ${String(falsy)}`)
+
+        // 2. Re-configure() rethrows first falsy destroySlot throw from previous slots
+        const destroyedReconf = []
+        const qReconf = new FrameExportQueue({
+            createSlot(i) { return `reconf_${i}` },
+            begin() {},
+            poll() { return false },
+            read() { return null },
+            destroySlot(slot) {
+                destroyedReconf.push(slot)
+                if (slot === 'reconf_0') throw falsy
+                throw new Error('later reconf error')
+            }
+        }, { slots: 2 })
+        qReconf.configure({ width: 4, height: 4 })
+
+        let caughtReconf = Symbol('not-caught')
+        try {
+            qReconf.configure({ width: 8, height: 8 })
+        } catch (error) {
+            caughtReconf = error
+        }
+        assert.deepEqual(destroyedReconf, ['reconf_0', 'reconf_1'])
+        assert.equal(Object.is(caughtReconf, falsy), true, `configure() must rethrow ${String(falsy)}`)
+
+        // 3. configure() failure cleanup reports falsy destroySlot throw to onError
+        const reported = []
+        const createFailure = new Error('createSlot failed on slot 1')
+        const qCleanup = new FrameExportQueue({
+            createSlot(i) {
+                if (i === 1) throw createFailure
+                return `partial_${i}`
+            },
+            begin() {},
+            poll() { return false },
+            read() { return null },
+            destroySlot() { throw falsy }
+        }, { slots: 2, onError: (err) => reported.push(err) })
+
+        let caughtCreate = null
+        try {
+            qCleanup.configure({ width: 4, height: 4 })
+        } catch (error) {
+            caughtCreate = error
+        }
+        assert.equal(caughtCreate, createFailure)
+        assert.equal(reported.length, 1, `configure() cleanup must report ${String(falsy)} to onError`)
+        assert.equal(Object.is(reported[0], falsy), true, `reported error must equal ${String(falsy)}`)
+    }
+})

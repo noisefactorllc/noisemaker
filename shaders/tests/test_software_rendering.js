@@ -386,6 +386,22 @@ test('software-rendering exports guard null, missing, non-string, and cyclic inp
     assert.equal(nullFactoryReport.software, false)
 })
 
+test('resolveSoftwareRendering warns and falls back to off for cyclic null-prototype, Symbol, and unformattable modes', () => {
+    const cycNull = Object.create(null)
+    cycNull.self = cycNull
+
+    const unformattable = Object.create(null)
+    Object.defineProperty(unformattable, 'toJSON', { value() { throw new Error('no json') } })
+    Object.defineProperty(unformattable, Symbol.toStringTag, { get() { throw new Error('no tag') } })
+
+    for (const badMode of [cycNull, Symbol('mode'), unformattable]) {
+        const { result, warnings } = captureWarnings(() => resolveSoftwareRendering(badMode))
+        assert.deepEqual(result, { mode: 'off', active: false, report: null })
+        assert.equal(warnings.length, 1, 'bad mode must emit exactly one warning without throwing')
+        assert.match(warnings[0], /Unknown softwareRendering value/)
+    }
+})
+
 for (const { name, fn } of tests) {
     try {
         await fn()

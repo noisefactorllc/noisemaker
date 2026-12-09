@@ -272,6 +272,7 @@ export class SinkManager {
 
         this._closed = true
         this._closeOptions = options
+        let hasError = false
         let firstError
 
         for (let i = 0; i < this._registrations.length; i++) {
@@ -284,7 +285,10 @@ export class SinkManager {
             try {
                 sink.close(options)
             } catch (error) {
-                if (!firstError) firstError = error
+                if (!hasError) {
+                    hasError = true
+                    firstError = error
+                }
             }
         }
 
@@ -293,6 +297,6 @@ export class SinkManager {
         this._stats.clear()
         this._hasTombstones = false
 
-        if (firstError) throw firstError
+        if (hasError) throw firstError
     }
 }

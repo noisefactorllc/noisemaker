@@ -142,6 +142,19 @@ function isPositiveFinite(value) {
     return typeof value === 'number' && Number.isFinite(value) && value > 0
 }
 
+function formatIdentifier(value) {
+    if (typeof value === 'string') return value
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 function definitionPasses(definition) {
     if (!definition || typeof definition !== 'object') return []
     if (Array.isArray(definition.passes)) return definition.passes
@@ -213,15 +226,17 @@ export function preflightEffect(definition, capabilities, shaders) {
     for (const pass of passes) {
         const program = pass && pass.program
         if (!program) continue
-        const bucket = Object.hasOwn(buckets, program) ? buckets[program] : undefined
+        const programLabel = formatIdentifier(program)
+        const passLabel = formatIdentifier(pass.name || program)
+        const bucket = typeof program === 'string' && Object.hasOwn(buckets, program) ? buckets[program] : undefined
 
         // Source availability per backend (only when shader info is provided).
         if (hasShaderInfo) {
             if (!isGLSLBucket(bucket)) {
-                webgl2Reasons.push(`program '${program}' has no GLSL source (pass '${pass.name || program}')`)
+                webgl2Reasons.push(`program '${programLabel}' has no GLSL source (pass '${passLabel}')`)
             }
             if (!isWGSLBucket(bucket)) {
-                webgpuReasons.push(`program '${program}' has no WGSL source (pass '${pass.name || program}')`)
+                webgpuReasons.push(`program '${programLabel}' has no WGSL source (pass '${passLabel}')`)
             }
         }
 
@@ -229,7 +244,7 @@ export function preflightEffect(definition, capabilities, shaders) {
         const outputs = isPlainRecord(pass.outputs) ? pass.outputs : null
         const outputCount = outputs ? Object.keys(outputs).length : 0
         if (maxDrawBuffers !== null && outputCount > maxDrawBuffers) {
-            const reason = `pass '${pass.name || program}' writes ${outputCount} color attachments, device allows ${maxDrawBuffers}`
+            const reason = `pass '${passLabel}' writes ${outputCount} color attachments, device allows ${maxDrawBuffers}`
             webgl2Reasons.push(reason)
             webgpuReasons.push(reason)
         }

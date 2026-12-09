@@ -54,8 +54,8 @@ export class FrameExportQueue {
         const gen = ++this._generation
         const adapter = this.adapter
         this._configured = false
-        const destroyError = this._destroySlots(adapter, gen)
-        if (destroyError) throw destroyError
+        const destroyResult = this._destroySlots(adapter, gen)
+        if (destroyResult.hasError) throw destroyResult.error
         if (this._closed || this._generation !== gen) return
 
         try {
@@ -77,8 +77,8 @@ export class FrameExportQueue {
             }
         } catch (error) {
             if (!this._closed && this._generation === gen) {
-                const cleanupError = this._destroySlots(adapter, gen)
-                if (cleanupError) this._report(cleanupError)
+                const cleanupResult = this._destroySlots(adapter, gen)
+                if (cleanupResult.hasError) this._report(cleanupResult.error)
             }
             throw error
         }
@@ -184,13 +184,13 @@ export class FrameExportQueue {
         this._configured = false
         const adapter = this.adapter
         this.adapter = null
-        let destroyError
+        let destroyResult = null
         if (this._backendLost) {
             this._abandonSlots()
         } else {
-            destroyError = this._destroySlots(adapter)
+            destroyResult = this._destroySlots(adapter)
         }
-        if (destroyError) throw destroyError
+        if (destroyResult && destroyResult.hasError) throw destroyResult.error
     }
 
     _release(record) {
@@ -207,6 +207,7 @@ export class FrameExportQueue {
     }
 
     _destroySlots(adapter = this.adapter, expectedGen = undefined) {
+        let hasError = false
         let firstError
 
         for (let i = 0; i < this._slots.length; i++) {
@@ -221,10 +222,13 @@ export class FrameExportQueue {
             try {
                 adapter.destroySlot(adapterSlot)
             } catch (error) {
-                if (!firstError) firstError = error
+                if (!hasError) {
+                    hasError = true
+                    firstError = error
+                }
             }
         }
-        return firstError
+        return { hasError, error: firstError }
     }
 
     _abandonSlots() {

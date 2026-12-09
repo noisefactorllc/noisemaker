@@ -161,9 +161,22 @@ export function configureWebGL2ColorOutput(gl) {
  * @param {'srgb'|'display-p3'} colorOutput
  * @param {string} passId
  */
+function formatPassId(passId) {
+    if (typeof passId === 'string') return passId
+    try {
+        return String(passId)
+    } catch {
+        try {
+            return Object.prototype.toString.call(passId)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 export function refuseScreenOutput(colorOutput, passId) {
     if (colorOutput === DISPLAY_P3) {
-        throw new Error(`Pass ${passId} writes to screen, which skips the present conversion; under display-p3 a pass writes to a surface`)
+        throw new Error(`Pass ${formatPassId(passId)} writes to screen, which skips the present conversion; under display-p3 a pass writes to a surface`)
     }
 }
 
