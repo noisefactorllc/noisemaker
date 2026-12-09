@@ -1113,6 +1113,126 @@ test('countFragmentOutputs handles attributes between @fragment and fn and escap
     assertEqual(countFragmentOutputs(mrtWgsl, 'main[0]'), 1, 'countFragmentOutputs returns 1 safely for non-matching metacharacter name')
 })
 
+test('getBlitPipeline does not poison _blitPipelineColorOutput cache key on pipeline creation error (GAP-279)', () => {
+    let calls = 0
+    const srgbPipe = { id: 'srgb_pipe' }
+    const p3Pipe = { id: 'p3_pipe' }
+    const { device } = createTrackingDevice()
+    device.createShaderModule = () => ({})
+    device.createRenderPipeline = () => {
+        calls++
+        if (calls === 1) return srgbPipe
+        if (calls === 2) throw new Error('p3 pipeline failed')
+        return p3Pipe
+    }
+    const backend = new WebGPUBackend(device, null)
+
+    assert(backend.getBlitPipeline() === srgbPipe, 'initial srgb blit pipeline succeeds')
+    assertEqual(backend._blitPipelineColorOutput, 'srgb', 'initial colorOutput key recorded')
+
+    backend.colorOutput = 'display-p3'
+    let threw = false
+    try {
+        backend.getBlitPipeline()
+    } catch (err) {
+        threw = err.message === 'p3 pipeline failed'
+    }
+    assert(threw, 'createRenderPipeline failure must propagate')
+    assertEqual(backend._blitPipelineColorOutput, 'srgb', '_blitPipelineColorOutput must not advance to display-p3 on error')
+
+    const retried = backend.getBlitPipeline()
+    assert(retried === p3Pipe, 'subsequent getBlitPipeline must retry and build display-p3 pipeline instead of returning stale srgb pipeline')
+    assertEqual(backend._blitPipelineColorOutput, 'display-p3', 'successful retry records display-p3 cache key')
+    backend.destroy()
+})
+
+test('copyBufferToTexture destroys paramsBuffer when setup or encoding throws before tracking (GAP-279)', () => {
+    const failureStages = ['writeBuffer', 'createPipeline', 'createBindGroup', 'beginRenderPass']
+    for (const stage of failureStages) {
+        const { device, liveBuffers, doubleDestroys } = createTrackingDevice()
+        device.queue.writeBuffer = () => {
+            if (stage === 'writeBuffer') throw new Error('writeBuffer failed')
+        }
+        device.createShaderModule = () => ({})
+        device.createRenderPipeline = () => {
+            if (stage === 'createPipeline') throw new Error('createPipeline failed')
+            return { getBindGroupLayout: () => ({}) }
+        }
+        device.createBindGroup = () => {
+            if (stage === 'createBindGroup') throw new Error('createBindGroup failed')
+            return {}
+        }
+        const backend = new WebGPUBackend(device, null)
+        backend.queue = device.queue
+        backend.commandEncoder = {
+            beginRenderPass() {
+                if (stage === 'beginRenderPass') throw new Error('beginRenderPass failed')
+                return { setPipeline() {}, setBindGroup() {}, draw() {}, end() {} }
+            }
+        }
+        backend.storageBuffers.set('output_buffer', { destroy() {} })
+        backend.createTexture('out', { width: 4, height: 4, format: 'rgba8' })
+
+        let threw = false
+        try {
+            backend.copyBufferToTexture({ screenWidth: 4, screenHeight: 4 }, 'out')
+        } catch (err) {
+            threw = err.message === `${stage} failed`
+        }
+        assert(threw, `copyBufferToTexture must rethrow error from ${stage}`)
+        assertEqual(backend.activeUniformBuffers.length, 0, `${stage} failure must not track destroyed paramsBuffer`)
+        assertEqual(liveBuffers.size, 0, `${stage} failure must destroy paramsBuffer with zero leaks`)
+        assertEqual(doubleDestroys.length, 0, `${stage} failure must not double-destroy paramsBuffer`)
+        backend.destroy()
+    }
+})
+
+test('WGSL type/uniform lookups isolate Object.prototype, packUniformsWithLayout guards null, and present normalizes null options (GAP-279)', () => {
+    const { device } = createTrackingDevice()
+    const backend = new WebGPUBackend(device, null)
+
+    const toStringSize = backend.computeWgslTypeSize('toString')
+    assertEqual(toStringSize.size, 0, 'computeWgslTypeSize(toString) must return unknown-type size 0')
+    assertEqual(toStringSize.align, 4, 'computeWgslTypeSize(toString) must return unknown-type align 4')
+    assertEqual(backend.computeWgslStructSize('a: toString'), 0, 'computeWgslStructSize must not return NaN on prototype type name')
+    assertEqual(backend.computeWgslTypeSize('f32').size, 4, 'valid f32 type size preserved')
+
+    const ctorInfo = backend.getWgslTypeInfo('constructor')
+    assertEqual(typeof ctorInfo, 'object', 'getWgslTypeInfo(constructor) must return fallback info object, not function')
+    assertEqual(ctorInfo.size, 4, 'getWgslTypeInfo(constructor) fallback size is 4')
+    assertEqual(backend.getWgslTypeInfo('vec4f').size, 16, 'valid vec4f type info preserved')
+
+    assertEqual(backend._resolveUniformAlias('toString', {}), undefined, '_resolveUniformAlias must ignore Object.prototype.toString')
+    assertEqual(backend._resolveUniformAlias('constructor', {}), undefined, '_resolveUniformAlias must ignore Object.prototype.constructor')
+    assertEqual(backend._resolveUniformAlias('toString', { toString: 42 }), 42, '_resolveUniformAlias returns own property values')
+
+    // packUniformsWithLayout must tolerate null layout or null layout entries
+    assertEqual(backend.packUniformsWithLayout({}, null).byteLength, 0, 'packUniformsWithLayout handles null layout')
+    const packedObj = backend.packUniformsWithLayout({ x: 3.5 }, { bad: null, x: { slot: 0, components: 'x' } })
+    assertEqual(new DataView(packedObj.buffer, packedObj.byteOffset, packedObj.byteLength).getFloat32(0, true), 3.5, 'packUniformsWithLayout skips null object spec entries')
+    const packedArr = backend.packUniformsWithLayout({ x: 2.5 }, [null, { name: 'x', slot: 0, components: 'x' }])
+    assertEqual(new DataView(packedArr.buffer, packedArr.byteOffset, packedArr.byteLength).getFloat32(0, true), 2.5, 'packUniformsWithLayout skips null array entries')
+
+    // createUniformBuffer must not drop globalUniforms['toString'] because of 'toString' in pass.uniforms
+    let writtenBytes = null
+    device.queue.writeBuffer = (_buf, _off, data, dataOffset = 0, size = data.byteLength) => {
+        writtenBytes = new Uint8Array(data instanceof ArrayBuffer ? data : data.buffer, dataOffset, size).slice()
+    }
+    backend.queue = device.queue
+    const program = { packedUniformLayout: { toString: { slot: 0, components: 'x' } } }
+    const buf = backend.createUniformBuffer(
+        { uniforms: {} },
+        { globalUniforms: { toString: 7.25 } },
+        program
+    )
+    assert(buf !== null, 'createUniformBuffer must allocate buffer for own globalUniforms prototype-named key')
+    assertEqual(new DataView(writtenBytes.buffer).getFloat32(0, true), 7.25, 'globalUniforms.toString must not be shadowed by Object.prototype on pass.uniforms')
+
+    // present(id, null) must normalize null options without TypeError
+    backend.present('out', null)
+    backend.destroy()
+})
+
 async function runTests() {
     console.log('\n=== Running WebGPU Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

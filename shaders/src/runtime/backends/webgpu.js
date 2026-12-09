@@ -548,7 +548,7 @@ export class WebGPUBackend extends Backend {
         this.activeUniformBuffers = []
 
         // Pre-allocated objects for hot path to avoid per-frame GC pressure
-        this._mergedUniforms = {}  // Reused in createUniformBuffer
+        this._mergedUniforms = Object.create(null)  // Reused in createUniformBuffer
         this._mergedUniformKeys = []  // Track keys to clear efficiently
         // Pre-allocated typed arrays for single uniform buffers (common sizes)
         this._singleUniformFloat32 = new Float32Array(4)  // Up to vec4
@@ -2533,6 +2533,7 @@ export class WebGPUBackend extends Backend {
      * for unrecognized types.
      */
     computeWgslTypeSize(typeExpr, source = null, visiting = new Set()) {
+        if (typeof typeExpr !== 'string') return { size: 0, align: 4 }
         // array<T, N> — N is required for uniform-buffer use
         const arrayMatch = /^array\s*<\s*(.+?)\s*,\s*(\d+)\s*>$/.exec(typeExpr)
         if (arrayMatch) {
@@ -2574,7 +2575,7 @@ export class WebGPUBackend extends Backend {
             'mat4x4<f32>': { size: 64, align: 16 },
             'mat4x4f': { size: 64, align: 16 },
         }
-        if (map[t]) return map[t]
+        if (Object.hasOwn(map, t)) return map[t]
         if (source && /^[A-Za-z_]\w*$/.test(t) && !visiting.has(t)) {
             const nestedBody = extractWgslStructBody(source, t)
             if (nestedBody !== null) {
@@ -2802,7 +2803,8 @@ export class WebGPUBackend extends Backend {
             'mat4x4f': { size: 64, align: 16, baseType: 'float', components: 16 },
             'mat4x4<f32>': { size: 64, align: 16, baseType: 'float', components: 16 },
         }
-        return typeMap[type.toLowerCase()] || { size: 4, align: 4, baseType: 'float', components: 1 }
+        const key = typeof type === 'string' ? type.toLowerCase() : ''
+        return Object.hasOwn(typeMap, key) ? typeMap[key] : { size: 4, align: 4, baseType: 'float', components: 1 }
     }
 
     /**
@@ -3948,10 +3950,10 @@ export class WebGPUBackend extends Backend {
         // Pass uniforms take precedence because they contain resolved automation values (oscillators, midi, audio)
         // Global uniforms (time, resolution, etc.) are used as fallback
         const getUniform = (name) => {
-            if (pass.uniforms && name in pass.uniforms) {
+            if (pass.uniforms && Object.hasOwn(pass.uniforms, name)) {
                 return pass.uniforms[name]
             }
-            if (state.globalUniforms && name in state.globalUniforms) {
+            if (state.globalUniforms && Object.hasOwn(state.globalUniforms, name)) {
                 return state.globalUniforms[name]
             }
             return undefined
@@ -4676,7 +4678,7 @@ export class WebGPUBackend extends Backend {
 
         // Copy pass uniforms (these include resolved oscillators, midi, audio values)
         if (pass.uniforms) {
-            for (const key in pass.uniforms) {
+            for (const key of Object.keys(pass.uniforms)) {
                 const val = pass.uniforms[key]
                 if (val !== undefined) {
                     merged[key] = val
@@ -4688,9 +4690,9 @@ export class WebGPUBackend extends Backend {
         // Copy global uniforms (time, resolution, etc.) but SKIP keys already in pass.uniforms
         // Pass uniforms take precedence because they contain resolved automation values
         if (state.globalUniforms) {
-            for (const key in state.globalUniforms) {
+            for (const key of Object.keys(state.globalUniforms)) {
                 // Skip if pass.uniforms already has this key - pass.uniforms has resolved automation values
-                if (pass.uniforms && key in pass.uniforms) continue
+                if (pass.uniforms && Object.hasOwn(pass.uniforms, key)) continue
                 const val = state.globalUniforms[key]
                 if (val !== undefined) {
                     if (merged[key] === undefined) {
@@ -4885,28 +4887,44 @@ export class WebGPUBackend extends Backend {
      * @returns {Uint8Array}
      */
     _resolveUniformAlias(name, uniforms, { includeChannelCount = false } = {}) {
-        if (uniforms[name] !== undefined) return uniforms[name]
-        if (name === 'width' && uniforms.resolution) return uniforms.resolution[0]
-        if (name === 'height' && uniforms.resolution) return uniforms.resolution[1]
+        if (uniforms && typeof uniforms === 'object' && Object.hasOwn(uniforms, name) && uniforms[name] !== undefined) {
+            return uniforms[name]
+        }
+        if (name === 'width' && uniforms && typeof uniforms === 'object' && Object.hasOwn(uniforms, 'resolution') && uniforms.resolution) {
+            return uniforms.resolution[0]
+        }
+        if (name === 'height' && uniforms && typeof uniforms === 'object' && Object.hasOwn(uniforms, 'resolution') && uniforms.resolution) {
+            return uniforms.resolution[1]
+        }
         if (name === 'channels') return 4.0
         if (includeChannelCount && name === 'channelCount') return 4.0
         return undefined
     }
 
     packUniformsWithLayout(uniforms, layout) {
+        if (!layout || typeof layout !== 'object') {
+            return new Uint8Array(0)
+        }
         // Check for byte-based layout format
-        if (layout && layout.type === 'byte' && Array.isArray(layout.layout)) {
+        if (!Array.isArray(layout) && layout.type === 'byte' && Array.isArray(layout.layout)) {
             return this.packUniformsWithByteLayout(uniforms, layout.layout)
         }
 
         // Normalize layout to array format
-        let layoutArray = layout
-        if (!Array.isArray(layout)) {
+        let layoutArray
+        if (Array.isArray(layout)) {
+            layoutArray = layout.filter(entry => entry && typeof entry === 'object')
+        } else {
             // Convert object format to array format
             layoutArray = []
             for (const [name, spec] of Object.entries(layout)) {
+                if (!spec || typeof spec !== 'object') continue
                 layoutArray.push({ name, slot: spec.slot, components: spec.components })
             }
+        }
+
+        if (layoutArray.length === 0) {
+            return new Uint8Array(0)
         }
 
         // Find the maximum slot index to determine buffer size
@@ -5183,7 +5201,8 @@ export class WebGPUBackend extends Backend {
      * @param {object} [options]
      * @param {string|null} [options.gamut] - The program's gamut directive: 'p3' skips the sRGB clamp on a Display P3 canvas
      */
-    present(textureId, { gamut = null } = {}) {
+    present(textureId, options = {}) {
+        const { gamut = null } = options && typeof options === 'object' ? options : {}
         if (!this.context) return
 
         const tex = this.textures.get(textureId)
@@ -5456,9 +5475,7 @@ export class WebGPUBackend extends Backend {
                     `return ${unclamped ? 'nmPresentDisplayP3Unclamped' : 'nmPresentDisplayP3'}(textureSample(srcTex, srcSampler, input.uv));`)
             : blitShaderSource
         const module = this.device.createShaderModule({ code })
-        this._blitPipelineColorOutput = key
-
-        this._blitPipeline = this.device.createRenderPipeline({
+        const pipeline = this.device.createRenderPipeline({
             layout: 'auto',
             vertex: {
                 module,
@@ -5476,6 +5493,8 @@ export class WebGPUBackend extends Backend {
             }
         })
 
+        this._blitPipeline = pipeline
+        this._blitPipelineColorOutput = key
         return this._blitPipeline
     }
 
@@ -5640,34 +5659,39 @@ export class WebGPUBackend extends Backend {
             size: 16,
             usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
         })
-        this.queue.writeBuffer(paramsBuffer, 0, paramsData)
+        try {
+            this.queue.writeBuffer(paramsBuffer, 0, paramsData)
 
-        // Get the pipeline for this texture format
-        const format = outputTex.gpuFormat || 'rgba8unorm'
-        const pipeline = this.getBufferToTextureRenderPipeline(format)
+            // Get the pipeline for this texture format
+            const format = outputTex.gpuFormat || 'rgba8unorm'
+            const pipeline = this.getBufferToTextureRenderPipeline(format)
 
-        // Create bind group
-        const bindGroup = this.device.createBindGroup({
-            layout: pipeline.getBindGroupLayout(0),
-            entries: [
-                { binding: 0, resource: { buffer: outputBuffer } },
-                { binding: 1, resource: { buffer: paramsBuffer } }
-            ]
-        })
+            // Create bind group
+            const bindGroup = this.device.createBindGroup({
+                layout: pipeline.getBindGroupLayout(0),
+                entries: [
+                    { binding: 0, resource: { buffer: outputBuffer } },
+                    { binding: 1, resource: { buffer: paramsBuffer } }
+                ]
+            })
 
-        // Execute the render pass
-        const passEncoder = this.commandEncoder.beginRenderPass({
-            colorAttachments: [{
-                view: outputTex.renderView || outputTex.view,
-                loadOp: 'clear',
-                storeOp: 'store',
-                clearValue: { r: 0, g: 0, b: 0, a: 1 }
-            }]
-        })
-        passEncoder.setPipeline(pipeline)
-        passEncoder.setBindGroup(0, bindGroup)
-        passEncoder.draw(3, 1, 0, 0)  // Fullscreen triangle
-        passEncoder.end()
+            // Execute the render pass
+            const passEncoder = this.commandEncoder.beginRenderPass({
+                colorAttachments: [{
+                    view: outputTex.renderView || outputTex.view,
+                    loadOp: 'clear',
+                    storeOp: 'store',
+                    clearValue: { r: 0, g: 0, b: 0, a: 1 }
+                }]
+            })
+            passEncoder.setPipeline(pipeline)
+            passEncoder.setBindGroup(0, bindGroup)
+            passEncoder.draw(3, 1, 0, 0)  // Fullscreen triangle
+            passEncoder.end()
+        } catch (err) {
+            paramsBuffer.destroy?.()
+            throw err
+        }
 
         // Clean up params buffer
         this.activeUniformBuffers.push(paramsBuffer)
