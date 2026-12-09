@@ -546,12 +546,21 @@ export function swapGraph(pipeline, newGraph) {
     }
     const restoreParked = () => {
         if (!parked) return
-        for (const [texId, entry] of parked) {
+        for (const [texId, entry] of Array.from(parked.entries())) {
             const current = backendTextures.get(texId)
             if (current && current !== entry.record) {
                 // The candidate replaced the accepted texture: destroy its
                 // replacement (and its framebuffers) before handing back.
                 realDestroyTexture(texId)
+            }
+            if (fbos) {
+                for (const [originalKey, parkedKey] of entry.fboKeys) {
+                    const fbo = fbos.get(parkedKey)
+                    const currentFbo = fbos.get(originalKey)
+                    if (fbo !== undefined && currentFbo !== undefined && currentFbo !== fbo) {
+                        realDestroyTexture(originalKey)
+                    }
+                }
             }
             backendTextures.set(texId, entry.record)
             backendTextures.delete(entry.textureKey)
@@ -564,18 +573,21 @@ export function swapGraph(pipeline, newGraph) {
                     parkedMrtAttachments.delete(originalKey)
                 }
             }
+            parked.delete(texId)
         }
         parkedMrtAttachments.clear()
         parked.clear()
     }
-    const destroyParked = () => {
-        if (!parked) return
+    const destroyParked = ({ tolerateErrors = false } = {}) => {
+        if (!parked || parked.size === 0) return
+        const destroyedRecords = new Set()
         const parkedKeys = new Set()
         for (const entry of parked.values()) parkedKeys.add(entry.textureKey)
         for (const entry of parked.values()) {
             // A pooled alias may keep the parked record alive under another
-            // id; only retire storage nothing live references any more. The
-            // scan skips the parked keys themselves.
+            // id; only retire storage nothing live references any more, and
+            // destroy each shared physical record at most once. The scan skips
+            // the parked keys themselves.
             let live = false
             for (const [otherKey, other] of backendTextures) {
                 if (other === entry.record && !parkedKeys.has(otherKey)) {
@@ -583,9 +595,25 @@ export function swapGraph(pipeline, newGraph) {
                     break
                 }
             }
-            if (live) backendTextures.delete(entry.textureKey)
-            else realDestroyTexture(entry.textureKey)
-            for (const parkedKey of entry.fboKeys.values()) realDestroyTexture(parkedKey)
+            if (live || destroyedRecords.has(entry.record)) {
+                backendTextures.delete(entry.textureKey)
+            } else {
+                destroyedRecords.add(entry.record)
+                try {
+                    realDestroyTexture(entry.textureKey)
+                } catch (destroyError) {
+                    backendTextures.delete(entry.textureKey)
+                    if (!tolerateErrors) throw destroyError
+                }
+            }
+            for (const parkedKey of entry.fboKeys.values()) {
+                try {
+                    realDestroyTexture(parkedKey)
+                } catch (destroyError) {
+                    fbos?.delete(parkedKey)
+                    if (!tolerateErrors) throw destroyError
+                }
+            }
         }
         parkedMrtAttachments.clear()
         parked.clear()
@@ -678,16 +706,9 @@ export function swapGraph(pipeline, newGraph) {
         }
         // A success-path return leaves nothing parked; a failure that died
         // before the restore leaves the parked keys unreachable by the graph,
-        // so drop the map entries rather than leak them in place.
+        // so release any remaining parked GPU handles rather than leaking them.
         if (parked && parked.size > 0) {
-            for (const entry of parked.values()) backendTextures.delete(entry.textureKey)
-            if (fbos) {
-                for (const entry of parked.values()) {
-                    for (const parkedKey of entry.fboKeys.values()) fbos.delete(parkedKey)
-                }
-            }
-            parkedMrtAttachments.clear()
-            parked.clear()
+            destroyParked({ tolerateErrors: true })
         }
     }
 }

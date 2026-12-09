@@ -15,7 +15,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { compileGraph } from '../src/runtime/compiler.js'
+import { compileGraph, compileGraphFor, createRuntime, swapGraph } from '../src/runtime/compiler.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
 import { Effect, registerEffect, registerOp, registerStarterOps } from '../src/index.js'
@@ -743,6 +743,123 @@ await test('conditionally written outputs are never pooled', async () => {
     const plan = compiledPipeline.getResourcePlan()
     assert.ok(!plan.sharedTextures.some(members => members.includes('node_0_texC')),
         `conditionally written texture must not appear in sharedTextures: ${JSON.stringify(plan.sharedTextures)}`)
+})
+
+await test('swapGraph destroyParked destroys each pooled physical texture record at most once', async () => {
+    const shared = { handle: 'H_SHARED' }
+    const destroyedHandles = []
+    const backend = {
+        textures: new Map([['tA', shared], ['tB', shared]]),
+        destroyTexture(id) {
+            const rec = this.textures.get(id)
+            if (rec) destroyedHandles.push([id, rec.handle])
+            this.textures.delete(id)
+        }
+    }
+    const pipeline = {
+        graph: { passes: [] },
+        backend,
+        collectGraphTextureIds: () => new Set(['tA', 'tB']),
+        createSurfaces() {},
+        collectDefaultUniforms: () => ({}),
+        recreateTextures() {
+            backend.destroyTexture('tA')
+            backend.destroyTexture('tB')
+        },
+        initAsyncEffects() {}
+    }
+
+    assert.equal(swapGraph(pipeline, { passes: [] }), true)
+    assert.equal(destroyedHandles.length, 1, `expected 1 destroy for shared record, got ${JSON.stringify(destroyedHandles)}`)
+    assert.equal(destroyedHandles[0][1], 'H_SHARED')
+    assert.equal(backend.textures.size, 0)
+})
+
+await test('swapGraph restoreParked destroys candidate MRT FBO before restoring parked FBO', async () => {
+    const deletedFbos = []
+    const backend = {
+        textures: new Map([['tA', { handle: 'H_OLD' }]]),
+        fbos: new Map([['tA', 'OLD_FBO'], ['mrt_tA_tB', 'OLD_MRT_FBO']]),
+        destroyTexture(id) {
+            this.textures.delete(id)
+            if (this.fbos.has(id)) {
+                deletedFbos.push([id, this.fbos.get(id)])
+                this.fbos.delete(id)
+            }
+        }
+    }
+    let attempt = 0
+    const pipeline = {
+        graph: { passes: [] },
+        backend,
+        collectGraphTextureIds: () => new Set(['tA']),
+        createSurfaces() {
+            if (attempt++ === 0) {
+                backend.destroyTexture('tA')
+                backend.fbos.set('mrt_tA_tB', 'CANDIDATE_MRT_FBO')
+                throw new Error('boom')
+            }
+        },
+        collectDefaultUniforms: () => ({}),
+        recreateTextures() {},
+        initAsyncEffects() {}
+    }
+
+    assert.equal(swapGraph(pipeline, { passes: [] }), false)
+    assert.deepEqual(deletedFbos, [['mrt_tA_tB', 'CANDIDATE_MRT_FBO']])
+    assert.equal(backend.fbos.get('mrt_tA_tB'), 'OLD_MRT_FBO')
+    assert.equal(backend.fbos.get('tA'), 'OLD_FBO')
+})
+
+await test('swapGraph finally destroys remaining parked handles when rollback throws', async () => {
+    const destroyed = []
+    const destroyedFbos = []
+    const backend = {
+        textures: new Map([['tA', { handle: 'H_A' }], ['tB', { handle: 'H_B' }]]),
+        fbos: new Map([['tB', 'FBO_B']]),
+        destroyTexture(id) {
+            const rec = this.textures.get(id)
+            if (rec?.handle === 'H_A_NEW') throw new Error('destroy fail')
+            if (rec) destroyed.push([id, rec.handle])
+            this.textures.delete(id)
+            if (this.fbos.has(id)) {
+                destroyedFbos.push([id, this.fbos.get(id)])
+                this.fbos.delete(id)
+            }
+        }
+    }
+    const pipeline = {
+        graph: { passes: [] },
+        backend,
+        collectGraphTextureIds: () => new Set(['tA', 'tB']),
+        createSurfaces() {
+            backend.destroyTexture('tA')
+            backend.destroyTexture('tB')
+            backend.textures.set('tA', { handle: 'H_A_NEW' })
+            throw new Error('candidate fail')
+        },
+        collectDefaultUniforms: () => ({}),
+        recreateTextures() {},
+        initAsyncEffects() {}
+    }
+
+    assert.equal(swapGraph(pipeline, { passes: [] }), false)
+    assert.deepEqual(destroyed.map(([, h]) => h), ['H_A', 'H_B'])
+    assert.deepEqual(destroyedFbos.map(([, f]) => f), ['FBO_B'])
+    assert.deepEqual([...backend.textures.keys()], ['tA'])
+    assert.equal(backend.fbos.size, 0)
+})
+
+await test('compileGraph, createRuntime, and compileGraphFor accept null options without TypeError', async () => {
+    const dsl = 'search synth\npoolProbeConditional().write(o0)\nrender(o0)'
+    const g1 = compileGraph(dsl, null)
+    assert.ok(g1 && Array.isArray(g1.passes))
+    const g2 = compileGraphFor({ width: 64, height: 64 }, dsl, null)
+    assert.ok(g2 && Array.isArray(g2.passes))
+    await assert.rejects(
+        () => createRuntime('not valid dsl {{{', null),
+        (err) => err instanceof SyntaxError
+    )
 })
 
 // ---------------------------------------------------------------------------
