@@ -3192,4 +3192,49 @@ function recordingBackend() {
   }
 }
 
+// GAP-308: SceneRenderer initialize rollback, nested beginCubemapExport, null sceneTree, null light entries
+{
+  const sr = new SceneRenderer(null, null)
+  await sr.initialize(64, 64)
+  const prevConfig = sr.gbufferConfig
+  await assert.rejects(() => sr.initialize(0, 0), RangeError)
+  assert.strictEqual(sr._width, 64, 'failed initialize must preserve _width')
+  assert.strictEqual(sr._height, 64, 'failed initialize must preserve _height')
+  assert.strictEqual(sr.gbufferConfig, prevConfig, 'failed initialize must preserve gbufferConfig')
+
+  sr._probeInitialized = true
+  sr._probeNextFace = 4
+  sr.beginCubemapExport()
+  sr.beginCubemapExport()
+  sr.endCubemapExport()
+  assert.strictEqual(sr._probeInitialized, true, 'nested beginCubemapExport must preserve _probeInitialized')
+  assert.strictEqual(sr._probeNextFace, 4, 'nested beginCubemapExport must preserve _probeNextFace')
+
+  const fb = {
+    textures: new Map(),
+    createTexture() {},
+    destroyTexture() {},
+    compileProgram: async () => {},
+    beginFrame() {},
+    endFrame() {},
+    executePass() {},
+    clearTexture() {},
+  }
+  const sr2 = new SceneRenderer(fb, null)
+  await sr2.initialize(32, 32)
+  await assert.rejects(
+    () => sr2.render(null, null),
+    (err) => err instanceof TypeError && err.message.includes('SceneRenderer.render') && !err.message.includes('Cannot read properties')
+  )
+  await assert.rejects(
+    () => sr2.renderCubemapFace(null, null, 0, 'o0'),
+    (err) => err instanceof TypeError && err.message.includes('SceneRenderer.renderCubemapFace') && !err.message.includes('Cannot read properties')
+  )
+  sr2._buildLightingUniforms(
+    sr2._lightingPassState, [0, 0, 5], [null], [0, 0, 0], [0, 0, 0], [0, 0, 0], 0, 0, 0, 0
+  )
+  assert.strictEqual(sr2._lightingPassState.pass.uniforms['u_lights[0].intensity'], 0, 'null light entry should populate inert zero-intensity slot')
+  assert.strictEqual(sr2._lightingPassState.pass.uniforms['u_lights[0].lightType'], 1, 'null light entry should default to inert directional light')
+}
+
 console.log('Scene renderer tests passed')

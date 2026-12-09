@@ -586,11 +586,12 @@ export class SceneRenderer {
 
   async initialize(width, height) {
     this._assertColorBudget()
-    this._width = width
-    this._height = height
-    this.gbufferConfig = new GBufferConfig(width, height)
+    const nextConfig = new GBufferConfig(width, height)
 
     if (!this.backend) {
+      this._width = width
+      this._height = height
+      this.gbufferConfig = nextConfig
       this._initialized = true
       return
     }
@@ -619,8 +620,8 @@ export class SceneRenderer {
       // program-wide buffer can represent neither.
       const lang = this._shaderLang
       const meshShaderSpec = lang === 'wgsl'
-        ? { vertexWGSL: this.gbufferConfig.getMeshVertexShader(lang), fragment: this.gbufferConfig.getMeshFragmentShader(lang), perBindingUniforms: true }
-        : { vertex: this.gbufferConfig.getMeshVertexShader(lang), fragment: this.gbufferConfig.getMeshFragmentShader(lang) }
+        ? { vertexWGSL: nextConfig.getMeshVertexShader(lang), fragment: nextConfig.getMeshFragmentShader(lang), perBindingUniforms: true }
+        : { vertex: nextConfig.getMeshVertexShader(lang), fragment: nextConfig.getMeshFragmentShader(lang) }
       await this.backend.compileProgram('scene_mesh_gbuf', meshShaderSpec)
       compiledPrograms.push('scene_mesh_gbuf')
 
@@ -628,8 +629,8 @@ export class SceneRenderer {
       // fill the SAME four targets; only the fragment stage differs, marching the
       // density atlas instead of shading an interpolated surface.
       const volumeShaderSpec = lang === 'wgsl'
-        ? { vertexWGSL: this.gbufferConfig.getMeshVertexShader(lang), fragment: volumeFragmentWGSL(), perBindingUniforms: true }
-        : { vertex: this.gbufferConfig.getMeshVertexShader(lang), fragment: volumeFragmentGLSL() }
+        ? { vertexWGSL: nextConfig.getMeshVertexShader(lang), fragment: volumeFragmentWGSL(), perBindingUniforms: true }
+        : { vertex: nextConfig.getMeshVertexShader(lang), fragment: volumeFragmentGLSL() }
       await this.backend.compileProgram('scene_volume_gbuf', volumeShaderSpec)
       compiledPrograms.push('scene_volume_gbuf')
 
@@ -646,17 +647,20 @@ export class SceneRenderer {
       compiledPrograms.push('scene_tonemap_present')
 
       await this.backend.compileProgram('scene_ssao', {
-        fragment: this.gbufferConfig.getSSAOShader(lang),
+        fragment: nextConfig.getSSAOShader(lang),
         perBindingUniforms: true
       })
       compiledPrograms.push('scene_ssao')
 
       await this.backend.compileProgram('scene_ssr', {
-        fragment: this.gbufferConfig.getSSRShader(lang),
+        fragment: nextConfig.getSSRShader(lang),
         perBindingUniforms: true
       })
       compiledPrograms.push('scene_ssr')
 
+      this._width = width
+      this._height = height
+      this.gbufferConfig = nextConfig
       this._initialized = true
     } catch (error) {
       this._initialized = false
@@ -702,6 +706,11 @@ export class SceneRenderer {
    */
   async render(sceneTree, clock, target = 'screen', tileRegion = null, cameraOverride = null) {
     if (!this._initialized || !this.backend) return
+    if (!sceneTree || typeof sceneTree !== 'object' ||
+        typeof sceneTree.getMeshNodes !== 'function' ||
+        typeof sceneTree.getVolumeNodes !== 'function') {
+      throw new TypeError('SceneRenderer.render requires a SceneTree')
+    }
 
     const camera = cameraOverride || this._mainView
     const meshNodes = sceneTree.getMeshNodes()
@@ -1259,9 +1268,11 @@ export class SceneRenderer {
    * cube it leaves behind is fully current either way.
    */
   beginCubemapExport() {
-    this._probeStateBeforeExport = {
-      initialized: this._probeInitialized,
-      nextFace: this._probeNextFace
+    if (!this._probeStateBeforeExport) {
+      this._probeStateBeforeExport = {
+        initialized: this._probeInitialized,
+        nextFace: this._probeNextFace
+      }
     }
     this._probeFrozen = false
     this._probeInitialized = false
@@ -1285,6 +1296,9 @@ export class SceneRenderer {
   async renderCubemapFace(sceneTree, clock, face, target) {
     if (!Number.isInteger(face) || face < 0 || face >= CUBE_FACES.length) {
       throw new RangeError(`Invalid cubemap face index ${face}: expected an integer in 0..${CUBE_FACES.length - 1}`)
+    }
+    if (!sceneTree || typeof sceneTree !== 'object') {
+      throw new TypeError('SceneRenderer.renderCubemapFace requires a SceneTree')
     }
     // The camera as it is now, latched into the frame view: the export takes
     // no view from the context, and changes none there.
@@ -1433,7 +1447,8 @@ export class SceneRenderer {
     // lights, explicitly populate slot 0 with an inert zero-intensity
     // directional light so WebGL2 overwrites any previous light's uniforms
     // and WebGPU never evaluates a zeroed point-light slot at the origin.
-    if (lights.length === 0) {
+    const lightList = Array.isArray(lights) ? lights : []
+    if (lightList.length === 0) {
       const keys = lightUniformKeys(0)
       uniforms[keys.position] = DEFAULT_LIGHT_POSITION
       uniforms[keys.color] = ZERO_LIGHT_COLOR
@@ -1444,9 +1459,20 @@ export class SceneRenderer {
       uniforms[keys.cosOuter] = 1
       uniforms[keys.falloff] = 0
     } else {
-      for (let i = 0; i < lights.length; i++) {
-        const light = lights[i]
+      for (let i = 0; i < lightList.length; i++) {
+        const light = lightList[i]
         const keys = lightUniformKeys(i)
+        if (!light || typeof light !== 'object') {
+          uniforms[keys.position] = DEFAULT_LIGHT_POSITION
+          uniforms[keys.color] = ZERO_LIGHT_COLOR
+          uniforms[keys.intensity] = 0
+          uniforms[keys.lightType] = LIGHT_TYPE_CODE.directional
+          uniforms[keys.direction] = DEFAULT_LIGHT_DIRECTION
+          uniforms[keys.cosInner] = 1
+          uniforms[keys.cosOuter] = 1
+          uniforms[keys.falloff] = 0
+          continue
+        }
         uniforms[keys.position] = light.position || DEFAULT_LIGHT_POSITION
         uniforms[keys.color] = light.color || DEFAULT_LIGHT_COLOR
         uniforms[keys.intensity] = Number.isFinite(light.intensity) ? light.intensity : 1
@@ -1461,7 +1487,7 @@ export class SceneRenderer {
         uniforms[keys.falloff] = Number.isFinite(light.falloff) ? light.falloff : 0
       }
     }
-    const slotCount = Math.max(lights.length, 1)
+    const slotCount = Math.max(lightList.length, 1)
     for (let i = slotCount; i < state.lightCount; i++) {
       const keys = lightUniformKeys(i)
       delete uniforms[keys.position]
