@@ -418,3 +418,93 @@ test('from(synth, render(o0)) rejects render keyword in second argument position
             throw new Error(`Unexpected error: ${err.diagnostic?.code} ${err.message}`)
         }
     })
+
+test('__proto__ kwarg defines an own enumerable property without hijacking AST prototype',
+    'search synth\nnoise(__proto__: { a: 1 }).write(o0)', (ast) => {
+        const kw = ast.plans[0].chain[0].kwargs
+        if (Object.getPrototypeOf(kw) !== Object.prototype) {
+            throw new Error('call.kwargs prototype was mutated')
+        }
+        if (!Object.hasOwn(kw, '__proto__') || !Object.keys(kw).includes('__proto__')) {
+            throw new Error(`Expected own enumerable __proto__ key, got keys=${JSON.stringify(Object.keys(kw))}`)
+        }
+        if (kw.type !== undefined) {
+            throw new Error(`Expected no inherited .type property, got ${kw.type}`)
+        }
+        if (kw['__proto__']?.type !== 'Object') {
+            throw new Error(`Expected __proto__ value to be Object AST node, got ${JSON.stringify(kw['__proto__'])}`)
+        }
+    })
+
+test('__proto__ object literal key defines an own enumerable property without hijacking prototype',
+    'search synth\nscene(mesh("sphere", pos: { __proto__: { b: 2 }, x: 1 })).write(o0)', (ast) => {
+        const props = ast.plans[0].chain[0].args[0].kwargs.pos.properties
+        if (Object.getPrototypeOf(props) !== Object.prototype) {
+            throw new Error('object literal properties prototype was mutated')
+        }
+        if (!Object.hasOwn(props, '__proto__') || !Object.keys(props).includes('__proto__')) {
+            throw new Error(`Expected own enumerable __proto__ property, got keys=${JSON.stringify(Object.keys(props))}`)
+        }
+        if (props.type !== undefined) {
+            throw new Error(`Expected no inherited .type property, got ${props.type}`)
+        }
+    })
+
+test('__proto__ subchain kwarg reports P008 without corrupting subchain name or id',
+    'search synth\nsolid().subchain(__proto__: "bad") { .noise() }.write(o0)', (ast) => {
+        const sub = ast.plans[0].chain[1]
+        if (sub.name !== null || sub.id !== null) {
+            throw new Error(`Expected null name/id on subchain, got name=${sub.name} id=${sub.id}`)
+        }
+        if (sub.subchainArgumentDiagnostics?.[0]?.code !== 'P008') {
+            throw new Error(`Expected P008 diagnostic for __proto__ subchain arg, got ${JSON.stringify(sub.subchainArgumentDiagnostics)}`)
+        }
+    })
+
+test('osc(__proto__: { a: 1 }) does not hijack prototype or parse as Oscillator',
+    'search synth\nnoise(scale: osc(__proto__: { a: 1 })).write(o0)', (ast) => {
+        const arg = ast.plans[0].chain[0].kwargs.scale
+        if (arg.type === 'Oscillator' || arg.oscType === 'Object') {
+            throw new Error(`Expected __proto__ not to produce Oscillator, got ${JSON.stringify(arg)}`)
+        }
+        if (Object.getPrototypeOf(arg.kwargs) !== Object.prototype || !Object.hasOwn(arg.kwargs, '__proto__')) {
+            throw new Error('Expected own __proto__ kwarg on fallback Call node without prototype mutation')
+        }
+    })
+
+test('osc(type: oscKind.sine, __proto__: { a: 1 }) rejects __proto__ with P003',
+    'search synth\nnoise(scale: osc(type: oscKind.sine, __proto__: { a: 1 })).write(o0)', null, (err) => {
+        if (err.diagnostic?.code !== 'P003' || !err.message.includes("unknown parameter '__proto__'")) {
+            throw new Error(`Unexpected error: ${err.diagnostic?.code} ${err.message}`)
+        }
+    })
+
+test('midi(__proto__: { a: 1 }) rejects __proto__ with P003',
+    'search synth\nnoise(scale: midi(__proto__: { a: 1 })).write(o0)', null, (err) => {
+        if (err.diagnostic?.code !== 'P003' || !err.message.includes("unknown parameter '__proto__'")) {
+            throw new Error(`Unexpected error: ${err.diagnostic?.code} ${err.message}`)
+        }
+    })
+
+test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
+    'search synth\nnoise(scale: audio(__proto__: { a: 1 })).write(o0)', null, (err) => {
+        if (err.diagnostic?.code !== 'P003' || !err.message.includes("unknown parameter '__proto__'")) {
+            throw new Error(`Unexpected error: ${err.diagnostic?.code} ${err.message}`)
+        }
+    })
+
+{
+    console.log('Running test: parse(tokens, null) treats null options as defaults')
+    try {
+        const ast = parse(lex('search synth\nnoise().write(o0)'), null)
+        if (!ast || ast.plans?.length !== 1) {
+            throw new Error('Expected valid AST from parse(tokens, null)')
+        }
+        console.log('PASS: parse(tokens, null) treats null options as defaults')
+    } catch (e) {
+        failed++
+        console.error('FAIL: parse(tokens, null) treats null options as defaults')
+        console.error(e)
+        process.exitCode = 1
+    }
+}

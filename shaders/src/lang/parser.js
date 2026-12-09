@@ -81,14 +81,29 @@
 import { isValidNamespace, VALID_NAMESPACES } from '../runtime/tags.js'
 import diagnostics from './diagnostics.js'
 
+function defineOwnProp(obj, key, value) {
+    Object.defineProperty(obj, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true
+    })
+    return value
+}
+
+function ownProp(obj, key) {
+    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function parse(tokens, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {}
     let current = 0
     let parsingPartLetExpression = false
     let partLetExpressionStart = null
     // Opt-in strict subchain-argument validation. Default parsing
     // acceptance is unchanged; strict mode rejects unknown keys, duplicate
     // keys, and missing separators with stable diagnostic codes.
-    const strictSubchainArguments = options.subchainArguments === 'strict'
+    const strictSubchainArguments = opts.subchainArguments === 'strict'
 
     // Track the search order for the program (set by search directive - REQUIRED)
     let programSearchOrder = null
@@ -272,12 +287,13 @@ export function parse(tokens, options = {}) {
         let posCursor = 0
         for (let i = 0; i < paramOrder.length; i++) {
             const paramName = paramOrder[i]
-            if (kwargs[paramName] !== undefined) {
-                resolved[paramName] = kwargs[paramName]
+            const kwVal = ownProp(kwargs, paramName)
+            if (kwVal !== undefined) {
+                resolved[paramName] = kwVal
             } else if (posCursor < args.length) {
                 resolved[paramName] = args[posCursor]
                 posCursor++
-            } else if (defaults[paramName] !== undefined) {
+            } else if (ownProp(defaults, paramName) !== undefined) {
                 resolved[paramName] = defaults[paramName]
             }
         }
@@ -340,12 +356,13 @@ export function parse(tokens, options = {}) {
         let posCursor = 0
         for (let i = 0; i < paramOrder.length; i++) {
             const paramName = paramOrder[i]
-            if (kwargs[paramName] !== undefined) {
-                resolved[paramName] = kwargs[paramName]
+            const kwVal = ownProp(kwargs, paramName)
+            if (kwVal !== undefined) {
+                resolved[paramName] = kwVal
             } else if (posCursor < args.length) {
                 resolved[paramName] = args[posCursor]
                 posCursor++
-            } else if (defaults[paramName] !== undefined) {
+            } else if (ownProp(defaults, paramName) !== undefined) {
                 resolved[paramName] = defaults[paramName]
             }
         }
@@ -354,20 +371,27 @@ export function parse(tokens, options = {}) {
             throw parserError('P003', `midi() has an excess positional argument at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
 
-        if (!resolved.channel && kwargs.zone === undefined) {
+        const zoneVal = ownProp(kwargs, 'zone')
+        const membersVal = ownProp(kwargs, 'members')
+        const nameVal = ownProp(kwargs, 'name')
+        const idVal = ownProp(kwargs, 'id')
+        const ccVal = ownProp(kwargs, 'cc')
+        const nrpnVal = ownProp(kwargs, 'nrpn')
+
+        if (!resolved.channel && zoneVal === undefined) {
             throw parserError('P003', `midi() requires 'channel' or 'zone' argument at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
-        if (resolved.channel && kwargs.zone !== undefined) {
+        if (resolved.channel && zoneVal !== undefined) {
             throw parserError('P003', `midi() 'channel' and 'zone' are mutually exclusive at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
-        if (kwargs.members !== undefined && kwargs.zone === undefined) {
+        if (membersVal !== undefined && zoneVal === undefined) {
             throw parserError('P003', `midi() 'members' requires 'zone' at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
-        if (kwargs.id !== undefined && kwargs.name === undefined) {
+        if (idVal !== undefined && nameVal === undefined) {
             throw parserError('P003', `midi() 'id' requires readable 'name' at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
         for (const paramName of ['name', 'id']) {
-            const value = kwargs[paramName]
+            const value = ownProp(kwargs, paramName)
             if (value === undefined) continue
             if (value.type !== 'String') {
                 throw parserError('P003', `midi() '${paramName}' requires a quoted string at line ${nameToken.line} col ${nameToken.col}`, nameToken)
@@ -384,12 +408,12 @@ export function parse(tokens, options = {}) {
             min: resolved.min,
             max: resolved.max,
             sensitivity: resolved.sensitivity,
-            cc: kwargs.cc,
-            nrpn: kwargs.nrpn,
-            zone: kwargs.zone,
-            members: kwargs.members,
-            name: kwargs.name,
-            id: kwargs.id,
+            cc: ccVal,
+            nrpn: nrpnVal,
+            zone: zoneVal,
+            members: membersVal,
+            name: nameVal,
+            id: idVal,
             loc: { line: nameToken.line, col: nameToken.col }
         }
     }
@@ -435,12 +459,13 @@ export function parse(tokens, options = {}) {
         let posCursor = 0
         for (let i = 0; i < paramOrder.length; i++) {
             const paramName = paramOrder[i]
-            if (kwargs[paramName] !== undefined) {
-                resolved[paramName] = kwargs[paramName]
+            const kwVal = ownProp(kwargs, paramName)
+            if (kwVal !== undefined) {
+                resolved[paramName] = kwVal
             } else if (posCursor < args.length) {
                 resolved[paramName] = args[posCursor]
                 posCursor++
-            } else if (defaults[paramName] !== undefined) {
+            } else if (ownProp(defaults, paramName) !== undefined) {
                 resolved[paramName] = defaults[paramName]
             }
         }
@@ -449,17 +474,21 @@ export function parse(tokens, options = {}) {
             throw parserError('P003', `audio() has an excess positional argument at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
 
+        const channelVal = ownProp(kwargs, 'channel')
+        const nameVal = ownProp(kwargs, 'name')
+        const idVal = ownProp(kwargs, 'id')
+
         if (!resolved.band) {
             throw parserError('P003', `audio() requires 'band' argument at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
-        if (kwargs.id !== undefined && kwargs.name === undefined) {
+        if (idVal !== undefined && nameVal === undefined) {
             throw parserError('P003', `audio() 'id' requires readable 'name' at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
-        if (kwargs.name !== undefined && kwargs.channel === undefined) {
+        if (nameVal !== undefined && channelVal === undefined) {
             throw parserError('P003', `audio() selected device requires both 'name' and 'channel' at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
         for (const paramName of ['name', 'id']) {
-            const value = kwargs[paramName]
+            const value = ownProp(kwargs, paramName)
             if (value === undefined) continue
             if (value.type !== 'String') {
                 throw parserError('P003', `audio() '${paramName}' requires a quoted string at line ${nameToken.line} col ${nameToken.col}`, nameToken)
@@ -474,9 +503,9 @@ export function parse(tokens, options = {}) {
             band: resolved.band,
             min: resolved.min,
             max: resolved.max,
-            channel: kwargs.channel,
-            name: kwargs.name,
-            id: kwargs.id,
+            channel: channelVal,
+            name: nameVal,
+            id: idVal,
             loc: { line: nameToken.line, col: nameToken.col }
         }
     }
@@ -1424,7 +1453,7 @@ export function parse(tokens, options = {}) {
                     } else if (Object.hasOwn(kwargs, key)) {
                         reportArgIssue('P009', `Duplicate subchain argument '${key}' at line ${keyToken.line} col ${keyToken.col}. The last value wins.`, keyToken)
                     }
-                    kwargs[key] = { type: 'String', value: value }
+                    defineOwnProp(kwargs, key, { type: 'String', value: value })
                     if (peek().type === 'COMMA') {
                         advance() // consume ','
                     } else if (peek().type === 'IDENT' && tokens[current + 1]?.type === 'COLON') {
@@ -1472,8 +1501,8 @@ export function parse(tokens, options = {}) {
 
         const node = {
             type: 'Subchain',
-            name: kwargs.name?.value || null,
-            id: kwargs.id?.value || null,
+            name: ownProp(kwargs, 'name')?.value || null,
+            id: ownProp(kwargs, 'id')?.value || null,
             body: body,
             loc: { line: tokenLine, col: tokenCol }
         }
@@ -1588,7 +1617,7 @@ export function parse(tokens, options = {}) {
         // Oscillator kwargs: type, min, max, speed, offset, seed
         if (nameToken.lexeme === 'osc') {
             const oscKwargs = new Set(['type', 'min', 'max', 'speed', 'offset', 'seed'])
-            const hasTypeKwarg = kwargs && 'type' in kwargs
+            const hasTypeKwarg = kwargs && Object.hasOwn(kwargs, 'type')
             const firstArgIsOscKind = args.length > 0 && args[0] &&
                 args[0].type === 'Member' && args[0].path && args[0].path[0] === 'oscKind'
             const isBareOsc = args.length === 0 && (!kwargs || Object.keys(kwargs).length === 0)
@@ -1609,7 +1638,7 @@ export function parse(tokens, options = {}) {
         // read() is a pipeline built-in for reading 2D surfaces (semantic inverse of write)
         if (nameToken.lexeme === 'read') {
             // Extract surface reference from args or kwargs
-            let surface = args[0] || kwargs.tex || kwargs.surface
+            let surface = args[0] || ownProp(kwargs, 'tex') || ownProp(kwargs, 'surface')
             const node = {
                 type: 'Read',
                 surface: surface,
@@ -1881,8 +1910,8 @@ export function parse(tokens, options = {}) {
                     const key = expect('IDENT', 'Expected property name').lexeme
                     expect('COLON', "Expect ':'")
                     pending.push(...collectComments())
-                    properties[key] = parseAdditive()
-                    keepComments(properties[key], 'commentsBefore', pending)
+                    const firstVal = defineOwnProp(properties, key, parseAdditive())
+                    keepComments(firstVal, 'commentsBefore', pending)
                     pending = collectComments()
                     while (peek().type === 'COMMA') {
                         advance()
@@ -1891,8 +1920,8 @@ export function parse(tokens, options = {}) {
                         const nextKey = expect('IDENT', 'Expected property name').lexeme
                         expect('COLON', "Expect ':'")
                         pending.push(...collectComments())
-                        properties[nextKey] = parseAdditive()
-                        keepComments(properties[nextKey], 'commentsBefore', pending)
+                        const nextVal = defineOwnProp(properties, nextKey, parseAdditive())
+                        keepComments(nextVal, 'commentsBefore', pending)
                         pending = collectComments()
                     }
                 }
@@ -1930,11 +1959,11 @@ export function parse(tokens, options = {}) {
             throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)
         }
         const at = peek()
-        obj[key] = parseArg()
-        keepComments(obj[key], 'commentsBefore', comments)
+        const val = defineOwnProp(obj, key, parseArg())
+        keepComments(val, 'commentsBefore', comments)
         // An element id's diagnostics point at its value, whatever its form.
-        if (key === '_id' && obj[key] && typeof obj[key] === 'object' && !obj[key].loc) {
-            obj[key].loc = locOf(at)
+        if (key === '_id' && val && typeof val === 'object' && !val.loc) {
+            val.loc = locOf(at)
         }
     }
 
