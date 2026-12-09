@@ -9,6 +9,7 @@
 // the paused fibers overlay renders visible strands at 1920x1080.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
@@ -28,7 +29,45 @@ const { acquireServer, releaseServer } = await import(
 const MAX_GPU_RSS_MB = 512
 const HARD_TREE_CAP_MB = 2048
 
-function snapshotBrowserTree(rootPid = process.pid) {
+function readLinuxGpuRssComponents(gpuPids) {
+    if (process.platform !== 'linux' || gpuPids.length === 0) return null
+    let vmRssKb = 0
+    let anonKb = 0
+    let fileKb = 0
+    let shmemKb = 0
+    for (const pid of gpuPids) {
+        let status
+        try {
+            status = fs.readFileSync(`/proc/${pid}/status`, 'utf8')
+        } catch {
+            return null
+        }
+        const readKb = (field) => {
+            const match = status.match(new RegExp(`^${field}:\\s+(\\d+)\\s+kB$`, 'm'))
+            return match ? Number(match[1]) : NaN
+        }
+        const vm = readKb('VmRSS')
+        const anon = readKb('RssAnon')
+        const file = readKb('RssFile')
+        const shmem = readKb('RssShmem')
+        if (!Number.isFinite(vm) || !Number.isFinite(anon) || !Number.isFinite(file) || !Number.isFinite(shmem)) {
+            return null
+        }
+        vmRssKb += vm
+        anonKb += anon
+        fileKb += file
+        shmemKb += shmem
+    }
+    const toMb = (kb) => Math.round((kb / 1024) * 100) / 100
+    return {
+        vmRssMb: toMb(vmRssKb),
+        anonMb: toMb(anonKb),
+        fileMb: toMb(fileKb),
+        shmemMb: toMb(shmemKb)
+    }
+}
+
+function snapshotBrowserTree(rootPid = process.pid, { includeComponents = false } = {}) {
     const out = execFileSync('ps', ['-axo', 'pid=,ppid=,rss=,command='], {
         encoding: 'utf8',
         maxBuffer: 16 * 1024 * 1024
@@ -57,16 +96,21 @@ function snapshotBrowserTree(rootPid = process.pid) {
     let treeMb = 0
     let gpuMb = 0
     const pids = []
+    const gpuPids = []
     for (const row of rows) {
         if (!descendants.has(row.pid)) continue
         if (!/chrom|headless/i.test(row.cmd)) continue
         pids.push(row.pid)
         treeMb += row.rssMb
-        if (/--type=gpu-process\b/.test(row.cmd)) gpuMb += row.rssMb
+        if (/--type=gpu-process\b/.test(row.cmd)) {
+            gpuMb += row.rssMb
+            gpuPids.push(row.pid)
+        }
     }
     return {
         treeMb: Math.round(treeMb * 100) / 100,
         gpuMb: Math.round(gpuMb * 100) / 100,
+        gpuComponents: includeComponents ? readLinuxGpuRssComponents(gpuPids) : null,
         pids
     }
 }
@@ -223,9 +267,9 @@ async function runRepeatedCompileScenario(baseUrl) {
     let capHit = false
     let stopped = false
 
-    const sample = () => {
+    const sample = (includeComponents = false) => {
         if (stopped) return null
-        const snap = snapshotBrowserTree()
+        const snap = snapshotBrowserTree(process.pid, { includeComponents })
         if (snap.gpuMb > peakGpuMb) peakGpuMb = snap.gpuMb
         if (snap.treeMb > peakTreeMb) peakTreeMb = snap.treeMb
         if (snap.treeMb >= HARD_TREE_CAP_MB) {
@@ -235,7 +279,7 @@ async function runRepeatedCompileScenario(baseUrl) {
         return snap
     }
 
-    const timer = setInterval(sample, 1000)
+    const timer = setInterval(() => sample(false), 1000)
     const started = Date.now()
     try {
         const page = await browser.newPage({ viewport: { width, height } })
@@ -270,8 +314,15 @@ window.compileAndRender = async (dsl) => {
     }
     await new Promise(resolve => requestAnimationFrame(resolve))
     const backend = renderer.pipeline?.backend
+    const debugInfo = gl?.getExtension?.('WEBGL_debug_renderer_info')
     return {
         backendName: backend?.getName?.() || 'unknown',
+        adapter: gl ? {
+            vendor: gl.getParameter(gl.VENDOR),
+            renderer: gl.getParameter(gl.RENDERER),
+            unmaskedVendor: debugInfo ? gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) : null,
+            unmaskedRenderer: debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : null
+        } : null,
         resources: {
             programs: backend?.programs?.size ?? -1,
             cachedPrograms: backend?._programCache?.size ?? -1,
@@ -291,15 +342,18 @@ window.compileAndRender = async (dsl) => {
             { name: 'strayHair', dsl: 'search synth, filter\nsolid(color: #d0d0d0).strayHair(density: 1, alpha: 1, seed: 3).write(o0)\nrender(o0)' },
         ]
         // Warm up across 12 full overlay cycles (36 compiles) so driver shader
-        // caches and ANGLE Metal allocator slabs stabilize before measuring.
+        // caches and ANGLE allocator slabs stabilize before measuring.
         const warmupCompiles = programs.length * 12
         const measuredCompiles = programs.length * 8
+        let adapterInfo = null
         for (let i = 0; i < warmupCompiles; i++) {
             const step = await page.evaluate(d => window.compileAndRender(d), programs[i % programs.length].dsl)
             assert.equal(step.backendName, 'WebGL2')
-            sample()
+            if (!adapterInfo && step.adapter) adapterInfo = step.adapter
+            sample(false)
         }
 
+        const useLinuxComponents = process.platform === 'linux'
         const cycles = []
         let baselineResources = null
         for (let i = 0; i < measuredCompiles; i++) {
@@ -316,66 +370,142 @@ window.compileAndRender = async (dsl) => {
                     `from ${JSON.stringify(baselineResources)} to ${JSON.stringify(step.resources)}`
                 )
             }
-            const snap = sample()
+            const snap = sample(useLinuxComponents)
             assert.ok(snap, `repeated-compiles cycle ${i + 1}: missing RSS sample`)
+            if (useLinuxComponents) {
+                assert.ok(snap.gpuComponents, `repeated-compiles cycle ${i + 1}: missing Linux /proc GPU RSS components`)
+            }
             cycles.push({
                 compile: warmupCompiles + i + 1,
                 effect: prog.name,
                 gpuMb: snap.gpuMb,
+                gpuAnonMb: snap.gpuComponents?.anonMb ?? null,
+                gpuShmemMb: snap.gpuComponents?.shmemMb ?? null,
+                gpuFileMb: snap.gpuComponents?.fileMb ?? null,
                 treeMb: snap.treeMb,
                 resources: step.resources
             })
         }
 
         await new Promise(resolve => setTimeout(resolve, 1000))
-        const quiescenceSnap = sample()
+        const quiescenceSnap = sample(useLinuxComponents)
         assert.ok(quiescenceSnap, 'repeated-compiles quiescence: missing RSS sample')
+        if (useLinuxComponents) {
+            assert.ok(quiescenceSnap.gpuComponents, 'repeated-compiles quiescence: missing Linux /proc GPU RSS components')
+        }
 
         const median = (values) => {
             const sorted = [...values].sort((a, b) => a - b)
             const mid = Math.floor(sorted.length / 2)
             return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
         }
-        const gpuValues = cycles.map(c => c.gpuMb)
-        const minGpuMb = Math.min(...gpuValues)
-        const maxGpuMb = Math.max(...gpuValues)
+        const plateauMetric = useLinuxComponents ? 'RssAnon' : 'VmRSS'
+        const plateauValues = useLinuxComponents ? cycles.map(c => c.gpuAnonMb) : cycles.map(c => c.gpuMb)
+        const quiescencePlateauMb = useLinuxComponents ? quiescenceSnap.gpuComponents.anonMb : quiescenceSnap.gpuMb
+        const minGpuMb = Math.min(...plateauValues)
+        const maxGpuMb = Math.max(...plateauValues)
         const spanMb = maxGpuMb - minGpuMb
-        const half = Math.floor(gpuValues.length / 2)
-        const earlyMedianMb = median(gpuValues.slice(0, half))
-        const lateMedianMb = median(gpuValues.slice(half))
+        const half = Math.floor(plateauValues.length / 2)
+        const earlyMedianMb = median(plateauValues.slice(0, half))
+        const lateMedianMb = median(plateauValues.slice(half))
         const medianDeltaMb = lateMedianMb - earlyMedianMb
-        const quiescenceDeltaMb = quiescenceSnap.gpuMb - lateMedianMb
-        const n = gpuValues.length
+        const quiescenceDeltaMb = quiescencePlateauMb - lateMedianMb
+        const n = plateauValues.length
         const meanX = (n - 1) / 2
-        const meanY = gpuValues.reduce((sum, v) => sum + v, 0) / n
+        const meanY = plateauValues.reduce((sum, v) => sum + v, 0) / n
         let covXY = 0
         let varX = 0
         for (let i = 0; i < n; i++) {
             const dx = i - meanX
-            covXY += dx * (gpuValues[i] - meanY)
+            covXY += dx * (plateauValues[i] - meanY)
             varX += dx * dx
         }
         const slopeMbPerCompile = covXY / varX
 
         const elapsedSec = ((Date.now() - started) / 1000).toFixed(2)
         const perCycleLog = cycles
-            .map(c => `#${c.compile}(${c.effect}):gpu=${c.gpuMb.toFixed(2)}MB,tree=${c.treeMb.toFixed(2)}MB`)
+            .map(c => useLinuxComponents
+                ? `#${c.compile}(${c.effect}):anon=${c.gpuAnonMb.toFixed(2)}MB,shmem=${c.gpuShmemMb.toFixed(2)}MB,file=${c.gpuFileMb.toFixed(2)}MB,gpu=${c.gpuMb.toFixed(2)}MB,tree=${c.treeMb.toFixed(2)}MB`
+                : `#${c.compile}(${c.effect}):gpu=${c.gpuMb.toFixed(2)}MB,tree=${c.treeMb.toFixed(2)}MB`)
             .join(' ')
+        if (adapterInfo) {
+            console.log(`  webgl2 adapter: ${JSON.stringify(adapterInfo)}`)
+        }
         console.log(`  retained resources (invariant across ${measuredCompiles} compiles): ${JSON.stringify(baselineResources)}`)
         console.log(`  stabilized compiles (${warmupCompiles + 1}..${warmupCompiles + measuredCompiles}): ${perCycleLog}`)
-        console.log(`  quiescence (+1.0s): gpu=${quiescenceSnap.gpuMb.toFixed(2)}MB tree=${quiescenceSnap.treeMb.toFixed(2)}MB deltaVsLateMed=${quiescenceDeltaMb.toFixed(2)}MB`)
+        if (useLinuxComponents) {
+            const qc = quiescenceSnap.gpuComponents
+            console.log(
+                `  quiescence (+1.0s): anon=${qc.anonMb.toFixed(2)}MB shmem=${qc.shmemMb.toFixed(2)}MB ` +
+                `file=${qc.fileMb.toFixed(2)}MB gpu=${quiescenceSnap.gpuMb.toFixed(2)}MB ` +
+                `tree=${quiescenceSnap.treeMb.toFixed(2)}MB deltaVsLateMed(${plateauMetric})=${quiescenceDeltaMb.toFixed(2)}MB`
+            )
+        } else {
+            console.log(`  quiescence (+1.0s): gpu=${quiescenceSnap.gpuMb.toFixed(2)}MB tree=${quiescenceSnap.treeMb.toFixed(2)}MB deltaVsLateMed=${quiescenceDeltaMb.toFixed(2)}MB`)
+        }
         assert.equal(capHit, false, `repeated-compiles hit hard ${HARD_TREE_CAP_MB} MB tree cap`)
         assert.ok(peakGpuMb < MAX_GPU_RSS_MB, `repeated-compiles GPU RSS peaked at ${peakGpuMb.toFixed(2)} MB (limit ${MAX_GPU_RSS_MB} MB)`)
-        assert.ok(spanMb <= 4, `repeated-compiles GPU RSS span ${spanMb.toFixed(2)} MB exceeded 4.0 MB stabilized bound`)
-        assert.ok(medianDeltaMb <= 1.5, `repeated-compiles GPU RSS late-vs-early median delta ${medianDeltaMb.toFixed(2)} MB exceeded 1.5 MB stabilized bound`)
-        assert.ok(slopeMbPerCompile <= 0.05, `repeated-compiles GPU RSS slope ${slopeMbPerCompile.toFixed(4)} MB/compile exceeded 0.05 MB/compile sustained-growth limit`)
-        assert.ok(quiescenceDeltaMb <= 2, `repeated-compiles post-quiescence GPU RSS rose ${quiescenceDeltaMb.toFixed(2)} MB above late median`)
+        assert.ok(spanMb <= 4, `repeated-compiles GPU ${plateauMetric} span ${spanMb.toFixed(2)} MB exceeded 4.0 MB stabilized bound`)
+        assert.ok(medianDeltaMb <= 1.5, `repeated-compiles GPU ${plateauMetric} late-vs-early median delta ${medianDeltaMb.toFixed(2)} MB exceeded 1.5 MB stabilized bound`)
+        assert.ok(slopeMbPerCompile <= 0.05, `repeated-compiles GPU ${plateauMetric} slope ${slopeMbPerCompile.toFixed(4)} MB/compile exceeded 0.05 MB/compile sustained-growth limit`)
+        assert.ok(quiescenceDeltaMb <= 2, `repeated-compiles post-quiescence GPU ${plateauMetric} rose ${quiescenceDeltaMb.toFixed(2)} MB above late median`)
+
+        let shmemSummary = ''
+        if (useLinuxComponents) {
+            // Bound Chromium's memfd presentation SharedImage pool (4 RGBA8
+            // frames + 2 MiB IPC headroom), allow at most one single-frame
+            // swapchain step, and cap step-adjusted upward drift at 1 MiB.
+            const frameRgba8Mb = (width * height * 4) / (1024 * 1024)
+            const shmemPoolMaxMb = 4 * frameRgba8Mb + 2
+            const shmemFrameStepMinMb = frameRgba8Mb * 0.9
+            const shmemFrameStepMaxMb = frameRgba8Mb + 0.5
+            const shmemAdjustedDriftMaxMb = 1
+            const shmemSeries = [...cycles.map(c => c.gpuShmemMb), quiescenceSnap.gpuComponents.shmemMb]
+            const maxShmemMb = Math.max(...shmemSeries)
+            const shmemDeltas = []
+            for (let i = 1; i < shmemSeries.length; i++) {
+                shmemDeltas.push({ index: i, deltaMb: shmemSeries[i] - shmemSeries[i - 1] })
+            }
+            const largeShmemSteps = shmemDeltas.filter(d => d.deltaMb > 0.5)
+            assert.ok(
+                maxShmemMb <= shmemPoolMaxMb,
+                `repeated-compiles GPU RssShmem peaked at ${maxShmemMb.toFixed(2)} MB ` +
+                `(limit ${shmemPoolMaxMb.toFixed(2)} MB = 4x${frameRgba8Mb.toFixed(2)} MB presentation buffers + 2.00 MB IPC headroom)`
+            )
+            assert.ok(
+                largeShmemSteps.length <= 1,
+                `repeated-compiles GPU RssShmem had ${largeShmemSteps.length} steps > 0.50 MB ` +
+                `(${largeShmemSteps.map(s => `+${s.deltaMb.toFixed(2)}MB@idx${s.index}`).join(', ')}; at most 1 swapchain step permitted)`
+            )
+            let adjustedShmem = shmemSeries
+            if (largeShmemSteps.length === 1) {
+                const step = largeShmemSteps[0]
+                assert.ok(
+                    step.deltaMb >= shmemFrameStepMinMb && step.deltaMb <= shmemFrameStepMaxMb,
+                    `repeated-compiles GPU RssShmem single step +${step.deltaMb.toFixed(2)} MB outside single presentation buffer range ` +
+                    `[${shmemFrameStepMinMb.toFixed(2)}, ${shmemFrameStepMaxMb.toFixed(2)}] MB`
+                )
+                adjustedShmem = shmemSeries.map((v, i) => (i < step.index ? v : v - step.deltaMb))
+            }
+            let minSoFar = adjustedShmem[0]
+            let shmemAdjustedDriftMb = 0
+            for (const v of adjustedShmem) {
+                if (v < minSoFar) minSoFar = v
+                else if (v - minSoFar > shmemAdjustedDriftMb) shmemAdjustedDriftMb = v - minSoFar
+            }
+            assert.ok(
+                shmemAdjustedDriftMb <= shmemAdjustedDriftMaxMb,
+                `repeated-compiles GPU RssShmem step-adjusted upward drift ${shmemAdjustedDriftMb.toFixed(2)} MB exceeded ${shmemAdjustedDriftMaxMb.toFixed(2)} MB bound`
+            )
+            shmemSummary = ` maxShmem=${maxShmemMb.toFixed(2)}MB shmemAdjDrift=${shmemAdjustedDriftMb.toFixed(2)}MB shmemSteps=${largeShmemSteps.length}`
+        }
+
         console.log(
             `PASS webgl2-1920x1080-repeated-compiles: elapsed=${elapsedSec}s warmup=${warmupCompiles} measured=${measuredCompiles} ` +
-            `minGpu=${minGpuMb.toFixed(2)}MB maxGpu=${maxGpuMb.toFixed(2)}MB span=${spanMb.toFixed(2)}MB ` +
+            `metric=${plateauMetric} min=${minGpuMb.toFixed(2)}MB max=${maxGpuMb.toFixed(2)}MB span=${spanMb.toFixed(2)}MB ` +
             `earlyMed=${earlyMedianMb.toFixed(2)}MB lateMed=${lateMedianMb.toFixed(2)}MB ` +
-            `medDelta=${medianDeltaMb.toFixed(2)}MB slope=${slopeMbPerCompile.toFixed(4)}MB/compile ` +
-            `peakGpu=${peakGpuMb.toFixed(2)}MB peakTree=${peakTreeMb.toFixed(2)}MB`
+            `medDelta=${medianDeltaMb.toFixed(2)}MB slope=${slopeMbPerCompile.toFixed(4)}MB/compile` +
+            `${shmemSummary} peakGpu=${peakGpuMb.toFixed(2)}MB peakTree=${peakTreeMb.toFixed(2)}MB`
         )
     } finally {
         stopped = true
