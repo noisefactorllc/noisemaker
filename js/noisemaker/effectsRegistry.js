@@ -29,18 +29,188 @@ export function list() {
   return Object.keys(EFFECTS)
 }
 
+const RESERVED_EFFECT_NAMES = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+  "list",
+])
+
+function isPlainObject(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false
+  }
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
 function getParamNames(fn) {
-  const src = fn
-    .toString()
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/.*$/gm, "")
-  const match = src.match(/^[^(]*\(([^)]*)\)/)
-  if (!match) return []
-  return match[1]
-    .split(",")
-    .map((p) => p.trim())
-    .filter((p) => p.length)
-    .map((p) => p.replace(/=.*/, "").trim())
+  if (typeof fn !== "function") return []
+  const src = fn.toString()
+  let i = 0
+  const len = src.length
+
+  const skipComment = () => {
+    if (src[i] === "/" && src[i + 1] === "/") {
+      i += 2
+      while (i < len && src[i] !== "\n") i++
+      return true
+    }
+    if (src[i] === "/" && src[i + 1] === "*") {
+      i += 2
+      while (i < len && !(src[i] === "*" && src[i + 1] === "/")) i++
+      if (i < len) i += 2
+      return true
+    }
+    return false
+  }
+
+  let openIndex = -1
+  while (i < len) {
+    if (skipComment()) continue
+    if (src[i] === "(") {
+      openIndex = i
+      break
+    }
+    if (src[i] === "{" || (src[i] === "=" && src[i + 1] === ">")) {
+      return []
+    }
+    i++
+  }
+  if (openIndex === -1) return []
+
+  i = openIndex + 1
+  const params = []
+  let current = ""
+  let parenDepth = 0
+  let bracketDepth = 0
+  let braceDepth = 0
+  let inSingle = false
+  let inDouble = false
+  let inTemplate = false
+  const templateBraceDepths = []
+
+  const flushParam = () => {
+    const trimmed = current.trim()
+    current = ""
+    if (!trimmed) return
+    const eqIdx = trimmed.indexOf("=")
+    const name = (eqIdx === -1 ? trimmed : trimmed.slice(0, eqIdx)).trim()
+    if (name) params.push(name)
+  }
+
+  while (i < len) {
+    const ch = src[i]
+    if (inSingle) {
+      if (ch === "\\") {
+        current += src.slice(i, i + 2)
+        i += 2
+        continue
+      }
+      if (ch === "'") inSingle = false
+      current += ch
+      i++
+      continue
+    }
+    if (inDouble) {
+      if (ch === "\\") {
+        current += src.slice(i, i + 2)
+        i += 2
+        continue
+      }
+      if (ch === '"') inDouble = false
+      current += ch
+      i++
+      continue
+    }
+    if (inTemplate) {
+      if (ch === "\\") {
+        current += src.slice(i, i + 2)
+        i += 2
+        continue
+      }
+      if (ch === "`") {
+        inTemplate = false
+        current += ch
+        i++
+        continue
+      }
+      if (ch === "$" && src[i + 1] === "{") {
+        inTemplate = false
+        templateBraceDepths.push(braceDepth)
+        braceDepth++
+        current += "${"
+        i += 2
+        continue
+      }
+      current += ch
+      i++
+      continue
+    }
+
+    if (skipComment()) {
+      current += " "
+      continue
+    }
+
+    if (ch === "'") {
+      inSingle = true
+      current += ch
+      i++
+      continue
+    }
+    if (ch === '"') {
+      inDouble = true
+      current += ch
+      i++
+      continue
+    }
+    if (ch === "`") {
+      inTemplate = true
+      current += ch
+      i++
+      continue
+    }
+
+    if (ch === "(") {
+      parenDepth++
+    } else if (ch === ")") {
+      if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
+        flushParam()
+        return params
+      }
+      if (parenDepth > 0) parenDepth--
+    } else if (ch === "[") {
+      bracketDepth++
+    } else if (ch === "]") {
+      if (bracketDepth > 0) bracketDepth--
+    } else if (ch === "{") {
+      braceDepth++
+    } else if (ch === "}") {
+      if (braceDepth > 0) braceDepth--
+      if (
+        templateBraceDepths.length > 0 &&
+        templateBraceDepths[templateBraceDepths.length - 1] === braceDepth
+      ) {
+        templateBraceDepths.pop()
+        inTemplate = true
+      }
+    } else if (
+      ch === "," &&
+      parenDepth === 0 &&
+      bracketDepth === 0 &&
+      braceDepth === 0
+    ) {
+      flushParam()
+      i++
+      continue
+    }
+
+    current += ch
+    i++
+  }
+
+  return []
 }
 
 /**
@@ -68,6 +238,19 @@ const VALIDATE_EFFECT_SIGNATURES =
   typeof __NOISEMAKER_DISABLE_EFFECT_VALIDATION__ === 'undefined'
 
 export function register(name, fn, defaults = {}) {
+  if (typeof name !== "string" || name.trim().length === 0) {
+    throw new TypeError("Effect name must be a non-empty string")
+  }
+  if (RESERVED_EFFECT_NAMES.has(name)) {
+    throw new Error(`Effect name "${name}" is reserved`)
+  }
+  if (typeof fn !== "function") {
+    throw new TypeError(`Effect "${name}" handler must be a function`)
+  }
+  const normalizedDefaults = defaults == null ? {} : defaults
+  if (!isPlainObject(normalizedDefaults)) {
+    throw new TypeError(`Effect "${name}" defaults must be a plain object`)
+  }
   const params = getParamNames(fn)
   const required = ["tensor", "shape", "time", "speed"]
   if (VALIDATE_EFFECT_SIGNATURES) {
@@ -84,7 +267,7 @@ export function register(name, fn, defaults = {}) {
       }
     }
     const extraParams = params.slice(required.length)
-    const defaultKeys = Object.keys(defaults)
+    const defaultKeys = Object.keys(normalizedDefaults)
     if (extraParams.length !== defaultKeys.length) {
       throw new Error(
         `Expected ${extraParams.length} default params to "${name}", but got ${defaultKeys.length}`,
@@ -98,9 +281,14 @@ export function register(name, fn, defaults = {}) {
       }
     }
   }
-  EFFECT_METADATA[name] = { ...defaults }
-  EFFECTS[name] = { ...defaults, func: fn }
+  EFFECT_METADATA[name] = { ...normalizedDefaults }
+  EFFECTS[name] = { ...normalizedDefaults, func: fn }
 }
-EFFECTS.list = list
+Object.defineProperty(EFFECTS, "list", {
+  value: list,
+  enumerable: false,
+  configurable: true,
+  writable: true,
+})
 
 export default EFFECTS
