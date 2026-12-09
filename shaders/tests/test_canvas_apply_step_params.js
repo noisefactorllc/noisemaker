@@ -261,6 +261,24 @@ test('applyStepParameterValues preserves emitter stateSize across downstream par
     }
 })
 
+test('convertParameterForUniform decodes #RGB, #RGBA, #RRGGBB, and #RRGGBBAA hex strings and guards malformed hex', () => {
+    const renderer = Object.create(CanvasRenderer.prototype)
+    assertArrayClose(renderer.convertParameterForUniform('#fff', { type: 'color' }), [1, 1, 1], '#fff')
+    assertArrayClose(renderer.convertParameterForUniform('#f0a', { type: 'color' }), [1, 0, 170 / 255], '#f0a')
+    assertArrayClose(renderer.convertParameterForUniform('#f0a8', { type: 'color' }), [1, 0, 170 / 255], '#f0a8')
+    assertArrayClose(renderer.convertParameterForUniform('#336699', { type: 'color' }), [0x33 / 255, 0x66 / 255, 0x99 / 255], '#336699')
+    assertArrayClose(renderer.convertParameterForUniform('#336699cc', { type: 'color' }), [0x33 / 255, 0x66 / 255, 0x99 / 255], '#336699cc')
+
+    for (const bad of ['#', '#12', '#12345', '#1234567', '#123456789', '#zzzzzz', '#ff00gg']) {
+        const res = renderer.convertParameterForUniform(bad, { type: 'color' })
+        assertArrayClose(res, [0, 0, 0], `malformed ${bad} without default`)
+        const withArrayDefault = renderer.convertParameterForUniform(bad, { type: 'color', default: [0.2, 0.4, 0.6] })
+        assertArrayClose(withArrayDefault, [0.2, 0.4, 0.6], `malformed ${bad} with array default`)
+        const withHexDefault = renderer.convertParameterForUniform(bad, { type: 'color', default: '#0f0' })
+        assertArrayClose(withHexDefault, [0, 1, 0], `malformed ${bad} with hex default`)
+    }
+})
+
 console.log()
 console.log(`${passed} passed, ${failed} failed`)
 process.exit(failed > 0 ? 1 : 0)

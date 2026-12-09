@@ -4076,7 +4076,7 @@ export class CanvasRenderer {
             }
             case 'float':
                 return typeof value === 'number' ? value : parseFloat(value)
-            case 'color':
+            case 'color': {
                 // Color type: convert hex strings to vec3 array, pass arrays through
                 if (Array.isArray(value)) {
                     // Already an array - ensure it's a vec3 (take first 3 components)
@@ -4088,15 +4088,39 @@ export class CanvasRenderer {
                     return result
                 }
                 if (typeof value === 'string' && value.startsWith('#')) {
-                    // Hex string to vec3
-                    const hex = value.slice(1)
-                    return [
-                        parseInt(hex.slice(0, 2), 16) / 255,
-                        parseInt(hex.slice(2, 4), 16) / 255,
-                        parseInt(hex.slice(4, 6), 16) / 255
-                    ]
+                    const parseHexRgb = (str) => {
+                        if (typeof str !== 'string' || !str.startsWith('#')) return null
+                        const hex = str.slice(1)
+                        if (/^[0-9a-fA-F]{3,4}$/.test(hex)) {
+                            return [
+                                parseInt(hex[0] + hex[0], 16) / 255,
+                                parseInt(hex[1] + hex[1], 16) / 255,
+                                parseInt(hex[2] + hex[2], 16) / 255
+                            ]
+                        }
+                        if (/^[0-9a-fA-F]{6}$/.test(hex) || /^[0-9a-fA-F]{8}$/.test(hex)) {
+                            return [
+                                parseInt(hex.slice(0, 2), 16) / 255,
+                                parseInt(hex.slice(2, 4), 16) / 255,
+                                parseInt(hex.slice(4, 6), 16) / 255
+                            ]
+                        }
+                        return null
+                    }
+                    const parsed = parseHexRgb(value)
+                    if (parsed) return parsed
+                    if (Array.isArray(spec.default) && spec.default.length >= 3) {
+                        const fallback = spec.default.slice(0, 3)
+                        if (fallback.every((component) => typeof component === 'number' && Number.isFinite(component))) {
+                            return fallback
+                        }
+                    }
+                    const defaultParsed = parseHexRgb(spec.default)
+                    if (defaultParsed) return defaultParsed
+                    return [0, 0, 0]
                 }
                 break
+            }
             case 'vec3':
             case 'vec4':
                 if (Array.isArray(value)) {
