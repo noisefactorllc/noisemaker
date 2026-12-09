@@ -108,14 +108,17 @@ const CONTEXT_RESTORE_WAIT_MS = 3000
 const CONTEXT_RETRY_MS = 1000
 const CONTEXT_RECOVERY_LIMIT_MS = 120000
 
-/**
- * Deep clone a parameter value
- * @param {*} value - Value to clone
- * @returns {*} Cloned value
- */
-export function cloneParamValue(value) {
+function cloneParamValueImpl(value, seen) {
     if (Array.isArray(value)) {
-        return value.slice()
+        if (seen.has(value)) {
+            return seen.get(value)
+        }
+        const cloned = new Array(value.length)
+        seen.set(value, cloned)
+        for (let i = 0; i < value.length; i++) {
+            cloned[i] = cloneParamValueImpl(value[i], seen)
+        }
+        return cloned
     }
     if (value && typeof value === 'object') {
         try {
@@ -128,12 +131,21 @@ export function cloneParamValue(value) {
 }
 
 /**
+ * Deep clone a parameter value
+ * @param {*} value - Value to clone
+ * @returns {*} Cloned value
+ */
+export function cloneParamValue(value) {
+    return cloneParamValueImpl(value, new WeakMap())
+}
+
+/**
  * Check if a name is a valid DSL identifier (can be used unquoted)
  * @param {string} name - Name to check
  * @returns {boolean}
  */
 export function isValidIdentifier(name) {
-    return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)
+    return typeof name === 'string' && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)
 }
 
 /**
@@ -159,6 +171,9 @@ function parsesAsUserEffectCall(name) {
  * @returns {string|null} Sanitized name or null if not possible
  */
 export function sanitizeEnumName(name) {
+    if (typeof name !== 'string') {
+        return null
+    }
     // Convert spaces to camelCase: "Cell Scale" -> "CellScale"
     let result = name.replace(/\s+(.)/g, (_, c) => c.toUpperCase()).replace(/\s+/g, '')
     // Remove any invalid characters
@@ -203,9 +218,10 @@ export function hasTexSurfaceParam(effect) {
  */
 export function needsInputTex3d(effect) {
     if (!effect?.instance) return false
-    const passes = effect.instance.passes || []
+    const passes = effect.instance.passes
+    if (!Array.isArray(passes)) return false
     return passes.some(pass =>
-        pass.inputs && Object.values(pass.inputs).includes('inputTex3d')
+        Boolean(pass?.inputs && typeof pass.inputs === 'object' && Object.values(pass.inputs).includes('inputTex3d'))
     )
 }
 
@@ -250,12 +266,14 @@ export function hasExplicitTexParam(effect) {
  * @returns {{volParam: string|null, geoParam: string|null}} Parameter names or null
  */
 export function getVolGeoParams(effect) {
-    if (!effect?.instance?.globals) {
+    const globals = effect?.instance?.globals
+    if (!globals || typeof globals !== 'object') {
         return { volParam: null, geoParam: null }
     }
     let volParam = null
     let geoParam = null
-    for (const [key, spec] of Object.entries(effect.instance.globals)) {
+    for (const [key, spec] of Object.entries(globals)) {
+        if (!spec || typeof spec !== 'object') continue
         if (spec.type === 'volume' && !volParam) {
             volParam = key
         }
@@ -272,9 +290,9 @@ export function getVolGeoParams(effect) {
  * @returns {boolean}
  */
 export function isStarterEffect(effect) {
-    if (!effect.instance) return false
+    if (!effect?.instance) return false
 
-    const passes = effect.instance.passes || []
+    const passes = Array.isArray(effect.instance.passes) ? effect.instance.passes : []
     if (passes.length === 0) return true
 
     const pipelineInputs = new Set([
@@ -283,7 +301,7 @@ export function isStarterEffect(effect) {
     ])
 
     return !passes.some(pass =>
-        pass.inputs && Object.values(pass.inputs).some(val => pipelineInputs.has(val))
+        Boolean(pass?.inputs && typeof pass.inputs === 'object' && Object.values(pass.inputs).some(val => pipelineInputs.has(val)))
     )
 }
 
@@ -324,39 +342,40 @@ export class CanvasRenderer {
      *   frame.
      */
     constructor(options = {}) {
-        this._canvas = options.canvas
-        this._canvasContainer = options.canvasContainer || null
-        this._width = options.width || 1024
-        this._height = options.height || 1024
-        this._basePath = options.basePath || '../../shaders'
-        this._preferWebGPU = options.preferWebGPU || false
-        this._requestedColorOutput = options.colorOutput ?? 'srgb'
+        const opts = options && typeof options === 'object' ? options : {}
+        this._canvas = opts.canvas
+        this._canvasContainer = opts.canvasContainer || null
+        this._width = opts.width || 1024
+        this._height = opts.height || 1024
+        this._basePath = opts.basePath || '../../shaders'
+        this._preferWebGPU = opts.preferWebGPU || false
+        this._requestedColorOutput = opts.colorOutput ?? 'srgb'
 
         // Software rendering mode: single frames on a software rasterizer, WebGL2 only
-        this._softwareRendering = resolveSoftwareRendering(options.softwareRendering)
+        this._softwareRendering = resolveSoftwareRendering(opts.softwareRendering)
         if (this._softwareRendering.active && this._preferWebGPU) {
             console.warn('[CanvasRenderer] Software rendering is active, so WebGPU is unavailable; using WebGL2.')
             this._preferWebGPU = false
         }
 
         // Bundle loading mode
-        this._useBundles = options.useBundles || false
-        this._bundlePath = options.bundlePath || '../../dist/effects'
+        this._useBundles = opts.useBundles || false
+        this._bundlePath = opts.bundlePath || '../../dist/effects'
 
         // Isolated 1.x edition support for `shaders 1` / `1.0` / `1.0.353` pragmas.
-        this._legacyShadersOrigin = options.legacyShadersOrigin || null
-        this._legacyShadersProvider = options.legacyShadersProvider || null
+        this._legacyShadersOrigin = opts.legacyShadersOrigin || null
+        this._legacyShadersProvider = opts.legacyShadersProvider || null
         this._legacyEditions = new Map()
 
         // Callbacks
-        this._onFrame = options.onFrame || null
-        this._onFPS = options.onFPS || null
-        this._onError = options.onError || null
-        this._onLoadingStart = options.onLoadingStart || null
-        this._onLoadingProgress = options.onLoadingProgress || null
-        this._onLoadingEnd = options.onLoadingEnd || null
-        this._onContextLost = options.onContextLost || null
-        this._onContextRestored = options.onContextRestored || null
+        this._onFrame = opts.onFrame || null
+        this._onFPS = opts.onFPS || null
+        this._onError = opts.onError || null
+        this._onLoadingStart = opts.onLoadingStart || null
+        this._onLoadingProgress = opts.onLoadingProgress || null
+        this._onLoadingEnd = opts.onLoadingEnd || null
+        this._onContextLost = opts.onContextLost || null
+        this._onContextRestored = opts.onContextRestored || null
 
         // Pipeline state
         this._pipeline = null

@@ -162,6 +162,7 @@ const testEntries = [
   { file: 'shaders/tests/test_wind_halftone_geometry.mjs', parity: false },
   // Renderer and host integration
   { file: 'shaders/tests/test_canvas_apply_step_params.js', parity: false },
+  { file: 'shaders/tests/test_canvas_renderer_helpers.mjs', parity: false },
   // External input (MIDI / audio)
   { file: 'shaders/tests/test_midi.js', parity: false },
   { file: 'shaders/tests/test_midi_audio_integration.js', parity: false },
