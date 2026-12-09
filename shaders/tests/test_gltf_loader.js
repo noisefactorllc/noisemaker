@@ -357,4 +357,140 @@ function packGLB(gltf, binData) {
   )
 }
 
+// GAP-217: truncated GLB headers/chunks, oversized chunk lengths, prototype
+// accessor types, trailing/out-of-range indices in generateNormals, and
+// missing POSITION primitives in toGeometries.
+{
+  // 1. GLB shorter than 12-byte header throws descriptive Error (not DataView RangeError).
+  assert.throws(
+    () => parseGLB(new Uint8Array([0x67, 0x6C, 0x54])),
+    (err) => err instanceof Error && !(err instanceof RangeError) && /truncated|header|12/i.test(err.message),
+    '3-byte GLB must throw descriptive header truncation Error'
+  )
+
+  // 2. GLB with truncated 8-byte chunk header throws descriptive Error.
+  const truncChunkHdr = new Uint8Array(16)
+  const truncDv = new DataView(truncChunkHdr.buffer)
+  truncDv.setUint32(0, 0x46546C67, true)
+  truncDv.setUint32(4, 2, true)
+  truncDv.setUint32(8, 16, true)
+  assert.throws(
+    () => parseGLB(truncChunkHdr),
+    (err) => err instanceof Error && !(err instanceof RangeError) && /chunk header|truncated/i.test(err.message),
+    'GLB with 4-byte trailing chunk header must throw descriptive Error'
+  )
+
+  // 3. GLB with oversized JSON or BIN chunk length throws bounds Error instead of silently truncating.
+  const emptyJsonStr = JSON.stringify({ asset: { version: '2.0' }, meshes: [] })
+  const emptyJsonPad = emptyJsonStr + ' '.repeat((4 - (emptyJsonStr.length % 4)) % 4)
+  const emptyJsonBytes = new TextEncoder().encode(emptyJsonPad)
+
+  const oversizedJson = new Uint8Array(12 + 8 + emptyJsonBytes.length)
+  const ojDv = new DataView(oversizedJson.buffer)
+  ojDv.setUint32(0, 0x46546C67, true)
+  ojDv.setUint32(4, 2, true)
+  ojDv.setUint32(8, oversizedJson.length, true)
+  ojDv.setUint32(12, 999999, true)
+  ojDv.setUint32(16, 0x4E4F534A, true)
+  oversizedJson.set(emptyJsonBytes, 20)
+  assert.throws(
+    () => parseGLB(oversizedJson),
+    (err) => err instanceof Error && !(err instanceof RangeError) && /exceeds|bounds/i.test(err.message),
+    'GLB with oversized JSON chunk length must throw bounds Error'
+  )
+
+  const oversizedBin = new Uint8Array(12 + 8 + emptyJsonBytes.length + 8 + 4)
+  const obDv = new DataView(oversizedBin.buffer)
+  obDv.setUint32(0, 0x46546C67, true)
+  obDv.setUint32(4, 2, true)
+  obDv.setUint32(8, oversizedBin.length, true)
+  obDv.setUint32(12, emptyJsonBytes.length, true)
+  obDv.setUint32(16, 0x4E4F534A, true)
+  oversizedBin.set(emptyJsonBytes, 20)
+  const binHdr = 20 + emptyJsonBytes.length
+  obDv.setUint32(binHdr, 999999, true)
+  obDv.setUint32(binHdr + 4, 0x004E4942, true)
+  assert.throws(
+    () => parseGLB(oversizedBin),
+    (err) => err instanceof Error && !(err instanceof RangeError) && /exceeds|bounds/i.test(err.message),
+    'GLB with oversized BIN chunk length must throw bounds Error'
+  )
+
+  // 4. Prototype property names for componentType and accessor type are rejected cleanly.
+  const protoCompType = {
+    asset: { version: '2.0' },
+    accessors: [{ componentType: 'toString', count: 1, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+  }
+  assert.throws(
+    () => parseGLTF(protoCompType, []),
+    (err) => err instanceof Error && !(err instanceof TypeError) && /Unknown component type: toString/.test(err.message),
+    'prototype componentType must throw Unknown component type Error'
+  )
+
+  const protoAccType = {
+    asset: { version: '2.0' },
+    accessors: [{ componentType: 5126, count: 1, type: 'constructor' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+  }
+  assert.throws(
+    () => parseGLTF(protoAccType, []),
+    (err) => err instanceof Error && !(err instanceof TypeError) && /Unknown accessor type: constructor/.test(err.message),
+    'prototype accessor type must throw Unknown accessor type Error'
+  )
+
+  // 5. generateNormals ignores trailing incomplete triangles and out-of-range indices.
+  // Winding (0,0,0) -> (1,0,0) -> (0,0,1) yields face normal (0, -1, 0), distinct
+  // from the (0, 1, 0) degenerate fallback.
+  const triPos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1])
+  const buildNormalTest = (idxArr) => {
+    const idxU16 = new Uint16Array(idxArr)
+    const buf = new ArrayBuffer(36 + idxU16.byteLength)
+    new Uint8Array(buf, 0, 36).set(new Uint8Array(triPos.buffer))
+    new Uint8Array(buf, 36).set(new Uint8Array(idxU16.buffer))
+    const json = {
+      asset: { version: '2.0' },
+      buffers: [{ byteLength: buf.byteLength }],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: 36 },
+        { buffer: 0, byteOffset: 36, byteLength: idxU16.byteLength }
+      ],
+      accessors: [
+        { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' },
+        { bufferView: 1, componentType: 5123, count: idxArr.length, type: 'SCALAR' }
+      ],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }]
+    }
+    return parseGLTF(json, buf).toGeometries()[0]
+  }
+
+  // Trailing 4th index [0, 1, 2, 0] must not corrupt vertex 0's [0, -1, 0] normal.
+  const trailingGeo = buildNormalTest([0, 1, 2, 0])
+  assert.deepStrictEqual(
+    Array.from(trailingGeo.normals.subarray(0, 9)),
+    [0, -1, 0, 0, -1, 0, 0, -1, 0],
+    'trailing incomplete triangle index must not corrupt vertex 0 normal'
+  )
+
+  // Out-of-range second triangle [0, 1, 2, 0, 1, 99] must not corrupt valid vertices.
+  const oobGeo = buildNormalTest([0, 1, 2, 0, 1, 99])
+  assert.deepStrictEqual(
+    Array.from(oobGeo.normals.subarray(0, 9)),
+    [0, -1, 0, 0, -1, 0, 0, -1, 0],
+    'out-of-range triangle index must not corrupt valid vertex normals'
+  )
+
+  // 6. Primitive omitting POSITION throws a descriptive Error in toGeometries (not TypeError on null.length).
+  const missingPosJson = {
+    asset: { version: '2.0' },
+    meshes: [{ primitives: [{ attributes: {} }] }]
+  }
+  const missingPosParsed = parseGLTF(missingPosJson, [])
+  assert.throws(
+    () => missingPosParsed.toGeometries(),
+    (err) => err instanceof Error && !(err instanceof TypeError) && /POSITION/i.test(err.message),
+    'toGeometries must reject primitives missing POSITION with a descriptive Error'
+  )
+}
+
 console.log('glTF loader tests passed')

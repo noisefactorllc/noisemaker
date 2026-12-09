@@ -97,9 +97,18 @@ export function parseGLTF(json, buffers) {
  * @returns {{ meshes: Array, toGeometries: function }}
  */
 export function parseGLB(data) {
-  const buffer = data.buffer.byteLength === data.byteLength
-    ? data.buffer
-    : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+  if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) {
+    throw new TypeError('GLB data must be an ArrayBuffer or ArrayBufferView')
+  }
+  const buffer = data instanceof ArrayBuffer
+    ? data
+    : (data.buffer.byteLength === data.byteLength
+      ? data.buffer
+      : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength))
+
+  if (buffer.byteLength < 12) {
+    throw new Error(`GLB header truncated: expected at least 12 bytes, got ${buffer.byteLength}`)
+  }
 
   const headerView = new DataView(buffer)
 
@@ -120,9 +129,17 @@ export function parseGLB(data) {
   let binChunk = null
 
   while (offset < buffer.byteLength) {
+    if (offset + 8 > buffer.byteLength) {
+      throw new Error(`GLB chunk header truncated at offset ${offset} (${buffer.byteLength} bytes)`)
+    }
     const chunkLength = headerView.getUint32(offset, true)
     const chunkType = headerView.getUint32(offset + 4, true)
     const chunkDataOffset = offset + 8
+    if (chunkDataOffset + chunkLength > buffer.byteLength) {
+      throw new Error(
+        `GLB chunk at offset ${offset} exceeds buffer bounds (${chunkDataOffset + chunkLength} > ${buffer.byteLength})`
+      )
+    }
 
     if (chunkType === 0x4E4F534A) {
       // JSON chunk
@@ -155,11 +172,15 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
     if (!accessor) {
       throw new Error(`glTF accessor ${accessorIndex} not found`)
     }
-    const TypedArrayCtor = COMPONENT_TYPES[accessor.componentType]
+    const TypedArrayCtor = Object.hasOwn(COMPONENT_TYPES, accessor.componentType)
+      ? COMPONENT_TYPES[accessor.componentType]
+      : undefined
     if (!TypedArrayCtor) {
       throw new Error(`Unknown component type: ${accessor.componentType}`)
     }
-    const numComponents = TYPE_SIZES[accessor.type]
+    const numComponents = Object.hasOwn(TYPE_SIZES, accessor.type)
+      ? TYPE_SIZES[accessor.type]
+      : undefined
     if (!numComponents) {
       throw new Error(`Unknown accessor type: ${accessor.type}`)
     }
@@ -258,11 +279,14 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
   function readAttributeAsFloat(accessorIndex) {
     const accessor = jsonChunk.accessors[accessorIndex]
     const raw = readAccessor(accessorIndex)
-    const divisor = accessor.normalized ? NORMALIZE_DIVISOR[accessor.componentType] : 0
+    const divisor = accessor.normalized && Object.hasOwn(NORMALIZE_DIVISOR, accessor.componentType)
+      ? NORMALIZE_DIVISOR[accessor.componentType]
+      : 0
     if (!divisor) return new Float32Array(raw)
 
     const out = new Float32Array(raw.length)
-    const signed = NORMALIZE_SIGNED[accessor.componentType] === true
+    const signed = Object.hasOwn(NORMALIZE_SIGNED, accessor.componentType) &&
+      NORMALIZE_SIGNED[accessor.componentType] === true
     for (let i = 0; i < raw.length; i++) {
       const value = raw[i] / divisor
       out[i] = signed && value < -1 ? -1 : value
@@ -283,19 +307,21 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
           indices: null,
         }
 
+        const attributes = primitive?.attributes || {}
+
         // Positions (required)
-        if (primitive.attributes.POSITION !== undefined) {
-          entry.positions = readAttributeAsFloat(primitive.attributes.POSITION)
+        if (attributes.POSITION !== undefined) {
+          entry.positions = readAttributeAsFloat(attributes.POSITION)
         }
 
         // Normals (optional)
-        if (primitive.attributes.NORMAL !== undefined) {
-          entry.normals = readAttributeAsFloat(primitive.attributes.NORMAL)
+        if (attributes.NORMAL !== undefined) {
+          entry.normals = readAttributeAsFloat(attributes.NORMAL)
         }
 
         // UVs (optional)
-        if (primitive.attributes.TEXCOORD_0 !== undefined) {
-          entry.uvs = readAttributeAsFloat(primitive.attributes.TEXCOORD_0)
+        if (attributes.TEXCOORD_0 !== undefined) {
+          entry.uvs = readAttributeAsFloat(attributes.TEXCOORD_0)
         }
 
         // Indices (optional but common)
@@ -317,9 +343,12 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
   return {
     meshes,
     toGeometries() {
-      return meshes.map(mesh => {
+      return meshes.map((mesh, index) => {
         const positions = mesh.positions
-        const indices = mesh.indices || generateIndices(positions.length / 3)
+        if (!positions) {
+          throw new Error(`glTF mesh primitive ${index} is missing required POSITION attribute`)
+        }
+        const indices = mesh.indices || generateIndices(Math.floor(positions.length / 3))
         const normals = mesh.normals || generateNormals(positions, indices)
         const uvs = mesh.uvs || generateUVs(positions)
 
@@ -349,13 +378,20 @@ function generateIndices(vertexCount) {
  * Generate normals by computing face normals and averaging at shared vertices.
  */
 function generateNormals(positions, indices) {
-  const vertexCount = positions.length / 3
+  const vertexCount = Math.floor(positions.length / 3)
   const normals = new Float32Array(vertexCount * 3)
 
-  for (let i = 0; i < indices.length; i += 3) {
+  for (let i = 0; i + 2 < indices.length; i += 3) {
     const i0 = indices[i]
     const i1 = indices[i + 1]
     const i2 = indices[i + 2]
+    if (
+      !(i0 >= 0 && i0 < vertexCount &&
+        i1 >= 0 && i1 < vertexCount &&
+        i2 >= 0 && i2 < vertexCount)
+    ) {
+      continue
+    }
 
     // Triangle vertices
     const ax = positions[i0 * 3], ay = positions[i0 * 3 + 1], az = positions[i0 * 3 + 2]
@@ -380,11 +416,11 @@ function generateNormals(positions, indices) {
   // Normalize
   for (let i = 0; i < normals.length; i += 3) {
     const x = normals[i], y = normals[i + 1], z = normals[i + 2]
-    const len = Math.sqrt(x * x + y * y + z * z)
-    if (len > 0) {
-      normals[i] /= len
-      normals[i + 1] /= len
-      normals[i + 2] /= len
+    const len = Math.hypot(x, y, z)
+    if (Number.isFinite(len) && len > 0) {
+      normals[i] = x / len
+      normals[i + 1] = y / len
+      normals[i + 2] = z / len
     } else {
       // Degenerate -- default to +Y
       normals[i] = 0
