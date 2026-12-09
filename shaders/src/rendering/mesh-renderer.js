@@ -67,16 +67,33 @@ const SINGULAR_WARNED = new WeakSet()
  * @param {string} kind - 'volume' or 'mesh', for the diagnostic
  * @returns {boolean} Whether the inverse was well-defined
  */
+function formatDiagnosticText(value) {
+  if (typeof value === 'string') return value
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[Unformattable]'
+    }
+  }
+}
+
 export function invertOrIdentity(out, modelMatrix, node, kind) {
   if (mat4.invert(out, modelMatrix)) return true
   mat4.identity(out)
   const hasNodeObj = node !== null && typeof node === 'object'
   if (!hasNodeObj || !SINGULAR_WARNED.has(node)) {
     if (hasNodeObj) SINGULAR_WARNED.add(node)
-    const scale = hasNodeObj && Array.isArray(node._scale) ? node._scale.join(', ') : 'unknown'
-    const id = hasNodeObj ? node.id : 'unknown'
+    const scale = hasNodeObj && Array.isArray(node._scale)
+      ? node._scale.map(formatDiagnosticText).join(', ')
+      : 'unknown'
+    const id = hasNodeObj ? formatDiagnosticText(node.id) : 'unknown'
+    const kindText = formatDiagnosticText(kind)
     console.warn(
-      `Scene ${kind} '${id}' has a singular world transform (scale [${scale}]) ` +
+      `Scene ${kindText} '${id}' has a singular world transform (scale [${scale}]) ` +
       'and cannot be inverted; falling back to an identity transform. ' +
       'A scale with a zero axis is the usual cause.'
     )
@@ -324,7 +341,9 @@ export class MeshRenderer {
       const modelMatrix = node.getWorldMatrix()
 
       // Resolve material
-      const rawMaterial = (node.materialId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
+      const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
+        typeof node.materialId === 'number'
+      const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
         ? materials[node.materialId]
         : undefined
       const mat = (rawMaterial && typeof rawMaterial === 'object') ? rawMaterial : EMPTY_MATERIAL
@@ -347,7 +366,7 @@ export class MeshRenderer {
       mat4.transpose(normalMatrix, normalMatrix)
 
       let hasAlbedoTexture = 0
-      if (mat.albedoSurface) {
+      if (typeof mat.albedoSurface === 'string' && mat.albedoSurface.length > 0) {
         // A DSL surface as albedo: sampled by mesh UV, from the surface's
         // read side: this frame's write when a chain before the scene wrote
         // it, the previous frame's otherwise.

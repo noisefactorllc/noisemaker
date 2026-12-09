@@ -3120,4 +3120,76 @@ function recordingBackend() {
   }
 }
 
+// GAP-349: invertOrIdentity warning formatting and MeshRenderer/VolumeRenderer non-string materialId, mode, and surface guards
+{
+  const meshRenderer = new MeshRenderer(null)
+  const volumeRenderer = new VolumeRenderer(meshRenderer)
+  const cam = new CameraNode()
+  const nullProto = Object.create(null)
+  const toxic = Object.create(null)
+  Object.defineProperty(toxic, Symbol.toStringTag, {
+    get() { throw new Error('tag boom') }
+  })
+
+  // 1. invertOrIdentity resets out to identity and logs warning safely for Symbol, null-prototype, and toxic metadata
+  const origWarn = console.warn
+  const warnings = []
+  console.warn = (...args) => warnings.push(args.join(' '))
+  try {
+    const singular = new Float32Array(16)
+    for (const [node, kind] of [
+      [{ id: Symbol('meshSym'), _scale: [Symbol('sx'), 0, 1] }, 'mesh'],
+      [{ id: nullProto, _scale: [nullProto, 0, 1] }, nullProto],
+      [{ id: toxic, _scale: [toxic, 0, 1] }, Symbol('volumeKind')]
+    ]) {
+      const out = new Float32Array(16).fill(9)
+      const inverted = invertOrIdentity(out, singular, node, kind)
+      assert.strictEqual(inverted, false)
+      assert.strictEqual(out[0], 1)
+      assert.strictEqual(out[5], 1)
+      assert.strictEqual(out[10], 1)
+      assert.strictEqual(out[15], 1)
+    }
+  } finally {
+    console.warn = origWarn
+  }
+  assert.strictEqual(warnings.length, 3)
+
+  // 2. MeshRenderer.buildMeshPasses guards null-prototype materialId and non-string albedoSurface
+  for (const badMatId of [nullProto, Symbol('mat'), toxic]) {
+    const node = new MeshNode({ meshType: 'box' })
+    node.materialId = badMatId
+    const passes = meshRenderer.buildMeshPasses([node], { ok: {} }, cam, 64, 64)
+    assert.strictEqual(passes.length, 1)
+  }
+
+  for (const badSurface of [Symbol('o0'), nullProto, toxic]) {
+    const node = new MeshNode({ meshType: 'box' })
+    node.materialId = 'm1'
+    const passes = meshRenderer.buildMeshPasses(
+      [node],
+      { m1: { albedoSurface: badSurface } },
+      cam,
+      64,
+      64,
+      { albedoFallbackTexture: 'scene_albedo_fallback' }
+    )
+    assert.strictEqual(passes.length, 1)
+    assert.strictEqual(passes[0].uniforms.u_hasAlbedoTexture, 0)
+    assert.strictEqual(passes[0].inputs.u_albedoTexture, 'scene_albedo_fallback')
+  }
+
+  // 3. VolumeRenderer.buildVolumePasses guards null-prototype materialId/mode and Symbol/null-prototype surface
+  for (const badVal of [nullProto, Symbol('vol'), toxic]) {
+    const node = new VolumeNode({ surface: badVal })
+    node.materialId = badVal
+    node.mode = badVal
+    const passes = volumeRenderer.buildVolumePasses([node], { ok: {} }, cam, 64, 64)
+    assert.strictEqual(passes.length, 1)
+    assert.strictEqual(passes[0].uniforms.u_mode, 0)
+    assert.strictEqual(passes[0].uniforms.u_hasMaterial, 0)
+    assert.strictEqual(typeof passes[0].inputs.u_volumeAtlas, 'string')
+  }
+}
+
 console.log('Scene renderer tests passed')

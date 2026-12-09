@@ -70,6 +70,20 @@ function boundedNumber(value, fallback, min, max) {
   return Math.min(max, Math.max(min, value))
 }
 
+function formatSurfaceId(surface) {
+  if (typeof surface === 'string') return surface
+  if (typeof surface === 'symbol') return surface.toString()
+  try {
+    return String(surface)
+  } catch {
+    try {
+      return Object.prototype.toString.call(surface)
+    } catch {
+      return '[Unformattable]'
+    }
+  }
+}
+
 /**
  * Builds the G-buffer fill passes for volume() scene nodes.
  *
@@ -151,7 +165,7 @@ export class VolumeRenderer {
       // this resolves with no extra plumbing. The content is this frame's when
       // a chain before the scene wrote it, and the previous frame's otherwise,
       // as for surface(oN) materials and environment(oN).
-      u_volumeAtlas: `global_${node.surface}`
+      u_volumeAtlas: `global_${formatSurfaceId(node.surface)}`
     }
     const uniforms = {
       u_modelMatrix: null,
@@ -274,7 +288,9 @@ export class VolumeRenderer {
       if (!node) continue
       const modelMatrix = node.getWorldMatrix()
 
-      const rawMaterial = (node.materialId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
+      const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
+        typeof node.materialId === 'number'
+      const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
         ? materials[node.materialId]
         : undefined
       const materialRecord = rawMaterial && typeof rawMaterial === 'object' ? rawMaterial : undefined
@@ -290,7 +306,7 @@ export class VolumeRenderer {
 
       if (state.surface !== node.surface) {
         state.surface = node.surface
-        inputs.u_volumeAtlas = `global_${node.surface}`
+        inputs.u_volumeAtlas = `global_${formatSurfaceId(node.surface)}`
       }
 
       // World -> local carries the ray into the box's own [-1,1] space. A
@@ -322,7 +338,9 @@ export class VolumeRenderer {
       // Rewritten every frame like every other uniform here: the pass state is
       // reused in place, so a mode written only at construction would pin the
       // node to whatever it was built with.
-      uniforms.u_mode = Object.hasOwn(VOLUME_MODES, node.mode) ? VOLUME_MODES[node.mode] : DEFAULT_VOLUME_MODE
+      uniforms.u_mode = (typeof node.mode === 'string' && Object.hasOwn(VOLUME_MODES, node.mode))
+        ? VOLUME_MODES[node.mode]
+        : DEFAULT_VOLUME_MODE
       // A material replaces the atlas-derived albedo outright; without one the
       // shader falls back to the volume's own RGB. surface() albedo is rejected
       // at compile time (an isosurface has no UVs), so there is never a texture.
