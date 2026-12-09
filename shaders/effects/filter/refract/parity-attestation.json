@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/refract",
-  "sourceHash": "285cfe86ad23627336ed31802b39560e2d224751de240757769c9de2a04c6176",
+  "sourceHash": "5a1b6a753f743c604de74e9bb6b516ed4f1fdea88f05401ca58521ecc8b1a043",
   "caseHash": "d63d7249992bc22062f0ebdc6c245fe4df04fab27463c67fcdd824296a51498f",
   "resolution": [
     64,
