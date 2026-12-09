@@ -453,3 +453,149 @@ test('loadManifest rejects non-object JSON without clobbering manifest, handles 
         globalThis.fetch = prevFetch
     }
 })
+
+test('resolveEnumValue isolates Object.prototype properties and resolves valid own enum paths', () => {
+    const r = new CanvasRenderer({})
+    r._enums = {
+        color: {
+            mono: { type: 'Number', value: 0 },
+            flag: true,
+            num: 3,
+            plain: {}
+        }
+    }
+
+    assert.equal(r.resolveEnumValue('toString.length'), null)
+    assert.equal(r.resolveEnumValue('constructor.length'), null)
+    assert.equal(r.resolveEnumValue('color.toString.length'), null)
+    assert.equal(r.resolveEnumValue('color.plain.toString'), null)
+    assert.equal(r.resolveEnumValue(''), null)
+    assert.equal(r.resolveEnumValue('...'), null)
+    assert.equal(r.resolveEnumValue('color.mono'), 0)
+    assert.equal(r.resolveEnumValue('color.flag'), true)
+    assert.equal(r.resolveEnumValue('color.num'), 3)
+    assert.equal(r.resolveEnumValue(7), 7)
+    assert.equal(r.resolveEnumValue(false), false)
+    assert.equal(r.resolveEnumValue(null), null)
+})
+
+test('localize, setLocale, and getEffectDescription isolate Object.prototype properties', async () => {
+    const r = new CanvasRenderer({})
+    r._locale = 'en'
+    r._strings = { en: { 'synth/noise#desc': 'Localized noise' } }
+    r._manifest = {
+        'synth/noise': { description: 'Manifest noise' },
+        'synth/solid': { description: 'Manifest solid' }
+    }
+
+    assert.equal(r.localize('toString', 'fallback'), 'fallback')
+    assert.equal(r.localize('constructor', 'fallback'), 'fallback')
+    assert.equal(r.localize('synth/noise#desc', 'fallback'), 'Localized noise')
+    assert.equal(r.getEffectDescription('toString'), null)
+    assert.equal(r.getEffectDescription('synth/noise'), 'Localized noise')
+    assert.equal(r.getEffectDescription('synth/solid'), 'Manifest solid')
+
+    // Prototype locale name must not hit Object.prototype on this._strings
+    const fetched = []
+    r._fetchStrings = async (locale) => {
+        fetched.push(locale)
+        return {}
+    }
+    r._strings = {}
+    await r.setLocale('toString')
+    assert.deepEqual(fetched, ['en', 'toString'])
+    assert.equal(r.localize('toString', 'fallback'), 'fallback')
+})
+
+test('registerEffectWithRuntime uses null-prototype maps for choices and guards null effect', () => {
+    const r = new CanvasRenderer({})
+    assert.equal(r.registerEffectWithRuntime(null), null)
+    assert.equal(r.registerEffectWithRuntime({}), null)
+    assert.equal(r.registerEffectWithRuntime({ instance: null }), null)
+
+    const choices = r.registerEffectWithRuntime({
+        namespace: 'toString',
+        name: 'valueOf',
+        instance: {
+            func: 'valueOf',
+            globals: {
+                mode: {
+                    type: 'int',
+                    default: 0,
+                    choices: {
+                        'First Mode': 0,
+                        'Second:': 1,
+                        alpha: 2
+                    }
+                }
+            }
+        }
+    })
+
+    assert.equal(Object.getPrototypeOf(choices), null)
+    assert.equal(Object.getPrototypeOf(choices.toString), null)
+    assert.equal(Object.getPrototypeOf(choices.toString.valueOf), null)
+    assert.equal(Object.getPrototypeOf(choices.toString.valueOf.mode), null)
+    assert.deepEqual(choices.toString.valueOf.mode['First Mode'], { type: 'Number', value: 0 })
+    assert.deepEqual(choices.toString.valueOf.mode.FirstMode, { type: 'Number', value: 0 })
+    assert.equal(Object.hasOwn(choices.toString.valueOf.mode, 'Second:'), false)
+    assert.deepEqual(choices.toString.valueOf.mode.alpha, { type: 'Number', value: 2 })
+})
+
+test('manifest, loader, portable, starter, bundle, and scene cubemap APIs handle null inputs cleanly', async () => {
+    const r = new CanvasRenderer({})
+    r._manifest = {
+        'synth/visible': { hidden: false },
+        'synth/secret': { hidden: true }
+    }
+
+    assert.deepEqual(r.getEffectsFromManifest('synth', null), ['visible'])
+    assert.deepEqual(r.getEffectsFromManifest('synth', { includeHidden: true }), ['secret', 'visible'])
+
+    r.registerStarterOpForEffect(null)
+    r.registerStarterOpForEffect({ instance: null })
+
+    await assert.rejects(
+        () => r.registerPortableEffect({}, null),
+        (err) => !(err instanceof TypeError) && /Portable effect: func must be a DSL identifier/.test(err.message)
+    )
+
+    const loadedNull = await r.loadEffects(null)
+    assert.deepEqual([...loadedNull], [])
+    assert.deepEqual(loadedNull.failed, [])
+
+    assert.equal(r.registerEffectsFromBundles(null), 0)
+    assert.equal(r.registerEffectsFromBundles(undefined), 0)
+    assert.equal(r.registerEffectsFromBundles('not-bundles'), 0)
+
+    // _runSceneCubemapExport(null) and renderCubemap(null) normalize null config
+    let receivedConfig = null
+    let resizedDims = []
+    let beginCalled = 0
+    let endCalled = 0
+    r._isScene = true
+    r._sceneTree = {}
+    r._sceneRenderer = {
+        resize(w, h) { resizedDims.push([w, h]) },
+        beginCubemapExport() { beginCalled++ },
+        endCubemapExport() { endCalled++ },
+        renderCubemapFace() {}
+    }
+    r._advanceSceneState = () => {}
+    r._preflightCamera = () => null
+    r._pipeline = {
+        width: 16,
+        height: 16,
+        async renderCubemap(cfg) {
+            receivedConfig = cfg
+            return [{ width: 512, height: 512, data: new Uint8Array(4) }]
+        }
+    }
+
+    const faces = await r.renderCubemap(null)
+    assert.equal(faces.length, 1)
+    assert.equal(typeof receivedConfig.onFace, 'function')
+    assert.equal(beginCalled, 1)
+    assert.equal(endCalled, 1)
+    assert.deepEqual(resizedDims, [[512, 512], [16, 16]])
+})

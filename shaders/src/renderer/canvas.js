@@ -1330,8 +1330,9 @@ export class CanvasRenderer {
         // Draining an in-flight render spans awaits, and a teardown can land in
         // that window. Same answer as being asked to export nothing at all.
         if (!sceneRenderer || !sceneTree || !pipeline) return []
-        const size = config.size ?? 512
-        const normalizedTime = config.time ?? 0
+        const cfg = (config && typeof config === 'object') ? config : {}
+        const size = cfg.size ?? 512
+        const normalizedTime = cfg.time ?? 0
         this._advanceSceneState(normalizedTime * this._loopDuration * 1000, normalizedTime)
 
         // The scene renderer's G-buffer has to be the face size while the faces
@@ -1351,7 +1352,7 @@ export class CanvasRenderer {
         sceneRenderer.beginCubemapExport()
         try {
             return await pipeline.renderCubemap({
-                ...config,
+                ...cfg,
                 onFace: (face) => sceneRenderer.renderCubemapFace(
                     sceneTree, clock, face, SCENE_COLOR_TEXTURE)
             })
@@ -2726,10 +2727,12 @@ export class CanvasRenderer {
      * @param {string} namespace - Effect namespace
      * @returns {string[]} Effect names
      */
-    getEffectsFromManifest(namespace, { includeHidden = false } = {}) {
+    getEffectsFromManifest(namespace, options) {
+        const { includeHidden = false } = (options && typeof options === 'object') ? options : {}
+        if (!this._manifest || typeof this._manifest !== 'object') return []
         const prefix = `${namespace}/`
         return Object.keys(this._manifest)
-            .filter(key => key.startsWith(prefix) && (includeHidden || !this._manifest[key].hidden))
+            .filter(key => key.startsWith(prefix) && (includeHidden || !this._manifest[key]?.hidden))
             .map(key => key.slice(prefix.length))
             .sort()
     }
@@ -2740,7 +2743,9 @@ export class CanvasRenderer {
      * @returns {string|null} Description or null if not found
      */
     getEffectDescription(effectId) {
-        const entry = this._manifest?.[effectId]
+        const entry = (this._manifest && typeof this._manifest === 'object' && Object.hasOwn(this._manifest, effectId))
+            ? this._manifest[effectId]
+            : undefined
         return this.localize(`${effectId}#desc`, entry?.description ?? null)
     }
 
@@ -2785,14 +2790,14 @@ export class CanvasRenderer {
      * @returns {string|null}
      */
     localize(id, fallback = null) {
-        if (this._locale) {
+        if (this._locale && this._strings && typeof this._strings === 'object') {
             // Treat null/missing/empty as "no translation" so a blank locale
             // value falls back to English rather than rendering an empty label.
-            const localeCatalog = Object.hasOwn(this._strings, this._locale) ? this._strings[this._locale] : null
-            const hit = localeCatalog && Object.hasOwn(localeCatalog, id) ? localeCatalog[id] : null
+            const localeMap = Object.hasOwn(this._strings, this._locale) ? this._strings[this._locale] : null
+            const hit = (localeMap && typeof localeMap === 'object' && Object.hasOwn(localeMap, id)) ? localeMap[id] : undefined
             if (hit) return hit
-            const enCatalog = Object.hasOwn(this._strings, 'en') ? this._strings.en : null
-            const base = enCatalog && Object.hasOwn(enCatalog, id) ? enCatalog[id] : null
+            const baseMap = Object.hasOwn(this._strings, 'en') ? this._strings.en : null
+            const base = (baseMap && typeof baseMap === 'object' && Object.hasOwn(baseMap, id)) ? baseMap[id] : undefined
             if (base) return base
         }
         return fallback
@@ -3025,7 +3030,8 @@ export class CanvasRenderer {
      * @param {object} [options.host] - Host services that providers may use
      * @returns {Promise<object>} Cached user effect with an Effect instance
      */
-    async registerPortableEffect(definition, { capabilities, host, files } = {}) {
+    async registerPortableEffect(definition, options) {
+        const { capabilities, host, files } = (options && typeof options === 'object') ? options : {}
         const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
         const fail = message => { throw new Error(`Portable effect: ${message}`) }
         if (!isRecord(definition)) fail('expected a definition object')
@@ -3257,6 +3263,9 @@ export class CanvasRenderer {
      * @returns {object|null} Choices to register as enums
      */
     registerEffectWithRuntime(effect) {
+        if (!effect || typeof effect !== 'object' || !effect.instance || typeof effect.instance !== 'object') {
+            return null
+        }
         const { namespace, name: effectName, instance } = effect
 
         // Register effect with multiple names for lookup flexibility
@@ -3267,20 +3276,23 @@ export class CanvasRenderer {
 
         // Register as operator
         if (instance.func) {
-            const choicesToRegister = {}
+            const choicesToRegister = Object.create(null)
 
             const args = Object.entries(instance.globals || {}).map(([key, spec]) => {
+                if (!spec || typeof spec !== 'object') {
+                    return { name: key }
+                }
                 let enumPath = spec.enum || spec.enumPath
-                if (spec.choices && !enumPath) {
+                if (spec.choices && typeof spec.choices === 'object' && !enumPath) {
                     enumPath = `${namespace}.${instance.func}.${key}`
 
-                    if (!choicesToRegister[namespace]) {
-                        choicesToRegister[namespace] = {}
+                    if (!Object.hasOwn(choicesToRegister, namespace)) {
+                        choicesToRegister[namespace] = Object.create(null)
                     }
-                    if (!choicesToRegister[namespace][instance.func]) {
-                        choicesToRegister[namespace][instance.func] = {}
+                    if (!Object.hasOwn(choicesToRegister[namespace], instance.func)) {
+                        choicesToRegister[namespace][instance.func] = Object.create(null)
                     }
-                    choicesToRegister[namespace][instance.func][key] = {}
+                    choicesToRegister[namespace][instance.func][key] = Object.create(null)
 
                     for (const [name, val] of Object.entries(spec.choices)) {
                         if (name.endsWith(':')) continue
@@ -3329,7 +3341,7 @@ export class CanvasRenderer {
      * @param {object} effect - Effect object
      */
     registerStarterOpForEffect(effect) {
-        if (!effect.instance || !isStarterEffect(effect)) return
+        if (!effect || typeof effect !== 'object' || !effect.instance || !isStarterEffect(effect)) return
 
         const func = effect.instance.func || effect.name
         const namespace = effect.namespace
@@ -3620,7 +3632,8 @@ export class CanvasRenderer {
      *   `{ effectId, error }` for each effect that could not load.
      */
     async loadEffects(effectIds, options = {}) {
-        if (effectIds.length === 0) return Object.assign([], { failed: [] })
+        if (!Array.isArray(effectIds) || effectIds.length === 0) return Object.assign([], { failed: [] })
+        const loadOptions = (options && typeof options === 'object') ? options : {}
 
         // Filter out already loaded effects
         const needsLoading = effectIds.filter(id => !this._loadedEffects.has(id))
@@ -3635,7 +3648,7 @@ export class CanvasRenderer {
 
         try {
             const loadPromises = needsLoading.map(effectId =>
-                this.loadEffect(effectId, options)
+                this.loadEffect(effectId, loadOptions)
                     .then(() => null, error => {
                         console.error(`Failed to load ${effectId}:`, error)
                         return { effectId, error }
@@ -3741,6 +3754,7 @@ export class CanvasRenderer {
      * @returns {number} Total number of effects registered
      */
     registerEffectsFromBundles(bundles) {
+        if (!bundles || typeof bundles[Symbol.iterator] !== 'function' || typeof bundles === 'string') return 0
         let total = 0
         for (const bundle of bundles) {
             total += this.registerEffectsFromBundle(bundle)
@@ -4122,10 +4136,11 @@ export class CanvasRenderer {
         if (typeof path !== 'string') return null
 
         const segments = path.split('.').filter(Boolean)
+        if (segments.length === 0) return null
         let node = this._enums
 
         for (const segment of segments) {
-            if (!node || node[segment] === undefined) {
+            if (!node || typeof node !== 'object' || !Object.hasOwn(node, segment)) {
                 return null
             }
             node = node[segment]
@@ -4134,7 +4149,7 @@ export class CanvasRenderer {
         if (typeof node === 'number' || typeof node === 'boolean') {
             return node
         }
-        if (node && typeof node === 'object' && node.value !== undefined) {
+        if (node && typeof node === 'object' && Object.hasOwn(node, 'value') && node.value !== undefined) {
             return node.value
         }
 
