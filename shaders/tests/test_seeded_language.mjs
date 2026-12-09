@@ -853,6 +853,38 @@ test('audio(channel: ...) resolves seeded random calls deterministically and pre
     assert.equal(withArg.min, allSteps(withoutChannel.plans)[0].args.scaleX.min)
 })
 
+// GAP-177: the issue's own form, with a named device, a band and a channel.
+const audioChannelSource = seed =>
+    `search synth\nseed ${seed}\nnoise(scaleX: audio(band: low, name: "USB Mic", channel: randInt(1, 2))).write(o0)\nrender(o0)`
+
+test('audio(band, name, channel: randInt(1, 2)) compiles clean and draws its channel from the k:channel key (GAP-177)', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7]) {
+        const c = compile(audioChannelSource(seed))
+        assert.deepEqual(c.diagnostics, [], `seed ${seed}: no diagnostics`)
+        const audio = allSteps(c.plans)[0].args.scaleX
+        assert.equal(audio._invalid, false, `seed ${seed}: the audio descriptor is valid`)
+        assert.equal(audio.name, 'USB Mic', `seed ${seed}: the device name is kept`)
+        assert.equal(
+            audio.channel,
+            randIntFrom(drawU32(seed, 'synth.noise@noise_1/scaleX/k:channel'), 1, 2),
+            `seed ${seed}: the channel is the k:channel draw`
+        )
+    }
+})
+
+test('pinParameter pins the drawn audio channel, and the pinned program keeps it under other seeds (GAP-177)', () => {
+    const c = compile(audioChannelSource(3))
+    const drawn = allSteps(c.plans)[0].args.scaleX.channel
+    assert.ok(pinParameter(c, 0, 'scaleX'), 'pinParameter reports that scaleX was pinned')
+    const pinnedText = unparse(c)
+    assert.match(pinnedText, /channel: randInt\(1, 2, seed: \d+\)/, pinnedText)
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+        const recompiled = compile(pinnedText.replace(/seed \d+/, `seed ${seed}`))
+        assert.deepEqual(recompiled.diagnostics, [], `seed ${seed}: the pinned program compiles clean`)
+        assert.equal(allSteps(recompiled.plans)[0].args.scaleX.channel, drawn, `seed ${seed}: the pinned channel is kept`)
+    }
+})
+
 test('resolveRandom validates binary ops, resolves vector kwargs, and guards lookup tables', () => {
     const ctx = { seed: 7, key: 'test' }
 
