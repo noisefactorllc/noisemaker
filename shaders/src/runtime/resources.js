@@ -14,6 +14,27 @@ const PIPELINE_COLOR_INPUTS = ['inputTex', 'inputColor']
 const NODE_OUTPUT_PATTERN = /^node_\d+_out$/
 
 /**
+ * Every texture id written by a pass, covering both render outputs and
+ * compute storage texture targets.
+ * @param {object} pass Render or compute pass
+ * @returns {string[]} Written texture ids
+ */
+function passOutputTextures(pass) {
+    const written = []
+    if (pass.outputs) {
+        for (const texId of Object.values(pass.outputs)) {
+            if (typeof texId === 'string' && texId) written.push(texId)
+        }
+    }
+    if (pass.storageTextures) {
+        for (const texId of Object.values(pass.storageTextures)) {
+            if (typeof texId === 'string' && texId) written.push(texId)
+        }
+    }
+    return written
+}
+
+/**
  * Every texture id some pass writes.
  * @param {Array} passes List of render passes
  * @returns {Set<string>} Written texture ids
@@ -21,9 +42,8 @@ const NODE_OUTPUT_PATTERN = /^node_\d+_out$/
 function collectWrittenTextures(passes) {
     const written = new Set()
     for (const pass of passes) {
-        if (!pass.outputs) continue
-        for (const texId of Object.values(pass.outputs)) {
-            if (typeof texId === 'string') written.add(texId)
+        for (const texId of passOutputTextures(pass)) {
+            written.add(texId)
         }
     }
     return written
@@ -40,10 +60,7 @@ function collectWrittenTextures(passes) {
 function findUpstreamChainTexture(passes, index, nodeId) {
     const ownOutput = `${nodeId}_out`
     for (let i = index - 1; i >= 0; i--) {
-        const outputs = passes[i].outputs
-        if (!outputs) continue
-        for (const texId of Object.values(outputs)) {
-            if (typeof texId !== 'string') continue
+        for (const texId of passOutputTextures(passes[i])) {
             if (texId === ownOutput) continue
             if (NODE_OUTPUT_PATTERN.test(texId)) return texId
         }
@@ -100,7 +117,7 @@ export function analyzeLiveness(passes) {
     const aliases = buildInputAliases(passes)
 
     const touch = (texId, index) => {
-        if (!texId) return
+        if (typeof texId !== 'string' || !texId) return
         // Ignore globals for liveness analysis (they are infinite)
         if (texId.startsWith('global_')) return
 
@@ -118,9 +135,9 @@ export function analyzeLiveness(passes) {
         if (pass.inputs) {
             Object.values(pass.inputs).forEach(tex => touch(aliases.get(tex) ?? tex, index))
         }
-        // Outputs are written at this index
-        if (pass.outputs) {
-            Object.values(pass.outputs).forEach(tex => touch(tex, index))
+        // Outputs (render targets and compute storage targets) are written at this index
+        for (const tex of passOutputTextures(pass)) {
+            touch(tex, index)
         }
     })
 
@@ -146,26 +163,24 @@ export function allocateResources(passes) {
         const pass = passes[i]
 
         // 1. Allocate Outputs (Definitions)
-        if (pass.outputs) {
-            Object.values(pass.outputs).forEach(texId => {
-                if (texId.startsWith('global_')) return // Globals are pre-allocated
-                if (allocations.has(texId)) return
+        for (const texId of passOutputTextures(pass)) {
+            if (texId.startsWith('global_')) continue // Globals are pre-allocated
+            if (allocations.has(texId)) continue
 
-                // Try to find a free slot
-                // A slot is free if it was released in a strictly previous pass (availableAfter < i)
-                // Because we are currently AT step i, we can reuse anything that finished BEFORE i.
-                const freeIdx = freeList.findIndex(item => item.availableAfter < i)
+            // Try to find a free slot
+            // A slot is free if it was released in a strictly previous pass (availableAfter < i)
+            // Because we are currently AT step i, we can reuse anything that finished BEFORE i.
+            const freeIdx = freeList.findIndex(item => item.availableAfter < i)
 
-                if (freeIdx !== -1) {
-                    // Reuse
-                    const item = freeList.splice(freeIdx, 1)[0]
-                    allocations.set(texId, item.id)
-                } else {
-                    // Allocate new
-                    const id = `phys_${physicalCount++}`
-                    allocations.set(texId, id)
-                }
-            })
+            if (freeIdx !== -1) {
+                // Reuse
+                const item = freeList.splice(freeIdx, 1)[0]
+                allocations.set(texId, item.id)
+            } else {
+                // Allocate new
+                const id = `phys_${physicalCount++}`
+                allocations.set(texId, id)
+            }
         }
 
         // 2. Release Inputs (Last Uses). A pass may read one texture under
@@ -173,7 +188,7 @@ export function allocateResources(passes) {
         // or its slot is handed to two textures that are live together.
         if (pass.inputs) {
             new Set(Object.values(pass.inputs).map(inputId => aliases.get(inputId) ?? inputId)).forEach(texId => {
-                if (texId.startsWith('global_')) return
+                if (typeof texId !== 'string' || texId.startsWith('global_')) return
 
                 const l = lifetime.get(texId)
                 // If this pass is the END of the texture's life, release it.

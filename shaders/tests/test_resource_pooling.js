@@ -19,7 +19,7 @@ import { compileGraph } from '../src/runtime/compiler.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
 import { Effect, registerEffect, registerOp, registerStarterOps } from '../src/index.js'
-import { allocateResources } from '../src/runtime/resources.js'
+import { analyzeLiveness, allocateResources } from '../src/runtime/resources.js'
 
 let passed = 0
 let failed = 0
@@ -53,6 +53,7 @@ class RecordingBackend extends Backend {
         this.created.push({ id, spec })
         this.textures.set(id, {
             id, width: spec.width, height: spec.height, format: spec.format,
+            usage: spec.usage,
             mipmaps: spec.mipmaps === true,
             mipLevels: spec.mipmaps === true ? 4 : 1,
             persistent: spec.persistent === true
@@ -83,7 +84,8 @@ class RecordingBackend extends Backend {
         const bound = {}
         for (const texId of [
             ...Object.values(pass.inputs || {}),
-            ...Object.values(pass.outputs || {})
+            ...Object.values(pass.outputs || {}),
+            ...Object.values(pass.storageTextures || {})
         ]) {
             bound[texId] = this.textures.get(texId) || null
         }
@@ -132,7 +134,8 @@ function registerProbe(name, extra = {}) {
         p0: { glsl: 'void main() {}', wgsl: '@fragment fn main() {}' },
         p1: { glsl: 'void main() {}', wgsl: '@fragment fn main() {}' },
         p2: { glsl: 'void main() {}', wgsl: '@fragment fn main() {}' },
-        p3: { glsl: 'void main() {}', wgsl: '@fragment fn main() {}' }
+        p3: { glsl: 'void main() {}', wgsl: '@fragment fn main() {}' },
+        ...(extra.shaders || {})
     }
     registerEffect(instance.func, instance)
     registerEffect(`synth.${instance.func}`, instance)
@@ -487,6 +490,259 @@ await test('a texture read under two names in one pass is released once', () => 
     ])
     assert.equal(allocations.get('C'), allocations.get('A'), 'C reuses the slot A released')
     assert.notEqual(allocations.get('D'), allocations.get('C'), 'C and D are live together and must not share a slot')
+})
+
+await test('compute storageTextures writes participate in liveness and never alias live inputs', async () => {
+    const passes = [
+        { id: 'p0', program: 'p0', inputs: {}, outputs: { color: 'texA' } },
+        { id: 'p1', program: 'p1', inputs: { src: 'texA' }, outputs: { color: 'texB' } },
+        { id: 'p2', program: 'p2', inputs: { src: 'texB' }, outputs: { color: 'texC' } },
+        { id: 'p3', program: 'p3', type: 'compute', inputs: { src: 'texC' }, storageTextures: { dst: 'texA' } }
+    ]
+    const textures = new Map([
+        ['texA', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'storage', 'copySrc', 'copyDst'] }],
+        ['texB', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'copySrc', 'copyDst'] }],
+        ['texC', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'copySrc', 'copyDst'] }]
+    ])
+    const programs = Object.fromEntries(['p0', 'p1', 'p2', 'p3'].map(k => [k, { glsl: 'void main() {}' }]))
+
+    const lifetime = analyzeLiveness(passes)
+    assert.deepEqual(lifetime.get('texA'), { start: 0, end: 3 },
+        'texA lifetime must extend through pass 3 storageTextures write')
+
+    const allocations = allocateResources(passes)
+    assert.notEqual(allocations.get('texA'), allocations.get('texC'),
+        'texA and texC are simultaneously live at pass 3 and must not share a physical slot')
+
+    const backend = new RecordingBackend()
+    const pipeline = new Pipeline({ passes, textures, allocations, programs }, backend, { texturePooling: true })
+    await pipeline.init(64, 64)
+    pipeline.render(0)
+
+    assert.notEqual(backend.textures.get('texA'), backend.textures.get('texC'),
+        'pooled pipeline must keep simultaneously read texC and storage-written texA distinct')
+    const p3Exec = backend.executed.find(e => e.id === 'p3')
+    assert.ok(p3Exec, 'compute pass p3 must execute')
+    assert.notEqual(p3Exec.bound.texA, p3Exec.bound.texC,
+        'pass p3 must bind distinct physical textures for input texC and storage output texA')
+})
+
+await test('storageTextures targets are allocated and can pool when lifetimes are disjoint and usages match', async () => {
+    const passes = [
+        { id: 'p0', program: 'p0', type: 'compute', inputs: {}, storageTextures: { dst: 'texA' } },
+        { id: 'p1', program: 'p1', inputs: { src: 'texA' }, outputs: { color: 'texB' } },
+        { id: 'p2', program: 'p2', type: 'compute', inputs: { src: 'texB' }, storageTextures: { dst: 'texC' } },
+        { id: 'p3', program: 'p3', inputs: { src: 'texC' }, outputs: { color: 'o0' } }
+    ]
+    const textures = new Map([
+        ['texA', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'storage', 'copySrc', 'copyDst'] }],
+        ['texB', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'copySrc', 'copyDst'] }],
+        ['texC', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'copySrc', 'copyDst', 'storage'] }],
+        ['o0', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'copySrc', 'copyDst'] }]
+    ])
+    const programs = Object.fromEntries(['p0', 'p1', 'p2', 'p3'].map(k => [k, { glsl: 'void main() {}' }]))
+
+    const allocations = allocateResources(passes)
+    assert.ok(allocations.get('texA'), 'storage-only writer texA must receive a physical slot')
+    assert.equal(allocations.get('texA'), allocations.get('texC'),
+        'disjoint storage targets texA and texC should share a physical slot')
+
+    const backend = new RecordingBackend()
+    const pipeline = new Pipeline({ passes, textures, allocations, programs }, backend, { texturePooling: true })
+    await pipeline.init(64, 64)
+
+    assert.equal(backend.textures.get('texA'), backend.textures.get('texC'),
+        'disjoint storage targets with equivalent usage sets (regardless of flag order) must pool')
+    assert.ok(backend.textures.get('texC').usage.includes('storage'),
+        'shared storage record must retain storage usage')
+    assert.equal(backend.textures.get('texB'), backend.textures.get('o0'),
+        'disjoint non-storage targets texB and o0 must still pool')
+})
+
+await test('self-sampled and read-before-write storageTextures targets are never pooled', async () => {
+    const selfPasses = [
+        { id: 'p0', program: 'p0', inputs: {}, outputs: { color: 'texA' } },
+        { id: 'p1', program: 'p1', type: 'compute', inputs: { prev: 'texA' }, storageTextures: { dst: 'texA' } },
+        { id: 'p2', program: 'p2', inputs: { src: 'texA' }, outputs: { color: 'texB' } },
+        { id: 'p3', program: 'p3', inputs: { src: 'texB' }, outputs: { color: 'texC' } }
+    ]
+    const selfTextures = new Map([
+        ['texA', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'storage', 'copySrc', 'copyDst'] }],
+        ['texB', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'copySrc', 'copyDst'] }],
+        ['texC', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'storage', 'copySrc', 'copyDst'] }]
+    ])
+    const selfAlloc = allocateResources(selfPasses)
+    assert.ok(selfAlloc.get('texA'), 'precondition: texA must be allocated')
+    assert.equal(selfAlloc.get('texA'), selfAlloc.get('texC'),
+        'precondition: analyzer assigns self-sampled texA and texC the same slot')
+    const selfPipe = new Pipeline({ passes: selfPasses, textures: selfTextures, allocations: selfAlloc }, new RecordingBackend(), { texturePooling: true })
+    const selfAliases = selfPipe.buildTexturePoolingPlan()
+    assert.equal(selfAliases.get('texA'), undefined,
+        'self-sampled compute storageTextures target texA must not be pooled')
+    assert.equal(selfAliases.get('texC'), undefined,
+        'texC must not alias self-sampled texA')
+
+    const rbwPasses = [
+        { id: 'p0', program: 'p0', type: 'compute', inputs: {}, storageTextures: { dst: 'texA' } },
+        { id: 'p1', program: 'p1', inputs: { src: 'texA', prev: 'texC' }, outputs: { color: 'texB' } },
+        { id: 'p2', program: 'p2', type: 'compute', inputs: { src: 'texB' }, storageTextures: { dst: 'texC' } },
+        { id: 'p3', program: 'p3', inputs: { src: 'texC' }, outputs: { color: 'o0' } }
+    ]
+    const rbwTextures = new Map([
+        ['texA', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'storage', 'copySrc', 'copyDst'] }],
+        ['texB', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'copySrc', 'copyDst'] }],
+        ['texC', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'storage', 'copySrc', 'copyDst'] }],
+        ['o0', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'copySrc', 'copyDst'] }]
+    ])
+    const rbwAlloc = allocateResources(rbwPasses)
+    assert.ok(rbwAlloc.get('texA'), 'precondition: storage-written texA must be allocated')
+    assert.equal(rbwAlloc.get('texA'), rbwAlloc.get('texC'),
+        'precondition: analyzer assigns read-before-storage-write texC to texA slot')
+    const rbwPipe = new Pipeline({ passes: rbwPasses, textures: rbwTextures, allocations: rbwAlloc }, new RecordingBackend(), { texturePooling: true })
+    const rbwAliases = rbwPipe.buildTexturePoolingPlan()
+    assert.equal(rbwAliases.get('texC'), undefined,
+        'storage target read before it is written must never be pooled')
+})
+
+await test('pooling rejects mismatched texture usage so storage targets never drop storage usage', async () => {
+    const passes = [
+        { id: 'p0', program: 'p0', inputs: {}, outputs: { color: 'texA' } },
+        { id: 'p1', program: 'p1', inputs: { src: 'texA' }, outputs: { color: 'texB' } },
+        { id: 'p2', program: 'p2', inputs: { src: 'texB' }, outputs: { color: 'texC' } },
+        { id: 'p3', program: 'p3', type: 'compute', inputs: {}, storageTextures: { dst: 'texC' } },
+        { id: 'p4', program: 'p4', inputs: { src: 'texC' }, outputs: { color: 'o0' } }
+    ]
+    const textures = new Map([
+        ['texA', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'copySrc', 'copyDst'] }],
+        ['texB', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'copySrc', 'copyDst'] }],
+        ['texC', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'storage', 'copySrc', 'copyDst'] }],
+        ['o0', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'copySrc', 'copyDst'] }]
+    ])
+    const programs = Object.fromEntries(['p0', 'p1', 'p2', 'p3', 'p4'].map(k => [k, { glsl: 'void main() {}' }]))
+    const allocations = allocateResources(passes)
+    assert.equal(allocations.get('texA'), allocations.get('texC'),
+        'precondition: texA and texC have disjoint lifetimes and share a physical slot')
+
+    const backend = new RecordingBackend()
+    const pipeline = new Pipeline({ passes, textures, allocations, programs }, backend, { texturePooling: true })
+    await pipeline.init(64, 64)
+
+    assert.notEqual(backend.textures.get('texA'), backend.textures.get('texC'),
+        'storage target texC must not alias non-storage texA')
+    assert.ok(backend.textures.get('texC').usage.includes('storage'),
+        'texC backend texture must preserve storage usage')
+    assert.equal(backend.textures.get('texB'), backend.textures.get('o0'),
+        'compatible non-storage group texB/o0 must still pool')
+
+    // Compiled probe path: expander/compiler adds storage usage to texC when
+    // targeted by pass.storageTextures; pooling must keep texC standalone.
+    registerProbe('poolProbeStorageUsage', {
+        shaders: {
+            p4: { glsl: 'void main() {}', wgsl: '@fragment fn main() {}' }
+        },
+        textures: {
+            texA: { width: 'screen', height: 'screen', format: 'rgba16f' },
+            texB: { width: 'screen', height: 'screen', format: 'rgba16f' },
+            texC: { width: 'screen', height: 'screen', format: 'rgba16f' }
+        },
+        passes: [
+            { program: 'p0', inputs: {}, outputs: { color: 'texA' } },
+            { program: 'p1', inputs: { src: 'texA' }, outputs: { color: 'texB' } },
+            { program: 'p2', inputs: { src: 'texB' }, outputs: { color: 'texC' } },
+            { program: 'p3', type: 'compute', workgroups: [8, 8, 1], inputs: {}, storageTextures: { dst: 'texC' } },
+            { program: 'p4', inputs: { src: 'texC' }, outputs: { color: 'outputTex' } }
+        ]
+    })
+    const graph = compile('search synth\npoolProbeStorageUsage().write(o0)\nrender(o0)')
+    assert.equal(graph.allocations.get('node_0_texA'), graph.allocations.get('node_0_texC'),
+        'precondition: compiled probe assigns disjoint texA and texC the same slot')
+    const compiledBackend = new RecordingBackend()
+    const compiledPipeline = new Pipeline(graph, compiledBackend, { texturePooling: true })
+    await compiledPipeline.init(64, 64)
+
+    assert.notEqual(compiledBackend.textures.get('node_0_texA'), compiledBackend.textures.get('node_0_texC'),
+        'compiled storage target node_0_texC must not alias non-storage node_0_texA')
+    assert.ok(compiledBackend.textures.get('node_0_texC').usage.includes('storage'),
+        'compiled node_0_texC must be created with storage usage')
+
+    // A primary storage target whose spec omits explicit storage usage must not
+    // pool with a secondary target that explicitly declares storage usage.
+    const omittedUsagePasses = [
+        { id: 'p0', program: 'p0', type: 'compute', inputs: {}, storageTextures: { dst: 'texA' } },
+        { id: 'p1', program: 'p1', inputs: { src: 'texA' }, outputs: { color: 'texB' } },
+        { id: 'p2', program: 'p2', type: 'compute', inputs: { src: 'texB' }, storageTextures: { dst: 'texC' } }
+    ]
+    const omittedUsageTextures = new Map([
+        ['texA', { width: 'screen', height: 'screen', format: 'rgba16f' }],
+        ['texB', { width: 'screen', height: 'screen', format: 'rgba16f' }],
+        ['texC', { width: 'screen', height: 'screen', format: 'rgba16f', usage: ['render', 'sample', 'storage', 'copySrc', 'copyDst'] }]
+    ])
+    const omittedUsageAlloc = allocateResources(omittedUsagePasses)
+    assert.equal(omittedUsageAlloc.get('texA'), omittedUsageAlloc.get('texC'),
+        'precondition: disjoint storage targets share a physical slot')
+    const omittedUsagePipe = new Pipeline(
+        { passes: omittedUsagePasses, textures: omittedUsageTextures, allocations: omittedUsageAlloc },
+        new RecordingBackend(),
+        { texturePooling: true }
+    )
+    assert.equal(omittedUsagePipe.buildTexturePoolingPlan().get('texC'), undefined,
+        'explicit storage target must not alias a primary spec that omits storage usage')
+})
+
+await test('conditionally written outputs are never pooled', async () => {
+    const passes = [
+        { id: 'p0', program: 'p0', inputs: {}, outputs: { color: 'texA' } },
+        { id: 'p1', program: 'p1', inputs: { src: 'texA' }, outputs: { color: 'texB' } },
+        { id: 'p2', program: 'p2', inputs: { src: 'texB' }, outputs: { color: 'texC' }, conditions: { flag: true } },
+        { id: 'p3', program: 'p3', inputs: { src: 'texC' }, outputs: { color: 'o0' } }
+    ]
+    const textures = new Map([
+        ['texA', { width: 'screen', height: 'screen', format: 'rgba16f' }],
+        ['texB', { width: 'screen', height: 'screen', format: 'rgba16f' }],
+        ['texC', { width: 'screen', height: 'screen', format: 'rgba16f' }],
+        ['o0', { width: 'screen', height: 'screen', format: 'rgba16f' }]
+    ])
+    const allocations = allocateResources(passes)
+    assert.equal(allocations.get('texA'), allocations.get('texC'),
+        'precondition: analyzer assigns conditional texC to texA slot')
+
+    const pipeline = new Pipeline({ passes, textures, allocations }, new RecordingBackend(), { texturePooling: true })
+    const aliases = pipeline.buildTexturePoolingPlan()
+    assert.equal(aliases.get('texC'), undefined,
+        'conditionally written texC must not be pooled before init()')
+    assert.equal(aliases.get('o0'), 'texB',
+        'unconditional disjoint texB/o0 must remain poolable')
+
+    // Compiled probe where conditional pass is the final write to texC (not
+    // read by a later pass, so simulation heldTextures does not hold texC).
+    registerProbe('poolProbeConditional', {
+        globals: {
+            mode: { type: 'int', default: 0, min: 0, max: 1 }
+        },
+        passes: [
+            { program: 'p0', inputs: {}, outputs: { color: 'texA' } },
+            { program: 'p1', inputs: { src: 'texA' }, outputs: { color: 'texB' } },
+            {
+                program: 'p2',
+                inputs: { src: 'texB' },
+                outputs: { color: 'texC' },
+                conditions: { runIf: [{ uniform: 'mode', equals: 1 }] }
+            },
+            { program: 'p3', inputs: { src: 'texB' }, outputs: { color: 'outputTex' } }
+        ]
+    })
+    const graph = compile('search synth\npoolProbeConditional().write(o0)\nrender(o0)')
+    assert.equal(graph.allocations.get('node_0_texA'), graph.allocations.get('node_0_texC'),
+        'precondition: compiled probe assigns conditional texC to texA slot')
+    const backend = new RecordingBackend()
+    const compiledPipeline = new Pipeline(graph, backend, { texturePooling: true })
+    await compiledPipeline.init(64, 64)
+
+    assert.notEqual(backend.textures.get('node_0_texA'), backend.textures.get('node_0_texC'),
+        'conditionally written node_0_texC must not alias node_0_texA after init()')
+    const plan = compiledPipeline.getResourcePlan()
+    assert.ok(!plan.sharedTextures.some(members => members.includes('node_0_texC')),
+        `conditionally written texture must not appear in sharedTextures: ${JSON.stringify(plan.sharedTextures)}`)
 })
 
 // ---------------------------------------------------------------------------

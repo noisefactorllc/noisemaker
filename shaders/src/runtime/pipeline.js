@@ -2584,21 +2584,24 @@ export class Pipeline {
      * primary (first) member id.
      *
      * A group is poolable only when every member carries an identical plain
-     * 2D spec: persistent textures must keep their cross-frame contents, and
-     * mipmapped/3D textures carry policy state a shared record must not
-     * absorb. Groups with mismatched dimensions or formats fall back to
-     * standalone textures.
+     * 2D spec (dimensions, format, and normalized usage flags, with every
+     * storage target declaring `storage` usage): persistent textures must keep
+     * their cross-frame contents, and mipmapped/3D textures carry policy state
+     * a shared record must not absorb. Groups with mismatched dimensions,
+     * formats, or usage fall back to standalone textures.
      *
      * First-read safety: a member whose first touch in the pass list is an
-     * input read (or that is sampled by its own producing pass) expects the
+     * input read (or that is sampled by its own producing pass, whether via
+     * render `outputs` or compute `storageTextures`) expects the
      * zero-initialized/previous-frame contents a standalone texture would
      * hold, so it is never pooled into a slot a group-mate writes earlier in
      * the same frame. The same protection excludes textures written by
-     * partial/non-clearing passes — any explicit `drawMode` (points,
-     * billboards, triangles) scatters geometry without covering the surface,
-     * and `blend` makes the result depend on the destination's previous
-     * contents — because pooled storage would hand them a group-mate's
-     * content instead of their own accumulated state.
+     * conditional or partial/non-clearing passes — passes with `conditions`
+     * may be skipped, any explicit `drawMode` (points, billboards, triangles)
+     * scatters geometry without covering the surface, and `blend` makes the
+     * result depend on the destination's previous contents — because pooled
+     * storage would hand them a group-mate's content instead of their own
+     * accumulated state.
      * @returns {Map} Map<virtualId, storageId>
      */
     buildTexturePoolingPlan() {
@@ -2611,13 +2614,18 @@ export class Pipeline {
         const firstTouchIsWrite = new Map()
         const selfSampled = new Set()
         const partiallyWritten = new Set()
+        const storageTargets = new Set()
         for (const pass of this.graph.passes || []) {
-            const inputs = new Set(Object.values(pass.inputs || {}))
-            const outputs = Object.values(pass.outputs || {})
-            // A pass that does not fully overwrite its target (scatter draw
-            // modes, blending against the destination) leaves the texture's
-            // previous contents observable, so pooled storage is unsafe.
-            if (pass.drawMode || pass.blend) {
+            const inputs = new Set(Object.values(pass.inputs || {}).filter(v => typeof v === 'string'))
+            const renderOutputs = Object.values(pass.outputs || {}).filter(v => typeof v === 'string')
+            const storageOutputs = Object.values(pass.storageTextures || {}).filter(v => typeof v === 'string')
+            for (const texId of storageOutputs) storageTargets.add(texId)
+            const outputs = [...renderOutputs, ...storageOutputs]
+            // A pass that may skip or does not fully overwrite its target
+            // (conditional passes, scatter draw modes, blending against the
+            // destination) leaves the texture's previous contents observable,
+            // so pooled storage is unsafe.
+            if (pass.drawMode || pass.blend || pass.conditions) {
                 for (const texId of outputs) partiallyWritten.add(texId)
             }
             // A `viewport` pass that does not declare `clear: true` renders
@@ -2652,6 +2660,11 @@ export class Pipeline {
             groups.get(physicalId).push(texId)
         }
 
+        const defaultUsage = ['render', 'sample', 'copySrc', 'copyDst']
+        const normalizeUsage = spec => [...new Set(
+            Array.isArray(spec.usage) ? spec.usage : defaultUsage
+        )].sort()
+
         for (const members of groups.values()) {
             if (members.length < 2) continue
             const specs = members.map(id => textures.get(id))
@@ -2661,9 +2674,15 @@ export class Pipeline {
                 spec.is3D === true)) {
                 continue
             }
-            const signature = spec => JSON.stringify([spec.width, spec.height, spec.format])
-            const first = signature(specs[0])
-            if (!specs.every(spec => signature(spec) === first)) continue
+            const usages = specs.map(normalizeUsage)
+            if (members.some((id, i) => storageTargets.has(id) && !usages[i].includes('storage'))) {
+                continue
+            }
+            const signature = (spec, usage) => JSON.stringify([
+                spec.width, spec.height, spec.format, usage
+            ])
+            const first = signature(specs[0], usages[0])
+            if (!specs.every((spec, i) => signature(spec, usages[i]) === first)) continue
 
             const storageId = members[0]
             for (const member of members) aliases.set(member, storageId)
