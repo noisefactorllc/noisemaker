@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "mixer/centerMask",
-  "sourceHash": "d39974d5d42c67bdaa1bca55a7492cce4d4dc4d0f042c15ec07b5aa5a9c3c1b7",
+  "sourceHash": "42dc24116d5d9d08d818d73e1a826c223135612b8e59b6d87f44b5c670e9f023",
   "caseHash": "263075f1ed961d1b7c8cb5affb4504c7933befbc01faeee6052ba06cf52cc594",
   "resolution": [
     64,
