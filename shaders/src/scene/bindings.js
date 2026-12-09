@@ -117,6 +117,20 @@ export function collectBindings(tree) {
     return bindings
 }
 
+function applyBinding(b, normalizedTime, externalState, now) {
+    if (!b || typeof b !== 'object' || !b.target || typeof b.target !== 'object' || !b.descriptor || typeof b.descriptor !== 'object') {
+        return
+    }
+    if (b.channel === 'intensity') {
+        b.target.intensity = bindingValue(b, normalizedTime, externalState, now)
+    } else if (typeof b.channel === 'string' && TRANSFORM_CHANNELS.includes(b.channel)) {
+        const arr = b.target[`_${b.channel}`]
+        if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
+        arr[b.index] = bindingValue(b, normalizedTime, externalState, now)
+        if (typeof b.target._markDirty === 'function') b.target._markDirty()
+    }
+}
+
 /**
  * Advance all bindings to the given loop position and external input state.
  * Mutates transform components in place and marks nodes dirty directly — no
@@ -135,22 +149,9 @@ export function evaluateBindings(bindings, normalizedTime, externalState = null)
     // MIDI uniform, but a frame is a single instant and sharing it keeps every
     // trigger falloff in a scene consistent with itself.
     const now = Date.now()
-    const applyBinding = (b) => {
-        if (!b || typeof b !== 'object' || !b.target || typeof b.target !== 'object' || !b.descriptor || typeof b.descriptor !== 'object') {
-            return
-        }
-        if (b.channel === 'intensity') {
-            b.target.intensity = bindingValue(b, normalizedTime, externalState, now)
-        } else if (typeof b.channel === 'string' && TRANSFORM_CHANNELS.includes(b.channel)) {
-            const arr = b.target[`_${b.channel}`]
-            if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
-            arr[b.index] = bindingValue(b, normalizedTime, externalState, now)
-            if (typeof b.target._markDirty === 'function') b.target._markDirty()
-        }
-    }
     if (Array.isArray(bindings)) {
-        for (let i = 0; i < bindings.length; i++) applyBinding(bindings[i])
+        for (let i = 0; i < bindings.length; i++) applyBinding(bindings[i], normalizedTime, externalState, now)
     } else if (typeof bindings[Symbol.iterator] === 'function') {
-        for (const b of bindings) applyBinding(b)
+        for (const b of bindings) applyBinding(b, normalizedTime, externalState, now)
     }
 }
