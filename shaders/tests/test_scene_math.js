@@ -318,3 +318,47 @@ console.log('Scene math tests passed')
     -0.6601867079734802, -0.3923961818218231, -5.248826503753662, 1
   ])
 }
+
+// quatToEuler and decomposeTransform preserve gimbal-lock rotations at +/-90 degree pitch
+// across float32 rounding, negated quaternions, and uniform/non-uniform scales.
+{
+  const namedCases = [
+    [0, 90, 180],
+    [0, -90, 180],
+    [45, -90, 135],
+    [20, 90, 40],
+    [30, 90, 60]
+  ]
+  const assertGimbalRoundTrip = (euler, scale = [1, 1, 1]) => {
+    const q1 = eulerToQuat(euler)
+    const back = quatToEuler(q1)
+    assert.strictEqual(back[2], 0, `expected yaw=0 at gimbal lock for [${euler}], got [${back}]`)
+    assert.ok(Math.abs(back[0]) <= 180 + 1e-5, `expected roll in [-180, 180] for [${euler}], got ${back[0]}`)
+    const q2 = eulerToQuat(back)
+    const dot = Math.min(1, Math.abs(q1[0] * q2[0] + q1[1] * q2[1] + q1[2] * q2[2] + q1[3] * q2[3]))
+    assert.ok(dot > 1 - 1e-5, `quaternion round-trip drifted for [${euler}] -> [${back}] (dot=${dot})`)
+
+    const negBack = quatToEuler(new Float32Array([-q1[0], -q1[1], -q1[2], -q1[3]]))
+    const qNeg = eulerToQuat(negBack)
+    const negDot = Math.min(1, Math.abs(q1[0] * qNeg[0] + q1[1] * qNeg[1] + q1[2] * qNeg[2] + q1[3] * qNeg[3]))
+    assert.ok(negDot > 1 - 1e-5, `negated quaternion round-trip drifted for [${euler}] -> [${negBack}] (dot=${negDot})`)
+
+    const m1 = composeTransform([1, -2, 3], euler, scale)
+    const dec = decomposeTransform(m1)
+    const m2 = composeTransform(dec.position, dec.rotation, dec.scale)
+    vecApprox(Array.from(m2), Array.from(m1), 1e-4)
+  }
+
+  for (const euler of namedCases) {
+    assertGimbalRoundTrip(euler, [1, 1, 1])
+    assertGimbalRoundTrip(euler, [2, 5, 10])
+  }
+
+  for (const pitch of [-90, 90]) {
+    for (let roll = -180; roll <= 180; roll += 15) {
+      for (let yaw = -180; yaw <= 180; yaw += 15) {
+        assertGimbalRoundTrip([roll, pitch, yaw], [1, 1, 1])
+      }
+    }
+  }
+}

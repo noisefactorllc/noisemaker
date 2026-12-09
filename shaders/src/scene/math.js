@@ -15,20 +15,25 @@ export function eulerToQuat(eulerDeg) {
   return q
 }
 
+const GIMBAL_LOCK_EPS = 1e-6
+
 export function quatToEuler(q) {
   const [x, y, z, w] = q
   const sinp = 2 * (w * y - z * x)
-  if (Math.abs(sinp) >= 1) {
-    // Gimbal lock: pitch at +/-90 degrees
-    // Convention: set yaw = 0, solve roll
-    const roll = 2 * Math.atan2(x, w)
-    const pitch = Math.sign(sinp) * Math.PI / 2
+  if (Math.abs(sinp) >= 1 - GIMBAL_LOCK_EPS) {
+    // Gimbal lock: pitch at +/-90 degrees.
+    // Convention: set yaw = 0, solve roll consistently for both poles and both q / -q.
+    const sign = sinp >= 0 ? 1 : -1
+    let roll = 2 * Math.atan2(x - sign * z, w + sign * y)
+    if (roll > Math.PI) roll -= 2 * Math.PI
+    else if (roll < -Math.PI) roll += 2 * Math.PI
+    const pitch = sign * Math.PI / 2
     return [radToDeg(roll), radToDeg(pitch), 0]
   }
   const sinr_cosp = 2 * (w * x + y * z)
   const cosr_cosp = 1 - 2 * (x * x + y * y)
   const roll = Math.atan2(sinr_cosp, cosr_cosp)
-  const pitch = Math.asin(sinp)
+  const pitch = Math.asin(Math.max(-1, Math.min(1, sinp)))
   const siny_cosp = 2 * (w * z + x * y)
   const cosy_cosp = 1 - 2 * (y * y + z * z)
   const yaw = Math.atan2(siny_cosp, cosy_cosp)
