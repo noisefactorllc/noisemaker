@@ -12,11 +12,13 @@ export async function launchParticleFpsBrowser() {
         // Windows has no bundled Vulkan driver for ANGLE: the Vulkan selection
         // falls back to SwiftShader, which fails the hardware-adapter check. The
         // hardware paths on Windows are ANGLE D3D11 for WebGL2 and Dawn's default
-        // D3D12 backend for WebGPU.
+        // D3D12 backend for WebGPU. Playwright's bundled Chromium cannot load
+        // dxcompiler.dll for that backend (requestDevice fails with Windows
+        // error 87), so the gate runs in the installed Chrome, which ships it.
         const options = shaderTestBrowserOptions()
         options.args = options.args.filter(arg => arg !== '--enable-features=Vulkan' && arg !== '--use-angle=vulkan')
         options.args.push('--use-angle=d3d11')
-        return chromium.launch(options)
+        return chromium.launch({ ...options, channel: 'chrome' })
     }
     return launchShaderTestBrowser()
 }
