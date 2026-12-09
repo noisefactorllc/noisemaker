@@ -52,6 +52,43 @@ function resolveEnum(path) {
     return isRecord(cur) && isFiniteNumber(cur.value) ? cur.value : (isFiniteNumber(cur) ? cur : null)
 }
 
+const MAX_AUTOMATION_BOUND_DEPTH = 16
+
+function isAutomationDescriptor(value) {
+    if (!isRecord(value)) return false
+    const t = value.type
+    if (t === 'Oscillator' || t === 'Midi' || t === 'Audio') return true
+    const astType = value._ast?.type
+    return astType === 'Oscillator' || astType === 'Midi' || astType === 'Audio'
+}
+
+function resolveAutomationFieldBounds(field, fallback, depth, seen) {
+    if (isAutomationDescriptor(field)) {
+        return resolveAutomationNormalizedBounds(field, depth + 1, seen)
+    }
+    if (isFiniteNumber(field)) {
+        return [field, field]
+    }
+    return [fallback, fallback]
+}
+
+function resolveAutomationNormalizedBounds(desc, depth = 0, seen = new Set()) {
+    if (!isAutomationDescriptor(desc) || depth > MAX_AUTOMATION_BOUND_DEPTH || seen.has(desc)) {
+        return [0, 1]
+    }
+    seen.add(desc)
+    try {
+        const [minLo, minHi] = resolveAutomationFieldBounds(desc.min, 0, depth, seen)
+        const [maxLo, maxHi] = resolveAutomationFieldBounds(desc.max, 1, depth, seen)
+        return [
+            Math.min(minLo, minHi, maxLo, maxHi),
+            Math.max(minLo, minHi, maxLo, maxHi)
+        ]
+    } finally {
+        seen.delete(desc)
+    }
+}
+
 function resolveParamBounds(paramName, paramValues, globals) {
     const spec = isRecord(globals) ? globals[paramName] : null
     const raw = paramValues && Object.prototype.hasOwnProperty.call(paramValues, paramName)
@@ -69,6 +106,30 @@ function resolveParamBounds(paramName, paramValues, globals) {
         if (isFiniteNumber(enumVal)) return [enumVal, enumVal]
     }
     if (isRecord(raw)) {
+        if (isAutomationDescriptor(raw)) {
+            const [nLo, nHi] = resolveAutomationNormalizedBounds(raw)
+            const hasExplicitBounds = isFiniteNumber(spec?.min) && isFiniteNumber(spec?.max)
+            const isNumericRange = (spec?.type === 'float' || spec?.type === 'int') && !spec?.choices
+            if (hasExplicitBounds || isNumericRange) {
+                const rangeMin = isFiniteNumber(spec?.min) ? spec.min : 0
+                const rangeMax = isFiniteNumber(spec?.max) ? spec.max : 100
+                let vLo = rangeMin + nLo * (rangeMax - rangeMin)
+                let vHi = rangeMin + nHi * (rangeMax - rangeMin)
+                if (spec?.type === 'int') {
+                    const specLo = Math.min(rangeMin, rangeMax)
+                    const specHi = Math.max(rangeMin, rangeMax)
+                    vLo = Math.min(specHi, Math.max(specLo, Math.round(vLo)))
+                    vHi = Math.min(specHi, Math.max(specLo, Math.round(vHi)))
+                }
+                return [Math.min(vLo, vHi), Math.max(vLo, vHi)]
+            }
+            if (spec?.type === 'int') {
+                const rLo = Math.round(nLo)
+                const rHi = Math.round(nHi)
+                return [Math.min(rLo, rHi), Math.max(rLo, rHi)]
+            }
+            return [Math.min(nLo, nHi), Math.max(nLo, nHi)]
+        }
         if (isFiniteNumber(raw.value)) return [raw.value, raw.value]
         if (isFiniteNumber(raw.min) && isFiniteNumber(raw.max)) {
             return [Math.min(raw.min, raw.max), Math.max(raw.min, raw.max)]

@@ -789,6 +789,112 @@ test('computeProgramOverlap tracks scene() surface, environment, and volume read
     assert.ok(missingAst.blockers.length > 0)
 })
 
+test('computeProgramOverlap and evaluateSamplingRadius scale osc(), midi(), audio(), and nested automation bounds onto spec ranges', () => {
+    // Compiled osc(), midi(), audio(), let-bound, inverted, and nested descriptors on blur (radiusX 0..50) and bloom (radius 1..128)
+    const programCases = [
+        { label: 'blur osc() default', dsl: 'search synth, filter\nnoise().blur(radiusX: osc(), radiusY: 0).write(o0)\nrender(o0)', renderScale: 1, expected: 50 },
+        { label: 'blur osc() renderScale 2', dsl: 'search synth, filter\nnoise().blur(radiusX: osc(), radiusY: 0).write(o0)\nrender(o0)', renderScale: 2, expected: 100 },
+        { label: 'blur osc(0.2..0.8)', dsl: 'search synth, filter\nnoise().blur(radiusX: osc(min: 0.2, max: 0.8), radiusY: 0).write(o0)\nrender(o0)', renderScale: 1, expected: 40 },
+        { label: 'blur osc(0.2..0.8) renderScale 2', dsl: 'search synth, filter\nnoise().blur(radiusX: osc(min: 0.2, max: 0.8), radiusY: 0).write(o0)\nrender(o0)', renderScale: 2, expected: 80 },
+        { label: 'blur inverted osc(0.8..0.2)', dsl: 'search synth, filter\nnoise().blur(radiusX: osc(min: 0.8, max: 0.2), radiusY: 0).write(o0)\nrender(o0)', renderScale: 1, expected: 40 },
+        { label: 'blur nested osc(0.1..osc(0.5..0.9))', dsl: 'search synth, filter\nnoise().blur(radiusX: osc(min: 0.1, max: osc(min: 0.5, max: 0.9)), radiusY: 0).write(o0)\nrender(o0)', renderScale: 1, expected: 45 },
+        { label: 'blur nested crossing osc', dsl: 'search synth, filter\nnoise().blur(radiusX: osc(min: 0.2, max: osc(min: 0, max: 1)), radiusY: 0).write(o0)\nrender(o0)', renderScale: 1, expected: 50 },
+        { label: 'blur let-bound osc(0.2..0.6)', dsl: 'search synth, filter\nlet r = osc(min: 0.2, max: 0.6)\nnoise().blur(radiusX: r, radiusY: 0).write(o0)\nrender(o0)', renderScale: 1, expected: 30 },
+        { label: 'blur midi(channel: 1)', dsl: 'search synth, filter\nnoise().blur(radiusX: midi(channel: 1), radiusY: 0).write(o0)\nrender(o0)', renderScale: 1, expected: 50 },
+        { label: 'blur midi(channel: 1, 0.1..0.5)', dsl: 'search synth, filter\nnoise().blur(radiusX: midi(channel: 1, min: 0.1, max: 0.5), radiusY: 0).write(o0)\nrender(o0)', renderScale: 1, expected: 25 },
+        { label: 'blur audio(band: low)', dsl: 'search synth, filter\nnoise().blur(radiusX: audio(band: low), radiusY: 0).write(o0)\nrender(o0)', renderScale: 1, expected: 50 },
+        { label: 'blur audio(band: high, 0..0.4)', dsl: 'search synth, filter\nnoise().blur(radiusX: audio(band: high, min: 0, max: 0.4), radiusY: 0).write(o0)\nrender(o0)', renderScale: 1, expected: 20 },
+        { label: 'bloom osc() default', dsl: 'search synth, filter\nnoise().bloom(radius: osc()).write(o0)\nrender(o0)', renderScale: 1, expected: 128 },
+        { label: 'bloom osc(0..0.5)', dsl: 'search synth, filter\nnoise().bloom(radius: osc(min: 0, max: 0.5)).write(o0)\nrender(o0)', renderScale: 1, expected: 65 },
+    ]
+    for (const c of programCases) {
+        const res = computeProgramOverlap(c.dsl, { renderScale: c.renderScale })
+        assert.deepEqual(
+            { canTile: res.canTile, overlap: res.overlap, blockers: res.blockers },
+            { canTile: true, overlap: c.expected, blockers: [] },
+            `${c.label}: expected overlap ${c.expected}, got ${JSON.stringify(res)}`
+        )
+    }
+
+    // Negative spec range with abs: true maps normalized sub-range accurately
+    assert.equal(
+        evaluateSamplingRadius(
+            { param: 'offset', abs: true },
+            { offset: { type: 'Oscillator', min: 0, max: 0.5 } },
+            { globals: { offset: { type: 'float', default: 0, min: -40, max: 20 } } }
+        ),
+        40
+    )
+    assert.equal(
+        evaluateSamplingRadius(
+            { param: 'offset', abs: true },
+            { offset: { type: 'Oscillator', min: 0.75, max: 1 } },
+            { globals: { offset: { type: 'float', default: 0, min: -40, max: 20 } } }
+        ),
+        20
+    )
+
+    // Discrete int global rounds scaled endpoints to match coerceDiscreteInt at runtime
+    assert.equal(
+        evaluateSamplingRadius(
+            { param: 'taps', scale: 2 },
+            { taps: { type: 'Oscillator', min: 0, max: 0.5 } },
+            { globals: { taps: { type: 'int', default: 2, min: 1, max: 10 } } }
+        ),
+        12
+    )
+
+    // _ast-only automation descriptor and cyclic descriptor safety
+    assert.equal(
+        evaluateSamplingRadius(
+            { param: 'radiusX' },
+            { radiusX: { _ast: { type: 'Oscillator' }, min: 0.2, max: 0.6 } },
+            { globals: { radiusX: { type: 'float', default: 5, min: 0, max: 50 } } }
+        ),
+        30
+    )
+    const cyclic = { type: 'Oscillator', min: 0 }
+    cyclic.max = cyclic
+    assert.equal(
+        evaluateSamplingRadius(
+            { param: 'radiusX' },
+            { radiusX: cyclic },
+            { globals: { radiusX: { type: 'float', default: 5, min: 0, max: 50 } } }
+        ),
+        50
+    )
+
+    // Numeric float/int spec without explicit min/max uses expander.js default range 0..100
+    assert.equal(
+        evaluateSamplingRadius(
+            { param: 'weight' },
+            { weight: { type: 'Oscillator', min: 0.2, max: 0.8 } },
+            { globals: { weight: { type: 'float', default: 5 } } }
+        ),
+        80
+    )
+
+    // Choices-only int spec without explicit min/max stays unscaled and rounds (matching expander.js + coerceDiscreteInt)
+    assert.equal(
+        evaluateSamplingRadius(
+            { param: 'size', add: 1 },
+            { size: { type: 'Oscillator', min: 0, max: 0.8 } },
+            { globals: { size: { type: 'int', default: 1, choices: { small: 1, large: 2 } } } }
+        ),
+        2
+    )
+
+    // Missing spec leaves normalized value unscaled (matching scaleAutomationValue)
+    assert.equal(
+        evaluateSamplingRadius(
+            { param: 'weight', scale: 10 },
+            { weight: { type: 'Oscillator', min: 0.2, max: 0.8 } },
+            { globals: {} }
+        ),
+        8
+    )
+})
+
 test('computeClampedTileLayout pads interior tile joins and clamps all outer image borders', () => {
     const layout = computeClampedTileLayout(128, 128, 64, 64, 10)
     assert.equal(layout.length, 4)
