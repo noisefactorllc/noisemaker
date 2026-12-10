@@ -598,12 +598,16 @@ jobs:
           echo "::error::The dispatch of a deep run for ${head} returned no workflow_run_id."
           exit 1
         fi
-        if ! run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${dispatched}" --jq '"\(.event) \(.display_title)"'); then
+        # A new run's display title is the bare workflow name until GitHub
+        # fills in its run-name, so the read confirms only what is set when
+        # the run is created. The dispatch call binds the SHA, and the run's
+        # named-sha job checks it.
+        if ! run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${dispatched}" --jq '"\(.event) \(.head_branch) \(.path | split("@")[0])"'); then
           echo "::error::Deep run ${dispatched} for ${head} could not be read."
           exit 1
         fi
-        if [ "$run" != "workflow_dispatch Shaders 2.x deep @ ${head}" ]; then
-          echo "::error::Run ${dispatched} is '${run}', not the deep run dispatched for ${head}."
+        if [ "$run" != "workflow_dispatch 2.x .github/workflows/shaders-2x.yml" ]; then
+          echo "::error::Run ${dispatched} is '${run}', not a 2.x dispatch of shaders-2x.yml."
           exit 1
         fi
         echo "Dispatched a deep run for ${head}: run ${dispatched}."
@@ -699,12 +703,16 @@ jobs:
           echo "::error::The dispatch of a deep run for ${head} returned no workflow_run_id."
           exit 1
         fi
-        if ! run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${dispatched}" --jq '"\(.event) \(.display_title)"'); then
+        # A new run's display title is the bare workflow name until GitHub
+        # fills in its run-name, so the read confirms only what is set when
+        # the run is created. The dispatch call binds the SHA, and the run's
+        # named-sha job checks it.
+        if ! run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${dispatched}" --jq '"\(.event) \(.head_branch) \(.path | split("@")[0])"'); then
           echo "::error::Deep run ${dispatched} for ${head} could not be read."
           exit 1
         fi
-        if [ "$run" != "workflow_dispatch Shaders 2.x deep @ ${head}" ]; then
-          echo "::error::Run ${dispatched} is '${run}', not the deep run dispatched for ${head}."
+        if [ "$run" != "workflow_dispatch 2.x .github/workflows/shaders-2x.yml" ]; then
+          echo "::error::Run ${dispatched} is '${run}', not a 2.x dispatch of shaders-2x.yml."
           exit 1
         fi
         echo "2.x moved from ${SHA} to ${head}; dispatched the next deep run."

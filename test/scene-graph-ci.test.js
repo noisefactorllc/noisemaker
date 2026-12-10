@@ -278,8 +278,11 @@ const stubDir = t => {
   // gh api: the runs as "id status title", as the decision's --jq program
   // prints them. A POST to the dispatches endpoint records the dispatch, lists
   // its run as queued and prints its workflow_run_id, unless the fixture's
-  // STUB_RUN_ID is "none". A read of /actions/runs/<id> prints "event title",
-  // as the confirming --jq program does, unless STUB_CONFIRM is "fail".
+  // STUB_RUN_ID is "none". A read of /actions/runs/<id> answers as GitHub does
+  // when the run is just created: a --jq program that reads display_title gets
+  // the bare workflow name "Shaders 2.x" (STUB_TITLE overrides it), and any
+  // other program gets "event head_branch path" (STUB_RUN overrides it). It
+  // fails when STUB_CONFIRM is "fail".
   tool('gh', [
     'echo "$*" >> "$STUB_DIR/calls"',
     '[ "$1" = api ] || exit 2',
@@ -296,7 +299,10 @@ const stubDir = t => {
     '  *"/actions/runs/"[0-9]*)',
     '    [ "$STUB_CONFIRM" = fail ] && { echo "HTTP 404" >&2; exit 1; }',
     '    for a; do case "$a" in */actions/runs/*) id=${a##*/} ;; esac; done',
-    '    while read -r rid status rest; do [ "$rid" = "$id" ] && echo "workflow_dispatch ${STUB_TITLE:-$rest}"; done < "$STUB_DIR/active"',
+    '    case "$*" in',
+    '      *display_title*) echo "workflow_dispatch ${STUB_TITLE:-Shaders 2.x}" ;;',
+    '      *) echo "${STUB_RUN:-workflow_dispatch 2.x .github/workflows/shaders-2x.yml}" ;;',
+    '    esac',
     '    exit 0 ;;',
     '  *) cat "$STUB_DIR/active"; exit 0 ;;',
     'esac'].join('\n'))
@@ -344,6 +350,9 @@ test('shaders-2x.yml runs a quick tier on every push and the GPU tier only in di
   for (const job of ['chain', 'deep-kick']) {
     const block = jobBlock(line, job)
     assert.doesNotMatch(block, /gh workflow run/, `${job} dispatches through the API, which returns the run id`)
+    const confirm = block.match(/[^\n]*\/actions\/runs\/\$\{dispatched\}[^\n]*/g)
+    assert.deepEqual(confirm.map(line => line.trim()), ['if ! run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${dispatched}" --jq \'"\\(.event) \\(.head_branch) \\(.path | split("@")[0])"\'); then'],
+      `${job} confirms the event, branch and workflow that are set when the run is created, never its display title`)
     const calls = block.match(/[^\n]*\/dispatches[^\n]*/g)
     assert.deepEqual(calls.map(call => call.trim()), ['if ! dispatched=$(gh api --method POST -H "X-GitHub-Api-Version: 2026-03-10" "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/dispatches" -f ref=2.x -f "inputs[mode]=deep" -f "inputs[sha]=${head}" --jq \'.workflow_run_id // empty\'); then'],
       `${job} dispatches only a deep run of the head`)
@@ -454,8 +463,9 @@ test('a decision reads its run id from the dispatch, confirms it once, and never
 test('a decision fails loudly when the dispatch gives no run id or its run cannot be confirmed', t => {
   const script = stepScript(jobBlock(workflow('shaders-2x'), 'deep-kick'), 'Dispatch a deep run unless one is waiting or running')
   const head = 'c'.repeat(40)
+  // The run is still bare-named ("Shaders 2.x") when the decision reads it.
   const confirmed = runDispatchScript(t, script, { head })
-  assert.equal(confirmed.status, 0, confirmed.why)
+  assert.equal(confirmed.status, 0, `a just-created run with the bare title passes: ${confirmed.why}`)
   assert.match(confirmed.stdout, /Dispatched a deep run for c{40}: run 900\./)
   const refused = runDispatchScript(t, script, { head, env: { STUB_DISPATCH: 'fail' } })
   assert.equal(refused.status, 1, refused.why)
@@ -463,7 +473,9 @@ test('a decision fails loudly when the dispatch gives no run id or its run canno
   for (const [name, env, error] of [
     ['no run id', { STUB_RUN_ID: 'none' }, /::error::The dispatch of a deep run for c{40} returned no workflow_run_id\./],
     ['an unreadable run', { STUB_CONFIRM: 'fail' }, /::error::Deep run 900 for c{40} could not be read\./],
-    ['a run for another commit', { STUB_TITLE: `Shaders 2.x deep @ ${'d'.repeat(40)}` }, /::error::Run 900 is 'workflow_dispatch Shaders 2\.x deep @ d{40}', not the deep run dispatched for c{40}\./],
+    ['a run on another branch', { STUB_RUN: 'workflow_dispatch main .github/workflows/shaders-2x.yml' }, /::error::Run 900 is 'workflow_dispatch main \.github\/workflows\/shaders-2x\.yml', not a 2\.x dispatch of shaders-2x\.yml\./],
+    ['a run of another workflow', { STUB_RUN: 'workflow_dispatch 2.x .github/workflows/js.yml' }, /::error::Run 900 is 'workflow_dispatch 2\.x \.github\/workflows\/js\.yml', not a 2\.x dispatch of shaders-2x\.yml\./],
+    ['a run of another event', { STUB_RUN: 'push 2.x .github/workflows/shaders-2x.yml' }, /::error::Run 900 is 'push 2\.x \.github\/workflows\/shaders-2x\.yml', not a 2\.x dispatch of shaders-2x\.yml\./],
   ]) {
     const failed = runDispatchScript(t, script, { head, env })
     assert.equal(failed.status, 1, `${name}: ${failed.why}`)
