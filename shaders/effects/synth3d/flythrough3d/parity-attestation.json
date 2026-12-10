@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth3d/flythrough3d",
-  "sourceHash": "3e405788b85a45c03f58bdc52942203dec62dec27d639b55fd44bf16ed734648",
+  "sourceHash": "ec536d83c5583ebff7ae29e2cf147d72fa7724e80b0fb7100266abfd67c8313b",
   "caseHash": "b76693cac2cdc17168e5893ac8831c169cd5fa416c6a2e41d5c63573cf32af00",
   "resolution": [
     64,

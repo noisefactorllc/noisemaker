@@ -338,44 +338,47 @@ const DEPTH_TEXTURE_CACHE_LIMIT = 4
  */
 function stripWgslComments(source) {
     if (!source) return ''
-    let stripped = ''
-    let blockDepth = 0
 
-    for (let i = 0; i < source.length;) {
-        const char = source[i]
-        const next = source[i + 1]
-
-        if (blockDepth > 0) {
-            if (char === '/' && next === '*') {
-                stripped += '  '
-                blockDepth++
-                i += 2
-            } else if (char === '*' && next === '/') {
-                stripped += '  '
-                blockDepth--
-                i += 2
-            } else {
-                stripped += char === '\n' ? '\n' : ' '
-                i++
-            }
-        } else if (char === '/' && next === '/') {
-            stripped += '  '
-            i += 2
-            while (i < source.length && source[i] !== '\n') {
-                stripped += ' '
-                i++
-            }
-        } else if (char === '/' && next === '*') {
-            stripped += '  '
-            blockDepth = 1
-            i += 2
-        } else {
-            stripped += char
-            i++
+    const parts = []
+    let cursor = 0
+    let slash = source.indexOf('/')
+    while (slash !== -1) {
+        const marker = source[slash + 1]
+        if (marker !== '/' && marker !== '*') {
+            slash = source.indexOf('/', slash + 1)
+            continue
         }
+
+        parts.push(source.slice(cursor, slash))
+        let end = slash + 2
+        if (marker === '/') {
+            const newline = source.indexOf('\n', end)
+            end = newline === -1 ? source.length : newline
+            parts.push(' '.repeat(end - slash))
+        } else {
+            let depth = 1
+            while (depth > 0 && end < source.length) {
+                const char = source[end]
+                const next = source[end + 1]
+                if (char === '/' && next === '*') {
+                    depth++
+                    end += 2
+                } else if (char === '*' && next === '/') {
+                    depth--
+                    end += 2
+                } else {
+                    end++
+                }
+            }
+            parts.push(source.slice(slash, end).replace(/[^\n]+/g, line => ' '.repeat(line.length)))
+        }
+        cursor = end
+        slash = source.indexOf('/', cursor)
     }
 
-    return stripped
+    if (cursor === 0) return source
+    parts.push(source.slice(cursor))
+    return parts.join('')
 }
 
 function escapeRegExp(text) {
