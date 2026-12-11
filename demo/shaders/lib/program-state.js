@@ -10,6 +10,7 @@
 import { Emitter } from './emitter.js'
 import { expandPalette } from '../../../shaders/src/runtime/palette-expansion.js'
 import { writeUniformAliases } from '../../../shaders/src/runtime/uniform-aliases.js'
+import { isRuntimeIntegerFunction } from '../../../shaders/src/runtime/pipeline.js'
 import { extractEffectsFromDsl } from './dsl-utils.js'
 import { compile, unparse, formatValue } from '../../../shaders/src/lang/index.js'
 import { bindingOf, compiledRecompileKey, pinParameter, setProgramSeed, unpinParameter } from '../../../shaders/src/lang/seeding.js'
@@ -1349,6 +1350,7 @@ export class ProgramState extends Emitter {
                     }
 
                     const spec = effectDef?.globals?.[paramName]
+                    if (isRuntimeIntegerFunction(value, spec, pipeline.graph)) continue
                     const uniformName = spec?.uniform || paramName
 
                     // Convert value for uniform if renderer has the method

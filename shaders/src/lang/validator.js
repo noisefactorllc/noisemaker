@@ -3198,7 +3198,14 @@ export function validate(ast, options = {}) {
                             }
                         } else if (node && node.type === 'Func') {
                             try {
-                                const fn = new Function('state', `with(state){ return ${node.src}; }`)
+                                const body = `with(state){ return ${node.src}; }`
+                                let fn
+                                if (def.type === 'int') {
+                                    const evaluate = new Function('state', 'seed', body)
+                                    fn = (state) => evaluate(state, callSeed)
+                                } else {
+                                    fn = new Function('state', body)
+                                }
                                 // _ast keeps the source text for the unparser.
                                 value = {fn, min:def.min, max:def.max, _ast: node}
                             } catch {
@@ -3238,7 +3245,10 @@ export function validate(ast, options = {}) {
                             }
                         } else if (node && node.type === 'Ident' && stateValues.has(node.name) && !isOwnChoice(def, node.name)) {
                             const key = node.name
-                            value = {fn: (state) => state[key], min:def.min, max:def.max, _ast: node}
+                            const fn = def.type === 'int' && key === 'seed'
+                                ? (state) => state.seed ?? callSeed
+                                : (state) => state[key]
+                            value = {fn, min:def.min, max:def.max, _ast: node}
                         } else if (node && node.type === 'Ident' && def.enum) {
                             // Try to resolve bare identifier as enum value within the param's enum path
                             const prefix = normalizeMemberPath(def.enum)

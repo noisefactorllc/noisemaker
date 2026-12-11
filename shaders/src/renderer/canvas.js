@@ -28,6 +28,7 @@ import { registerParamAliases } from '../lang/paramAliases.js'
 import { registerEffectAlias } from '../lang/effectAliases.js'
 import { registerStarterOps, validate } from '../lang/validator.js'
 import { createRuntime, compileGraph, compileGraphFor, swapGraph } from '../runtime/compiler.js'
+import { isRuntimeIntegerFunction } from '../runtime/pipeline.js'
 import { WebGPUBackend } from '../runtime/backends/webgpu.js'
 import { resolveSoftwareRendering } from './software-rendering.js'
 import { registerEffect, getEffect, unregisterEffect } from '../runtime/registry.js'
@@ -4488,7 +4489,8 @@ export class CanvasRenderer {
                 continue
             }
 
-            if (isAutomationControlled(currentValue)) continue
+            if (isAutomationControlled(currentValue) ||
+                isRuntimeIntegerFunction(currentValue, spec, this._pipeline.graph)) continue
 
             const converted = this.convertParameterForUniform(currentValue, spec)
 
@@ -4589,6 +4591,7 @@ export class CanvasRenderer {
 
                 const spec = Object.hasOwn(effectDef.globals, paramName) ? effectDef.globals[paramName] : null
                 if (!spec || spec.type === 'surface') continue
+                if (isRuntimeIntegerFunction(value, spec, this._pipeline.graph)) continue
 
                 const uniformName = spec.uniform || paramName
 

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/hatch",
-  "sourceHash": "51e90ada946a575db219d0e9c9b3ddb534a7f479a1f02686a36e2535ae5632ec",
+  "sourceHash": "545acc8589b557e637f27dbce2eb15466dc4798c3735569b1806a56cfb401ab7",
   "caseHash": "db5d9bf192326778858899ce3fa3ef94921243ae717d8d53a3898346451f845e",
   "resolution": [
     64,

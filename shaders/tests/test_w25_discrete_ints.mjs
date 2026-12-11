@@ -117,6 +117,10 @@ test('coerceDiscreteInt enforces binary64 rounding, exact f32 integer bounds, cl
         assert.equal(res.ok, false, `expected rejection for ${bad}`)
     }
 
+    assert.equal(coerceDiscreteInt(-DISCRETE_INT_LIMIT, { min: -10 }, true).value, -10)
+    assert.equal(coerceDiscreteInt(DISCRETE_INT_LIMIT, {}, true).ok, false)
+    assert.equal(coerceDiscreteInt(Infinity, { max: 10 }, true).ok, false)
+
     // Null / non-object bounds normalize to {} without throwing TypeError.
     assert.deepEqual(coerceDiscreteInt(1, null), { ok: true, rounded: 1, value: 1, outOfRange: false })
     assert.deepEqual(coerceDiscreteInt(2.6, 'bad-bounds'), { ok: true, rounded: 3, value: 3, outOfRange: false })
@@ -318,6 +322,39 @@ test('expander uniformSpecs and pipeline resolveUniformValue round osc(), midi()
     assert.equal(Number.isInteger(audioVal), true)
     assert.ok(audioVal >= 0 && audioVal <= 1000)
 })
+
+for (const [expression, first, next] of [
+    ['frame', 3, 10],
+    ['() => frame + 0.5', 4, 10],
+    ['seed', 5, 5],
+    ['() => seed + 1', 6, 6],
+]) {
+    test(`stored integer ${expression} resolves with the authored state`, () => {
+        const dsl = `search synth, filter\nseed 5\nsolid().seamless(repeat: ${expression}).write(o0)\nrender(o0)`
+        const compiled = compile(dsl)
+        assert.deepEqual(compiled.diagnostics, [])
+        const graph = expand(compiled)
+        const pipeline = new Pipeline(graph, null)
+        pipeline.globalUniforms.frame = 3
+        const pass = graph.passes.find(pass => pass.effectFunc === 'seamless')
+        const authored = pass.uniforms.repeat
+
+        const host = new CanvasRenderer()
+        host._currentDsl = dsl
+        host._pipeline = pipeline
+        const state = new ProgramState({ renderer: host })
+        state.fromDsl(dsl)
+        host.applyStepParameterValues(state.getAllStepValues())
+
+        assert.equal(pipeline.resolvePassUniforms(pass, 0).uniforms.repeat, first)
+        pipeline.globalUniforms.frame = DISCRETE_INT_LIMIT
+        assert.equal(pipeline.resolvePassUniforms(pass, 0).uniforms.repeat, next)
+        assert.equal(pass.uniforms.repeat, authored)
+        assert.throws(() => host.applyStepParameterValues({
+            [`step_${pass.stepIndex}`]: { repeat: DISCRETE_INT_LIMIT },
+        }), RangeError)
+    })
+}
 
 test('CanvasRenderer.convertParameterForUniform and backend integer uploads round consistently and reject invalid values', () => {
     const spec = { type: 'int', min: -10, max: 10, default: 2 }

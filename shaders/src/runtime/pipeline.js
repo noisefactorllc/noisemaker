@@ -269,6 +269,10 @@ function isAutomationValue(value) {
          value._ast?.type === 'Oscillator' || value._ast?.type === 'Midi' || value._ast?.type === 'Audio')
 }
 
+export function isRuntimeIntegerFunction(value, spec, graph) {
+    return spec?.type === 'int' && typeof value?.fn === 'function' && !isLegacy1xEdition(graph)
+}
+
 // A vector whose components include a binding, such as vec3(0, osc(), 0).
 function isBoundVector(value) {
     return Array.isArray(value) && value.some(isAutomationValue)
@@ -4257,16 +4261,18 @@ export class Pipeline {
                 ? evaluateAutomation(component, time, componentRange(paramSpec, index), this.externalState)
                 : component)
         }
-        if (!isAutomationValue(value)) return value
+        const isFrameFunction = isRuntimeIntegerFunction(value, paramSpec, this.graph)
+        if (!isFrameFunction && !isAutomationValue(value)) return value
         // `time` is already normalized 0..1 by CanvasRenderer. Recursive
         // evaluation uses the same absolute time, so seeking and export remain
         // independent of frame order.
-        const resolved = evaluateAutomation(value, time, paramSpec, this.externalState)
+        const resolved = isFrameFunction ? value.fn(this.globalUniforms)
+            : evaluateAutomation(value, time, paramSpec, this.externalState)
         if (paramSpec?.type === 'int') {
             if (isLegacy1xEdition(this.graph)) {
                 return paramSpec.legacyRound ? Math.round(resolved) : resolved
             }
-            const coerced = coerceDiscreteInt(resolved, { min: paramSpec.min, max: paramSpec.max })
+            const coerced = coerceDiscreteInt(resolved, { min: paramSpec.min, max: paramSpec.max }, isFrameFunction)
             if (!coerced.ok) {
                 throw new RangeError(`Automation value for integer parameter must be finite and within |round(value)| < 2^24 (got ${resolved})`)
             }

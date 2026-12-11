@@ -2,10 +2,9 @@
  * Exact integer admission and coercion for `type: "int"` parameters.
  *
  * Values transported through 32-bit floats stay exact only while |n| < 2^24.
- * Non-finite inputs and values whose raw or binary64-rounded magnitude reaches
- * 2^24 are rejected rather than silently clamped. Valid values round via
- * binary64 `Math.round` (ties toward +Infinity), clamp to declared `[min, max]`,
- * and canonicalize `-0` to `+0`.
+ * Authored numeric inputs are checked before clamping. Evaluated frame values
+ * are checked after rounding and clamping because only the result is uploaded.
+ * Both paths use binary64 `Math.round` and canonicalize `-0` to `+0`.
  */
 
 export const DISCRETE_INT_LIMIT = 2 ** 24
@@ -30,20 +29,19 @@ export function isValidDiscreteIntBound(value) {
  * @param {object} [bounds]
  * @param {number} [bounds.min]
  * @param {number} [bounds.max]
+ * @param {boolean} [validateClampedResult] - Check transport precision after applying the bounds.
  * @returns {{ ok: true, rounded: number, value: number, outOfRange: boolean } | { ok: false, reason: 'non-finite' | 'out-of-precision' }}
  */
-export function coerceDiscreteInt(raw, bounds = {}) {
+export function coerceDiscreteInt(raw, bounds = {}, validateClampedResult = false) {
     const safeBounds = bounds && typeof bounds === 'object' ? bounds : {}
     const min = Object.hasOwn(safeBounds, 'min') ? safeBounds.min : undefined
     const max = Object.hasOwn(safeBounds, 'max') ? safeBounds.max : undefined
     if (typeof raw !== 'number' || !Number.isFinite(raw)) {
         return { ok: false, reason: 'non-finite' }
     }
-    if (Math.abs(raw) >= DISCRETE_INT_LIMIT) {
-        return { ok: false, reason: 'out-of-precision' }
-    }
     let rounded = Math.round(raw)
-    if (Math.abs(rounded) >= DISCRETE_INT_LIMIT) {
+    if (!validateClampedResult &&
+        (Math.abs(raw) >= DISCRETE_INT_LIMIT || Math.abs(rounded) >= DISCRETE_INT_LIMIT)) {
         return { ok: false, reason: 'out-of-precision' }
     }
     if (rounded === 0) rounded = 0
@@ -51,6 +49,9 @@ export function coerceDiscreteInt(raw, bounds = {}) {
     let clamped = rounded
     if (isValidDiscreteIntBound(min) && clamped < min) clamped = min
     if (isValidDiscreteIntBound(max) && clamped > max) clamped = max
+    if (Math.abs(clamped) >= DISCRETE_INT_LIMIT) {
+        return { ok: false, reason: 'out-of-precision' }
+    }
     if (clamped === 0) clamped = 0
 
     return {
