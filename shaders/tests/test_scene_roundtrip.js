@@ -271,6 +271,17 @@ test('formatted numbers reparse to the same value', () => {
     }
 })
 
+test('a negative zero literal keeps its sign through the round-trip', () => {
+    const src = 'search synth\nscene(camera(fov: 60, pos: [-0, 0, 0])).write(o0)\nrender(o0)'
+    const out = assertStable(src, 'negative zero')
+    const emitted = /pos: \[([^,\]]+),/.exec(out)
+    assert.ok(emitted, `no pos vector in:\n${out}`)
+    assert.ok(Object.is(parseFloat(emitted[1]), -0), `negative zero became '${emitted[1]}':\n${out}`)
+    assert.ok(Object.is(compileScene(compile(src)).camera.position[0], -0), 'the source pins negative zero')
+    assert.ok(Object.is(compileScene(compile(out)).camera.position[0], -0),
+        'the reparsed camera position keeps negative zero')
+})
+
 test('scene numbers keep full precision through compile, unparse, compile', () => {
     const src = `search synth
 scene(

@@ -253,7 +253,11 @@ export function validate(ast) {
     }
 
     function clone(node) {
-        return node && typeof node === 'object' ? JSON.parse(JSON.stringify(node)) : node
+        if (!node || typeof node !== 'object') return node
+        if (Array.isArray(node)) return node.map(clone)
+        const copy = {}
+        for (const [key, value] of Object.entries(node)) copy[key] = clone(value)
+        return copy
     }
 
     function canResolveOpName(name) {

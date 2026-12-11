@@ -317,6 +317,7 @@ function formatLosslessNumber(value) {
     if (Number.isNaN(value)) return '0 / 0'
     if (value === Infinity) return '1 / 0'
     if (value === -Infinity) return '-1 / 0'
+    if (Object.is(value, -0)) return '-0'
     const text = String(value)
     if (!/[eE]/.test(text)) return text
 
