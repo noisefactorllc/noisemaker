@@ -212,41 +212,15 @@ function formatSceneAst(node, indent = null) {
     }
 }
 
-/** Shortest representation that reparses to the same number. */
-function formatNumber(value) {
-    if (!Number.isFinite(value)) return '0'
-    const shortest = Number.isInteger(value) ? value : parseFloat(value.toPrecision(10))
-    return toPlainDecimal(shortest)
-}
-
 /**
- * Expand exponent notation into plain decimal digits.
+ * Format an AST number node for scene source.
  *
- * String() switches to exponent form outside [1e-6, 1e21), and the number
- * lexer reads only `digits[.digits]` — so `1e-7` and `1e+21` round-tripped
- * into source that does not parse at all. The expansion is exact: it only
- * moves the decimal point, so the text still reparses to the same value.
+ * The scene AST travels the same compile -> unparse -> compile path as every
+ * other emitted value, so it must use the same lossless form: rounding to ten
+ * significant digits changed `Math.PI` into 3.141592654 on the first save.
  */
-function toPlainDecimal(value) {
-    const text = String(value)
-    if (!/[eE]/.test(text)) return text
-    const negative = text.startsWith('-')
-    const [mantissa, exponentText] = (negative ? text.slice(1) : text).split(/[eE]/)
-    const exponent = Number(exponentText)
-    const [intPart, fracPart = ''] = mantissa.split('.')
-    const digits = intPart + fracPart
-    // Where the decimal point lands inside `digits` once the exponent applies.
-    const point = intPart.length + exponent
-    let out
-    if (point <= 0) {
-        out = `0.${'0'.repeat(-point)}${digits}`
-    } else if (point >= digits.length) {
-        out = digits + '0'.repeat(point - digits.length)
-    } else {
-        out = `${digits.slice(0, point)}.${digits.slice(point)}`
-    }
-    if (out.includes('.')) out = out.replace(/0+$/, '').replace(/\.$/, '')
-    return negative ? `-${out}` : out
+function formatNumber(value) {
+    return formatLosslessNumber(value)
 }
 
 /** Format an [r,g,b,a] colour back to a #RRGGBB / #RRGGBBAA literal. */
