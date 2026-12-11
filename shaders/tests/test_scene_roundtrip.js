@@ -271,13 +271,6 @@ test('formatted numbers reparse to the same value', () => {
     }
 })
 
-// ---------------------------------------------------------------------------
-// Every digit of a scene literal must survive the round-trip.
-//
-// formatNumber rounded to ten significant digits, so a scene camera position
-// of Math.PI came back as 3.141592654 and moved the camera on the first save.
-// ---------------------------------------------------------------------------
-
 test('scene numbers keep full precision through compile, unparse, compile', () => {
     const src = `search synth
 scene(

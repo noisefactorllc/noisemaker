@@ -212,13 +212,7 @@ function formatSceneAst(node, indent = null) {
     }
 }
 
-/**
- * Format an AST number node for scene source.
- *
- * The scene AST travels the same compile -> unparse -> compile path as every
- * other emitted value, so it must use the same lossless form: rounding to ten
- * significant digits changed `Math.PI` into 3.141592654 on the first save.
- */
+/** Shortest representation that reparses to the same number. */
 function formatNumber(value) {
     return formatLosslessNumber(value)
 }
