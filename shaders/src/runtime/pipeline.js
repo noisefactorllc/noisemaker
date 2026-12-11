@@ -4250,9 +4250,10 @@ export class Pipeline {
      * @param {any} value - The uniform value (may be an automation config)
      * @param {number} time - Current time in seconds
      * @param {Object} [paramSpec] - Consumer parameter range { min, max }
+     * @param {boolean} [resolveFrameFunction] - Whether the value can change without reallocating textures
      * @returns {any} The resolved value
      */
-    resolveUniformValue(value, time, paramSpec) {
+    resolveUniformValue(value, time, paramSpec, resolveFrameFunction = true) {
         if (isBoundVector(value)) {
             // Each bound component selects within its own component's range;
             // number components pass through. A new array each frame: the
@@ -4261,7 +4262,7 @@ export class Pipeline {
                 ? evaluateAutomation(component, time, componentRange(paramSpec, index), this.externalState)
                 : component)
         }
-        const isFrameFunction = isRuntimeIntegerFunction(value, paramSpec, this.graph)
+        const isFrameFunction = resolveFrameFunction && isRuntimeIntegerFunction(value, paramSpec, this.graph)
         if (!isFrameFunction && !isAutomationValue(value)) return value
         // `time` is already normalized 0..1 by CanvasRenderer. Recursive
         // evaluation uses the same absolute time, so seeking and export remain
@@ -4303,7 +4304,13 @@ export class Pipeline {
         for (const name in pass.uniforms) {
             const value = pass.uniforms[name]
             const spec = pass.uniformSpecs?.[name]
-            const resolved = this.resolveUniformValue(value, time, spec)
+            // Texture sizing uses scoped defaults at allocation. Evaluating a
+            // sizing function here would give passes a size the texture does
+            // not have, including downstream passes that inherit the size.
+            const sizesTexture = (pass.scopedParams && Object.hasOwn(pass.scopedParams, name)) ||
+                (name === 'stateSize' && pass.inheritsStateSize) ||
+                (name === 'volumeSize' && pass.inheritsVolumeSize)
+            const resolved = this.resolveUniformValue(value, time, spec, !sizesTexture)
             resolvedUniforms[name] = resolved
             if (resolved !== value) {
                 hasOscillators = true

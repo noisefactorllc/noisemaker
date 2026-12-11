@@ -24,10 +24,14 @@ import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import solidEffect from '../effects/synth/solid/definition.js'
+import perlinEffect from '../effects/synth/perlin/definition.js'
+import noiseEffect from '../effects/synth/noise/definition.js'
 import seamlessEffect from '../effects/filter/seamless/definition.js'
 import tileEffect from '../effects/filter/tile/definition.js'
 import tetraCosineEffect from '../effects/filter/tetraCosine/definition.js'
 import lifeEffect from '../effects/points/life/definition.js'
+import physarumEffect from '../effects/points/physarum/definition.js'
+import pointsEmitEffect from '../effects/render/pointsEmit/definition.js'
 import pointsRenderEffect from '../effects/render/pointsRender/definition.js'
 import {
     APPROVED_DISCRETE_INT_PARAMS,
@@ -41,10 +45,14 @@ async function registerCatalogFixtureEffects() {
     const renderer = new CanvasRenderer()
     for (const [id, Def] of [
         ['synth/solid', solidEffect],
+        ['synth/perlin', perlinEffect],
+        ['synth/noise', noiseEffect],
         ['filter/seamless', seamlessEffect],
         ['filter/tile', tileEffect],
         ['filter/tetraCosine', tetraCosineEffect],
         ['points/life', lifeEffect],
+        ['points/physarum', physarumEffect],
+        ['render/pointsEmit', pointsEmitEffect],
         ['render/pointsRender', pointsRenderEffect],
     ]) {
         const instance = typeof Def === 'function' ? new Def() : Def
@@ -355,6 +363,23 @@ for (const [expression, first, next] of [
         }), RangeError)
     })
 }
+
+test('an authored allocation dimension remains scoped to the particle textures', () => {
+    const dsl = fs.readFileSync(path.join(REPO_ROOT, 'shaders/tests/fixtures/camera/framing-corpus/98aa54a00f8e7aba.dsl'), 'utf8')
+    const compiled = compile(dsl)
+    assert.deepEqual(compiled.diagnostics, [])
+    const graph = expand(compiled)
+    const pipeline = new Pipeline(graph, null)
+    const emitter = graph.passes.find(pass => pass.effectFunc === 'pointsEmit')
+    const consumers = graph.passes.filter(pass => pass.inheritsStateSize && pass.effectFunc === 'pointsRender')
+    const authored = emitter.uniforms.stateSize
+    assert.equal(authored._ast.src, '128')
+    assert.ok(consumers.length > 0)
+
+    for (const pass of [emitter, ...consumers]) {
+        assert.equal(pipeline.resolvePassUniforms(pass, 0).uniforms.stateSize, authored, pass.program)
+    }
+})
 
 test('CanvasRenderer.convertParameterForUniform and backend integer uploads round consistently and reject invalid values', () => {
     const spec = { type: 'int', min: -10, max: 10, default: 2 }
