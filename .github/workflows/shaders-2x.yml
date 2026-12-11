@@ -589,7 +589,7 @@ jobs:
         fi
         head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/2.x | cut -f1)
         # The dispatch returns its run's id, so the decision holds its group
-        # until the run exists, with one confirming read and no polling.
+        # until the new run can be read and confirmed.
         if ! dispatched=$(gh api --method POST -H "X-GitHub-Api-Version: 2026-03-10" "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/dispatches" -f ref=2.x -f "inputs[mode]=deep" -f "inputs[sha]=${head}" --jq '.workflow_run_id // empty'); then
           echo "::error::The dispatch of a deep run for ${head} failed."
           exit 1
@@ -602,10 +602,16 @@ jobs:
         # fills in its run-name, so the read confirms only what is set when
         # the run is created. The dispatch call binds the SHA, and the run's
         # named-sha job checks it.
-        if ! run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${dispatched}" --jq '"\(.event) \(.head_branch) \(.path | split("@")[0])"'); then
-          echo "::error::Deep run ${dispatched} for ${head} could not be read."
-          exit 1
-        fi
+        for attempt in 1 2 3 4 5; do
+          if run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${dispatched}" --jq '"\(.event) \(.head_branch) \(.path | split("@")[0])"'); then
+            break
+          fi
+          if [ "$attempt" -eq 5 ]; then
+            echo "::error::Deep run ${dispatched} for ${head} could not be read."
+            exit 1
+          fi
+          sleep 15
+        done
         if [ "$run" != "workflow_dispatch 2.x .github/workflows/shaders-2x.yml" ]; then
           echo "::error::Run ${dispatched} is '${run}', not a 2.x dispatch of shaders-2x.yml."
           exit 1
@@ -694,7 +700,7 @@ jobs:
           exit 0
         fi
         # The dispatch returns its run's id, so the decision holds its group
-        # until the run exists, with one confirming read and no polling.
+        # until the new run can be read and confirmed.
         if ! dispatched=$(gh api --method POST -H "X-GitHub-Api-Version: 2026-03-10" "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/dispatches" -f ref=2.x -f "inputs[mode]=deep" -f "inputs[sha]=${head}" --jq '.workflow_run_id // empty'); then
           echo "::error::The dispatch of a deep run for ${head} failed."
           exit 1
@@ -707,10 +713,16 @@ jobs:
         # fills in its run-name, so the read confirms only what is set when
         # the run is created. The dispatch call binds the SHA, and the run's
         # named-sha job checks it.
-        if ! run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${dispatched}" --jq '"\(.event) \(.head_branch) \(.path | split("@")[0])"'); then
-          echo "::error::Deep run ${dispatched} for ${head} could not be read."
-          exit 1
-        fi
+        for attempt in 1 2 3 4 5; do
+          if run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${dispatched}" --jq '"\(.event) \(.head_branch) \(.path | split("@")[0])"'); then
+            break
+          fi
+          if [ "$attempt" -eq 5 ]; then
+            echo "::error::Deep run ${dispatched} for ${head} could not be read."
+            exit 1
+          fi
+          sleep 15
+        done
         if [ "$run" != "workflow_dispatch 2.x .github/workflows/shaders-2x.yml" ]; then
           echo "::error::Run ${dispatched} is '${run}', not a 2.x dispatch of shaders-2x.yml."
           exit 1
