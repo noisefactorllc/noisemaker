@@ -13,7 +13,7 @@ and WebGPU backends and must not be cited as evidence for an external port.
 
 Source snapshots used for this contract:
 
-- Noisemaker: `b018cf5742acd8a2ec487c0bcfe264e4086359d8`.
+- Noisemaker: `70f83c893c80ce800b952e168acddff8469688fe`.
 - Shade MCP: `5fdbd18368002545dbaea41950f97b1b65e7752c`.
 - Shade MCP protocol: server name `shade-mcp`, server version `0.7.1`. Its
   lockfile pins `@modelcontextprotocol/sdk` 1.32.2; the `npx` install below
@@ -23,12 +23,16 @@ Source snapshots used for this contract:
   echoes the version the client requests, and answers `2025-11-25` to any
   other request; 24 tools are returned by `tools/list`.
 - The repository config runs the Shade MCP server through `npx -y` from an
-  immutable package pin, which is release v0.7.1; tag `v0.7.1` resolves to
-  the Shade MCP snapshot
-  above. The vendored harness is the independent delivery path: release
-  v0.7.3 is delivered to `vendor/shade-mcp/` (tag `v0.7.3` resolves to
-  `12626d903aa6a3b4b9579a800583701718894574`). The delivered v0.7.3 delta
-  against v0.7.1 is two source changes. The version 2 package reader's
+  immutable package pin, which is release v0.7.1 at commit
+  `5fdbd18368002545dbaea41950f97b1b65e7752c`. Every statement about the
+  configured server (its version `0.7.1`, its 24 tools, and the validation
+  transcript below) describes that commit and no other. The vendored harness
+  is the independent delivery path: release v0.7.3 is delivered to
+  `vendor/shade-mcp/` (tag `v0.7.3` resolves to
+  `12626d903aa6a3b4b9579a800583701718894574`). The v0.7.3 delta against
+  v0.7.1 is two source changes, and both statements below describe that tag
+  target commit. The version 2
+  package reader's
   field list (v0.7.2) now also preserves `outputTex`, `outputXyz`,
   `outputVel`, and `outputRgba` in the `EffectDefinition` that
   `formats/index.js`, `formats/types.d.ts`, and the harness build, with
@@ -40,6 +44,16 @@ Source snapshots used for this contract:
   repository's backends declare no `readbackOrder`, so this changes no
   behavior through this repository's viewer. `ai/` stays byte-identical
   across all three releases. The pinned v0.7.1 server is unchanged.
+  Past the v0.7.3 tag target, the audited Shade MCP source at `5c392d0`
+  changes `src/knowledge/dsl-knowledge.ts`: the `S005` row and the `STARTER`
+  rule now describe 2.x inline starters, and the 1.x rule that a starter
+  must be first stays. It also adds an inline-starter smoke script and its
+  unit tests, sets `package.json` to version 0.7.4 with its lockfile and no
+  tag or release, and raises the `playwright`, `vitest` and `@types/node`
+  dependency ranges. The vendored delivery holds no knowledge files, and this
+  repository's DSL still reports a starter in a non-head position as `S005`,
+  so the pinned server's rule stays correct here and that source delta needs
+  no new release or pin move.
 
 Primary source roots:
 
@@ -246,7 +260,7 @@ where a lexer-produced token is available.
 
 These are new features that exist to seed the Noisemaker 2.x feature set. Node names, keywords, defaults, argument shapes, and rendered output may all change without a deprecation period. There is no flag to turn them on.
 
-- **The scene vocabulary** (`scene`): `scene()` adds a third dimension to the Polymorphic DSL. A scene program describes a camera, lights, and a hierarchy of meshes and volumes with PBR materials. Current limits: One `scene()` per program, one `environment()`. Primitives only; no loaded models inside `scene()`. The camera cannot be animated from the DSL; a light's position and direction cannot either. A program re-emitted from its parsed form comes back with the whole `scene()` on one line and its interior comments removed. [Documentation](https://docs.noisemaker.graphics/shaders/scene/)
+- **The scene vocabulary** (`scene`): `scene()` adds a third dimension to the Polymorphic DSL. A scene program describes a camera, lights, and a hierarchy of meshes and volumes with PBR materials. Current limits: One `scene()` per program, one `environment()`. Primitives only; no loaded models inside `scene()`. The camera cannot be animated from the DSL; a light's position and direction cannot either. A program re-emitted from its parsed form comes back with the keyword settings of `scene()` and `group()` first, then one child call per line, keeps each child's own method chain inline, breaks a statement before each later step, and drops its interior comments. [Documentation](https://docs.noisemaker.graphics/shaders/scene/)
 - **The deferred renderer** (`scene.deferred`): The renderer that draws `scene()` programs. It fills a G-buffer from the mesh hierarchy, lights it once in screen space with a Cook-Torrance BRDF, adds ambient occlusion and reflections, tonemaps, and presents into a texture the 2D pipeline then treats as an ordinary source. Current limits: One `reflector()` per scene. No cast shadows. [Documentation](https://docs.noisemaker.graphics/shaders/deferred-rendering/)
 - **Volume nodes** (`scene.volume`): `volume()` places a density volume in the scene graph. Its positional argument is one of the pipeline's eight volume surfaces, so a 3D program that fills an atlas with `write3d()` becomes a node beside the meshes rather than a separate fullscreen marcher with its own camera and lights. Current limits: `volume()` samples a fixed 64-cube atlas. [Documentation](https://docs.noisemaker.graphics/shaders/scene/#shader-scene-volumes)
 - **External inputs in scenes** (`scene.inputs`): Transform components and light intensity accept `midi()` for a MIDI channel and `audio()` for a frequency band, in place of numbers. Current limits: Descriptors on `pos`, `scale` and `intensity` produce `0..1`. [Documentation](https://docs.noisemaker.graphics/shaders/scene/#shader-scene-animation)
@@ -5310,7 +5324,11 @@ program expansion.
 <!-- WORKED:MCP-REQUESTS -->
 
 One configured-pin session returned server `shade-mcp` version `0.7.1` and
-listed 24 tools. The worked calls ran in that session, none returning MCP
+listed 24 tools. The session ran at the pinned release v0.7.1 (commit
+`5fdbd18368002545dbaea41950f97b1b65e7752c`), so its version and tool list
+describe that commit; the vendored harness statements earlier in this contract
+describe release v0.7.3 (commit `12626d9`). The worked calls ran in that
+session, none returning MCP
 `isError`; the passthrough call returned the expected domain status `skipped`
 (`outcome:"skipped"`) because this is a source effect. On hosts where the
 parity verb's browser cannot obtain a WebGPU adapter, its WebGPU leg fails

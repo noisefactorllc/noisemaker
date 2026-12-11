@@ -3,6 +3,7 @@
     "title": "The scene vocabulary",
     "does": "`scene()` adds a third dimension to the Polymorphic DSL. A scene program describes a camera, lights, and a hierarchy of meshes and volumes with PBR materials.",
     "limits": "One `scene()` per program, one `environment()`. Primitives only; no loaded models inside `scene()`. The camera cannot be animated from the DSL; a light's position and direction cannot either. A program re-emitted from its parsed form comes back with the whole `scene()` on one line and its interior comments removed.",
+    "guideLimits": "One `scene()` per program, one `environment()`. Primitives only; no loaded models inside `scene()`. The camera cannot be animated from the DSL; a light's position and direction cannot either. A program re-emitted from its parsed form comes back with the keyword settings of `scene()` and `group()` first, then one child call per line, keeps each child's own method chain inline, breaks a statement before each later step, and drops its interior comments.",
     "page": {
       "label": "shader-scene",
       "url": "https://docs.noisemaker.graphics/shaders/scene/"

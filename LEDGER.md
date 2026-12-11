@@ -1063,6 +1063,41 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
+  - 2026-12-11 — candidate pair: Noisemaker
+    `70f83c893c80ce800b952e168acddff8469688fe` and Shade MCP
+    `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1); the
+    configured pin stays `5fdbd18` and the vendor delivery stays release
+    v0.7.3 (tag target `12626d9`). Audited drift `b018cf5..70f83c8` is
+    unparser scene-number precision and `-0` preservation, the scene viewer
+    removal, and documentation, CI and dependency commits. The delivery paragraph
+    attributes each configured-server claim to the pinned commit `5fdbd18` and
+    each harness claim to the v0.7.3 tag target `12626d9`. The guide bullets
+    in `llms.txt` and `llms-full.txt` now state the re-emission layout that
+    `unparse(compile(program))` produces at this source (`formatSceneAst` in
+    `shaders/src/lang/unparser.js`), carried by the new `guideLimits` key,
+    which the generator validates against a fixed key set while the site page
+    keeps `limits`. Shade MCP `5c392d0` is past
+    the v0.7.3 tag target: it changes the `S005` and `STARTER` knowledge text
+    for 2.x inline starters, adds an inline-starter smoke script and its unit
+    tests, sets the package to 0.7.4 with its lockfile and no tag, and raises
+    the `playwright`, `vitest` and `@types/node` ranges. The vendored delivery
+    holds no knowledge files and the 1.x starter rule still governs this
+    repository, so no release or pin move is needed. Verified: `npm run lint`
+    (exit 0); unparse probes;
+    the six contract guards (exit 0); Shade `npm run typecheck` and `npm test`
+    (exit 0, all files pass); the real viewer smoke test with `NOISEMAKER` set
+    (WebGL2 render and DSL checks pass, and the two WebGPU checks skip for a
+    missing adapter); the vendored `ai`, `analysis`, `formats` and `harness`
+    subtrees match the v0.7.3 release asset byte for byte; one stdio session
+    at the pin (`shade-mcp` 0.7.1, protocol `2025-06-18`, 24 tools, `ok` for
+    `checkEffectStructure`, `analyzeEffect` and a WebGL2 `synth/noise` render).
+    The WebGPU render leg stays unverified here: the harness refuses a
+    SwiftShader fallback adapter by design, and a WebGPU run of the re-emitted
+    scene program through the pinned server failed with `WebGPU device lost:
+    Device was destroyed`, so the re-emitted scene render is measured on WebGL2
+    only. The vendored subtrees match the release asset by sha256 for every
+    file. Pending: exact-source CI on this commit and a WebGPU observation,
+    which needs a hardware adapter.
   - 2026-12-07 — candidate pair: Noisemaker
     `b018cf5742acd8a2ec487c0bcfe264e4086359d8` and Shade MCP
     `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
