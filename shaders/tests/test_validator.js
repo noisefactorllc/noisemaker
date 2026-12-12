@@ -903,6 +903,15 @@ function objectsIn(value, seen = new Set()) {
     return seen
 }
 
+// The JSON round trip, except that a negative zero keeps its sign.
+function jsonWithNegativeZeros(source) {
+    const copy = JSON.parse(JSON.stringify(source))
+    copy.first.value = -0
+    copy.second.value = -0
+    copy.array[3] = -0
+    return copy
+}
+
 test('eager copies preserve internal references and JSON field normalization with fresh ownership', 'search synth', () => {
     const { clone } = observe('search synth\nscene().write(o0)').observation
     const child = { type: 'Number', value: -0, absent: undefined, nan: NaN, infinity: Infinity }
@@ -912,9 +921,10 @@ test('eager copies preserve internal references and JSON field normalization wit
     const first = clone(source)
     const second = clone(source)
     assert.strictEqual(first.first, first.second)
-    assert.deepEqual(first, JSON.parse(JSON.stringify(source)))
+    assert.deepEqual(first, jsonWithNegativeZeros(source))
     assert.equal(Object.getPrototypeOf(first), Object.prototype)
-    assert.equal(Object.is(first.first.value, -0), false)
+    assert.equal(Object.is(first.first.value, -0), true)
+    assert.equal(Object.is(first.array[3], -0), true)
     assert.equal(Object.hasOwn(first.first, 'heldByLet'), false)
     assert.throws(() => clone({ big: 1n }), TypeError)
     for (const object of objectsIn(first)) {
@@ -923,7 +933,7 @@ test('eager copies preserve internal references and JSON field normalization wit
     }
     first.first.value = 9
     assert.equal(Object.is(source.first.value, -0), true)
-    assert.equal(second.first.value, 0)
+    assert.equal(Object.is(second.first.value, -0), true)
 })
 
 test('non-scene programs keep JSON round-trip eager copies with fresh ownership', 'search synth', () => {
@@ -935,9 +945,10 @@ test('non-scene programs keep JSON round-trip eager copies with fresh ownership'
     const first = clone(source)
     const second = clone(source)
     assert.notStrictEqual(first.first, first.second)
-    assert.deepEqual(first, JSON.parse(JSON.stringify(source)))
+    assert.deepEqual(first, jsonWithNegativeZeros(source))
     assert.equal(Object.getPrototypeOf(first), Object.prototype)
-    assert.equal(Object.is(first.first.value, -0), false)
+    assert.equal(Object.is(first.first.value, -0), true)
+    assert.equal(Object.is(first.array[3], -0), true)
     assert.equal(Object.hasOwn(first.first, 'heldByLet'), false)
     assert.throws(() => clone({ big: 1n }), TypeError)
     for (const object of objectsIn(first)) {
@@ -946,7 +957,7 @@ test('non-scene programs keep JSON round-trip eager copies with fresh ownership'
     }
     first.first.value = 9
     assert.equal(Object.is(source.first.value, -0), true)
-    assert.equal(second.first.value, 0)
+    assert.equal(Object.is(second.first.value, -0), true)
 })
 
 test('resolved scene arrays do not traverse their discarded written elements', 'search synth', () => {

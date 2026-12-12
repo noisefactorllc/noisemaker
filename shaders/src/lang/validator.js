@@ -937,13 +937,14 @@ export function validate(ast, options = {}) {
 
     // Each read owns its entire graph. Repeated references within that value
     // stay repeated references, without expanding them into a copied tree.
-    // AST fields keep the normalization of the former JSON round trip.
+    // AST fields keep the normalization of the former JSON round trip, except
+    // that a negative zero keeps its sign.
     function clone(node) {
         if (!node || typeof node !== 'object') return node
-        if (!sceneProgram) return JSON.parse(JSON.stringify(node))
+        if (!sceneProgram) return withNegativeZeros(node, JSON.parse(JSON.stringify(node)))
         const copies = new Map()
         function copy(value) {
-            if (typeof value === 'number') return Number.isFinite(value) ? value || 0 : null
+            if (typeof value === 'number') return Number.isFinite(value) ? value : null
             if (typeof value === 'bigint') throw new TypeError('Cannot copy a BigInt AST field')
             if (typeof value === 'undefined' || typeof value === 'function' || typeof value === 'symbol') return undefined
             if (!value || typeof value !== 'object') return value
@@ -969,6 +970,23 @@ export function validate(ast, options = {}) {
             return carryComments(value, out)
         }
         return copy(node)
+    }
+
+    // JSON writes a negative zero as 0. Put the sign back wherever the source
+    // held one, so the JSON copy differs from the source in nothing else.
+    function withNegativeZeros(source, copy) {
+        if (!source || typeof source !== 'object' || !copy || typeof copy !== 'object') return copy
+        if (typeof source.toJSON === 'function') return copy
+        for (const key of Object.keys(source)) {
+            if (!Object.hasOwn(copy, key)) continue
+            const value = source[key]
+            if (Object.is(value, -0)) {
+                Object.defineProperty(copy, key, { value: -0, enumerable: true, writable: true, configurable: true })
+            } else {
+                withNegativeZeros(value, copy[key])
+            }
+        }
+        return copy
     }
 
     function canResolveOpName(name) {

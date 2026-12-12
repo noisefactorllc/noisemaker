@@ -271,7 +271,7 @@ test('tiny and huge numbers round-trip as plain decimals', () => {
 })
 
 test('formatted numbers reparse to the same value', () => {
-    for (const literal of ['0.0000001', '1000000000000000000000', '0.000000000123', '1.5', '0']) {
+    for (const literal of ['0.0000001', '1000000000000000000000', '0.000000000123', '1.5', '0', '3.141592653589793', '0.1234567890123']) {
         const src = `search synth\nscene(camera(fov: 60, pos: [0, ${literal}, 0])).write(o0)\nrender(o0)`
         const out = unparse(compile(src))
         const emitted = /pos: \[0, ([^,\]]+),/.exec(out)
@@ -281,6 +281,37 @@ test('formatted numbers reparse to the same value', () => {
         assert.strictEqual(parseFloat(emitted[1]), parseFloat(literal),
             `${literal} reparses to a different value (${emitted[1]})`)
     }
+})
+
+test('a negative zero literal keeps its sign through the round-trip', () => {
+    // The camera must not sit on its default target, so z moves it back.
+    const src = 'search synth\nscene(camera(fov: 60, pos: [-0, 0, 5])).write(o0)\nrender(o0)'
+    const out = assertStable(src, 'negative zero')
+    const emitted = /pos: \[([^,\]]+),/.exec(out)
+    assert.ok(emitted, `no pos vector in:\n${out}`)
+    assert.ok(Object.is(parseFloat(emitted[1]), -0), `negative zero became '${emitted[1]}':\n${out}`)
+    assert.ok(Object.is(compileScene(compile(src)).camera.position[0], -0), 'the source pins negative zero')
+    assert.ok(Object.is(compileScene(compile(out)).camera.position[0], -0),
+        'the reparsed camera position keeps negative zero')
+})
+
+test('scene numbers keep full precision through compile, unparse, compile', () => {
+    const src = `search synth
+scene(
+  camera(fov: 60, pos: [Math.PI, 0.1234567890123, 0]),
+  group(id: "rig", rot: [0, Math.PI, 0], mesh("box"))
+).write(o0)
+render(o0)`
+    const out = assertStable(src, 'precise scene numbers')
+    assert.ok(out.includes('3.141592653589793'), `Math.PI lost precision:\n${out}`)
+    assert.ok(out.includes('0.1234567890123'), `17-digit literal lost precision:\n${out}`)
+
+    const sourceIr = compileScene(compile(src))
+    assert.strictEqual(sourceIr.camera.position[0], Math.PI, 'the source pins Math.PI')
+    assert.deepStrictEqual(
+        compileScene(compile(out)),
+        sourceIr,
+        'the reparsed program compiles to the same scene IR')
 })
 
 // ---------------------------------------------------------------------------

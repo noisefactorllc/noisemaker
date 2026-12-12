@@ -99,7 +99,11 @@ export function featureEntry(file, id, prose) {
         return lines
     }
     const parts = [`- **${entry.title}** (\`${id}\`): ${entry.does}`]
-    if (entry.limits) parts.push(`Current limits: ${entry.limits}`)
+    // The agent guides summarize the limits an agent must plan around, so a
+    // feature may state one guide-specific sentence; the site page keeps the
+    // page prose.
+    const limits = entry.guideLimits ?? entry.limits
+    if (limits) parts.push(`Current limits: ${limits}`)
     parts.push(`[Documentation](${entry.page.url})`)
     return [parts.join(' ')]
 }
@@ -207,8 +211,20 @@ export function readDocumentation(root = repoRoot) {
     return texts
 }
 
+/** The keys one feature entry may hold. `limits` is the site page's limits sentence; `guideLimits` is the agent guides' own limits sentence, and the page keeps `limits`. */
+export const PROSE_KEYS = Object.freeze(['title', 'does', 'limits', 'guideLimits', 'page'])
+
 export function readProse(root = repoRoot) {
-    return JSON.parse(fs.readFileSync(path.join(root, PROSE_FILE), 'utf8'))
+    const prose = JSON.parse(fs.readFileSync(path.join(root, PROSE_FILE), 'utf8'))
+    for (const [id, entry] of Object.entries(prose)) {
+        for (const key of Object.keys(entry)) {
+            if (!PROSE_KEYS.includes(key)) throw new Error(`${PROSE_FILE}: '${id}' holds '${key}', which is not one of ${PROSE_KEYS.join(', ')}`)
+        }
+        for (const key of PROSE_KEYS.filter((name) => name !== 'page')) {
+            if (entry[key] !== undefined && typeof entry[key] !== 'string') throw new Error(`${PROSE_FILE}: '${id}.${key}' must be a string`)
+        }
+    }
+    return prose
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
