@@ -120,23 +120,24 @@ float simplex3D(vec3 v) {
 }
 
 // FBM — loop bound is the compile-time OCTAVES macro so ANGLE fully unrolls
-// and DCE's the unused iterations.
+// and DCE's the unused iterations. Centered octaves with an RMS weight norm
+// keep the summed field's spread constant across octave counts (Section 12.5).
 float fbmSimplex3D(vec3 p) {
     float sum = 0.0;
     float amp = 1.0;
     float freq = 1.0;
-    float maxAmp = 0.0;
+    float weightNormAcc = 0.0;
 
     for (int i = 0; i < OCTAVES; i++) {
         float n = simplex3D(p * freq);
 
         sum += n * amp;
-        maxAmp += amp;
+        weightNormAcc += amp * amp;
         freq *= 2.0;
         amp *= 0.5;
     }
 
-    return sum / maxAmp;
+    return sum / sqrt(max(weightNormAcc, 1e-12));
 }
 
 // ============================================================================

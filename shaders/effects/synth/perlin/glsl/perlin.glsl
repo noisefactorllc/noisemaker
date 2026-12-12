@@ -2,6 +2,8 @@
 precision highp float;
 precision highp int;
 
+#include "shared/hash.glsl"
+
 // DIMENSIONS is a compile-time define injected by the runtime (see
 // definition.js `globals.dimensions.define`). Picks 2D vs 3D noise at
 // compile time so the unused implementation gets DCE'd. Avoids ANGLE→D3D
@@ -37,64 +39,31 @@ out vec4 fragColor;
 const float TAU = 6.283185307179586;
 const float Z_PERIOD = 4.0;  // Period length in z-axis lattice units
 
-// PCG PRNG for 2D mode
-uvec3 pcg(uvec3 v) {
-    v = v * uint(1664525) + uint(1013904223);
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> uint(16);
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
+// Integer lattice hashes (Section 12.5): PCG over ivec3 inputs keeps WebGL2
+// and WebGPU bit-identical; the fold keeps negative cells unique.
+uvec3 foldIvec3(ivec3 p) {
+    return uvec3(
+        p.x >= 0 ? uint(p.x) * 2u : uint(-p.x) * 2u + 1u,
+        p.y >= 0 ? uint(p.y) * 2u : uint(-p.y) * 2u + 1u,
+        p.z >= 0 ? uint(p.z) * 2u : uint(-p.z) * 2u + 1u
+    );
 }
 
-vec3 prng(vec3 p) {
-    // Select per component, like the WGSL select(): a software rasterizer
-    // builds each float ternary as a branch, and loops of them build for minutes.
-    p = mix(-p * 2.0 + 1.0, p * 2.0, greaterThanEqual(p, vec3(0.0)));
-    return vec3(pcg(uvec3(p))) / float(uint(0xffffffff));
-}
-
-// 3D hash using multiple rounds of mixing
-// Based on techniques from "Hash Functions for GPU Rendering" (Jarzynski & Olano, 2020)
-float hash3(vec3 p) {
-    // Add seed to input to vary the noise pattern
-    p = p + float(seed) * 0.1;
-    
-    // Convert to unsigned integer-like values via large multipliers
-    uvec3 q = uvec3(ivec3(p * 1000.0) + 65536);
-    
-    // Multiple rounds of mixing for thorough decorrelation
-    q = q * 1664525u + 1013904223u;  // LCG constants
-    q.x += q.y * q.z;
-    q.y += q.z * q.x;
-    q.z += q.x * q.y;
-    
-    q ^= q >> 16u;
-    
-    q.x += q.y * q.z;
-    q.y += q.z * q.x;
-    q.z += q.x * q.y;
-    
-    return float(q.x ^ q.y ^ q.z) / 4294967295.0;
+float latticeHash(ivec3 p, int seed, int k) {
+    uvec3 f = foldIvec3(p + ivec3(seed));
+    f.z ^= uint(k) * 0x9E3779B9u;
+    return nm_hash_to_unorm(nm_hash_uvec3(f));
 }
 
 // Gradient from hash - returns normalized 3D vector
-vec3 grad3(vec3 p) {
-    // Generate 3 independent random values
-    float h1 = hash3(p);
-    float h2 = hash3(p + 127.1);
-    float h3 = hash3(p + 269.5);
-    
+vec3 grad3(ivec3 p, int seed) {
     // Generate independent gradient components - each component is [-1, 1]
     vec3 g = vec3(
-        h1 * 2.0 - 1.0,
-        h2 * 2.0 - 1.0,
-        h3 * 2.0 - 1.0
+        latticeHash(p, seed, 0) * 2.0 - 1.0,
+        latticeHash(p, seed, 1) * 2.0 - 1.0,
+        latticeHash(p, seed, 2) * 2.0 - 1.0
     );
-    
+
     return normalize(g);
 }
 
@@ -115,7 +84,8 @@ float wrapZ(float z) {
 #if DIMENSIONS == 2
 // 2D periodic grid function - gradient angle animates with time
 float grid2D(vec2 st, vec2 cell, float timeAngle, float channelOffset) {
-    float angle = prng(vec3(cell + float(seed), 1.0)).r * TAU;
+    ivec2 cellI = ivec2(cell) + ivec2(seed, seed);
+    float angle = nm_hash_to_unorm(nm_hash_uvec3(foldIvec3(ivec3(cellI, 1)))) * TAU;
     angle += timeAngle + channelOffset * TAU;  // Animate gradient rotation
     vec2 gradient = vec2(cos(angle), sin(angle));
     vec2 dist = st - cell;
@@ -153,16 +123,18 @@ float noise3D(vec3 p) {
     // Wrap z indices for periodicity - gradients at z=0 and z=Z_PERIOD will match
     float iz0 = wrapZ(i.z);
     float iz1 = wrapZ(i.z + 1.0);
-    
+    ivec3 cellA = ivec3(int(i.x), int(i.y), int(iz0));
+    ivec3 cellB = ivec3(int(i.x), int(i.y), int(iz1));
+
     // 8 corners of 3D cube with wrapped z
-    float n000 = dot(grad3(vec3(i.xy, iz0) + vec3(0,0,0)), f - vec3(0,0,0));
-    float n100 = dot(grad3(vec3(i.xy, iz0) + vec3(1,0,0)), f - vec3(1,0,0));
-    float n010 = dot(grad3(vec3(i.xy, iz0) + vec3(0,1,0)), f - vec3(0,1,0));
-    float n110 = dot(grad3(vec3(i.xy, iz0) + vec3(1,1,0)), f - vec3(1,1,0));
-    float n001 = dot(grad3(vec3(i.xy, iz1) + vec3(0,0,0)), f - vec3(0,0,1));
-    float n101 = dot(grad3(vec3(i.xy, iz1) + vec3(1,0,0)), f - vec3(1,0,1));
-    float n011 = dot(grad3(vec3(i.xy, iz1) + vec3(0,1,0)), f - vec3(0,1,1));
-    float n111 = dot(grad3(vec3(i.xy, iz1) + vec3(1,1,0)), f - vec3(1,1,1));
+    float n000 = dot(grad3(cellA + ivec3(0, 0, 0), seed), f - vec3(0,0,0));
+    float n100 = dot(grad3(cellA + ivec3(1, 0, 0), seed), f - vec3(1,0,0));
+    float n010 = dot(grad3(cellA + ivec3(0, 1, 0), seed), f - vec3(0,1,0));
+    float n110 = dot(grad3(cellA + ivec3(1, 1, 0), seed), f - vec3(1,1,0));
+    float n001 = dot(grad3(cellB + ivec3(0, 0, 0), seed), f - vec3(0,0,1));
+    float n101 = dot(grad3(cellB + ivec3(1, 0, 0), seed), f - vec3(1,0,1));
+    float n011 = dot(grad3(cellB + ivec3(0, 1, 0), seed), f - vec3(0,1,1));
+    float n111 = dot(grad3(cellB + ivec3(1, 1, 0), seed), f - vec3(1,1,1));
     
     // Trilinear interpolation along x
     float nx00 = mix(n000, n100, u.x);
@@ -180,13 +152,14 @@ float noise3D(vec3 p) {
 #endif
 
 #if DIMENSIONS == 2
-// FBM for 2D periodic noise
+// FBM for 2D periodic noise. Centered octaves with an RMS weight norm keep
+// the summed field's spread constant across octave counts (Section 12.5).
 float fbm2D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
     const int MAX_OCT = 8;
     float amplitude = 0.5;
     float frequency = 1.0;
     float sum = 0.0;
-    float maxVal = 0.0;
+    float weightNormAcc = 0.0;
     int oct = octaves;
     if (oct < 1) oct = 1;
     
@@ -199,24 +172,26 @@ float fbm2D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
         } else {
             n = (n + 1.0) * 0.5;
         }
-        sum += n * amplitude;
-        maxVal += amplitude;
+        sum += (n - 0.5) * amplitude;
+        weightNormAcc += amplitude * amplitude;
         frequency *= 2.0;
         amplitude *= 0.5;
     }
-    return sum / maxVal;
+    return clamp(0.5 + sum / sqrt(max(weightNormAcc, 1e-12)), 0.0, 1.0);
 }
 #endif
 
 #if DIMENSIONS == 3
 // FBM using 3D noise with circular time for seamless looping
 // 2D cross-section moves through 3D noise as time varies
+// Centered octaves with an RMS weight norm keep the summed field's spread
+// constant across octave counts (Section 12.5).
 float fbm3D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
     const int MAX_OCT = 8;
     float amplitude = 0.5;
     float frequency = 1.0;
     float sum = 0.0;
-    float maxVal = 0.0;
+    float weightNormAcc = 0.0;
     int oct = octaves;
     if (oct < 1) oct = 1;
     
@@ -236,12 +211,12 @@ float fbm3D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
         } else {
             n = (n + 1.0) * 0.5;  // normalize to 0..1
         }
-        sum += n * amplitude;
-        maxVal += amplitude;
+        sum += (n - 0.5) * amplitude;
+        weightNormAcc += amplitude * amplitude;
         frequency *= 2.0;
         amplitude *= 0.5;
     }
-    return sum / maxVal;
+    return clamp(0.5 + sum / sqrt(max(weightNormAcc, 1e-12)), 0.0, 1.0);
 }
 #endif
 

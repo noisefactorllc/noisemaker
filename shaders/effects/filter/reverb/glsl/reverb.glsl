@@ -44,8 +44,10 @@ void main() {
         current = ridge_transform(current);
     }
 
-    vec4 accum = current;
-    float totalWeight = 1.0;
+    // Centered echo accumulation with an RMS weight norm keeps the blended
+    // field's spread constant across iteration counts (Section 12.5).
+    vec4 accum = current - vec4(0.5);
+    float weightNormAcc = 1.0;
     float weight = 0.5;
     float scale = 2.0;
 
@@ -61,14 +63,13 @@ void main() {
             scaled = ridge_transform(scaled);
         }
 
-        accum += scaled * weight;
-        totalWeight += weight;
+        accum += (scaled - vec4(0.5)) * weight;
+        weightNormAcc += weight * weight;
 
         scale *= 2.0;
         weight *= 0.5;
     }
 
-    vec4 result = accum / totalWeight;
-
+    vec4 result = clamp(vec4(0.5) + accum / sqrt(max(weightNormAcc, 1e-12)), 0.0, 1.0);
     fragColor = vec4(mix(original.rgb, result.rgb, alpha), 1.0);
 }

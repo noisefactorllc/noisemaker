@@ -47,9 +47,10 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         current = ridge_transform(current);
     }
 
-    // Accumulate multiple scaled samples based on iterations
-    var accum: vec4<f32> = current;
-    var totalWeight: f32 = 1.0;
+    // Centered echo accumulation with an RMS weight norm keeps the blended
+    // field's spread constant across iteration counts (Section 12.5).
+    var accum: vec4<f32> = current - vec4<f32>(0.5);
+    var weightNormAcc: f32 = 1.0;
     var weight: f32 = 0.5;
     var scale: f32 = 2.0;
 
@@ -64,14 +65,14 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             scaled = ridge_transform(scaled);
         }
 
-        accum = accum + scaled * weight;
-        totalWeight = totalWeight + weight;
+        accum = accum + (scaled - vec4<f32>(0.5)) * weight;
+        weightNormAcc = weightNormAcc + weight * weight;
 
         scale = scale * 2.0;
         weight = weight * 0.5;
     }
 
-    let result: vec4<f32> = accum / totalWeight;
+    let result: vec4<f32> = clamp(vec4<f32>(0.5) + accum / sqrt(max(weightNormAcc, 1e-12)), vec4<f32>(0.0), vec4<f32>(1.0));
 
     return vec4<f32>(mix(original.rgb, result.rgb, alpha), 1.0);
 }

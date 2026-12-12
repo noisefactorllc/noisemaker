@@ -116,23 +116,24 @@ fn simplex3D(v: vec3f) -> f32 {
 }
 
 // FBM — loop bound is the compile-time OCTAVES const so Dawn fully unrolls
-// and DCE's the unused iterations.
+// and DCE's the unused iterations. Centered octaves with an RMS weight norm
+// keep the summed field's spread constant across octave counts (Section 12.5).
 fn fbmSimplex3D(p: vec3f) -> f32 {
     var sum: f32 = 0.0;
     var amp: f32 = 1.0;
     var freq: f32 = 1.0;
-    var maxAmp: f32 = 0.0;
+    var weightNormAcc: f32 = 0.0;
 
     for (var i: i32 = 0; i < OCTAVES; i = i + 1) {
         var n = simplex3D(p * freq);
 
         sum = sum + n * amp;
-        maxAmp = maxAmp + amp;
+        weightNormAcc = weightNormAcc + amp * amp;
         freq = freq * 2.0;
         amp = amp * 0.5;
     }
 
-    return sum / maxAmp;
+    return sum / sqrt(max(weightNormAcc, 1e-12));
 }
 
 // ============================================================================

@@ -316,11 +316,9 @@
         "render/pointsBillboardRender",
         "synth/cell",
         "synth/cellularAutomata",
-        "synth/gabor",
         "synth/gradient",
         "synth/mnca",
         "synth/osc2d",
-        "synth/perlin",
         "synth/reactionDiffusion",
         "synth/shape",
         "synth/subdivide",
@@ -3358,7 +3356,12 @@
       "filter/strayHair"
     ]
   },
-  "awaiting": [],
+  "awaiting": [
+    "filter/reverb",
+    "synth/curl",
+    "synth/gabor",
+    "synth/perlin"
+  ],
   "expectedFailures": {
     "dropdowns": [
       "classicNoisedeck/bitEffects",
@@ -3407,11 +3410,9 @@
       "render/pointsBillboardRender",
       "synth/cell",
       "synth/cellularAutomata",
-      "synth/gabor",
       "synth/gradient",
       "synth/mnca",
       "synth/osc2d",
-      "synth/perlin",
       "synth/reactionDiffusion",
       "synth/shape",
       "synth/subdivide",
@@ -3424,7 +3425,6 @@
     "noiseRange": [
       "filter/reverb",
       "synth/curl",
-      "synth/gabor",
       "synth/perlin",
       "synth3d/noise3d"
     ],

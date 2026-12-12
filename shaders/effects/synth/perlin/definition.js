@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Perlin",
     "namespace": "synth",
     "func": "perlin",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Perlin-like noise with optional warping",
     "tags": [
         "noise"

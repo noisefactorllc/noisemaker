@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Gabor",
     "namespace": "synth",
     "func": "gabor",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Anisotropic bandlimited noise via sparse Gabor convolution",
     "tags": [
         "noise"

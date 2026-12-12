@@ -9,6 +9,8 @@ precision highp float;
 precision highp int;
 #endif
 
+#include "shared/hash.glsl"
+
 uniform vec2 resolution;
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
@@ -26,24 +28,15 @@ out vec4 fragColor;
 #define PI 3.14159265359
 #define TAU 6.28318530718
 
-// PCG PRNG - MIT License
-uvec3 pcg(uvec3 v) {
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
-
-vec3 prng(vec3 p) {
-    // Select per component, like the WGSL select(): a software rasterizer
-    // builds each float ternary as a branch, and loops of them build for minutes.
-    p = mix(-p * 2.0 + 1.0, p * 2.0, greaterThanEqual(p, vec3(0.0)));
-    return vec3(pcg(uvec3(p))) / float(0xffffffffu);
+// Integer PCG PRNG (Section 12.5): lattice hashes take ivec3 inputs so WebGL2
+// and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+vec3 prng_i32(ivec3 p) {
+    uvec3 folded = uvec3(
+        p.x >= 0 ? uint(p.x) * 2u : uint(-p.x) * 2u + 1u,
+        p.y >= 0 ? uint(p.y) * 2u : uint(-p.y) * 2u + 1u,
+        p.z >= 0 ? uint(p.z) * 2u : uint(-p.z) * 2u + 1u
+    );
+    return vec3(nm_pcg3d(folded)) / float(0xffffffffu);
 }
 
 float map(float value, float inMin, float inMax, float outMin, float outMax) {
@@ -51,22 +44,23 @@ float map(float value, float inMin, float inMax, float outMin, float outMax) {
 }
 
 // Sum Gabor kernels from 3×3 cell neighborhood
-float gaborNoise(vec2 st, float freq, float sigma, float baseAngle, float iso, int impulses, float t, float sd) {
+float gaborNoise(vec2 st, float freq, float sigma, float baseAngle, float iso, int impulses, float t, int seedO) {
     vec2 cell = floor(st);
     vec2 frac = fract(st);
+    ivec2 cellI = ivec2(cell);
     float sum = 0.0;
 
     for (int dy = -1; dy <= 1; dy++) {
         for (int dx = -1; dx <= 1; dx++) {
             vec2 neighbor = vec2(float(dx), float(dy));
-            vec2 cellId = cell + neighbor;
+            ivec2 cellId = cellI + ivec2(dx, dy);
 
             for (int k = 0; k < 8; k++) {
                 if (k >= impulses) break;
 
                 // Random impulse position and properties
-                vec3 r1 = prng(vec3(cellId, sd + float(k) * 7.0));
-                vec3 r2 = prng(vec3(sd + float(k) * 13.0, cellId));
+                vec3 r1 = prng_i32(ivec3(cellId, seedO + k * 7));
+                vec3 r2 = prng_i32(ivec3(seedO + k * 13, cellId));
 
                 vec2 impulsePos = r1.xy;
                 // Animate with time*TAU for clean 0-1 looping
@@ -100,15 +94,18 @@ void main() {
     float iso = isotropy / 100.0;
     int impulses = int(density);
     int oct = int(octaves);
+    int seedI = int(seed);
     float spd = floor(speed);
     float t = time * TAU * spd;
 
     vec2 p = st * freq;
 
-    // Fractal octave summation
+    // Fractal octave summation. Centered per-octave kernels with an RMS weight
+    // norm keep the summed distribution's spread constant across octave counts
+    // (Section 12.5 noise range).
     float value = 0.0;
+    float weightNormAcc = 0.0;
     float amplitude = 1.0;
-    float totalAmp = 0.0;
     vec2 pOct = p;
 
     for (int i = 0; i < 5; i++) {
@@ -116,12 +113,12 @@ void main() {
         float octFreq = 1.0 + float(i) * 0.5;
         float octSigma = sigma / (1.0 + float(i) * 0.5);
         float fi = float(i);
-        value += amplitude * gaborNoise(pOct, octFreq, octSigma, baseAngle, iso, impulses, t + fi * 3.7, seed + fi * 17.0);
-        totalAmp += amplitude;
+        value += amplitude * gaborNoise(pOct, octFreq, octSigma, baseAngle, iso, impulses, t + fi * 3.7, seedI + i * 17);
+        weightNormAcc += amplitude * amplitude;
         amplitude *= 0.5;
         pOct *= 2.0;
     }
-    value /= totalAmp;
+    value /= sqrt(max(weightNormAcc, 1e-12));
 
     float n = 1.0 / (1.0 + exp(-value * 3.0));
     fragColor = vec4(vec3(n), 1.0);

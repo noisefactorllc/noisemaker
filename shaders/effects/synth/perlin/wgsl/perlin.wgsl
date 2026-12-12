@@ -6,6 +6,8 @@
 // implementation. The Params.dimensions field is left in place to preserve the
 // uniform layout but is no longer read by the shader.
 
+#include "shared/hash.wgsl"
+
 struct Params {
     resolution: vec2<f32>,
     aspect: f32,
@@ -36,62 +38,29 @@ struct Params {
 const TAU: f32 = 6.283185307179586;
 const Z_PERIOD: f32 = 4.0;  // Period length in z-axis lattice units
 
-// PCG PRNG for 2D mode
-fn pcg(v_in: vec3<u32>) -> vec3<u32> {
-    var v = v_in * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
+// Integer lattice hashes (Section 12.5): PCG over ivec3 inputs keeps WebGPU
+// and WebGL2 bit-identical; the fold keeps negative cells unique.
+fn foldIvec3(p: vec3<i32>) -> vec3<u32> {
+    return vec3<u32>(
+        select(u32(-p.x) * 2u + 1u, u32(p.x) * 2u, p.x >= 0),
+        select(u32(-p.y) * 2u + 1u, u32(p.y) * 2u, p.y >= 0),
+        select(u32(-p.z) * 2u + 1u, u32(p.z) * 2u, p.z >= 0)
+    );
 }
 
-fn prng(p_in: vec3<f32>) -> vec3<f32> {
-    var p = p_in;
-    p.x = select(-p.x * 2.0 + 1.0, p.x * 2.0, p.x >= 0.0);
-    p.y = select(-p.y * 2.0 + 1.0, p.y * 2.0, p.y >= 0.0);
-    p.z = select(-p.z * 2.0 + 1.0, p.z * 2.0, p.z >= 0.0);
-    return vec3<f32>(pcg(vec3<u32>(p))) / f32(0xffffffff);
-}
-
-// 3D hash using multiple rounds of mixing
-// Based on techniques from "Hash Functions for GPU Rendering" (Jarzynski & Olano, 2020)
-fn hash3(p: vec3<f32>) -> f32 {
-    // Add seed to input to vary the noise pattern
-    let ps = p + f32(params.seed) * 0.1;
-
-    // Convert to unsigned integer values via large multipliers
-    var q = vec3<u32>(vec3<i32>(ps * 1000.0) + 65536);
-
-    // Multiple rounds of mixing for thorough decorrelation
-    q = q * 1664525u + 1013904223u;  // LCG constants
-    q.x = q.x + q.y * q.z;
-    q.y = q.y + q.z * q.x;
-    q.z = q.z + q.x * q.y;
-
-    q = q ^ (q >> vec3<u32>(16u));
-
-    q.x = q.x + q.y * q.z;
-    q.y = q.y + q.z * q.x;
-    q.z = q.z + q.x * q.y;
-
-    return f32(q.x ^ q.y ^ q.z) / 4294967295.0;
+fn latticeHash(p: vec3<i32>, seed: i32, k: i32) -> f32 {
+    var f = foldIvec3(p + vec3<i32>(seed));
+    f.z = f.z ^ (u32(k) * 0x9E3779B9u);
+    return nm_hash_to_unorm(nm_hash_uvec3(f));
 }
 
 // Gradient from hash - returns normalized 3D vector
-fn grad3(p: vec3<f32>) -> vec3<f32> {
-    let h1 = hash3(p);
-    let h2 = hash3(p + 127.1);
-    let h3 = hash3(p + 269.5);
-
+fn grad3(p: vec3<i32>, seed: i32) -> vec3<f32> {
     // Generate independent gradient components - each component is [-1, 1]
     let g = vec3<f32>(
-        h1 * 2.0 - 1.0,
-        h2 * 2.0 - 1.0,
-        h3 * 2.0 - 1.0
+        latticeHash(p, seed, 0) * 2.0 - 1.0,
+        latticeHash(p, seed, 1) * 2.0 - 1.0,
+        latticeHash(p, seed, 2) * 2.0 - 1.0
     );
 
     return normalize(g);
@@ -113,7 +82,8 @@ fn wrapZ(z: f32) -> f32 {
 
 // 2D periodic grid function - gradient angle animates with time
 fn grid2D(st: vec2<f32>, cell: vec2<f32>, timeAngle: f32, channelOffset: f32) -> f32 {
-    var angle = prng(vec3<f32>(cell + f32(params.seed), 1.0)).r * TAU;
+    let cellI = vec2<i32>(cell) + vec2<i32>(params.seed, params.seed);
+    var angle: f32 = nm_hash_to_unorm(nm_hash_uvec3(foldIvec3(vec3<i32>(cellI, 1)))) * TAU;
     angle = angle + timeAngle + channelOffset * TAU;  // Animate gradient rotation
     let gradient = vec2<f32>(cos(angle), sin(angle));
     let dist = st - cell;
@@ -148,16 +118,18 @@ fn noise3D(p: vec3<f32>) -> f32 {
     // Wrap z indices for periodicity - gradients at z=0 and z=Z_PERIOD will match
     let iz0 = wrapZ(i.z);
     let iz1 = wrapZ(i.z + 1.0);
+    let cellA = vec3<i32>(i32(i.x), i32(i.y), i32(iz0));
+    let cellB = vec3<i32>(i32(i.x), i32(i.y), i32(iz1));
 
     // 8 corners of 3D cube with wrapped z
-    let n000 = dot(grad3(vec3<f32>(i.xy, iz0) + vec3<f32>(0.0, 0.0, 0.0)), f - vec3<f32>(0.0, 0.0, 0.0));
-    let n100 = dot(grad3(vec3<f32>(i.xy, iz0) + vec3<f32>(1.0, 0.0, 0.0)), f - vec3<f32>(1.0, 0.0, 0.0));
-    let n010 = dot(grad3(vec3<f32>(i.xy, iz0) + vec3<f32>(0.0, 1.0, 0.0)), f - vec3<f32>(0.0, 1.0, 0.0));
-    let n110 = dot(grad3(vec3<f32>(i.xy, iz0) + vec3<f32>(1.0, 1.0, 0.0)), f - vec3<f32>(1.0, 1.0, 0.0));
-    let n001 = dot(grad3(vec3<f32>(i.xy, iz1) + vec3<f32>(0.0, 0.0, 0.0)), f - vec3<f32>(0.0, 0.0, 1.0));
-    let n101 = dot(grad3(vec3<f32>(i.xy, iz1) + vec3<f32>(1.0, 0.0, 0.0)), f - vec3<f32>(1.0, 0.0, 1.0));
-    let n011 = dot(grad3(vec3<f32>(i.xy, iz1) + vec3<f32>(0.0, 1.0, 0.0)), f - vec3<f32>(0.0, 1.0, 1.0));
-    let n111 = dot(grad3(vec3<f32>(i.xy, iz1) + vec3<f32>(1.0, 1.0, 0.0)), f - vec3<f32>(1.0, 1.0, 1.0));
+    let n000 = dot(grad3(cellA + vec3<i32>(0, 0, 0), params.seed), f - vec3<f32>(0.0, 0.0, 0.0));
+    let n100 = dot(grad3(cellA + vec3<i32>(1, 0, 0), params.seed), f - vec3<f32>(1.0, 0.0, 0.0));
+    let n010 = dot(grad3(cellA + vec3<i32>(0, 1, 0), params.seed), f - vec3<f32>(0.0, 1.0, 0.0));
+    let n110 = dot(grad3(cellA + vec3<i32>(1, 1, 0), params.seed), f - vec3<f32>(1.0, 1.0, 0.0));
+    let n001 = dot(grad3(cellB + vec3<i32>(0, 0, 0), params.seed), f - vec3<f32>(0.0, 0.0, 1.0));
+    let n101 = dot(grad3(cellB + vec3<i32>(1, 0, 0), params.seed), f - vec3<f32>(1.0, 0.0, 1.0));
+    let n011 = dot(grad3(cellB + vec3<i32>(0, 1, 0), params.seed), f - vec3<f32>(0.0, 1.0, 1.0));
+    let n111 = dot(grad3(cellB + vec3<i32>(1, 1, 0), params.seed), f - vec3<f32>(1.0, 1.0, 1.0));
 
     let nx00 = mix(n000, n100, u.x);
     let nx10 = mix(n010, n110, u.x);
@@ -170,13 +142,14 @@ fn noise3D(p: vec3<f32>) -> f32 {
     return mix(nxy0, nxy1, u.z);
 }
 
-// FBM for 2D periodic noise
+// FBM for 2D periodic noise. Centered octaves with an RMS weight norm keep
+// the summed field's spread constant across octave counts (Section 12.5).
 fn fbm2D(st: vec2<f32>, timeAngle: f32, channelOffset: f32, ridgedMode: i32) -> f32 {
     let MAX_OCT: i32 = 8;
     var amplitude: f32 = 0.5;
     var frequency: f32 = 1.0;
     var sum: f32 = 0.0;
-    var maxVal: f32 = 0.0;
+    var weightNormAcc: f32 = 0.0;
     var oct = params.octaves;
     if (oct < 1) { oct = 1; }
 
@@ -189,22 +162,24 @@ fn fbm2D(st: vec2<f32>, timeAngle: f32, channelOffset: f32, ridgedMode: i32) -> 
         } else {
             n = (n + 1.0) * 0.5;
         }
-        sum = sum + n * amplitude;
-        maxVal = maxVal + amplitude;
+        sum = sum + (n - 0.5) * amplitude;
+        weightNormAcc = weightNormAcc + amplitude * amplitude;
         frequency = frequency * 2.0;
         amplitude = amplitude * 0.5;
     }
-    return sum / maxVal;
+    return clamp(0.5 + sum / sqrt(max(weightNormAcc, 1e-12)), 0.0, 1.0);
 }
 
 // FBM using 3D noise with circular time for seamless looping
 // 2D cross-section moves through 3D noise as time varies
+// Centered octaves with an RMS weight norm keep the summed field's spread
+// constant across octave counts (Section 12.5).
 fn fbm3D(st: vec2<f32>, timeAngle: f32, channelOffset: f32, ridgedMode: i32) -> f32 {
     let MAX_OCT: i32 = 8;
     var amplitude: f32 = 0.5;
     var frequency: f32 = 1.0;
     var sum: f32 = 0.0;
-    var maxVal: f32 = 0.0;
+    var weightNormAcc: f32 = 0.0;
     var oct = params.octaves;
     if (oct < 1) { oct = 1; }
 
@@ -224,12 +199,12 @@ fn fbm3D(st: vec2<f32>, timeAngle: f32, channelOffset: f32, ridgedMode: i32) -> 
         } else {
             n = (n + 1.0) * 0.5;  // normalize to 0..1
         }
-        sum = sum + n * amplitude;
-        maxVal = maxVal + amplitude;
+        sum = sum + (n - 0.5) * amplitude;
+        weightNormAcc = weightNormAcc + amplitude * amplitude;
         frequency = frequency * 2.0;
         amplitude = amplitude * 0.5;
     }
-    return sum / maxVal;
+    return clamp(0.5 + sum / sqrt(max(weightNormAcc, 1e-12)), 0.0, 1.0);
 }
 
 // Single-octave warp noise helpers (cheap, no fbm)
