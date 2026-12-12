@@ -408,7 +408,10 @@ test('awaiting replacement check runs attestation and ratchet checks and reports
         }
         writeJson(path.join(dir, BASELINE_RELATIVE), { effectIds: ['synth/noise'] })
         writeJson(path.join(dir, 'shaders/tests/fixtures/portable/render-cases.json'), { cases: { 'synth/noise': {} } })
-        const awaitingWaves = structuredClone(readW25Waves(REPO_ROOT))
+        // synth/noise is in Wave A. The fixture stays at the foundations
+        // boundary, where Wave A is not finished and may await replacement.
+        const fixtureWaves = { ...readW25Waves(REPO_ROOT), through: 'F' }
+        const awaitingWaves = structuredClone(fixtureWaves)
         awaitingWaves.awaiting = ['synth/noise']
         writeJson(path.join(dir, W25_WAVES_RELATIVE), awaitingWaves)
         const tempAttestationPath = path.join(dstDir, 'parity-attestation.json')
@@ -417,12 +420,12 @@ test('awaiting replacement check runs attestation and ratchet checks and reports
         writeJson(tempAttestationPath, tempAttestation)
 
         // Valid attestation on fixture passes replacement check.
-        const valid = await verifyAwaitingReplacement(dir, 'synth/noise', { waveFile: readW25Waves(REPO_ROOT) })
+        const valid = await verifyAwaitingReplacement(dir, 'synth/noise', { waveFile: fixtureWaves })
         assert.equal(valid.ok, true, valid.errors.join('; '))
 
         // Unexpected Section 5 check failure for awaiting effect fails replacement check.
         const failedCheck = await verifyAwaitingReplacement(dir, 'synth/noise', {
-            waveFile: { ...readW25Waves(REPO_ROOT), expectedFailures: {} },
+            waveFile: { ...fixtureWaves, expectedFailures: {} },
             checkFailures: { noiseRange: ['synth/noise'] },
         })
         assert.equal(failedCheck.ok, false)
@@ -439,7 +442,7 @@ test('awaiting replacement check runs attestation and ratchet checks and reports
         // Tampering with the shader makes the awaiting replacement check fail explicitly.
         const glslFile = path.join(dstDir, 'glsl/noise.glsl')
         fs.appendFileSync(glslFile, '\n// tampered shader\n')
-        const stale = await verifyAwaitingReplacement(dir, 'synth/noise', { waveFile: readW25Waves(REPO_ROOT) })
+        const stale = await verifyAwaitingReplacement(dir, 'synth/noise', { waveFile: fixtureWaves })
         assert.equal(stale.ok, false, 'stale attestation must fail awaiting replacement check')
         assert.ok(stale.errors.length > 0)
 
