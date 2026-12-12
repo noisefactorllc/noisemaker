@@ -1063,6 +1063,40 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
+  - 2026-12-12 — candidate pair: Noisemaker
+    `7b34f15536f3713786fba98c04a496ead13b0031` and Shade MCP
+    `6cc3338d514b2e8fd382e1c1cdb52a4d21b1eefd`. The four identities. The
+    Noisemaker source is `7b34f15`. The Shade source is `6cc3338`. The
+    configured immutable pin stays `5fdbd18` (release v0.7.1). The vendor
+    delivery stays release v0.7.3 (tag target `12626d9`). Audited Noisemaker
+    drift `70f83c8..7b34f15` holds only the prior contract commit, with no
+    runtime change. Audited Shade drift `5c392d0..6cc3338` is the
+    `@anthropic-ai/sdk` and `openai` range raises. The wider drift from the
+    v0.7.3 tag target `12626d9` to `6cc3338` holds six commits. `52fd46a`
+    raises `cross-spawn` to `7.1.2` in the lockfile. `51ec83c` changes the
+    knowledge text, adds an inline-starter smoke script with two test files,
+    and adds that smoke step and a newer engine ref to the quality workflow.
+    `bb09fba` changes the README link. `588d3e6` sets version `0.7.4` with its
+    lockfile and no tag. `5c392d0` raises the playwright, vitest and
+    `@types/node` ranges. `6cc3338` raises the anthropic and openai ranges.
+    That drift changes no delivered runtime module: a build of `6cc3338`
+    reproduces the vendored `ai/`, `analysis/`, `formats/` and `harness/`
+    subtrees byte for byte, so the delivery needs no new release or pin move.
+    Corrected the delivery paragraph to name `6cc3338` and its commit list.
+    `npm run lint` exited 0. `node scripts/run-js-tests.js --skip-parity`
+    exited 0 in each of four shards. Shade `npm run typecheck` exited 0. Shade
+    `npm test` ran 50 files and 591 tests, exit 0. Shade's viewer smoke test
+    with `NOISEMAKER` set passed every WebGL2 check and exited 1, because the
+    harness counts the unavailable WebGPU leg as a failed check. Both WebGPU
+    checks report skip for a lost WebGPU instance. One stdio session at the pin returned
+    `shade-mcp` 0.7.1, protocol `2025-06-18` and 24 tools. It returned `ok`
+    for `checkEffectStructure`, WebGL2 and WebGPU `compileEffect`, WebGL2
+    `renderEffectFrame`, `testUniformResponsiveness` and
+    `benchmarkEffectFPS`, and `skipped` for `testNoPassthrough`. Unverified
+    here: `testPixelParity` fails closed on this host with a lost WebGPU
+    instance, a WebGPU `renderEffectFrame` call does not return within its
+    timeout, and exact-source CI for this commit is pending. The checkpoints
+    stay at the last completed pair until both clear.
   - 2026-12-11 — candidate pair: Noisemaker
     `70f83c893c80ce800b952e168acddff8469688fe` and Shade MCP
     `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1); the

@@ -44,16 +44,23 @@ Source snapshots used for this contract:
   repository's backends declare no `readbackOrder`, so this changes no
   behavior through this repository's viewer. `ai/` stays byte-identical
   across all three releases. The pinned v0.7.1 server is unchanged.
-  Past the v0.7.3 tag target, the audited Shade MCP source at `5c392d0`
-  changes `src/knowledge/dsl-knowledge.ts`: the `S005` row and the `STARTER`
-  rule now describe 2.x inline starters, and the 1.x rule that a starter
-  must be first stays. It also adds an inline-starter smoke script and its
-  unit tests, sets `package.json` to version 0.7.4 with its lockfile and no
-  tag or release, and raises the `playwright`, `vitest` and `@types/node`
-  dependency ranges. The vendored delivery holds no knowledge files, and this
-  repository's DSL still reports a starter in a non-head position as `S005`,
-  so the pinned server's rule stays correct here and that source delta needs
-  no new release or pin move.
+  Past the v0.7.3 tag target, the audited Shade MCP source at `6cc3338`
+  changes no delivered runtime module. The range from the v0.7.3 tag target
+  `12626d9` to `6cc3338` holds six commits. `52fd46a` raises `cross-spawn` to
+  `7.1.2` in the lockfile. `51ec83c` changes the `S005` row and the `STARTER`
+  rule in `src/knowledge/dsl-knowledge.ts` to describe 2.x inline starters,
+  keeps the 1.x rule that a starter must come first, adds an inline-starter
+  smoke script with its unit tests, and adds that smoke step and a newer
+  engine ref to the quality workflow. `bb09fba` links noisemaker.graphics in
+  the README. `588d3e6` sets `package.json` to version 0.7.4 with its
+  lockfile. No v0.7.4 tag or release exists, and the newest tag is v0.7.3.
+  `5c392d0` raises the `playwright`, `vitest` and `@types/node` ranges, and
+  `6cc3338` raises `@anthropic-ai/sdk` to `^1.17.0` and `openai` to `^7.71.0`.
+  A build of `6cc3338` reproduces the vendored `ai/`, `analysis/`, `formats/`
+  and `harness/` subtrees byte for byte. The vendored delivery holds no
+  knowledge files, and this repository's DSL still reports a starter in a
+  non-head position as `S005`. The pinned server's rule stays correct here,
+  so that source delta needs no new release or pin move.
 
 Primary source roots:
 
