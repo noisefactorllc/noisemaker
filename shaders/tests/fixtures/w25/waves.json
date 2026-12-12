@@ -3423,9 +3423,6 @@
       "synth3d/reactionDiffusion3d"
     ],
     "noiseRange": [
-      "filter/reverb",
-      "synth/curl",
-      "synth/perlin",
       "synth3d/noise3d"
     ],
     "looping": [

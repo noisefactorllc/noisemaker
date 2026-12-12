@@ -26,10 +26,6 @@ vec2 applyWrap(vec2 uv) {
     return clamp(uv, 0.0, 1.0);
 }
 
-vec4 ridge_transform(vec4 color) {
-    return vec4(1.0) - abs(color * 2.0 - vec4(1.0));
-}
-
 void main() {
     ivec2 dims = textureSize(inputTex, 0);
     
@@ -38,11 +34,14 @@ void main() {
     vec2 localUV = gl_FragCoord.xy / vec2(dims);
 
     vec4 original = texture(inputTex, localUV);
-    vec4 current = original;
 
+    // Section 12.5: ridges folds the sampling domain, not the field values, so
+    // the ridged variant keeps the unridged value distribution across seeds.
+    vec2 baseUV = localUV;
     if (ridges) {
-        current = ridge_transform(current);
+        baseUV = 1.0 - abs(2.0 * baseUV - 1.0);
     }
+    vec4 current = texture(inputTex, baseUV);
 
     // Centered echo accumulation with an RMS weight norm keeps the blended
     // field's spread constant across iteration counts (Section 12.5).
@@ -57,11 +56,11 @@ void main() {
         vec2 wrappedGlobalUV = applyWrap(warpedGlobalUV);
         vec2 sampledLocalUV = fract((wrappedGlobalUV * fullResolution - tileOffset) / vec2(dims));
         
-        vec4 scaled = texture(inputTex, sampledLocalUV);
-
+        vec2 scaledUVv = sampledLocalUV;
         if (ridges) {
-            scaled = ridge_transform(scaled);
+            scaledUVv = 1.0 - abs(2.0 * scaledUVv - 1.0);
         }
+        vec4 scaled = texture(inputTex, scaledUVv);
 
         accum += (scaled - vec4(0.5)) * weight;
         weightNormAcc += weight * weight;

@@ -194,7 +194,14 @@ fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
 
     // Center and scale coordinates
     let centered = (uv - 0.5) * vec2f(aspect, 1.0);
-    let p = vec3f(centered * (21.0 - u.scale), 0.5);
+    var p = vec3f(centered * (21.0 - u.scale), 0.5);
+
+    // Section 12.5: ridges folds the sampling domain, not the field values, so
+    // the ridged variant keeps the unridged value distribution across seeds.
+    if (RIDGES) {
+        let f = fract(p.xy);
+        p = vec3f(floor(p.xy) + (1.0 - abs(2.0 * f - 1.0)), p.z);
+    }
 
     // Compute 3D curl noise
     var curl = curlNoise3D(p);
@@ -221,10 +228,6 @@ fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
         let curlCentered = curlNorm * 2.0 - 1.0; // Back to [-1, 1]
         let mag = length(curlCentered);
         color = vec3f(mag);
-    }
-
-    if (RIDGES) {
-        color = 1.0 - abs(color * 2.0 - 1.0);
     }
 
     return vec4f(color, 1.0);

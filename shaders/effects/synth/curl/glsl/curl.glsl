@@ -199,9 +199,15 @@ void main() {
     // Center and scale coordinates
     vec2 centered = (uv - 0.5) * vec2(aspect, 1.0);
     vec3 p = vec3(centered * (21.0 - scale), 0.5);
+    // Section 12.5: ridges folds the sampling domain, not the field values, so
+    // the ridged variant keeps the unridged value distribution across seeds.
+    vec3 pd = p;
+    if (RIDGES) {
+        pd.xy = floor(p.xy) + (1.0 - abs(2.0 * fract(p.xy) - 1.0));
+    }
 
     // Compute 3D curl noise
-    vec3 curl = curlNoise3D(p);
+    vec3 curl = curlNoise3D(pd);
 
     // Smooth compression to [0, 1] — tanh saturates gracefully, intensity controls curve
     curl = tanh(curl * intensity) * 0.5 + 0.5;
@@ -228,10 +234,6 @@ void main() {
         color = vec3(mag);
     }
 #endif
-
-    if (RIDGES) {
-        color = 1.0 - abs(color * 2.0 - 1.0);
-    }
 
     fragColor = vec4(color, 1.0);
 }

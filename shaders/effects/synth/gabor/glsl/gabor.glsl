@@ -11,6 +11,8 @@ precision highp int;
 
 #include "shared/hash.glsl"
 
+// Integer PCG PRNG (Section 12.5): lattice hashes take ivec3 inputs so WebGL2
+// and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
 uniform vec2 resolution;
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;

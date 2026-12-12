@@ -165,13 +165,16 @@ float fbm2D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
     
     for (int i = 0; i < MAX_OCT; i++) {
         if (i >= oct) break;
-        float n = noise2D(st * frequency, timeAngle, channelOffset);  // -1..1
-        n = clamp(n * 1.5, -1.0, 1.0);
+        vec2 ps = st * frequency;
         if (ridgedMode == 1) {
-            n = 1.0 - abs(n);
-        } else {
-            n = (n + 1.0) * 0.5;
+            // Section 12.5: ridges folds the sampling domain, not the field
+            // values, so the ridged variant keeps the unridged value
+            // distribution across seeds.
+            ps = floor(ps) + (1.0 - abs(2.0 * fract(ps) - 1.0));
         }
+        float n = noise2D(ps, timeAngle, channelOffset);  // -1..1
+        n = clamp(n * 1.5, -1.0, 1.0);
+        n = (n + 1.0) * 0.5;
         sum += (n - 0.5) * amplitude;
         weightNormAcc += amplitude * amplitude;
         frequency *= 2.0;
@@ -202,15 +205,17 @@ float fbm3D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
     for (int i = 0; i < MAX_OCT; i++) {
         if (i >= oct) break;
         vec3 p = vec3(st * frequency, z);
+        if (ridgedMode == 1) {
+            // Section 12.5: ridges folds the sampling domain, not the field
+            // values, so the ridged variant keeps the unridged value
+            // distribution across seeds.
+            p.xy = floor(p.xy) + (1.0 - abs(2.0 * fract(p.xy) - 1.0));
+        }
         float n = noise3D(p);  // -1..1
         // Scale up by ~1.5 to spread the gaussian-ish distribution
         // Perlin noise rarely hits +-1, so this expands the usable range
         n = clamp(n * 1.5, -1.0, 1.0);
-        if (ridgedMode == 1) {
-            n = 1.0 - abs(n);  // fold at zero, gives 0..1 with ridges at zero-crossings
-        } else {
-            n = (n + 1.0) * 0.5;  // normalize to 0..1
-        }
+        n = (n + 1.0) * 0.5;  // normalize to 0..1
         sum += (n - 0.5) * amplitude;
         weightNormAcc += amplitude * amplitude;
         frequency *= 2.0;
