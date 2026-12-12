@@ -79,7 +79,7 @@
  * @returns {object} AST
  */
 import { isValidNamespace, VALID_NAMESPACES } from '../runtime/tags.js'
-import diagnostics from './diagnostics.js'
+import diagnostics, { diagnosticLocation, rememberSourceLocation } from './diagnostics.js'
 
 function defineOwnProp(obj, key, value) {
     Object.defineProperty(obj, key, {
@@ -103,8 +103,8 @@ const SYNTHETIC_EOF = Object.freeze({ type: 'EOF', lexeme: '', line: 1, col: 1 }
 export function parse(tokens, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
     let current = 0
-    let parsingPartLetExpression = false
-    let partLetExpressionStart = null
+    // A newline before a dot ends a part's let only at its outermost depth.
+    let partLetDepth = null
     // Opt-in strict subchain-argument validation. Default parsing
     // acceptance is unchanged; strict mode rejects unknown keys, duplicate
     // keys, and missing separators with stable diagnostic codes.
@@ -119,17 +119,21 @@ export function parse(tokens, options = {}) {
         default: null
     }
 
+    function validPosition(position) {
+        return position
+            && Number.isInteger(position.line) && position.line > 0
+            && Number.isInteger(position.column) && position.column > 0
+            && Number.isInteger(position.start) && position.start >= 0
+            && Number.isInteger(position.end) && position.end >= position.start
+    }
+
     const parserError = (code, message, token, severityOverride) => {
         const error = new SyntaxError(message)
         // Prefer the lexer's non-enumerable source-derived position when the
         // token came from lex(source). Caller-supplied tokens fall back to
         // their own positive-integer line/col with an explicitly null span.
         const position = token && typeof token === 'object' ? token.position : null
-        const hasPosition = position
-            && Number.isInteger(position.line) && position.line > 0
-            && Number.isInteger(position.column) && position.column > 0
-            && Number.isInteger(position.start) && position.start >= 0
-            && Number.isInteger(position.end) && position.end >= position.start
+        const hasPosition = validPosition(position)
         const hasLocation = Number.isInteger(token?.line) && token.line > 0
             && Number.isInteger(token?.col) && token.col > 0
         Object.defineProperty(error, 'diagnostic', {
@@ -174,7 +178,16 @@ export function parse(tokens, options = {}) {
     }
     const eofToken = tokens[tokens.length - 1]
     const peek = () => tokens[current] ?? eofToken
-    const advance = () => (current < tokens.length ? tokens[current++] : eofToken)
+    const advance = () => {
+        if (current >= tokens.length) return eofToken
+        const token = tokens[current++]
+        if (partLetDepth !== null) {
+            const type = token.type
+            if (type === 'LPAREN' || type === 'LBRACKET' || type === 'LBRACE') partLetDepth++
+            else if (type === 'RPAREN' || type === 'RBRACKET' || type === 'RBRACE') partLetDepth--
+        }
+        return token
+    }
     const expect = (type, msg) => {
         const token = peek()
         if (token.type === type) return advance()
@@ -338,7 +351,7 @@ export function parse(tokens, options = {}) {
             speed: resolved.speed,
             offset: resolved.offset,
             seed: resolved.seed,
-            loc: { line: nameToken.line, col: nameToken.col }
+            loc: locOf(nameToken)
         }
     }
 
@@ -444,7 +457,7 @@ export function parse(tokens, options = {}) {
             members: membersVal,
             name: nameVal,
             id: idVal,
-            loc: { line: nameToken.line, col: nameToken.col }
+            loc: locOf(nameToken)
         }
     }
 
@@ -536,7 +549,7 @@ export function parse(tokens, options = {}) {
             channel: channelVal,
             name: nameVal,
             id: idVal,
-            loc: { line: nameToken.line, col: nameToken.col }
+            loc: locOf(nameToken)
         }
     }
 
@@ -598,7 +611,6 @@ export function parse(tokens, options = {}) {
     function hasCallAfterDot(index) {
         let i = index + 1
         if (tokens[i]?.type !== 'DOT') { return false }
-        if (isPartLetTailDot(i)) { return false }
         while (tokens[i]?.type === 'DOT') {
             if (isPartLetTailDot(i)) { return false }
             const segToken = tokens[i + 1]
@@ -609,13 +621,9 @@ export function parse(tokens, options = {}) {
     }
 
     function isPartLetTailDot(index) {
-        if (!parsingPartLetExpression || tokens[index]?.type !== 'DOT') return false
-        let depth = 0
-        for (let i = partLetExpressionStart; i < index; i++) {
-            if (tokens[i]?.type === 'LPAREN' || tokens[i]?.type === 'LBRACKET' || tokens[i]?.type === 'LBRACE') depth++
-            else if (tokens[i]?.type === 'RPAREN' || tokens[i]?.type === 'RBRACKET' || tokens[i]?.type === 'RBRACE') depth--
-        }
-        if (depth !== 0) return false
+        // Member lookahead crosses only dots and names, so the depth is
+        // also valid for a dot ahead of the cursor.
+        if (partLetDepth !== 0 || tokens[index]?.type !== 'DOT') return false
         let previous = index - 1
         while (tokens[previous]?.type === 'COMMENT') previous--
         const line = tokens[index].position?.line ?? tokens[index].line
@@ -1050,16 +1058,13 @@ export function parse(tokens, options = {}) {
                 const t = peek()
                 throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)
             }
-            const previousPartLetExpression = parsingPartLetExpression
-            const previousPartLetExpressionStart = partLetExpressionStart
-            parsingPartLetExpression = inPartBody
-            partLetExpressionStart = inPartBody ? current : null
+            const previousDepth = partLetDepth
+            partLetDepth = inPartBody ? 0 : null
             let expr
             try {
                 expr = parseAdditive()
             } finally {
-                parsingPartLetExpression = previousPartLetExpression
-                partLetExpressionStart = previousPartLetExpressionStart
+                partLetDepth = previousDepth
             }
             return {type: 'VarAssign', name, expr}
         }
@@ -1158,7 +1163,7 @@ export function parse(tokens, options = {}) {
 
     function toUse(call) {
         if (call.args.length !== 1) {
-            throw parserError('P007', `use() takes one part, and its other arguments by name, at line ${call.loc.line} col ${call.loc.col}`, call.loc)
+            throw parserError('P007', `use() takes one part, and its other arguments by name, at line ${call.loc.line} col ${call.loc.col}`, diagnosticLocation(call.loc))
         }
         const node = {type: 'Use', target: call.args[0], loc: call.loc}
         if (call.kwargs) node.kwargs = call.kwargs
@@ -1310,9 +1315,10 @@ export function parse(tokens, options = {}) {
     }
 
     function parseWriteCall() {
-        const tokenType = peek().type
-        const tokenLine = peek().line
-        const tokenCol = peek().col
+        const token = peek()
+        const tokenType = token.type
+        const tokenLine = token.line
+        const tokenCol = token.col
 
         if (tokenType === 'WRITE') {
             advance() // consume 'write'
@@ -1339,7 +1345,7 @@ export function parse(tokens, options = {}) {
             const node = {
                 type: 'Write',
                 surface: surface,
-                loc: { line: tokenLine, col: tokenCol }
+                loc: locOf(token)
             }
             if (id !== undefined) node._id = id
             return node
@@ -1377,7 +1383,7 @@ export function parse(tokens, options = {}) {
                 type: 'Write3D',
                 tex3d: tex3d,
                 geo: geo,
-                loc: { line: tokenLine, col: tokenCol }
+                loc: locOf(token)
             }
             if (id !== undefined) node._id = id
             return node
@@ -1441,11 +1447,7 @@ export function parse(tokens, options = {}) {
                 throw parserError(code, message, token, 'error')
             }
             const position = token && typeof token === 'object' ? token.position : null
-            const hasPosition = position
-                && Number.isInteger(position.line) && position.line > 0
-                && Number.isInteger(position.column) && position.column > 0
-                && Number.isInteger(position.start) && position.start >= 0
-                && Number.isInteger(position.end) && position.end >= position.start
+            const hasPosition = validPosition(position)
             const hasLocation = Number.isInteger(token?.line) && token.line > 0
                 && Number.isInteger(token?.col) && token.col > 0
             argDiagnostics.push({
@@ -1534,7 +1536,7 @@ export function parse(tokens, options = {}) {
             name: ownProp(kwargs, 'name')?.value || null,
             id: ownProp(kwargs, 'id')?.value || null,
             body: body,
-            loc: { line: tokenLine, col: tokenCol }
+            loc: locOf(nameToken)
         }
         if (argDiagnostics.length > 0) {
             // Non-enumerable: keeps the public AST/serialized shape unchanged
@@ -1637,7 +1639,7 @@ export function parse(tokens, options = {}) {
         // Record where the call was written. Scene nodes are handed to the
         // scene compiler as raw AST and it reports errors from `loc`; without
         // this every scene diagnostic reads "line 0 col 0".
-        const call = {type: 'Call', name: nameToken.lexeme, args, loc: {line: nameToken.line, col: nameToken.col}}
+        const call = {type: 'Call', name: nameToken.lexeme, args, loc: locOf(nameToken)}
         keepComments(call, 'commentsAtEnd', pending)
         if (keyword) call.kwargs = kwargs
         if (nameToken.lexeme === 'from') {
@@ -1672,7 +1674,7 @@ export function parse(tokens, options = {}) {
             const node = {
                 type: 'Read',
                 surface: surface,
-                loc: { line: nameToken.line, col: nameToken.col }
+                loc: locOf(nameToken)
             }
             // Preserve _skip flag if present (kwargs._skip is a Boolean AST node)
             if (kwargs._skip?.type === 'Boolean' && kwargs._skip.value === true) {
@@ -1692,7 +1694,7 @@ export function parse(tokens, options = {}) {
                 type: 'Read3D',
                 tex3d: tex3d,
                 geo: geo || null,  // null for single-arg form
-                loc: { line: nameToken.line, col: nameToken.col }
+                loc: locOf(nameToken)
             }
             // Preserve _skip flag if present (kwargs._skip is a Boolean AST node)
             if (kwargs._skip?.type === 'Boolean' && kwargs._skip.value === true) {
@@ -1713,7 +1715,12 @@ export function parse(tokens, options = {}) {
      * parameter — reported "line 0 col 0".
      */
     function locOf(token) {
-        return { line: token.line, col: token.col }
+        const loc = { line: token.line, col: token.col }
+        const pos = token.position
+        if (pos && (pos.line !== loc.line || pos.column !== loc.col) && validPosition(pos)) {
+            rememberSourceLocation(loc, pos)
+        }
+        return loc
     }
 
     function parseArg() {
@@ -1801,8 +1808,6 @@ export function parse(tokens, options = {}) {
                 // Existing programs (vecN(...) calls, hex colors) are
                 // unaffected: this branch only fires when the source
                 // contains a literal `[`.
-                const startLine = token.line
-                const startCol = token.col
                 const bracketPosition = token.position
                 advance()
                 const elements = []
@@ -1826,7 +1831,7 @@ export function parse(tokens, options = {}) {
                     throw parserError('P001', `Expected ']' at line ${t.line} col ${t.col}`, t)
                 }
                 advance()
-                const arrayNode = {type: 'ArrayLiteral', elements, loc: { line: startLine, col: startCol }}
+                const arrayNode = {type: 'ArrayLiteral', elements, loc: locOf(token)}
                 keepComments(arrayNode, 'commentsAtEnd', pending)
                 // Private source provenance for structured diagnostics; the public
                 // AST shape (loc line/col and enumeration) is unchanged.
@@ -1970,10 +1975,11 @@ export function parse(tokens, options = {}) {
             // Number coercion failures locate the offending AST node's private
             // source position when present, its parser-authored loc otherwise,
             // and are explicitly null when neither carries valid coordinates.
+            const loc = diagnosticLocation(node.loc)
             throw parserError('P001', 'Expected number', {
                 position: node.position,
-                line: node.loc?.line,
-                col: node.loc?.col
+                line: loc?.line,
+                col: loc?.col
             })
         }
         return node.value

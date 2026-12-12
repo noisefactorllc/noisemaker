@@ -4,7 +4,7 @@
 
 import { lex } from '../src/lang/lexer.js'
 import { parse } from '../src/lang/parser.js'
-import { validate, registerStarterOps } from '../src/lang/validator.js'
+import { validate, registerStarterOps, withStarterOps } from '../src/lang/validator.js'
 import { registerOp, withOpsMap } from '../src/lang/ops.js'
 import { registerParamAliases } from '../src/lang/paramAliases.js'
 import { replaceEffect, listSteps, getCompatibleReplacements, predictReplacement } from '../src/lang/transform.js'
@@ -435,6 +435,26 @@ test('replaceEffect - cross-namespace unparse produces valid DSL', () => {
     // The effect call should NOT have namespace prefix (it gets stripped by unparser)
     assertFalse(dsl.includes('synth3d.fractal('), 'Effect call should not have namespace prefix')
     assertTrue(dsl.includes('fractal('), 'Effect call should use bare name')
+})
+
+test('replaceEffect preserves a shadowed effect when the program is saved', () => {
+    const effects = {
+        'synth.gradient': { name: 'gradient', args: [] },
+        'synth.noise': { name: 'noise', args: [] },
+        'user.noise': { name: 'noise', args: [] }
+    }
+    withOpsMap(effects, () => withStarterOps(new Set(Object.keys(effects)), () => {
+        for (const order of ['synth', 'synth, user', 'user, synth']) {
+            const program = compile('search ' + order + '\ngradient().write(o0)')
+            const result = replaceEffect(program, 0, 'user.noise')
+            assertTrue(result.success, 'Replacement should succeed')
+            const saved = unparse(result.program)
+            const restored = compile(saved)
+            assertEqual(restored.diagnostics.length, 0, saved)
+            assertEqual(restored.plans[0].chain[0].op, 'user.noise', saved)
+            assertEqual(saved.includes('from('), order !== 'user, synth', saved)
+        }
+    }))
 })
 
 test('replaceEffect - same namespace does not duplicate searchNamespaces', () => {

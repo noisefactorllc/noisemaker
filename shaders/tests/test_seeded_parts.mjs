@@ -1,8 +1,31 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { lex, parse } from '../src/lang/index.js'
 import { CanvasRenderer, compile, registerStarterOps, unparse } from '../src/index.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
 import { chanceFrom, drawU32, pickIndex, randFrom, randIntFrom } from '../src/lang/draws.js'
+
+test('part let member access takes linear token reads and keeps the next chain tail', () => {
+    function readsFor(size) {
+        const source = 'search synth, filter\npart p {\nlet a = [' +
+            'oscKind\n.sine,'.repeat(size) + ']\n// next\n.edge()\n}\nnoise().use(p).write(o0)'
+        let reads = 0
+        const tokens = new Proxy(lex(source), {
+            get(target, key) {
+                if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+                return target[key]
+            }
+        })
+        const [binding, tail] = parse(tokens).parts[0].body
+        assert.equal(binding.expr.elements.length, size)
+        assert.deepEqual(binding.expr.elements.at(-1).path, ['oscKind', 'sine'])
+        assert.equal(tail.chain[0].name, 'edge')
+        assert.deepEqual(tail.leadingComments, ['// next'])
+        return reads
+    }
+    // Count reads instead of timing a particular machine.
+    assert.ok(readsFor(128) < 3 * readsFor(64))
+})
 
 const renderer = new CanvasRenderer()
 for (const [namespace, name, path] of [['synth', 'Noise', 'synth/noise'], ['synth', 'Cell', 'synth/cell'], ['filter', 'Posterize', 'filter/posterize'], ['filter', 'Edge', 'filter/edge'], ['synth', 'ReactionDiffusion', 'synth/reactionDiffusion'], ['mixer', 'BlendMode', 'mixer/blendMode'], ['render', 'Render3d', 'render/render3d']]) {

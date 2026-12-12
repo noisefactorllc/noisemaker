@@ -196,8 +196,8 @@ class RecordingBackend extends Backend {
     static isAvailable() { return true }
 }
 
-function pipelineFor(funcName) {
-    const graph = compileGraph(`search synth\n${funcName}().write(o0)\nrender(o0)`)
+function pipelineFor(funcName, args = '') {
+    const graph = compileGraph(`search synth\n${funcName}(${args}).write(o0)\nrender(o0)`)
     graph.renderSurface = null // recording backend has no present path
     const backend = new RecordingBackend()
     const pipeline = new Pipeline(graph, backend)
@@ -228,6 +228,29 @@ await test('config-authored onInit/onUpdate/onDestroy run in the production pipe
 // ---------------------------------------------------------------------------
 // Part 2: onUpdate-returned uniforms are bound over the pass uniforms
 // ---------------------------------------------------------------------------
+
+await test('animated uniforms preserve pass metadata and independent hook defaults', async () => {
+    const def = probeSource()
+    def.func = 'lifecycleProbeAnimated'
+    def.onUpdate = ({ time }) => ({ runtimeTint: time, level: 0.99 })
+    def.passes[0].workgroups = [3, 4, 5]
+    const probe = new Effect(def)
+    probe.shaders = def.shaders
+    registerProbe(probe)
+
+    const { pipeline, backend, graph } = pipelineFor(def.func, 'level: osc(type: oscKind.saw)')
+    await pipeline.init(64, 64)
+    const authored = graph.passes.find(p => p.effectFunc === def.func)
+    backend.executed.length = 0
+    pipeline.render(0.25)
+    const executed = backend.executed.find(p => p.id === authored.id)
+    assert.equal(executed.uniforms.runtimeTint, 0.25)
+    assert.equal(executed.uniforms.level, 0.25)
+    assert.equal(executed.effectKey, authored.effectKey)
+    assert.deepEqual(executed.workgroups, [3, 4, 5])
+    assert.equal(authored.uniforms.runtimeTint, undefined)
+    pipeline.dispose()
+})
 
 await test('onUpdate-returned uniforms reach backend execution', async () => {
     // A hook that returns uniforms for binding.

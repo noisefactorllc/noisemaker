@@ -270,6 +270,18 @@ test('tiny and huge numbers round-trip as plain decimals', () => {
     assert.match(neg, /-0\.0000001/, 'keeps the sign and the magnitude')
 })
 
+test('saving a camera keeps distinct clipping planes and full precision', () => {
+    const src = 'search synth\nscene(camera(near: 0.999999999999, far: 1, fov: 42.12345678912345)).write(o0)\nrender(o0)'
+    const original = compile(src)
+    const camera = compileScene(original).camera
+    assert.deepStrictEqual(compileScene(compile(unparse(original))).camera, camera)
+})
+
+test('scene errors after a multiline function point to the authored value', () => {
+    const src = 'search synth\nlet x = () => (1\n + 2); scene(mesh("bad")).write(o0)'
+    assert.throws(() => compileScene(compile(src)), /Unknown mesh type 'bad'.*at line 3 col 19/)
+})
+
 test('formatted numbers reparse to the same value', () => {
     for (const literal of ['0.0000001', '1000000000000000000000', '0.000000000123', '1.5', '0', '3.141592653589793', '0.1234567890123']) {
         const src = `search synth\nscene(camera(fov: 60, pos: [0, ${literal}, 0])).write(o0)\nrender(o0)`

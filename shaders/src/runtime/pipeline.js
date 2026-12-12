@@ -263,6 +263,17 @@ const INTEGRATION_RULES = [
     }
 ]
 
+// Keep own enumerable fields in sync when a pass changes between frames.
+// A stale uniform key, even with value undefined, can mask a global binding.
+function refreshPassFields(target, source, skip) {
+    for (const key in target) {
+        if (!Object.hasOwn(source, key)) delete target[key]
+    }
+    for (const key in source) {
+        if (key !== skip && Object.hasOwn(source, key)) target[key] = source[key]
+    }
+}
+
 function isAutomationValue(value) {
     return value && typeof value === 'object' &&
         (value.type === 'Oscillator' || value.type === 'Midi' || value.type === 'Audio' ||
@@ -819,12 +830,7 @@ export class Pipeline {
         // Pre-allocated surface key arrays to avoid allocation during getFrameState
         this._surfaceKeys = []
         this._writeSurfaceKeys = []
-        // Pre-allocated pass proxy for oscillator resolution (avoids per-frame object spread)
-        this._oscillatorPassProxy = {
-            uniforms: {},
-            uniformSpecs: null
-        }
-        this._resolvedUniforms = {}  // Reused for oscillator resolution
+        this._animatedPasses = new WeakMap()
         // Track render passes per frame
         this.lastPassCount = 0
         // Flag to prevent rendering during async program compilation
@@ -4283,8 +4289,8 @@ export class Pipeline {
     }
 
     /**
-     * Resolve all oscillators in pass uniforms for the current frame.
-     * Uses a pre-allocated proxy object to avoid per-frame allocations.
+     * Resolve pass automation for the current frame. Each animated pass
+     * reuses its own result so another pass cannot overwrite its bindings.
      * @param {Object} pass - The pass definition
      * @param {number} time - Current time in seconds
      * @returns {Object} Pass or proxy with resolved uniforms
@@ -4293,15 +4299,9 @@ export class Pipeline {
         if (!pass || typeof pass !== 'object') return null
         if (!pass.uniforms) return pass
 
-        const resolvedUniforms = this._resolvedUniforms
-        let hasOscillators = false
-
-        // Clear resolved uniforms (set to undefined to avoid delete deopt)
-        for (const key in resolvedUniforms) {
-            resolvedUniforms[key] = undefined
-        }
-
+        let proxy = null
         for (const name in pass.uniforms) {
+            if (!Object.hasOwn(pass.uniforms, name)) continue
             const value = pass.uniforms[name]
             const spec = pass.uniformSpecs?.[name]
             // Texture sizing uses scoped defaults at allocation. Evaluating a
@@ -4311,44 +4311,23 @@ export class Pipeline {
                 (name === 'stateSize' && pass.inheritsStateSize) ||
                 (name === 'volumeSize' && pass.inheritsVolumeSize)
             const resolved = this.resolveUniformValue(value, time, spec, !sizesTexture)
-            resolvedUniforms[name] = resolved
-            if (resolved !== value) {
-                hasOscillators = true
+            if (resolved === value) continue
+
+            if (!proxy) {
+                proxy = this._animatedPasses.get(pass)
+                if (!proxy) {
+                    proxy = Object.create(null)
+                    proxy.uniforms = Object.create(null)
+                    this._animatedPasses.set(pass, proxy)
+                }
+                // Preserve the complete pass, including hook identity and
+                // dispatch metadata, without mutating the graph's uniforms.
+                refreshPassFields(proxy, pass, 'uniforms')
+                refreshPassFields(proxy.uniforms, pass.uniforms)
             }
+            proxy.uniforms[name] = resolved
         }
-
-        // If no oscillators, return original pass
-        if (!hasOscillators) {
-            return pass
-        }
-
-        // Use pre-allocated proxy object to avoid per-frame allocation
-        // Copy all pass properties to proxy (this is rare - only for oscillator passes)
-        const proxy = this._oscillatorPassProxy
-        proxy.id = pass.id
-        proxy.program = pass.program
-        proxy.inputs = pass.inputs
-        proxy.outputs = pass.outputs
-        proxy.clear = pass.clear
-        proxy.blend = pass.blend
-        proxy.drawMode = pass.drawMode
-        proxy.count = pass.count
-        proxy.repeat = pass.repeat
-        proxy.conditions = pass.conditions
-        proxy.viewport = pass.viewport
-        proxy.viewportResolved = pass.viewportResolved
-        proxy.drawBuffers = pass.drawBuffers
-        proxy.storageTextures = pass.storageTextures
-        proxy.samplerTypes = pass.samplerTypes
-        proxy.entryPoint = pass.entryPoint
-        proxy.uniformSpecs = pass.uniformSpecs
-
-        // Swap uniform references (avoid copying values)
-        const proxyUniforms = proxy.uniforms
-        proxy.uniforms = resolvedUniforms
-        this._resolvedUniforms = proxyUniforms
-
-        return proxy
+        return proxy ?? pass
     }
 
     /**

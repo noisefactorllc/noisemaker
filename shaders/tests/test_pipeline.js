@@ -3,6 +3,7 @@
  * Tests the pipeline executor with mock backends
  */
 
+import assert from 'node:assert/strict'
 import { Pipeline, createPipeline, evaluateOscillator, evaluateMidi, evaluateAudio } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
 import { FrameExportQueue } from '../src/runtime/frame-export.js'
@@ -2181,6 +2182,42 @@ test('Pipeline - render() closes the backend frame on both backends when a pass 
     } finally {
         console.error = savedConsoleError
     }
+})
+
+test('Pipeline - a failed uniform read cannot alias the graph on the next frame', () => {
+    const pipeline = new Pipeline({ passes: [] }, null)
+    const level = { type: 'Oscillator' }
+    const pass = { uniforms: { level } }
+    Object.defineProperty(pass.uniforms, 'late', {
+        configurable: true,
+        enumerable: true,
+        get() { throw new Error('not ready') }
+    })
+    assert.throws(() => pipeline.resolvePassUniforms(pass, 0.25), /not ready/)
+    delete pass.uniforms.late
+    pipeline.resolvePassUniforms(pass, 0.5)
+    assert.equal(pass.uniforms.level, level)
+})
+
+test('Pipeline - animated passes preserve global uniform fallback across changes', () => {
+    const pipeline = new Pipeline({ passes: [] }, null)
+    const bindings = []
+    const backend = { _setUniform: (name, spec, value) => bindings.push(value) }
+    const animated = () => ({ uniforms: { level: { type: 'Oscillator' } } })
+    const first = animated()
+    first.uniforms.time = 10
+    const bind = pass => {
+        const resolved = pipeline.resolvePassUniforms(pass, 0.25)
+        WebGL2Backend.prototype.bindUniforms.call(backend, resolved,
+            { uniforms: { time: {} } }, { globalUniforms: { time: 12 } })
+        return resolved
+    }
+    const original = bind(first)
+    bind(animated())
+    bind(animated())
+    delete first.uniforms.time
+    assert.equal(bind(first), original, 'reuse the resolved pass on subsequent frames')
+    assert.deepEqual(bindings, [10, 12, 12, 12])
 })
 
 test('Pipeline - shouldSkipPass isolates Object.prototype and guards null inputs, resolvePassUniforms guards null', () => {

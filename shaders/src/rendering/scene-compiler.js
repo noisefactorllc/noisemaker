@@ -11,6 +11,7 @@
  * trailing .write(oN) blits it into the pipeline like any other source.
  */
 
+import { diagnosticLocation } from '../lang/diagnostics.js'
 import { resolveDescriptorEnum } from '../lang/descriptorEnums.js'
 import { decodeJsonStringLiteralContent } from '../lang/stringLiterals.js'
 import { SURFACE } from '../stability.js'
@@ -202,7 +203,7 @@ function expected(values) {
 }
 
 function locOf(node) {
-    const loc = node?.loc
+    const loc = diagnosticLocation(node?.loc)
     return { line: loc?.line ?? 0, col: loc?.col ?? 0 }
 }
 

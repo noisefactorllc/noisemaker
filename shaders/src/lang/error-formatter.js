@@ -20,13 +20,29 @@ function parseLocation(message) {
     return null
 }
 
+// Multiline tokens can put legacy message coordinates behind the source.
+// Some parser errors carry a location only on the structured diagnostic.
+function errorLocation(error, source) {
+    const maxColumn = typeof source === 'string' ? source.length + 1 : Number.MAX_SAFE_INTEGER
+    try {
+        const loc = error.diagnostic?.location
+        if (Number.isSafeInteger(loc?.line) && loc.line > 0 &&
+            Number.isSafeInteger(loc.column) && loc.column > 0 && loc.column <= maxColumn) {
+            return { line: loc.line, col: loc.column }
+        }
+    } catch {
+        // A caller-supplied error can have an unreadable diagnostic.
+    }
+    return parseLocation(error.message)
+}
+
 /**
  * Extract the core error message (without location suffix).
  * @param {string} message - Full error message
  * @returns {string}
  */
 function extractMessage(message) {
-    return message.replace(/\s+at line \d+ col(?:umn)? \d+$/, '').trim()
+    return message.replace(/\s+at line \d+ col(?:umn)? \d+(?=$|\. Valid:)/, '').trim()
 }
 
 /**
@@ -61,7 +77,7 @@ export function formatDslError(source, error, options = {}) {
         return error ? safeErrorString(error) : 'Unknown error'
     }
 
-    const loc = parseLocation(error.message)
+    const loc = errorLocation(error, source)
     const coreMessage = extractMessage(error.message)
 
     if (!loc || typeof source !== 'string' || !source) {
@@ -88,7 +104,7 @@ export function formatDslError(source, error, options = {}) {
     // The marker's padding: the "  N | " prefix is the line-number width plus
     // five characters, then one space per column before the reported one.
     const marker = (lineNumWidth, text) =>
-        `${' '.repeat(lineNumWidth + 5)}${' '.repeat(Math.max(0, errorCol - 1))}^-- ${text}`
+        `${' '.repeat(lineNumWidth + 5)}${' '.repeat(Math.min(source.length, Math.max(0, errorCol - 1)))}^-- ${text}`
 
     // A line past the end shows the program's last lines (at least the final
     // one) and marks the end of the program after the final line.
@@ -141,5 +157,5 @@ export function formatDslError(source, error, options = {}) {
 export function isDslSyntaxError(error) {
     return error instanceof SyntaxError &&
            typeof error.message === 'string' &&
-           parseLocation(error.message) !== null
+           errorLocation(error) !== null
 }

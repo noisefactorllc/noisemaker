@@ -765,6 +765,18 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     newStep.namespace = effectNamespace
         ? { resolved: effectNamespace }
         : null
+    // A bare call would bind to the first matching namespace on reload.
+    // Use the existing from() syntax only if it would select another effect.
+    if (effectNamespace) {
+        const name = resolvedNewName.slice(effectNamespace.length + 1)
+        for (const ns of newProgram.searchNamespaces) {
+            if (ns === effectNamespace) break
+            if (typeof ns === 'string' && Object.hasOwn(ops, `${ns}.${name}`)) {
+                newStep.namespace.fromOverride = true
+                break
+            }
+        }
+    }
 
     return { success: true, program: newProgram, prediction }
 }

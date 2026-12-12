@@ -40,4 +40,28 @@ const diagnostics = {
   R001: { stage: 'runtime', severity: 'error', message: 'Runtime error' }
 }
 
+// Migration and let expansion key off the parser's legacy line/col pair.
+// Preserve a distinct source position for diagnostics only when it differs,
+// without adding fields to the public AST or its serialized form.
+const sourceLocations = new WeakMap()
+
+export function rememberSourceLocation(loc, position) {
+  sourceLocations.set(loc, {
+    line: loc.line, col: loc.col,
+    source: { line: position.line, col: position.column }
+  })
+}
+
+export function copySourceLocation(from, to) {
+  const saved = sourceLocations.get(from)
+  if (saved) sourceLocations.set(to, saved)
+}
+
+export function diagnosticLocation(loc) {
+  const saved = sourceLocations.get(loc)
+  // An editor can change the existing location object in place.
+  if (!saved || loc.column != null || saved.line !== loc.line || saved.col !== loc.col) return loc
+  return saved.source
+}
+
 export default diagnostics

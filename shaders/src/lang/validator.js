@@ -1,4 +1,4 @@
-import diagnostics from './diagnostics.js'
+import diagnostics, { copySourceLocation, diagnosticLocation } from './diagnostics.js'
 import enums from './enums.js'
 import { stdEnums } from './std_enums.js'
 import { ops } from './ops.js'
@@ -137,8 +137,9 @@ export function clamp(value, min, max) {
 // as substitute() keeps it inside scene(); an enumerable one is copied with
 // the node's other fields.
 const KEPT_COMMENTS = ['commentsBefore', 'commentsAtEnd', 'leadingComments']
-function carryComments(from, to) {
+function carrySourceInfo(from, to) {
     if (!from || typeof from !== 'object' || !to || typeof to !== 'object' || from === to) return to
+    copySourceLocation(from, to)
     for (const key of KEPT_COMMENTS) {
         const field = Object.getOwnPropertyDescriptor(from, key)
         if (field && !field.enumerable && !Object.prototype.hasOwnProperty.call(to, key)) {
@@ -243,7 +244,8 @@ export function validate(ast, options = {}) {
         // Add source location if available
         let location = null
         if (node?.loc) {
-            location = { line: node.loc.line, column: node.loc.column ?? node.loc.col }
+            const loc = diagnosticLocation(node.loc)
+            location = { line: loc.line, column: loc.column ?? loc.col }
         }
         diagnosticsList.push({
             code,
@@ -932,7 +934,7 @@ export function validate(ast, options = {}) {
     function withLiteralSource(node, result) {
         const source = sceneProgram && literalSources.get(node)
         if (source) literalSources.set(result, source)
-        return carryComments(node, result)
+        return carrySourceInfo(node, result)
     }
 
     // Each read owns its entire graph. Repeated references within that value
@@ -967,7 +969,7 @@ export function validate(ast, options = {}) {
                     }
                 }
             }
-            return carryComments(value, out)
+            return carrySourceInfo(value, out)
         }
         return copy(node)
     }
@@ -977,6 +979,7 @@ export function validate(ast, options = {}) {
     function withNegativeZeros(source, copy) {
         if (!source || typeof source !== 'object' || !copy || typeof copy !== 'object') return copy
         if (typeof source.toJSON === 'function') return copy
+        copySourceLocation(source, copy)
         for (const key of Object.keys(source)) {
             if (!Object.hasOwn(copy, key)) continue
             const value = source[key]
@@ -1479,7 +1482,7 @@ export function validate(ast, options = {}) {
         if ((node.type === 'ArrayLiteral' || node.type === 'Object') && node._sceneLiteralLimit) {
             mapped._sceneLiteralLimit = source ?? node.loc ?? {}
         }
-        return carryComments(node, mapped)
+        return carrySourceInfo(node, mapped)
     }
 
     // Remove the marks this function leaves on call and array literal nodes

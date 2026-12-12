@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compile, lex, parse, validate } from '../src/lang/index.js'
-import { formatDslError } from '../src/lang/error-formatter.js'
+import { formatDslError, isDslSyntaxError } from '../src/lang/error-formatter.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 
@@ -14,9 +14,78 @@ const sourcePosition = (source, line, column) => {
     return { start: matches[0].position.start, end: matches[0].position.end }
 }
 
+test('formatting uses source locations after multiline functions and without a message suffix', () => {
+    for (const [source, line, column] of [
+        ['search synth\nlet speed = () => (1\n + 2); @', 3, 8],
+        ['search synth\nlet x = () => (1\n + 2); render o0', 3, 15],
+        ['search synth\nlet x = () => (1\n + 2); read(o0).audio(wrong:1).write(o1)', 3, 17],
+        ['search synth\nrender(1)', 2, 8]
+    ]) {
+        assert.throws(() => compile(source), error => {
+            assert.ok(isDslSyntaxError(error))
+            const formatted = formatDslError(source, error, { contextLines: 0 }).split('\n')
+            assert.doesNotMatch(formatted[0], /at line \d+ col/)
+            assert.equal(formatted[1], '  --> line ' + line + ', column ' + column)
+            assert.equal(formatted[3], '  ' + line + ' | ' + source.split('\n')[line - 1])
+            assert.equal(formatted[4].indexOf('^'), 6 + column - 1)
+            return true
+        })
+    }
+})
+
+test('incomplete diagnostic metadata falls back to a legacy syntax error location', () => {
+    const error = new SyntaxError('Expected expression at line 1 col 4')
+    error.diagnostic = { location: { line: 2 } }
+    assert.ok(isDslSyntaxError(error))
+    assert.match(formatDslError('abc', error), /--> line 1, column 4/)
+    assert.equal(isDslSyntaxError(new Error(error.message)), false)
+})
+
 registerOp('synth.diagProbe', { name: 'diagProbe', args: [] })
 registerStarterOps(['synth.diagProbe'])
 registerOp('synth.diagFilter', { name: 'diagFilter', args: [] })
+
+test('diagnostics from AST nodes keep source coordinates without changing legacy locations', () => {
+    const prefix = 'search synth\nlet x = () => (1\n + 2); '
+    const program = parse(lex(prefix + 'read(123).write(o0)'))
+    assert.deepEqual(program.plans[0].chain[0].loc, { line: 2, col: 25 })
+    assert.deepEqual(validate(program).diagnostics.map(d => d.location), [
+        { line: 3, column: 8 }, { line: 3, column: 18 }
+    ])
+    for (const [suffix, column] of [['use().write(o0)', 8], ['let y = "one" + 1', 16]]) {
+        assert.throws(() => compile(prefix + suffix), error => {
+            assert.deepEqual(error.diagnostic.location, { line: 3, column })
+            assert.equal(error.diagnostic.span, null)
+            return true
+        })
+    }
+    const source = 'search synth\nlet x = () => (1\r\n + 2);\r\n\t/*😀*/ read(123).write(o0)'
+    assert.deepEqual(compile(source).diagnostics.map(d => d.location), [
+        { line: 4, column: 9 }, { line: 4, column: 19 }
+    ])
+})
+
+test('edited AST coordinates and manual token locations take precedence over stale data', () => {
+    const source = 'search synth\nlet x = () => (1\n + 2); missing().write(o0)'
+    const program = parse(lex(source))
+    const loc = program.plans[0].chain[0].loc
+    Object.assign(loc, { line: 9, col: 19 })
+    assert.deepEqual(validate(program).diagnostics[0].location, { line: 9, column: 19 })
+
+    const tokens = lex('search synth\nmissing().write(o0)').map(token => ({ ...token }))
+    tokens.find(t => t.lexeme === 'missing').position = { line: 99, column: 101, start: -1, end: -4 }
+    assert.deepEqual(validate(parse(tokens)).diagnostics[0].location, { line: 2, column: 1 })
+})
+
+test('malformed structured locations cannot break legacy error formatting', () => {
+    const error = new SyntaxError('bad token at line 1 col 2')
+    const expected = formatDslError('abc', error)
+    error.diagnostic = { location: { line: 1, column: Number.MAX_SAFE_INTEGER } }
+    assert.equal(formatDslError('abc', error), expected)
+    Object.defineProperty(error, 'diagnostic', { get() { throw new Error('unavailable') } })
+    assert.equal(formatDslError('abc', error), expected)
+    assert.ok(isDslSyntaxError(error))
+})
 
 test('compile preserves exact read and write diagnostic columns through JSON', () => {
     const result = compile('search synth\n  read(123).write(o0)')
