@@ -6303,7 +6303,7 @@
     {
       "id": "parity/synth/reactionDiffusion",
       "case": "shaders/tests/fixtures/wide-gamut/cases/parity/synth-reactionDiffusion.json",
-      "caseSha256": "6c8f8028923ff6a779d9614f33fdec3deebefe1bc3ae1ad20b57208b2130bbe0",
+      "caseSha256": "d3936c050859226e230c57b07b33fee0efd270ef08cb36fc13a9af200e636df5",
       "comparison": [
         "surface-pin"
       ],
