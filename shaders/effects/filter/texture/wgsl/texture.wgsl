@@ -357,7 +357,11 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (MODE == 4) { freq_scale = 48.0; }
     let base_freq: vec2<f32> = freq_for_shape(freq_scale * (10.01 - scale), globalDims);
     let motion: f32 = time * f32(Z_LOOP);
-    let globalUV: vec2<f32> = globalPixel / globalDims;
+    let globalUV: vec2<f32> = select(
+        globalPixel / globalDims,
+        uv,
+        all(tileOffset == vec2<f32>(0.0)) && all(globalDims == dims)
+    );
     let pixel_step: vec2<f32> = 1.0 / globalDims;
 
     // Sample height field at center and 4 neighbors for gradient

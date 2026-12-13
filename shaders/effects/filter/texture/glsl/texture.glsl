@@ -355,7 +355,9 @@ void main() {
 #endif
     vec2 base_freq = freq_for_shape(freq_scale * (10.01 - scale), globalDims);
     float motion = time * float(Z_LOOP);
-    vec2 globalUV = globalPixel / globalDims;
+    vec2 globalUV = (tileOffset == vec2(0.0) && globalDims == dims)
+        ? v_texCoord
+        : globalPixel / globalDims;
     vec2 pixel_step = 1.0 / globalDims;
 
     // Sample height field at center and 4 neighbors for gradient
