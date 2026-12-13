@@ -105,11 +105,9 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>) -> vec3<f32> {
         middle = min(color1 + color2, vec4<f32>(1.0));
     } else if (blendMode == 2) {
         // color burn
-        if (vec4_eq(color2, vec4<f32>(0.0))) {
-            middle = color2;
-        } else {
-            middle = max((1.0 - ((1.0 - color1) / color2)), vec4<f32>(0.0));
-        }
+        let zeroMask = (color2 == vec4<f32>(0.0));
+        let safeDenom = select(color2, vec4<f32>(1.0), zeroMask);
+        middle = select(max((1.0 - ((1.0 - color1) / safeDenom)), vec4<f32>(0.0)), vec4<f32>(0.0), zeroMask);
     } else if (blendMode == 3) {
         // color dodge
         if (vec4_eq(color2, vec4<f32>(1.0))) {

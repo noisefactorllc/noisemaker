@@ -169,7 +169,9 @@ vec3 blend(vec4 color1, vec4 color2, int mode, float factor) {
         }
     } else if (mode == 2) {
         // color burn
-        middle = (color2 == vec4(0.0)) ? color2 : max((1.0 - ((1.0 - color1) / color2)),  vec4(0.0));
+        bvec4 zeroMask = equal(color2, vec4(0.0));
+        vec4 safeDenom = mix(color2, vec4(1.0), zeroMask);
+        middle = mix(max((1.0 - ((1.0 - color1) / safeDenom)), vec4(0.0)), vec4(0.0), zeroMask);
     } else if (mode == 3) {
         // color dodge
         middle = (color2 == vec4(1.0)) ? color2 : min(color1 / (1.0 - color2), vec4(1.0));
