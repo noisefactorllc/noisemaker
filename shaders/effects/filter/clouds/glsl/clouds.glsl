@@ -88,12 +88,12 @@ void main() {
     vec2 tileDims = vec2(texSize);
     vec2 resolution = fullResolution.x > 0.0 ? fullResolution : tileDims;
     vec2 uv = gl_FragCoord.xy / tileDims;
-    vec2 globalUV = (gl_FragCoord.xy + tileOffset) / resolution;
+    vec2 globalUV = globalCoord / resolution;
 
     vec4 inputColor = texture(inputTex, uv);
 
     // Scale UV for cloud size, aspect-correct, offset by seed
-    float aspect = fullResolution.x / fullResolution.y;
+    float aspect = resolution.x / resolution.y;
     vec2 seedOffset = vec2(seed * 17.31, seed * 23.71);
 
     // Animation phase (loops at 0-1 time boundary)

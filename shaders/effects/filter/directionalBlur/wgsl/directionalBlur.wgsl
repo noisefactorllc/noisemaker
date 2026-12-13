@@ -7,9 +7,12 @@
  * from the fixed tap count.
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     angle: f32,
     blurDistance: f32,
+    tileOffset: vec2<f32>,
 }
 
 @group(0) @binding(0) var inputSampler: sampler;
@@ -18,12 +21,6 @@ struct Uniforms {
 
 const N: i32 = 32;
 
-fn hash12(p: vec2<f32>) -> f32 {
-    var p3 = fract(vec3<f32>(p.xyx) * 0.1031);
-    p3 = p3 + dot(p3, p3.yzx + vec3<f32>(33.33));
-    return fract((p3.x + p3.y) * p3.z);
-}
-
 @fragment
 fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let texSize = vec2<f32>(textureDimensions(inputTex));
@@ -31,7 +28,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let dir = vec2<f32>(cos(a), sin(a));
 
     let tapStep = uniforms.blurDistance / f32(N - 1);
-    let jitter = (hash12(pos.xy) - 0.5) * tapStep;
+    let jitter = (nm_hash_to_unorm(nm_cell_hash2(nm_lattice_ivec2(pos.xy + uniforms.tileOffset), 0u)) - 0.5) * tapStep;
 
     var sum = vec4<f32>(0.0);
     for (var i: i32 = 0; i < N; i++) {

@@ -333,7 +333,8 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     let dims: vec2<f32> = vec2<f32>(textureDimensions(inputTex, 0));
     let uv: vec2<f32> = vec2<f32>(in.uv.x, 1.0 - in.uv.y);
     let base_color: vec4<f32> = textureSample(inputTex, u_sampler, uv);
-    let pixel_step: vec2<f32> = 1.0 / dims;
+    let globalDims: vec2<f32> = select(dims, fullResolution, fullResolution.x > 0.0);
+    let globalPixel: vec2<f32> = in.position.xy + tileOffset;
 
     let a: f32 = clamp(alpha, 0.0, 1.0);
     if (a <= 0.0) {
@@ -341,15 +342,12 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     if (MODE >= 5) {
-        var globalDims: vec2<f32> = dims;
-        if (fullResolution.x > 0.0) { globalDims = fullResolution; }
-        let globalPixel: vec2<f32> = in.position.xy + tileOffset;
         let materialMotion: f32 = time * f32(Z_LOOP);
-        let r: f32 = shape_material(material_value(globalPixel, globalDims, uv, materialMotion, 0x1234abcdu));
+        let r: f32 = shape_material(material_value(globalPixel, dims, uv, materialMotion, 0x1234abcdu));
         var material: vec3<f32> = vec3<f32>(r);
         if (mono == 0) {
-            material.g = shape_material(material_value(globalPixel, globalDims, uv, materialMotion, 0x68bc21ebu));
-            material.b = shape_material(material_value(globalPixel, globalDims, uv, materialMotion, 0x02e5be93u));
+            material.g = shape_material(material_value(globalPixel, dims, uv, materialMotion, 0x68bc21ebu));
+            material.b = shape_material(material_value(globalPixel, dims, uv, materialMotion, 0x02e5be93u));
         }
         return vec4<f32>(clamp(mix(base_color.xyz, material, a), vec3<f32>(0.0), vec3<f32>(1.0)), base_color.w);
     }
@@ -357,15 +355,17 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Paper and stucco use different base frequencies
     var freq_scale: f32 = 24.0;
     if (MODE == 4) { freq_scale = 48.0; }
-    let base_freq: vec2<f32> = freq_for_shape(freq_scale * (10.01 - scale), dims);
+    let base_freq: vec2<f32> = freq_for_shape(freq_scale * (10.01 - scale), globalDims);
     let motion: f32 = time * f32(Z_LOOP);
+    let globalUV: vec2<f32> = globalPixel / globalDims;
+    let pixel_step: vec2<f32> = 1.0 / globalDims;
 
     // Sample height field at center and 4 neighbors for gradient
-    let h_center: f32 = height_field(uv, base_freq, motion);
-    let h_right: f32 = height_field(uv + vec2<f32>(pixel_step.x, 0.0), base_freq, motion);
-    let h_left: f32 = height_field(uv - vec2<f32>(pixel_step.x, 0.0), base_freq, motion);
-    let h_up: f32 = height_field(uv + vec2<f32>(0.0, pixel_step.y), base_freq, motion);
-    let h_down: f32 = height_field(uv - vec2<f32>(0.0, pixel_step.y), base_freq, motion);
+    let h_center: f32 = height_field(globalUV, base_freq, motion);
+    let h_right: f32 = height_field(globalUV + vec2<f32>(pixel_step.x, 0.0), base_freq, motion);
+    let h_left: f32 = height_field(globalUV - vec2<f32>(pixel_step.x, 0.0), base_freq, motion);
+    let h_up: f32 = height_field(globalUV + vec2<f32>(0.0, pixel_step.y), base_freq, motion);
+    let h_down: f32 = height_field(globalUV - vec2<f32>(0.0, pixel_step.y), base_freq, motion);
 
     let gx: f32 = h_right - h_left;
     let gy: f32 = h_down - h_up;

@@ -10,9 +10,6 @@ precision highp float;
 
 uniform sampler2D inputTex;
 uniform sampler2D tex;
-uniform vec2 resolution;
-uniform vec2 tileOffset;
-uniform vec2 fullResolution;
 uniform float focalDistance;
 uniform float aperture;
 uniform float sampleBias;
@@ -33,8 +30,10 @@ float computeBlurFactor(float depth) {
 }
 
 // Apply depth of field blur using golden-angle spiral disk samples
-vec4 applyFocusBlur(sampler2D sceneTex, sampler2D depthTex, vec2 uv) {
-    vec4 depthSample = texture(depthTex, gl_FragCoord.xy / vec2(textureSize(depthTex, 0)));
+vec4 applyFocusBlur(sampler2D sceneTex, sampler2D depthTex) {
+    vec2 depthDims = vec2(textureSize(depthTex, 0));
+    vec2 sceneDims = vec2(textureSize(sceneTex, 0));
+    vec4 depthSample = texture(depthTex, gl_FragCoord.xy / depthDims);
     float depth = getLuminosity(depthSample.rgb);
 
     float blurRadius = computeBlurFactor(depth) * sampleBias;
@@ -45,25 +44,22 @@ vec4 applyFocusBlur(sampler2D sceneTex, sampler2D depthTex, vec2 uv) {
     for (int i = 0; i < 64; i++) {
         float r = sqrt(float(i) / 64.0);
         float theta = float(i) * GOLDEN;
-        vec2 offset = vec2(cos(theta), sin(theta)) * r * blurRadius / resolution;
-        color += texture(sceneTex, ((uv + offset) * fullResolution - tileOffset) / vec2(textureSize(sceneTex, 0)));
+        vec2 offset = vec2(cos(theta), sin(theta)) * r * blurRadius;
+        color += texture(sceneTex, (gl_FragCoord.xy + offset) / sceneDims);
     }
 
     return color / 64.0;
 }
 
 void main() {
-    vec2 globalCoord = gl_FragCoord.xy + tileOffset;
-    vec2 uv = globalCoord / fullResolution;
-
     vec4 color;
 
     // depthSource: 0 = use inputTex (A) as depth map, blur tex (B)
     //              1 = use tex (B) as depth map, blur inputTex (A)
     if (depthSource == 0) {
-        color = applyFocusBlur(tex, inputTex, uv);
+        color = applyFocusBlur(tex, inputTex);
     } else {
-        color = applyFocusBlur(inputTex, tex, uv);
+        color = applyFocusBlur(inputTex, tex);
     }
 
     // Preserve maximum alpha from both sources

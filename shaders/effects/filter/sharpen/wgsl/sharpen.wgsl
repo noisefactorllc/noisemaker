@@ -8,8 +8,6 @@ struct Uniforms {
     renderScale: f32,
     _pad2: f32,
     _pad3: f32,
-    tileOffset: vec2<f32>,
-    fullResolution: vec2<f32>,
 }
 
 @group(0) @binding(0) var inputSampler: sampler;
@@ -18,10 +16,8 @@ struct Uniforms {
 
 @fragment
 fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let globalCoord = pos.xy + uniforms.tileOffset;
     let texSize = vec2<f32>(textureDimensions(inputTex));
-    let uv = globalCoord / uniforms.fullResolution;
-    let texelSize = 1.0 / texSize;
+    let stepPx = uniforms.amount * uniforms.renderScale;
     
     let origColor = textureSampleLevel(inputTex, inputSampler, pos.xy / texSize, 0.0);
     
@@ -29,21 +25,21 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let kernel = array<f32, 9>(-1.0, 0.0, -1.0, 0.0, 5.0, 0.0, -1.0, 0.0, -1.0);
     
     let offsets = array<vec2<f32>, 9>(
-        vec2<f32>(-texelSize.x, -texelSize.y),
-        vec2<f32>(0.0, -texelSize.y),
-        vec2<f32>(texelSize.x, -texelSize.y),
-        vec2<f32>(-texelSize.x, 0.0),
+        vec2<f32>(-stepPx, -stepPx),
+        vec2<f32>(0.0, -stepPx),
+        vec2<f32>(stepPx, -stepPx),
+        vec2<f32>(-stepPx, 0.0),
         vec2<f32>(0.0, 0.0),
-        vec2<f32>(texelSize.x, 0.0),
-        vec2<f32>(-texelSize.x, texelSize.y),
-        vec2<f32>(0.0, texelSize.y),
-        vec2<f32>(texelSize.x, texelSize.y)
+        vec2<f32>(stepPx, 0.0),
+        vec2<f32>(-stepPx, stepPx),
+        vec2<f32>(0.0, stepPx),
+        vec2<f32>(stepPx, stepPx)
     );
     
     var conv = vec3<f32>(0.0);
     
     for (var i = 0; i < 9; i = i + 1) {
-        let sample = textureSampleLevel(inputTex, inputSampler, ((uv + offsets[i] * uniforms.amount * uniforms.renderScale) * uniforms.fullResolution - uniforms.tileOffset) / texSize, 0.0).rgb;
+        let sample = textureSampleLevel(inputTex, inputSampler, (pos.xy + offsets[i]) / texSize, 0.0).rgb;
         conv = conv + sample * kernel[i];
     }
     

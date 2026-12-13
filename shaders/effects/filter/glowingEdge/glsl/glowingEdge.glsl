@@ -6,9 +6,6 @@ precision highp int;
 // Glowing Edge - single-pass effect that computes Sobel edges and applies glow
 
 uniform sampler2D inputTex;
-uniform vec2 resolution;
-uniform vec2 tileOffset;
-uniform vec2 fullResolution;
 uniform float alpha;
 uniform float sobelMetric;
 uniform float width;
@@ -35,22 +32,20 @@ float distance_metric(float gx, float gy, int metric) {
 }
 
 void main() {
-    vec2 globalCoord = gl_FragCoord.xy + tileOffset;
-    vec2 uv = globalCoord / fullResolution;
-    vec2 texel = width / resolution;
+    vec2 texSize = vec2(textureSize(inputTex, 0));
 
     // Sample base color
-    vec4 base = texture(inputTex, gl_FragCoord.xy / vec2(textureSize(inputTex, 0)));
+    vec4 base = texture(inputTex, gl_FragCoord.xy / texSize);
 
-    // Sample 3x3 neighborhood for Sobel
-    float tl = luminance(texture(inputTex, ((uv + vec2(-texel.x, -texel.y)) * fullResolution - tileOffset) / vec2(textureSize(inputTex, 0))).rgb);
-    float tc = luminance(texture(inputTex, ((uv + vec2(0.0, -texel.y)) * fullResolution - tileOffset) / vec2(textureSize(inputTex, 0))).rgb);
-    float tr = luminance(texture(inputTex, ((uv + vec2(texel.x, -texel.y)) * fullResolution - tileOffset) / vec2(textureSize(inputTex, 0))).rgb);
-    float ml = luminance(texture(inputTex, ((uv + vec2(-texel.x, 0.0)) * fullResolution - tileOffset) / vec2(textureSize(inputTex, 0))).rgb);
-    float mr = luminance(texture(inputTex, ((uv + vec2(texel.x, 0.0)) * fullResolution - tileOffset) / vec2(textureSize(inputTex, 0))).rgb);
-    float bl = luminance(texture(inputTex, ((uv + vec2(-texel.x, texel.y)) * fullResolution - tileOffset) / vec2(textureSize(inputTex, 0))).rgb);
-    float bc = luminance(texture(inputTex, ((uv + vec2(0.0, texel.y)) * fullResolution - tileOffset) / vec2(textureSize(inputTex, 0))).rgb);
-    float br = luminance(texture(inputTex, ((uv + vec2(texel.x, texel.y)) * fullResolution - tileOffset) / vec2(textureSize(inputTex, 0))).rgb);
+    // Sample 3x3 neighborhood for Sobel in tile-local pixel coordinates
+    float tl = luminance(texture(inputTex, (gl_FragCoord.xy + vec2(-width, -width)) / texSize).rgb);
+    float tc = luminance(texture(inputTex, (gl_FragCoord.xy + vec2(0.0, -width)) / texSize).rgb);
+    float tr = luminance(texture(inputTex, (gl_FragCoord.xy + vec2(width, -width)) / texSize).rgb);
+    float ml = luminance(texture(inputTex, (gl_FragCoord.xy + vec2(-width, 0.0)) / texSize).rgb);
+    float mr = luminance(texture(inputTex, (gl_FragCoord.xy + vec2(width, 0.0)) / texSize).rgb);
+    float bl = luminance(texture(inputTex, (gl_FragCoord.xy + vec2(-width, width)) / texSize).rgb);
+    float bc = luminance(texture(inputTex, (gl_FragCoord.xy + vec2(0.0, width)) / texSize).rgb);
+    float br = luminance(texture(inputTex, (gl_FragCoord.xy + vec2(width, width)) / texSize).rgb);
 
     // Sobel kernels
     float gx = -tl - 2.0*ml - bl + tr + 2.0*mr + br;

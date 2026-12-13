@@ -326,7 +326,8 @@ float shape_material(float raw) {
 void main() {
     vec4 base_color = texture(inputTex, v_texCoord);
     vec2 dims = vec2(textureSize(inputTex, 0));
-    vec2 pixel_step = 1.0 / dims;
+    vec2 globalDims = fullResolution.x > 0.0 ? fullResolution : dims;
+    vec2 globalPixel = gl_FragCoord.xy + tileOffset;
 
     float a = clamp(alpha, 0.0, 1.0);
     if (a <= 0.0) {
@@ -335,14 +336,12 @@ void main() {
     }
 
 #if MODE >= 5
-    vec2 globalDims = fullResolution.x > 0.0 ? fullResolution : dims;
-    vec2 globalPixel = gl_FragCoord.xy + tileOffset;
     float materialMotion = time * float(Z_LOOP);
-    float r = shape_material(material_value(globalPixel, globalDims, v_texCoord, materialMotion, 0x1234abcdu));
+    float r = shape_material(material_value(globalPixel, dims, v_texCoord, materialMotion, 0x1234abcdu));
     vec3 material = vec3(r);
     if (!mono) {
-        material.g = shape_material(material_value(globalPixel, globalDims, v_texCoord, materialMotion, 0x68bc21ebu));
-        material.b = shape_material(material_value(globalPixel, globalDims, v_texCoord, materialMotion, 0x02e5be93u));
+        material.g = shape_material(material_value(globalPixel, dims, v_texCoord, materialMotion, 0x68bc21ebu));
+        material.b = shape_material(material_value(globalPixel, dims, v_texCoord, materialMotion, 0x02e5be93u));
     }
     fragColor = vec4(clamp(mix(base_color.rgb, material, a), 0.0, 1.0), base_color.a);
     return;
@@ -354,15 +353,17 @@ void main() {
 #else
     float freq_scale = 24.0;
 #endif
-    vec2 base_freq = freq_for_shape(freq_scale * (10.01 - scale), dims);
+    vec2 base_freq = freq_for_shape(freq_scale * (10.01 - scale), globalDims);
     float motion = time * float(Z_LOOP);
+    vec2 globalUV = globalPixel / globalDims;
+    vec2 pixel_step = 1.0 / globalDims;
 
     // Sample height field at center and 4 neighbors for gradient
-    float h_center = height_field(v_texCoord, base_freq, motion);
-    float h_right  = height_field(v_texCoord + vec2(pixel_step.x, 0.0), base_freq, motion);
-    float h_left   = height_field(v_texCoord - vec2(pixel_step.x, 0.0), base_freq, motion);
-    float h_up     = height_field(v_texCoord + vec2(0.0, pixel_step.y), base_freq, motion);
-    float h_down   = height_field(v_texCoord - vec2(0.0, pixel_step.y), base_freq, motion);
+    float h_center = height_field(globalUV, base_freq, motion);
+    float h_right  = height_field(globalUV + vec2(pixel_step.x, 0.0), base_freq, motion);
+    float h_left   = height_field(globalUV - vec2(pixel_step.x, 0.0), base_freq, motion);
+    float h_up     = height_field(globalUV + vec2(0.0, pixel_step.y), base_freq, motion);
+    float h_down   = height_field(globalUV - vec2(0.0, pixel_step.y), base_freq, motion);
 
     float gx = h_right - h_left;
     float gy = h_down - h_up;

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/glowingEdge",
-  "sourceHash": "923fff57ed8bb02e769d923506b273c12fd1a190ab917d0818b028f3290d6b33",
+  "sourceHash": "302415ed5fd862c41fbc734863c7f37943714f52da4f917438f91668a497a7e0",
   "caseHash": "1f9c5b0253ed46ed773e009545602239d1c7de09c5b31d540cbc54adae3fedf8",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3059
+      "uniqueColors": 3073
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3059
+      "uniqueColors": 3073
     }
   },
   "execution": {

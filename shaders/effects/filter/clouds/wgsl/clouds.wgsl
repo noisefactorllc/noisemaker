@@ -84,18 +84,20 @@ fn cloudNoise(uv: vec2<f32>, baseFreq: f32, octaves: i32, animPhase: f32, animSp
 @fragment
 fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let texSize = vec2<f32>(textureDimensions(inputTex));
-    let uv = (pos.xy + uniforms.tileOffset) / uniforms.fullResolution;
+    let resolution = select(texSize, uniforms.fullResolution, uniforms.fullResolution.x > 0.0);
+    let uv = pos.xy / texSize;
+    let globalUV = (pos.xy + uniforms.tileOffset) / resolution;
 
     let inputColor = textureSample(inputTex, inputSampler, uv);
 
-    let aspect = uniforms.fullResolution.x / uniforms.fullResolution.y;
+    let aspect = resolution.x / resolution.y;
     let seedOffset = vec2<f32>(uniforms.seed * 17.31, uniforms.seed * 23.71);
 
     // Animation phase (loops at 0-1 time boundary)
     let animPhase = uniforms.time * TAU * f32(uniforms.speed);
     let animSpeed = f32(uniforms.speed);
 
-    let cloudUV = uv * vec2<f32>(aspect, 1.0) / uniforms.scale + seedOffset;
+    let cloudUV = globalUV * vec2<f32>(aspect, 1.0) / uniforms.scale + seedOffset;
 
     let cloud = cloudNoise(cloudUV, 1.0, 7, animPhase, animSpeed);
     let cloudMask = smoothstep(0.45, 0.65, cloud);
@@ -105,9 +107,9 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let cloudBrightness = mix(0.75, 1.0, cloudDepth);
 
     // Shadow: sample cloud at offset (light from upper-right)
-    let shadowDist = min(texSize.x, texSize.y) * 0.008;
-    let shadowOffset = vec2<f32>(-shadowDist, shadowDist) / texSize;
-    let shadowUV = (uv + shadowOffset) * vec2<f32>(aspect, 1.0) / uniforms.scale + seedOffset;
+    let shadowDist = min(resolution.x, resolution.y) * 0.008;
+    let shadowOffset = vec2<f32>(-shadowDist, shadowDist) / resolution;
+    let shadowUV = (globalUV + shadowOffset) * vec2<f32>(aspect, 1.0) / uniforms.scale + seedOffset;
     let shadowCloud = cloudNoise(shadowUV, 1.0, 7, animPhase, animSpeed);
     let shadowMask = smoothstep(0.45, 0.65, shadowCloud);
 

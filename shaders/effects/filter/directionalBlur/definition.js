@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Directional Blur",
     "namespace": "filter",
     "func": "directionalBlur",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Linear motion blur along a single direction (Motion Blur)",
     "tags": [
         "blur",

@@ -178,12 +178,15 @@ fn expRidgedFbm3Cosine(uv: vec2<f32>, freq: vec2<f32>, sd: u32) -> f32 {
 @fragment
 fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let dims: vec2<f32> = vec2<f32>(textureDimensions(inputTex));
-    let uv = (pos.xy + uniforms.tileOffset) / uniforms.fullResolution;
+    let uv: vec2<f32> = pos.xy / dims;
     let base: vec4<f32> = textureSample(inputTex, inputSampler, uv);
 
+    // Use global UV for noise pattern so it tiles correctly at large resolutions
+    let fullRes: vec2<f32> = select(dims, uniforms.fullResolution, uniforms.fullResolution.x > 0.0);
+    let globalUV: vec2<f32> = (pos.xy + uniforms.tileOffset) / fullRes;
     // Aspect-corrected UV for noise sampling
-    let aspect: f32 = uniforms.fullResolution.x / uniforms.fullResolution.y;
-    let nUV: vec2<f32> = uv * vec2<f32>(aspect, 1.0);
+    let aspect: f32 = fullRes.x / fullRes.y;
+    let nUV: vec2<f32> = globalUV * vec2<f32>(aspect, 1.0);
 
     let s: u32 = u32(uniforms.seed) * 17u;
     let user_color: vec3<f32> = uniforms.color;

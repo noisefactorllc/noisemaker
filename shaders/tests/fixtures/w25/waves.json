@@ -133,7 +133,6 @@
         "filter/craquelure",
         "filter/crt",
         "filter/degauss",
-        "filter/directionalBlur",
         "filter/dither",
         "filter/edge",
         "filter/emboss",
@@ -287,7 +286,6 @@
         "classicNoisedeck/shapes3d",
         "filter/corrupt",
         "filter/crt",
-        "filter/directionalBlur",
         "filter/dither",
         "filter/extrude",
         "filter/glyphMap",
@@ -3357,7 +3355,16 @@
     ]
   },
   "awaiting": [
+    "filter/clouds",
+    "filter/directionalBlur",
+    "filter/glowingEdge",
+    "filter/pixels",
     "filter/reverb",
+    "filter/sharpen",
+    "filter/sobel",
+    "filter/spatter",
+    "filter/texture",
+    "mixer/focusBlur",
     "synth/curl",
     "synth/gabor",
     "synth/perlin"
@@ -3381,7 +3388,6 @@
       "classicNoisedeck/shapes3d",
       "filter/corrupt",
       "filter/crt",
-      "filter/directionalBlur",
       "filter/dither",
       "filter/extrude",
       "filter/glyphMap",
@@ -3445,16 +3451,7 @@
       "synth3d/flythrough3d"
     ],
     "tiling": [
-      "filter/clouds",
-      "filter/directionalBlur",
-      "filter/glowingEdge",
-      "filter/pixels",
-      "filter/sharpen",
-      "filter/sobel",
-      "filter/spatter",
-      "filter/spookyTicker",
-      "filter/texture",
-      "mixer/focusBlur"
+      "filter/spookyTicker"
     ],
     "inputTextures": [
       "classicNoisedeck/shapeMixer",
