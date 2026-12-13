@@ -2398,6 +2398,7 @@
       "classicNoisedeck/bitEffects",
       "classicNoisedeck/fractal",
       "classicNoisedeck/shapes3d",
+      "mixer/channelCombine",
       "mixer/mashup",
       "render/meshLoader",
       "synth/bitwise",
