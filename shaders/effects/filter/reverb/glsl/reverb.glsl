@@ -35,7 +35,7 @@ void main() {
 
     vec4 original = texture(inputTex, localUV);
 
-    // Section 12.5: ridges folds the sampling domain, not the field values, so
+    // ridges folds the sampling domain, not the field values, so
     // the ridged variant keeps the unridged value distribution across seeds.
     vec2 baseUV = localUV;
     if (ridges) {
@@ -44,7 +44,7 @@ void main() {
     vec4 current = texture(inputTex, baseUV);
 
     // Centered echo accumulation with an RMS weight norm keeps the blended
-    // field's spread constant across iteration counts (Section 12.5).
+    // field's spread constant across iteration counts.
     vec4 accum = current - vec4(0.5);
     float weightNormAcc = 1.0;
     float weight = 0.5;

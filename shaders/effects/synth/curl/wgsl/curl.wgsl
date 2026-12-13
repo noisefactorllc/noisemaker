@@ -117,7 +117,7 @@ fn simplex3D(v: vec3f) -> f32 {
 
 // FBM — loop bound is the compile-time OCTAVES const so Dawn fully unrolls
 // and DCE's the unused iterations. Centered octaves with an RMS weight norm
-// keep the summed field's spread constant across octave counts (Section 12.5).
+// keep the summed field's spread constant across octave counts.
 fn fbmSimplex3D(p: vec3f) -> f32 {
     var sum: f32 = 0.0;
     var amp: f32 = 1.0;
@@ -196,7 +196,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
     let centered = (uv - 0.5) * vec2f(aspect, 1.0);
     var p = vec3f(centered * (21.0 - u.scale), 0.5);
 
-    // Section 12.5: ridges folds the sampling domain, not the field values, so
+    // ridges folds the sampling domain, not the field values, so
     // the ridged variant keeps the unridged value distribution across seeds.
     if (RIDGES) {
         let f = fract(p.xy);

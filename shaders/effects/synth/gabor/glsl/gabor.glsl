@@ -11,7 +11,7 @@ precision highp int;
 
 #include "shared/hash.glsl"
 
-// Integer PCG PRNG (Section 12.5): lattice hashes take ivec3 inputs so WebGL2
+// Integer PCG PRNG: lattice hashes take ivec3 inputs so WebGL2
 // and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
 uniform vec2 resolution;
 uniform vec2 tileOffset;
@@ -30,7 +30,7 @@ out vec4 fragColor;
 #define PI 3.14159265359
 #define TAU 6.28318530718
 
-// Integer PCG PRNG (Section 12.5): lattice hashes take ivec3 inputs so WebGL2
+// Integer PCG PRNG: lattice hashes take ivec3 inputs so WebGL2
 // and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
 vec3 prng_i32(ivec3 p) {
     uvec3 folded = uvec3(
@@ -103,8 +103,7 @@ void main() {
     vec2 p = st * freq;
 
     // Fractal octave summation. Centered per-octave kernels with an RMS weight
-    // norm keep the summed distribution's spread constant across octave counts
-    // (Section 12.5 noise range).
+    // norm keep the summed distribution's spread constant across octave counts.
     float value = 0.0;
     float weightNormAcc = 0.0;
     float amplitude = 1.0;

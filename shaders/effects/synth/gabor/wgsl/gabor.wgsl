@@ -15,7 +15,7 @@ struct Uniforms {
 const PI: f32 = 3.14159265359;
 const TAU: f32 = 6.28318530718;
 
-// Integer PCG PRNG (Section 12.5): lattice hashes take vec3<i32> inputs so
+// Integer PCG PRNG: lattice hashes take vec3<i32> inputs so
 // WebGL2 and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
 fn prng_i32(p: vec3<i32>) -> vec3<f32> {
     let folded = vec3<u32>(
@@ -99,8 +99,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var p = st * freq;
 
     // Fractal octave summation. Centered per-octave kernels with an RMS weight
-    // norm keep the summed distribution's spread constant across octave counts
-    // (Section 12.5 noise range).
+    // norm keep the summed distribution's spread constant across octave counts.
     var value = 0.0;
     var weightNormAcc = 0.0;
     var amplitude = 1.0;

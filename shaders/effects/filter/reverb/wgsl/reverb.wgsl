@@ -34,7 +34,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     // Save original input for alpha blending
     let original: vec4<f32> = textureSample(inputTex, inputSampler, localUV);
 
-    // Section 12.5: ridges folds the sampling domain, not the field values, so
+    // ridges folds the sampling domain, not the field values, so
     // the ridged variant keeps the unridged value distribution across seeds.
     let useRidges: bool = ridges != 0;
     var baseUV: vec2<f32> = localUV;
@@ -44,7 +44,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let current: vec4<f32> = textureSample(inputTex, inputSampler, baseUV);
 
     // Centered echo accumulation with an RMS weight norm keeps the blended
-    // field's spread constant across iteration counts (Section 12.5).
+    // field's spread constant across iteration counts.
     var accum: vec4<f32> = current - vec4<f32>(0.5);
     var weightNormAcc: f32 = 1.0;
     var weight: f32 = 0.5;

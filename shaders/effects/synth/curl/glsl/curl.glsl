@@ -121,7 +121,7 @@ float simplex3D(vec3 v) {
 
 // FBM — loop bound is the compile-time OCTAVES macro so ANGLE fully unrolls
 // and DCE's the unused iterations. Centered octaves with an RMS weight norm
-// keep the summed field's spread constant across octave counts (Section 12.5).
+// keep the summed field's spread constant across octave counts.
 float fbmSimplex3D(vec3 p) {
     float sum = 0.0;
     float amp = 1.0;
@@ -199,7 +199,7 @@ void main() {
     // Center and scale coordinates
     vec2 centered = (uv - 0.5) * vec2(aspect, 1.0);
     vec3 p = vec3(centered * (21.0 - scale), 0.5);
-    // Section 12.5: ridges folds the sampling domain, not the field values, so
+    // ridges folds the sampling domain, not the field values, so
     // the ridged variant keeps the unridged value distribution across seeds.
     vec3 pd = p;
     if (RIDGES) {

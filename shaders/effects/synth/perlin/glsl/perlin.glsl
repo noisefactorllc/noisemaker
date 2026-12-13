@@ -39,7 +39,7 @@ out vec4 fragColor;
 const float TAU = 6.283185307179586;
 const float Z_PERIOD = 4.0;  // Period length in z-axis lattice units
 
-// Integer lattice hashes (Section 12.5): PCG over ivec3 inputs keeps WebGL2
+// Integer lattice hashes: PCG over ivec3 inputs keeps WebGL2
 // and WebGPU bit-identical; the fold keeps negative cells unique.
 uvec3 foldIvec3(ivec3 p) {
     return uvec3(
@@ -153,7 +153,7 @@ float noise3D(vec3 p) {
 
 #if DIMENSIONS == 2
 // FBM for 2D periodic noise. Centered octaves with an RMS weight norm keep
-// the summed field's spread constant across octave counts (Section 12.5).
+// the summed field's spread constant across octave counts.
 float fbm2D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
     const int MAX_OCT = 8;
     float amplitude = 0.5;
@@ -167,7 +167,7 @@ float fbm2D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
         if (i >= oct) break;
         vec2 ps = st * frequency;
         if (ridgedMode == 1) {
-            // Section 12.5: ridges folds the sampling domain, not the field
+            // ridges folds the sampling domain, not the field
             // values, so the ridged variant keeps the unridged value
             // distribution across seeds.
             ps = floor(ps) + (1.0 - abs(2.0 * fract(ps) - 1.0));
@@ -188,7 +188,7 @@ float fbm2D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
 // FBM using 3D noise with circular time for seamless looping
 // 2D cross-section moves through 3D noise as time varies
 // Centered octaves with an RMS weight norm keep the summed field's spread
-// constant across octave counts (Section 12.5).
+// constant across octave counts.
 float fbm3D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
     const int MAX_OCT = 8;
     float amplitude = 0.5;
@@ -206,7 +206,7 @@ float fbm3D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
         if (i >= oct) break;
         vec3 p = vec3(st * frequency, z);
         if (ridgedMode == 1) {
-            // Section 12.5: ridges folds the sampling domain, not the field
+            // ridges folds the sampling domain, not the field
             // values, so the ridged variant keeps the unridged value
             // distribution across seeds.
             p.xy = floor(p.xy) + (1.0 - abs(2.0 * fract(p.xy) - 1.0));

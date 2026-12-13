@@ -38,7 +38,7 @@ struct Params {
 const TAU: f32 = 6.283185307179586;
 const Z_PERIOD: f32 = 4.0;  // Period length in z-axis lattice units
 
-// Integer lattice hashes (Section 12.5): PCG over ivec3 inputs keeps WebGPU
+// Integer lattice hashes: PCG over ivec3 inputs keeps WebGPU
 // and WebGL2 bit-identical; the fold keeps negative cells unique.
 fn foldIvec3(p: vec3<i32>) -> vec3<u32> {
     return vec3<u32>(
@@ -143,7 +143,7 @@ fn noise3D(p: vec3<f32>) -> f32 {
 }
 
 // FBM for 2D periodic noise. Centered octaves with an RMS weight norm keep
-// the summed field's spread constant across octave counts (Section 12.5).
+// the summed field's spread constant across octave counts.
 fn fbm2D(st: vec2<f32>, timeAngle: f32, channelOffset: f32, ridgedMode: i32) -> f32 {
     let MAX_OCT: i32 = 8;
     var amplitude: f32 = 0.5;
@@ -157,7 +157,7 @@ fn fbm2D(st: vec2<f32>, timeAngle: f32, channelOffset: f32, ridgedMode: i32) -> 
         if (i >= oct) { break; }
         var ps: vec2<f32> = st * frequency;
         if (ridgedMode == 1) {
-            // Section 12.5: ridges folds the sampling domain, not the field
+            // ridges folds the sampling domain, not the field
             // values, so the ridged variant keeps the unridged value
             // distribution across seeds.
             ps = floor(ps) + (1.0 - abs(2.0 * fract(ps) - 1.0));
@@ -176,7 +176,7 @@ fn fbm2D(st: vec2<f32>, timeAngle: f32, channelOffset: f32, ridgedMode: i32) -> 
 // FBM using 3D noise with circular time for seamless looping
 // 2D cross-section moves through 3D noise as time varies
 // Centered octaves with an RMS weight norm keep the summed field's spread
-// constant across octave counts (Section 12.5).
+// constant across octave counts.
 fn fbm3D(st: vec2<f32>, timeAngle: f32, channelOffset: f32, ridgedMode: i32) -> f32 {
     let MAX_OCT: i32 = 8;
     var amplitude: f32 = 0.5;
@@ -194,7 +194,7 @@ fn fbm3D(st: vec2<f32>, timeAngle: f32, channelOffset: f32, ridgedMode: i32) -> 
         if (i >= oct) { break; }
         var p = vec3<f32>(st * frequency, z);
         if (ridgedMode == 1) {
-            // Section 12.5: ridges folds the sampling domain, not the field
+            // ridges folds the sampling domain, not the field
             // values, so the ridged variant keeps the unridged value
             // distribution across seeds.
             p = vec3<f32>(floor(p.xy) + (1.0 - abs(2.0 * fract(p.xy) - 1.0)), p.z);
