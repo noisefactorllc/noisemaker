@@ -146,10 +146,9 @@ void main() {
         dy += value * SOBEL_Y_KERNEL[i];
     }
 
-    float x_value = clamp(dx * 0.5 + 0.5, 0.0, 1.0);
-    float y_value = clamp(dy * 0.5 + 0.5, 0.0, 1.0);
-    float z_value = clamp(1.0 - (abs(dx) + abs(dy)) * 0.5, 0.0, 1.0);
+    vec3 normal = normalize(vec3(dx, dy, 1.0));
+    vec3 encoded = normal * 0.5 + 0.5;
 
     vec4 texel = texelFetch(inputTex, ivec2(global_id.xy), 0);
-    fragColor = vec4(x_value, y_value, z_value, texel.w);
+    fragColor = vec4(encoded, texel.w);
 }

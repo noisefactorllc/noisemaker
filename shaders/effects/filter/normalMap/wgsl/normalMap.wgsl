@@ -1,5 +1,5 @@
 // Normal map generation, as the GLSL: Sobel derivatives of a reference value
-// and a Z component from their magnitude. Neither backend's size uniform is
+// encoded as a unit tangent-space normal. Neither backend's size uniform is
 // set, so the reference is the input's red channel (channel count 1).
 
 const CHANNEL_COUNT : u32 = 4u;
@@ -137,16 +137,15 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
         dy = dy + value * SOBEL_Y_KERNEL[i];
     }
 
-    let x_value : f32 = clamp01(dx * 0.5 + 0.5);
-    let y_value : f32 = clamp01(dy * 0.5 + 0.5);
-    let z_value : f32 = clamp01(1.0 - (abs(dx) + abs(dy)) * 0.5);
+    let normal : vec3<f32> = normalize(vec3<f32>(dx, dy, 1.0));
+    let encoded : vec3<f32> = normal * 0.5 + 0.5;
 
     let pixel : u32 = y * width + x;
     let base_index : u32 = pixel * CHANNEL_COUNT;
     let texel : vec4<f32> = textureLoad(inputTex, vec2<i32>(i32(x), i32(y)), 0);
 
-    output_buffer[base_index + 0u] = x_value;
-    output_buffer[base_index + 1u] = y_value;
-    output_buffer[base_index + 2u] = z_value;
+    output_buffer[base_index + 0u] = encoded.x;
+    output_buffer[base_index + 1u] = encoded.y;
+    output_buffer[base_index + 2u] = encoded.z;
     output_buffer[base_index + 3u] = texel.w;
 }
