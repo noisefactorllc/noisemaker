@@ -76,8 +76,8 @@ const int MAX_TAPS = 24;
 // fold keeps negative cells unique.
 float hash12(ivec2 cell, uint salt) {
     uvec3 folded = uvec3(
-        uint(cell.x >= 0 ? cell.x * 2 : -cell.x * 2 + 1),
-        uint(cell.y >= 0 ? cell.y * 2 : -cell.y * 2 + 1),
+        uint(abs(cell.x)) * 2u + uint(cell.x < 0),
+        uint(abs(cell.y)) * 2u + uint(cell.y < 0),
         salt
     );
     return nm_hash_to_unorm(nm_pcg3d(folded).x);
@@ -92,8 +92,8 @@ float valueNoise2(vec2 p) {
 }
 vec2 hash22(ivec2 cell, uint salt) {
     uvec3 folded = uvec3(
-        uint(cell.x >= 0 ? cell.x * 2 : -cell.x * 2 + 1),
-        uint(cell.y >= 0 ? cell.y * 2 : -cell.y * 2 + 1),
+        uint(abs(cell.x)) * 2u + uint(cell.x < 0),
+        uint(abs(cell.y)) * 2u + uint(cell.y < 0),
         salt
     );
     uvec3 hashed = nm_pcg3d(folded);

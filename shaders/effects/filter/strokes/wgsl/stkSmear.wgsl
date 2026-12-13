@@ -43,8 +43,8 @@ const SALT_BRISTLE: f32 = 97.3;
 
 fn hash12(cell: vec2<i32>, salt: u32) -> f32 {
     let folded = vec3<u32>(
-        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
-        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        u32(abs(cell.x)) * 2u + select(0u, 1u, cell.x < 0),
+        u32(abs(cell.y)) * 2u + select(0u, 1u, cell.y < 0),
         salt
     );
     return nm_hash_to_unorm(nm_pcg3d(folded).x);
@@ -60,8 +60,8 @@ fn valueNoise2(p: vec2<f32>) -> f32 {
 
 fn hash22(cell: vec2<i32>, salt: u32) -> vec2<f32> {
     let folded = vec3<u32>(
-        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
-        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        u32(abs(cell.x)) * 2u + select(0u, 1u, cell.x < 0),
+        u32(abs(cell.y)) * 2u + select(0u, 1u, cell.y < 0),
         salt
     );
     let hashed = nm_pcg3d(folded);
