@@ -226,7 +226,10 @@ float compute_noise_value(
         ));
         float time_value = clamp(time_noise * 0.5 + 0.5, 0.0, 1.0);
         float scaled_time = periodic_value(time, time_value) * speed;
-        value = clamp01(periodic_value(scaled_time, value));
+        float warped = clamp01(periodic_value(scaled_time, value));
+        float anchor_s = sin(angle * 0.5);
+        float anchor = anchor_s * anchor_s;
+        value = value + (warped - value) * anchor;
     }
 
     return clamp01(value);

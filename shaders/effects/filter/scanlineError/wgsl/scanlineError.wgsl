@@ -139,7 +139,10 @@ fn compute_value_noise(coord: vec2<f32>, freq: vec2<f32>, t: f32, speed_value: f
         let time_noise_raw = compute_simplex_value(coord, freq, 0.0, 1.0, time_seed);
         let time_value = clamp01(time_noise_raw * 0.5 + 0.5);
         let scaled_time = periodic_value(t, time_value) * speed_value;
-        value = periodic_value(scaled_time, value);
+        let warped = periodic_value(scaled_time, value);
+        let anchor_s = sin(t * (TAU * 0.5));
+        let anchor = anchor_s * anchor_s;
+        value = value + (warped - value) * anchor;
     }
 
     return clamp01(value);
@@ -214,7 +217,10 @@ fn vhs_computeNoise(coord: vec2<f32>, freq: vec2<f32>, t: f32, spd: f32, baseOff
         );
         let timeVal = valueNoise(tp);
         let scaledTime = periodic_value(t, timeVal) * spd;
-        val = periodic_value(scaledTime, val);
+        let warped = periodic_value(scaledTime, val);
+        let anchor_s = sin(t * (TAU * 0.5));
+        let anchor = anchor_s * anchor_s;
+        val = val + (warped - val) * anchor;
     }
 
     return clamp(val, 0.0, 1.0);
