@@ -866,7 +866,7 @@ test('replaceEffect - clears stale randomSources, inheritedSeeds, and sidecar me
     assertTrue(dsl.includes('seed: 99'), `Unparsed replacement must emit explicit seed: 99: ${dsl}`)
 })
 
-test('replaceEffect - clears non-configurable letCall and sourceArgValues sidecars without throwing', () => {
+test('replaceEffect - updates let declaration and rebuilds non-configurable sidecars without throwing', () => {
     const compiled = compile('search synth\nlet s = 5\nlet base = seededNoise(scale: s)\nbase().write(o0)\nrender(o0)')
     const stepBefore = compiled.plans[0].chain[0]
     assertEqual(stepBefore.letCall, 'base', 'Precondition: step carries non-configurable letCall')
@@ -878,16 +878,22 @@ test('replaceEffect - clears non-configurable letCall and sourceArgValues sideca
     assertTrue(replaced.success, 'Replacing a let-called step must succeed without throwing on non-configurable sidecars')
 
     const newStep = replaced.program.plans[0].chain[0]
+    assertEqual(newStep.letCall, 'base', 'Replaced let-called step retains its letCall binding')
+    assertEqual(newStep.letCallOp, 'synth.seededVoronoi', 'Replaced let-called step updates letCallOp')
     for (const staleKey of [
-        'letCall', 'letCallOp', 'letCallArgs', 'letCallKeys',
         'letCallIdFromLet', 'letCallDrawOpFromLet', 'letSkips',
-        'sourceCall', 'sourceArgValues', 'sourcePositionalParams', 'pinnedSeeds'
+        'sourceArgValues', 'sourcePositionalParams', 'pinnedSeeds'
     ]) {
-        assertEqual(Object.hasOwn(newStep, staleKey), false, `Replaced step must clear '${staleKey}'`)
+        assertEqual(Object.hasOwn(newStep, staleKey), false, `Replaced step must clear stale '${staleKey}'`)
     }
 
     const dsl = unparse(replaced.program)
-    assertTrue(dsl.includes('seededVoronoi(scale: 5, seed: 12)'), `Unparsed replacement should emit explicit args, got: ${dsl}`)
+    assertTrue(dsl.includes('let base = seededVoronoi(scale: 5, seed: 12)'), `Unparsed declaration should be updated, got: ${dsl}`)
+    const recompiled = compile(dsl)
+    assertEqual(recompiled.diagnostics.length, 0, `Recompiled DSL must have no diagnostics: ${dsl}`)
+    assertEqual(recompiled.plans[0].chain[0].op, 'synth.seededVoronoi', 'Recompiled step must retain replacement')
+    assertEqual(recompiled.plans[0].chain[0].args.scale, 5, 'Recompiled step must preserve scale')
+    assertEqual(recompiled.plans[0].chain[0].args.seed, 12, 'Recompiled step must preserve seed')
 })
 
 test('replaceEffect - canonicalizes registered param aliases for expand and unparse', () => {
@@ -1270,6 +1276,266 @@ test('GAP-355: deepClone, predictReplacement, and bare op resolution', () => {
     }
     const choicePred = predictReplacement('filter.test', symChoiceSpec, { mode: 5 }, null)
     assertTrue(choicePred.issues.some(i => i.dimension === 'ranges'), 'predictReplacement should format non-string choice entries safely')
+})
+
+// GAP-374 (#738): let and part declaration swaps update all uses, retain edits across save/recompile,
+// keep sourceLet intact on seeded programs, preserve compatible arguments, and refuse incompatible uses atomically.
+registerOp('synth.gapPerlin', {
+    name: 'gapPerlin',
+    args: [
+        { name: 'scale', type: 'float', default: 10 },
+        { name: 'octaves', type: 'int', default: 3 },
+        { name: 'ridges', type: 'boolean', default: false },
+        { name: 'seed', type: 'int', default: 1, inheritsSeed: true }
+    ]
+})
+registerOp('synth.gapNoise', {
+    name: 'gapNoise',
+    args: [
+        { name: 'noiseType', type: 'int', default: 0 },
+        { name: 'octaves', type: 'int', default: 1 },
+        { name: 'seed', type: 'int', default: 1, inheritsSeed: true }
+    ]
+})
+registerOp('synth.gapGrad', {
+    name: 'gapGrad',
+    args: [
+        { name: 'seed', type: 'int', default: 1, inheritsSeed: true }
+    ]
+})
+registerOp('mixer.gapBlend', {
+    name: 'gapBlend',
+    args: [
+        { name: 'blendTex', type: 'surface', default: 'none' },
+        { name: 'mix', type: 'float', default: 0.5 }
+    ]
+})
+registerOp('filter.gapEdge', {
+    name: 'gapEdge',
+    args: [
+        { name: 'amount', type: 'float', default: 1 },
+        { name: 'mix', type: 'float', default: 1 }
+    ]
+})
+registerOp('filter.gapPosterize', {
+    name: 'gapPosterize',
+    args: [
+        { name: 'levels', type: 'int', default: 4 },
+        { name: 'mix', type: 'float', default: 1 }
+    ]
+})
+registerStarterOps(['synth.gapPerlin', 'synth.gapNoise', 'synth.gapGrad'])
+
+test('GAP-374: replaceEffect on seeded and unseeded let producers updates declaration and all uses without detaching sourceLet', () => {
+    for (const [label, src] of [
+        ['unseeded', 'search synth, mixer, filter\nlet base = gapPerlin()\ngapGrad().gapBlend(blendTex: base).write(o0)\ngapNoise(octaves: 3).gapBlend(blendTex: base).write(o1)\nrender(o0)'],
+        ['seeded', 'search synth, mixer, filter\nseed 55\nlet base = gapPerlin()\ngapGrad().gapBlend(blendTex: base).write(o0)\ngapNoise(octaves: randInt(1, 8)).gapBlend(blendTex: base).write(o1)\nrender(o0)']
+    ]) {
+        const initial = compile(src)
+        assertEqual(initial.diagnostics.length, 0, `${label}: initial must compile cleanly`)
+        const otherOctavesBefore = initial.plans[1].chain[0].args.octaves
+        const otherSeedBefore = initial.plans[1].chain[0].args.seed
+
+        const result = replaceEffect(initial, 1, 'synth.gapNoise', { octaves: 5 })
+        assertTrue(result.success, `${label}: replaceEffect must succeed: ${result.error || ''}`)
+        assertEqual(result.program.plans[0].chain[1].op, 'synth.gapNoise', `${label}: first use updated in memory`)
+        assertEqual(result.program.plans[1].chain[1].op, 'synth.gapNoise', `${label}: second use updated in memory`)
+        assertEqual(initial.plans[0].chain[1].op, 'synth.gapPerlin', `${label}: original program unchanged`)
+
+        const savedText = unparse(result.program)
+        assertTrue(savedText.includes('let base = gapNoise(octaves: 5)'), `${label}: declaration updated in DSL:\n${savedText}`)
+        if (label === 'seeded') {
+            assertTrue(savedText.includes('blendTex: base'), `seeded save must keep sourceLet reference:\n${savedText}`)
+        }
+
+        const recompiled = compile(savedText)
+        assertEqual(recompiled.diagnostics.length, 0, `${label}: recompiled must have 0 diagnostics:\n${savedText}`)
+        assertEqual(recompiled.plans[0].chain[1].op, 'synth.gapNoise', `${label}: first use retained after save`)
+        assertEqual(recompiled.plans[1].chain[1].op, 'synth.gapNoise', `${label}: second use retained after save`)
+        assertEqual(recompiled.plans[0].chain[1].args.octaves, 5, `${label}: first use keeps new arg`)
+        assertEqual(recompiled.plans[1].chain[1].args.octaves, 5, `${label}: second use keeps new arg`)
+        assertEqual(recompiled.plans[1].chain[0].args.octaves, otherOctavesBefore, `${label}: sibling octaves preserved`)
+        assertEqual(recompiled.plans[1].chain[0].args.seed, otherSeedBefore, `${label}: sibling seed preserved`)
+    }
+})
+
+test('GAP-374: replaceEffect on multi-step let chain producer updates the targeted step in declaration and all uses', () => {
+    const src = 'search synth, mixer, filter\nseed 55\nlet base = gapPerlin().gapEdge()\ngapGrad().gapBlend(blendTex: base).write(o0)\ngapGrad().gapBlend(blendTex: base).write(o1)\nrender(o0)'
+    const initial = compile(src)
+    assertEqual(initial.diagnostics.length, 0)
+    const result = replaceEffect(initial, 2, 'filter.gapPosterize', { levels: 6 })
+    assertTrue(result.success, `replaceEffect on let chain step must succeed: ${result.error || ''}`)
+    assertEqual(result.program.plans[0].chain[2].op, 'filter.gapPosterize')
+    assertEqual(result.program.plans[1].chain[2].op, 'filter.gapPosterize')
+
+    const savedText = unparse(result.program)
+    assertTrue(savedText.includes('let base = gapPerlin()') && savedText.includes('.gapPosterize(levels: 6)'), savedText)
+    assertTrue(savedText.includes('blendTex: base'), savedText)
+    const recompiled = compile(savedText)
+    assertEqual(recompiled.diagnostics.length, 0, savedText)
+    assertEqual(recompiled.plans[0].chain[2].op, 'filter.gapPosterize')
+    assertEqual(recompiled.plans[1].chain[2].op, 'filter.gapPosterize')
+    assertEqual(recompiled.plans[0].chain[2].args.levels, 6)
+})
+
+test('GAP-374: replaceEffect on let calls preserves compatible use-site keyword and positional arguments across all uses', () => {
+    // Compatible use-site keyword argument (`octaves`)
+    const kwSrc = 'search synth\nseed 55\nlet base = gapPerlin(scale: 10)\nbase().write(o0)\nbase(octaves: 6).write(o1)\nrender(o0)'
+    const kwInit = compile(kwSrc)
+    assertEqual(kwInit.diagnostics.length, 0)
+    const kwRes = replaceEffect(kwInit, 0, 'synth.gapNoise', { octaves: 2 })
+    assertTrue(kwRes.success, `compatible kwarg swap must succeed: ${kwRes.error || ''}`)
+    assertEqual(kwRes.program.plans[0].chain[0].op, 'synth.gapNoise')
+    assertEqual(kwRes.program.plans[1].chain[0].op, 'synth.gapNoise')
+    assertEqual(kwRes.program.plans[0].chain[0].args.octaves, 2)
+    assertEqual(kwRes.program.plans[1].chain[0].args.octaves, 6)
+
+    const kwSaved = unparse(kwRes.program)
+    assertTrue(kwSaved.includes('let base = gapNoise(octaves: 2)'), kwSaved)
+    assertTrue(kwSaved.includes('base(octaves: 6)'), kwSaved)
+    const kwRecompiled = compile(kwSaved)
+    assertEqual(kwRecompiled.diagnostics.length, 0, kwSaved)
+    assertEqual(kwRecompiled.plans[0].chain[0].op, 'synth.gapNoise')
+    assertEqual(kwRecompiled.plans[1].chain[0].op, 'synth.gapNoise')
+    assertEqual(kwRecompiled.plans[0].chain[0].args.octaves, 2)
+    assertEqual(kwRecompiled.plans[1].chain[0].args.octaves, 6)
+
+    // Compatible use-site positional argument (`seededNoise` -> `seededVoronoi`, both have `scale` at slot 0)
+    const posSrc = 'search synth\nseed 55\nlet base = seededNoise()\nbase(7).write(o0)\nrender(o0)'
+    const posInit = compile(posSrc)
+    assertEqual(posInit.diagnostics.length, 0)
+    const posRes = replaceEffect(posInit, 0, 'synth.seededVoronoi')
+    assertTrue(posRes.success, `compatible positional swap must succeed: ${posRes.error || ''}`)
+    assertEqual(posRes.program.plans[0].chain[0].op, 'synth.seededVoronoi')
+    assertEqual(posRes.program.plans[0].chain[0].args.scale, 7)
+    const posRecompiled = compile(unparse(posRes.program))
+    assertEqual(posRecompiled.diagnostics.length, 0)
+    assertEqual(posRecompiled.plans[0].chain[0].op, 'synth.seededVoronoi')
+    assertEqual(posRecompiled.plans[0].chain[0].args.scale, 7)
+})
+
+test('GAP-374: replaceEffect refuses let swap atomically when any use passes an unknown argument or changes positional binding', () => {
+    // 1. Unknown keyword argument on a second use (`ridges`)
+    {
+        const src = 'search synth\nseed 55\nlet base = gapPerlin(scale: 10)\nbase().write(o0)\nbase(ridges: true).write(o1)\nrender(o0)'
+        const initial = compile(src)
+        const beforeDsl = unparse(initial)
+        const res = replaceEffect(initial, 0, 'synth.gapNoise')
+        assertFalse(res.success, 'swap must refuse unknown use-site argument')
+        assertTrue(res.error.includes('base'), `error must identify use: ${res.error}`)
+        assertTrue(res.error.includes('ridges'), `error must identify argument: ${res.error}`)
+        assertEqual(unparse(initial), beforeDsl, 'original program must stay unchanged')
+        assertEqual(initial.plans[0].chain[0].op, 'synth.gapPerlin', 'original step 0 unchanged')
+        assertEqual(initial.plans[1].chain[0].op, 'synth.gapPerlin', 'original step 1 unchanged')
+    }
+
+    // 2. Declaration positional shift: `let base = gapPerlin(10)` used as `base(5)` swapped to `gapNoise`
+    {
+        const src = 'search synth\nseed 55\nlet base = gapPerlin(10)\nbase(5).write(o0)\nrender(o0)'
+        const initial = compile(src)
+        const beforeDsl = unparse(initial)
+        const res = replaceEffect(initial, 0, 'synth.gapNoise')
+        assertFalse(res.success, 'swap must refuse positional shift / rebinding')
+        assertTrue(res.error.includes('base'), `error must identify use: ${res.error}`)
+        assertTrue(res.error.includes('5'), `error must identify argument: ${res.error}`)
+        assertEqual(unparse(initial), beforeDsl, 'original program must stay unchanged')
+    }
+
+    // 3. Same-order target but declaration positional disappeared (`seededNoise(10)` + `base(5)` -> `seededVoronoi`)
+    {
+        const src = 'search synth\nseed 55\nlet base = seededNoise(10)\nbase(5).write(o0)\nrender(o0)'
+        const initial = compile(src)
+        const beforeDsl = unparse(initial)
+        const res = replaceEffect(initial, 0, 'synth.seededVoronoi')
+        assertFalse(res.success, 'swap must refuse positional slot shift from slot 1 to slot 0')
+        assertTrue(res.error.includes('base'), `error must identify use: ${res.error}`)
+        assertTrue(res.error.includes('5'), `error must identify argument: ${res.error}`)
+        assertEqual(unparse(initial), beforeDsl, 'original program must stay unchanged')
+    }
+
+    // 4. Positional slot 0 changes parameter name (`gapPerlin` `scale` -> `gapNoise` `noiseType`)
+    {
+        const src = 'search synth\nlet base = gapPerlin()\nbase(5).write(o0)\nrender(o0)'
+        const initial = compile(src)
+        const beforeDsl = unparse(initial)
+        const res = replaceEffect(initial, 0, 'synth.gapNoise')
+        assertFalse(res.success, 'swap must refuse positional parameter name change')
+        assertTrue(res.error.includes('base'), `error must identify use: ${res.error}`)
+        assertTrue(res.error.includes('5'), `error must identify argument: ${res.error}`)
+        assertEqual(unparse(initial), beforeDsl, 'original program must stay unchanged')
+    }
+
+    // 5. Incompatible use inside an untaken maybe(0) branch still refuses
+    {
+        const src = 'search synth\nseed 55\nlet base = gapPerlin()\nbase().write(o0)\nmaybe(0) {\n    base(ridges: true).write(o1)\n}\nrender(o0)'
+        const initial = compile(src)
+        const res = replaceEffect(initial, 0, 'synth.gapNoise')
+        assertFalse(res.success, 'swap must refuse incompatible use in untaken branch')
+        assertTrue(res.error.includes('base') && res.error.includes('ridges'), res.error)
+    }
+})
+
+test('GAP-374: replaceEffect on part updates declaration for single/multi uses, preserves compatible use args, and refuses incompatible use args', () => {
+    // 1. Single and multiple uses (seeded and unseeded), preserving sibling draws
+    for (const [label, src] of [
+        ['unseeded', 'search synth, filter\npart p {\n    .gapEdge()\n}\ngapNoise(octaves: 3).use(p).use(p).write(o0)\nrender(o0)'],
+        ['seeded', 'search synth, filter\nseed 55\npart p {\n    .gapEdge()\n}\ngapNoise(octaves: randInt(1, 8)).use(p).use(p).write(o0)\nrender(o0)']
+    ]) {
+        const initial = compile(src)
+        assertEqual(initial.diagnostics.length, 0, `${label}: initial compiles cleanly`)
+        const siblingOctaves = initial.plans[0].chain[0].args.octaves
+        const siblingSeed = initial.plans[0].chain[0].args.seed
+
+        const res = replaceEffect(initial, 1, 'filter.gapPosterize', { levels: 5 })
+        assertTrue(res.success, `${label}: part replaceEffect must succeed: ${res.error || ''}`)
+        assertEqual(res.program.plans[0].chain[1].op, 'filter.gapPosterize', `${label}: first use updated in memory`)
+        assertEqual(res.program.plans[0].chain[2].op, 'filter.gapPosterize', `${label}: second use updated in memory`)
+        assertEqual(initial.plans[0].chain[1].op, 'filter.gapEdge', `${label}: original unchanged`)
+
+        const savedText = unparse(res.program)
+        assertTrue(savedText.includes('.gapPosterize(levels: 5)'), `${label}: part body updated:\n${savedText}`)
+        const recompiled = compile(savedText)
+        assertEqual(recompiled.diagnostics.length, 0, `${label}: recompiled cleanly:\n${savedText}`)
+        assertEqual(recompiled.plans[0].chain[1].op, 'filter.gapPosterize', `${label}: first use retained`)
+        assertEqual(recompiled.plans[0].chain[2].op, 'filter.gapPosterize', `${label}: second use retained`)
+        assertEqual(recompiled.plans[0].chain[1].args.levels, 5)
+        assertEqual(recompiled.plans[0].chain[2].args.levels, 5)
+        assertEqual(recompiled.plans[0].chain[0].args.octaves, siblingOctaves, `${label}: sibling draw intact`)
+        assertEqual(recompiled.plans[0].chain[0].args.seed, siblingSeed, `${label}: sibling seed intact`)
+    }
+
+    // 2. Part with compatible use argument (`mix` exists on both gapEdge and gapPosterize)
+    {
+        const src = 'search synth, filter\nseed 55\npart p {\n    let m = 0.25\n    .gapEdge(mix: m)\n}\ngapNoise().use(p).use(p, m: 0.75).write(o0)\nrender(o0)'
+        const initial = compile(src)
+        assertEqual(initial.diagnostics.length, 0)
+        const res = replaceEffect(initial, 1, 'filter.gapPosterize', { levels: 6 })
+        assertTrue(res.success, `part with compatible use arg must succeed: ${res.error || ''}`)
+        assertEqual(res.program.plans[0].chain[1].args.mix?.value ?? res.program.plans[0].chain[1].args.mix, 0.25)
+        assertEqual(res.program.plans[0].chain[2].args.mix?.value ?? res.program.plans[0].chain[2].args.mix, 0.75)
+
+        const savedText = unparse(res.program)
+        assertTrue(savedText.includes('mix: m'), savedText)
+        assertTrue(savedText.includes('levels: 6'), savedText)
+        const recompiled = compile(savedText)
+        assertEqual(recompiled.diagnostics.length, 0, savedText)
+        assertEqual(recompiled.plans[0].chain[1].op, 'filter.gapPosterize')
+        assertEqual(recompiled.plans[0].chain[2].op, 'filter.gapPosterize')
+        assertEqual(recompiled.plans[0].chain[1].args.mix?.value ?? recompiled.plans[0].chain[1].args.mix, 0.25)
+        assertEqual(recompiled.plans[0].chain[2].args.mix?.value ?? recompiled.plans[0].chain[2].args.mix, 0.75)
+    }
+
+    // 3. Part with incompatible use argument (`amount` not accepted by gapPosterize)
+    {
+        const src = 'search synth, filter\nseed 55\npart p {\n    let a = 2\n    .gapEdge(amount: a)\n}\ngapNoise().use(p).use(p, a: 4).write(o0)\nrender(o0)'
+        const initial = compile(src)
+        const beforeDsl = unparse(initial)
+        const res = replaceEffect(initial, 1, 'filter.gapPosterize')
+        assertFalse(res.success, 'part swap must refuse incompatible use argument')
+        assertTrue(res.error.includes('use(p, a:'), `error must identify use: ${res.error}`)
+        assertTrue(res.error.includes("'a'"), `error must identify argument: ${res.error}`)
+        assertEqual(unparse(initial), beforeDsl, 'original program must stay unchanged')
+    }
 })
 
 console.log('\nAll transform tests completed!')

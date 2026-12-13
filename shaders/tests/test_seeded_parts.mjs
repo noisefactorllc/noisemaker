@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { lex, parse } from '../src/lang/index.js'
+import { lex, parse, replaceEffect } from '../src/lang/index.js'
 import { CanvasRenderer, compile, registerStarterOps, unparse } from '../src/index.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
 import { chanceFrom, drawU32, pickIndex, randFrom, randIntFrom } from '../src/lang/draws.js'
@@ -273,4 +273,34 @@ test('formatSourceStatement preserves from() wrappers, read3d(), and read/write 
         )
         assert.equal(unparse(second), text)
     }
+})
+
+test('replaceEffect updates a part declaration across single and multiple uses and refuses incompatible use arguments', () => {
+    const single = compile(`${HEAD}part p {\n    .edge()\n}\nnoise(scaleY: rand(1, 10)).use(p).write(o0)`)
+    assert.deepEqual(errors(single), [])
+    const singleScaleY = steps(single)[0].args.scaleY
+    const swapped = replaceEffect(single, 1, 'filter.posterize', { levels: 5 })
+    assert.ok(swapped.success, swapped.error)
+    const saved = unparse(swapped.program)
+    assert.ok(saved.includes('.posterize(levels: 5)'), saved)
+    const recompiled = compile(saved)
+    assert.deepEqual(errors(recompiled), [], saved)
+    assert.equal(steps(recompiled)[1].op, 'filter.posterize')
+    assert.equal(steps(recompiled)[1].args.levels, 5)
+    assert.equal(steps(recompiled)[0].args.scaleY, singleScaleY)
+
+    const multi = compile(`${HEAD}part p {\n    .edge()\n}\nnoise().use(p).use(p).write(o0)`)
+    const multiSwapped = replaceEffect(multi, 1, 'filter.posterize')
+    assert.ok(multiSwapped.success, multiSwapped.error)
+    const multiRecompiled = compile(unparse(multiSwapped.program))
+    assert.deepEqual(errors(multiRecompiled), [])
+    assert.equal(steps(multiRecompiled)[1].op, 'filter.posterize')
+    assert.equal(steps(multiRecompiled)[2].op, 'filter.posterize')
+
+    const incompatible = compile(`${HEAD}part p {\n    let a = 2\n    .edge(amount: a)\n}\nnoise().use(p).use(p, a: 4).write(o0)`)
+    const before = unparse(incompatible)
+    const refused = replaceEffect(incompatible, 1, 'filter.posterize')
+    assert.equal(refused.success, false)
+    assert.match(refused.error, /use\(p, a:/)
+    assert.equal(unparse(incompatible), before)
 })

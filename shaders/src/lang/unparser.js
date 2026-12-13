@@ -2313,8 +2313,10 @@ export function unparse(compiled, overrides = {}, options = {}) {
             // Calculate indent: 4 spaces inside subchain, 2 outside; 0 for first element
             const callIndent = currentChain.length === 0 ? 0 : (inSubchain ? 4 : 2)
             let callCode = unparseCall(call, { ...planOptions, specs, schemaSpecs, indent: callIndent })
-            // Wrap in from(namespace, call) for cross-namespace references
-            if (isFromOverride && fromNamespace) {
+            // Wrap in from(namespace, call) for cross-namespace references.
+            // A call of a let's name resolves the variable, not a namespace;
+            // any from() override belongs on the let's declaration.
+            if (!asLetCall && isFromOverride && fromNamespace) {
                 callCode = `from(${fromNamespace}, ${callCode})`
             }
             currentChain.push(makeChainElement(callCode))

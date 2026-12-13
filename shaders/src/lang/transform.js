@@ -9,6 +9,8 @@ import { isStarterOp } from './validator.js'
 import { ops } from './ops.js'
 import { getEffect, getAllEffects } from '../runtime/registry.js'
 import { getParamAliases } from './paramAliases.js'
+import { argValueKey } from './argValues.js'
+import { owningPart } from './seeding.js'
 
 /**
  * Deep clone a compiled program structure
@@ -531,12 +533,643 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
     return prediction
 }
 
+const META_KWARG_NAMES = new Set(['_id', '_skip', '_seed', '_drawOp'])
+
+function visitCompiledSteps(plans, callback, topPlanIndex = null, seen = new Set()) {
+    if (!Array.isArray(plans) || seen.has(plans)) return
+    seen.add(plans)
+    for (let planIndex = 0; planIndex < plans.length; planIndex++) {
+        const plan = plans[planIndex]
+        if (!plan || typeof plan !== 'object' || seen.has(plan)) continue
+        seen.add(plan)
+        const topIdx = topPlanIndex === null ? planIndex : topPlanIndex
+        if (Array.isArray(plan.chain)) {
+            for (let chainIndex = 0; chainIndex < plan.chain.length; chainIndex++) {
+                const step = plan.chain[chainIndex]
+                if (step && typeof step === 'object') {
+                    callback({ plan, planIndex, topPlanIndex: topIdx, chainIndex, step })
+                }
+            }
+        }
+        if (plan.then) visitCompiledSteps(plan.then, callback, topIdx, seen)
+        if (Array.isArray(plan.elif)) {
+            for (const branch of plan.elif) {
+                if (branch && typeof branch === 'object') {
+                    visitCompiledSteps(branch.then, callback, topIdx, seen)
+                }
+            }
+        }
+        if (plan.else) visitCompiledSteps(plan.else, callback, topIdx, seen)
+    }
+}
+
+function containsAstNode(root, target, seen = new Set()) {
+    if (!root || typeof root !== 'object' || !target) return false
+    if (root === target) return true
+    if (seen.has(root)) return false
+    seen.add(root)
+    if (Array.isArray(root)) {
+        for (const item of root) {
+            if (containsAstNode(item, target, seen)) return true
+        }
+        return false
+    }
+    for (const key of Object.keys(root)) {
+        if (key === 'loc') continue
+        if (containsAstNode(root[key], target, seen)) return true
+    }
+    return false
+}
+
+function collectAstCalls(root, out, seen = new Set()) {
+    if (!root || typeof root !== 'object' || seen.has(root)) return
+    seen.add(root)
+    if (Array.isArray(root)) {
+        for (const item of root) collectAstCalls(item, out, seen)
+        return
+    }
+    if (root.type === 'Call') out.push(root)
+    for (const key of Object.keys(root)) {
+        if (key === 'loc') continue
+        collectAstCalls(root[key], out, seen)
+    }
+}
+
+function collectIdentNames(root, out, excludeNode = null, seen = new Set()) {
+    if (!root || typeof root !== 'object' || root === excludeNode || seen.has(root)) return
+    seen.add(root)
+    if (Array.isArray(root)) {
+        for (const item of root) collectIdentNames(item, out, excludeNode, seen)
+        return
+    }
+    if (root.type === 'Ident' && typeof root.name === 'string') {
+        out.add(root.name)
+        return
+    }
+    for (const key of Object.keys(root)) {
+        if (key === 'loc') continue
+        collectIdentNames(root[key], out, excludeNode, seen)
+    }
+}
+
+function useTargetsPart(useNode, partName) {
+    if (!useNode || useNode.type !== 'Use') return false
+    const target = useNode.target
+    if (!target || typeof target !== 'object') return false
+    if (target.type === 'Ident') return target.name === partName
+    if (target.type === 'Random' && target.fn === 'pick' && Array.isArray(target.args)) {
+        return target.args.some(arg => arg?.type === 'Ident' && arg.name === partName)
+    }
+    return false
+}
+
+function collectUsesForPart(compiled, partName) {
+    const uses = []
+    const walk = (node, seen = new Set()) => {
+        if (!node || typeof node !== 'object' || seen.has(node)) return
+        seen.add(node)
+        if (Array.isArray(node)) {
+            for (const item of node) walk(item, seen)
+            return
+        }
+        if (node.type === 'Use' && useTargetsPart(node, partName)) {
+            uses.push(node)
+        }
+        for (const key of Object.keys(node)) {
+            if (key === 'loc') continue
+            walk(node[key], seen)
+        }
+    }
+    const planList = Array.isArray(compiled?.planOrder)
+        ? compiled.planOrder
+        : (Array.isArray(compiled?.plans) ? compiled.plans : [])
+    for (const plan of planList) {
+        if (plan?.source) walk(plan.source)
+    }
+    for (const part of Array.isArray(compiled?.parts) ? compiled.parts : []) {
+        walk(part)
+    }
+    for (const v of Array.isArray(compiled?.vars) ? compiled.vars : []) {
+        walk(v?.expr)
+    }
+    return uses
+}
+
+function formatAstArgPreview(node) {
+    if (!node || typeof node !== 'object') return formatValue(node)
+    switch (node.type) {
+        case 'Number':
+            return String(node.value)
+        case 'Boolean':
+            return node.value ? 'true' : 'false'
+        case 'String':
+            return JSON.stringify(node.value)
+        case 'Ident':
+            return node.name
+        case 'Member':
+            return Array.isArray(node.path) ? node.path.join('.') : '[member]'
+        case 'Color':
+            return typeof node.hex === 'string' ? node.hex : (typeof node.value === 'string' ? node.value : '#color')
+        case 'Call':
+            return `${node.name}(...)`
+        case 'Random':
+            return `${node.fn}(...)`
+        case 'Unary':
+            return `${node.op || '-'}${formatAstArgPreview(node.arg)}`
+        case 'Binary':
+            return `${formatAstArgPreview(node.left)} ${node.op} ${formatAstArgPreview(node.right)}`
+        default:
+            return node.type || formatValue(node)
+    }
+}
+
+function formatLocSuffix(node) {
+    if (node?.loc && Number.isInteger(node.loc.line)) {
+        return ` at line ${node.loc.line}`
+    }
+    return ''
+}
+
+function isWrittenMixedAst(args, kwargs) {
+    return Array.isArray(args) && args.length > 0 && kwargs && Object.keys(kwargs).length > 0
+}
+
+function canonicalizeKwargsMap(rawKwargs, aliases) {
+    const out = Object.create(null)
+    if (!rawKwargs || typeof rawKwargs !== 'object') return out
+    for (const [key, value] of Object.entries(rawKwargs)) {
+        const canonical = Object.hasOwn(aliases, key) ? aliases[key] : key
+        if (canonical !== key && Object.hasOwn(rawKwargs, canonical)) continue
+        out[canonical] = value
+    }
+    return out
+}
+
+/**
+ * Resolve which canonical parameter name(s) each positional argument at a use
+ * site binds, matching validator.js's `resolveCall()` + `bindArguments()` rules
+ * (including `positionalsByIndex` and hex-color `r/g/b` splatting).
+ *
+ * @returns {Map<number, string[]>} Map from use-site positional index to bound param names
+ */
+function bindPositionalArgNames(specArgs, declPosArgs, declKwargs, usePosArgs, useKwargs, aliases) {
+    const result = new Map()
+    if (!Array.isArray(usePosArgs) || usePosArgs.length === 0) return result
+
+    const declPos = Array.isArray(declPosArgs) ? declPosArgs : []
+    const positionals = [...declPos, ...usePosArgs]
+    const mergedRawKw = {}
+    if (declKwargs) Object.assign(mergedRawKw, declKwargs)
+    if (useKwargs) Object.assign(mergedRawKw, useKwargs)
+    const hasMergedKw = Object.keys(mergedRawKw).length > 0
+    const kw = hasMergedKw ? canonicalizeKwargsMap(mergedRawKw, aliases) : null
+
+    const hasDeclOrUseMerge = declPos.length > 0 || (declKwargs && Object.keys(declKwargs).length > 0)
+    let positionalsByIndex = null
+    if (hasDeclOrUseMerge && hasMergedKw && positionals.length > 0 &&
+        !isWrittenMixedAst(declPos, declKwargs) && !isWrittenMixedAst(usePosArgs, useKwargs)) {
+        const hasBoundKeyword = Object.keys(declKwargs || {}).some(k => !META_KWARG_NAMES.has(k))
+        positionalsByIndex = {
+            colorSplatLimit: hasBoundKeyword ? declPos.length : positionals.length
+        }
+    }
+
+    const byIndex = !kw || !!positionalsByIndex
+    const colorSplatLimit = positionalsByIndex?.colorSplatLimit ?? Infinity
+    let posCursor = 0
+    let splatUseIdx = null
+    let splatParams = null
+
+    for (let i = 0; i < (specArgs || []).length; i++) {
+        const def = specArgs[i]
+        if (!def || typeof def.name !== 'string') continue
+        if (byIndex) posCursor = i
+        const fromKeyword = Boolean(kw && Object.hasOwn(kw, def.name) && kw[def.name] !== undefined)
+
+        if (posCursor < colorSplatLimit && def.type !== 'color' && def.name === 'r' &&
+            specArgs[i + 1]?.name === 'g' && specArgs[i + 2]?.name === 'b') {
+            const source = positionals[posCursor]
+            if (source && source.type === 'Color') {
+                const consumedIdx = posCursor
+                posCursor++
+                splatUseIdx = consumedIdx >= declPos.length ? (consumedIdx - declPos.length) : null
+                splatParams = new Set([def.name, specArgs[i + 1].name, specArgs[i + 2].name])
+            }
+        }
+
+        if (!fromKeyword && splatParams && splatParams.has(def.name)) {
+            if (splatUseIdx !== null) {
+                if (!result.has(splatUseIdx)) result.set(splatUseIdx, [])
+                result.get(splatUseIdx).push(def.name)
+            }
+            continue
+        }
+
+        if (!fromKeyword && posCursor < positionals.length) {
+            const consumedIdx = posCursor
+            posCursor++
+            if (consumedIdx >= declPos.length) {
+                const useIdx = consumedIdx - declPos.length
+                if (!result.has(useIdx)) result.set(useIdx, [])
+                result.get(useIdx).push(def.name)
+            }
+        }
+    }
+
+    return result
+}
+
+function partHasLocalVar(partDecl, name) {
+    if (!partDecl || !Array.isArray(partDecl.body)) return false
+    return partDecl.body.some(item => item?.type === 'VarAssign' && item.name === name)
+}
+
+function findVisibleVarDecl(compiled, name, topPlanIndex, partDecl = null) {
+    if (!name || typeof name !== 'string') return null
+    if (partDecl && Array.isArray(partDecl.body)) {
+        let localDecl = null
+        for (const item of partDecl.body) {
+            if (item?.type === 'VarAssign' && item.name === name) localDecl = item
+        }
+        if (localDecl) {
+            return { decl: localDecl, scope: { kind: 'part', part: partDecl } }
+        }
+    }
+    const vars = Array.isArray(compiled?.vars) ? compiled.vars : []
+    let found = null
+    let shadowPlanIndex = Infinity
+    for (const v of vars) {
+        if (!v || typeof v !== 'object' || v.name !== name) continue
+        const pIdx = v.planIndex ?? 0
+        if (pIdx <= topPlanIndex) {
+            found = v
+        } else if (found && pIdx < shadowPlanIndex) {
+            shadowPlanIndex = pIdx
+        }
+    }
+    if (!found) return null
+    return {
+        decl: found,
+        scope: { kind: 'top', declPlanIndex: found.planIndex ?? 0, shadowPlanIndex }
+    }
+}
+
+function isTopPlanInScope(topPlanIndex, scope) {
+    return topPlanIndex >= scope.declPlanIndex && topPlanIndex < scope.shadowPlanIndex
+}
+
+function findProducerChainInPlan(plan, tailTemp) {
+    if (!Array.isArray(plan?.chain)) return null
+    const stepsByTemp = new Map()
+    for (let i = 0; i < plan.chain.length; i++) {
+        const s = plan.chain[i]
+        if (s && typeof s === 'object' && s.temp !== undefined) {
+            stepsByTemp.set(s.temp, { step: s, chainIndex: i })
+        }
+    }
+    const ordered = []
+    const visited = new Set()
+    let cursor = tailTemp
+    while (cursor !== null && cursor !== undefined && !visited.has(cursor)) {
+        visited.add(cursor)
+        const entry = stepsByTemp.get(cursor)
+        if (!entry) break
+        ordered.push(entry)
+        cursor = entry.step.from
+    }
+    ordered.reverse()
+    return ordered
+}
+
+function matchCallInLetExpr(expr, targetStep, chainOffset) {
+    if (!expr || typeof expr !== 'object') return { callNode: null, chainOffset: null }
+    if (expr.type === 'Call') {
+        if (chainOffset === 0) return { callNode: expr, chainOffset: null }
+        return { callNode: null, chainOffset: null }
+    }
+    if (expr.type === 'Chain' && Array.isArray(expr.chain)) {
+        const loc = targetStep.sourceCall?.loc
+        if (loc && Number.isInteger(loc.line) && Number.isInteger(loc.col)) {
+            const locMatches = []
+            for (let i = 0; i < expr.chain.length; i++) {
+                const el = expr.chain[i]
+                if (el?.type === 'Call' && el.loc?.line === loc.line && el.loc?.col === loc.col) {
+                    locMatches.push({ callNode: el, chainOffset: i })
+                }
+            }
+            if (locMatches.length === 1) return locMatches[0]
+        }
+        const callEntries = []
+        for (let i = 0; i < expr.chain.length; i++) {
+            if (expr.chain[i]?.type === 'Call') callEntries.push({ callNode: expr.chain[i], chainOffset: i })
+        }
+        if (chainOffset >= 0 && chainOffset < callEntries.length) {
+            return callEntries[chainOffset]
+        }
+    }
+    return { callNode: null, chainOffset: null }
+}
+
+function findProducerLetBinding(compiled, planIndex, targetStep) {
+    const plan = compiled.plans[planIndex]
+    if (!Array.isArray(plan?.chain)) return null
+    for (const consumer of plan.chain) {
+        if (!consumer || typeof consumer !== 'object' || !consumer.args) continue
+        for (const argVal of Object.values(consumer.args)) {
+            if (argVal?.kind !== 'temp' || typeof argVal.sourceLet !== 'string') continue
+            const producerChain = findProducerChainInPlan(plan, argVal.index)
+            if (!producerChain) continue
+            const offset = producerChain.findIndex(entry => entry.step === targetStep)
+            if (offset === -1) continue
+            const consumerPart = owningPart(compiled, consumer.sourceCall)
+            const resolved = findVisibleVarDecl(compiled, argVal.sourceLet, planIndex, consumerPart)
+            if (!resolved) continue
+            const matched = matchCallInLetExpr(resolved.decl.expr, targetStep, offset)
+            if (!matched.callNode) continue
+            return {
+                kind: 'let',
+                decl: resolved.decl,
+                scope: resolved.scope,
+                callNode: matched.callNode,
+                chainOffset: matched.chainOffset,
+                isProducerChain: resolved.decl.expr?.type === 'Chain'
+            }
+        }
+    }
+    return null
+}
+
+function resolveReplacementTarget(compiled, location) {
+    const { planIndex, step } = location
+    const stepPart = owningPart(compiled, step.sourceCall)
+
+    // 1. Direct let call (`base(...)`) or Ident-alias let (`let base = perlin; base()`)
+    const letName = step.letCall || (step.sourceCall?.type === 'Call' ? step.sourceCall.name : null)
+    if (letName) {
+        const resolved = findVisibleVarDecl(compiled, letName, planIndex, stepPart)
+        if (resolved) {
+            const expr = resolved.decl.expr
+            if (step.letCall && expr?.type === 'Call') {
+                return {
+                    kind: 'let',
+                    decl: resolved.decl,
+                    scope: resolved.scope,
+                    callNode: expr,
+                    chainOffset: null,
+                    isIdentAlias: false
+                }
+            }
+            if (expr?.type === 'Ident') {
+                return {
+                    kind: 'let',
+                    decl: resolved.decl,
+                    scope: resolved.scope,
+                    callNode: expr,
+                    chainOffset: null,
+                    isIdentAlias: true
+                }
+            }
+        }
+    }
+
+    // 2. Inline surface producer referencing a let (`blendTex: base`)
+    const producer = findProducerLetBinding(compiled, planIndex, step)
+    if (producer) return producer
+
+    // 3. Call inside a `part` declaration
+    if (stepPart && step.sourceCall?.type === 'Call') {
+        return {
+            kind: 'part',
+            part: stepPart,
+            callNode: step.sourceCall
+        }
+    }
+
+    // 4. Call inside a structured plan (`use(...)` / `maybe(...)` source AST)
+    const plan = compiled.plans[planIndex]
+    if (step.sourceCall?.type === 'Call' && plan?.source && containsAstNode(plan.source, step.sourceCall)) {
+        return {
+            kind: 'sourceCall',
+            callNode: step.sourceCall
+        }
+    }
+
+    return { kind: 'step' }
+}
+
+function valueToAstNode(value, def) {
+    if (value && typeof value === 'object' && typeof value.type === 'string') {
+        return deepClone(value)
+    }
+    if (typeof value === 'number') {
+        return { type: 'Number', value }
+    }
+    if (typeof value === 'boolean') {
+        return { type: 'Boolean', value }
+    }
+    if (typeof value === 'string') {
+        if (def?.type === 'surface') {
+            if (value === 'none') return { type: 'Ident', name: 'none' }
+            if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(value)) {
+                return { type: 'Read', surface: { type: 'Ident', name: value } }
+            }
+            return { type: '_RawDsl', text: value }
+        }
+        if (def?.type === 'string') {
+            return { type: 'String', value }
+        }
+        if (HEX_COLOR_RE.test(value)) {
+            return value
+        }
+        if (/^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)+$/.test(value)) {
+            return { type: 'Member', path: value.split('.') }
+        }
+        if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(value)) {
+            return { type: 'Ident', name: value }
+        }
+        return { type: 'String', value }
+    }
+    if (Array.isArray(value)) {
+        if (def?.type === 'color' && (value.length === 3 || value.length === 4) && value.every(v => typeof v === 'number')) {
+            return { type: 'Color', value: value.slice() }
+        }
+        if ((def?.type === 'vec2' || def?.type === 'vec3' || def?.type === 'vec4') && value.every(v => typeof v === 'number')) {
+            return value.slice()
+        }
+        if (value.every(v => typeof v === 'number') && value.length >= 2 && value.length <= 4) {
+            return value.slice()
+        }
+        return { type: 'ArrayLiteral', elements: value.map(el => valueToAstNode(el, null)) }
+    }
+    return deepClone(value)
+}
+
+function buildCallAstKwargs(canonicalProvided, specArgs, preservedAstKwargs = null) {
+    const defByName = new Map()
+    for (const def of specArgs || []) {
+        if (def && typeof def.name === 'string') defByName.set(def.name, def)
+    }
+    const kwargs = {}
+    if (preservedAstKwargs) {
+        for (const [key, node] of Object.entries(preservedAstKwargs)) {
+            if (!Object.hasOwn(canonicalProvided, key)) {
+                kwargs[key] = deepClone(node)
+            }
+        }
+    }
+    for (const [key, value] of Object.entries(canonicalProvided)) {
+        kwargs[key] = valueToAstNode(value, defByName.get(key) || null)
+    }
+    return kwargs
+}
+
+function applyAstCallUpdate(callNode, bareNewName, astArgs, astKwargs, namespaceInfo) {
+    callNode.name = bareNewName
+    callNode.args = Array.isArray(astArgs) ? astArgs : []
+    if (astKwargs && Object.keys(astKwargs).length > 0) {
+        callNode.kwargs = astKwargs
+    } else {
+        delete callNode.kwargs
+    }
+    if (namespaceInfo?.fromOverride) {
+        callNode.namespace = { resolved: namespaceInfo.resolved, fromOverride: true }
+    } else {
+        delete callNode.namespace
+    }
+}
+
+function computeNamespaceInfo(effectNamespace, resolvedNewName, searchNamespaces) {
+    if (!effectNamespace) return null
+    const info = { resolved: effectNamespace }
+    const name = resolvedNewName.slice(effectNamespace.length + 1)
+    for (const ns of searchNamespaces) {
+        if (ns === effectNamespace) break
+        if (typeof ns === 'string' && Object.hasOwn(ops, `${ns}.${name}`)) {
+            info.fromOverride = true
+            break
+        }
+    }
+    return info
+}
+
+function isStepStarterPosition(step, chainIndex, searchOrder) {
+    const currentIsStarter = checkIsStarter(step.op, searchOrder)
+    return chainIndex === 0 || (currentIsStarter && (step.from === null || step.from === undefined))
+}
+
+function validateStarterPlacement(step, chainIndex, newEffectName, newIsStarter, isLegacy1x, searchOrder) {
+    const isStarterPosition = isStepStarterPosition(step, chainIndex, searchOrder)
+    if (isStarterPosition && !newIsStarter) {
+        return `Cannot replace starter effect '${formatValue(step.op)}' with non-starter effect '${newEffectName}'. ` +
+            `The first effect in a chain must be a starting effect.`
+    }
+    if (!isStarterPosition && newIsStarter && isLegacy1x) {
+        return `Cannot replace non-starter effect '${formatValue(step.op)}' with starter effect '${newEffectName}'. ` +
+            `Starting effects can only appear at the beginning of a chain.`
+    }
+    return null
+}
+
+function rebuildReplacedStep(prevStep, {
+    resolvedNewName,
+    stepArgs,
+    namespaceInfo,
+    isStarterPosition,
+    newIsStarter,
+    isLegacy1x,
+    specArgs,
+    authoredCanonical,
+    keepSourceCall = null,
+    letCallMeta = null,
+    keepUseSiteKeys = null,
+    keepSourcePositionalParams = null
+}) {
+    const newStep = {}
+    for (const key of Reflect.ownKeys(prevStep)) {
+        if (typeof key === 'string' && STALE_REPLACED_STEP_FIELDS.has(key)) continue
+        Object.defineProperty(newStep, key, Object.getOwnPropertyDescriptor(prevStep, key))
+    }
+    newStep.op = resolvedNewName
+    newStep.args = stepArgs
+
+    if (!isStarterPosition && newIsStarter && !isLegacy1x) {
+        newStep.inlineStarter = true
+        const authoredInputs = []
+        for (const def of specArgs) {
+            if (authoredCanonical.has(def.name) &&
+                (def.type === 'surface' || def.type === 'volume' || def.type === 'geometry')) {
+                authoredInputs.push(def.name)
+            }
+        }
+        if (authoredInputs.length > 0) {
+            newStep.authoredInputs = authoredInputs
+        } else {
+            delete newStep.authoredInputs
+        }
+    } else {
+        delete newStep.inlineStarter
+        delete newStep.authoredInputs
+    }
+
+    newStep.namespace = namespaceInfo ? { ...namespaceInfo } : null
+
+    if (keepSourceCall) {
+        Object.defineProperty(newStep, 'sourceCall', { value: keepSourceCall })
+    }
+    if (keepUseSiteKeys && keepUseSiteKeys.size > 0) {
+        const filterObj = (src) => {
+            if (!src || typeof src !== 'object') return null
+            const filtered = {}
+            for (const [k, v] of Object.entries(src)) {
+                if (keepUseSiteKeys.has(k)) filtered[k] = v
+            }
+            return Object.keys(filtered).length > 0 ? filtered : null
+        }
+        const keptArgSources = filterObj(prevStep.argSources)
+        if (keptArgSources) newStep.argSources = keptArgSources
+        const keptRandomSources = filterObj(prevStep.randomSources)
+        if (keptRandomSources) newStep.randomSources = keptRandomSources
+        const keptRawKwargs = filterObj(prevStep.rawKwargs)
+        if (keptRawKwargs) newStep.rawKwargs = keptRawKwargs
+        if (prevStep.sourceArgValues && typeof prevStep.sourceArgValues === 'object') {
+            const keptSourceArgValues = {}
+            for (const key of keepUseSiteKeys) {
+                if (Object.hasOwn(prevStep.sourceArgValues, key) && Object.hasOwn(stepArgs, key)) {
+                    keptSourceArgValues[key] = argValueKey(stepArgs[key])
+                }
+            }
+            if (Object.keys(keptSourceArgValues).length > 0) {
+                Object.defineProperty(newStep, 'sourceArgValues', { value: keptSourceArgValues })
+            }
+        }
+    }
+    if (keepSourcePositionalParams && keepSourcePositionalParams.size > 0) {
+        Object.defineProperty(newStep, 'sourcePositionalParams', { value: keepSourcePositionalParams })
+    }
+    if (letCallMeta) {
+        Object.defineProperty(newStep, 'letCall', { value: letCallMeta.name })
+        Object.defineProperty(newStep, 'letCallOp', { value: resolvedNewName })
+        Object.defineProperty(newStep, 'letCallKeys', { value: letCallMeta.keys })
+        Object.defineProperty(newStep, 'letCallArgs', {
+            value: Object.fromEntries(Object.entries(stepArgs).map(([k, v]) => [k, argValueKey(v)]))
+        })
+        if (letCallMeta.idFromLet) Object.defineProperty(newStep, 'letCallIdFromLet', { value: true })
+        if (letCallMeta.drawOpFromLet) Object.defineProperty(newStep, 'letCallDrawOpFromLet', { value: true })
+        if (letCallMeta.letSkips) Object.defineProperty(newStep, 'letSkips', { value: true })
+    }
+
+    return newStep
+}
+
 /**
  * Replace an effect at a specific step index in a compiled program.
  *
  * This function replaces an effect in a compiled DSL program with a new effect:
  * - Starter positions (chain start or inline surface producers) require a starter
  * - Non-starter positions allow inline starters on 2.x, and restrict to non-starters under `shaders 1*`
+ * - Bound effects (`let` or `part`) update the declaration and all of its uses
+ *   atomically, refusing the replacement if any use passes an argument that would
+ *   be discarded or change positional binding.
  *
  * @param {object} compiled - Compiled program from compile()
  * @param {number} stepIndex - The temp index of the step to replace
@@ -584,16 +1217,6 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         }
     }
 
-    // Also check position in chain - first effect in chain is "starter position"
-    // A step is in "starter position" if it is either:
-    // (a) the first step in the chain (chainIndex === 0), OR
-    // (b) an inline surface producer — a registered starter effect with no
-    //     pipeline predecessor (from === null/undefined), which the compiler
-    //     flattened into the chain as a dependency of a surface-type parameter.
-    const currentIsStarter = checkIsStarter(step.op, searchOrder)
-    const isStarterPosition = chainIndex === 0
-        || (currentIsStarter && (step.from === null || step.from === undefined))
-
     // Check if new effect is a starter
     const newIsStarter = checkIsStarter(newEffectName, searchOrder)
 
@@ -603,23 +1226,11 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         return { success: false, error: `Effect '${newEffectName}' not found` }
     }
 
-    // Enforce starter placement rules:
-    // - Starter positions (chain start or inline surface producers) require a starter
-    // - Non-starter positions allow inline starters on 2.x, but reject them under `shaders 1*`
+    // Enforce starter placement rules on the selected step
     const isLegacy1x = isLegacy1xProgram(compiled)
-    if (isStarterPosition && !newIsStarter) {
-        return {
-            success: false,
-            error: `Cannot replace starter effect '${formatValue(oldEffectName)}' with non-starter effect '${newEffectName}'. ` +
-                   `The first effect in a chain must be a starting effect.`
-        }
-    }
-    if (!isStarterPosition && newIsStarter && isLegacy1x) {
-        return {
-            success: false,
-            error: `Cannot replace non-starter effect '${formatValue(oldEffectName)}' with starter effect '${newEffectName}'. ` +
-                   `Starting effects can only appear at the beginning of a chain.`
-        }
+    const starterErr = validateStarterPlacement(step, chainIndex, newEffectName, newIsStarter, isLegacy1x, searchOrder)
+    if (starterErr) {
+        return { success: false, error: starterErr }
     }
 
     // Get the resolved effect name (with namespace if needed) before building
@@ -663,6 +1274,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     // (availability, arguments, types, ranges, passes, outputs, sampler
     // topology, backend support) BEFORE any mutation, using the resolved
     // namespaced effect name.
+    const newInstance = getEffectInstance(resolvedNewName)
     const prediction = predictReplacement(
         resolvedNewName,
         newSpec,
@@ -679,23 +1291,8 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         }
     }
 
-    // Clone the program for immutability
-    const newProgram = deepClone(compiled)
-
-    // Build new args with defaults from effect spec
-    const finalArgs = {}
+    // Build canonicalized providedArgs and full finalArgs (defaults + providedArgs)
     const specArgs = newSpec.args || []
-
-    // First, set defaults for all params
-    // Use def.name (DSL parameter name), NOT def.uniform (shader uniform name)
-    for (const def of specArgs) {
-        if (def && typeof def.name === 'string' && def.default !== undefined) {
-            defineOwnDataProp(finalArgs, def.name, Array.isArray(def.default) ? def.default.slice() : def.default)
-        }
-    }
-
-    // Apply provided args, canonicalizing registered param aliases so expand()
-    // and unparse() see canonical keys. Explicit canonical args win over aliases.
     const aliases = aliasMapFor(resolvedNewName)
     const providedArgs = (newArgs && typeof newArgs === 'object') ? newArgs : {}
     const roundArgValue = (value) => {
@@ -707,15 +1304,387 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         }
         return value
     }
+
+    const canonicalProvided = {}
     for (const [key, value] of Object.entries(providedArgs)) {
         const canonical = Object.hasOwn(aliases, key) ? aliases[key] : null
         if (!canonical || Object.hasOwn(providedArgs, canonical)) continue
-        defineOwnDataProp(finalArgs, canonical, roundArgValue(value))
+        defineOwnDataProp(canonicalProvided, canonical, roundArgValue(value))
     }
     for (const [key, value] of Object.entries(providedArgs)) {
         if (Object.hasOwn(aliases, key)) continue
-        defineOwnDataProp(finalArgs, key, roundArgValue(value))
+        defineOwnDataProp(canonicalProvided, key, roundArgValue(value))
     }
+
+    const finalArgs = {}
+    for (const def of specArgs) {
+        if (def && typeof def.name === 'string' && def.default !== undefined) {
+            defineOwnDataProp(finalArgs, def.name, Array.isArray(def.default) ? def.default.slice() : def.default)
+        }
+    }
+    for (const [key, value] of Object.entries(canonicalProvided)) {
+        defineOwnDataProp(finalArgs, key, Array.isArray(value) ? value.slice() : value)
+    }
+
+    const bareNewName = effectNamespace ? resolvedNewName.slice(effectNamespace.length + 1) : resolvedNewName
+    const oldSpec = getEffectSpec(oldEffectName, searchOrder)
+    const oldAliases = aliasMapFor(oldEffectName)
+    const acceptedNewArgs = collectAcceptedArgNames(newSpec, newInstance, aliases)
+
+    // Determine whether this step is owned by a `let`, a `part`, or a structured source statement.
+    const target = resolveReplacementTarget(compiled, location)
+
+    // Pre-validate all uses of a bound declaration BEFORE cloning/mutating anything.
+    const letStepUpdates = []
+    let partStepUpdates = []
+    let partPreservedAstKwargs = null
+    let partPreservedAstArgs = []
+    const partPreservedParamNames = new Set()
+
+    if (target.kind === 'let') {
+        const { decl, scope, callNode, chainOffset, isIdentAlias } = target
+        const declName = decl.name
+        const isChainProducer = Boolean(target.isProducerChain)
+
+        // Collect all compiled steps governed by this declaration (and any direct
+        // downstream let aliases `let b = declName(...)` when decl is a single call).
+        const governedLetNames = new Set([declName])
+        const downstreamByName = new Map()
+        const downstreamCallNodes = []
+        if (!isChainProducer && scope.kind === 'top') {
+            for (const v of Array.isArray(compiled.vars) ? compiled.vars : []) {
+                if (!v || typeof v !== 'object' || v === decl) continue
+                const vPlan = v.planIndex ?? 0
+                if (!isTopPlanInScope(vPlan, scope)) continue
+                if (v.expr?.type === 'Call' && governedLetNames.has(v.expr.name)) {
+                    const parentName = v.expr.name
+                    const entry = {
+                        name: v.name,
+                        parentName,
+                        useCall: v.expr,
+                        useLabel: `let '${v.name}' calling '${v.expr.name}(...)'${formatLocSuffix(v.expr)}`
+                    }
+                    downstreamByName.set(v.name, entry)
+                    downstreamCallNodes.push(entry)
+                    governedLetNames.add(v.name)
+                }
+            }
+        }
+
+        const stepInDeclScope = (topIdx, s) => {
+            const sPart = owningPart(compiled, s.sourceCall)
+            if (scope.kind === 'part') return sPart === scope.part && s.op === oldEffectName
+            if (sPart && partHasLocalVar(sPart, declName)) return false
+            return isTopPlanInScope(topIdx, scope)
+        }
+
+        const seenSteps = new Set()
+        // Direct calls (`letCall` or Ident-alias calls)
+        if (!isChainProducer) {
+            visitCompiledSteps(compiled.plans, ({ plan, topPlanIndex: topIdx, chainIndex: cIdx, step: s }) => {
+                if (seenSteps.has(s) || s.builtin) return
+                const isDirectLetCall = s.letCall && governedLetNames.has(s.letCall)
+                const isAliasCall = isIdentAlias && !s.letCall && s.sourceCall?.type === 'Call' && governedLetNames.has(s.sourceCall.name)
+                if (!isDirectLetCall && !isAliasCall) return
+                if (!stepInDeclScope(topIdx, s)) return
+                seenSteps.add(s)
+                letStepUpdates.push({ plan, topPlanIndex: topIdx, chainIndex: cIdx, step: s, mode: isDirectLetCall ? 'letCall' : 'identAlias' })
+            })
+        }
+
+        // Inline surface producers referencing `sourceLet`
+        visitCompiledSteps(compiled.plans, ({ plan, topPlanIndex: topIdx, step: consumer }) => {
+            if (!consumer.args) return
+            for (const argVal of Object.values(consumer.args)) {
+                if (argVal?.kind !== 'temp' || typeof argVal.sourceLet !== 'string') continue
+                if (!governedLetNames.has(argVal.sourceLet)) continue
+                const consumerPart = owningPart(compiled, consumer.sourceCall)
+                if (scope.kind === 'part') {
+                    if (consumerPart !== scope.part) continue
+                } else {
+                    if (consumerPart && partHasLocalVar(consumerPart, argVal.sourceLet)) continue
+                    if (!isTopPlanInScope(topIdx, scope)) continue
+                }
+                const producerChain = findProducerChainInPlan(plan, argVal.index)
+                if (!producerChain) continue
+                const entryIdx = isChainProducer ? chainOffset : 0
+                const entry = producerChain[entryIdx]
+                if (!entry || seenSteps.has(entry.step) || entry.step.builtin) continue
+                seenSteps.add(entry.step)
+                letStepUpdates.push({
+                    plan,
+                    topPlanIndex: topIdx,
+                    chainIndex: entry.chainIndex,
+                    step: entry.step,
+                    mode: 'producer'
+                })
+            }
+        })
+
+        // Validate starter placement across EVERY governed compiled step
+        for (const item of letStepUpdates) {
+            const err = validateStarterPlacement(item.step, item.chainIndex, newEffectName, newIsStarter, isLegacy1x, searchOrder)
+            if (err) {
+                return { success: false, error: err, prediction }
+            }
+        }
+
+        // Validate use-site arguments on every call site (compiled steps, downstream lets,
+        // and any untaken branch Call nodes in plan.source / parts).
+        if (!isChainProducer) {
+            const oldDeclPosArgs = (callNode?.type === 'Call' && Array.isArray(callNode.args)) ? callNode.args : []
+            const oldDeclKwargs = (callNode?.type === 'Call' && callNode.kwargs) ? callNode.kwargs : {}
+            const downstreamChainFor = (name) => {
+                const chain = []
+                let cur = name
+                const guard = new Set()
+                while (downstreamByName.has(cur) && !guard.has(cur)) {
+                    guard.add(cur)
+                    const entry = downstreamByName.get(cur)
+                    chain.push(entry)
+                    cur = entry.parentName
+                }
+                chain.reverse()
+                return chain
+            }
+            const declContextFor = (calledName) => {
+                const dsChain = downstreamChainFor(calledName)
+                const oldPos = oldDeclPosArgs.slice()
+                const oldKw = { ...oldDeclKwargs }
+                const newPos = []
+                const newKw = { ...canonicalProvided }
+                for (const ds of dsChain) {
+                    if (Array.isArray(ds.useCall.args)) {
+                        oldPos.push(...ds.useCall.args)
+                        newPos.push(...ds.useCall.args)
+                    }
+                    if (ds.useCall.kwargs) {
+                        Object.assign(oldKw, ds.useCall.kwargs)
+                        Object.assign(newKw, canonicalizeKwargsMap(ds.useCall.kwargs, aliases))
+                    }
+                }
+                return { oldPos, oldKw, newPos, newKw, dsChain }
+            }
+
+            const validatedByCall = new Map()
+            const validateCallSite = (useCall, useLabel) => {
+                if (validatedByCall.has(useCall)) return validatedByCall.get(useCall)
+                const ctx = declContextFor(useCall.name)
+                const useKwargs = useCall.kwargs || {}
+                const usePosArgs = useCall.args || []
+                const preservedKwargKeys = []
+                const preservedPosMap = new Map()
+
+                for (const key of Object.keys(useKwargs)) {
+                    if (META_KWARG_NAMES.has(key)) {
+                        preservedKwargKeys.push(key)
+                        continue
+                    }
+                    if (!acceptedNewArgs.has(key)) {
+                        return {
+                            error: `Cannot replace '${declName}' with '${resolvedNewName}': ${useLabel} passes unknown argument '${key}'.`
+                        }
+                    }
+                    const canonicalKey = Object.hasOwn(aliases, key) ? aliases[key] : key
+                    preservedKwargKeys.push(canonicalKey)
+                }
+
+                if (usePosArgs.length > 0) {
+                    const oldPosBinding = bindPositionalArgNames(
+                        oldSpec?.args || [], ctx.oldPos, ctx.oldKw, usePosArgs, useKwargs, oldAliases
+                    )
+                    const newPosBinding = bindPositionalArgNames(
+                        specArgs, ctx.newPos, ctx.newKw, usePosArgs, useKwargs, aliases
+                    )
+                    for (let j = 0; j < usePosArgs.length; j++) {
+                        const oldParams = oldPosBinding.get(j) || []
+                        const newParams = newPosBinding.get(j) || []
+                        const argPreview = formatAstArgPreview(usePosArgs[j])
+                        if (newParams.length === 0) {
+                            return {
+                                error: `Cannot replace '${declName}' with '${resolvedNewName}': ${useLabel} passes positional argument ${j + 1} (${argPreview}), which would be discarded on '${resolvedNewName}'.`
+                            }
+                        }
+                        const sameBinding = oldParams.length === newParams.length &&
+                            oldParams.every((p, idx) => p === newParams[idx])
+                        if (!sameBinding) {
+                            const oldDesc = oldParams.length > 0 ? `'${oldParams.join(', ')}'` : 'no parameter'
+                            const newDesc = `'${newParams.join(', ')}'`
+                            return {
+                                error: `Cannot replace '${declName}' with '${resolvedNewName}': ${useLabel} passes positional argument ${j + 1} (${argPreview}), which bound ${oldDesc} on '${oldEffectName}' and would bind ${newDesc} on '${resolvedNewName}'.`
+                            }
+                        }
+                        preservedPosMap.set(j, newParams)
+                    }
+                }
+
+                const result = { preservedKwargKeys, preservedPosMap, dsChain: ctx.dsChain }
+                validatedByCall.set(useCall, result)
+                return result
+            }
+
+            // Validate downstream let declarations in source order before their uses.
+            for (const ds of downstreamCallNodes) {
+                const res = validateCallSite(ds.useCall, ds.useLabel)
+                if (res.error) return { success: false, error: res.error, prediction }
+            }
+
+            for (const item of letStepUpdates) {
+                if (item.mode === 'producer') continue
+                const useCall = item.step.sourceCall
+                if (useCall?.type === 'Call') {
+                    const useLabel = `use '${useCall.name}(...)'${formatLocSuffix(useCall)} (step ${item.step.temp})`
+                    const res = validateCallSite(useCall, useLabel)
+                    if (res.error) return { success: false, error: res.error, prediction }
+                    item.preservedKwargKeys = res.preservedKwargKeys
+                    item.preservedPosMap = res.preservedPosMap
+                    item.dsChain = res.dsChain
+                }
+            }
+
+            // Also scan AST calls in plan.source / parts for untaken branches (e.g. maybe(0))
+            const extraAstCalls = []
+            if (scope.kind === 'part') {
+                collectAstCalls(scope.part.body, extraAstCalls)
+            } else {
+                const planList = Array.isArray(compiled.planOrder) ? compiled.planOrder : compiled.plans
+                for (let pi = 0; pi < planList.length; pi++) {
+                    if (!isTopPlanInScope(pi, scope)) continue
+                    if (planList[pi]?.source) collectAstCalls(planList[pi].source, extraAstCalls)
+                }
+                for (const part of Array.isArray(compiled.parts) ? compiled.parts : []) {
+                    if (partHasLocalVar(part, declName)) continue
+                    if (!isTopPlanInScope(part.planIndex ?? 0, scope)) continue
+                    collectAstCalls(part.body, extraAstCalls)
+                }
+            }
+            for (const astCall of extraAstCalls) {
+                if (astCall === callNode || validatedByCall.has(astCall)) continue
+                if (astCall.type === 'Call' && governedLetNames.has(astCall.name)) {
+                    const res = validateCallSite(astCall, `use '${astCall.name}(...)'${formatLocSuffix(astCall)}`)
+                    if (res.error) return { success: false, error: res.error, prediction }
+                }
+            }
+        }
+    } else if (target.kind === 'part') {
+        const { part, callNode } = target
+        visitCompiledSteps(compiled.plans, ({ plan, topPlanIndex: topIdx, chainIndex: cIdx, step: s }) => {
+            if (!s.builtin && s.sourceCall === callNode) {
+                partStepUpdates.push({ plan, topPlanIndex: topIdx, chainIndex: cIdx, step: s })
+            }
+        })
+        for (const item of partStepUpdates) {
+            const err = validateStarterPlacement(item.step, item.chainIndex, newEffectName, newIsStarter, isLegacy1x, searchOrder)
+            if (err) {
+                return { success: false, error: err, prediction }
+            }
+        }
+
+        // Check whether any `use(part.name, param: ...)` supplies a part let that is
+        // consumed solely by this replaced call.
+        const partUses = collectUsesForPart(compiled, part.name)
+        const passedPartArgs = new Map()
+        for (const useNode of partUses) {
+            for (const key of Object.keys(useNode.kwargs || {})) {
+                if (META_KWARG_NAMES.has(key)) continue
+                if (!passedPartArgs.has(key)) passedPartArgs.set(key, [])
+                passedPartArgs.get(key).push(useNode)
+            }
+        }
+
+        if (passedPartArgs.size > 0) {
+            // Find identifiers referenced elsewhere in the part body (outside `callNode`,
+            // including other let initializers so indirect uses like `let b = a + 1` count).
+            const usedElsewhere = new Set()
+            for (const item of part.body || []) {
+                if (item?.type === 'VarAssign') {
+                    collectIdentNames(item.expr, usedElsewhere, callNode)
+                } else {
+                    collectIdentNames(item, usedElsewhere, callNode)
+                }
+            }
+
+            const preservedAstKwargs = {}
+            for (const [key, valNode] of Object.entries(callNode.kwargs || {})) {
+                if (META_KWARG_NAMES.has(key)) continue
+                const refs = new Set()
+                collectIdentNames(valNode, refs)
+                const exclusivePartArgs = [...refs].filter(r => passedPartArgs.has(r) && !usedElsewhere.has(r))
+                if (exclusivePartArgs.length === 0) continue
+
+                const argName = exclusivePartArgs[0]
+                const firstUse = passedPartArgs.get(argName)[0]
+                const useLabel = `use(${part.name}, ${argName}: ...)${formatLocSuffix(firstUse)}`
+                const canonicalKey = Object.hasOwn(aliases, key) ? aliases[key] : key
+
+                if (Object.hasOwn(canonicalProvided, canonicalKey)) {
+                    return {
+                        success: false,
+                        error: `Cannot replace '${oldEffectName}' in part '${part.name}' with '${resolvedNewName}': ${useLabel} passes argument '${argName}' for '${key}', which would be discarded.`,
+                        prediction
+                    }
+                }
+                if (!acceptedNewArgs.has(key)) {
+                    return {
+                        success: false,
+                        error: `Cannot replace '${oldEffectName}' in part '${part.name}' with '${resolvedNewName}': ${useLabel} passes argument '${argName}' for '${key}', which '${resolvedNewName}' does not accept.`,
+                        prediction
+                    }
+                }
+                preservedAstKwargs[canonicalKey] = valNode
+                partPreservedParamNames.add(canonicalKey)
+            }
+
+            const callPosArgs = callNode.args || []
+            if (callPosArgs.length > 0) {
+                const oldPosBinding = bindPositionalArgNames(
+                    oldSpec?.args || [], [], {}, callPosArgs, callNode.kwargs || {}, oldAliases
+                )
+                const newPosBinding = bindPositionalArgNames(
+                    specArgs, [], { ...preservedAstKwargs, ...canonicalProvided }, callPosArgs, {}, aliases
+                )
+                let needKeepPosArgs = false
+                for (let j = 0; j < callPosArgs.length; j++) {
+                    const refs = new Set()
+                    collectIdentNames(callPosArgs[j], refs)
+                    const exclusivePartArgs = [...refs].filter(r => passedPartArgs.has(r) && !usedElsewhere.has(r))
+                    if (exclusivePartArgs.length === 0) continue
+
+                    const argName = exclusivePartArgs[0]
+                    const firstUse = passedPartArgs.get(argName)[0]
+                    const useLabel = `use(${part.name}, ${argName}: ...)${formatLocSuffix(firstUse)}`
+                    const oldParams = oldPosBinding.get(j) || []
+                    const newParams = newPosBinding.get(j) || []
+                    const sameBinding = newParams.length > 0 &&
+                        oldParams.length === newParams.length &&
+                        oldParams.every((p, idx) => p === newParams[idx])
+                    if (!sameBinding) {
+                        const oldDesc = oldParams.length > 0 ? `'${oldParams.join(', ')}'` : 'no parameter'
+                        const newDesc = newParams.length > 0 ? `'${newParams.join(', ')}'` : 'no parameter'
+                        return {
+                            success: false,
+                            error: `Cannot replace '${oldEffectName}' in part '${part.name}' with '${resolvedNewName}': ${useLabel} passes argument '${argName}' bound positionally to ${oldDesc} on '${oldEffectName}', which would bind ${newDesc} on '${resolvedNewName}'.`,
+                            prediction
+                        }
+                    }
+                    needKeepPosArgs = true
+                    for (const p of newParams) partPreservedParamNames.add(p)
+                }
+                if (needKeepPosArgs) {
+                    partPreservedAstArgs = callPosArgs.map(a => deepClone(a))
+                }
+            }
+
+            if (Object.keys(preservedAstKwargs).length > 0) {
+                partPreservedAstKwargs = preservedAstKwargs
+            }
+        }
+    }
+
+    // All checks passed: clone the program for immutability, keeping a WeakMap so
+    // every original AST node and step maps directly to its clone in newProgram.
+    const clones = new WeakMap()
+    const newProgram = deepClone(compiled, clones)
 
     // Ensure the namespace is in searchNamespaces so unparser can strip it
     if (effectNamespace) {
@@ -726,57 +1695,185 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
             newProgram.searchNamespaces = namespaces
         }
     }
+    const effectiveSearchNamespaces = Array.isArray(newProgram.searchNamespaces) ? newProgram.searchNamespaces : []
+    const namespaceInfo = computeNamespaceInfo(effectNamespace, resolvedNewName, effectiveSearchNamespaces)
+    const authoredCanonicalBase = new Set(Object.keys(canonicalProvided))
 
-    // Rebuild the replaced step without stale compiler sidecar metadata from
-    // the old step (including non-configurable letCall*/sourceCall* fields).
-    const prevStep = newProgram.plans[planIndex].chain[chainIndex]
-    const newStep = {}
-    for (const key of Reflect.ownKeys(prevStep)) {
-        if (typeof key === 'string' && STALE_REPLACED_STEP_FIELDS.has(key)) continue
-        Object.defineProperty(newStep, key, Object.getOwnPropertyDescriptor(prevStep, key))
-    }
-    newProgram.plans[planIndex].chain[chainIndex] = newStep
-    newStep.op = resolvedNewName
-    newStep.args = finalArgs
-
-    // Maintain inline-starter metadata matching validator.js
-    if (!isStarterPosition && newIsStarter && !isLegacy1x) {
-        newStep.inlineStarter = true
-        const authoredCanonical = new Set(Object.keys(providedArgs).map(key => (Object.hasOwn(aliases, key) ? aliases[key] : key)))
-        const authoredInputs = []
-        for (const def of specArgs) {
-            if (authoredCanonical.has(def.name) &&
-                (def.type === 'surface' || def.type === 'volume' || def.type === 'geometry')) {
-                authoredInputs.push(def.name)
+    if (target.kind === 'let') {
+        const clonedDecl = clones.get(target.decl)
+        const astKwargs = buildCallAstKwargs(canonicalProvided, specArgs)
+        if (target.isIdentAlias) {
+            if (Object.keys(astKwargs).length === 0 && !namespaceInfo?.fromOverride) {
+                clonedDecl.expr = { type: 'Ident', name: bareNewName }
+            } else {
+                const callExpr = { type: 'Call', name: bareNewName, args: [] }
+                applyAstCallUpdate(callExpr, bareNewName, [], astKwargs, namespaceInfo)
+                clonedDecl.expr = callExpr
             }
-        }
-        if (authoredInputs.length > 0) {
-            newStep.authoredInputs = authoredInputs
         } else {
-            delete newStep.authoredInputs
+            const clonedCallNode = clones.get(target.callNode)
+            applyAstCallUpdate(clonedCallNode, bareNewName, [], astKwargs, namespaceInfo)
         }
-    } else {
-        delete newStep.inlineStarter
-        delete newStep.authoredInputs
+
+        for (const item of letStepUpdates) {
+            const clonedPlan = clones.get(item.plan)
+            const prevStep = clonedPlan.chain[item.chainIndex]
+            const stepArgs = deepClone(finalArgs)
+            const stepAuthored = new Set(authoredCanonicalBase)
+            const keepUseSiteKeys = new Set()
+            let keepPosMap = null
+
+            if (item.mode !== 'producer') {
+                // Overlay any compatible arguments contributed by intermediate downstream
+                // lets (e.g. `let b = a(octaves: 3); b()`) before overlaying this use site's
+                // own arguments. Intermediate args stay in `b`'s declaration, not `letCallKeys`.
+                for (const ds of item.dsChain || []) {
+                    for (const rawKey of Object.keys(ds.useCall?.kwargs || {})) {
+                        if (META_KWARG_NAMES.has(rawKey)) {
+                            if (Object.hasOwn(prevStep.args || {}, rawKey)) {
+                                defineOwnDataProp(stepArgs, rawKey, deepClone(prevStep.args[rawKey]))
+                            }
+                            continue
+                        }
+                        const oldCanon = Object.hasOwn(oldAliases, rawKey) ? oldAliases[rawKey] : rawKey
+                        const newCanon = Object.hasOwn(aliases, rawKey) ? aliases[rawKey] : rawKey
+                        if (Object.hasOwn(prevStep.args || {}, oldCanon)) {
+                            defineOwnDataProp(stepArgs, newCanon, deepClone(prevStep.args[oldCanon]))
+                        }
+                        stepAuthored.add(newCanon)
+                    }
+                }
+                const useCall = item.step.sourceCall
+                for (const rawKey of Object.keys(useCall?.kwargs || {})) {
+                    if (META_KWARG_NAMES.has(rawKey)) {
+                        if (Object.hasOwn(prevStep.args || {}, rawKey)) {
+                            defineOwnDataProp(stepArgs, rawKey, deepClone(prevStep.args[rawKey]))
+                        }
+                        keepUseSiteKeys.add(rawKey)
+                        continue
+                    }
+                    const oldCanon = Object.hasOwn(oldAliases, rawKey) ? oldAliases[rawKey] : rawKey
+                    const newCanon = Object.hasOwn(aliases, rawKey) ? aliases[rawKey] : rawKey
+                    if (Object.hasOwn(prevStep.args || {}, oldCanon)) {
+                        defineOwnDataProp(stepArgs, newCanon, deepClone(prevStep.args[oldCanon]))
+                    }
+                    stepAuthored.add(newCanon)
+                    keepUseSiteKeys.add(newCanon)
+                }
+                if (item.preservedPosMap && item.preservedPosMap.size > 0) {
+                    keepPosMap = new Map()
+                    for (const [posIdx, paramNames] of item.preservedPosMap.entries()) {
+                        keepPosMap.set(posIdx, paramNames.slice())
+                        for (const paramName of paramNames) {
+                            if (Object.hasOwn(prevStep.args || {}, paramName)) {
+                                defineOwnDataProp(stepArgs, paramName, deepClone(prevStep.args[paramName]))
+                            }
+                            stepAuthored.add(paramName)
+                            keepUseSiteKeys.add(paramName)
+                        }
+                    }
+                }
+            }
+
+            const letCallMeta = item.mode === 'letCall'
+                ? {
+                    name: prevStep.letCall,
+                    keys: [...keepUseSiteKeys].filter(k => !k.startsWith('_')),
+                    idFromLet: Object.hasOwn(canonicalProvided, '_id') && !Object.hasOwn(item.step.sourceCall?.kwargs || {}, '_id'),
+                    drawOpFromLet: Object.hasOwn(canonicalProvided, '_drawOp') && !Object.hasOwn(item.step.sourceCall?.kwargs || {}, '_drawOp'),
+                    letSkips: canonicalProvided._skip === true
+                }
+                : null
+
+            clonedPlan.chain[item.chainIndex] = rebuildReplacedStep(prevStep, {
+                resolvedNewName,
+                stepArgs,
+                namespaceInfo,
+                isStarterPosition: isStepStarterPosition(item.step, item.chainIndex, searchOrder),
+                newIsStarter,
+                isLegacy1x,
+                specArgs,
+                authoredCanonical: stepAuthored,
+                keepSourceCall: item.mode !== 'producer' ? prevStep.sourceCall : null,
+                letCallMeta,
+                keepUseSiteKeys,
+                keepSourcePositionalParams: keepPosMap
+            })
+        }
+
+        return { success: true, program: newProgram, prediction }
     }
 
-    // Update namespace info — reset to clean state for the new effect
-    // This clears stale from() overrides from the old step
-    newStep.namespace = effectNamespace
-        ? { resolved: effectNamespace }
-        : null
-    // A bare call would bind to the first matching namespace on reload.
-    // Use the existing from() syntax only if it would select another effect.
-    if (effectNamespace) {
-        const name = resolvedNewName.slice(effectNamespace.length + 1)
-        for (const ns of newProgram.searchNamespaces) {
-            if (ns === effectNamespace) break
-            if (typeof ns === 'string' && Object.hasOwn(ops, `${ns}.${name}`)) {
-                newStep.namespace.fromOverride = true
-                break
+    if (target.kind === 'part') {
+        const clonedCallNode = clones.get(target.callNode)
+        const astKwargs = buildCallAstKwargs(canonicalProvided, specArgs, partPreservedAstKwargs)
+        applyAstCallUpdate(clonedCallNode, bareNewName, partPreservedAstArgs, astKwargs, namespaceInfo)
+
+        for (const item of partStepUpdates) {
+            const clonedPlan = clones.get(item.plan)
+            const prevStep = clonedPlan.chain[item.chainIndex]
+            const stepArgs = deepClone(finalArgs)
+            const stepAuthored = new Set(authoredCanonicalBase)
+            const keepUseSiteKeys = new Set()
+
+            for (const paramName of partPreservedParamNames) {
+                if (Object.hasOwn(prevStep.args || {}, paramName)) {
+                    defineOwnDataProp(stepArgs, paramName, deepClone(prevStep.args[paramName]))
+                }
+                stepAuthored.add(paramName)
+                keepUseSiteKeys.add(paramName)
             }
+
+            clonedPlan.chain[item.chainIndex] = rebuildReplacedStep(prevStep, {
+                resolvedNewName,
+                stepArgs,
+                namespaceInfo,
+                isStarterPosition: isStepStarterPosition(item.step, item.chainIndex, searchOrder),
+                newIsStarter,
+                isLegacy1x,
+                specArgs,
+                authoredCanonical: stepAuthored,
+                keepSourceCall: clonedCallNode,
+                keepUseSiteKeys
+            })
         }
+
+        return { success: true, program: newProgram, prediction }
     }
+
+    if (target.kind === 'sourceCall') {
+        const clonedCallNode = clones.get(target.callNode)
+        const astKwargs = buildCallAstKwargs(canonicalProvided, specArgs)
+        applyAstCallUpdate(clonedCallNode, bareNewName, [], astKwargs, namespaceInfo)
+
+        const prevStep = newProgram.plans[planIndex].chain[chainIndex]
+        newProgram.plans[planIndex].chain[chainIndex] = rebuildReplacedStep(prevStep, {
+            resolvedNewName,
+            stepArgs: finalArgs,
+            namespaceInfo,
+            isStarterPosition: isStepStarterPosition(step, chainIndex, searchOrder),
+            newIsStarter,
+            isLegacy1x,
+            specArgs,
+            authoredCanonical: authoredCanonicalBase,
+            keepSourceCall: clonedCallNode
+        })
+
+        return { success: true, program: newProgram, prediction }
+    }
+
+    // Plain (non-bound, non-structured) step replacement
+    const prevStep = newProgram.plans[planIndex].chain[chainIndex]
+    newProgram.plans[planIndex].chain[chainIndex] = rebuildReplacedStep(prevStep, {
+        resolvedNewName,
+        stepArgs: finalArgs,
+        namespaceInfo,
+        isStarterPosition: isStepStarterPosition(step, chainIndex, searchOrder),
+        newIsStarter,
+        isLegacy1x,
+        specArgs,
+        authoredCanonical: authoredCanonicalBase
+    })
 
     return { success: true, program: newProgram, prediction }
 }

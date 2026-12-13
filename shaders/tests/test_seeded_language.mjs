@@ -381,10 +381,13 @@ test('a save by a let\'s name keeps edits, replacements and maybe-only draws', (
     const text = unparse(edited, { 0: { ...step.args, octaves: DEFAULT } })
     assert.match(text, new RegExp(`a\\(octaves: ${DEFAULT}\\)`), text)
     assert.equal(args(compile(text)).octaves, DEFAULT)
-    // A replaced effect is written by its own name.
+    // Replacing a let-bound effect updates the declaration and keeps the call by name.
     const replaced = replaceEffect(compile('search synth\nseed 1\nlet a = noise(octaves: 2)\na().write(o0)'), 0, 'sacredGeometry')
     assert.ok(replaced.success, replaced.error)
-    assert.match(unparse(replaced.program), /\nsacredGeometry\(/)
+    const replacedText = unparse(replaced.program)
+    assert.match(replacedText, /\nlet a = sacredGeometry\(\)/, replacedText)
+    assert.match(replacedText, /\na\(\)\n/, replacedText)
+    assert.equal(compile(replacedText).plans[0].chain[0].op, 'synth.sacredGeometry')
     // A program whose only draws are a maybe decision keeps its let names.
     const maybeOnly = unparse(compile('search synth\nlet a = noise()\na().write(o0)\nmaybe(0.01) {\n    noise(scaleY: rand(1, 10)).write(o1)\n}'))
     assert.match(maybeOnly, /\n\na\(\)\n/, maybeOnly)
