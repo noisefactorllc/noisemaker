@@ -109,11 +109,14 @@ void main() {
     for (int level = 0; level < 6; level++) {
         if (level >= maxDepth) break;
 
-        // Stagger each level's periodic transitions across the unit time loop
-        int levelStep = 0;
+        // Stagger each level's periodic transitions across the unit time loop,
+        // anchored to floor(float(level) * PHI) at time = 0 for all speeds.
+        float baseLevelOffset = float(level) * PHI;
+        int baseLevelInt = int(floor(baseLevelOffset));
+        int levelStep = baseLevelInt;
         if (period > 0) {
-            float levelPhase = fract(loopT + fract(float(level) * PHI)) * float(period);
-            levelStep = min(int(floor(levelPhase)), period - 1);
+            int rawStep = int(floor(loopT * float(period) + fract(baseLevelOffset)));
+            levelStep = baseLevelInt + (((rawStep % period) + period) % period);
         }
         ivec2 levelCell = nm_lattice_ivec2(cellMin * 1000.0);
         float h = cellRand(levelCell, level, 0, levelStep, seedI);
@@ -175,14 +178,21 @@ void main() {
     float halfW = cellPixelW / minDim * 0.5;
     float halfH = cellPixelH / minDim * 0.5;
 
-    // Visual properties crossfade periodically between current and next state
-    int curVisualStep = 0;
-    int nextVisualStep = 0;
-    float visualBlend = 0.0;
+    // Visual properties crossfade periodically between current and next state,
+    // anchored to floor(PHI * 7.0) and smoothstep(fract(PHI * 7.0)) at time = 0.
+    float baseVisualOffset = PHI * 7.0;
+    int baseVisualInt = int(floor(baseVisualOffset));
+    float baseVisualFrac = fract(baseVisualOffset);
+    int curVisualStep = baseVisualInt;
+    int nextVisualStep = baseVisualInt + 1;
+    float visualBlend = smoothstep(0.0, 1.0, baseVisualFrac);
     if (period > 0) {
-        float visualPhase = fract(loopT + fract(PHI * 7.0)) * float(period);
-        curVisualStep = min(int(floor(visualPhase)), period - 1);
-        nextVisualStep = (curVisualStep + 1) % period;
+        float visualPhase = loopT * float(period) + baseVisualFrac;
+        int rawVis = int(floor(visualPhase));
+        int stepOff = ((rawVis % period) + period) % period;
+        int nextOff = (stepOff + 1) % period;
+        curVisualStep = baseVisualInt + stepOff;
+        nextVisualStep = baseVisualInt + nextOff;
         visualBlend = smoothstep(0.0, 1.0, fract(visualPhase));
     }
 

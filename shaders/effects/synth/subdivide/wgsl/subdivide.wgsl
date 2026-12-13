@@ -105,11 +105,14 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     for (var level = 0; level < 6; level = level + 1) {
         if (level >= maxDepth) { break; }
 
-        // Stagger each level's periodic transitions across the unit time loop
-        var levelStep = 0;
+        // Stagger each level's periodic transitions across the unit time loop,
+        // anchored to floor(f32(level) * PHI) at time = 0 for all speeds.
+        let baseLevelOffset = f32(level) * PHI;
+        let baseLevelInt = i32(floor(baseLevelOffset));
+        var levelStep = baseLevelInt;
         if (period > 0) {
-            let levelPhase = fract(loopT + fract(f32(level) * PHI)) * f32(period);
-            levelStep = min(i32(floor(levelPhase)), period - 1);
+            let rawStep = i32(floor(loopT * f32(period) + fract(baseLevelOffset)));
+            levelStep = baseLevelInt + (((rawStep % period) + period) % period);
         }
         let levelCell = nm_lattice_ivec2(cellMin * 1000.0);
         let h = cellRand(levelCell, level, 0, levelStep, seedI);
@@ -171,14 +174,21 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let halfW = cellPixelW / minDim * 0.5;
     let halfH = cellPixelH / minDim * 0.5;
 
-    // Visual properties crossfade periodically between current and next state
-    var curVisualStep = 0;
-    var nextVisualStep = 0;
-    var visualBlend = 0.0;
+    // Visual properties crossfade periodically between current and next state,
+    // anchored to floor(PHI * 7.0) and smoothstep(fract(PHI * 7.0)) at time = 0.
+    let baseVisualOffset = PHI * 7.0;
+    let baseVisualInt = i32(floor(baseVisualOffset));
+    let baseVisualFrac = fract(baseVisualOffset);
+    var curVisualStep = baseVisualInt;
+    var nextVisualStep = baseVisualInt + 1;
+    var visualBlend = smoothstep(0.0, 1.0, baseVisualFrac);
     if (period > 0) {
-        let visualPhase = fract(loopT + fract(PHI * 7.0)) * f32(period);
-        curVisualStep = min(i32(floor(visualPhase)), period - 1);
-        nextVisualStep = (curVisualStep + 1) % period;
+        let visualPhase = loopT * f32(period) + baseVisualFrac;
+        let rawVis = i32(floor(visualPhase));
+        let stepOff = ((rawVis % period) + period) % period;
+        let nextOff = (stepOff + 1) % period;
+        curVisualStep = baseVisualInt + stepOff;
+        nextVisualStep = baseVisualInt + nextOff;
         visualBlend = smoothstep(0.0, 1.0, fract(visualPhase));
     }
 

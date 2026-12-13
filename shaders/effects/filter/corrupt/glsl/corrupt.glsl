@@ -44,11 +44,12 @@ vec3 prng_i32(ivec3 p) {
     return vec3(nm_hash_to_unorm(h.x), nm_hash_to_unorm(h.y), nm_hash_to_unorm(h.z));
 }
 
-// Periodic staggered discrete step over unit loop time in [0, 1)
+// Periodic staggered discrete step over unit loop time in [0, 1), anchored to floor(phase * 8.0) at t = 0
 int staggeredStep(float loopT, float phase, int spdI) {
-    if (spdI <= 0) return 0;
+    if (spdI <= 0) return int(floor(phase * 8.0));
     int totalSteps = spdI * 50;
-    return min(int(floor(fract(loopT + phase) * float(totalSteps))), totalSteps - 1);
+    int raw = int(floor(loopT * float(totalSteps) + phase * 8.0));
+    return ((raw % totalSteps) + totalSteps) % totalSteps;
 }
 
 // Per-row time: each row gets its own phase offset so corruption

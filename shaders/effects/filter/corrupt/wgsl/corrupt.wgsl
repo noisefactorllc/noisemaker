@@ -31,10 +31,11 @@ fn prng_i32(p: vec3<i32>) -> vec3<f32> {
 
 fn staggeredStep(loopT: f32, phase: f32, spdI: i32) -> i32 {
     if (spdI <= 0) {
-        return 0;
+        return i32(floor(phase * 8.0));
     }
     let totalSteps = spdI * 50;
-    return min(i32(floor(fract(loopT + phase) * f32(totalSteps))), totalSteps - 1);
+    let raw = i32(floor(loopT * f32(totalSteps) + phase * 8.0));
+    return ((raw % totalSteps) + totalSteps) % totalSteps;
 }
 
 fn rowTime(row: i32, seedI: i32, loopT: f32, spdI: i32) -> i32 {
