@@ -3322,6 +3322,7 @@
     "filter/corrupt",
     "filter/crt",
     "filter/degauss",
+    "filter/deriv",
     "filter/directionalBlur",
     "filter/dither",
     "filter/extrude",

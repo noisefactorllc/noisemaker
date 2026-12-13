@@ -52,7 +52,7 @@ void main() {
         convY += texSample * sobel_y[i];
     }
     
-    float dist = distance(convX, convY);
+    vec3 dist = sqrt(convX * convX + convY * convY);
     
     // Multiply with original color
     vec3 result = origColor.rgb * dist;

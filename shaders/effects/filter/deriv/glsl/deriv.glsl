@@ -36,7 +36,7 @@ void main() {
     vec3 dx = center - right;
     vec3 dy = center - bottom;
     
-    float dist = distance(dx, dy) * 2.5;
+    vec3 dist = sqrt(dx * dx + dy * dy) * 2.5;
     
     fragColor = vec4(clamp(color.rgb * dist, 0.0, 1.0), color.a);
 }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/sobel",
-  "sourceHash": "ff83d44cf0d93979fbd49bc516c0f99fd79f6edd2a51874c53564bff014ba012",
+  "sourceHash": "03613914c5def8df37adca558152f1bb669ed38c267fb1ceb2296d761d2ffdaa",
   "caseHash": "5a8453d41a1664d2e486ae0c94a474bde0993a1242bb3a5d203a377eade5a674",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2450
+      "uniqueColors": 3405
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2450
+      "uniqueColors": 3405
     }
   },
   "execution": {

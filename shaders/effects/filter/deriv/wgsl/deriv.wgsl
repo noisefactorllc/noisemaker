@@ -39,7 +39,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let dx = center - right;
     let dy = center - bottom;
     
-    let dist = distance(dx, dy) * 2.5;
+    let dist: vec3<f32> = sqrt(dx * dx + dy * dy) * 2.5;
     
     return vec4<f32>(clamp(color.rgb * dist, vec3<f32>(0.0), vec3<f32>(1.0)), color.a);
 }

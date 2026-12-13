@@ -46,7 +46,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         convY = convY + sample * sobel_y[i];
     }
     
-    let dist = distance(convX, convY);
+    let dist: vec3<f32> = sqrt(convX * convX + convY * convY);
     
     // Multiply with original color
     let result = origColor.rgb * dist;
