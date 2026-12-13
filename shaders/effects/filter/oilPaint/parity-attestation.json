@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/oilPaint",
-  "sourceHash": "256121a6bde0dfe9666a905b687f16adc30b9c3506614789591873d46020bb3d",
+  "sourceHash": "2798fb26f983b5d1dbaf67ee7a42591d3f341e9174c1a599ff3a6dcabf2d7d2b",
   "caseHash": "26929e12a8c888a6130a259e0229c852f5060e15a356672a531d838326dd2655",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3028
+      "uniqueColors": 3058
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3028
+      "uniqueColors": 3058
     }
   },
   "execution": {
