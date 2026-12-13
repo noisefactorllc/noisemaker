@@ -1759,10 +1759,6 @@ export function validate(ast, options = {}) {
             nextLetBinding = outerScope.get(v.expr.name)
         }
         markLetIds(expr)
-        if (expr && isStarterChain(expr)) {
-            const head = firstChainCall(expr)
-            if (head) pushDiag('S006', head)
-        }
         if (expr == null || (expr.type === 'Ident' && (expr.name === 'null' || expr.name === 'undefined'))) {
             pushDiag('S004', v)
             return

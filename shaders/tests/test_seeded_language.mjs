@@ -1077,3 +1077,42 @@ test('containsRandom, resolveRandom, and sourceCallsRandom handle Symbol and nul
         )
     }
 })
+
+test('multi-element starter let chains compile without S006 after CanvasRenderer starter registration', async () => {
+    renderer.registerStarterOpForEffect({ namespace: 'synth', name: 'Noise', instance: noise })
+    const manifestRenderer = new CanvasRenderer()
+    const origFetch = globalThis.fetch
+    globalThis.fetch = async () => ({
+        ok: true,
+        json: async () => ({
+            'synth/noise': { starter: true },
+            'synth/sacredGeometry': { starter: true }
+        })
+    })
+    try {
+        await manifestRenderer.loadManifest()
+    } finally {
+        globalThis.fetch = origFetch
+    }
+
+    const cases = [
+        'search synth, filter, mixer\nseed 7\nlet a = noise().tint()\nnoise().blendMode(blendTex: a).write(o0)\nrender(o0)',
+        'search synth, filter, mixer\nseed 7\nlet y = noise()\nlet z = y().tint()\nnoise().blendMode(blendTex: z).write(o0)\nrender(o0)',
+        'search synth, filter, mixer\nseed 7\nlet a = sacredGeometry().tint()\nnoise().blendMode(blendTex: a).write(o0)\nrender(o0)',
+        'search synth, filter, mixer\nseed 7\npart p {\n    let a = noise().tint()\n    noise().blendMode(blendTex: a).write(o0)\n}\nuse(p)\nrender(o0)',
+        'search synth, filter, mixer\nseed 7\nif (true) {\n    let a = noise().tint()\n    noise().blendMode(blendTex: a).write(o0)\n}\nrender(o0)'
+    ]
+    for (const src of cases) {
+        const c = compile(src)
+        assert.deepEqual(c.diagnostics, [], src)
+    }
+
+    const chainNoWrite = compile('search synth, filter\nnoise().tint()\nrender(o0)')
+    assert.deepEqual(codes(chainNoWrite), ['S006', 'S001'])
+
+    const singleNoWrite = compile('search synth\nnoise()\nrender(o0)')
+    assert.deepEqual(codes(singleNoWrite), ['S006', 'S001'])
+
+    const manifestStarterNoWrite = compile('search synth, filter\nsacredGeometry().tint()\nrender(o0)')
+    assert.deepEqual(codes(manifestStarterNoWrite), ['S006', 'S001'])
+})
