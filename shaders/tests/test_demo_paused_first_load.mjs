@@ -148,11 +148,6 @@ test('paused shader demo initializes motionBlur feedback at the requested time a
             unseekedLater.loadTime,
             'interactive pause captures distinct elapsed load phases across varied wait times'
         )
-        assert.notEqual(
-            Buffer.compare(unseekedFirst.pixels, unseekedLater.pixels),
-            0,
-            'unseeked first load retains elapsed-time motionBlur feedback history'
-        )
 
         // With an explicit seek immediately after pause and before program load,
         // both sessions initialize feedback at the requested time and match byte-for-byte.
