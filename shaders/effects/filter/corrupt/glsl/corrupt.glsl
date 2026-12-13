@@ -47,7 +47,7 @@ vec3 prng_i32(ivec3 p) {
 // Periodic staggered discrete step over unit loop time in [0, 1)
 int staggeredStep(float loopT, float phase, int spdI) {
     if (spdI <= 0) return 0;
-    int totalSteps = spdI * 8;
+    int totalSteps = spdI * 50;
     return min(int(floor(fract(loopT + phase) * float(totalSteps))), totalSteps - 1);
 }
 

@@ -33,7 +33,7 @@ fn staggeredStep(loopT: f32, phase: f32, spdI: i32) -> i32 {
     if (spdI <= 0) {
         return 0;
     }
-    let totalSteps = spdI * 8;
+    let totalSteps = spdI * 50;
     return min(i32(floor(fract(loopT + phase) * f32(totalSteps))), totalSteps - 1);
 }
 
