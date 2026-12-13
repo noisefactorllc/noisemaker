@@ -125,6 +125,7 @@ async function runBackend(browser, baseUrl, backendName) {
     page.on('console', (m) => {
         if (['warning', 'error'].includes(m.type())) {
             const text = m.text()
+            if (m.type() === 'warning' && text.includes('GL Driver Message (OpenGL, Performance')) return
             if (/Readback|Software WebGL|swiftshader/i.test(text)) return
             errors.push(text)
         }
