@@ -7,6 +7,9 @@
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { AudioState } from '../src/runtime/external-input.js'
 import { registerEffect } from '../src/runtime/registry.js'
+import { compileGraph } from '../src/runtime/compiler.js'
+import { CanvasRenderer, registerStarterOps } from '../src/index.js'
+import solid from '../effects/synth/solid/definition.js'
 
 let passCount = 0
 let failCount = 0
@@ -668,6 +671,90 @@ test('32 discrete channels evaluate FFT frequency bands (low, mid, high, vol) in
         assertApprox(pipeline.resolveUniformValue(midConfig, 0), (33 - c) / 32, 0.000001, `channel ${c} mid band`)
         assertApprox(pipeline.resolveUniformValue(highConfig, 0), (c % 2 === 0) ? 0.8 : 0.2, 0.000001, `channel ${c} high band`)
         assertApprox(pipeline.resolveUniformValue(volConfig, 0), 0.5, 0.000001, `channel ${c} vol band`)
+    }
+})
+
+test('compiled graph audio discovery covers cameras, meshes, and lights like effect parameters', () => {
+    new CanvasRenderer().registerEffectWithRuntime({ namespace: 'synth', name: 'Solid', instance: solid })
+    registerStarterOps(['synth.solid'])
+
+    const lowSelector = 'audio(band: audioBand.low, name: "Interface", channel: 2)'
+    const rawSelector = 'audio(band: audioBand.raw, name: "Interface", channel: 2)'
+    const programs = (expr) => [
+        ['effect', `solid(alpha: ${expr}).write(o0)`],
+        ['program camera', `camera(fov: ${expr})\nsolid().write(o0)`],
+        ['scene camera', `scene(camera(fov: ${expr})).write(o0)`],
+        ['scene mesh', `scene(mesh("box", scale: [${expr}, 1, 1])).write(o0)`],
+        ['scene light', `scene(light(type: "point", intensity: ${expr})).write(o0)`]
+    ]
+
+    const expectedLow = JSON.stringify([{ id: null, name: 'Interface', channel: 2, needsRaw: false }])
+    const expectedRaw = JSON.stringify([{ id: null, name: 'Interface', channel: 2, needsRaw: true }])
+
+    for (const [label, body] of programs(lowSelector)) {
+        const graph = compileGraph(`search synth\n${body}\nrender(o0)`)
+        const req = new Pipeline(graph, null).getAudioInputRequirements()
+        assertEqual(req.needsLegacy, false, `${label} low selector should not require legacy capture`)
+        assertEqual(req.needsLegacyRaw, false, `${label} low selector should not require legacy raw capture`)
+        assertEqual(JSON.stringify(req.selected), expectedLow, `${label} low selector mismatch`)
+    }
+
+    for (const [label, body] of programs(rawSelector)) {
+        const graph = compileGraph(`search synth\n${body}\nrender(o0)`)
+        const req = new Pipeline(graph, null).getAudioInputRequirements()
+        assertEqual(req.needsLegacy, false, `${label} raw selector should not require legacy capture`)
+        assertEqual(req.needsLegacyRaw, false, `${label} raw selector should not require legacy raw capture`)
+        assertEqual(JSON.stringify(req.selected), expectedRaw, `${label} raw selector mismatch`)
+    }
+})
+
+test('compiled graph audio discovery deduplicates across passes, camera, and scene while preserving aggregate inputs', () => {
+    new CanvasRenderer().registerEffectWithRuntime({ namespace: 'synth', name: 'Solid', instance: solid })
+    registerStarterOps(['synth.solid'])
+
+    const lowSelector = 'audio(band: audioBand.low, name: "Interface", channel: 2)'
+    const rawSelector = 'audio(band: audioBand.raw, name: "Interface", channel: 2)'
+    const cameraRepeatedGraph = compileGraph(`search synth
+camera(fov: ${rawSelector})
+solid(alpha: ${lowSelector}).write(o0)
+render(o0)`)
+    const cameraRepeatedReq = new Pipeline(cameraRepeatedGraph, null).getAudioInputRequirements()
+    assertEqual(cameraRepeatedReq.needsLegacy, false, 'selected-only camera+pass program should not require legacy capture')
+    assertEqual(cameraRepeatedReq.needsLegacyRaw, false, 'selected-only camera+pass program should not require legacy raw capture')
+    assertEqual(
+        JSON.stringify(cameraRepeatedReq.selected),
+        JSON.stringify([{ id: null, name: 'Interface', channel: 2, needsRaw: true }]),
+        'repeated selector across pass and program camera should collapse to one raw-upgraded entry'
+    )
+
+    const sceneRepeatedGraph = compileGraph(`search synth
+solid(alpha: ${lowSelector}).write(o0)
+scene(
+    camera(fov: ${lowSelector}),
+    mesh("box", scale: [${lowSelector}, 1, 1]),
+    light(type: "point", intensity: ${rawSelector})
+).write(o1)
+render(o1)`)
+    const sceneRepeatedReq = new Pipeline(sceneRepeatedGraph, null).getAudioInputRequirements()
+    assertEqual(sceneRepeatedReq.needsLegacy, false, 'selected-only scene+pass program should not require legacy capture')
+    assertEqual(sceneRepeatedReq.needsLegacyRaw, false, 'selected-only scene+pass program should not require legacy raw capture')
+    assertEqual(
+        JSON.stringify(sceneRepeatedReq.selected),
+        JSON.stringify([{ id: null, name: 'Interface', channel: 2, needsRaw: true }]),
+        'repeated selector across pass, scene camera, mesh, and light should collapse to one raw-upgraded entry'
+    )
+
+    for (const [label, body, expectRaw] of [
+        ['program camera aggregate low', 'camera(fov: audio(band: audioBand.low))\nsolid().write(o0)', false],
+        ['scene camera aggregate raw', 'scene(camera(fov: audio(band: audioBand.raw))).write(o0)', true],
+        ['scene mesh aggregate low', 'scene(mesh("box", scale: [audio(band: audioBand.low), 1, 1])).write(o0)', false],
+        ['scene light aggregate raw', 'scene(light(type: "point", intensity: audio(band: audioBand.raw))).write(o0)', true]
+    ]) {
+        const graph = compileGraph(`search synth\n${body}\nrender(o0)`)
+        const req = new Pipeline(graph, null).getAudioInputRequirements()
+        assertEqual(req.needsLegacy, true, `${label} should require legacy capture`)
+        assertEqual(req.needsLegacyRaw, expectRaw, `${label} legacy raw flag mismatch`)
+        assertEqual(req.selected.length, 0, `${label} should not add selected device entries`)
     }
 })
 

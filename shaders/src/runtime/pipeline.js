@@ -1823,6 +1823,8 @@ export class Pipeline {
             if (effectDef?.tags?.includes('audio')) needsLegacy = true
             visit(pass.uniforms)
         }
+        visit(this.graph?.camera)
+        visit(this.graph?.sceneIR)
         return { needsLegacy, needsLegacyRaw, selected }
     }
 
