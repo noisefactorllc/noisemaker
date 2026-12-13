@@ -2,6 +2,8 @@
  * Recursive grid subdivision with shapes
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     // data[0] = (resolution.x, resolution.y, mode, depth)
     // data[1] = (density, seed, fill, outline)
@@ -15,32 +17,20 @@ struct Uniforms {
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var inputTex: texture_2d<f32>;
 
-// PCG PRNG - deterministic across platforms
-fn pcg(v_in: vec3<u32>) -> vec3<u32> {
-    var v = v_in * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
-}
-
-fn prng(p: vec3<f32>) -> vec3<f32> {
-    return vec3<f32>(pcg(vec3<u32>(u32(p.x), u32(p.y), u32(p.z)))) / f32(0xffffffffu);
-}
-
-// Get a random float for a cell at a given level and channel
 // Golden ratio for staggering level transitions
 const PHI: f32 = 1.618033988749895;
 
-fn cellRand(cellMin: vec2<f32>, level: f32, channel: f32, animSeed: f32) -> f32 {
-    let cx = floor(cellMin.x * 1000.0);
-    let cy = floor(cellMin.y * 1000.0);
-    let seed = u.data[1].y;
-    return prng(vec3<f32>(cx + level * 7.0, cy + level * 13.0, seed + channel + animSeed * 100.0)).x;
+fn cellHash(cell: vec2<i32>, level: i32, channel: i32, animStep: i32, seedI: i32) -> u32 {
+    return nm_hash_uvec4(vec4<u32>(
+        bitcast<u32>(cell.x + level * 7),
+        bitcast<u32>(cell.y + level * 13),
+        bitcast<u32>(seedI + channel),
+        bitcast<u32>(animStep)
+    ));
+}
+
+fn cellRand(cell: vec2<i32>, level: i32, channel: i32, animStep: i32, seedI: i32) -> f32 {
+    return nm_hash_to_unorm(cellHash(cell, level, channel, animStep, seedI));
 }
 
 // Shape functions (1.0 inside, 0.0 outside)
@@ -57,18 +47,18 @@ fn squareShape(centered: vec2<f32>) -> f32 {
     return step(max(abs(centered.x), abs(centered.y)), 0.28);
 }
 
-fn arcShape(centered: vec2<f32>, halfW: f32, halfH: f32, h: f32) -> f32 {
-    let corner = i32(h * 4.0);
+fn arcShape(centered: vec2<f32>, halfW: f32, halfH: f32, h: u32) -> f32 {
+    let corner = h % 4u;
     var origin: vec2<f32>;
-    if (corner == 0) { origin = vec2<f32>(-halfW, -halfH); }
-    else if (corner == 1) { origin = vec2<f32>(halfW, -halfH); }
-    else if (corner == 2) { origin = vec2<f32>(-halfW, halfH); }
+    if (corner == 0u) { origin = vec2<f32>(-halfW, -halfH); }
+    else if (corner == 1u) { origin = vec2<f32>(halfW, -halfH); }
+    else if (corner == 2u) { origin = vec2<f32>(-halfW, halfH); }
     else { origin = vec2<f32>(halfW, halfH); }
     let dist = length(centered - origin);
     return step(dist, 0.7) * (1.0 - step(dist, 0.5));
 }
 
-fn drawShape(shapeType: i32, centered: vec2<f32>, halfW: f32, halfH: f32, h: f32) -> f32 {
+fn drawShape(shapeType: i32, centered: vec2<f32>, halfW: f32, halfH: f32, h: u32) -> f32 {
     if (shapeType == 0) { return 1.0; }  // solid
     if (shapeType == 1) { return circleShape(centered); }
     if (shapeType == 2) { return diamondShape(centered); }
@@ -77,12 +67,12 @@ fn drawShape(shapeType: i32, centered: vec2<f32>, halfW: f32, halfH: f32, h: f32
     return 1.0;
 }
 
-fn shadeFromHash(h: f32) -> f32 {
-    let idx = i32(h * 5.0);
-    if (idx == 0) { return 0.15; }
-    if (idx == 1) { return 0.35; }
-    if (idx == 2) { return 0.55; }
-    if (idx == 3) { return 0.75; }
+fn shadeFromHash(h: u32) -> f32 {
+    let idx = h % 5u;
+    if (idx == 0u) { return 0.15; }
+    if (idx == 1u) { return 0.35; }
+    if (idx == 2u) { return 0.55; }
+    if (idx == 3u) { return 0.75; }
     return 1.0;
 }
 
@@ -93,15 +83,17 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let fullResolution = u.data[3].zw;
     let renderScale = u.data[4].x;
     let globalCoord = pos.xy + tileOffset;
-    let modeType = i32(u.data[0].z);
-    let maxDepth = i32(u.data[0].w);
+    let modeType = i32(round(u.data[0].z));
+    let maxDepth = i32(round(u.data[0].w));
     let dens = u.data[1].x / 100.0;
-    let fillType = i32(u.data[1].z);
+    let seedI = i32(round(u.data[1].y));
+    let fillType = i32(round(u.data[1].z));
     let outlineWidthX = u.data[1].w * renderScale / fullResolution.x;
     let outlineWidthY = u.data[1].w * renderScale / fullResolution.y;
 
-    let time = u.data[2].z;
-    let spd = floor(u.data[2].w) * 2.0;
+    let loopT = fract(u.data[2].z);
+    let spdI = max(i32(round(u.data[2].w)), 0);
+    let period = spdI * 2;
 
     let st = globalCoord / fullResolution;
 
@@ -113,9 +105,14 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     for (var level = 0; level < 6; level = level + 1) {
         if (level >= maxDepth) { break; }
 
-        // Stagger each level's transition using golden ratio
-        let levelTime = floor(time * spd + f32(level) * PHI);
-        let h = cellRand(cellMin, f32(level), 0.0, levelTime);
+        // Stagger each level's periodic transitions across the unit time loop
+        var levelStep = 0;
+        if (period > 0) {
+            let levelPhase = fract(loopT + fract(f32(level) * PHI)) * f32(period);
+            levelStep = min(i32(floor(levelPhase)), period - 1);
+        }
+        let levelCell = nm_lattice_ivec2(cellMin * 1000.0);
+        let h = cellRand(levelCell, level, 0, levelStep, seedI);
 
         if (h < dens) {
             // Skip splits that would create too-narrow cells (max 5:1 aspect)
@@ -125,7 +122,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             let canSplitV = min(cellW * 0.5, cellH) / max(cellW * 0.5, cellH) >= 0.2;
 
             if (modeType == 0) {
-                let dir = cellRand(cellMin, f32(level), 1.0, levelTime);
+                let dir = cellRand(levelCell, level, 1, levelStep, seedI);
                 var splitDir = -1;
                 if (dir < 0.5) {
                     if (canSplitH) { splitDir = 0; }
@@ -174,20 +171,27 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let halfW = cellPixelW / minDim * 0.5;
     let halfH = cellPixelH / minDim * 0.5;
 
-    // Visual properties crossfade between current and next state
-    let visualT = time * spd + PHI * 7.0;
-    let curVisualTime = floor(visualT);
-    let nextVisualTime = curVisualTime + 1.0;
-    let visualBlend = smoothstep(0.0, 1.0, fract(visualT));
+    // Visual properties crossfade periodically between current and next state
+    var curVisualStep = 0;
+    var nextVisualStep = 0;
+    var visualBlend = 0.0;
+    if (period > 0) {
+        let visualPhase = fract(loopT + fract(PHI * 7.0)) * f32(period);
+        curVisualStep = min(i32(floor(visualPhase)), period - 1);
+        nextVisualStep = (curVisualStep + 1) % period;
+        visualBlend = smoothstep(0.0, 1.0, fract(visualPhase));
+    }
+
+    let finalCell = nm_lattice_ivec2(cellMin * 1000.0);
 
     // Crossfade shades
     let shade = mix(
-        shadeFromHash(cellRand(cellMin, 0.0, 2.0, curVisualTime)),
-        shadeFromHash(cellRand(cellMin, 0.0, 2.0, nextVisualTime)),
+        shadeFromHash(cellHash(finalCell, 0, 2, curVisualStep, seedI)),
+        shadeFromHash(cellHash(finalCell, 0, 2, nextVisualStep, seedI)),
         visualBlend);
     let bgShade = mix(
-        shadeFromHash(cellRand(cellMin, 0.0, 8.0, curVisualTime)),
-        shadeFromHash(cellRand(cellMin, 0.0, 8.0, nextVisualTime)),
+        shadeFromHash(cellHash(finalCell, 0, 8, curVisualStep, seedI)),
+        shadeFromHash(cellHash(finalCell, 0, 8, nextVisualStep, seedI)),
         visualBlend);
 
     // Crossfade shapes (dissolve between current and next)
@@ -197,11 +201,11 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         curShapeType = 0;
         nextShapeType = 0;
     } else if (fillType == 5) {
-        curShapeType = i32(cellRand(cellMin, 0.0, 3.0, curVisualTime) * 5.0);
-        nextShapeType = i32(cellRand(cellMin, 0.0, 3.0, nextVisualTime) * 5.0);
+        curShapeType = i32(cellHash(finalCell, 0, 3, curVisualStep, seedI) % 5u);
+        nextShapeType = i32(cellHash(finalCell, 0, 3, nextVisualStep, seedI) % 5u);
     }
-    let curCorner = cellRand(cellMin, 0.0, 4.0, curVisualTime);
-    let nextCorner = cellRand(cellMin, 0.0, 4.0, nextVisualTime);
+    let curCorner = cellHash(finalCell, 0, 4, curVisualStep, seedI);
+    let nextCorner = cellHash(finalCell, 0, 4, nextVisualStep, seedI);
     let curMask = drawShape(curShapeType, centered, halfW, halfH, curCorner);
     let nextMask = drawShape(nextShapeType, centered, halfW, halfH, nextCorner);
     let shapeMask = mix(curMask, nextMask, visualBlend);
@@ -212,8 +216,8 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     // Input texture blend (random scale, offset, aspect-preserving)
     let blend = u.data[2].x / 100.0;
     if (blend > 0.0) {
-        let curTexScale = 0.3 + cellRand(cellMin, 0.0, 5.0, curVisualTime) * 0.7;
-        let nextTexScale = 0.3 + cellRand(cellMin, 0.0, 5.0, nextVisualTime) * 0.7;
+        let curTexScale = 0.3 + cellRand(finalCell, 0, 5, curVisualStep, seedI) * 0.7;
+        let nextTexScale = 0.3 + cellRand(finalCell, 0, 5, nextVisualStep, seedI) * 0.7;
         let texScale = mix(curTexScale, nextTexScale, visualBlend);
 
         var texUv = cellUv;
@@ -228,15 +232,15 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         }
         texUv = texUv * texScale;
         texUv.x = texUv.x + mix(
-            cellRand(cellMin, 0.0, 6.0, curVisualTime),
-            cellRand(cellMin, 0.0, 6.0, nextVisualTime),
+            cellRand(finalCell, 0, 6, curVisualStep, seedI),
+            cellRand(finalCell, 0, 6, nextVisualStep, seedI),
             visualBlend) * (1.0 - texScale);
         texUv.y = texUv.y + mix(
-            cellRand(cellMin, 0.0, 7.0, curVisualTime),
-            cellRand(cellMin, 0.0, 7.0, nextVisualTime),
+            cellRand(finalCell, 0, 7, curVisualStep, seedI),
+            cellRand(finalCell, 0, 7, nextVisualStep, seedI),
             visualBlend) * (1.0 - texScale);
         // Apply wrap mode
-        let wrapMode = i32(u.data[2].y);
+        let wrapMode = i32(round(u.data[2].y));
         if (wrapMode == 0) {
             texUv = abs((texUv + 1.0) - 2.0 * floor((texUv + 1.0) / 2.0) - 1.0);
         } else if (wrapMode == 1) {

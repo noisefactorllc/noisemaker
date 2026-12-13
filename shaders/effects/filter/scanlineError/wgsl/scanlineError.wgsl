@@ -2,6 +2,8 @@
 // - scanlineError: simplex noise bands with horizontal displacement and additive white noise
 // - vhs: hash-based value noise with gradient-gated displacement and noise blending
 
+#include "shared/hash.wgsl"
+
 const TAU: f32 = 6.283185307179586;
 
 struct VertexOutput {
@@ -133,7 +135,7 @@ fn compute_value_noise(coord: vec2<f32>, freq: vec2<f32>, t: f32, speed_value: f
     let base_noise = compute_simplex_value(coord, freq, t, speed_value, base_seed);
     var value = clamp01(base_noise * 0.5 + 0.5);
 
-    if (speed_value != 0.0 && t != 0.0) {
+    if (speed_value != 0.0) {
         let time_noise_raw = compute_simplex_value(coord, freq, 0.0, 1.0, time_seed);
         let time_value = clamp01(time_noise_raw * 0.5 + 0.5);
         let scaled_time = periodic_value(t, time_value) * speed_value;
@@ -170,37 +172,23 @@ const TIME_SEED_WHITE: vec3<f32> = vec3<f32>(180.0, 82.0, 322.0);
 // Hash-based value noise (vhs mode)
 // =====================================================================
 
-// PCG PRNG
-fn pcg(seed: vec3<u32>) -> vec3<u32> {
-    var v = seed * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
-}
-
-fn hashNoise(p: vec3<f32>) -> f32 {
-    let seed = vec3<u32>(bitcast<u32>(p.x), bitcast<u32>(p.y), bitcast<u32>(p.z));
-    return f32(pcg(seed).x) / f32(0xffffffffu);
+fn hashNoise(cell: vec3<i32>) -> f32 {
+    return nm_hash_to_unorm(nm_cell_hash3(cell, 0u));
 }
 
 fn valueNoise(p: vec3<f32>) -> f32 {
-    let i = floor(p);
+    let i = nm_lattice_ivec3(p);
     let f = fract(p);
     let u = f * f * (3.0 - 2.0 * f);
 
     let c000 = hashNoise(i);
-    let c100 = hashNoise(i + vec3<f32>(1.0, 0.0, 0.0));
-    let c010 = hashNoise(i + vec3<f32>(0.0, 1.0, 0.0));
-    let c110 = hashNoise(i + vec3<f32>(1.0, 1.0, 0.0));
-    let c001 = hashNoise(i + vec3<f32>(0.0, 0.0, 1.0));
-    let c101 = hashNoise(i + vec3<f32>(1.0, 0.0, 1.0));
-    let c011 = hashNoise(i + vec3<f32>(0.0, 1.0, 1.0));
-    let c111 = hashNoise(i + vec3<f32>(1.0, 1.0, 1.0));
+    let c100 = hashNoise(i + vec3<i32>(1, 0, 0));
+    let c010 = hashNoise(i + vec3<i32>(0, 1, 0));
+    let c110 = hashNoise(i + vec3<i32>(1, 1, 0));
+    let c001 = hashNoise(i + vec3<i32>(0, 0, 1));
+    let c101 = hashNoise(i + vec3<i32>(1, 0, 1));
+    let c011 = hashNoise(i + vec3<i32>(0, 1, 1));
+    let c111 = hashNoise(i + vec3<i32>(1, 1, 1));
 
     return mix(
         mix(mix(c000, c100, u.x), mix(c010, c110, u.x), u.y),
@@ -218,7 +206,7 @@ fn vhs_computeNoise(coord: vec2<f32>, freq: vec2<f32>, t: f32, spd: f32, baseOff
 
     var val = valueNoise(p);
 
-    if (spd != 0.0 && t != 0.0) {
+    if (spd != 0.0) {
         let tp = vec3<f32>(
             coord.x * freq.x + timeOff.x,
             coord.y * freq.y + timeOff.y,
@@ -277,9 +265,9 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Global pixel coordinate for pattern generation and sampling
     let globalGid_f = vec2<f32>(f32(coord.x) + tileOffset.x, f32(coord.y) + tileOffset.y);
     let globalGid = vec2<u32>(u32(globalGid_f.x), u32(globalGid_f.y));
-    let time_value = time + timeOffset;
+    let time_value = fract(time + timeOffset);
     let speed_value = max(speed, 0.0);
-    let m = i32(mode);
+    let m = i32(round(mode));
 
     if (m == 1) {
         // VHS mode

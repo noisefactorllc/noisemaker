@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Lens Warp",
     "namespace": "filter",
     "func": "lensWarp",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Noise-driven radial lens distortion",
     "tags": [
         "distort"

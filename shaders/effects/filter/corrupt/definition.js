@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Corrupt",
     "namespace": "filter",
     "func": "corrupt",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Scanline-based data corruption",
     "tags": [
         "distort",

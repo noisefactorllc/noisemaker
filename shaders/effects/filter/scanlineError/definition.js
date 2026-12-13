@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Scanline Error",
     "namespace": "filter",
     "func": "scanlineError",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Scanline glitch effect/VHS tape artifacts",
     "tags": [
         "distort",

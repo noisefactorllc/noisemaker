@@ -3,6 +3,8 @@
  * bloom approximation, screen blend, center mask, and vaseline blur.
  */
 
+#include "shared/hash.wgsl"
+
 const TAU : f32 = 6.28318530717958647692;
 const POINT_COUNT : u32 = 6u;
 
@@ -22,38 +24,9 @@ struct Uniforms {
 @group(0) @binding(2) var<uniform> uniforms: Uniforms;
 @group(0) @binding(3) var<uniform> time: f32;
 
-fn pcg(seed: vec3<u32>) -> vec3<u32> {
-    var v = seed * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
-}
-
-fn hash31(p : vec3<f32>) -> f32 {
-    let v = pcg(vec3<u32>(
-        u32(select(-p.x * 2.0 + 1.0, p.x * 2.0, p.x >= 0.0)),
-        u32(select(-p.y * 2.0 + 1.0, p.y * 2.0, p.y >= 0.0)),
-        u32(select(-p.z * 2.0 + 1.0, p.z * 2.0, p.z >= 0.0)),
-    ));
-    return f32(v.x) / f32(0xffffffffu);
-}
-
-fn hash33(p : vec3<f32>) -> vec3<f32> {
-    let v = pcg(vec3<u32>(
-        u32(select(-p.x * 2.0 + 1.0, p.x * 2.0, p.x >= 0.0)),
-        u32(select(-p.y * 2.0 + 1.0, p.y * 2.0, p.y >= 0.0)),
-        u32(select(-p.z * 2.0 + 1.0, p.z * 2.0, p.z >= 0.0)),
-    ));
-    return vec3<f32>(
-        f32(v.x) / f32(0xffffffffu),
-        f32(v.y) / f32(0xffffffffu),
-        f32(v.z) / f32(0xffffffffu),
-    );
+fn hash_uvec3_unorm(v : vec3<u32>) -> vec3<f32> {
+    let h : vec3<u32> = nm_pcg3d(v);
+    return vec3<f32>(nm_hash_to_unorm(h.x), nm_hash_to_unorm(h.y), nm_hash_to_unorm(h.z));
 }
 
 fn luminance(c : vec3<f32>) -> f32 {
@@ -62,21 +35,22 @@ fn luminance(c : vec3<f32>) -> f32 {
 
 // Voronoi: find nearest of 6 seed-based points
 // Returns cell color in rgb and squared distance in w
-fn voronoiCell(uv : vec2<f32>, seed_f : f32, t : f32, user_color : vec3<f32>) -> vec4<f32> {
+fn voronoiCell(uv : vec2<f32>, seedU : u32, loopPhase : f32, spd : f32, user_color : vec3<f32>) -> vec4<f32> {
     var best_dist : f32 = 1e9;
     var best_index : u32 = 0u;
     let drift : f32 = 0.05;
+    let pX : f32 = sin(loopPhase) * spd * 0.7;
+    let pY : f32 = (1.0 - cos(loopPhase)) * spd * 0.5;
 
     var i : u32 = 0u;
     loop {
         if (i >= POINT_COUNT) {
             break;
         }
-        let s : vec3<f32> = vec3<f32>(seed_f, f32(i) * 7.31, 0.0);
-        let base : vec2<f32> = hash33(s).xy;
+        let base : vec2<f32> = hash_uvec3_unorm(vec3<u32>(seedU, i, 0u)).xy;
         let osc : vec2<f32> = vec2<f32>(
-            sin(t * 0.7 + f32(i) * 1.618),
-            cos(t * 0.5 + f32(i) * 2.236),
+            sin(pX + f32(i) * 1.618),
+            cos(pY + f32(i) * 2.236),
         ) * drift;
         let pt : vec2<f32> = fract(base + osc);
         let delta : vec2<f32> = abs(uv - pt);
@@ -89,8 +63,8 @@ fn voronoiCell(uv : vec2<f32>, seed_f : f32, t : f32, user_color : vec3<f32>) ->
         i = i + 1u;
     }
 
-    let cs : vec3<f32> = vec3<f32>(seed_f + 100.0, f32(best_index) * 13.37, 5.0);
-    let cell_color : vec3<f32> = mix(hash33(cs), user_color, 0.6);
+    let rand_color : vec3<f32> = hash_uvec3_unorm(vec3<u32>(seedU + 100u, best_index, 5u));
+    let cell_color : vec3<f32> = mix(rand_color, user_color, 0.6);
     return vec4<f32>(cell_color, best_dist);
 }
 
@@ -115,21 +89,22 @@ fn main(@builtin(position) pos : vec4<f32>) -> @location(0) vec4<f32> {
         return base;
     }
 
-    let seed_f : f32 = f32(uniforms.seed);
-    let t : f32 = time * uniforms.speed;
+    let seedU : u32 = nm_seed_u32(uniforms.seed);
+    let loopPhase : f32 = fract(time) * TAU;
+    let spd : f32 = max(uniforms.speed, 0.0);
     let user_color : vec3<f32> = uniforms.color;
 
     // Voronoi at current position (for wormhole direction)
-    let base_vor : vec4<f32> = voronoiCell(uv, seed_f, t, user_color);
+    let base_vor : vec4<f32> = voronoiCell(uv, seedU, loopPhase, spd, user_color);
 
     // Wormhole distortion
     let luma : f32 = luminance(base_vor.rgb);
-    let angle : f32 = luma * TAU + t * uniforms.speed * 0.5;
+    let angle : f32 = luma * TAU + sin(loopPhase) * spd * spd * 0.5;
     let warp : vec2<f32> = vec2<f32>(cos(angle), sin(angle)) * 0.25;
     let warped_uv : vec2<f32> = fract(uv + warp);
 
     // Voronoi at warped position
-    let warp_vor : vec4<f32> = voronoiCell(warped_uv, seed_f, t, user_color);
+    let warp_vor : vec4<f32> = voronoiCell(warped_uv, seedU, loopPhase, spd, user_color);
 
     // Approximate bloom using distance falloff
     let glow : f32 = exp(-warp_vor.w * 12.0);

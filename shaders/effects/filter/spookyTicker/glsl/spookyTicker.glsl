@@ -6,6 +6,8 @@ precision highp int;
 // Spooky ticker - scrolling bank_ocr digit rows at the bottom of the screen
 
 uniform sampler2D inputTex;
+uniform vec2 tileOffset;
+uniform vec2 fullResolution;
 uniform float renderScale;
 uniform float time;
 uniform float speed;
@@ -13,7 +15,6 @@ uniform float alpha;
 uniform int rows;
 uniform int seed;
 
-in vec2 v_texCoord;
 out vec4 fragColor;
 
 // Bank OCR bitmaps: 10 digits, 7 wide x 8 tall each
@@ -66,18 +67,20 @@ float sample_glyph(int digit, int localX, int localY, int iScale) {
 }
 
 // Get the ticker mask value at a given pixel position for one row
-float ticker_row_mask(int pixelX, int pixelY, int rowSeed, float t, int CELL_W, int iScale) {
-    // Scroll offset in pixels
-    float scrollSpeed = 0.5 + float(hash_mix(uint(rowSeed) ^ 17u) & 0xFFFFu) / 65535.0 * 1.5;
-    int offset = int(floor(t * scrollSpeed * 120.0));
+float ticker_row_mask(int pixelX, int pixelY, int rowSeed, float loopT, float spd, int CELL_W, int iScale) {
+    // Periodic digit tape per row so scrolling wraps seamlessly over time in [0, 1)
+    int baseCells = 12 + int(hash_mix(uint(rowSeed) ^ 17u) % 13u);
+    int loopCells = spd <= 0.0 ? 0 : max(int(round(float(baseCells) * spd)), 1);
+    int offset = loopCells > 0 ? int(floor(loopT * float(loopCells * CELL_W))) : 0;
 
     int sx = pixelX + offset;
     // Handle negative modulo
     int cellX = sx >= 0 ? sx / CELL_W : (sx - CELL_W + 1) / CELL_W;
     int localX = sx - cellX * CELL_W;
+    int wrappedCellX = loopCells > 0 ? ((cellX % loopCells) + loopCells) % loopCells : cellX;
 
     // Which digit for this cell
-    uint h = hash_mix(uint(cellX) ^ uint(rowSeed) * 997u);
+    uint h = hash_mix(uint(wrappedCellX) ^ uint(rowSeed) * 997u);
     int digit = int(h % 10u);
 
     return sample_glyph(digit, localX, pixelY, iScale);
@@ -91,17 +94,20 @@ void main() {
     int ROW_GAP = max(int(float(BASE_ROW_GAP) * renderScale), 1);
 
     vec2 dims = vec2(textureSize(inputTex, 0));
-    vec4 src = texture(inputTex, v_texCoord);
+    vec2 fullRes = fullResolution.x > 0.0 ? fullResolution : dims;
+    vec2 globalCoord = gl_FragCoord.xy + tileOffset;
+    vec4 src = texelFetch(inputTex, ivec2(gl_FragCoord.xy), 0);
 
-    float t = time * speed;
+    float loopT = fract(time);
+    float spd = max(speed, 0.0);
     uint baseSeed = hash_mix(uint(seed) * 7919u);
 
     // Total height of ticker region in pixels
     int totalH = rows * (CELL_H + ROW_GAP);
 
-    // Pixel coords from bottom-left
-    int px = int(floor(v_texCoord.x * dims.x));
-    int pyFromBottom = int(floor((1.0 - v_texCoord.y) * dims.y));
+    // Global pixel coords so tiled renders match single renders
+    int px = int(floor(globalCoord.x));
+    int pyFromBottom = int(floor(fullRes.y - globalCoord.y));
 
     if (pyFromBottom >= totalH) {
         fragColor = src;
@@ -121,14 +127,14 @@ void main() {
     int rowSeed = int(hash_mix(uint(rowIdx) + baseSeed));
 
     // Main glyph
-    float mask = ticker_row_mask(px, localY, rowSeed, t, CELL_W, iScale);
+    float mask = ticker_row_mask(px, localY, rowSeed, loopT, spd, CELL_W, iScale);
 
     // Shadow: sample at offset pixels — shifted right and down, scaled
     float shadow = 0.0;
     int shadowOff = max(int(2.0 * renderScale), 1);
     int shadowLocalY = localY + shadowOff;
     if (shadowLocalY < CELL_H) {
-        shadow = ticker_row_mask(px + shadowOff, shadowLocalY, rowSeed, t, CELL_W, iScale);
+        shadow = ticker_row_mask(px + shadowOff, shadowLocalY, rowSeed, loopT, spd, CELL_W, iScale);
     }
 
     // Composite

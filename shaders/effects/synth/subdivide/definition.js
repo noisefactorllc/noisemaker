@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Subdivide",
     "namespace": "synth",
     "func": "subdivide",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Recursive grid subdivision with shapes",
     "tags": [
         "geometric",

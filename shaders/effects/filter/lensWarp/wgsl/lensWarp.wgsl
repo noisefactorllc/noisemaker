@@ -9,6 +9,8 @@
  * coordinates and the displacement is clamped to <=256px.
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     displacement: f32,
     antialias: i32,
@@ -25,24 +27,14 @@ struct Uniforms {
 const PI: f32 = 3.14159265359;
 const TAU: f32 = 6.28318530718;
 
-fn pcg(v_in: vec3<u32>) -> vec3<u32> {
-    var v = v_in * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
-}
-
-fn prng(p_in: vec3<f32>) -> vec3<f32> {
-    var p = p_in;
-    p.x = select(-p.x * 2.0 + 1.0, p.x * 2.0, p.x >= 0.0);
-    p.y = select(-p.y * 2.0 + 1.0, p.y * 2.0, p.y >= 0.0);
-    p.z = select(-p.z * 2.0 + 1.0, p.z * 2.0, p.z >= 0.0);
-    return vec3<f32>(pcg(vec3<u32>(p))) / f32(0xffffffff);
+fn prng_i32(p: vec3<i32>) -> vec3<f32> {
+    let folded = vec3<u32>(
+        select(u32(-p.x) * 2u + 1u, u32(p.x) * 2u, p.x >= 0),
+        select(u32(-p.y) * 2u + 1u, u32(p.y) * 2u, p.y >= 0),
+        select(u32(-p.z) * 2u + 1u, u32(p.z) * 2u, p.z >= 0),
+    );
+    let h = nm_pcg3d(folded);
+    return vec3<f32>(nm_hash_to_unorm(h.x), nm_hash_to_unorm(h.y), nm_hash_to_unorm(h.z));
 }
 
 fn smootherstep(x: f32) -> f32 {
@@ -53,21 +45,22 @@ fn smoothlerp(x: f32, a: f32, b: f32) -> f32 {
     return a + smootherstep(x) * (b - a);
 }
 
-fn grid(st: vec2<f32>, cell: vec2<f32>, t: f32, spd: f32) -> f32 {
-    var angle = prng(vec3<f32>(cell, 1.0)).r * TAU;
+fn grid(st: vec2<f32>, cell: vec2<i32>, t: f32, spd: f32) -> f32 {
+    var angle = prng_i32(vec3<i32>(cell, 1)).r * TAU;
     angle = angle + t * TAU * spd;
     let gradient = vec2<f32>(cos(angle), sin(angle));
-    let dist = st - cell;
+    let dist = st - vec2<f32>(cell);
     return dot(gradient, dist);
 }
 
 fn perlinNoise(st_in: vec2<f32>, noiseScale: vec2<f32>, t: f32, spd: f32) -> f32 {
     let st = st_in * noiseScale;
     let cell = floor(st);
-    let tl = grid(st, cell, t, spd);
-    let tr = grid(st, vec2<f32>(cell.x + 1.0, cell.y), t, spd);
-    let bl = grid(st, vec2<f32>(cell.x, cell.y + 1.0), t, spd);
-    let br = grid(st, cell + 1.0, t, spd);
+    let cellI = vec2<i32>(cell);
+    let tl = grid(st, cellI, t, spd);
+    let tr = grid(st, cellI + vec2<i32>(1, 0), t, spd);
+    let bl = grid(st, cellI + vec2<i32>(0, 1), t, spd);
+    let br = grid(st, cellI + vec2<i32>(1, 1), t, spd);
     let upper = smoothlerp(st.x - cell.x, tl, tr);
     let lower = smoothlerp(st.x - cell.x, bl, br);
     let val = smoothlerp(st.y - cell.y, upper, lower);
@@ -94,7 +87,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let texSize = vec2<f32>(textureDimensions(inputTex));
     let tileOffset = uniforms.tileOffset;
     let isTile = length(tileOffset) > 0.0;
-    let t = time;
+    let t = fract(time);
     let spd = speed;
 
     if (isTile) {

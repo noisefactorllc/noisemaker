@@ -5,7 +5,10 @@
 
 #ifdef GL_ES
 precision highp float;
+precision highp int;
 #endif
+
+#include "shared/hash.glsl"
 
 const float TAU = 6.28318530717958647692;
 const int POINT_COUNT = 6;
@@ -22,40 +25,9 @@ uniform float time;
 
 out vec4 fragColor;
 
-// PCG PRNG
-uvec3 pcg(uvec3 v) {
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
-
-float hash31(vec3 p) {
-    uvec3 v = uvec3(
-        uint(p.x >= 0.0 ? p.x * 2.0 : -p.x * 2.0 + 1.0),
-        uint(p.y >= 0.0 ? p.y * 2.0 : -p.y * 2.0 + 1.0),
-        uint(p.z >= 0.0 ? p.z * 2.0 : -p.z * 2.0 + 1.0)
-    );
-    return float(pcg(v).x) / float(0xffffffffu);
-}
-
-vec3 hash33(vec3 p) {
-    uvec3 v = uvec3(
-        uint(p.x >= 0.0 ? p.x * 2.0 : -p.x * 2.0 + 1.0),
-        uint(p.y >= 0.0 ? p.y * 2.0 : -p.y * 2.0 + 1.0),
-        uint(p.z >= 0.0 ? p.z * 2.0 : -p.z * 2.0 + 1.0)
-    );
-    uvec3 h = pcg(v);
-    return vec3(
-        float(h.x) / float(0xffffffffu),
-        float(h.y) / float(0xffffffffu),
-        float(h.z) / float(0xffffffffu)
-    );
+vec3 hash_uvec3_unorm(uvec3 v) {
+    uvec3 h = nm_pcg3d(v);
+    return vec3(nm_hash_to_unorm(h.x), nm_hash_to_unorm(h.y), nm_hash_to_unorm(h.z));
 }
 
 float luminance(vec3 c) {
@@ -63,17 +35,18 @@ float luminance(vec3 c) {
 }
 
 // Voronoi: find nearest of 6 seed-based points, return cell color + distance
-void voronoiCell(vec2 uv, float seed_f, float t, out vec3 cell_color, out float cell_dist) {
+void voronoiCell(vec2 uv, uint seedU, float loopPhase, float spd, out vec3 cell_color, out float cell_dist) {
     float best_dist = 1e9;
     int best_index = 0;
     float drift = 0.05;
+    float pX = sin(loopPhase) * spd * 0.7;
+    float pY = (1.0 - cos(loopPhase)) * spd * 0.5;
 
     for (int i = 0; i < POINT_COUNT; i++) {
-        vec3 s = vec3(seed_f, float(i) * 7.31, 0.0);
-        vec2 base = hash33(s).xy;
+        vec2 base = hash_uvec3_unorm(uvec3(seedU, uint(i), 0u)).xy;
         vec2 osc = vec2(
-            sin(t * 0.7 + float(i) * 1.618),
-            cos(t * 0.5 + float(i) * 2.236)
+            sin(pX + float(i) * 1.618),
+            cos(pY + float(i) * 2.236)
         ) * drift;
         vec2 pt = fract(base + osc);
         vec2 delta = abs(uv - pt);
@@ -85,8 +58,8 @@ void voronoiCell(vec2 uv, float seed_f, float t, out vec3 cell_color, out float 
         }
     }
 
-    vec3 s = vec3(seed_f + 100.0, float(best_index) * 13.37, 5.0);
-    cell_color = mix(hash33(s), color, 0.6);
+    vec3 rand_color = hash_uvec3_unorm(uvec3(seedU + 100u, uint(best_index), 5u));
+    cell_color = mix(rand_color, color, 0.6);
     cell_dist = best_dist;
 }
 
@@ -111,24 +84,25 @@ void main() {
         return;
     }
 
-    float seed_f = float(seed);
-    float t = time * speed;
+    uint seedU = nm_seed_u32(seed);
+    float loopPhase = fract(time) * TAU;
+    float spd = max(speed, 0.0);
 
     // Voronoi at current position (for wormhole direction)
     vec3 base_cell;
     float base_dist;
-    voronoiCell(uv, seed_f, t, base_cell, base_dist);
+    voronoiCell(uv, seedU, loopPhase, spd, base_cell, base_dist);
 
     // Wormhole distortion
     float luma = luminance(base_cell);
-    float angle = luma * TAU + t * speed * 0.5;
+    float angle = luma * TAU + sin(loopPhase) * spd * spd * 0.5;
     vec2 warp = vec2(cos(angle), sin(angle)) * 0.25;
     vec2 warped_uv = fract(uv + warp);
 
     // Voronoi at warped position
     vec3 warp_cell;
     float warp_dist;
-    voronoiCell(warped_uv, seed_f, t, warp_cell, warp_dist);
+    voronoiCell(warped_uv, seedU, loopPhase, spd, warp_cell, warp_dist);
 
     // Approximate bloom using distance falloff
     float glow = exp(-warp_dist * 12.0);

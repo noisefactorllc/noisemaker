@@ -195,7 +195,7 @@ fn sample_value_noise(
         spline_order,
     );
 
-    if (speed_value == 0.0 || time_value == 0.0) {
+    if (speed_value == 0.0) {
         return base_value;
     }
 
@@ -264,8 +264,8 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
         return;
     }
 
-    // When paused, use time=0 for static noise; otherwise use actual time
-    let effective_time : f32 = select(params.time, 0.0, params.pause > 0.5);
+    // When paused, use time=0 for static noise; otherwise wrap loop time
+    let effective_time : f32 = select(fract(params.time), 0.0, params.pause > 0.5);
 
     let rs : f32 = max(params.renderScale, 1.0);
     let noise_value : f32 = sample_grain_noise(

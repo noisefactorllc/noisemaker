@@ -7,6 +7,8 @@
 @group(0) @binding(4) var<uniform> rows : i32;
 @group(0) @binding(5) var<uniform> seed : i32;
 @group(0) @binding(6) var<uniform> renderScale : f32;
+@group(0) @binding(7) var<uniform> tileOffset : vec2<f32>;
+@group(0) @binding(8) var<uniform> fullResolution : vec2<f32>;
 
 // Bank OCR bitmaps: 10 digits, 7 wide x 8 tall each
 // Index as GLYPHS[digit * 8 + row], test bit (val >> (6 - col)) & 1
@@ -59,9 +61,16 @@ fn sample_glyph(digit : i32, localX : i32, localY : i32, iScale : i32) -> f32 {
     return f32((row >> u32(6 - gx)) & 1);
 }
 
-fn ticker_row_mask(pixelX : i32, pixelY : i32, rowSeed : i32, t : f32, CELL_W : i32, iScale : i32) -> f32 {
-    let scrollSpeed = 0.5 + f32(hash_mix(u32(rowSeed) ^ 17u) & 0xFFFFu) / 65535.0 * 1.5;
-    let offset = i32(floor(t * scrollSpeed * 120.0));
+fn ticker_row_mask(pixelX : i32, pixelY : i32, rowSeed : i32, loopT : f32, spd : f32, CELL_W : i32, iScale : i32) -> f32 {
+    let baseCells = 12 + i32(hash_mix(u32(rowSeed) ^ 17u) % 13u);
+    var loopCells : i32 = 0;
+    if (spd > 0.0) {
+        loopCells = max(i32(round(f32(baseCells) * spd)), 1);
+    }
+    var offset : i32 = 0;
+    if (loopCells > 0) {
+        offset = i32(floor(loopT * f32(loopCells * CELL_W)));
+    }
 
     let sx = pixelX + offset;
     var cellX : i32;
@@ -71,9 +80,13 @@ fn ticker_row_mask(pixelX : i32, pixelY : i32, rowSeed : i32, t : f32, CELL_W : 
         cellX = (sx - CELL_W + 1) / CELL_W;
     }
     let localX = sx - cellX * CELL_W;
+    var wrappedCellX : i32 = cellX;
+    if (loopCells > 0) {
+        wrappedCellX = ((cellX % loopCells) + loopCells) % loopCells;
+    }
 
     // WGSL requires explicit parens when mixing ^ and * (no implicit precedence)
-    let h = hash_mix(u32(cellX) ^ (u32(rowSeed) * 997u));
+    let h = hash_mix(u32(wrappedCellX) ^ (u32(rowSeed) * 997u));
     let digit = i32(h % 10u);
 
     return sample_glyph(digit, localX, pixelY, iScale);
@@ -88,16 +101,18 @@ fn main(@builtin(position) position : vec4<f32>) -> @location(0) vec4<f32> {
     let ROW_GAP = max(i32(f32(BASE_ROW_GAP) * renderScale), 1);
 
     let dims = vec2<f32>(textureDimensions(inputTex, 0));
-    let uv = position.xy / dims;
+    let fullRes = select(dims, fullResolution, fullResolution.x > 0.0);
+    let globalCoord = position.xy + tileOffset;
     let src = textureLoad(inputTex, vec2<i32>(position.xy), 0);
 
-    let t = time * speed;
+    let loopT = fract(time);
+    let spd = max(speed, 0.0);
     let baseSeed = hash_mix(u32(seed) * 7919u);
 
     let totalH = rows * (CELL_H + ROW_GAP);
 
-    let px = i32(floor(uv.x * dims.x));
-    let pyFromBottom = i32(floor((1.0 - uv.y) * dims.y));
+    let px = i32(floor(globalCoord.x));
+    let pyFromBottom = i32(floor(fullRes.y - globalCoord.y));
 
     if (pyFromBottom >= totalH) {
         return src;
@@ -113,13 +128,13 @@ fn main(@builtin(position) position : vec4<f32>) -> @location(0) vec4<f32> {
 
     let rowSeed = i32(hash_mix(u32(rowIdx) + baseSeed));
 
-    let mask = ticker_row_mask(px, localY, rowSeed, t, CELL_W, iScale);
+    let mask = ticker_row_mask(px, localY, rowSeed, loopT, spd, CELL_W, iScale);
 
     var shadow = 0.0;
     let shadowOff = max(i32(2.0 * renderScale), 1);
     let shadowLocalY = localY + shadowOff;
     if (shadowLocalY < CELL_H) {
-        shadow = ticker_row_mask(px + shadowOff, shadowLocalY, rowSeed, t, CELL_W, iScale);
+        shadow = ticker_row_mask(px + shadowOff, shadowLocalY, rowSeed, loopT, spd, CELL_W, iScale);
     }
 
     var result = src.rgb;

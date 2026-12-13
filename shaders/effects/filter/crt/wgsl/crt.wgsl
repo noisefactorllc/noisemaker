@@ -1,6 +1,8 @@
 // CRT effect - faithful port of Python implementation
 // Applies scanlines, lens warp, chromatic aberration, hue shift, saturation boost, and vignette
 
+#include "shared/hash.wgsl"
+
 const PI : f32 = 3.14159265358979323846;
 const TAU : f32 = 6.28318530717958647692;
 const INV_THREE : f32 = 0.3333333333333333;
@@ -24,17 +26,6 @@ fn as_u32(value : f32) -> u32 {
 
 fn clamp01(value : f32) -> f32 {
     return clamp(value, 0.0, 1.0);
-}
-
-fn random_scalar(seed : f32) -> f32 {
-    return fract(sin(seed) * 43758.5453123);
-}
-
-fn simplex_random(time : f32, speed : f32) -> f32 {
-    let angle : f32 = time * TAU;
-    let z : f32 = cos(angle) * speed;
-    let w : f32 = sin(angle) * speed;
-    return fract(sin(z * 157.0 + w * 113.0) * 43758.5453);
 }
 
 fn freq_for_shape(base_freq : f32, width : f32, height : f32) -> vec2<f32> {
@@ -191,10 +182,10 @@ fn singularity_mask(uv : vec2<f32>, width : f32, height : f32) -> f32 {
     return pow(masked, 5.0);
 }
 
-fn animated_simplex_value(uv : vec2<f32>, time : f32, speed : f32) -> f32 {
+fn animated_simplex_value(uv : vec2<f32>, time : f32, speed : f32, seedI : i32) -> f32 {
     let angle : f32 = time * TAU;
     let z_base : f32 = cos(angle) * speed;
-    let s : f32 = params.motion.z * 73.0;
+    let s : f32 = f32(seedI) * 73.0;
     let base_seed : vec3<f32> = vec3<f32>(17.0 + s, 29.0 + s * 1.1, 47.0 + s * 0.7);
     let base_noise : f32 = simplex_noise(vec3<f32>(
         uv.x + base_seed.x,
@@ -203,7 +194,7 @@ fn animated_simplex_value(uv : vec2<f32>, time : f32, speed : f32) -> f32 {
     ));
     var value : f32 = clamp(base_noise * 0.5 + 0.5, 0.0, 1.0);
 
-    if (speed != 0.0 && time != 0.0) {
+    if (speed != 0.0) {
         let time_seed : vec3<f32> = vec3<f32>(
             base_seed.x + 54.0,
             base_seed.y + 82.0,
@@ -229,7 +220,8 @@ fn compute_lens_offsets(
     freq : vec2<f32>,
     time : f32,
     speed : f32,
-    displacement : f32
+    displacement : f32,
+    seedI : i32
 ) -> vec2<f32> {
     let width_safe : f32 = max(width, 1.0);
     let height_safe : f32 = max(height, 1.0);
@@ -245,7 +237,7 @@ fn compute_lens_offsets(
         (wrapped_pos.y / height_safe) * freq_y
     );
 
-    let noise_value : f32 = animated_simplex_value(uv, time, speed);
+    let noise_value : f32 = animated_simplex_value(uv, time, speed, seedI);
 
     let uv_centered : vec2<f32> = (wrapped_pos + vec2<f32>(0.5, 0.5)) / vec2<f32>(width_safe, height_safe);
     let mask : f32 = singularity_mask(uv_centered, width_safe, height_safe);
@@ -270,25 +262,23 @@ fn lerp(a : f32, b : f32, t : f32) -> f32 {
     return a + (b - a) * t;
 }
 
-fn hash3(coord : vec3<i32>, seed : f32) -> f32 {
-    let base : vec3<f32> = vec3<f32>(coord);
-    let dot_value : f32 = dot(base, vec3<f32>(12.9898, 78.233, 37.719)) + seed * 0.001;
-    return fract(sin(dot_value) * 43758.5453);
+fn hash3(coord : vec3<i32>, seedU : u32) -> f32 {
+    return nm_hash_to_unorm(nm_cell_hash3(coord, seedU));
 }
 
-fn value_noise_3d(coord : vec3<f32>, seed : f32) -> f32 {
-    let cell : vec3<i32> = vec3<i32>(floor(coord));
+fn value_noise_3d(coord : vec3<f32>, seedU : u32) -> f32 {
+    let cell : vec3<i32> = nm_lattice_ivec3(coord);
     let local : vec3<f32> = fract(coord);
     let smooth_t : vec3<f32> = fade_vec3(local);
 
-    let c000 : f32 = hash3(cell, seed);
-    let c100 : f32 = hash3(cell + vec3<i32>(1, 0, 0), seed);
-    let c010 : f32 = hash3(cell + vec3<i32>(0, 1, 0), seed);
-    let c110 : f32 = hash3(cell + vec3<i32>(1, 1, 0), seed);
-    let c001 : f32 = hash3(cell + vec3<i32>(0, 0, 1), seed);
-    let c101 : f32 = hash3(cell + vec3<i32>(1, 0, 1), seed);
-    let c011 : f32 = hash3(cell + vec3<i32>(0, 1, 1), seed);
-    let c111 : f32 = hash3(cell + vec3<i32>(1, 1, 1), seed);
+    let c000 : f32 = hash3(cell, seedU);
+    let c100 : f32 = hash3(cell + vec3<i32>(1, 0, 0), seedU);
+    let c010 : f32 = hash3(cell + vec3<i32>(0, 1, 0), seedU);
+    let c110 : f32 = hash3(cell + vec3<i32>(1, 1, 0), seedU);
+    let c001 : f32 = hash3(cell + vec3<i32>(0, 0, 1), seedU);
+    let c101 : f32 = hash3(cell + vec3<i32>(1, 0, 1), seedU);
+    let c011 : f32 = hash3(cell + vec3<i32>(0, 1, 1), seedU);
+    let c111 : f32 = hash3(cell + vec3<i32>(1, 1, 1), seedU);
 
     let x00 : f32 = lerp(c000, c100, smooth_t.x);
     let x10 : f32 = lerp(c010, c110, smooth_t.x);
@@ -402,12 +392,15 @@ fn apply_vignette(value : f32, brightness : f32, mask : f32, alpha : f32) -> f32
     return mix(value, edge_mix, clamp(alpha, 0.0, 1.0));
 }
 
-// Generate base scanline values (2x1 noise pattern)
-fn get_scanline_base_values(time : f32, speed : f32) -> vec2<f32> {
-    let time_scaled : f32 = time * speed * 0.1;
-    let noise_seed : f32 = 19.37 + params.motion.z * 31.0;
-    let noise0 : f32 = value_noise_3d(vec3<f32>(0.0, 0.0, time_scaled), noise_seed);
-    let noise1 : f32 = value_noise_3d(vec3<f32>(1.0, 0.0, time_scaled), noise_seed);
+// Generate base scanline values (2x1 noise pattern), 1-periodic in time
+fn get_scanline_base_values(loop_time : f32, speed : f32, seedU : u32) -> vec2<f32> {
+    let angle : f32 = loop_time * TAU;
+    let radius : f32 = speed * 0.1;
+    let y_off : f32 = (cos(angle) - 1.0) * radius;
+    let z_off : f32 = sin(angle) * radius;
+    let scan_seed : u32 = seedU ^ 0x517cc1b7u;
+    let noise0 : f32 = value_noise_3d(vec3<f32>(0.0, y_off, z_off), scan_seed);
+    let noise1 : f32 = value_noise_3d(vec3<f32>(1.0, y_off, z_off), scan_seed);
     return vec2<f32>(noise0, noise1);
 }
 
@@ -482,8 +475,10 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
     let fullRes : vec2<f32> = select(params.size.xy, fullResolution, fullResolution.x > 0.0);
     let width_f : f32 = max(fullRes.x / rs, 1.0);
     let height_f : f32 = max(fullRes.y / rs, 1.0);
-    let time : f32 = params.motion.x;
+    let loop_time : f32 = fract(params.motion.x);
     let speed : f32 = params.motion.y;
+    let seedI : i32 = i32(round(params.motion.z));
+    let seedU : u32 = nm_seed_u32(seedI);
     let x : f32 = (f32(gid.x) + tileOffset.x) / rs;
     let y : f32 = (f32(gid.y) + tileOffset.y) / rs;
 
@@ -494,14 +489,15 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
         width_f,
         height_f,
         freq,
-        time,
+        loop_time,
         speed,
-        displacement
+        displacement,
+        seedI
     );
 
     // Step 2: Sample the procedural scanline texture at the WARPED coordinates.
     // This correctly applies the lens warp to the scanlines.
-    let scanline_base : vec2<f32> = get_scanline_base_values(time, speed);
+    let scanline_base : vec2<f32> = get_scanline_base_values(loop_time, speed, seedU);
     let scan_value : f32 = sample_scanline_bilinear(x + base_offsets.x, y + base_offsets.y, width_f, height_f, scanline_base);
 
     // Step 3: Sample the input texture at the ORIGINAL, un-warped coordinates.
@@ -519,16 +515,15 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
     
     // Step 5: Chromatic aberration, hue shift, saturation, and vignette
     if (params.size.z >= 2.5) { // channels == 3
-        let seed_base : f32 = 17.0 + params.motion.z * 73.0;
-        let displacement_base : f32 = 0.0125 + random_scalar(seed_base + 0.37) * 0.00625;
-        let simplex_value : f32 = random_scalar(seed_base + 0.73);
+        let displacement_base : f32 = 0.0125 + nm_rand_f32(seedU, 0u) * 0.00625;
+        let simplex_value : f32 = nm_rand_f32(seedU, 1u);
         let displacement_pixels : f32 = displacement_base * width_f * simplex_value;
         
         let singularity : f32 = compute_singularity(x, y, width_f, height_f);
         let aber_mask : f32 = pow(singularity, 3.0);
         let gradient : f32 = clamp(x / (width_f - 1.0), 0.0, 1.0);
         
-        let hue_shift : f32 = random_scalar(seed_base + 1.91) * 0.25 - 0.125;
+        let hue_shift : f32 = nm_rand_f32(seedU, 2u) * 0.25 - 0.125;
         
         // Red channel sample point (aberration shift)
         var red_x : f32 = min(x + displacement_pixels, width_f - 1.0);
@@ -543,9 +538,10 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
             width_f,
             height_f,
             freq,
-            time,
+            loop_time,
             speed,
-            displacement
+            displacement,
+            seedI
         );
         let red_scan_val : f32 = sample_scanline_bilinear(red_sample_x + red_offsets.x, y + red_offsets.y, width_f, height_f, scanline_base);
         let red_blended : vec3<f32> = mix(red_base_col, (red_base_col + red_scan_val) * red_scan_val, 0.5);
@@ -566,9 +562,10 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
             width_f,
             height_f,
             freq,
-            time,
+            loop_time,
             speed,
-            displacement
+            displacement,
+            seedI
         );
         let blue_scan_val : f32 = sample_scanline_bilinear(blue_sample_x + blue_offsets.x, y + blue_offsets.y, width_f, height_f, scanline_base);
         let blue_blended : vec3<f32> = mix(blue_base_col, (blue_base_col + blue_scan_val) * blue_scan_val, 0.5);
@@ -587,7 +584,7 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
         color = adjust_saturation(color, 1.125);
         
         // Step 7: Vignette
-        let vignette_alpha : f32 = random_scalar(seed_base + 3.17) * 0.175;
+        let vignette_alpha : f32 = nm_rand_f32(seedU, 3u) * 0.175;
         let vignette_mask : f32 = singularity;
         color.x = apply_vignette(color.x, 0.0, vignette_mask, vignette_alpha);
         color.y = apply_vignette(color.y, 0.0, vignette_mask, vignette_alpha);

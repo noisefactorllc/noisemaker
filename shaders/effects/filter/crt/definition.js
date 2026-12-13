@@ -5,6 +5,10 @@ export default new Effect({
     "name": "CRT",
     "namespace": "filter",
     "func": "crt",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "CRT monitor simulation",
     "tags": [
         "distort"

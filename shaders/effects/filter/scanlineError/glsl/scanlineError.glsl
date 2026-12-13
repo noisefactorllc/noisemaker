@@ -3,6 +3,8 @@
 precision highp float;
 precision highp int;
 
+#include "shared/hash.glsl"
+
 // Scanline glitch effect with two modes:
 // - scanlineError: simplex noise bands with horizontal displacement and additive white noise
 // - vhs: hash-based value noise with gradient-gated displacement and noise blending
@@ -162,7 +164,7 @@ float compute_value_noise(
     float base_noise = compute_simplex_value(coord, freq, t, speed_value, base_seed);
     float value = clamp01(base_noise * 0.5 + 0.5);
 
-    if (speed_value != 0.0 && t != 0.0) {
+    if (speed_value != 0.0) {
         float time_noise_raw = compute_simplex_value(coord, freq, 0.0, 1.0, time_seed);
         float time_value = clamp01(time_noise_raw * 0.5 + 0.5);
         float scaled_time = periodic_value(t, time_value) * speed_value;
@@ -218,37 +220,23 @@ const vec3 TIME_SEED_WHITE = vec3(
 // Hash-based value noise (vhs mode)
 // =====================================================================
 
-// PCG PRNG
-uvec3 pcg(uvec3 v) {
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
-
-float hashNoise(vec3 p) {
-    uvec3 seed = uvec3(floatBitsToUint(p.x), floatBitsToUint(p.y), floatBitsToUint(p.z));
-    return float(pcg(seed).x) / float(0xffffffffu);
+float hashNoise(ivec3 cell) {
+    return nm_hash_to_unorm(nm_cell_hash3(cell, 0u));
 }
 
 float valueNoise(vec3 p) {
-    vec3 i = floor(p);
+    ivec3 i = nm_lattice_ivec3(p);
     vec3 f = fract(p);
     vec3 u = f * f * (3.0 - 2.0 * f);
 
     float c000 = hashNoise(i);
-    float c100 = hashNoise(i + vec3(1.0, 0.0, 0.0));
-    float c010 = hashNoise(i + vec3(0.0, 1.0, 0.0));
-    float c110 = hashNoise(i + vec3(1.0, 1.0, 0.0));
-    float c001 = hashNoise(i + vec3(0.0, 0.0, 1.0));
-    float c101 = hashNoise(i + vec3(1.0, 0.0, 1.0));
-    float c011 = hashNoise(i + vec3(0.0, 1.0, 1.0));
-    float c111 = hashNoise(i + vec3(1.0, 1.0, 1.0));
+    float c100 = hashNoise(i + ivec3(1, 0, 0));
+    float c010 = hashNoise(i + ivec3(0, 1, 0));
+    float c110 = hashNoise(i + ivec3(1, 1, 0));
+    float c001 = hashNoise(i + ivec3(0, 0, 1));
+    float c101 = hashNoise(i + ivec3(1, 0, 1));
+    float c011 = hashNoise(i + ivec3(0, 1, 1));
+    float c111 = hashNoise(i + ivec3(1, 1, 1));
 
     return mix(
         mix(mix(c000, c100, u.x), mix(c010, c110, u.x), u.y),
@@ -266,7 +254,7 @@ float vhs_computeNoise(vec2 coord, vec2 freq, float t, float spd, vec3 baseOff, 
 
     float val = valueNoise(p);
 
-    if (spd != 0.0 && t != 0.0) {
+    if (spd != 0.0) {
         vec3 tp = vec3(
             coord.x * freq.x + timeOff.x,
             coord.y * freq.y + timeOff.y,
@@ -324,9 +312,9 @@ void main() {
     // Global pixel coordinate for pattern generation and sampling
     vec2 globalGid_f = vec2(float(gid.x) + tileOffset.x, float(gid.y) + tileOffset.y);
     uvec2 globalGid = uvec2(uint(globalGid_f.x), uint(globalGid_f.y));
-    float time_value = time + timeOffset;
+    float time_value = fract(time + timeOffset);
     float speed_value = max(speed, 0.0);
-    int m = int(mode);
+    int m = int(round(mode));
 
     if (m == 1) {
         // VHS mode

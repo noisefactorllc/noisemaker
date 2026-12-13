@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Light Leak",
     "namespace": "filter",
     "func": "lightLeak",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Film light leak overlay with colorful Voronoi regions",
     "tags": [
         "color"
