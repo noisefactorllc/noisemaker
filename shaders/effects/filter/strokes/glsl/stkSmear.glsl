@@ -186,11 +186,12 @@ vec4 brushStrokeField(vec2 uv, vec2 gc, vec2 dirUnit, float runBase) {
     return vec4(pigment, clamp(field, 0.0, 1.0));
 }
 
-vec2 sprayOffset(vec2 gc, float tap) {
-    vec2 p = gc / 7.0;
+vec2 sprayJitter(ivec2 cell, int tap) {
+    vec2 p = vec2(cell) / 7.0;
+    float ft = float(tap);
     return vec2(
-        valueNoise2(p + vec2(tap * 0.73, 7.0)),
-        valueNoise2(p + vec2(11.0, tap * 0.79) + 37.1)
+        valueNoise2(p + vec2(ft * 0.73, 7.0)),
+        valueNoise2(p + vec2(11.0, ft * 0.79) + 37.1)
     ) - 0.5;
 }
 
@@ -243,8 +244,8 @@ vec4 smear(vec2 uv, vec2 gc, vec2 dirUnit, float L, float jitterPx) {
         vec2 jp = vec2(0.0);
         vec2 jn = vec2(0.0);
         if (jitterPx > 0.0) {
-            jp = sprayOffset(gc, fi) * jitterPx;
-            jn = sprayOffset(gc + 31.7, -fi) * jitterPx;
+            jp = sprayJitter(ivec2(floor(gc)), i) * jitterPx;
+            jn = sprayJitter(ivec2(floor(gc + 31.7)), -i) * jitterPx;
         }
         vec2 sampP = uv + (dirUnit * fi) * px + jp * px;
         vec2 sampN = uv - (dirUnit * fi) * px + jn * px;

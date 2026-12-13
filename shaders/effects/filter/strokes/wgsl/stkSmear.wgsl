@@ -154,11 +154,12 @@ fn brushStrokeField(uv: vec2<f32>, gc: vec2<f32>, dirUnit: vec2<f32>, runBase: f
     return vec4<f32>(pigment, clamp(field, 0.0, 1.0));
 }
 
-fn sprayOffset(gc: vec2<f32>, tap: f32) -> vec2<f32> {
-    let p = gc / 7.0;
+fn sprayJitter(cell: vec2<i32>, tap: i32) -> vec2<f32> {
+    let p = vec2<f32>(cell) / 7.0;
+    let ft = f32(tap);
     return vec2<f32>(
-        valueNoise2(p + vec2<f32>(tap * 0.73, 7.0)),
-        valueNoise2(p + vec2<f32>(11.0, tap * 0.79) + vec2<f32>(37.1)),
+        valueNoise2(p + vec2<f32>(ft * 0.73, 7.0)),
+        valueNoise2(p + vec2<f32>(11.0, ft * 0.79) + vec2<f32>(37.1)),
     ) - vec2<f32>(0.5);
 }
 
@@ -213,8 +214,8 @@ fn smear(uv: vec2<f32>, gc: vec2<f32>, dirUnit: vec2<f32>, L: f32, jitterPx: f32
         var jp = vec2<f32>(0.0);
         var jn = vec2<f32>(0.0);
         if (jitterPx > 0.0) {
-            jp = sprayOffset(gc, fi) * jitterPx;
-            jn = sprayOffset(gc + vec2<f32>(31.7), -fi) * jitterPx;
+            jp = sprayJitter(vec2<i32>(floor(gc)), i) * jitterPx;
+            jn = sprayJitter(vec2<i32>(floor(gc + vec2<f32>(31.7))), -i) * jitterPx;
         }
         let sampP = uv + (dirUnit * fi) * px + jp * px;
         let sampN = uv - (dirUnit * fi) * px + jn * px;
