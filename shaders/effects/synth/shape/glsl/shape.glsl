@@ -55,7 +55,7 @@ int positiveModulo(int a, int b) {
     return result;
 }
 
-// Integer PCG PRNG (Section 12.5): lattice hashes take ivec3 inputs so WebGL2
+// Integer PCG PRNG: lattice hashes take ivec3 inputs so WebGL2
 // and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
 vec3 prng_i32(ivec3 p) {
     uvec3 folded = uvec3(

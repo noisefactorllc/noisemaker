@@ -23,7 +23,7 @@ fn map(value: f32, inMin: f32, inMax: f32, outMin: f32, outMax: f32) -> f32 {
 
 #include "shared/hash.wgsl"
 
-// Integer PCG PRNG (Section 12.5): lattice hashes take vec3<i32> inputs so
+// Integer PCG PRNG: lattice hashes take vec3<i32> inputs so
 // WebGL2 and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
 fn prng_i32(p: vec3<i32>) -> vec3<f32> {
     let folded = vec3<u32>(
