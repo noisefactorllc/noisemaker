@@ -14665,7 +14665,7 @@
     "name": "ChannelCombine",
     "namespace": "mixer",
     "description": "Combine separate surface inputs into R, G, B channels",
-    "starter": false,
+    "starter": true,
     "tags": [
       "color"
     ],
@@ -14673,6 +14673,7 @@
       "rTex": {
         "type": "surface",
         "default": "none",
+        "unset": "black",
         "ui": {
           "label": "red source",
           "control": "surface",
@@ -14684,6 +14685,7 @@
       "gTex": {
         "type": "surface",
         "default": "none",
+        "unset": "black",
         "ui": {
           "label": "green source",
           "control": "surface",
@@ -14695,6 +14697,7 @@
       "bTex": {
         "type": "surface",
         "default": "none",
+        "unset": "black",
         "ui": {
           "label": "blue source",
           "control": "surface",
@@ -14754,6 +14757,7 @@
         "name": "render"
       }
     ],
+    "defaultProgram": "search mixer, synth, filter\n\nnoise(ridges: true, colorMode: mono)\n.write(o0)\n\nperlin(colorMode: mono)\n.write(o1)\n\ngradient(type: linear)\n.write(o2)\n\nchannelCombine(rTex: read(o0), gTex: read(o1), bTex: read(o2))\n.write(o3)",
     "format": "json"
   },
   "mixer/coalesce": {

@@ -3814,6 +3814,12 @@
       "change": "added",
       "commit": "33179b0269aa2153bbdac2724754a40738f8d275",
       "reason": "integer hash"
+    },
+    {
+      "effectId": "mixer/channelCombine",
+      "change": "changed",
+      "commit": "4d3f03240b334ae7d0db222f693be74dea24831b",
+      "reason": "The effect reads no chain input, so its definition declares it a starter."
     }
   ],
   "exportKinds": [
@@ -28990,7 +28996,7 @@
       },
       "func": "channelCombine",
       "starter": {
-        "manifest": false,
+        "manifest": true,
         "loader": true
       },
       "derived": {
@@ -29024,7 +29030,7 @@
         "glsl": {
           "channelCombine": "combined"
         },
-        "starter": false,
+        "starter": true,
         "tags": [
           "color"
         ],
