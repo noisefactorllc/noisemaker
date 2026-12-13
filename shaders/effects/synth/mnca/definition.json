@@ -3,6 +3,10 @@
     "version": 2,
     "name": "Mnca",
     "func": "mnca",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Multi-neighborhood cellular automata",
     "tags": [
         "sim"

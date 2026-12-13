@@ -13,27 +13,17 @@
 
 const TAU: f32 = 6.28318530718;
 
-// PCG PRNG - MIT License
-// https://github.com/riccardoscalco/glsl-pcg-prng
-fn pcg(seed: vec3<u32>) -> vec3<u32> {
-    var v = seed * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
-}
+#include "shared/hash.wgsl"
 
-fn prng(p0: vec3<f32>) -> vec3<f32> {
-    var p = p0;
-    if (p.x >= 0.0) { p.x = p.x * 2.0; } else { p.x = -p.x * 2.0 + 1.0; }
-    if (p.y >= 0.0) { p.y = p.y * 2.0; } else { p.y = -p.y * 2.0 + 1.0; }
-    if (p.z >= 0.0) { p.z = p.z * 2.0; } else { p.z = -p.z * 2.0 + 1.0; }
-    let u = pcg(vec3<u32>(p));
-    return vec3<f32>(u) / f32(0xffffffffu);
+// Integer PCG PRNG (Section 12.5): lattice hashes take vec3<i32> inputs so
+// WebGL2 and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+fn prng_i32(p: vec3<i32>) -> vec3<f32> {
+    let folded = vec3<u32>(
+        select(u32(-p.x) * 2u + 1u, u32(p.x) * 2u, p.x >= 0),
+        select(u32(-p.y) * 2u + 1u, u32(p.y) * 2u, p.y >= 0),
+        select(u32(-p.z) * 2u + 1u, u32(p.z) * 2u, p.z >= 0)
+    );
+    return vec3<f32>(nm_pcg3d(folded)) / f32(0xffffffffu);
 }
 
 @fragment
@@ -65,7 +55,7 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         for (var x: i32 = -1; x <= 1; x = x + 1) {
             let neighbor = vec2<f32>(f32(x), f32(y));
             let cellId = cellCoord + neighbor;
-            let rnd = prng(vec3<f32>(cellId, f32(seed)));
+            let rnd = prng_i32(vec3<i32>(vec2<i32>(cellId), seed));
             let wobble = sin(TAU * time * spd + rnd.xy * TAU) * 0.15 * min(spd, 1.0);
             let point = neighbor + rnd.xy + wobble - cellFract;
             let dist = dot(point, point);
@@ -87,7 +77,7 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
             let neighbor = vec2<f32>(f32(x), f32(y));
             let cellId = cellCoord + neighbor;
             if (all(cellId == nearestCell)) { continue; }
-            let rnd = prng(vec3<f32>(cellId, f32(seed)));
+            let rnd = prng_i32(vec3<i32>(vec2<i32>(cellId), seed));
             let wobble = sin(TAU * time * spd + rnd.xy * TAU) * 0.15 * min(spd, 1.0);
             let point = neighbor + rnd.xy + wobble - cellFract;
             // Perpendicular distance to bisector between nearest and this neighbor

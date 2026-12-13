@@ -64,30 +64,21 @@ fn blendColors(t_in: f32) -> vec3<f32> {
     return mix(getColor(idx), getColor(next), localT);
 }
 
-// PCG PRNG for noise gradient
-fn pcg(seed_in: vec3<u32>) -> vec3<u32> {
-    var v = seed_in * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
+#include "shared/hash.wgsl"
+
+// Integer PCG PRNG (Section 12.5): lattice hashes take vec3<i32> inputs so
+// WebGL2 and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+fn prng_i32(p: vec3<i32>) -> vec3<f32> {
+    let folded = vec3<u32>(
+        select(u32(-p.x) * 2u + 1u, u32(p.x) * 2u, p.x >= 0),
+        select(u32(-p.y) * 2u + 1u, u32(p.y) * 2u, p.y >= 0),
+        select(u32(-p.z) * 2u + 1u, u32(p.z) * 2u, p.z >= 0)
+    );
+    return vec3<f32>(nm_pcg3d(folded)) / f32(0xffffffffu);
 }
 
-fn prng(p0: vec3<f32>) -> vec3<f32> {
-    var p = p0;
-    if (p.x >= 0.0) { p.x = p.x * 2.0; } else { p.x = -p.x * 2.0 + 1.0; }
-    if (p.y >= 0.0) { p.y = p.y * 2.0; } else { p.y = -p.y * 2.0 + 1.0; }
-    if (p.z >= 0.0) { p.z = p.z * 2.0; } else { p.z = -p.z * 2.0 + 1.0; }
-    let u = pcg(vec3<u32>(p));
-    return vec3<f32>(u) / f32(0xffffffffu);
-}
-
-fn hash2D(p: vec2<f32>) -> f32 {
-    return prng(vec3<f32>(p, f32(seed))).x;
+fn hash2D(p: vec2<i32>) -> f32 {
+    return prng_i32(vec3<i32>(p, seed)).x;
 }
 
 fn valueNoise(p: vec2<f32>) -> f32 {
@@ -95,10 +86,10 @@ fn valueNoise(p: vec2<f32>) -> f32 {
     let f = fract(p);
     let u = f * f * (3.0 - 2.0 * f);
 
-    let a = hash2D(i);
-    let b = hash2D(i + vec2<f32>(1.0, 0.0));
-    let c = hash2D(i + vec2<f32>(0.0, 1.0));
-    let d = hash2D(i + vec2<f32>(1.0, 1.0));
+    let a = hash2D(vec2<i32>(i));
+    let b = hash2D(vec2<i32>(i) + vec2<i32>(1, 0));
+    let c = hash2D(vec2<i32>(i) + vec2<i32>(0, 1));
+    let d = hash2D(vec2<i32>(i) + vec2<i32>(1, 1));
 
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }

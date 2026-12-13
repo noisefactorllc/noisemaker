@@ -4,6 +4,10 @@ import { Effect } from '../../../src/runtime/effect.js'
 export default new Effect({
     "name": "Mnca",
     "func": "mnca",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Multi-neighborhood cellular automata",
     "tags": [
         "sim"

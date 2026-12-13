@@ -56,29 +56,22 @@ vec3 blendColors(float t) {
     return mix(getColor(idx), getColor(next), localT);
 }
 
-// PCG PRNG for noise gradient
-uvec3 pcg(uvec3 v) {
-    v = v * uint(1664525) + uint(1013904223);
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> uint(16);
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
+#include "shared/hash.glsl"
 
-vec3 prng(vec3 p) {
-    // Select per component, like the WGSL select(): a software rasterizer
-    // builds each float ternary as a branch, and loops of them build for minutes.
-    p = mix(-p * 2.0 + 1.0, p * 2.0, greaterThanEqual(p, vec3(0.0)));
-    return vec3(pcg(uvec3(p))) / float(uint(0xffffffff));
+// Integer PCG PRNG (Section 12.5): lattice hashes take ivec3 inputs so WebGL2
+// and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+vec3 prng_i32(ivec3 p) {
+    uvec3 folded = uvec3(
+        p.x >= 0 ? uint(p.x) * 2u : uint(-p.x) * 2u + 1u,
+        p.y >= 0 ? uint(p.y) * 2u : uint(-p.y) * 2u + 1u,
+        p.z >= 0 ? uint(p.z) * 2u : uint(-p.z) * 2u + 1u
+    );
+    return vec3(nm_pcg3d(folded)) / float(0xffffffffu);
 }
 
 // Value noise using PCG
-float hash2D(vec2 p) {
-    return prng(vec3(p, float(seed))).x;
+float hash2D(ivec2 p) {
+    return prng_i32(ivec3(p, seed)).x;
 }
 
 float valueNoise(vec2 p) {
@@ -86,10 +79,10 @@ float valueNoise(vec2 p) {
     vec2 f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
 
-    float a = hash2D(i);
-    float b = hash2D(i + vec2(1.0, 0.0));
-    float c = hash2D(i + vec2(0.0, 1.0));
-    float d = hash2D(i + vec2(1.0, 1.0));
+    float a = hash2D(ivec2(i));
+    float b = hash2D(ivec2(i) + ivec2(1, 0));
+    float c = hash2D(ivec2(i) + ivec2(0, 1));
+    float d = hash2D(ivec2(i) + ivec2(1, 1));
 
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }

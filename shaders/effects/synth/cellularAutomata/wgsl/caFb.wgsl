@@ -8,6 +8,8 @@
  * perturbations without breaking the automata's binary storage format.
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     data : array<vec4<f32>, 7>,
 };
@@ -23,10 +25,6 @@ fn map(value: f32, inMin: f32, inMax: f32, outMin: f32, outMax: f32) -> f32 {
 
 fn lum(color: vec3<f32>) -> f32 {
     return 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
-}
-
-fn random(st: vec2<f32>) -> f32 {
-    return fract(sin(dot(st, vec2<f32>(12.9898, 78.233))) * 43758.5453123);
 }
 
 /*
@@ -224,7 +222,7 @@ fn main(@builtin(position) fragCoord: vec4<f32>) -> @location(0) vec4<f32> {
 
     // Initialize when reset button pressed or when buffer is completely empty (first load)
     if (resetState || bufferIsEmpty) {
-        let r: f32 = random(uv + vec2<f32>(f32(seed), f32(seed)));
+        let r: f32 = nm_hash_to_unorm(nm_cell_hash2(base, nm_seed_u32(seed)));
         let alive: f32 = step(0.5, r);
         return vec4<f32>(alive, alive, alive, 1.0);
     }

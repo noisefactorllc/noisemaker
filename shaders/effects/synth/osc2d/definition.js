@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Osc2D",
     "namespace": "synth",
     "func": "osc2d",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "2D oscillator pattern",
     "tags": [
         "geometric"

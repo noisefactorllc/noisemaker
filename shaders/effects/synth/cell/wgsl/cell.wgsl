@@ -21,30 +21,17 @@ fn map(value: f32, inMin: f32, inMax: f32, outMin: f32, outMax: f32) -> f32 {
     return outMin + (outMax - outMin) * (value - inMin) / (inMax - inMin);
 }
 
-// PCG PRNG - MIT License
-fn pcg(seed: vec3<u32>) -> vec3<u32> {
-    var v = seed * 1664525u + 1013904223u;
+#include "shared/hash.wgsl"
 
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-
-    v = v ^ (v >> vec3<u32>(16u));
-
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-
-    return v;
-}
-
-fn prng(p0: vec3<f32>) -> vec3<f32> {
-    var p = p0;
-    if (p.x >= 0.0) { p.x = p.x * 2.0; } else { p.x = -p.x * 2.0 + 1.0; }
-    if (p.y >= 0.0) { p.y = p.y * 2.0; } else { p.y = -p.y * 2.0 + 1.0; }
-    if (p.z >= 0.0) { p.z = p.z * 2.0; } else { p.z = -p.z * 2.0 + 1.0; }
-    let u = pcg(vec3<u32>(p));
-    return vec3<f32>(u) / f32(0xffffffffu);
+// Integer PCG PRNG (Section 12.5): lattice hashes take vec3<i32> inputs so
+// WebGL2 and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+fn prng_i32(p: vec3<i32>) -> vec3<f32> {
+    let folded = vec3<u32>(
+        select(u32(-p.x) * 2u + 1u, u32(p.x) * 2u, p.x >= 0),
+        select(u32(-p.y) * 2u + 1u, u32(p.y) * 2u, p.y >= 0),
+        select(u32(-p.z) * 2u + 1u, u32(p.z) * 2u, p.z >= 0)
+    );
+    return vec3<f32>(nm_pcg3d(folded)) / f32(0xffffffffu);
 }
 
 fn polarShape(st: vec2<f32>, sides: i32) -> f32 {
@@ -83,7 +70,7 @@ fn cells(st0: vec2<f32>, freq: f32, cellSize: f32, metric: i32, seed: i32, speed
     st = st - vec2<f32>(0.5 * aspect, 0.5);
     st = st * freq;
     st = st + vec2<f32>(0.5 * aspect, 0.5);
-    st = st + prng(vec3<f32>(f32(seed))).xy;
+    st = st + prng_i32(vec3<i32>(seed, seed, seed)).xy;
 
     var i = floor(st);
     var f = fract(st);
@@ -93,10 +80,10 @@ fn cells(st0: vec2<f32>, freq: f32, cellSize: f32, metric: i32, seed: i32, speed
         for (var x: i32 = -2; x <= 2; x = x + 1) {
             let n = vec2<f32>(f32(x), f32(y));
             var wrap = i + n;
-            var point = prng(vec3<f32>(wrap, f32(seed))).xy;
+            var point = prng_i32(vec3<i32>(vec2<i32>(wrap), seed)).xy;
 
-            let r1 = prng(vec3<f32>(f32(seed), wrap)) * 0.5 - vec3<f32>(0.25);
-            let r2 = prng(vec3<f32>(wrap, f32(seed))) * 2.0 - vec3<f32>(1.0);
+            let r1 = prng_i32(vec3<i32>(seed, vec2<i32>(wrap))) * 0.5 - vec3<f32>(0.25);
+            let r2 = prng_i32(vec3<i32>(vec2<i32>(wrap), seed)) * 2.0 - vec3<f32>(1.0);
             let spd = floor(speed);
             point = point + vec2<f32>(
                 sin(time * TAU * spd + r2.x) * r1.x,

@@ -46,9 +46,7 @@ float lum(vec3 color) {
     return 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
 }
 
-float random(vec2 st) {
-    return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123);
-}
+#include "shared/hash.glsl"
 
 // Neighbourhood 1 = circle with r = 3.
 float neighborsAvgCircle(vec2 uv, vec2 texelSize) {
@@ -128,7 +126,7 @@ void main() {
 
     // Initialize when reset button pressed or when buffer is completely empty (first load)
     if (resetState || bufferIsEmpty) {
-        float r = random(uv + vec2(float(seed)));
+        float r = nm_hash_to_unorm(nm_cell_hash2(ivec2(gl_FragCoord.xy), nm_seed_u32(seed)));
         float alive = step(0.5, r);
         fragColor = vec4(alive, alive, alive, 1.0);
         return;

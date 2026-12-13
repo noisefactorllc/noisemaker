@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Shape",
     "namespace": "synth",
     "func": "shape",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Interference patterns from geometric shapes",
     "tags": [
         "geometric"

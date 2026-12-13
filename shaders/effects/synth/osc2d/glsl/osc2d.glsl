@@ -17,15 +17,15 @@ out vec4 fragColor;
 const float PI = 3.141592653589793;
 const float TAU = 6.283185307179586;
 
+#include "shared/hash.glsl"
+
 // Simple 1D hash for noise
-float hash11(float p, float s) {
-    p = fract(p * 234.34 + s * 0.7183);
-    p += p * (p + 34.23);
-    return fract(p * p);
+float hash11(int p, int s) {
+    return nm_hash_to_unorm(nm_hash_uvec2(uvec2(uint(p), uint(s))));
 }
 
 // Value noise 1D - tiles at integer frequency boundaries
-float tilingNoise1D(float x, float freq, float s) {
+float tilingNoise1D(float x, float freq, int s) {
     // x is in [0, 1] range, scale by frequency
     float p = x * freq;
     float i = floor(p);
@@ -36,8 +36,8 @@ float tilingNoise1D(float x, float freq, float s) {
     float i0 = mod(i, freq);
     float i1 = mod(i + 1.0, freq);
     
-    float a = hash11(i0, s);
-    float b = hash11(i1, s);
+    float a = hash11(int(i0), s);
+    float b = hash11(int(i1), s);
     
     return mix(a, b, f);
 }
@@ -134,8 +134,8 @@ void main() {
         float scrolledPos = fract(spatialPos + scrollOffset);
         
         // Same computation as noise2d at t=0
-        float timeNoise = tilingNoise1D(scrolledPos, freq, float(seed) + 12345.0);
-        float valueNoise = tilingNoise1D(scrolledPos, freq, float(seed));
+        float timeNoise = tilingNoise1D(scrolledPos, freq, seed + 12345);
+        float valueNoise = tilingNoise1D(scrolledPos, freq, seed);
         float scaledTime = periodicValue(0.0, timeNoise) * speed;
         val = periodicValue(scaledTime, valueNoise);
     } else {
@@ -144,8 +144,8 @@ void main() {
         //         result = periodic_value(scaled_time, value_noise)
         
         // Get noise values at this spatial position (same sampling as noise1d)
-        float timeNoise = tilingNoise1D(spatialPos, freq, float(seed) + 12345.0);
-        float valueNoise = tilingNoise1D(spatialPos, freq, float(seed));
+        float timeNoise = tilingNoise1D(spatialPos, freq, seed + 12345);
+        float valueNoise = tilingNoise1D(spatialPos, freq, seed);
         
         // Two-stage periodic: time -> periodic -> scale -> periodic
         float scaledTime = periodicValue(time, timeNoise) * speed;

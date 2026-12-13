@@ -19,25 +19,17 @@ out vec4 fragColor;
 
 const float TAU = 6.28318530718;
 
-// PCG PRNG - MIT License
-// https://github.com/riccardoscalco/glsl-pcg-prng
-uvec3 pcg(uvec3 v) {
-    v = v * uint(1664525) + uint(1013904223);
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> uint(16);
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
+#include "shared/hash.glsl"
 
-vec3 prng(vec3 p) {
-    // Select per component, like the WGSL select(): a software rasterizer
-    // builds each float ternary as a branch, and loops of them build for minutes.
-    p = mix(-p * 2.0 + 1.0, p * 2.0, greaterThanEqual(p, vec3(0.0)));
-    return vec3(pcg(uvec3(p))) / float(uint(0xffffffff));
+// Integer PCG PRNG (Section 12.5): lattice hashes take ivec3 inputs so WebGL2
+// and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+vec3 prng_i32(ivec3 p) {
+    uvec3 folded = uvec3(
+        p.x >= 0 ? uint(p.x) * 2u : uint(-p.x) * 2u + 1u,
+        p.y >= 0 ? uint(p.y) * 2u : uint(-p.y) * 2u + 1u,
+        p.z >= 0 ? uint(p.z) * 2u : uint(-p.z) * 2u + 1u
+    );
+    return vec3(nm_pcg3d(folded)) / float(0xffffffffu);
 }
 
 void main() {
@@ -69,7 +61,7 @@ void main() {
         for (int x = -1; x <= 1; x++) {
             vec2 neighbor = vec2(float(x), float(y));
             vec2 cellId = cellCoord + neighbor;
-            vec3 rnd = prng(vec3(cellId, float(seed)));
+            vec3 rnd = prng_i32(ivec3(ivec2(cellId), seed));
             vec2 wobble = sin(TAU * time * spd + rnd.xy * TAU) * 0.15 * min(spd, 1.0);
             vec2 point = neighbor + rnd.xy + wobble - cellFract;
             float dist = dot(point, point);
@@ -91,7 +83,7 @@ void main() {
             vec2 neighbor = vec2(float(x), float(y));
             vec2 cellId = cellCoord + neighbor;
             if (cellId == nearestCell) continue;
-            vec3 rnd = prng(vec3(cellId, float(seed)));
+            vec3 rnd = prng_i32(ivec3(ivec2(cellId), seed));
             vec2 wobble = sin(TAU * time * spd + rnd.xy * TAU) * 0.15 * min(spd, 1.0);
             vec2 point = neighbor + rnd.xy + wobble - cellFract;
             // Perpendicular distance to bisector between nearest and this neighbor

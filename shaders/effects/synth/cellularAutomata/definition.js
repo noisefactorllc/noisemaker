@@ -4,6 +4,10 @@ import { Effect } from '../../../src/runtime/effect.js'
 export default new Effect({
     "name": "Cellular Automata",
     "func": "cellularAutomata",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "2D cellular automata with rule presets",
     "tags": [
         "sim"

@@ -13,15 +13,15 @@
 const PI: f32 = 3.141592653589793;
 const TAU: f32 = 6.283185307179586;
 
+#include "shared/hash.wgsl"
+
 // Simple 1D hash for noise
-fn hash11(p: f32, s: f32) -> f32 {
-    var pv = fract(p * 234.34 + s * 0.7183);
-    pv = pv + pv * (pv + 34.23);
-    return fract(pv * pv);
+fn hash11(p: i32, s: i32) -> f32 {
+    return nm_hash_to_unorm(nm_hash_uvec2(vec2<u32>(u32(p), u32(s))));
 }
 
 // Value noise 1D - tiles at integer frequency boundaries
-fn tilingNoise1D(x: f32, freq: f32, s: f32) -> f32 {
+fn tilingNoise1D(x: f32, freq: f32, s: i32) -> f32 {
     // x is in [0, 1] range, scale by frequency
     let p = x * freq;
     let i = floor(p);
@@ -32,8 +32,8 @@ fn tilingNoise1D(x: f32, freq: f32, s: f32) -> f32 {
     let i0 = i - freq * floor(i / freq);
     let i1 = (i + 1.0) - freq * floor((i + 1.0) / freq);
     
-    let a = hash11(i0, s);
-    let b = hash11(i1, s);
+    let a = hash11(i32(i0), s);
+    let b = hash11(i32(i1), s);
     
     return mix(a, b, f);
 }
@@ -130,8 +130,8 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         let scrolledPos = fract(spatialPos + scrollOffset);
         
         // Same computation as noise2d at t=0
-        let timeNoise = tilingNoise1D(scrolledPos, freq, f32(seed) + 12345.0);
-        let valueNoise = tilingNoise1D(scrolledPos, freq, f32(seed));
+        let timeNoise = tilingNoise1D(scrolledPos, freq, seed + 12345);
+        let valueNoise = tilingNoise1D(scrolledPos, freq, seed);
         let scaledTime = periodicValue(0.0, timeNoise) * speed;
         val = periodicValue(scaledTime, valueNoise);
     } else {
@@ -140,8 +140,8 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         //         result = periodic_value(scaled_time, value_noise)
         
         // Get noise values at this spatial position (same sampling as noise1d)
-        let timeNoise = tilingNoise1D(spatialPos, freq, f32(seed) + 12345.0);
-        let valueNoise = tilingNoise1D(spatialPos, freq, f32(seed));
+        let timeNoise = tilingNoise1D(spatialPos, freq, seed + 12345);
+        let valueNoise = tilingNoise1D(spatialPos, freq, seed);
         
         // Two-stage periodic: time -> periodic -> scale -> periodic
         let scaledTime = periodicValue(time, timeNoise) * speed;

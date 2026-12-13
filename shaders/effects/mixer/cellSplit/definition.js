@@ -5,6 +5,10 @@ export default new Effect({
     "name": "CellSplit",
     "namespace": "mixer",
     "func": "cellSplit",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Split between inputs using Voronoi cell regions",
     "tags": [
         "blend",

@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Gradient",
     "namespace": "synth",
     "func": "gradient",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Multi-color gradient generator with various styles",
     "tags": [
         "color"

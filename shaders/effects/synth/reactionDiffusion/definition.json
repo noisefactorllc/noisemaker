@@ -3,6 +3,10 @@
     "version": 2,
     "name": "Reaction-Diffusion",
     "func": "reactionDiffusion",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Gray-Scott reaction-diffusion",
     "tags": [
         "sim"

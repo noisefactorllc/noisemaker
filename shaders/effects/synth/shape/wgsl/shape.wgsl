@@ -30,6 +30,8 @@ var<private> globalCoord : vec2<f32>;
 const PI : f32 = 3.14159265359;
 const TAU : f32 = 6.28318530718;
 
+#include "shared/hash.wgsl"
+
 fn modulo(a: f32, b: f32) -> f32 {
     return a - b * floor(a / b);
 }
@@ -38,25 +40,15 @@ fn map(value: f32, inMin: f32, inMax: f32, outMin: f32, outMax: f32) -> f32 {
     return outMin + (outMax - outMin) * (value - inMin) / (inMax - inMin);
 }
 
-fn pcg(v_in: vec3<u32>) -> vec3<u32> {
-    var v = v_in * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
-}
-
-fn prng(p0: vec3<f32>) -> vec3<f32> {
-    var p = p0;
-    if (p.x >= 0.0) { p.x = p.x * 2.0; } else { p.x = -p.x * 2.0 + 1.0; }
-    if (p.y >= 0.0) { p.y = p.y * 2.0; } else { p.y = -p.y * 2.0 + 1.0; }
-    if (p.z >= 0.0) { p.z = p.z * 2.0; } else { p.z = -p.z * 2.0 + 1.0; }
-    let u = pcg(vec3<u32>(p));
-    return vec3<f32>(u) / f32(0xffffffffu);
+// Integer PCG PRNG (Section 12.5): lattice hashes take vec3<i32> inputs so
+// WebGL2 and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+fn prng_i32(p: vec3<i32>) -> vec3<f32> {
+    let folded = vec3<u32>(
+        select(u32(-p.x) * 2u + 1u, u32(p.x) * 2u, p.x >= 0),
+        select(u32(-p.y) * 2u + 1u, u32(p.y) * 2u, p.y >= 0),
+        select(u32(-p.z) * 2u + 1u, u32(p.z) * 2u, p.z >= 0)
+    );
+    return vec3<f32>(nm_pcg3d(folded)) / f32(0xffffffffu);
 }
 
 fn periodicFunction(p: f32) -> f32 {
@@ -73,20 +65,11 @@ fn positiveModulo(a: i32, b: i32) -> i32 {
 
 // The GLSL lattice hash: pcg over the integer lattice cell (offset by xyOffset),
 // the seed and fixed jitter words, wrapped on an integer period.
-fn randomFromLatticeWithOffset(st: vec2<f32>, freq: f32, xyOffset: vec2<i32>) -> vec3<f32> {
-    let scaled = st * freq;
-    let base = vec2<i32>(floor(scaled)) + xyOffset;
-    let frac = fract(scaled);
-
-    let seedInt = i32(seed);
-    let seedFrac = 0.0;
-
-    let xCombined = frac.x + seedFrac;
-    var xi = base.x + seedInt + i32(floor(xCombined));
-    var yi = base.y;
+fn randomFromLatticeCell(cell: vec2<i32>, freqInt: i32) -> vec3<f32> {
+    var xi = cell.x + i32(seed);
+    var yi = cell.y;
 
     if (wrap) {
-        let freqInt = i32(freq + 0.5);
         if (freqInt > 0) {
             xi = positiveModulo(xi, freqInt);
             yi = positiveModulo(yi, freqInt);
@@ -95,7 +78,7 @@ fn randomFromLatticeWithOffset(st: vec2<f32>, freq: f32, xyOffset: vec2<i32>) ->
 
     let xBits = bitcast<u32>(xi);
     let yBits = bitcast<u32>(yi);
-    let seedBits = bitcast<u32>(seedInt);
+    let seedBits = bitcast<u32>(i32(seed));
     let fracBits = 0u;
 
     let jitter = vec3<u32>(
@@ -105,7 +88,7 @@ fn randomFromLatticeWithOffset(st: vec2<f32>, freq: f32, xyOffset: vec2<i32>) ->
     );
 
     let state = vec3<u32>(xBits, yBits, seedBits) ^ jitter;
-    let prngState = pcg(state);
+    let prngState = nm_pcg3d(state);
     let denom = f32(0xffffffffu);
     return vec3<f32>(
         f32(prngState.x) / denom,
@@ -115,10 +98,12 @@ fn randomFromLatticeWithOffset(st: vec2<f32>, freq: f32, xyOffset: vec2<i32>) ->
 }
 
 fn constant(st: vec2<f32>, freq: f32, speed: f32) -> f32 {
-    let randTime = randomFromLatticeWithOffset(st, freq, vec2<i32>(40, 0));
+    let base = vec2<i32>(floor(st * freq));
+    let freqInt = i32(freq + 0.5);
+    let randTime = randomFromLatticeCell(base + vec2<i32>(40, 0), freqInt);
     let scaledTime = periodicFunction(randTime.x - time) * map(abs(speed), 0.0, 100.0, 0.0, 0.33);
 
-    let rand = randomFromLatticeWithOffset(st, freq, vec2<i32>(0, 0));
+    let rand = randomFromLatticeCell(base, freqInt);
     return periodicFunction(rand.y - scaledTime);
 }
 
@@ -278,8 +263,8 @@ fn sineNoise(st_in: vec2<f32>, freq: f32, s: f32, blend: f32) -> f32 {
     let b = blend;
     let c = 1.0 - blend;
 
-    let r1 = prng(vec3<f32>(s)) * 0.75 + 0.125;
-    let r2 = prng(vec3<f32>(s + 10.0)) * 0.75 + 0.125;
+    let r1 = prng_i32(vec3<i32>(i32(s))) * 0.75 + 0.125;
+    let r2 = prng_i32(vec3<i32>(i32(s) + 10)) * 0.75 + 0.125;
     let x = sin(r1.x * st.y + sin(r1.y * st.x + a) + sin(r1.z * st.x + b) + c);
     let y = sin(r2.x * st.x + sin(r2.y * st.y + b) + sin(r2.z * st.y + c) + a);
 

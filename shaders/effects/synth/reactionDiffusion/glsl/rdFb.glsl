@@ -55,11 +55,7 @@ float lum(vec3 color) {
     return 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
 }
 
-float hash(vec2 p) {
-    vec2 p2 = fract(p * vec2(0.1031, 0.1030));
-    p2 += dot(p2, p2.yx + 33.33);
-    return fract((p2.x + p2.y) * p2.x);
-}
+#include "shared/hash.glsl"
 
 void main() {
     ivec2 texSize = textureSize(bufTex, 0);
@@ -75,7 +71,7 @@ void main() {
         // Initialize: A=1 everywhere, B=1 at sparse random locations
         a = 1.0;
         b = 0.0;
-        if (hash(gl_FragCoord.xy + vec2(float(seed))) > 0.99) {
+        if (nm_hash_to_unorm(nm_cell_hash2(ivec2(gl_FragCoord.xy), nm_seed_u32(seed))) > 0.99) {
             b = 1.0;
         }
         // Return initial state without running update step

@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Cell",
     "namespace": "synth",
     "func": "cell",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Cellular/Voronoi noise with selectable cell shapes",
     "tags": [
         "noise",

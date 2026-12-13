@@ -4,6 +4,10 @@ import { Effect } from '../../../src/runtime/effect.js'
 export default new Effect({
     "name": "Reaction-Diffusion",
     "func": "reactionDiffusion",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Gray-Scott reaction-diffusion",
     "tags": [
         "sim"

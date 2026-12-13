@@ -32,29 +32,17 @@ float map(float value, float inMin, float inMax, float outMin, float outMax) {
     return outMin + (outMax - outMin) * (value - inMin) / (inMax - inMin);
 }
 
-// PCG PRNG - MIT License
-// https://github.com/riccardoscalco/glsl-pcg-prng
-uvec3 pcg(uvec3 v) {
-	v = v * uint(1664525) + uint(1013904223);
+#include "shared/hash.glsl"
 
-	v.x += v.y * v.z;
-	v.y += v.z * v.x;
-	v.z += v.x * v.y;
-
-	v ^= v >> uint(16);
-
-	v.x += v.y * v.z;
-	v.y += v.z * v.x;
-	v.z += v.x * v.y;
-
-	return v;
-}
-
-vec3 prng (vec3 p) {
-    // Select per component, like the WGSL select(): a software rasterizer
-    // builds each float ternary as a branch, and loops of them build for minutes.
-    p = mix(-p * 2.0 + 1.0, p * 2.0, greaterThanEqual(p, vec3(0.0)));
-    return vec3(pcg(uvec3(p))) / float(uint(0xffffffff));
+// Integer PCG PRNG (Section 12.5): lattice hashes take ivec3 inputs so WebGL2
+// and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+vec3 prng_i32(ivec3 p) {
+    uvec3 folded = uvec3(
+        p.x >= 0 ? uint(p.x) * 2u : uint(-p.x) * 2u + 1u,
+        p.y >= 0 ? uint(p.y) * 2u : uint(-p.y) * 2u + 1u,
+        p.z >= 0 ? uint(p.z) * 2u : uint(-p.z) * 2u + 1u
+    );
+    return vec3(nm_pcg3d(folded)) / float(0xffffffffu);
 }
 // end PCG PRNG
 
@@ -100,7 +88,7 @@ float cells(vec2 st, float freq, float cellSize, int sides) {
     st -= vec2(0.5 * aspectRatio, 0.5);
 	st *= freq;
     st += vec2(0.5 * aspectRatio, 0.5);
-	st += prng(vec3(float(seed))).xy;
+	st += prng_i32(ivec3(seed, seed, seed)).xy;
 
 
 	vec2 i = floor(st);
@@ -112,10 +100,10 @@ float cells(vec2 st, float freq, float cellSize, int sides) {
 		for (int x = -2; x <= 2; x++) {
 			vec2 n = vec2(float(x), float(y));
 			vec2 wrap = i + n;
-			vec2 point = prng(vec3(wrap, float(seed))).xy;
+			vec2 point = prng_i32(ivec3(ivec2(wrap), seed)).xy;
 
-            vec3 r1 = prng(vec3(float(seed), wrap)) * 0.5 - 0.25; 
-			vec3 r2 = prng(vec3(wrap, float(seed))) * 2.0 - 1.0;
+            vec3 r1 = prng_i32(ivec3(seed, ivec2(wrap))) * 0.5 - 0.25; 
+			vec3 r2 = prng_i32(ivec3(ivec2(wrap), seed)) * 2.0 - 1.0;
             float spd = floor(speed);
             point += vec2(sin(time * TAU * spd + r2.x) * r1.x, cos(time * TAU * spd + r2.y) * r1.y);
 

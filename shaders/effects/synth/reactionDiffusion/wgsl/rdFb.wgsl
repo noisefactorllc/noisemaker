@@ -4,6 +4,8 @@
  * Feed and kill coefficients are clamped to stability thresholds before integration.
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     // data[0] = (resolution.x, resolution.y, time, zoom)
     // data[1] = (feed, kill, rate1, rate2)
@@ -41,12 +43,6 @@ fn lum(color: vec3<f32>) -> f32 {
     return 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
 }
 
-fn hash(p: vec2<f32>) -> f32 {
-    var p2 = fract(p * vec2<f32>(0.1031, 0.1030));
-    p2 = p2 + dot(p2, p2.yx + 33.33);
-    return fract((p2.x + p2.y) * p2.x);
-}
-
 @fragment
 fn main(@builtin(position) pos : vec4<f32>) -> @location(0) vec4<f32> {
     let resolution = uniforms.data[0].xy;
@@ -67,7 +63,7 @@ fn main(@builtin(position) pos : vec4<f32>) -> @location(0) vec4<f32> {
         // Initialize: A=1 everywhere, B=1 at sparse random locations
         a = 1.0;
         b = 0.0;
-        if (hash(pos.xy + vec2<f32>(seed, seed)) > 0.99) {
+        if (nm_hash_to_unorm(nm_cell_hash2(vec2<i32>(i32(pos.x), i32(pos.y)), nm_seed_u32(i32(seed)))) > 0.99) {
             b = 1.0;
         }
         // Return initial state without running update step
