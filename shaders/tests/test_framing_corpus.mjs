@@ -62,6 +62,8 @@ import {
     addShaders1Pragma,
     applyReferenceInputs,
     applyStateSizeInputs,
+    applySubstitutedParamAliases,
+    applySubstitutedReferenceInputs,
     effectInterfacesMatch,
     isCameraOrRendererEffect,
     migratedLineOffset,
@@ -70,6 +72,7 @@ import {
     renderProblems,
     resolveAwaitingSubstitutions,
     stateSizeInputProblems,
+    substitutedParamAliases,
     surfaceInputProblems,
     validateSurfaceCaptureAndBinding,
     w25SubstitutionCandidates,
@@ -234,6 +237,23 @@ try {
             },
         })
         for (const id of substituted2x) allowedSubstitutedIds.add(id)
+        const substitutedAliases = substituted2x
+            .map(effectId => {
+                const defs = awaitingDefinitions.get(effectId)
+                if (!defs) return null
+                const aliases = substitutedParamAliases(defs.def1x, defs.def2x, defs.name, effectId)
+                if (!aliases || Object.keys(aliases).length === 0) return null
+                return {
+                    effectId,
+                    func: defs.def2x.func || defs.def1x.func || defs.name,
+                    aliases,
+                }
+            })
+            .filter(Boolean)
+        const dsl2xAligned = applySubstitutedReferenceInputs(dsl2x, entry.referenceInputs, substituted2x, fixture.check, {
+            raw1x: dsl1xRaw,
+        })
+        const dsl2xSubstituted = applySubstitutedParamAliases(dsl2xAligned, substitutedAliases)
         return {
             id: entry.ids[0].id,
             exempt: entry.exempt,
@@ -244,7 +264,7 @@ try {
             substituted2x,
             dsl1x,
             dsl1xFraming,
-            dsl2x,
+            dsl2x: dsl2xSubstituted,
             dsl1xLegacy,
             dsl1xLegacyRef,
             legacyExpectedEmitters,
@@ -1008,12 +1028,27 @@ try {
                 const chunk = cases.slice(offset, offset + CASES_PER_PAGE)
                 const hasLegacy = chunk.some(entry => entry.dsl1xLegacy)
                 const p1 = await openLinePage('1.x', backend, width, height)
-                const p2 = await openLinePage('2.x', backend, width, height)
+                let p2 = await openLinePage('2.x', backend, width, height)
+                const p2LiveEffects = new Set()
+                const p2SubEffects = new Set()
                 const p2Legacy = hasLegacy ? await openLinePage('2.x-legacy', backend, width, height) : null
                 try {
                     for (const entry of chunk) {
                         let alignedSurfaces = []
                         try {
+                            const subSet = new Set(entry.substituted2x)
+                            const liveSet = entry.effects2x.filter(id => !subSet.has(id))
+                            const registryConflict = entry.substituted2x.some(id => p2LiveEffects.has(id))
+                                || liveSet.some(id => p2SubEffects.has(id))
+                            if (registryConflict) {
+                                assert.deepEqual(p2.errors, [], `2.x page errors (${key}): ${p2.errors.join('; ')}`)
+                                await p2.page.close()
+                                p2 = await openLinePage('2.x', backend, width, height)
+                                p2LiveEffects.clear()
+                                p2SubEffects.clear()
+                            }
+                            for (const id of entry.substituted2x) p2SubEffects.add(id)
+                            for (const id of liveSet) p2LiveEffects.add(id)
                             if (entry.surfaceInputs.length > 0) {
                                 const tokenPrefix = `${backend}_${width}x${height}_${entry.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
                                 alignedSurfaces = await captureReferenceSurfaces(

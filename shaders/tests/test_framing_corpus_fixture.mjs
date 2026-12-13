@@ -14,8 +14,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CAMERA_PARAMETERS, CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, addShaders1Pragma, applyReferenceInputs, applyStateSizeInputs, checkCases, checkFixture, coveragePlan, effectInterfacesMatch, exemptionsOf, f16ToF32, f32ToF16, inventoryDigest, isCameraOrRendererEffect, legacyCopy, legacyPrograms, migratedLineOffset, proofPlan, proofProblems,
-    referenceInputProblems, renderProblems, renderersOf, resolveAwaitingSubstitutions, sha256, stateSizeInputProblems, stripDerivedCaseFields, surfaceInputProblems, validateSurfaceCaptureAndBinding, w25SubstitutionCandidates } from '../scripts/framing-corpus.mjs'
+import { CAMERA_PARAMETERS, CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, addShaders1Pragma, applyReferenceInputs, applyStateSizeInputs, applySubstitutedParamAliases, applySubstitutedReferenceInputs, checkCases, checkFixture, coveragePlan, effectInterfacesMatch, exemptionsOf, f16ToF32, f32ToF16, inventoryDigest, isCameraOrRendererEffect, legacyCopy, legacyPrograms, migratedLineOffset, proofPlan, proofProblems,
+    referenceInputProblems, renderProblems, renderersOf, resolveAwaitingSubstitutions, sha256, stateSizeInputProblems, stripDerivedCaseFields, substitutedParamAliases, surfaceInputProblems, validateSurfaceCaptureAndBinding, w25SubstitutionCandidates } from '../scripts/framing-corpus.mjs'
 import { lex } from '../src/lang/lexer.js'
 import { migrate } from '../src/lang/migration.js'
 import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
@@ -24,6 +24,7 @@ import {
     applyLegacy1xReferenceStateSize,
     validateLegacy1xReferenceStateSize,
 } from '../../scripts/lib/legacy-statesize-ref.mjs'
+import { readDefinitionJson } from '../../scripts/lib/portable-catalog.mjs'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
@@ -929,6 +930,8 @@ test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle, refe
     assert.match(harness, /fixture\.check\.time/)
     assert.match(harness, /referenceInputProblems\(/)
     assert.match(harness, /applyReferenceInputs\(dsl1xRaw,\s*entry\.referenceInputs,\s*fixture\.check\)/)
+    assert.match(harness, /applySubstitutedReferenceInputs\(/)
+    assert.match(harness, /applySubstitutedParamAliases\(/)
     assert.match(harness, /stateSizeInputProblems\(/)
     assert.match(harness, /applyStateSizeInputs\(dsl1x,\s*entry\.stateSizeInputs\)/)
     assert.match(harness, /applyStateSizeInputs\(dsl2xMigrated,\s*entry\.stateSizeInputs/)
@@ -1084,6 +1087,164 @@ test('awaiting and wave upstream substitution never substitutes a renderer or ca
     delete renamedParam.globals.octaves
     renamedParam.globals.depth = { type: 'int', default: 2, min: 1, max: 8 }
     assert.equal(effectInterfacesMatch(baseDef, renamedParam, 'noise'), false)
+
+    // Alias-aware 1.5.0 substitution: a 2.x parameter whose `paramAliases` maps
+    // the 1.5.0 name to it counts as the same parameter (including pass inputs),
+    // while unaliased renames, type/default changes, collisions, and unrelated
+    // pass-input renames still fail.
+    const subdivide1x = {
+        func: 'subdivide',
+        globals: {
+            tex: { type: 'surface', default: 'none' },
+            fill: { type: 'int', default: 0, choices: { solid: 0, arc: 1 } },
+            speed: { type: 'float', default: 10, min: 0, max: 100 },
+        },
+        passes: [{ name: 'render', inputs: { inputTex: 'tex' }, outputs: { fragColor: 'outputTex' } }],
+    }
+    const subdivide2x = {
+        func: 'subdivide',
+        paramAliases: { tex: 'colorTex' },
+        globals: {
+            colorTex: { type: 'surface', default: 'none' },
+            fill: { type: 'int', default: 0, choices: { solid: 0, arc: 1 } },
+            speed: { type: 'float', default: 10, min: 0, max: 100 },
+        },
+        passes: [{ name: 'render', inputs: { inputTex: 'colorTex' }, outputs: { fragColor: 'outputTex' } }],
+    }
+    assert.equal(effectInterfacesMatch(subdivide1x, subdivide2x, 'subdivide'), true)
+    assert.deepEqual(substitutedParamAliases(subdivide1x, subdivide2x, 'subdivide'), { colorTex: 'tex' })
+
+    // Unaliased rename (no paramAliases) still fails, as does a wrong alias.
+    const subdivideUnaliased = structuredClone(subdivide2x)
+    delete subdivideUnaliased.paramAliases
+    assert.equal(effectInterfacesMatch(subdivide1x, subdivideUnaliased, 'subdivide'), false)
+    assert.equal(substitutedParamAliases(subdivide1x, subdivideUnaliased, 'subdivide'), null)
+
+    const subdivideWrongAlias = structuredClone(subdivide2x)
+    subdivideWrongAlias.paramAliases = { other: 'colorTex' }
+    assert.equal(effectInterfacesMatch(subdivide1x, subdivideWrongAlias, 'subdivide'), false)
+
+    // Type/default mismatch under an alias still fails.
+    const subdivideChangedDefault = structuredClone(subdivide2x)
+    subdivideChangedDefault.globals.colorTex.default = 'o0'
+    assert.equal(effectInterfacesMatch(subdivide1x, subdivideChangedDefault, 'subdivide'), false)
+
+    // Pass input pointing to an unrelated global still fails.
+    const subdivideWrongPassInput = structuredClone(subdivide2x)
+    subdivideWrongPassInput.passes[0].inputs.inputTex = 'otherTex'
+    assert.equal(effectInterfacesMatch(subdivide1x, subdivideWrongPassInput, 'subdivide'), false)
+
+    // Alias collapsing a 1.5.0 global onto another existing 1.5.0 global fails.
+    const collide1x = {
+        func: 'blend',
+        globals: {
+            tex: { type: 'surface', default: 'none' },
+            colorTex: { type: 'surface', default: 'none' },
+        },
+        passes: [{ name: 'render', inputs: { a: 'tex', b: 'colorTex' }, outputs: { fragColor: 'outputTex' } }],
+    }
+    const collide2x = {
+        func: 'blend',
+        paramAliases: { tex: 'colorTex' },
+        globals: {
+            colorTex: { type: 'surface', default: 'none' },
+        },
+        passes: [{ name: 'render', inputs: { a: 'colorTex', b: 'colorTex' }, outputs: { fragColor: 'outputTex' } }],
+    }
+    assert.equal(effectInterfacesMatch(collide1x, collide2x, 'blend'), false)
+
+    // Legacy pre-1.5.0 alias where 1.5.0 already uses the canonical 2.x name
+    // (e.g. points/flow `heightTex` with `paramAliases: { fieldTex: 'heightTex' }`)
+    // matches directly without remapping `heightTex` back to `fieldTex`.
+    const flow1x = {
+        func: 'flow',
+        globals: { heightTex: { type: 'surface', default: 'none' } },
+        passes: [{ name: 'agent', inputs: { heightTex: 'heightTex' }, outputs: { outXYZ: 'global_xyz' } }],
+    }
+    const flow2x = {
+        func: 'flow',
+        paramAliases: { fieldTex: 'heightTex' },
+        globals: { heightTex: { type: 'surface', default: 'none' } },
+        passes: [{ name: 'agent', inputs: { heightTex: 'heightTex' }, outputs: { outXYZ: 'global_xyz' } }],
+    }
+    assert.equal(effectInterfacesMatch(flow1x, flow2x, 'flow'), true)
+    assert.deepEqual(substitutedParamAliases(flow1x, flow2x, 'flow'), {})
+
+    // Alias + narrow superset combined: fails closed without callContext, accepts
+    // calls using the aliased 2.x name without the added global, rejects added globals.
+    const subdivideSuperset2x = structuredClone(subdivide2x)
+    subdivideSuperset2x.globals.wrap = { type: 'boolean', default: true }
+    assert.equal(effectInterfacesMatch(subdivide1x, subdivideSuperset2x, 'subdivide'), false)
+    assert.equal(
+        effectInterfacesMatch(subdivide1x, subdivideSuperset2x, 'subdivide', {
+            dsl: 'search synth\nsubdivide(colorTex: read(o2), fill: arc, speed: 19).write(o0)\nrender(o0)',
+            effectId: 'synth/subdivide',
+        }),
+        true,
+    )
+    assert.equal(
+        effectInterfacesMatch(subdivide1x, subdivideSuperset2x, 'subdivide', {
+            dsl: 'search synth\nsubdivide(colorTex: read(o2), wrap: false).write(o0)\nrender(o0)',
+            effectId: 'synth/subdivide',
+        }),
+        false,
+    )
+
+    // Real synth/subdivide 2.x definition matches its 1.5.0 interface via `tex` -> `colorTex`.
+    const { definition: realSubdivide2x, diagnostics: realSubdivideDiag } = readDefinitionJson(
+        path.join(root, 'shaders/effects/synth/subdivide'),
+        { catalog: true },
+    )
+    assert.deepEqual(realSubdivideDiag, [])
+    const realSubdivide1x = structuredClone(realSubdivide2x)
+    delete realSubdivide1x.paramAliases
+    delete realSubdivide1x.globals.wrap
+    const renamedGlobals = {}
+    for (const [k, v] of Object.entries(realSubdivide1x.globals)) {
+        renamedGlobals[k === 'colorTex' ? 'tex' : k] = v
+    }
+    realSubdivide1x.globals = renamedGlobals
+    realSubdivide1x.passes = realSubdivide2x.passes.map(pass => ({
+        ...pass,
+        inputs: { ...pass.inputs, inputTex: 'tex' },
+    }))
+    assert.equal(
+        effectInterfacesMatch(realSubdivide1x, realSubdivide2x, 'subdivide', {
+            dsl: 'search synth\nsubdivide(colorTex: read(o2), fill: arc, speed: 19).write(o0)\nrender(o0)',
+            effectId: 'synth/subdivide',
+        }),
+        true,
+    )
+    assert.deepEqual(substitutedParamAliases(realSubdivide1x, realSubdivide2x, 'subdivide'), { colorTex: 'tex' })
+
+    // Substituted calls bind the program's argument under the 1.5.0 name (both
+    // direct calls and `let`-bound aliases), leaving unrelated calls untouched.
+    const rewrittenDirect = applySubstitutedParamAliases(
+        'search synth, mixer\nsubdivide(\n  colorTex: read(o2),\n  fill: arc,\n  speed: 19\n).split(blendTex: read(o3)).write(o0)\nrender(o0)',
+        [
+            { effectId: 'synth/subdivide', func: 'subdivide', aliases: { colorTex: 'tex' } },
+            { effectId: 'mixer/split', func: 'split', aliases: { blendTex: 'tex' } },
+        ],
+    )
+    assert.equal(
+        rewrittenDirect,
+        'search synth, mixer\nsubdivide(\n  tex: read(o2),\n  fill: arc,\n  speed: 19\n).split(tex: read(o3)).write(o0)\nrender(o0)',
+    )
+    const rewrittenLet = applySubstitutedParamAliases(
+        'search synth\nlet s = subdivide\ns(colorTex: read(o1)).write(o0)\nnoise(seed: 1).write(o1)\nrender(o0)',
+        [{ effectId: 'synth/subdivide', func: 'subdivide', aliases: { colorTex: 'tex' } }],
+    )
+    assert.equal(
+        rewrittenLet,
+        'search synth\nlet s = subdivide\ns(tex: read(o1)).write(o0)\nnoise(seed: 1).write(o1)\nrender(o0)',
+    )
+    assert.throws(
+        () => applySubstitutedParamAliases(
+            'search synth\nsubdivide(colorTex: read(o2), tex: read(o1)).write(o0)\nrender(o0)',
+            [{ effectId: 'synth/subdivide', func: 'subdivide', aliases: { colorTex: 'tex' } }],
+        ),
+        /passes both 2\.x 'colorTex' and 1\.5\.0 'tex'/,
+    )
     const addedTexture = structuredClone(baseDef)
     addedTexture.textures = { global_extra: { format: 'rgba8' } }
     assert.equal(effectInterfacesMatch(baseDef, addedTexture, 'noise'), false)
@@ -1356,4 +1517,157 @@ test('surfaceInputs validates retired-generator upstream surface alignment and r
     assert.match(harnessSrc, /validateSurfaceCaptureAndBinding\(/, 'test_framing_corpus.mjs must validate lossless surface capture and readback digests')
     assert.match(harnessSrc, /verifySurfaceAlignmentMutations/, 'test_framing_corpus.mjs must verify input-mismatch and 2.x camera/height mutations fail closed')
     assert.match(harnessSrc, /page\.evaluate\(async \(\{[^}]*\bsurfacePrefix\b[^}]*\}\) =>/, 'openLinePage page.evaluate must destructure surfacePrefix')
+})
+
+test('approved discrete-int float-to-int transitions match only on the exact allowlist with identical default/min/max and mirror referenceInputs onto substituted 2.x calls', () => {
+    const osc2d1x = {
+        namespace: 'synth',
+        func: 'osc2d',
+        globals: {
+            freq: { type: 'int', default: 5, min: 1, max: 32 },
+            rotation: { type: 'float', default: 0, min: -180, max: 180 },
+            seed: { type: 'int', default: 0, min: 0, max: 1000 },
+        },
+        passes: [{ name: 'main', inputs: {}, outputs: { color: 'outputTex' } }],
+    }
+    const osc2d2x = structuredClone(osc2d1x)
+    osc2d2x.globals.rotation.type = 'int'
+
+    // Listed (synth/osc2d, rotation) float -> int with identical default/min/max passes.
+    assert.equal(effectInterfacesMatch(osc2d1x, osc2d2x, 'osc2d'), true)
+    assert.deepEqual(substitutedParamAliases(osc2d1x, osc2d2x, 'osc2d', 'synth/osc2d'), {})
+
+    // Real synth/osc2d 2.x catalog definition matches its 1.5.0 float-rotation interface.
+    const { definition: realOsc2d2x, diagnostics: realOsc2dDiag } = readDefinitionJson(
+        path.join(root, 'shaders/effects/synth/osc2d'),
+        { catalog: true },
+    )
+    assert.deepEqual(realOsc2dDiag, [])
+    const realOsc2d1x = structuredClone(realOsc2d2x)
+    realOsc2d1x.globals.rotation.type = 'float'
+    assert.equal(
+        effectInterfacesMatch(realOsc2d1x, realOsc2d2x, 'osc2d', {
+            dsl: 'search synth\nosc2d(oscType: noise2d, freq: 8, speed: 1, rotation: -32, seed: 944).write(o1)\nrender(o1)',
+            effectId: 'synth/osc2d',
+        }),
+        true,
+    )
+
+    // Combined allowlisted discrete-int + paramAliases (e.g. filter/lighting).
+    const lighting1x = {
+        namespace: 'filter',
+        func: 'lighting',
+        globals: {
+            heightMap: { type: 'surface', default: 'none' },
+            shininess: { type: 'float', default: 32, min: 1, max: 256 },
+        },
+        passes: [{ name: 'main', inputs: { heightTex: 'heightMap' }, outputs: { color: 'outputTex' } }],
+    }
+    const lighting2x = {
+        namespace: 'filter',
+        func: 'lighting',
+        paramAliases: { heightMap: 'heightTex' },
+        globals: {
+            heightTex: { type: 'surface', default: 'none' },
+            shininess: { type: 'int', default: 32, min: 1, max: 256 },
+        },
+        passes: [{ name: 'main', inputs: { heightTex: 'heightTex' }, outputs: { color: 'outputTex' } }],
+    }
+    assert.equal(effectInterfacesMatch(lighting1x, lighting2x, 'lighting', { effectId: 'filter/lighting' }), true)
+    assert.deepEqual(substitutedParamAliases(lighting1x, lighting2x, 'lighting', 'filter/lighting'), { heightTex: 'heightMap' })
+
+    // Unlisted float -> int fails (both unlisted effect and unlisted parameter on a listed effect).
+    const unlistedEffect1x = {
+        namespace: 'synth',
+        func: 'noise',
+        globals: { octaves: { type: 'float', default: 2, min: 1, max: 8 } },
+        passes: [{ name: 'render', inputs: {}, outputs: { fragColor: 'outputTex' } }],
+    }
+    const unlistedEffect2x = structuredClone(unlistedEffect1x)
+    unlistedEffect2x.globals.octaves.type = 'int'
+    assert.equal(effectInterfacesMatch(unlistedEffect1x, unlistedEffect2x, 'noise'), false)
+    assert.equal(effectInterfacesMatch(unlistedEffect1x, unlistedEffect2x, 'noise', { effectId: 'synth/noise' }), false)
+
+    const unlistedParam1x = structuredClone(osc2d1x)
+    unlistedParam1x.globals.freq.type = 'float'
+    assert.equal(effectInterfacesMatch(unlistedParam1x, osc2d2x, 'osc2d'), false)
+
+    // Listed pair fails when default, min, or max differs, or in reverse (int -> float).
+    const badDefault = structuredClone(osc2d2x)
+    badDefault.globals.rotation.default = 1
+    assert.equal(effectInterfacesMatch(osc2d1x, badDefault, 'osc2d'), false)
+
+    const badMin = structuredClone(osc2d2x)
+    badMin.globals.rotation.min = -90
+    assert.equal(effectInterfacesMatch(osc2d1x, badMin, 'osc2d'), false)
+
+    const badMax = structuredClone(osc2d2x)
+    badMax.globals.rotation.max = 90
+    assert.equal(effectInterfacesMatch(osc2d1x, badMax, 'osc2d'), false)
+
+    assert.equal(effectInterfacesMatch(osc2d2x, osc2d1x, 'osc2d'), false)
+
+    // applySubstitutedReferenceInputs mirrors validated referenceInputs onto migrated 2.x calls
+    // for substituted effects (preserving migrate()-rounded literals and rewriting unrounded
+    // oscillators across shifted line numbers) while leaving non-substituted effects untouched.
+    const tlmcEntry = fixture.cases.find(c => c.ids.some(item => item.id === 'noisedeck/curated/blaster:tLMC4w'))
+    assert.ok(tlmcEntry && tlmcEntry.referenceInputs?.length === 1)
+    const tlmcRaw = fs.readFileSync(path.join(root, tlmcEntry.file), 'utf8')
+    const tlmcMig = migrate(tlmcRaw).source
+    const tlmcAligned = applySubstitutedReferenceInputs(tlmcMig, tlmcEntry.referenceInputs, ['synth/osc2d'], fixture.check, {
+        raw1x: tlmcRaw,
+    })
+    assert.equal(tlmcAligned, tlmcMig, 'migrate()-rounded synth/osc2d.rotation (-32) is already aligned')
+
+    const hrEntry = fixture.cases.find(c => c.ids.some(item => item.id === 'noisedeck/curated/blaster:HrVWKw'))
+    assert.ok(hrEntry && hrEntry.referenceInputs?.length === 1)
+    const hrRaw = fs.readFileSync(path.join(root, hrEntry.file), 'utf8')
+    const hrMig = migrate(hrRaw).source
+    assert.match(hrMig, /angle:\s*osc1/, 'migrate() keeps oscillator reference on filter/tile.angle')
+    const hrUntouched = applySubstitutedReferenceInputs(hrMig, hrEntry.referenceInputs, ['synth/subdivide'], fixture.check, {
+        raw1x: hrRaw,
+    })
+    assert.equal(hrUntouched, hrMig, 'non-substituted effect referenceInputs must stay untouched')
+    const hrAligned = applySubstitutedReferenceInputs(hrMig, hrEntry.referenceInputs, ['synth/subdivide', 'filter/tile'], fixture.check, {
+        raw1x: hrRaw,
+    })
+    assert.match(hrAligned, /angle:\s*9\b/, 'substituted filter/tile.angle aligns oscillator to rounded frame-0 int 9 across migrated line shift')
+    assert.doesNotMatch(hrAligned, /angle:\s*osc1/, 'original oscillator reference on substituted filter/tile.angle must be replaced')
+
+    // Every declared referenceInputs entry across the framing corpus aligns cleanly under migrate().
+    const refCases = fixture.cases.filter(c => c.referenceInputs?.length > 0)
+    assert.ok(refCases.length > 0)
+    for (const entry of refCases) {
+        const raw = fs.readFileSync(path.join(root, entry.file), 'utf8')
+        const mig = migrate(raw).source
+        const allTargetEffects = entry.referenceInputs.map(item => item.effect)
+        const aligned = applySubstitutedReferenceInputs(mig, entry.referenceInputs, allTargetEffects, fixture.check, {
+            raw1x: raw,
+        })
+        for (const item of entry.referenceInputs) {
+            assert.match(aligned, new RegExp(`\\b${item.param}:\\s*${item.value}\\b`))
+        }
+    }
+
+    // Fail-closed: mismatched literal on 2.x or missing call throws.
+    assert.throws(
+        () => applySubstitutedReferenceInputs(
+            tlmcMig.replace('rotation: -32', 'rotation: -31'),
+            tlmcEntry.referenceInputs,
+            ['synth/osc2d'],
+            fixture.check,
+            { raw1x: tlmcRaw },
+        ),
+        /does not match|already an exact integer/,
+    )
+    assert.throws(
+        () => applySubstitutedReferenceInputs(
+            'search synth\nsolid(color: #000000).write(o0)\nrender(o0)\n',
+            tlmcEntry.referenceInputs,
+            ['synth/osc2d'],
+            fixture.check,
+            { raw1x: tlmcRaw },
+        ),
+        /Could not align migrated 2\.x call/,
+    )
 })

@@ -46,6 +46,31 @@ export const legacyCopy = file => `${LEGACY_DIR}/${path.basename(file)}.txt`
 export const RENDERERS = ['renderLandscape3d', 'pointsRender', 'pointsBillboardRender']
 
 const PROTECTED_CAMERA_RENDERER_IDS = Object.freeze(new Set(CAMERA_RENDERER_IDS))
+const APPROVED_DISCRETE_INT_SET = Object.freeze(new Set(
+    APPROVED_DISCRETE_INT_PARAMS.map(({ effectId, param }) => `${effectId}.${param}`),
+))
+
+function resolveCompatEffectId(def1x, def2x, fallbackName = '', explicitEffectId = null) {
+    if (typeof explicitEffectId === 'string' && explicitEffectId.includes('/')) return explicitEffectId
+    const ns = def2x?.namespace || def1x?.namespace || ''
+    const fn = def2x?.func || def1x?.func || fallbackName || ''
+    return ns && fn ? `${ns}/${fn}` : null
+}
+
+function globalCoreMatches(spec1, spec2, effectId, key2x) {
+    const core1 = normalizeInterfaceGlobalCore(spec1)
+    const core2 = normalizeInterfaceGlobalCore(spec2)
+    if (isDeepStrictEqual(core1, core2)) return true
+    if (
+        effectId
+        && APPROVED_DISCRETE_INT_SET.has(`${effectId}.${key2x}`)
+        && core1.type === 'float'
+        && core2.type === 'int'
+    ) {
+        return isDeepStrictEqual({ ...core1, type: 'int' }, core2)
+    }
+    return false
+}
 
 function canonicalizeInterfaceValue(value) {
     if (Array.isArray(value)) return value.map(canonicalizeInterfaceValue)
@@ -68,13 +93,23 @@ function normalizeInterfaceGlobalCore(spec) {
     })
 }
 
-function normalizeInterfacePasses(passes) {
-    return (Array.isArray(passes) ? passes : []).map(pass => canonicalizeInterfaceValue({
-        name: pass?.name ?? null,
-        drawBuffers: pass?.drawBuffers ?? null,
-        inputs: pass?.inputs || {},
-        outputs: pass?.outputs || {},
-    }))
+function normalizeInterfacePasses(passes, aliasTo1x = null) {
+    return (Array.isArray(passes) ? passes : []).map(pass => {
+        const rawInputs = pass?.inputs || {}
+        let inputs = rawInputs
+        if (aliasTo1x && aliasTo1x.size > 0 && rawInputs && typeof rawInputs === 'object') {
+            inputs = {}
+            for (const [key, val] of Object.entries(rawInputs)) {
+                inputs[key] = typeof val === 'string' && aliasTo1x.has(val) ? aliasTo1x.get(val) : val
+            }
+        }
+        return canonicalizeInterfaceValue({
+            name: pass?.name ?? null,
+            drawBuffers: pass?.drawBuffers ?? null,
+            inputs,
+            outputs: pass?.outputs || {},
+        })
+    })
 }
 
 /**
@@ -97,35 +132,65 @@ export function isCameraOrRendererEffect(effectId, cameraEffects = null) {
     return false
 }
 
-function analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName = '') {
+function analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName = '', effectId = null) {
     if (!def1x || !def2x || typeof def1x !== 'object' || typeof def2x !== 'object') {
         return { compatible: false }
     }
-    const summarizeNonGlobals = def => ({
-        func: def.func || fallbackName || null,
-        textures: canonicalizeInterfaceValue(def.textures || {}),
-        textures3d: canonicalizeInterfaceValue(def.textures3d || {}),
-        passes: normalizeInterfacePasses(def.passes),
-        cooperatingGroups: canonicalizeInterfaceValue(def.cooperatingGroups || []),
-        externalTexture: def.externalTexture ?? null,
-        outputTex3d: Boolean(def.outputTex3d),
-        outputGeo: Boolean(def.outputGeo),
-    })
-    if (!isDeepStrictEqual(summarizeNonGlobals(def1x), summarizeNonGlobals(def2x))) {
-        return { compatible: false }
-    }
+    const resolvedEffectId = resolveCompatEffectId(def1x, def2x, fallbackName, effectId)
     const globals1x = def1x.globals && typeof def1x.globals === 'object' ? def1x.globals : {}
     const globals2x = def2x.globals && typeof def2x.globals === 'object' ? def2x.globals : {}
     const keys1x = Object.keys(globals1x).filter(k => globals1x[k] && typeof globals1x[k] === 'object')
     const keys2x = Object.keys(globals2x).filter(k => globals2x[k] && typeof globals2x[k] === 'object')
     const keySet1x = new Set(keys1x)
-    const choiceSpecs = new Map()
+    const paramAliases = def2x.paramAliases && typeof def2x.paramAliases === 'object' && !Array.isArray(def2x.paramAliases)
+        ? def2x.paramAliases
+        : null
+    const to2x = new Map()
+    const aliasTo1x = new Map()
+    const matched2x = new Set()
 
-    for (const key of keys1x) {
-        const spec1 = globals1x[key]
-        const spec2 = globals2x[key]
+    for (const key1x of keys1x) {
+        let key2x = null
+        if (Object.prototype.hasOwnProperty.call(globals2x, key1x) && globals2x[key1x] && typeof globals2x[key1x] === 'object') {
+            if (matched2x.has(key1x)) return { compatible: false }
+            key2x = key1x
+        } else if (paramAliases && Object.prototype.hasOwnProperty.call(paramAliases, key1x)) {
+            const target = paramAliases[key1x]
+            if (typeof target !== 'string' || !target) return { compatible: false }
+            if (!Object.prototype.hasOwnProperty.call(globals2x, target) || !globals2x[target] || typeof globals2x[target] !== 'object') {
+                return { compatible: false }
+            }
+            if (keySet1x.has(target) || matched2x.has(target)) return { compatible: false }
+            key2x = target
+            aliasTo1x.set(key2x, key1x)
+        } else {
+            return { compatible: false }
+        }
+        to2x.set(key1x, key2x)
+        matched2x.add(key2x)
+    }
+
+    const summarizeNonGlobals = (def, passAliases = null) => ({
+        func: def.func || fallbackName || null,
+        textures: canonicalizeInterfaceValue(def.textures || {}),
+        textures3d: canonicalizeInterfaceValue(def.textures3d || {}),
+        passes: normalizeInterfacePasses(def.passes, passAliases),
+        cooperatingGroups: canonicalizeInterfaceValue(def.cooperatingGroups || []),
+        externalTexture: def.externalTexture ?? null,
+        outputTex3d: Boolean(def.outputTex3d),
+        outputGeo: Boolean(def.outputGeo),
+    })
+    if (!isDeepStrictEqual(summarizeNonGlobals(def1x), summarizeNonGlobals(def2x, aliasTo1x))) {
+        return { compatible: false }
+    }
+
+    const choiceSpecs = new Map()
+    for (const key1x of keys1x) {
+        const key2x = to2x.get(key1x)
+        const spec1 = globals1x[key1x]
+        const spec2 = globals2x[key2x]
         if (!spec2 || typeof spec2 !== 'object') return { compatible: false }
-        if (!isDeepStrictEqual(normalizeInterfaceGlobalCore(spec1), normalizeInterfaceGlobalCore(spec2))) {
+        if (!globalCoreMatches(spec1, spec2, resolvedEffectId, key2x)) {
             return { compatible: false }
         }
         const choices1 = spec1.choices
@@ -155,11 +220,11 @@ function analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName = '') {
             if (!Object.prototype.hasOwnProperty.call(choices1, ck)) addedKeys.add(ck)
         }
         if (addedKeys.size > 0) {
-            choiceSpecs.set(key, { allowedKeys, allowedValues, addedKeys })
+            choiceSpecs.set(key2x, { allowedKeys, allowedValues, addedKeys })
         }
     }
 
-    const addedGlobals = new Set(keys2x.filter(k => !keySet1x.has(k)))
+    const addedGlobals = new Set(keys2x.filter(k => !matched2x.has(k)))
     return {
         compatible: true,
         func: def2x.func || def1x.func || fallbackName || null,
@@ -167,6 +232,9 @@ function analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName = '') {
         globals2xOrder: keys2x,
         addedGlobals,
         choiceSpecs,
+        to2x,
+        aliasTo1x,
+        paramAliases,
     }
 }
 
@@ -256,19 +324,24 @@ function callContextFits1xInterface(callContext, compat) {
         if (expectedNs && callNs && callNs !== expectedNs) continue
         const posArgs = Array.isArray(call.args) ? call.args : []
         for (let i = 0; i < posArgs.length; i++) {
-            const paramName = compat.globals2xOrder[i]
-            if (!paramName || compat.addedGlobals.has(paramName) || compat.globals1xOrder[i] !== paramName) {
+            const paramName2x = compat.globals2xOrder[i]
+            const paramName1x = compat.aliasTo1x.get(paramName2x) ?? paramName2x
+            if (!paramName2x || compat.addedGlobals.has(paramName2x) || compat.globals1xOrder[i] !== paramName1x) {
                 return false
             }
-            const choiceSpec = compat.choiceSpecs.get(paramName)
+            const choiceSpec = compat.choiceSpecs.get(paramName2x)
             if (choiceSpec && !choiceNodeUsesOnly1x(posArgs[i], choiceSpec, vars)) {
                 return false
             }
         }
         const kwargs = call.kwargs && typeof call.kwargs === 'object' ? call.kwargs : {}
         for (const [key, valNode] of Object.entries(kwargs)) {
-            if (compat.addedGlobals.has(key)) return false
-            const choiceSpec = compat.choiceSpecs.get(key)
+            const canonical2x = compat.to2x.get(key)
+                ?? (compat.paramAliases && Object.prototype.hasOwnProperty.call(compat.paramAliases, key)
+                    ? compat.paramAliases[key]
+                    : key)
+            if (compat.addedGlobals.has(canonical2x)) return false
+            const choiceSpec = compat.choiceSpecs.get(canonical2x)
             if (choiceSpec && !choiceNodeUsesOnly1x(valNode, choiceSpec, vars)) {
                 return false
             }
@@ -278,17 +351,106 @@ function callContextFits1xInterface(callContext, compat) {
 }
 
 /**
+ * Return the `{ [name2x]: name1x }` parameter rename map active when `def2x`
+ * matches `def1x` via `def2x.paramAliases`, or `null` if the interfaces are
+ * incompatible.
+ */
+export function substitutedParamAliases(def1x, def2x, fallbackName = '', effectId = null) {
+    const compat = analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName, effectId)
+    if (!compat.compatible) return null
+    return Object.fromEntries(compat.aliasTo1x)
+}
+
+/**
+ * Rewrite aliased 2.x keyword argument names back to their 1.5.0 parameter
+ * names on calls targeting substituted 1.5.0 effects so each substituted call
+ * binds the program's argument under the 1.5.0 name.
+ */
+export function applySubstitutedParamAliases(dsl, substitutedSpecs) {
+    if (typeof dsl !== 'string' || !substitutedSpecs) return dsl
+    const specs = []
+    for (const raw of substitutedSpecs) {
+        if (!raw || !raw.aliases || typeof raw.aliases !== 'object') continue
+        const entries = Object.entries(raw.aliases).filter(([k, v]) => typeof k === 'string' && k && typeof v === 'string' && v && k !== v)
+        if (entries.length === 0) continue
+        const effectId = typeof raw.effectId === 'string' ? raw.effectId : ''
+        const [nsFromId, nameFromId] = effectId.includes('/') ? effectId.split('/', 2) : [null, effectId || null]
+        const func = typeof raw.func === 'string' && raw.func ? raw.func : nameFromId
+        if (!func) continue
+        specs.push({
+            effectId: effectId || func,
+            namespace: typeof raw.namespace === 'string' && raw.namespace ? raw.namespace : nsFromId,
+            func,
+            aliases: Object.fromEntries(entries),
+        })
+    }
+    if (specs.length === 0) return dsl
+
+    const src = new SourceSpans(dsl)
+    const ast = parse(src.tokens)
+    const { vars, calls } = collectAstBindingsAndCalls(ast)
+    const edits = []
+
+    for (const call of calls) {
+        const targets = resolveCallTargets(call.name, vars)
+        const callNs = call.namespace?.name || null
+        const matching = specs.filter(spec =>
+            targets.has(spec.func) && (!callNs || !spec.namespace || callNs === spec.namespace))
+        if (matching.length === 0) continue
+        const combinedAliases = Object.create(null)
+        for (const spec of matching) {
+            for (const [name2x, name1x] of Object.entries(spec.aliases)) {
+                if (Object.prototype.hasOwnProperty.call(combinedAliases, name2x) && combinedAliases[name2x] !== name1x) {
+                    throw new Error(`Conflicting substituted 1.5.0 alias for ${call.name}.${name2x}: '${combinedAliases[name2x]}' vs '${name1x}'`)
+                }
+                combinedAliases[name2x] = name1x
+            }
+        }
+        const callIdx = src.indexAt(call.loc)
+        if (callIdx === undefined) continue
+        const callSpan = src.args(callIdx)
+        if (!callSpan) continue
+        for (const item of callSpan.items) {
+            if (!item.name || !Object.prototype.hasOwnProperty.call(combinedAliases, item.name)) continue
+            const name1x = combinedAliases[item.name]
+            if (callSpan.items.some(other => other !== item && other.name === name1x)) {
+                throw new Error(`Substituted call ${call.name} passes both 2.x '${item.name}' and 1.5.0 '${name1x}'`)
+            }
+            edits.push({
+                start: src.start(item.first),
+                end: src.end(item.first),
+                text: name1x,
+            })
+        }
+    }
+
+    if (edits.length === 0) return dsl
+    edits.sort((a, b) => b.start - a.start)
+    let out = dsl
+    for (const edit of edits) {
+        out = out.slice(0, edit.start) + edit.text + out.slice(edit.end)
+    }
+    parse(lex(out))
+    return out
+}
+
+/**
  * Return true iff the 1.5.0 reference definition and live 2.x definition share
  * a compatible callable/pipeline interface for framing-corpus substitution.
- * Non-global interface fields must match exactly; every 1.5.0 global must keep
- * an identical normalized spec (`type`, `default`, `min`, `max`, and
- * every 1.5.0 `choices` entry), while 2.x may add new globals and/or new choice
+ * Non-global interface fields must match exactly (with aliased 2.x global names
+ * mapped back to their 1.5.0 names in pass inputs); every 1.5.0 global must
+ * exist directly or via `def2x.paramAliases` and keep an identical normalized
+ * spec (`type`, `default`, `min`, `max`, and every 1.5.0 `choices` entry),
+ * except that an `(effectId, param)` pair listed in `APPROVED_DISCRETE_INT_PARAMS`
+ * may transition `type` from `'float'` (1.5.0) to `'int'` (2.x) when `default`,
+ * `min`, and `max` match exactly. 2.x may add new globals and/or new choice
  * values. When 2.x is a strict superset of 1.5.0, `callContext` (a 2.x DSL
  * string or `{ dsl | ast, effectId }`) is required and every call to the effect
  * must use no added global and no added choice value.
  */
 export function effectInterfacesMatch(def1x, def2x, fallbackName = '', callContext = null) {
-    const compat = analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName)
+    const effectId = typeof callContext?.effectId === 'string' ? callContext.effectId : null
+    const compat = analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName, effectId)
     if (!compat.compatible) return false
     return callContextFits1xInterface(callContext, compat)
 }
@@ -529,12 +691,7 @@ function evaluateOscillatorAst(node, renderTime) {
     return { ok: true, pct }
 }
 
-/**
- * Resolve one declared reference-input entry against `program` at `check.time`
- * (single frame `check.frame === 0`), recomputing the exact integer substitution
- * and returning the argument's character span in `program`.
- */
-function resolveReferenceInput(entry, program, ast, src, vars, check) {
+function validateReferenceInputHeader(entry, check) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
         return { error: 'entry must be an object' }
     }
@@ -564,18 +721,14 @@ function resolveReferenceInput(entry, program, ast, src, vars, check) {
     if (check?.frame !== 0 || check?.time !== 0) {
         return { error: `reference-input substitution requires single-frame frame 0 at time 0 (got frame=${check?.frame}, time=${check?.time})` }
     }
+    return { target, paramSpec }
+}
 
-    const calls = walkCalls(ast.plans).filter(call =>
-        call.loc?.line === entry.line &&
-        (call.name === target.funcName || call.name === target.effect))
-    if (calls.length !== 1) {
-        return { error: `expected 1 ${entry.effect} call on line ${entry.line}, found ${calls.length}` }
-    }
-    const call = calls[0]
+function locateReferenceInputArg(call, entry, paramSpec, src, lineLabel) {
     const callIdx = src.indexAt(call.loc)
-    if (callIdx === undefined) return { error: `could not locate token for ${entry.effect} at line ${entry.line}` }
+    if (callIdx === undefined) return { error: `could not locate token for ${entry.effect} at line ${lineLabel}` }
     const callSpan = src.args(callIdx)
-    if (!callSpan) return { error: `could not locate argument list for ${entry.effect} at line ${entry.line}` }
+    if (!callSpan) return { error: `could not locate argument list for ${entry.effect} at line ${lineLabel}` }
 
     let astArg
     let argSpan
@@ -590,9 +743,12 @@ function resolveReferenceInput(entry, program, ast, src, vars, check) {
         }
     }
     if (!astArg || !argSpan) {
-        return { error: `${entry.effect} on line ${entry.line} does not pass ${entry.param}` }
+        return { error: `${entry.effect} on line ${lineLabel} does not pass ${entry.param}` }
     }
+    return { astArg, argSpan }
+}
 
+function evaluateReferenceInputEdit(entry, astArg, argSpan, paramSpec, src, vars, check, lineLabel) {
     let expectedSource
     let rawFloat
     const litNum = numericLiteralValue(astArg)
@@ -602,33 +758,33 @@ function resolveReferenceInput(entry, program, ast, src, vars, check) {
     } else {
         const resolved = astArg.type === 'Ident' && vars.has(astArg.name) ? vars.get(astArg.name) : astArg
         if (resolved?.type !== 'Oscillator') {
-            return { error: `${entry.effect}.${entry.param} on line ${entry.line} is neither a numeric literal nor an oscillator` }
+            return { error: `${entry.effect}.${entry.param} on line ${lineLabel} is neither a numeric literal nor an oscillator` }
         }
         const oscIdx = src.indexAt(resolved.loc)
         const oscSpan = oscIdx === undefined ? null : src.args(oscIdx)
         if (!oscSpan) {
-            return { error: `could not locate oscillator source span for ${entry.effect}.${entry.param} on line ${entry.line}` }
+            return { error: `could not locate oscillator source span for ${entry.effect}.${entry.param} on line ${lineLabel}` }
         }
         expectedSource = src.slice(oscIdx, oscSpan.close)
         const evaluated = evaluateOscillatorAst(resolved, check.time)
         if (!evaluated.ok) {
-            return { error: `${entry.effect}.${entry.param} on line ${entry.line}: ${evaluated.error}` }
+            return { error: `${entry.effect}.${entry.param} on line ${lineLabel}: ${evaluated.error}` }
         }
         rawFloat = paramSpec.min + evaluated.pct * (paramSpec.max - paramSpec.min)
     }
 
     const coerced = coerceDiscreteInt(rawFloat, { min: paramSpec.min, max: paramSpec.max })
     if (!coerced.ok) {
-        return { error: `${entry.effect}.${entry.param} on line ${entry.line}: discrete int coercion failed (${coerced.reason})` }
+        return { error: `${entry.effect}.${entry.param} on line ${lineLabel}: discrete int coercion failed (${coerced.reason})` }
     }
     if (coerced.value === rawFloat) {
-        return { error: `${entry.effect}.${entry.param} on line ${entry.line}: value ${rawFloat} is already an exact integer and needs no substitution` }
+        return { error: `${entry.effect}.${entry.param} on line ${lineLabel}: value ${rawFloat} is already an exact integer and needs no substitution` }
     }
     if (entry.source !== expectedSource) {
-        return { error: `${entry.effect}.${entry.param} on line ${entry.line}: recorded source "${entry.source}" does not match program "${expectedSource}"` }
+        return { error: `${entry.effect}.${entry.param} on line ${lineLabel}: recorded source "${entry.source}" does not match program "${expectedSource}"` }
     }
     if (!Object.is(entry.value, coerced.value)) {
-        return { error: `${entry.effect}.${entry.param} on line ${entry.line}: recorded value ${entry.value} does not match recomputed ${coerced.value} (from ${rawFloat})` }
+        return { error: `${entry.effect}.${entry.param} on line ${lineLabel}: recorded value ${entry.value} does not match recomputed ${coerced.value} (from ${rawFloat})` }
     }
 
     return {
@@ -636,6 +792,27 @@ function resolveReferenceInput(entry, program, ast, src, vars, check) {
         end: src.end(argSpan.last),
         replacement: String(coerced.value),
     }
+}
+
+/**
+ * Resolve one declared reference-input entry against `program` at `check.time`
+ * (single frame `check.frame === 0`), recomputing the exact integer substitution
+ * and returning the argument's character span in `program`.
+ */
+function resolveReferenceInput(entry, program, ast, src, vars, check) {
+    const header = validateReferenceInputHeader(entry, check)
+    if (header.error) return header
+    const { target, paramSpec } = header
+
+    const calls = walkCalls(ast.plans).filter(call =>
+        call.loc?.line === entry.line &&
+        (call.name === target.funcName || call.name === target.effect))
+    if (calls.length !== 1) {
+        return { error: `expected 1 ${entry.effect} call on line ${entry.line}, found ${calls.length}` }
+    }
+    const located = locateReferenceInputArg(calls[0], entry, paramSpec, src, entry.line)
+    if (located.error) return located
+    return evaluateReferenceInputEdit(entry, located.astArg, located.argSpan, paramSpec, src, vars, check, entry.line)
 }
 
 /**
@@ -702,6 +879,84 @@ export function applyReferenceInputs(program, referenceInputs, check) {
     for (const edit of edits) {
         out = out.slice(0, edit.start) + edit.replacement + out.slice(edit.end)
     }
+    return out
+}
+
+/**
+ * Mirror validated `referenceInputs` onto the migrated 2.x leg for effects that
+ * are substituted from the pinned 1.5.0 reference, so both legs feed identical
+ * rounded values into the 1.5.0 float-typed parameter. Leaves non-substituted
+ * effects untouched and accepts arguments that `migrate()` already rounded to
+ * the exact target integer `item.value`.
+ */
+export function applySubstitutedReferenceInputs(program2x, referenceInputs, substitutedIds, check, { raw1x = null } = {}) {
+    if (!referenceInputs || referenceInputs.length === 0 || !substitutedIds) return program2x
+    const substitutedSet = substitutedIds instanceof Set ? substitutedIds : new Set(substitutedIds)
+    const active = referenceInputs.filter(item => substitutedSet.has(item?.effect))
+    if (active.length === 0) return program2x
+
+    const src2x = new SourceSpans(program2x)
+    const ast2x = parse(src2x.tokens)
+    const vars2x = new Map((ast2x.vars || []).map(v => [v.name, v.expr]))
+    const src1x = typeof raw1x === 'string' ? new SourceSpans(raw1x) : null
+    const ast1x = src1x ? parse(src1x.tokens) : null
+    const vars1x = ast1x ? new Map((ast1x.vars || []).map(v => [v.name, v.expr])) : null
+    const seen = new Set()
+    const edits = []
+
+    for (const item of active) {
+        const key = `${item?.effect}:${item?.param}:${item?.line}`
+        if (seen.has(key)) throw new Error(`Duplicate referenceInputs target ${key}`)
+        seen.add(key)
+
+        const header = validateReferenceInputHeader(item, check)
+        if (header.error) throw new Error(header.error)
+        const { target, paramSpec } = header
+        const isTargetCall = call => call.name === target.funcName || call.name === target.effect
+
+        let call2x
+        if (src1x && ast1x) {
+            const resolved1x = resolveReferenceInput(item, raw1x, ast1x, src1x, vars1x, check)
+            if (resolved1x.error) throw new Error(resolved1x.error)
+            const calls1x = walkCalls(ast1x.plans).filter(isTargetCall)
+            const ordinal = calls1x.findIndex(call => call.loc?.line === item.line)
+            const calls2x = walkCalls(ast2x.plans).filter(isTargetCall)
+            if (ordinal < 0 || calls2x.length !== calls1x.length) {
+                throw new Error(`Could not align migrated 2.x call for ${item.effect} from line ${item.line}: found ${calls1x.length} in 1.x vs ${calls2x.length} in 2.x`)
+            }
+            call2x = calls2x[ordinal]
+        } else {
+            const calls2x = walkCalls(ast2x.plans).filter(call => call.loc?.line === item.line && isTargetCall(call))
+            if (calls2x.length !== 1) {
+                throw new Error(`expected 1 ${item.effect} call on line ${item.line}, found ${calls2x.length}`)
+            }
+            call2x = calls2x[0]
+        }
+
+        const lineLabel = call2x.loc?.line ?? item.line
+        const located = locateReferenceInputArg(call2x, item, paramSpec, src2x, lineLabel)
+        if (located.error) throw new Error(located.error)
+
+        const litNum = numericLiteralValue(located.astArg)
+        if (litNum !== undefined && Object.is(litNum, item.value)) {
+            continue
+        }
+
+        const evaluated = evaluateReferenceInputEdit(item, located.astArg, located.argSpan, paramSpec, src2x, vars2x, check, lineLabel)
+        if (evaluated.error) throw new Error(evaluated.error)
+        edits.push(evaluated)
+    }
+
+    if (edits.length === 0) return program2x
+    edits.sort((a, b) => b.start - a.start)
+    for (let i = 1; i < edits.length; i++) {
+        if (edits[i].end > edits[i - 1].start) throw new Error('Overlapping substituted referenceInputs edits')
+    }
+    let out = program2x
+    for (const edit of edits) {
+        out = out.slice(0, edit.start) + edit.replacement + out.slice(edit.end)
+    }
+    parse(lex(out))
     return out
 }
 
