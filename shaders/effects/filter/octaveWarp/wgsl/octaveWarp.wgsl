@@ -23,25 +23,18 @@ struct Uniforms {
 @group(0) @binding(2) var<uniform> uniforms: Uniforms;
 @group(0) @binding(3) var<uniform> time: f32;
 
-fn pcg(seed: vec3<u32>) -> vec3<u32> {
-    var v = seed * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
-}
+#include "shared/hash.wgsl"
 
-fn hash21(p: vec2<f32>) -> f32 {
-    let v = pcg(vec3<u32>(
-        u32(abs(p.x) * 2.0) + select(1u, 0u, p.x >= 0.0),
-        u32(abs(p.y) * 2.0) + select(1u, 0u, p.y >= 0.0),
-        u32(abs(uniforms.seed)),
-    ));
-    return f32(v.x) / f32(0xffffffffu);
+// PCG PRNG: lattice hashes take integer cell indices so WebGL2 and
+// WebGPU agree bit-for-bit; the fold keeps negative cells unique and
+// the seed enters as an integer.
+fn hash21(cell: vec2<i32>) -> f32 {
+    let folded = vec3<u32>(
+        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
+        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        u32(abs(i32(uniforms.seed))),
+    );
+    return f32(nm_pcg3d(folded).x) / f32(0xffffffffu);
 }
 
 fn noise(p: vec2<f32>) -> f32 {
@@ -49,10 +42,10 @@ fn noise(p: vec2<f32>) -> f32 {
     let f = fract(p);
     let ff = f * f * (3.0 - 2.0 * f);
 
-    let a = hash21(i);
-    let b = hash21(i + vec2<f32>(1.0, 0.0));
-    let c = hash21(i + vec2<f32>(0.0, 1.0));
-    let d = hash21(i + vec2<f32>(1.0, 1.0));
+    let a = hash21(vec2<i32>(i));
+    let b = hash21(vec2<i32>(i) + vec2<i32>(1, 0));
+    let c = hash21(vec2<i32>(i) + vec2<i32>(0, 1));
+    let d = hash21(vec2<i32>(i) + vec2<i32>(1, 1));
 
     return mix(mix(a, b, ff.x), mix(c, d, ff.x), ff.y);
 }

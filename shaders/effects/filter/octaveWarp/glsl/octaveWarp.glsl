@@ -25,26 +25,18 @@ uniform bool antialias;
 
 out vec4 fragColor;
 
-// PCG PRNG
-uvec3 pcg(uvec3 v) {
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
+#include "shared/hash.glsl"
 
-float hash21(vec2 p) {
-    uvec3 v = uvec3(
-        uint(abs(p.x) * 2.0) + uint(p.x < 0.0),
-        uint(abs(p.y) * 2.0) + uint(p.y < 0.0),
-        uint(abs(seed))
+// PCG PRNG: lattice hashes take integer cell indices so WebGL2 and
+// WebGPU agree bit-for-bit; the fold keeps negative cells unique and
+// the seed enters as an integer.
+float hash21(ivec2 cell) {
+    uvec3 folded = uvec3(
+        uint(cell.x >= 0 ? cell.x * 2 : -cell.x * 2 + 1),
+        uint(cell.y >= 0 ? cell.y * 2 : -cell.y * 2 + 1),
+        uint(abs(int(seed)))
     );
-    return float(pcg(v).x) / float(0xffffffffu);
+    return float(nm_pcg3d(folded).x) / float(0xffffffffu);
 }
 
 float noise(vec2 p) {
@@ -52,10 +44,10 @@ float noise(vec2 p) {
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
 
-    float a = hash21(i);
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
+    float a = hash21(ivec2(i));
+    float b = hash21(ivec2(i) + ivec2(1, 0));
+    float c = hash21(ivec2(i) + ivec2(0, 1));
+    float d = hash21(ivec2(i) + ivec2(1, 1));
 
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }

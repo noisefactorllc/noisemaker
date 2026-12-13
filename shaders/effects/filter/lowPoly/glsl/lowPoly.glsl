@@ -36,35 +36,27 @@ out vec4 fragColor;
 
 const float TAU = 6.28318530718;
 
-// PCG PRNG - MIT License
-uvec3 pcg(uvec3 v) {
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
+#include "shared/hash.glsl"
+
+// PCG PRNG: lattice hashes take integer cell indices so WebGL2 and
+// WebGPU agree bit-for-bit; the fold keeps negative cells unique and
+// the seed enters as exact f32 bits.
+int lattice_fold(int v) {
+    return v >= 0 ? v * 2 : -v * 2 + 1;
 }
 
-vec2 hash2(vec2 p, float s) {
-    uvec3 v = pcg(uvec3(
-        uint(p.x >= 0.0 ? p.x * 2.0 : -p.x * 2.0 + 1.0),
-        uint(p.y >= 0.0 ? p.y * 2.0 : -p.y * 2.0 + 1.0),
-        uint(s >= 0.0 ? s * 2.0 : -s * 2.0 + 1.0)
-    ));
-    return vec2(v.xy) / float(0xffffffffu);
+vec2 hash2(ivec2 cell, uint seedBits) {
+    uvec3 folded = uvec3(uint(lattice_fold(cell.x)), uint(lattice_fold(cell.y)), seedBits);
+    return vec2(nm_pcg3d(folded).xy) / float(0xffffffffu);
 }
 
 #if LP_BORDER > 0
 vec2 lowPolySite(ivec2 siteCell, float n, float s, float spd) {
     vec2 siteCellF = vec2(siteCell);
-    vec2 offset = hash2(siteCellF, s);
+    vec2 offset = hash2(siteCell, floatBitsToUint(s));
 
     if (spd > 0.0) {
-        vec2 animRand = hash2(siteCellF, s + 100.0);
+        vec2 animRand = hash2(siteCell, floatBitsToUint(s + 100.0));
         float angle = time * TAU + animRand.x * TAU;
         float radius = animRand.y * spd;
         offset = clamp(offset + vec2(cos(angle), sin(angle)) * radius, 0.0, 1.0);
@@ -110,9 +102,9 @@ void main() {
             // primary nearest-site search retains its original per-pixel FP
             // result; lowPolySite() is reused by the border pass below.
             vec2 neighborF = vec2(neighbor);
-            vec2 offset = hash2(neighborF, s);
+            vec2 offset = hash2(neighbor, floatBitsToUint(s));
             if (spd > 0.0) {
-                vec2 animRand = hash2(neighborF, s + 100.0);
+                vec2 animRand = hash2(neighbor, floatBitsToUint(s + 100.0));
                 float angle = time * TAU + animRand.x * TAU;
                 float radius = animRand.y * spd;
                 offset = clamp(offset + vec2(cos(angle), sin(angle)) * radius, 0.0, 1.0);

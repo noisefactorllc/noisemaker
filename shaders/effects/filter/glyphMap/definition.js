@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Glyph Map",
     "namespace": "filter",
     "func": "glyphMap",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "ASCII/glyph art conversion using procedural glyphs",
     "tags": [
         "color",

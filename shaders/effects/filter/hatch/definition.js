@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Hatch",
     "namespace": "filter",
     "func": "hatch",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Hand-drawn sketch engine covering Graphic Pen, Charcoal, Chalk & Charcoal, Conte Crayon, Crosshatch, and Colored Pencil filters",
     "tags": [
         "noise",

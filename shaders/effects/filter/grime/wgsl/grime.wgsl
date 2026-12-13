@@ -5,6 +5,8 @@
  * dropout specks, and sparse noise blended to dirty the input.
  */
 
+#include "shared/hash.wgsl"
+
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -29,27 +31,21 @@ fn freq_for_shape(freq: f32, w: f32, h: f32) -> vec2<f32> {
     return vec2<f32>(freq * h / w, freq);
 }
 
-// PCG PRNG
-fn pcg(seed: vec3<u32>) -> vec3<u32> {
-    var v = seed * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
+// PCG PRNG: lattice hashes take integer cell indices so WebGL2 and
+// WebGPU agree bit-for-bit; the fold keeps negative cells unique and
+// the seed enters as exact f32 bits.
+fn lattice_fold(v: i32) -> u32 {
+    return select(u32(-v) * 2u + 1u, u32(v) * 2u, v >= 0);
 }
 
-fn hash21(p: vec2<f32>) -> f32 {
-    let v = pcg(vec3<u32>(bitcast<u32>(p.x), bitcast<u32>(p.y), 0u));
-    return f32(v.x) / f32(0xffffffffu);
+fn hash21(cell: vec2<i32>) -> f32 {
+    let folded = vec3<u32>(lattice_fold(cell.x), lattice_fold(cell.y), 0u);
+    return f32(nm_pcg3d(folded).x) / f32(0xffffffffu);
 }
 
-fn hash31(p: vec3<f32>) -> f32 {
-    let v = pcg(vec3<u32>(bitcast<u32>(p.x), bitcast<u32>(p.y), bitcast<u32>(p.z)));
-    return f32(v.x) / f32(0xffffffffu);
+fn hash31(cell: vec2<i32>, seedBits: u32) -> f32 {
+    let folded = vec3<u32>(lattice_fold(cell.x), lattice_fold(cell.y), seedBits);
+    return f32(nm_pcg3d(folded).x) / f32(0xffffffffu);
 }
 
 fn fade(t: f32) -> f32 {
@@ -57,12 +53,13 @@ fn fade(t: f32) -> f32 {
 }
 
 fn value_noise(coord: vec2<f32>, s: f32) -> f32 {
-    let cell = floor(coord);
+    let cell = vec2<i32>(floor(coord));
     let f = fract(coord);
-    let tl = hash31(vec3<f32>(cell, s));
-    let tr = hash31(vec3<f32>(cell + vec2<f32>(1.0, 0.0), s));
-    let bl = hash31(vec3<f32>(cell + vec2<f32>(0.0, 1.0), s));
-    let br = hash31(vec3<f32>(cell + vec2<f32>(1.0, 1.0), s));
+    let seedBits = bitcast<u32>(s);
+    let tl = hash31(cell, seedBits);
+    let tr = hash31(cell + vec2<i32>(1, 0), seedBits);
+    let bl = hash31(cell + vec2<i32>(0, 1), seedBits);
+    let br = hash31(cell + vec2<i32>(1, 1), seedBits);
     let st = vec2<f32>(fade(f.x), fade(f.y));
     return mix(mix(tl, tr, st.x), mix(bl, br, st.x), st.y);
 }
@@ -161,13 +158,13 @@ fn main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     // Speck overlay: dropout + exponential noise, refracted
     let freq_specks = fullResolution * 0.1;
-    let dropout = select(0.0, 1.0, hash21(globalUV * fullResolution + vec2<f32>(s + 37.0, s * 1.37)) < 0.4);
+    let dropout = select(0.0, 1.0, hash21(vec2<i32>(floor(globalUV * fullResolution + vec2<f32>(s + 37.0, s * 1.37)))) < 0.4);
     let specks_field = refracted_exponential(globalUV, freq_specks, px, 0.25, s + 71.0) * dropout;
     let trimmed = clamp01((specks_field - 0.3) / 0.7);
     let specks = 1.0 - sqrt(trimmed);
 
     // Sparse noise
-    let sparse_mask = select(0.0, 1.0, hash21(globalUV * fullResolution + vec2<f32>(s + 113.0, s + 171.0)) < 0.25);
+    let sparse_mask = select(0.0, 1.0, hash21(vec2<i32>(floor(globalUV * fullResolution + vec2<f32>(s + 113.0, s + 171.0)))) < 0.25);
     let sparse_noise = exponential_noise(globalUV, fullResolution, s + 131.0) * sparse_mask;
 
     // Combine

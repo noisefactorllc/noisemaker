@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Oil Paint",
     "namespace": "filter",
     "func": "oilPaint",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Painterly oil-paint effect covering Facet, Paint Daubs, Dry Brush, Fresco, Palette Knife, and Sponge modes over a sector-Kuwahara flattening core",
     "tags": [
         "blur",

@@ -152,27 +152,18 @@ float getBayer8x8(int x, int y) {
     return 21.0/64.0;
 }
 
-// PCG PRNG
-uvec3 pcg(uvec3 v) {
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
+#include "shared/hash.glsl"
 
-// Hash function for noise dithering
-float hash(vec2 p) {
-    uvec3 v = pcg(uvec3(
-        uint(p.x >= 0.0 ? p.x * 2.0 : -p.x * 2.0 + 1.0),
-        uint(p.y >= 0.0 ? p.y * 2.0 : -p.y * 2.0 + 1.0),
-        0u
-    ));
-    return float(v.x) / float(0xffffffffu);
+// Noise-dither hash: integer lattice cell plus the time offset folded in
+// as exact f32 bits, so WebGL2 and WebGPU agree bit-for-bit; the fold
+// keeps negative cells unique.
+float hash(ivec2 cell, uint phaseBits) {
+    uvec3 folded = uvec3(
+        uint(cell.x >= 0 ? cell.x * 2 : -cell.x * 2 + 1),
+        uint(cell.y >= 0 ? cell.y * 2 : -cell.y * 2 + 1),
+        phaseBits
+    );
+    return float(nm_pcg3d(folded).x) / float(0xffffffffu);
 }
 
 // Dot pattern dithering
@@ -222,8 +213,9 @@ float getDitherThreshold(vec2 pixelCoord, int type, float scale) {
         // Crosshatch pattern with 8-pixel base
         return crosshatchPattern(pixelCoord, 1.0 / (8.0 * scale));
     } else if (type == DITHER_NOISE) {
-        // Noise pattern: scale determines block size
-        return hash(scaledCoord + time * 0.001);
+        // Noise pattern: scale determines block size; the time offset is
+        // folded into the hash as exact f32 bits
+        return hash(ivec2(scaledCoord), floatBitsToUint(time * 0.001));
     }
     
     return 0.5;
@@ -493,7 +485,7 @@ float fsScale() {
 // Lanes 0..FS_ERR_W-1 seed the incoming error row; higher lanes seed each
 // scan row's right-flowing error.
 vec3 fsSeedNoise(ivec2 blockOrigin, int lane) {
-    uvec3 v = pcg(uvec3(uint(blockOrigin.x + 1), uint(blockOrigin.y + 1), uint(lane + 1)));
+    uvec3 v = nm_pcg3d(uvec3(uint(blockOrigin.x + 1), uint(blockOrigin.y + 1), uint(lane + 1)));
     return vec3(v) / float(0xffffffffu) - 0.5;
 }
 
@@ -512,7 +504,7 @@ vec3 errorDiffusion(vec2 globalCoord, float cellSize, ivec2 texSize) {
     int ly = cell.y - blockOrigin.y;
 
     // Per-block scan-start jitter
-    uvec3 jitterHash = pcg(uvec3(uint(blockOrigin.x + 1), uint(blockOrigin.y + 1), 0x517cc1b7u));
+    uvec3 jitterHash = nm_pcg3d(uvec3(uint(blockOrigin.x + 1), uint(blockOrigin.y + 1), 0x517cc1b7u));
     int apronX = FS_APRON_MIN + int(jitterHash.x % uint(FS_APRON_MAX - FS_APRON_MIN + 1));
     int apronY = FS_APRON_MIN + int(jitterHash.y % uint(FS_APRON_MAX - FS_APRON_MIN + 1));
 

@@ -25,6 +25,8 @@
 precision highp float;
 #endif
 
+#include "shared/hash.glsl"
+
 uniform sampler2D inputTex;
 uniform vec2 resolution;
 uniform vec2 tileOffset;
@@ -37,11 +39,15 @@ uniform vec3 paperColor;
 
 out vec4 fragColor;
 
-// hash - hash / jitter.
-float hash12(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+// hash - PCG3D over the integer lattice cell, so WebGL2 and WebGPU
+// agree bit-for-bit; the fold keeps negative cells unique.
+float hash12(ivec2 cell) {
+    uvec3 folded = uvec3(
+        uint(cell.x >= 0 ? cell.x * 2 : -cell.x * 2 + 1),
+        uint(cell.y >= 0 ? cell.y * 2 : -cell.y * 2 + 1),
+        0u
+    );
+    return nm_hash_to_unorm(nm_pcg3d(folded).x);
 }
 
 // luminance - luminance.
@@ -54,8 +60,8 @@ float vnoise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
-               mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+    return mix(mix(hash12(ivec2(i)), hash12(ivec2(i) + ivec2(1, 0)), u.x),
+               mix(hash12(ivec2(i) + ivec2(0, 1)), hash12(ivec2(i) + ivec2(1, 1)), u.x), u.y);
 }
 
 float fbm(vec2 p) {
@@ -112,6 +118,15 @@ float dirAngle(int d) {
 // pixels of near-constant value along the stroke axis (1/stretchAmt
 // frequency), near-full-pixel frequency (0.9) across it, so each "fiber"
 // reads as a thin, direction-aligned stroke rather than a blob.
+// Tone band gate - explicit smoothstep sequence so WebGL2 and WebGPU agree
+// bit-for-bit: the divide, the squared ramp and the 3-2x weight are kept as
+// separate correctly-rounded steps (a clamp barrier blocks fma contraction).
+float hatchBand(float lo, float hi, float x) {
+    float g = clamp((x - lo) / (hi - lo), 0.0, 1.0);
+    float w = clamp(3.0 - 2.0 * g, 0.0, 3.0);
+    return g * g * w;
+}
+
 float strokeField(vec2 gc, float angleDeg, float stretchAmt) {
     vec2 p = rotate2D(gc, angleDeg) * vec2(1.0 / stretchAmt, 0.9);
     return vnoise(p);
@@ -193,10 +208,10 @@ void main() {
     // darkening).
     float s45a = strokeField(gc, theta + 45.0, stretchAmt);
     float s45b = strokeField(gc, theta - 45.0, stretchAmt);
-    float band1 = 1.0 - smoothstep(0.65, 0.85, t);
-    float band2 = 1.0 - smoothstep(0.35, 0.55, t);
-    float band3 = 1.0 - smoothstep(0.05, 0.25, t);
-    float darkGain = mix(0.25, 1.0, pressure / 100.0);
+    float band1 = 1.0 - hatchBand(0.65, 0.85, t);
+    float band2 = 1.0 - hatchBand(0.35, 0.55, t);
+    float band3 = 1.0 - hatchBand(0.05, 0.25, t);
+    float darkGain = 0.25 + clamp(0.75 * (pressure / 100.0), 0.0, 1.0);
     float f0 = 1.0 - band1 * darkGain * (1.0 - s);
     float f1 = 1.0 - band2 * darkGain * (1.0 - s45a);
     float f2 = 1.0 - band3 * darkGain * (1.0 - s45b);

@@ -40,6 +40,8 @@
  * spinBlur's centerY fix for the pattern).
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     size: f32,
     depth: f32,
@@ -61,10 +63,15 @@ const SHADE_RIGHT: f32 = 0.580144;
 
 const EPS: f32 = 1e-4;
 
-fn hash12(p: vec2<f32>) -> f32 {
-    var p3 = fract(vec3<f32>(p.xyx) * 0.1031);
-    p3 = p3 + dot(p3, p3.yzx + vec3<f32>(33.33));
-    return fract((p3.x + p3.y) * p3.z);
+// Cell-height hash: PCG3D over the integer cell index, so WebGL2 and
+// WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+fn hash12(cell: vec2<i32>) -> f32 {
+    let folded = vec3<u32>(
+        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
+        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        0u
+    );
+    return f32(nm_pcg3d(folded).x) / f32(0xffffffffu);
 }
 
 fn lum(c: vec3<f32>) -> f32 {
@@ -104,7 +111,7 @@ fn cellHeight(cellC: vec2<f32>, cellIdxF: vec2<f32>, texSize: vec2<f32>) -> f32 
         // positions are content-Y-up in this runtime (see header), so
         // the center-anchored cell indices are already identical
         // cross-backend for the same visual cell.
-        return hash12(cellIdxF);
+        return hash12(vec2<i32>(cellIdxF));
     }
     return lum(cellAvgColor3x3(cellC, texSize).rgb);
 }

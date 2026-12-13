@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Dither",
     "namespace": "filter",
     "func": "dither",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Ordered dithering with classic patterns and palettes",
     "tags": [
         "color",

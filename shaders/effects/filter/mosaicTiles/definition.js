@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Mosaic Tiles",
     "namespace": "filter",
     "func": "mosaicTiles",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Wavy grouted ceramic tiles with beveled relief, or pixelized squares sampled from randomly offset sources with gap fill (Mosaic Tiles, Tiles)",
     "tags": [
         "pixel",

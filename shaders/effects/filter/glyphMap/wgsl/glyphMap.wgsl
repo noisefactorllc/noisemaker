@@ -4,6 +4,8 @@
  * ordered by density. Each cell maps input brightness to a glyph.
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     cellSize: i32,
     seed: i32,
@@ -20,27 +22,16 @@ struct Uniforms {
 
 const GLYPH_COUNT: i32 = 16;
 
-// PCG PRNG
-fn pcg(seed: vec3<u32>) -> vec3<u32> {
-    var v = seed * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
-}
-
-// Hash for glyph variant selection per cell
-fn hash(p: vec2<f32>) -> f32 {
-    let v = pcg(vec3<u32>(
-        u32(select(-p.x * 2.0 + 1.0, p.x * 2.0, p.x >= 0.0)),
-        u32(select(-p.y * 2.0 + 1.0, p.y * 2.0, p.y >= 0.0)),
-        0u
-    ));
-    return f32(v.x) / f32(0xffffffffu);
+// Glyph variant hash per cell: PCG3D over the integer cell index and
+// seed, so WebGL2 and WebGPU agree bit-for-bit; the fold keeps negative
+// cells unique.
+fn hash(cell: vec2<i32>, seedValue: i32) -> f32 {
+    let folded = vec3<u32>(
+        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
+        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        select(u32(-seedValue) * 2u + 1u, u32(seedValue) * 2u, seedValue >= 0)
+    );
+    return f32(nm_pcg3d(folded).x) / f32(0xffffffffu);
 }
 
 // Get one row (5 bits) of a glyph bitmap
@@ -204,7 +195,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     glyphIdx = clamp(glyphIdx, 0, GLYPH_COUNT - 1);
 
     // Use seed to rotate/shift glyph selection for variety
-    let cellHash = hash(cellIndex + f32(uniforms.seed) * 0.37);
+    let cellHash = hash(vec2<i32>(cellIndex), uniforms.seed);
     let variant = i32(floor(cellHash * 3.0));
 
     if (variant == 2 && glyphIdx > 1) {

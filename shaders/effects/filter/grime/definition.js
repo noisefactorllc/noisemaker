@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Grime",
     "namespace": "filter",
     "func": "grime",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Grunge/grime texture overlay",
     "tags": [
         "noise"

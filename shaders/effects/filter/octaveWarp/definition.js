@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Octave Warp",
     "namespace": "filter",
     "func": "octaveWarp",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Per-octave noise warp distortion",
     "tags": [
         "distort"

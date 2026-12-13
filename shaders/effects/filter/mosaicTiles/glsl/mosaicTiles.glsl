@@ -71,17 +71,26 @@ uniform int seed;
 
 out vec4 fragColor;
 
-// hash - hash / jitter.
-float hash12(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+#include "shared/hash.glsl"
+
+// hash - PCG3D over the integer lattice cell and seed, so WebGL2 and
+// WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+float hash12(ivec2 cell) {
+    uvec3 folded = uvec3(
+        uint(cell.x >= 0 ? cell.x * 2 : -cell.x * 2 + 1),
+        uint(cell.y >= 0 ? cell.y * 2 : -cell.y * 2 + 1),
+        0u
+    );
+    return float(nm_pcg3d(folded).x) / float(0xffffffffu);
 }
 
-vec2 hash22(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.xx + p3.yz) * p3.zy);
+vec2 hash22(ivec2 cell) {
+    uvec3 folded = uvec3(
+        uint(cell.x >= 0 ? cell.x * 2 : -cell.x * 2 + 1),
+        uint(cell.y >= 0 ? cell.y * 2 : -cell.y * 2 + 1),
+        0u
+    );
+    return vec2(nm_pcg3d(folded).xy) / float(0xffffffffu);
 }
 
 // value noise - value noise (fBm not needed here).
@@ -89,8 +98,8 @@ float vnoise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
-               mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+    return mix(mix(hash12(ivec2(i)), hash12(ivec2(i) + ivec2(1, 0)), u.x),
+               mix(hash12(ivec2(i) + ivec2(0, 1)), hash12(ivec2(i) + ivec2(1, 1)), u.x), u.y);
 }
 
 // Directional relief shading from height.
@@ -212,7 +221,7 @@ void main() {
 
     // x2.0 expands the hash's +/-0.5 span to +/-1.0 so offsetPx spans
     // the full +/-maxOffset% of tileSize.
-    vec2 offsetPx = (hash22(cellId + seedF * 101.7) - 0.5) * 2.0 * (maxOffset / 100.0) * tileSize;
+    vec2 offsetPx = (hash22(ivec2(cellId) + ivec2(seed * 101, seed * 137)) - 0.5) * 2.0 * (maxOffset / 100.0) * tileSize;
     vec2 cellCenterGc = (cellId + vec2(0.5)) * tileSize;
     vec2 shiftedGc = cellCenterGc + offsetPx;
     vec2 shiftedUV = clamp((shiftedGc - tileOffset) / resolution, 0.0, 1.0);

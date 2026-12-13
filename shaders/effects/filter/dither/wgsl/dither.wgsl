@@ -3,6 +3,8 @@
  * Applies various dithering patterns and color palettes for retro aesthetics
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     ditherType: i32,
     palette: i32,
@@ -85,27 +87,16 @@ fn getBayer8x8(x: i32, y: i32) -> f32 {
     return bayer8[ym * 8 + xm];
 }
 
-// PCG PRNG
-fn pcg(seed: vec3<u32>) -> vec3<u32> {
-    var v = seed * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
-}
-
-// Hash function for noise dithering
-fn hash(p: vec2<f32>) -> f32 {
-    let v = pcg(vec3<u32>(
-        u32(select(-p.x * 2.0 + 1.0, p.x * 2.0, p.x >= 0.0)),
-        u32(select(-p.y * 2.0 + 1.0, p.y * 2.0, p.y >= 0.0)),
-        0u
-    ));
-    return f32(v.x) / f32(0xffffffffu);
+// Noise-dither hash: integer lattice cell plus the time offset folded in
+// as exact f32 bits, so WebGL2 and WebGPU agree bit-for-bit; the fold
+// keeps negative cells unique.
+fn hash(cell: vec2<i32>, phaseBits: u32) -> f32 {
+    let folded = vec3<u32>(
+        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
+        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        phaseBits
+    );
+    return f32(nm_pcg3d(folded).x) / f32(0xffffffffu);
 }
 
 // Dot pattern dithering
@@ -154,8 +145,9 @@ fn getDitherThreshold(pixelCoord: vec2<f32>, ditherType: i32, scale: f32, time: 
         // Crosshatch pattern with 8-pixel base
         return crosshatchPattern(pixelCoord, 1.0 / (8.0 * scale));
     } else if (ditherType == DITHER_NOISE) {
-        // Noise pattern: scale determines block size
-        return hash(scaledCoord + time * 0.001);
+        // Noise pattern: scale determines block size; the time offset is
+        // folded into the hash as exact f32 bits
+        return hash(vec2<i32>(scaledCoord), bitcast<u32>(time * 0.001));
     }
     
     return 0.5;
@@ -411,7 +403,7 @@ fn fsScale(paletteType: i32, levels: f32) -> f32 {
 // Lanes 0..FS_ERR_W-1 seed the incoming error row; higher lanes seed each
 // scan row's right-flowing error.
 fn fsSeedNoise(blockOrigin: vec2<i32>, lane: i32) -> vec3<f32> {
-    let v = pcg(vec3<u32>(u32(blockOrigin.x + 1), u32(blockOrigin.y + 1), u32(lane + 1)));
+    let v = nm_pcg3d(vec3<u32>(u32(blockOrigin.x + 1), u32(blockOrigin.y + 1), u32(lane + 1)));
     return vec3<f32>(v) / f32(0xffffffffu) - 0.5;
 }
 
@@ -432,7 +424,7 @@ fn errorDiffusion(pixelCoord: vec2<f32>, fragCoord: vec2<f32>, cellSize: f32, pa
     let ly = cell.y - blockOrigin.y;
 
     // Per-block scan-start jitter
-    let jitterHash = pcg(vec3<u32>(u32(blockOrigin.x + 1), u32(blockOrigin.y + 1), 0x517cc1b7u));
+    let jitterHash = nm_pcg3d(vec3<u32>(u32(blockOrigin.x + 1), u32(blockOrigin.y + 1), 0x517cc1b7u));
     let apronX = FS_APRON_MIN + i32(jitterHash.x % u32(FS_APRON_MAX - FS_APRON_MIN + 1));
     let apronY = FS_APRON_MIN + i32(jitterHash.y % u32(FS_APRON_MAX - FS_APRON_MIN + 1));
 

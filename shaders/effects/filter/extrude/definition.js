@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Extrude",
     "namespace": "filter",
     "func": "extrude",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Break the image into 3D blocks or pyramids projecting toward the viewer (Extrude)",
     "tags": [
         "distort",

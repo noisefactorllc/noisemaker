@@ -30,6 +30,8 @@
  * recomputed byte offsets, so removal is safe.
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     tileSize: f32,
     groutWidth: f32,
@@ -45,17 +47,24 @@ struct Uniforms {
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> uniforms: Uniforms;
 
-// hash - hash / jitter.
-fn hash12(p: vec2<f32>) -> f32 {
-    var p3 = fract(vec3<f32>(p.xyx) * 0.1031);
-    p3 = p3 + dot(p3, p3.yzx + vec3<f32>(33.33));
-    return fract((p3.x + p3.y) * p3.z);
+// hash - PCG3D over the integer lattice cell and seed, so WebGL2 and
+// WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+fn hash12(cell: vec2<i32>) -> f32 {
+    let folded = vec3<u32>(
+        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
+        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        0u
+    );
+    return f32(nm_pcg3d(folded).x) / f32(0xffffffffu);
 }
 
-fn hash22(p: vec2<f32>) -> vec2<f32> {
-    var p3 = fract(vec3<f32>(p.xyx) * vec3<f32>(0.1031, 0.1030, 0.0973));
-    p3 = p3 + dot(p3, p3.yzx + vec3<f32>(33.33));
-    return fract((p3.xx + p3.yz) * p3.zy);
+fn hash22(cell: vec2<i32>) -> vec2<f32> {
+    let folded = vec3<u32>(
+        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
+        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        0u
+    );
+    return vec2<f32>(nm_pcg3d(folded).xy) / f32(0xffffffffu);
 }
 
 // value noise - value noise (fBm not needed here).
@@ -63,8 +72,8 @@ fn vnoise(p: vec2<f32>) -> f32 {
     let i = floor(p);
     let f = fract(p);
     let u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash12(i), hash12(i + vec2<f32>(1.0, 0.0)), u.x),
-               mix(hash12(i + vec2<f32>(0.0, 1.0)), hash12(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
+    return mix(mix(hash12(vec2<i32>(i)), hash12(vec2<i32>(i) + vec2<i32>(1, 0)), u.x),
+               mix(hash12(vec2<i32>(i) + vec2<i32>(0, 1)), hash12(vec2<i32>(i) + vec2<i32>(1, 1)), u.x), u.y);
 }
 
 // Directional relief shading from height.
@@ -161,7 +170,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 
         // x2.0 expands the hash's +/-0.5 span to +/-1.0 so offsetPx spans
         // the full +/-maxOffset% of tileSize.
-        let offsetPx = (hash22(cellId + seedF * 101.7) - 0.5) * 2.0 * (uniforms.maxOffset / 100.0) * uniforms.tileSize;
+        let offsetPx = (hash22(vec2<i32>(cellId) + vec2<i32>(uniforms.seed * 101, uniforms.seed * 137)) - 0.5) * 2.0 * (uniforms.maxOffset / 100.0) * uniforms.tileSize;
         let cellCenterGc = (cellId + vec2<f32>(0.5)) * uniforms.tileSize;
         let shiftedGc = cellCenterGc + offsetPx;
         let shiftedUV = clamp((shiftedGc - uniforms.tileOffset) / texSize,

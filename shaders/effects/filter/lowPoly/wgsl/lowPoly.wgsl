@@ -4,6 +4,8 @@
  * fills with input color at seed position. Supports flat and distance modes.
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     scale: f32,
     seed: f32,
@@ -31,34 +33,28 @@ struct Uniforms {
 
 const TAU: f32 = 6.28318530718;
 
-// PCG PRNG - MIT License
-fn pcg(seed: vec3<u32>) -> vec3<u32> {
-    var v = seed * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
+// PCG PRNG: lattice hashes take integer cell indices so WebGL2 and
+// WebGPU agree bit-for-bit; the fold keeps negative cells unique and
+// the seed enters as exact f32 bits.
+fn lattice_fold(v: i32) -> u32 {
+    return select(u32(-v) * 2u + 1u, u32(v) * 2u, v >= 0);
 }
 
-fn hash2(p: vec2<f32>, s: f32) -> vec2<f32> {
-    let v = pcg(vec3<u32>(
-        u32(select(-p.x * 2.0 + 1.0, p.x * 2.0, p.x >= 0.0)),
-        u32(select(-p.y * 2.0 + 1.0, p.y * 2.0, p.y >= 0.0)),
-        u32(select(-s * 2.0 + 1.0, s * 2.0, s >= 0.0)),
-    ));
-    return vec2<f32>(v.xy) / f32(0xffffffffu);
+fn hash2(cell: vec2<i32>, seedBits: u32) -> vec2<f32> {
+    let folded = vec3<u32>(
+        lattice_fold(cell.x),
+        lattice_fold(cell.y),
+        seedBits,
+    );
+    return vec2<f32>(nm_pcg3d(folded).xy) / f32(0xffffffffu);
 }
 
 fn lowPolySite(siteCell: vec2<i32>, n: f32, s: f32, spd: f32) -> vec2<f32> {
     let siteCellF = vec2<f32>(siteCell);
-    var offset = hash2(siteCellF, s);
+    var offset = hash2(siteCell, bitcast<u32>(s));
 
     if (spd > 0.0) {
-        let animRand = hash2(siteCellF, s + 100.0);
+        let animRand = hash2(siteCell, bitcast<u32>(s + 100.0));
         let angle = uniforms.time * TAU + animRand.x * TAU;
         let radius = animRand.y * spd;
         offset = clamp(offset + vec2<f32>(cos(angle), sin(angle)) * radius, vec2<f32>(0.0), vec2<f32>(1.0));
@@ -99,9 +95,9 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             // primary nearest-site search retains its original per-pixel FP
             // result; lowPolySite() is reused by the border pass below.
             let neighborF = vec2<f32>(neighbor);
-            var offset = hash2(neighborF, s);
+            var offset = hash2(neighbor, bitcast<u32>(s));
             if (spd > 0.0) {
-                let animRand = hash2(neighborF, s + 100.0);
+                let animRand = hash2(neighbor, bitcast<u32>(s + 100.0));
                 let angle = uniforms.time * TAU + animRand.x * TAU;
                 let radius = animRand.y * spd;
                 offset = clamp(offset + vec2<f32>(cos(angle), sin(angle)) * radius, vec2<f32>(0.0), vec2<f32>(1.0));

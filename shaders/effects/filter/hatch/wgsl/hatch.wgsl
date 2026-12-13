@@ -22,6 +22,8 @@
  * need no separate floored-mod wrap.
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     strokeLength: f32,
     direction: i32,
@@ -36,11 +38,15 @@ struct Uniforms {
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> uniforms: Uniforms;
 
-// hash - hash / jitter.
-fn hash12(p: vec2<f32>) -> f32 {
-    var p3 = fract(vec3<f32>(p.xyx) * 0.1031);
-    p3 = p3 + dot(p3, p3.yzx + vec3<f32>(33.33));
-    return fract((p3.x + p3.y) * p3.z);
+// hash - PCG3D over the integer lattice cell, so WebGL2 and WebGPU
+// agree bit-for-bit; the fold keeps negative cells unique.
+fn hash12(cell: vec2<i32>) -> f32 {
+    let folded = vec3<u32>(
+        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
+        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        0u
+    );
+    return nm_hash_to_unorm(nm_pcg3d(folded).x);
 }
 
 // luminance - luminance.
@@ -53,8 +59,8 @@ fn vnoise(p: vec2<f32>) -> f32 {
     let i = floor(p);
     let f = fract(p);
     let u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash12(i), hash12(i + vec2<f32>(1.0, 0.0)), u.x),
-               mix(hash12(i + vec2<f32>(0.0, 1.0)), hash12(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
+    return mix(mix(hash12(vec2<i32>(i)), hash12(vec2<i32>(i) + vec2<i32>(1, 0)), u.x),
+               mix(hash12(vec2<i32>(i) + vec2<i32>(0, 1)), hash12(vec2<i32>(i) + vec2<i32>(1, 1)), u.x), u.y);
 }
 
 fn fbm(p_in: vec2<f32>) -> f32 {
@@ -110,6 +116,15 @@ fn dirAngle(d: i32) -> f32 {
 
 // Shared stroke field: elongated value noise along angleDeg. See
 // hatch.glsl's strokeField for the frequency rationale.
+// Tone band gate - explicit smoothstep sequence so WebGL2 and WebGPU agree
+// bit-for-bit: the divide, the squared ramp and the 3-2x weight are kept as
+// separate correctly-rounded steps (a clamp barrier blocks fma contraction).
+fn hatchBand(lo: f32, hi: f32, x: f32) -> f32 {
+    let g = clamp((x - lo) / (hi - lo), 0.0, 1.0);
+    let w = clamp(3.0 - 2.0 * g, 0.0, 3.0);
+    return g * g * w;
+}
+
 fn strokeField(gc: vec2<f32>, angleDeg: f32, stretchAmt: f32) -> f32 {
     let p = rotate2D(gc, angleDeg) * vec2<f32>(1.0 / stretchAmt, 0.9);
     return vnoise(p);
@@ -163,10 +178,10 @@ fn hatchColor(gc: vec2<f32>, uv: vec2<f32>, src: vec3<f32>, theta: f32, stretchA
         // Crosshatch (color-preserving).
         let s45a = strokeField(gc, theta + 45.0, stretchAmt);
         let s45b = strokeField(gc, theta - 45.0, stretchAmt);
-        let band1 = 1.0 - smoothstep(0.65, 0.85, t);
-        let band2 = 1.0 - smoothstep(0.35, 0.55, t);
-        let band3 = 1.0 - smoothstep(0.05, 0.25, t);
-        let darkGain = mix(0.25, 1.0, uniforms.pressure / 100.0);
+        let band1 = 1.0 - hatchBand(0.65, 0.85, t);
+        let band2 = 1.0 - hatchBand(0.35, 0.55, t);
+        let band3 = 1.0 - hatchBand(0.05, 0.25, t);
+        let darkGain = 0.25 + clamp(0.75 * (uniforms.pressure / 100.0), 0.0, 1.0);
         let f0 = 1.0 - band1 * darkGain * (1.0 - s);
         let f1 = 1.0 - band2 * darkGain * (1.0 - s45a);
         let f2 = 1.0 - band3 * darkGain * (1.0 - s45b);

@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Low Poly",
     "namespace": "filter",
     "func": "lowPoly",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Low-polygon style render using Voronoi cells",
     "tags": [
         "geometric",
