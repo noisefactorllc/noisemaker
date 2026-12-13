@@ -3,6 +3,8 @@
 precision highp float;
 precision highp int;
 
+#include "shared/hash.glsl"
+
 // Wobble effect - offsets the entire frame using noise-driven jitter
 
 uniform sampler2D inputTex;
@@ -18,41 +20,30 @@ const float TAU = 6.28318530717959;
 const vec3 X_NOISE_SEED = vec3(17.0, 29.0, 11.0);
 const vec3 Y_NOISE_SEED = vec3(41.0, 23.0, 7.0);
 
-// PCG PRNG
-uvec3 pcg(uvec3 v) {
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
-
-float hash31(vec3 p) {
-    uvec3 seed = uvec3(
-        uint(p.x >= 0.0 ? p.x * 2.0 : -p.x * 2.0 + 1.0),
-        uint(p.y >= 0.0 ? p.y * 2.0 : -p.y * 2.0 + 1.0),
-        uint(p.z >= 0.0 ? p.z * 2.0 : -p.z * 2.0 + 1.0)
+// Lattice hash: PCG3D over the integer corner, so WebGL2 and WebGPU agree
+// bit-for-bit; the fold keeps negative corners unique.
+float hash31(ivec3 cell) {
+    uvec3 folded = uvec3(
+        uint(cell.x >= 0 ? cell.x * 2 : -cell.x * 2 + 1),
+        uint(cell.y >= 0 ? cell.y * 2 : -cell.y * 2 + 1),
+        uint(cell.z >= 0 ? cell.z * 2 : -cell.z * 2 + 1)
     );
-    return float(pcg(seed).x) / float(0xffffffffu);
+    return float(nm_pcg3d(folded).x) / float(0xffffffffu);
 }
 
 float noise3d(vec3 p) {
-    vec3 i = floor(p);
+    ivec3 i = ivec3(floor(p));
     vec3 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
 
     float n000 = hash31(i);
-    float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
-    float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
-    float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
-    float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
-    float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
-    float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
-    float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
+    float n100 = hash31(i + ivec3(1, 0, 0));
+    float n010 = hash31(i + ivec3(0, 1, 0));
+    float n110 = hash31(i + ivec3(1, 1, 0));
+    float n001 = hash31(i + ivec3(0, 0, 1));
+    float n101 = hash31(i + ivec3(1, 0, 1));
+    float n011 = hash31(i + ivec3(0, 1, 1));
+    float n111 = hash31(i + ivec3(1, 1, 1));
 
     float x0 = mix(n000, n100, f.x);
     float x1 = mix(n010, n110, f.x);
@@ -65,7 +56,7 @@ float noise3d(vec3 p) {
     return mix(y0, y1, f.z);
 }
 
-float simplexRandom(float t, float spd, vec3 seed) {
+float simplexValue(float t, float spd, vec3 seed) {
     float angle = t * TAU;
     // Include speed in the noise coordinates so output varies with speed even at time=0
     float z = cos(angle) * spd + seed.x + spd * 0.317;
@@ -91,8 +82,8 @@ void main() {
     float r = max(range, 0.0);
 
     // Compute jitter offsets - speed affects both the noise input and output scale
-    float xRandom = simplexRandom(time + speed * 0.1, spd, X_NOISE_SEED);
-    float yRandom = simplexRandom(time + speed * 0.1, spd, Y_NOISE_SEED);
+    float xRandom = simplexValue(time + speed * 0.1, spd, X_NOISE_SEED);
+    float yRandom = simplexValue(time + speed * 0.1, spd, Y_NOISE_SEED);
 
     // Scale offset by range - controls displacement amount
     float offsetScale = r * (0.01 + speed * 0.02);

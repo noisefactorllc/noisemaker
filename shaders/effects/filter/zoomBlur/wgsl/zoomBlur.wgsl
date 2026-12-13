@@ -3,6 +3,8 @@
  * Creates a radial blur emanating from the center
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     strength: f32,
     _pad1: f32,
@@ -16,21 +18,11 @@ struct Uniforms {
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> uniforms: Uniforms;
 
-// PCG PRNG
-fn pcg(v_in: vec3<u32>) -> vec3<u32> {
-    var v = v_in * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
-
-fn prng(p: vec3<f32>) -> vec3<f32> {
-    return vec3<f32>(pcg(vec3<u32>(p))) / f32(0xffffffffu);
+// Sample-offset hash: PCG3D over the fixed integer seed triple, so WebGL2
+// and WebGPU agree bit-for-bit.
+fn sample_offset() -> f32 {
+    let r = nm_pcg3d(vec3<u32>(12u, 78u, 151u));
+    return f32(r.x) / f32(0xffffffffu);
 }
 
 @fragment
@@ -46,7 +38,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let toCenter = globalUV - 0.5;
     
     // Randomize the lookup values to hide the fixed number of samples
-    let offset = prng(vec3<f32>(12.9898, 78.233, 151.7182)).x;
+    let offset = sample_offset();
     
     for (var t = 0.0; t <= 40.0; t = t + 1.0) {
         let percent = (t + offset) / 40.0;

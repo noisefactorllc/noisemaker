@@ -2,6 +2,8 @@
  * Perlin noise-based warp distortion
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     strength: f32,
     scale: f32,
@@ -21,24 +23,16 @@ struct Uniforms {
 
 const TAU: f32 = 6.28318530718;
 
-fn pcg(v_in: vec3<u32>) -> vec3<u32> {
-    var v = v_in * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
+// Cell-gradient hash: PCG3D over the integer lattice cell, so WebGL2 and
+// WebGPU agree bit-for-bit; the fold keeps negative cells unique, and the
+// constant third lane keeps the per-axis gradient lanes independent.
+fn lattice_fold(v: i32) -> u32 {
+    return select(u32(-v) * 2u + 1u, u32(v) * 2u, v >= 0);
 }
 
-fn prng(p_in: vec3<f32>) -> vec3<f32> {
-    var p = p_in;
-    p.x = select(-p.x * 2.0 + 1.0, p.x * 2.0, p.x >= 0.0);
-    p.y = select(-p.y * 2.0 + 1.0, p.y * 2.0, p.y >= 0.0);
-    p.z = select(-p.z * 2.0 + 1.0, p.z * 2.0, p.z >= 0.0);
-    return vec3<f32>(pcg(vec3<u32>(p))) / f32(0xffffffff);
+fn cell_gradient_random(cell: vec2<i32>) -> f32 {
+    let r = nm_pcg3d(vec3<u32>(lattice_fold(cell.x), lattice_fold(cell.y), 2u));
+    return f32(r.x) / f32(0xffffffffu);
 }
 
 fn smootherstep(x: f32) -> f32 {
@@ -49,24 +43,24 @@ fn smoothlerp(x: f32, a: f32, b: f32) -> f32 {
     return a + smootherstep(x) * (b - a);
 }
 
-fn grid(st: vec2<f32>, cell: vec2<f32>, t: f32) -> f32 {
-    var angle = prng(vec3<f32>(cell, 1.0)).r * TAU;
+fn grid(st: vec2<f32>, cell: vec2<i32>, t: f32) -> f32 {
+    var angle = cell_gradient_random(cell) * TAU;
     angle = angle + t * TAU * f32(uniforms.speed);
     let gradient = vec2<f32>(cos(angle), sin(angle));
-    let dist = st - cell;
+    let dist = st - vec2<f32>(cell);
     return dot(gradient, dist);
 }
 
 fn perlinNoise(st_in: vec2<f32>, noiseScale: vec2<f32>, t: f32) -> f32 {
     let st = st_in * noiseScale;
-    let cell = floor(st);
+    let cell = vec2<i32>(floor(st));
     let tl = grid(st, cell, t);
-    let tr = grid(st, vec2<f32>(cell.x + 1.0, cell.y), t);
-    let bl = grid(st, vec2<f32>(cell.x, cell.y + 1.0), t);
-    let br = grid(st, cell + 1.0, t);
-    let upper = smoothlerp(st.x - cell.x, tl, tr);
-    let lower = smoothlerp(st.x - cell.x, bl, br);
-    let val = smoothlerp(st.y - cell.y, upper, lower);
+    let tr = grid(st, cell + vec2<i32>(1, 0), t);
+    let bl = grid(st, cell + vec2<i32>(0, 1), t);
+    let br = grid(st, cell + vec2<i32>(1, 1), t);
+    let upper = smoothlerp(st.x - f32(cell.x), tl, tr);
+    let lower = smoothlerp(st.x - f32(cell.x), bl, br);
+    let val = smoothlerp(st.y - f32(cell.y), upper, lower);
     return val * 0.5 + 0.5;
 }
 

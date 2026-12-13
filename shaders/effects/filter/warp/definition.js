@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Warp",
     "namespace": "filter",
     "func": "warp",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Perlin noise-based warp distortion",
     "tags": [
         "distort"

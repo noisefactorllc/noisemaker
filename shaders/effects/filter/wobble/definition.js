@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Wobble",
     "namespace": "filter",
     "func": "wobble",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Wobble animation effect",
     "tags": [
         "transform"

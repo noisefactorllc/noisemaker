@@ -1,5 +1,7 @@
 // Snow effect: blends animated static noise into the source image.
 
+#include "shared/hash.wgsl"
+
 const CHANNEL_COUNT : u32 = 4u;
 const TAU : f32 = 6.283185307179586;
 const TIME_SEED_OFFSETS : vec3<f32> = vec3<f32>(97.0, 57.0, 131.0);
@@ -45,36 +47,31 @@ fn periodic_value(time : f32, value : f32) -> f32 {
     return normalized_sine((time - value) * TAU);
 }
 
-fn snow_fract_vec3(value : vec3<f32>) -> vec3<f32> {
-    return value - floor(value);
-}
-
-fn snow_hash(sample : vec3<f32>) -> f32 {
-    let scaled : vec3<f32> = snow_fract_vec3(sample * 0.1031);
-    let dot_val : f32 = dot(scaled, scaled.yzx + vec3<f32>(33.33));
-    let shifted : vec3<f32> = scaled + dot_val;
-    let combined : f32 = (shifted.x + shifted.y) * shifted.z;
-    let fractional : f32 = combined - floor(combined);
-    return clamp(fractional, 0.0, 1.0);
+// Static-noise hash: PCG3D over the integer global pixel cell with the
+// float phase (the z coordinate) folded in as exact f32 bits, so WebGL2
+// and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+fn snow_hash(cell : vec2<i32>, phase_bits : u32) -> f32 {
+    let folded : vec3<u32> = vec3<u32>(
+        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
+        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        phase_bits
+    );
+    return nm_hash_to_unorm(nm_pcg3d(folded).x);
 }
 
 fn snow_noise(coord : vec2<f32>, time : f32, speed : f32, seed : vec3<f32>) -> f32 {
     let angle : f32 = time * TAU;
     let z_base : f32 = cos(angle) * speed;
-    let base_sample : vec3<f32> = vec3<f32>(coord.x + seed.x, coord.y + seed.y, z_base + seed.z);
-    let base_value : f32 = snow_hash(base_sample);
+    let base_cell : vec2<i32> = vec2<i32>(coord + seed.xy);
+    let base_value : f32 = snow_hash(base_cell, bitcast<u32>(z_base + seed.z));
 
     if (speed == 0.0 || time == 0.0) {
         return base_value;
     }
 
     let time_seed : vec3<f32> = seed + TIME_SEED_OFFSETS;
-    let time_sample : vec3<f32> = vec3<f32>(
-        coord.x + time_seed.x,
-        coord.y + time_seed.y,
-        1.0 + time_seed.z
-    );
-    let time_value : f32 = snow_hash(time_sample);
+    let time_cell : vec2<i32> = vec2<i32>(coord + time_seed.xy);
+    let time_value : f32 = snow_hash(time_cell, bitcast<u32>(1.0 + time_seed.z));
     let scaled_time : f32 = periodic_value(time, time_value) * speed;
     let periodic : f32 = periodic_value(scaled_time, base_value);
     return clamp(periodic, 0.0, 1.0);

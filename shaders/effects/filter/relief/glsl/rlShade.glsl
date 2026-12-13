@@ -50,6 +50,8 @@
 precision highp float;
 #endif
 
+#include "shared/hash.glsl"
+
 // MODE is a compile-time define injected by the runtime (see definition.js
 // `globals.mode.define`). Each mode is a distinct shade+tonemap path; baking
 // MODE lets the compiler drop the two dead arms instead of branching at
@@ -73,10 +75,15 @@ out vec4 fragColor;
 
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
-float hash12(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+// Grain hash: PCG3D over the integer global pixel cell, so WebGL2 and
+// WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+float hash12(ivec2 cell) {
+    uvec3 folded = uvec3(
+        uint(cell.x >= 0 ? cell.x * 2 : -cell.x * 2 + 1),
+        uint(cell.y >= 0 ? cell.y * 2 : -cell.y * 2 + 1),
+        0u
+    );
+    return nm_hash_to_unorm(nm_pcg3d(folded).x);
 }
 
 float reliefShade(float hC, float hR, float hT, float strength, float lightAngleDeg) {
@@ -132,7 +139,7 @@ void main() {
     vec3 sheetOut = mix(sheet, beveled, edge);
 
     vec2 globalCoord = gl_FragCoord.xy + tileOffset;
-    float grain = (hash12(floor(globalCoord)) - 0.5) * (graininess / 100.0) * 0.15;
+    float grain = (hash12(ivec2(floor(globalCoord))) - 0.5) * (graininess / 100.0) * 0.15;
 
     outColor = clamp(sheetOut + vec3(grain), 0.0, 1.0);
 #endif

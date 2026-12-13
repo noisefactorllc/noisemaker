@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Spin Blur",
     "namespace": "filter",
     "func": "spinBlur",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Rotational blur around a center point (Radial Blur, Spin mode)",
     "tags": [
         "blur",

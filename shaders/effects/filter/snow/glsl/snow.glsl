@@ -3,6 +3,8 @@
 precision highp float;
 precision highp int;
 
+#include "shared/hash.glsl"
+
 // Snow effect: blends animated static noise into the source image.
 
 const uint CHANNEL_COUNT = 4u;
@@ -39,36 +41,31 @@ float periodic_value(float time, float value) {
     return normalized_sine((time - value) * TAU);
 }
 
-vec3 snow_fract_vec3(vec3 value) {
-    return value - floor(value);
-}
-
-float snow_hash(vec3 input_sample) {
-    vec3 scaled = snow_fract_vec3(input_sample * 0.1031);
-    float dot_val = dot(scaled, scaled.yzx + vec3(33.33));
-    vec3 shifted = scaled + dot_val;
-    float combined = (shifted.x + shifted.y) * shifted.z;
-    float fractional = combined - floor(combined);
-    return clamp(fractional, 0.0, 1.0);
+// Static-noise hash: PCG3D over the integer global pixel cell with the
+// float phase (the z coordinate) folded in as exact f32 bits, so WebGL2
+// and WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+float snow_hash(ivec2 cell, uint phase_bits) {
+    uvec3 folded = uvec3(
+        uint(cell.x >= 0 ? cell.x * 2 : -cell.x * 2 + 1),
+        uint(cell.y >= 0 ? cell.y * 2 : -cell.y * 2 + 1),
+        phase_bits
+    );
+    return nm_hash_to_unorm(nm_pcg3d(folded).x);
 }
 
 float snow_noise(vec2 coord, float time, float speed, vec3 seed) {
     float angle = time * TAU;
     float z_base = cos(angle) * speed;
-    vec3 base_sample = vec3(coord.x + seed.x, coord.y + seed.y, z_base + seed.z);
-    float base_value = snow_hash(base_sample);
+    ivec2 base_cell = ivec2(coord + seed.xy);
+    float base_value = snow_hash(base_cell, floatBitsToUint(z_base + seed.z));
 
     if (speed == 0.0 || time == 0.0) {
         return base_value;
     }
 
     vec3 time_seed = seed + TIME_SEED_OFFSETS;
-    vec3 time_sample = vec3(
-        coord.x + time_seed.x,
-        coord.y + time_seed.y,
-        1.0 + time_seed.z
-    );
-    float time_value = snow_hash(time_sample);
+    ivec2 time_cell = ivec2(coord + time_seed.xy);
+    float time_value = snow_hash(time_cell, floatBitsToUint(1.0 + time_seed.z));
     float scaled_time = periodic_value(time, time_value) * speed;
     float periodic = periodic_value(scaled_time, base_value);
     return clamp(periodic, 0.0, 1.0);

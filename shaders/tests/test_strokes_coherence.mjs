@@ -41,7 +41,7 @@ for (const backend of ['glsl', 'wgsl']) {
     assert.match(source, /strokeVariation/, `${backend} run length must vary across a coherent stroke field`)
     assert.doesNotMatch(source, /runBase\s*\*\s*\(0\.5\s*\+\s*hash12\(gc\)\)/,
         `${backend} must not turn every pixel into an independent grain sample`)
-    assert.match(source, /sprayJitter/, `${backend} sprayed jitter must vary continuously across a brush mark`)
+    assert.match(source, /sprayOffset/, `${backend} sprayed jitter must vary continuously across a brush mark`)
     assert.doesNotMatch(source, /strokeKey/,
         `${backend} sprayed jitter must not introduce a second hard rectangular partition`)
     assert.match(source, /MODE\s*==\s*3/,

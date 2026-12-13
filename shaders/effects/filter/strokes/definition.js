@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Strokes",
     "namespace": "filter",
     "func": "strokes",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Directional brush-mark engine with angled, sprayed, dark, sumi-e, and smudge modes",
     "tags": [
         "blur",

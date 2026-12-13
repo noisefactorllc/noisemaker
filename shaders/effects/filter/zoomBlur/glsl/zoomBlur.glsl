@@ -7,6 +7,8 @@
 precision highp float;
 #endif
 
+#include "shared/hash.glsl"
+
 uniform sampler2D inputTex;
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
@@ -14,21 +16,11 @@ uniform float strength;
 
 out vec4 fragColor;
 
-// PCG PRNG
-uvec3 pcg(uvec3 v) {
-    v = v * uint(1664525) + uint(1013904223);
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> uint(16);
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
-
-vec3 prng(vec3 p) {
-    return vec3(pcg(uvec3(p))) / float(uint(0xffffffff));
+// Sample-offset hash: PCG3D over the fixed integer seed triple, so WebGL2
+// and WebGPU agree bit-for-bit.
+float sample_offset() {
+    uvec3 r = nm_pcg3d(uvec3(12u, 78u, 151u));
+    return float(r.x) / float(0xffffffffu);
 }
 
 void main() {
@@ -44,7 +36,7 @@ void main() {
     vec2 toCenter = globalUV - 0.5;
     
     // Randomize the lookup values to hide the fixed number of samples
-    float offset = prng(vec3(12.9898, 78.233, 151.7182)).x;
+    float offset = sample_offset();
     
     for (float t = 0.0; t <= 40.0; t++) {
         float percent = (t + offset) / 40.0;

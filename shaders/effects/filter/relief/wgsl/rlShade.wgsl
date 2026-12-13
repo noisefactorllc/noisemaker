@@ -18,6 +18,8 @@
  * (see definition.js `globals.mode.define`); it is not declared here.
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     detail: f32,
     lightAngle: f32,
@@ -37,10 +39,15 @@ fn lum(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
 }
 
-fn hash12(p: vec2<f32>) -> f32 {
-    var p3 = fract(vec3<f32>(p.xyx) * 0.1031);
-    p3 = p3 + dot(p3, p3.yzx + vec3<f32>(33.33));
-    return fract((p3.x + p3.y) * p3.z);
+// Grain hash: PCG3D over the integer global pixel cell, so WebGL2 and
+// WebGPU agree bit-for-bit; the fold keeps negative cells unique.
+fn hash12(cell: vec2<i32>) -> f32 {
+    let folded = vec3<u32>(
+        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
+        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        0u
+    );
+    return nm_hash_to_unorm(nm_pcg3d(folded).x);
 }
 
 fn reliefShade(hC: f32, hR: f32, hT: f32, strength: f32, lightAngleDeg: f32) -> f32 {
@@ -93,7 +100,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         let sheetOut = mix(sheet, beveled, edge);
 
         let globalCoord = pos.xy + uniforms.tileOffset;
-        let grain = (hash12(floor(globalCoord)) - 0.5) * (uniforms.graininess / 100.0) * 0.15;
+        let grain = (hash12(vec2<i32>(floor(globalCoord))) - 0.5) * (uniforms.graininess / 100.0) * 0.15;
 
         outColor = clamp(sheetOut + vec3<f32>(grain), vec3<f32>(0.0), vec3<f32>(1.0));
     } else {

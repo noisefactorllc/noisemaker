@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Stamp",
     "namespace": "filter",
     "func": "stamp",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Two-tone ink/paper stamp impression from a blurred-luminance threshold, with a torn-edge roughness knob",
     "tags": [
         "blur",

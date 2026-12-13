@@ -21,6 +21,8 @@ struct Uniforms {
     tileOffset: vec2<f32>,
 }
 
+#include "shared/hash.wgsl"
+
 @group(0) @binding(0) var inputSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @group(0) @binding(2) var blurTex: texture_2d<f32>;
@@ -30,18 +32,23 @@ fn lum(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
 }
 
-fn hash12(p: vec2<f32>) -> f32 {
-    var p3 = fract(vec3<f32>(p.xyx) * 0.1031);
-    p3 = p3 + dot(p3, p3.yzx + vec3<f32>(33.33));
-    return fract((p3.x + p3.y) * p3.z);
+// Grain hash: PCG3D over the integer lattice cell, so WebGL2 and WebGPU
+// agree bit-for-bit; the fold keeps negative cells unique.
+fn hash12(cell: vec2<i32>) -> f32 {
+    let folded = vec3<u32>(
+        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
+        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        0u
+    );
+    return nm_hash_to_unorm(nm_pcg3d(folded).x);
 }
 
 fn vnoise(p: vec2<f32>) -> f32 {
-    let i = floor(p);
+    let i = vec2<i32>(floor(p));
     let f = fract(p);
     let u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash12(i), hash12(i + vec2<f32>(1.0, 0.0)), u.x),
-               mix(hash12(i + vec2<f32>(0.0, 1.0)), hash12(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
+    return mix(mix(hash12(i), hash12(i + vec2<i32>(1, 0)), u.x),
+               mix(hash12(i + vec2<i32>(0, 1)), hash12(i + vec2<i32>(1, 1)), u.x), u.y);
 }
 
 fn fbm(p_in: vec2<f32>) -> f32 {

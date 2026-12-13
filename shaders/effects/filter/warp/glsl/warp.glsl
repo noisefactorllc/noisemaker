@@ -7,6 +7,8 @@ precision highp float;
 precision highp int;
 #endif
 
+#include "shared/hash.glsl"
+
 uniform sampler2D inputTex;
 uniform vec2 resolution;
 uniform vec2 tileOffset;
@@ -24,24 +26,16 @@ out vec4 fragColor;
 #define PI 3.14159265359
 #define TAU 6.28318530718
 
-// PCG PRNG
-uvec3 pcg(uvec3 v) {
-    v = v * uint(1664525) + uint(1013904223);
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> uint(16);
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
+// Cell-gradient hash: PCG3D over the integer lattice cell, so WebGL2 and
+// WebGPU agree bit-for-bit; the fold keeps negative cells unique, and the
+// constant third lane keeps the per-axis gradient lanes independent.
+uint lattice_fold(int v) {
+    return uint(v >= 0 ? v * 2 : -v * 2 + 1);
 }
 
-vec3 prng(vec3 p) {
-    // Select per component, like the WGSL select(): a software rasterizer
-    // builds each float ternary as a branch, and loops of them build for minutes.
-    p = mix(-p * 2.0 + 1.0, p * 2.0, greaterThanEqual(p, vec3(0.0)));
-    return vec3(pcg(uvec3(p))) / float(uint(0xffffffff));
+float cell_gradient_random(ivec2 cell) {
+    uvec3 r = nm_pcg3d(uvec3(lattice_fold(cell.x), lattice_fold(cell.y), 2u));
+    return float(r.x) / float(0xffffffffu);
 }
 
 float smootherstep(float x) {
@@ -52,24 +46,24 @@ float smoothlerp(float x, float a, float b) {
     return a + smootherstep(x) * (b - a);
 }
 
-float grid(vec2 st, vec2 cell) {
-    float angle = prng(vec3(cell, 1.0)).r * TAU;
+float grid(vec2 st, ivec2 cell) {
+    float angle = cell_gradient_random(cell) * TAU;
     angle += time * TAU * float(speed);
     vec2 gradient = vec2(cos(angle), sin(angle));
-    vec2 dist = st - cell;
+    vec2 dist = st - vec2(cell);
     return dot(gradient, dist);
 }
 
 float perlinNoise(vec2 st, vec2 noiseScale) {
     st *= noiseScale;
-    vec2 cell = floor(st);
+    ivec2 cell = ivec2(floor(st));
     float tl = grid(st, cell);
-    float tr = grid(st, vec2(cell.x + 1.0, cell.y));
-    float bl = grid(st, vec2(cell.x, cell.y + 1.0));
-    float br = grid(st, cell + 1.0);
-    float upper = smoothlerp(st.x - cell.x, tl, tr);
-    float lower = smoothlerp(st.x - cell.x, bl, br);
-    float val = smoothlerp(st.y - cell.y, upper, lower);
+    float tr = grid(st, cell + ivec2(1, 0));
+    float bl = grid(st, cell + ivec2(0, 1));
+    float br = grid(st, cell + ivec2(1, 1));
+    float upper = smoothlerp(st.x - float(cell.x), tl, tr);
+    float lower = smoothlerp(st.x - float(cell.x), bl, br);
+    float val = smoothlerp(st.y - float(cell.y), upper, lower);
     return val * 0.5 + 0.5;
 }
 

@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Watercolor",
     "namespace": "filter",
     "func": "watercolor",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Simplified color washes with pigment pooling at edges and paper granulation",
     "tags": [
         "blur",

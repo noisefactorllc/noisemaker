@@ -8,6 +8,8 @@
  * half an angular step to hide banding from the fixed tap count.
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     amount: f32,
     centerX: f32,
@@ -22,10 +24,16 @@ struct Uniforms {
 
 const N: i32 = 32;
 
-fn hash12(p: vec2<f32>) -> f32 {
-    var p3 = fract(vec3<f32>(p.xyx) * 0.1031);
-    p3 = p3 + dot(p3, p3.yzx + vec3<f32>(33.33));
-    return fract((p3.x + p3.y) * p3.z);
+// Tap-comb jitter hash: PCG3D over the integer global pixel cell, so
+// WebGL2 and WebGPU agree bit-for-bit; the fold keeps negative cells
+// unique.
+fn hash12(cell: vec2<i32>) -> f32 {
+    let folded = vec3<u32>(
+        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
+        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        0u
+    );
+    return nm_hash_to_unorm(nm_pcg3d(folded).x);
 }
 
 // Rotate uv around center by angle, aspect-corrected exactly as
@@ -62,7 +70,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     // them, continuous across tiles.
     let jitterCoord = vec2<f32>(globalCoord.x,
         abs(globalCoord.y - fullDims.y * 0.5));
-    let jitter = (hash12(jitterCoord) - 0.5) * angularStep;
+    let jitter = (hash12(vec2<i32>(floor(jitterCoord))) - 0.5) * angularStep;
 
     var sum = vec4<f32>(0.0);
     for (var i: i32 = 0; i < N; i++) {

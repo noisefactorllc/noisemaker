@@ -5,6 +5,10 @@ export default new Effect({
     "name": "ZoomBlur",
     "namespace": "filter",
     "func": "zoomBlur",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Radial blur emanating from center",
     "tags": [
         "blur"

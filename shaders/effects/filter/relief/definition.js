@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Relief",
     "namespace": "filter",
     "func": "relief",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "Two-tone ink/paper relief carving: Bas Relief, Plaster, and Note Paper sketch renderings",
     "tags": [
         "blur",

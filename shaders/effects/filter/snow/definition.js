@@ -5,6 +5,10 @@ export default new Effect({
     "name": "Snow",
     "namespace": "filter",
     "func": "snow",
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "description": "TV snow/static noise",
     "tags": [
         "noise"

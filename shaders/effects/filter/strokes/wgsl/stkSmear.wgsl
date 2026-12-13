@@ -17,6 +17,8 @@
  * header for the on-screen-governs note on the two fixed diagonal fields.
  */
 
+#include "shared/hash.wgsl"
+
 struct Uniforms {
     strokeLength: f32,
     balance: f32,
@@ -30,24 +32,40 @@ struct Uniforms {
 
 const MAX_TAPS: i32 = 24;
 
-fn hash12(p: vec2<f32>) -> f32 {
-    var p3 = fract(vec3<f32>(p.xyx) * 0.1031);
-    p3 = p3 + dot(p3, p3.yzx + vec3<f32>(33.33));
-    return fract((p3.x + p3.y) * p3.z);
+// Salted lattice hashes: PCG3D over the integer cell with a per-tap salt
+// folded in as exact f32 bits, so WebGL2 and WebGPU agree bit-for-bit; the
+// fold keeps negative cells unique.
+const SALT_JITTER: f32 = 17.3;
+const SALT_ANGLE: f32 = 29.1;
+const SALT_LENGTH: f32 = 43.7;
+const SALT_WIDTH: f32 = 71.9;
+const SALT_BRISTLE: f32 = 97.3;
+
+fn hash12(cell: vec2<i32>, salt: u32) -> f32 {
+    let folded = vec3<u32>(
+        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
+        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        salt
+    );
+    return nm_hash_to_unorm(nm_pcg3d(folded).x);
 }
 
 fn valueNoise2(p: vec2<f32>) -> f32 {
-    let i = floor(p);
+    let i = vec2<i32>(floor(p));
     let f = fract(p);
     let u = f * f * (vec2<f32>(3.0) - 2.0 * f);
-    return mix(mix(hash12(i), hash12(i + vec2<f32>(1.0, 0.0)), u.x),
-               mix(hash12(i + vec2<f32>(0.0, 1.0)), hash12(i + vec2<f32>(1.0)), u.x), u.y);
+    return mix(mix(hash12(i, 0u), hash12(i + vec2<i32>(1, 0), 0u), u.x),
+               mix(hash12(i + vec2<i32>(0, 1), 0u), hash12(i + vec2<i32>(1, 1), 0u), u.x), u.y);
 }
 
-fn hash22(p: vec2<f32>) -> vec2<f32> {
-    var p3 = fract(vec3<f32>(p.xyx) * vec3<f32>(0.1031, 0.1030, 0.0973));
-    p3 = p3 + dot(p3, p3.yzx + vec3<f32>(33.33));
-    return fract((p3.xx + p3.yz) * p3.zy);
+fn hash22(cell: vec2<i32>, salt: u32) -> vec2<f32> {
+    let folded = vec3<u32>(
+        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
+        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        salt
+    );
+    let hashed = nm_pcg3d(folded);
+    return vec2<f32>(nm_hash_to_unorm(hashed.y), nm_hash_to_unorm(hashed.z));
 }
 
 fn lum(c: vec3<f32>) -> f32 {
@@ -105,22 +123,22 @@ fn brushStrokeField(uv: vec2<f32>, gc: vec2<f32>, dirUnit: vec2<f32>, runBase: f
     for (var cy: i32 = -1; cy <= 1; cy++) {
         for (var cx: i32 = -1; cx <= 1; cx++) {
             let cell = baseCell + vec2<f32>(f32(cx), f32(cy));
-            let jitter = hash22(cell + vec2<f32>(17.3)) - vec2<f32>(0.5);
+            let jitter = hash22(vec2<i32>(cell), bitcast<u32>(SALT_JITTER)) - vec2<f32>(0.5);
             let center = (cell + vec2<f32>(0.5) + jitter * vec2<f32>(0.56, 0.40)) * spacing;
             let delta = oriented - center;
-            let angle = (hash12(cell + vec2<f32>(29.1)) - 0.5) * 0.34;
+            let angle = (hash12(vec2<i32>(cell), bitcast<u32>(SALT_ANGLE)) - 0.5) * 0.34;
             let co = cos(angle);
             let si = sin(angle);
             let local = vec2<f32>(co * delta.x + si * delta.y,
                                   -si * delta.x + co * delta.y);
-            let halfLength = runBase * (0.35 + 0.18 * hash12(cell + vec2<f32>(43.7)));
-            let halfWidth = 1.4 + 1.2 * hash12(cell + vec2<f32>(71.9));
+            let halfLength = runBase * (0.35 + 0.18 * hash12(vec2<i32>(cell), bitcast<u32>(SALT_LENGTH)));
+            let halfWidth = 1.4 + 1.2 * hash12(vec2<i32>(cell), bitcast<u32>(SALT_WIDTH));
             let capsule = length(vec2<f32>(max(abs(local.x) - halfLength, 0.0), local.y)) - halfWidth;
             // Pixel-space analytic AA remains stable when baseCell changes.
             let aa = 1.35;
             let body = 1.0 - smoothstep(-aa, aa, capsule);
             let bristle = 0.78 + 0.22 * (0.5 + 0.5 *
-                sin(local.y * 5.2 + hash12(cell + vec2<f32>(97.3)) * 6.2831853));
+                sin(local.y * 5.2 + hash12(vec2<i32>(cell), bitcast<u32>(SALT_BRISTLE)) * 6.2831853));
             let mark = body * bristle;
             let centerGlobal = dirUnit * center.x + across * center.y;
             let centerUV = uv + (centerGlobal - gc) / vec2<f32>(textureDimensions(inputTex));
@@ -136,7 +154,7 @@ fn brushStrokeField(uv: vec2<f32>, gc: vec2<f32>, dirUnit: vec2<f32>, runBase: f
     return vec4<f32>(pigment, clamp(field, 0.0, 1.0));
 }
 
-fn sprayJitter(gc: vec2<f32>, tap: f32) -> vec2<f32> {
+fn sprayOffset(gc: vec2<f32>, tap: f32) -> vec2<f32> {
     let p = gc / 7.0;
     return vec2<f32>(
         valueNoise2(p + vec2<f32>(tap * 0.73, 7.0)),
@@ -195,8 +213,8 @@ fn smear(uv: vec2<f32>, gc: vec2<f32>, dirUnit: vec2<f32>, L: f32, jitterPx: f32
         var jp = vec2<f32>(0.0);
         var jn = vec2<f32>(0.0);
         if (jitterPx > 0.0) {
-            jp = sprayJitter(gc, fi) * jitterPx;
-            jn = sprayJitter(gc + vec2<f32>(31.7), -fi) * jitterPx;
+            jp = sprayOffset(gc, fi) * jitterPx;
+            jn = sprayOffset(gc + vec2<f32>(31.7), -fi) * jitterPx;
         }
         let sampP = uv + (dirUnit * fi) * px + jp * px;
         let sampN = uv - (dirUnit * fi) * px + jn * px;
