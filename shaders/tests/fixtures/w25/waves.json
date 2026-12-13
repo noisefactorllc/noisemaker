@@ -3356,6 +3356,7 @@
     "filter/zoomBlur",
     "mixer/cellSplit",
     "mixer/focusBlur",
+    "mixer/uvRemap",
     "synth/cell",
     "synth/cellularAutomata",
     "synth/curl",

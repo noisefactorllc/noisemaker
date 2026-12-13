@@ -64,7 +64,9 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     remappedUV = applyWrap(remappedUV, wrap);
 
     var sampleUV = (remappedUV * fullResolution - tileOffset) / resolution;
-    sampleUV = fract(sampleUV);
+    if (wrap == 2) {
+        sampleUV = fract(sampleUV);
+    }
 
     // Sample the other texture at remapped UVs
     var result: vec4<f32>;

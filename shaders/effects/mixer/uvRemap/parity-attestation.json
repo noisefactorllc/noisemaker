@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "mixer/uvRemap",
-  "sourceHash": "8a95843a8f410fa094fef9d8dcd093ed2c86eef1479378608006cadae51f4768",
+  "sourceHash": "bef242336546b188c5430ed84bf5291c69b26c3e3e3204f4ebd15af16209a222",
   "caseHash": "f38e295da9ac25bdd7c166ddf1391acad1627cf561b8f4749919505e16310a05",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 127
+      "uniqueColors": 252
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 127
+      "uniqueColors": 252
     }
   },
   "execution": {
