@@ -30,8 +30,8 @@ struct Uniforms {
 // the seed enters as an integer.
 fn hash21(cell: vec2<i32>) -> f32 {
     let folded = vec3<u32>(
-        select(u32(-cell.x) * 2u + 1u, u32(cell.x) * 2u, cell.x >= 0),
-        select(u32(-cell.y) * 2u + 1u, u32(cell.y) * 2u, cell.y >= 0),
+        u32(abs(cell.x)) * 2u + u32(cell.x < 0),
+        u32(abs(cell.y)) * 2u + u32(cell.y < 0),
         u32(abs(i32(uniforms.seed))),
     );
     return f32(nm_pcg3d(folded).x) / f32(0xffffffffu);

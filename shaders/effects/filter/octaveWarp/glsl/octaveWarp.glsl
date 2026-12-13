@@ -32,8 +32,8 @@ out vec4 fragColor;
 // the seed enters as an integer.
 float hash21(ivec2 cell) {
     uvec3 folded = uvec3(
-        uint(cell.x >= 0 ? cell.x * 2 : -cell.x * 2 + 1),
-        uint(cell.y >= 0 ? cell.y * 2 : -cell.y * 2 + 1),
+        uint(abs(cell.x)) * 2u + uint(cell.x < 0),
+        uint(abs(cell.y)) * 2u + uint(cell.y < 0),
         uint(abs(int(seed)))
     );
     return float(nm_pcg3d(folded).x) / float(0xffffffffu);

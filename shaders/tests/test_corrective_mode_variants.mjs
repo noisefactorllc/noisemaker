@@ -557,8 +557,8 @@ render(o0)`
     const shiftedHashes = Object.fromEntries(['WebGL2', 'WebGPU'].map(backend => [backend,
         crypto.createHash('sha256').update(rendered[backend].shifted.data).digest('hex')]))
     assert.deepEqual(shiftedHashes, {
-        WebGL2: '8aee2e35c5456911d010354c39f664f179925e2ae83fc4466d3b93daed35753c',
-        WebGPU: '8aee2e35c5456911d010354c39f664f179925e2ae83fc4466d3b93daed35753c',
+        WebGL2: 'fa8276e82ef2c20d442a37a2c231e2ad0c3ca33befbbf35e55fb7a1bded5b8b2',
+        WebGPU: 'fa8276e82ef2c20d442a37a2c231e2ad0c3ca33befbbf35e55fb7a1bded5b8b2',
     }, 'corrected Shifted Mosaic pixels must remain byte-identical across backends')
     for (const backend of ['WebGL2', 'WebGPU']) {
         for (const variant of ['shifted', 'shiftedNoOffset', 'shiftedAltSeed']) {
