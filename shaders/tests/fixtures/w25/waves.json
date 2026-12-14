@@ -3348,6 +3348,7 @@
     "filter/spinBlur",
     "filter/spookyTicker",
     "filter/stamp",
+    "filter/step",
     "filter/strokes",
     "filter/texture",
     "filter/warp",
