@@ -1063,6 +1063,36 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
+  - 2026-12-14 — candidate pair: Noisemaker
+    `c525f9913b2b19a40b26d0575eaeae069221d82d` and Shade MCP
+    `a724f158f8818bd9053bbfc3b43aa1bbcedec137`. The four identities. The
+    Noisemaker source is `c525f99`. The Shade source is `a724f15`. The
+    configured immutable pin stays `5fdbd18` (release v0.7.1). The vendor
+    delivery is release v0.7.4 (tag target `4bedce2`): the delivered `ai/`,
+    `analysis/`, `formats/` and `harness/` subtrees are byte-identical to
+    the v0.7.4 release asset and to a build of `a724f15`. Audited Shade
+    drift `6cc3338..a724f15` holds the `src/knowledge/shader-craft/`
+    guidance refresh and the removal of the archived-repository dispatch
+    from the trigger-downstream workflow; no delivered runtime module
+    changes, so the delivery needs no new release or pin move. Corrected
+    the delivery paragraph to name v0.7.4, its tag target and its commit
+    list. Audited Noisemaker drift `70f83c8..c525f99` holds only contract
+    commits, with no runtime change; the wider drift from the checkpoint is
+    covered by the 2026-12-07, 2026-12-11 and 2026-12-12 entries below.
+    Verified: `npm run lint` exited 0, and the contract tests selected by
+    the changed paths exited 0. Shade `npm run typecheck` exited 0. Shade
+    `npm test` ran 50 files and 591 tests, exit 0. Shade's viewer smoke
+    test with `NOISEMAKER` set passed every check on a software-GL host
+    (SwiftShader closed the WebGPU gap; the recorded session used no GPU
+    driver), including both WebGPU legs, and exited 0. One stdio session at
+    the pin returned `shade-mcp` 0.7.1, protocol `2025-06-18` and 24 tools.
+    It returned `ok` for `checkEffectStructure`, WebGL2 and WebGPU
+    `compileEffect`, WebGL2 and WebGPU `renderEffectFrame`,
+    `testPixelParity` (maxDiff 0) and `testUniformResponsiveness`, `fail`
+    for `benchmarkEffectFPS` at achieved_fps 6.86 under software GL, and
+    `skipped` for `testNoPassthrough` (not a filter effect). Unverified
+    here: exact-source CI for this commit is pending. The checkpoints stay
+    at the last completed pair until it clears.
   - 2026-12-12 — candidate pair: Noisemaker
     `7b34f15536f3713786fba98c04a496ead13b0031` and Shade MCP
     `6cc3338d514b2e8fd382e1c1cdb52a4d21b1eefd`. The four identities. The
