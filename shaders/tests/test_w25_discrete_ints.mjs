@@ -18,6 +18,7 @@ import {
 } from '../src/index.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from '../src/lang/discrete-int.js'
+import { compileGraph } from '../src/runtime/compiler.js'
 import { expand } from '../src/runtime/expander.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
@@ -33,6 +34,9 @@ import lifeEffect from '../effects/points/life/definition.js'
 import physarumEffect from '../effects/points/physarum/definition.js'
 import pointsEmitEffect from '../effects/render/pointsEmit/definition.js'
 import pointsRenderEffect from '../effects/render/pointsRender/definition.js'
+import noise3dEffect from '../effects/synth3d/noise3d/definition.js'
+import render3dEffect from '../effects/render/render3d/definition.js'
+import reactionDiffusionEffect from '../effects/synth/reactionDiffusion/definition.js'
 import {
     APPROVED_DISCRETE_INT_PARAMS,
     auditEffectDiscreteInts,
@@ -54,12 +58,15 @@ async function registerCatalogFixtureEffects() {
         ['points/physarum', physarumEffect],
         ['render/pointsEmit', pointsEmitEffect],
         ['render/pointsRender', pointsRenderEffect],
+        ['synth3d/noise3d', noise3dEffect],
+        ['render/render3d', render3dEffect],
+        ['synth/reactionDiffusion', reactionDiffusionEffect],
     ]) {
         const instance = typeof Def === 'function' ? new Def() : Def
         const [namespace] = id.split('/')
         const choices = renderer.registerEffectWithRuntime({ namespace, name: instance.name, instance })
         if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
-        if (namespace === 'synth' || instance.starter === true) {
+        if (namespace === 'synth' || namespace === 'synth3d' || instance.starter === true) {
             registerStarterOps([`${namespace}.${instance.func}`, instance.func])
         }
         renderer.loadedEffects.set(id, instance)
@@ -378,6 +385,124 @@ test('an authored allocation dimension remains scoped to the particle textures',
 
     for (const pass of [emitter, ...consumers]) {
         assert.equal(pipeline.resolvePassUniforms(pass, 0).uniforms.stateSize, authored, pass.program)
+    }
+
+    // Once createSurfaces() runs, the function evaluates a single time at
+    // allocation and every pass (emitter + inheriting consumers) shares that
+    // integer without re-evaluating on later frames.
+    let callCount = 0
+    const origFn = authored.fn
+    authored.fn = (globals) => {
+        callCount++
+        return origFn(globals)
+    }
+    const stubBackend = {
+        textures: new Map(),
+        capabilities: {},
+        createTexture(id, spec) { this.textures.set(id, { ...spec }) },
+        destroyTexture(id) { this.textures.delete(id) },
+    }
+    pipeline.backend = stubBackend
+    pipeline.width = 256
+    pipeline.height = 256
+    pipeline.createSurfaces()
+    pipeline.recreateTextures(pipeline.collectDefaultUniforms())
+    assert.equal(callCount, 1, 'allocation-time sizing function must evaluate exactly once')
+    for (const pass of [emitter, ...consumers]) {
+        assert.equal(pipeline.resolvePassUniforms(pass, 0).uniforms.stateSize, 128, pass.program)
+    }
+    pipeline.globalUniforms.frame = 999
+    for (const pass of [emitter, ...consumers]) {
+        assert.equal(pipeline.resolvePassUniforms(pass, 0.5).uniforms.stateSize, 128, pass.program)
+    }
+    assert.equal(callCount, 1, 'subsequent frames must not re-evaluate allocation-time sizing function')
+})
+
+test('function-valued volumeSize and scopedParams zoom evaluate once at allocation, honor device clamps and shaders 1, and reject non-finite values', () => {
+    const makeStub = (capabilities = {}) => ({
+        textures: new Map(),
+        capabilities,
+        createTexture(id, spec) { this.textures.set(id, { ...spec }) },
+        destroyTexture(id) { this.textures.delete(id) },
+    })
+
+    // volumeSize: () => 16 evaluates once, sizes atlas 16x256, and propagates to inheriting render3d
+    {
+        const graph = compileGraph('search synth3d, render\nnoise3d(volumeSize: () => 16).render3d().write(o0)\nrender(o0)')
+        const producer = graph.passes.find(p => p.effectFunc === 'noise3d')
+        const consumer = graph.passes.find(p => p.effectFunc === 'render3d')
+        let calls = 0
+        const origFn = producer.uniforms.volumeSize.fn
+        producer.uniforms.volumeSize.fn = (g) => { calls++; return origFn(g) }
+        const pipeline = new Pipeline(graph, makeStub())
+        pipeline.width = 128
+        pipeline.height = 128
+        pipeline.createSurfaces()
+        pipeline.recreateTextures(pipeline.collectDefaultUniforms())
+        const vol = [...pipeline.backend.textures.entries()].find(([k]) => k.endsWith('volumeCache'))
+        assert.deepEqual([vol[1].width, vol[1].height], [16, 256])
+        assert.equal(calls, 1)
+        assert.equal(pipeline.resolvePassUniforms(producer, 0).uniforms.volumeSize, 16)
+        assert.equal(pipeline.resolvePassUniforms(consumer, 0).uniforms.volumeSize, 16)
+    }
+
+    // volumeSize: () => 128 under maxTextureSize 4096 clamps once to 64 across producer and consumer
+    {
+        const graph = compileGraph('search synth3d, render\nnoise3d(volumeSize: () => 128).render3d().write(o0)\nrender(o0)')
+        const pipeline = new Pipeline(graph, makeStub({ maxTextureSize: 4096 }))
+        pipeline.width = 128
+        pipeline.height = 128
+        pipeline.createSurfaces()
+        pipeline.recreateTextures(pipeline.collectDefaultUniforms())
+        const vol = [...pipeline.backend.textures.entries()].find(([k]) => k.endsWith('volumeCache'))
+        assert.deepEqual([vol[1].width, vol[1].height], [64, 4096])
+        for (const p of graph.passes.filter(p => p.effectFunc === 'noise3d' || p.effectFunc === 'render3d')) {
+            assert.equal(pipeline.resolvePassUniforms(p, 0).uniforms.volumeSize, 64)
+        }
+    }
+
+    // scopedParams zoom: () => 4 evaluates once across multi-pass reactionDiffusion
+    {
+        const graph = compileGraph('search synth\nreactionDiffusion(zoom: () => 4).write(o0)\nrender(o0)')
+        const rdPasses = graph.passes.filter(p => p.effectFunc === 'reactionDiffusion')
+        assert.ok(rdPasses.length >= 2)
+        let calls = 0
+        const origFn = rdPasses[0].uniforms.zoom.fn
+        rdPasses[0].uniforms.zoom.fn = (g) => { calls++; return origFn(g) }
+        const pipeline = new Pipeline(graph, makeStub())
+        pipeline.width = 128
+        pipeline.height = 128
+        pipeline.createSurfaces()
+        pipeline.recreateTextures(pipeline.collectDefaultUniforms())
+        const rdTex = [...pipeline.backend.textures.entries()].find(([k]) => /rd_state.*_read$/.test(k))
+        assert.deepEqual([rdTex[1].width, rdTex[1].height], [32, 32])
+        assert.equal(calls, 1)
+        for (const p of rdPasses) {
+            assert.equal(pipeline.resolvePassUniforms(p, 0).uniforms.zoom, 4)
+        }
+    }
+
+    // shaders 1 keeps legacy behavior without evaluating function-valued stateSize
+    {
+        const graph = compileGraph('search synth, render\nshaders 1\nnoise().pointsEmit(stateSize: () => 128).write(o0)\nrender(o0)')
+        const pipeline = new Pipeline(graph, makeStub())
+        pipeline.width = 128
+        pipeline.height = 128
+        pipeline.createSurfaces()
+        pipeline.recreateTextures(pipeline.collectDefaultUniforms())
+        const xyz = [...pipeline.backend.textures.entries()].find(([k]) => /^global_xyz.*_read$/.test(k))
+        assert.deepEqual([xyz[1].width, xyz[1].height], [256, 256])
+        const emit = graph.passes.find(p => p.effectFunc === 'pointsEmit')
+        assert.equal(typeof pipeline.resolvePassUniforms(emit, 0).uniforms.stateSize, 'object')
+    }
+
+    // Non-finite function result rejects with RangeError
+    {
+        const graph = compileGraph('search synth, render\nnoise().pointsEmit(stateSize: () => 1 / 0).write(o0)\nrender(o0)')
+        const pipeline = new Pipeline(graph, makeStub())
+        pipeline.width = 128
+        pipeline.height = 128
+        assert.throws(() => pipeline.createSurfaces(), RangeError)
     }
 })
 

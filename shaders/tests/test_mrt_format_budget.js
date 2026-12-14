@@ -317,10 +317,9 @@ render(o0)`)
 })
 
 await test('a behavior sizes its base color memory like pointsEmit when stateSize is a function', () => {
-    // The runtime does not evaluate a function-valued stateSize, so each
-    // texture falls back to its spec's own default. pointsEmit's state and the
-    // behavior's memory are attachments of one agent pass, so they must fall
-    // back to the same size, or WebGPU rejects the pass.
+    // A function-valued stateSize evaluates once at allocation; that single
+    // value sizes both pointsEmit's state textures and any behavior memory
+    // sharing the agent pass, as well as the stateSize uniform on each pass.
     const graph = compileGraph(`search synth, render, points
 noise().pointsEmit(stateSize: () => 128).flow().write(o0)
 render(o0)`)
@@ -331,8 +330,16 @@ render(o0)`)
     pipeline.recreateTextures(pipeline.collectDefaultUniforms())
     const xyzTex = pipeline.backend.textures.get(createdFormat(pipeline, 'global_xyz').key)
     const baseTex = pipeline.backend.textures.get(createdFormat(pipeline, 'global_flow_base_color').key)
-    if (baseTex.width !== xyzTex.width || baseTex.height !== xyzTex.height) {
-        throw new Error(`memory ${baseTex.width}x${baseTex.height} does not match agent state ${xyzTex.width}x${xyzTex.height}`)
+    if (xyzTex.width !== 128 || xyzTex.height !== 128 || baseTex.width !== 128 || baseTex.height !== 128) {
+        throw new Error(`expected 128x128 state and memory, got xyz ${xyzTex.width}x${xyzTex.height}, memory ${baseTex.width}x${baseTex.height}`)
+    }
+    const emitPass = graph.passes.find(p => p.effectFunc === 'pointsEmit')
+    const flowPass = graph.passes.find(p => p.effectFunc === 'flow')
+    if (pipeline.resolvePassUniforms(emitPass, 0).uniforms.stateSize !== 128) {
+        throw new Error(`pointsEmit resolved stateSize: expected 128, got ${pipeline.resolvePassUniforms(emitPass, 0).uniforms.stateSize}`)
+    }
+    if (pipeline.resolvePassUniforms(flowPass, 0).uniforms.stateSize !== 128) {
+        throw new Error(`flow resolved stateSize: expected 128, got ${pipeline.resolvePassUniforms(flowPass, 0).uniforms.stateSize}`)
     }
 })
 

@@ -2112,7 +2112,49 @@ export class Pipeline {
         }
     }
 
+    /**
+     * Evaluate function-valued integer texture-sizing parameters once at
+     * allocation so the texture dimensions and every pass uniform (including
+     * downstream passes that inherit the size) share that single integer.
+     * Runs from createSurfaces() before clampGraphVolumeSizes() so cold init,
+     * resize, and graph swap all resolve and clamp before any texture allocates.
+     */
+    resolveGraphTextureSizeFunctions() {
+        if (!this.graph || !this.graph.passes) return
+        const resolvedByScope = new Map()
+        for (const pass of this.graph.passes) {
+            if (!pass?.uniforms || !pass.scopedParams) continue
+            for (const [name, scopedName] of Object.entries(pass.scopedParams)) {
+                if (!scopedName) continue
+                if (name === 'volumeSize' && pass.inheritsVolumeSize) continue
+                if (name === 'stateSize' && pass.inheritsStateSize) continue
+                const value = Object.hasOwn(pass.uniforms, name) ? pass.uniforms[name] : undefined
+                const spec = pass.uniformSpecs?.[name]
+                if (!isRuntimeIntegerFunction(value, spec, this.graph)) continue
+                if (resolvedByScope.has(scopedName)) {
+                    const resolved = resolvedByScope.get(scopedName)
+                    pass.uniforms[name] = resolved
+                    pass.uniforms[scopedName] = resolved
+                    continue
+                }
+                const raw = value.fn(this.globalUniforms)
+                const coerced = coerceDiscreteInt(raw, { min: spec.min, max: spec.max }, true)
+                if (!coerced.ok) {
+                    throw new RangeError(`Automation value for integer parameter must be finite and within |round(value)| < 2^24 (got ${raw})`)
+                }
+                pass.uniforms[name] = coerced.value
+                pass.uniforms[scopedName] = coerced.value
+                this.broadcastChainScopedParam(pass, name, scopedName)
+                resolvedByScope.set(scopedName, pass.uniforms[name])
+            }
+        }
+    }
+
     createSurfaces() {
+        // Resolve function-valued texture-sizing parameters once at allocation
+        // before device volume clamping or any texture dimension reads them.
+        this.resolveGraphTextureSizeFunctions()
+
         // Volume atlas sizing reads volumeSize out of pass uniforms — clamp
         // them to the device limit before any dimension is resolved.
         this.clampGraphVolumeSizes()
