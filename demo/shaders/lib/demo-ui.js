@@ -3657,7 +3657,7 @@ render(o1)`
         const parts = enumPath.split('.')
         let node = this._renderer.enums
         for (const part of parts) {
-            if (node && node[part]) {
+            if (node && typeof node === 'object' && Object.hasOwn(node, part) && node[part]) {
                 node = node[part]
             } else {
                 node = null
@@ -3723,7 +3723,7 @@ render(o1)`
             const parts = enumPath.split('.')
             let node = this._renderer.enums
             for (const part of parts) {
-                if (node && node[part]) {
+                if (node && typeof node === 'object' && Object.hasOwn(node, part) && node[part]) {
                     node = node[part]
                 } else {
                     node = null
