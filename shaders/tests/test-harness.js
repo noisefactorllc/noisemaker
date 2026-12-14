@@ -201,10 +201,10 @@ async function augmentFrameMetrics(session, result) {
                 return null
             }
 
-            renderer.render(0)
+            await renderer.render(0)
             const samplesA = await readSamples()
             if (!samplesA) return { status: 'error', error: 'Failed to read pixels (frame A)' }
-            renderer.render(0.5)
+            await renderer.render(0.5)
             const samplesB = await readSamples()
             if (!samplesB) return { status: 'error', error: 'Failed to read pixels (frame B)' }
             return { status: 'ok', samplesA, samplesB }

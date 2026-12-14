@@ -3136,7 +3136,10 @@ export class Pipeline {
             // face, so an extra render before face 0 would only advance it.
             // After the resize, so what the faces read was produced at the size
             // they read it at.
-            if (onFace) this.render(time)
+            if (onFace) {
+                const primed = this.renderPaced(time)
+                if (primed) await primed
+            }
             for (let face = 0; face < 6; face++) {
                 if (yieldBetweenFaces) {
                     // Race rAF against a timer: rAF alone never fires in a
@@ -3155,7 +3158,8 @@ export class Pipeline {
                 }
                 this.setUniform('cubeBasis', CUBE_FACE_BASES[face])
                 if (onFace) await onFace(face)
-                this.render(time)
+                const rendered = this.renderPaced(time)
+                if (rendered) await rendered
                 const surface = this.surfaces.get(outputSurface)
                 if (!surface) {
                     throw new Error(`renderCubemap: output surface "${outputSurface}" not found — the composition must write its result to it (e.g. .renderCubemapSurface().write(${outputSurface}), or scene(...).write(${outputSurface}))`)
@@ -4000,18 +4004,29 @@ export class Pipeline {
     }
 
     /**
-     * Advance the simulation to loop time `time`: run each due grid step's
-     * step passes, at the step's time, with deltaTime = 1 / N and frame = the
-     * steps since the last start. Then run the draw passes that do not depend
-     * on a scene image. The frame stays open for draw().
-     *
-     * A host that renders a scene between them calls advance(), then
-     * endSceneSplit() and its scene render, then draw(). render() calls
-     * advance() and draw().
-     * @param {number} time - Loop time in [0, 1)
+     * Whether this pipeline uses paced multi-step WebGPU submissions.
+     * WebGL2 never paces; only WebGPU simulation graphs with queue completion
+     * tracking pace multi-step catch-up frames.
+     * @returns {boolean}
      */
-    advance(time) {
-        if (this._disposed || this.isCompiling) return
+    usesPacedWebGPUSteps() {
+        return Boolean(
+            this.hasSimulation &&
+            this._simulation &&
+            this.backend?.getName?.() === 'WebGPU' &&
+            typeof this.backend?.waitForSubmittedWork === 'function' &&
+            typeof this.backend?.queue?.onSubmittedWorkDone === 'function'
+        )
+    }
+
+    /**
+     * Prepare per-render simulation state, clock advancement, and surface maps.
+     * @private
+     * @param {number} time
+     * @returns {object|null}
+     */
+    _prepareAdvance(time) {
+        if (this._disposed || this.isCompiling) return null
         const simulation = this._simulation
         const result = this.clock.advance(time, { stopped: !this._loopRunning })
         this._setTimeReference(time)
@@ -4038,33 +4053,61 @@ export class Pipeline {
         this._passCount = 0
         this._advancedGraph = this.graph
         this._frameOpen = true
-        this.backend.beginFrame(this.getFrameState())
 
         const passes = this.graph?.passes || []
-        const g = this.globalUniforms
         const stepSize = this.clock.stepSize
         const firstFrame = this.clock.stepsSinceStart - result.steps.length
+        return { simulation, result, passes, stepSize, firstFrame, time }
+    }
+
+    /** @private Execute one simulation step's passes. */
+    _runSimulationStep(plan, step, index) {
+        this._stepSurfaceStart = this.swapPhaseSurfaces(plan.simulation.stepSurfaces, this._stepSurfaceStart)
+        const stepTime = this.clock.stepTime(step)
+        const g = this.globalUniforms
+        g.time = stepTime
+        g.deltaTime = plan.stepSize
+        g.frame = plan.firstFrame + index
+        for (let i = 0; i < plan.passes.length; i++) {
+            if (!plan.simulation.stepPasses.has(i)) continue
+            this._passCount += this.executeGraphPass(plan.passes[i], stepTime, this._writtenSurfaces)
+        }
+    }
+
+    /** @private Execute non-scene draw passes after simulation steps complete. */
+    _runSimulationDrawPasses(plan) {
+        const g = this.globalUniforms
+        g.time = plan.time
+        g.deltaTime = plan.result.deltaTime
+        g.frame = this.frameIndex
+        for (let i = 0; i < plan.passes.length; i++) {
+            if (plan.simulation.stepPasses.has(i) || plan.simulation.sceneDrawPasses.has(i)) continue
+            this._passCount += this.executeGraphPass(plan.passes[i], plan.time, this._writtenSurfaces)
+        }
+    }
+
+    /**
+     * Advance the simulation to loop time `time`: run each due grid step's
+     * step passes, at the step's time, with deltaTime = 1 / N and frame = the
+     * steps since the last start. Then run the draw passes that do not depend
+     * on a scene image. The frame stays open for draw().
+     *
+     * A host that renders a scene between them calls advance(), then
+     * endSceneSplit() and its scene render, then draw(). render() calls
+     * advance() and draw().
+     * @param {number} time - Loop time in [0, 1)
+     */
+    advance(time) {
+        const plan = this._prepareAdvance(time)
+        if (!plan) return
+        this.backend.beginFrame(this.getFrameState())
         try {
             this._flushPendingAsyncUploads()
-            result.steps.forEach((step, index) => {
-                this._stepSurfaceStart = this.swapPhaseSurfaces(simulation.stepSurfaces, this._stepSurfaceStart)
-                const stepTime = this.clock.stepTime(step)
-                g.time = stepTime
-                g.deltaTime = stepSize
-                g.frame = firstFrame + index
-                for (let i = 0; i < passes.length; i++) {
-                    if (!simulation.stepPasses.has(i)) continue
-                    this._passCount += this.executeGraphPass(passes[i], stepTime, this._writtenSurfaces)
-                }
+            plan.result.steps.forEach((step, index) => {
+                this._runSimulationStep(plan, step, index)
             })
             // Draw passes see the render time and the time since the previous render.
-            g.time = time
-            g.deltaTime = result.deltaTime
-            g.frame = this.frameIndex
-            for (let i = 0; i < passes.length; i++) {
-                if (simulation.stepPasses.has(i) || simulation.sceneDrawPasses.has(i)) continue
-                this._passCount += this.executeGraphPass(passes[i], time, this._writtenSurfaces)
-            }
+            this._runSimulationDrawPasses(plan)
         } catch (loopErr) {
             try {
                 console.error(`[Pipeline.render] LOOP ERROR: ${formatPipelineError(loopErr)}`)
@@ -4074,6 +4117,116 @@ export class Pipeline {
             }
             throw loopErr
         }
+    }
+
+    /**
+     * Advance the simulation like `advance(time)`, pacing multi-step catch-up
+     * on WebGPU so each step submits in its own command buffer and waits for
+     * GPU completion before submitting the next step. Single-step frames and
+     * WebGL2 execute synchronously on the exact same submission path and return
+     * `null` (no Promise suspension).
+     * @param {number} time - Loop time in [0, 1)
+     * @returns {Promise<void>|null}
+     */
+    advancePaced(time) {
+        const plan = this._prepareAdvance(time)
+        if (!plan) return null
+        if (!this.usesPacedWebGPUSteps() || plan.result.steps.length <= 1) {
+            this.backend.beginFrame(this.getFrameState())
+            try {
+                this._flushPendingAsyncUploads()
+                plan.result.steps.forEach((step, index) => {
+                    this._runSimulationStep(plan, step, index)
+                })
+                this._runSimulationDrawPasses(plan)
+            } catch (loopErr) {
+                try {
+                    console.error(`[Pipeline.render] LOOP ERROR: ${formatPipelineError(loopErr)}`)
+                } finally {
+                    this._frameOpen = false
+                    this.backend?.endFrame?.()
+                }
+                throw loopErr
+            }
+            return null
+        }
+        return this._runPacedSteps(plan)
+    }
+
+    /** @private Submit one simulation step per command buffer on WebGPU. */
+    async _runPacedSteps(plan) {
+        const steps = plan.result.steps
+        const graph = this.graph
+        let frameOpenOnBackend = false
+        try {
+            // Drain any previously submitted GPU work so step 0 starts on an idle queue.
+            await this.backend.waitForSubmittedWork()
+            for (let index = 0; index < steps.length; index++) {
+                if (this._disposed || this.backend?.isContextLost || this.graph !== graph) {
+                    this._frameOpen = false
+                    this._writtenSurfaces = null
+                    return
+                }
+                this.backend.beginFrame(this.getFrameState())
+                frameOpenOnBackend = true
+                if (index === 0) this._flushPendingAsyncUploads()
+                this._runSimulationStep(plan, steps[index], index)
+                if (index < steps.length - 1) {
+                    this.backend.endFrame()
+                    frameOpenOnBackend = false
+                    await this.backend.waitForSubmittedWork()
+                } else {
+                    this._runSimulationDrawPasses(plan)
+                }
+            }
+        } catch (loopErr) {
+            try {
+                console.error(`[Pipeline.render] LOOP ERROR: ${formatPipelineError(loopErr)}`)
+            } finally {
+                this._frameOpen = false
+                this._writtenSurfaces = null
+                if (frameOpenOnBackend) {
+                    try {
+                        this.backend?.endFrame?.()
+                    } catch {
+                        this.backend?.abortFrame?.()
+                    }
+                }
+            }
+            throw loopErr
+        }
+    }
+
+    /**
+     * Render one frame, using `advancePaced()` on multi-step WebGPU simulation
+     * frames so `draw()`, presentation, and surface publication wait until all
+     * steps complete. Returns `null` when completed synchronously.
+     * @param {number} [time=0]
+     * @param {number} [presentationTimestamp]
+     * @returns {Promise<void>|null}
+     */
+    renderPaced(time = 0, presentationTimestamp) {
+        if (this._disposed || this.isCompiling) return null
+        this.cancelSceneSplit()
+        if (!this.hasSimulation) {
+            this.render(time, presentationTimestamp)
+            return null
+        }
+        const paced = this.advancePaced(time)
+        if (!paced) {
+            this.draw(presentationTimestamp)
+            return null
+        }
+        const graph = this.graph
+        const backend = this.backend
+        const done = (async () => {
+            await paced
+            if (this._disposed || backend?.isContextLost || this.graph !== graph) return
+            this.draw(presentationTimestamp)
+            await backend.waitForSubmittedWork()
+        })()
+        backend?.trackPendingFrameWork?.(done)
+        return done
     }
 
     /**

@@ -524,6 +524,7 @@ export class WebGPUBackend extends Backend {
         this.storageBuffers = new Map() // bufferId -> GPUBuffer
         this.retiredStorageBuffers = [] // Replaced buffers awaiting submission completion
         this.commandEncoder = null
+        this._pendingFrameWork = new Set()
         this.defaultVertexModule = null
         // The row order readPixels() returns: row 0 is the image top, on both
         // backends. A harness reads this to know that no row needs turning over.
@@ -5186,10 +5187,57 @@ export class WebGPUBackend extends Backend {
     }
 
     /**
-     * Resolve once the queue has retired all submitted work.
+     * Wait for commands already submitted to the WebGPU queue to finish.
+     * Races against device.lost so a lost device never stalls callers.
+     * @returns {Promise<void>}
+     */
+    waitForSubmittedWork() {
+        const onDone = this.queue?.onSubmittedWorkDone
+        if (typeof onDone !== 'function') return Promise.resolve()
+        const work = Promise.resolve(onDone.call(this.queue))
+        const lost = this.device?.lost
+        if (lost && typeof lost.then === 'function') {
+            return Promise.race([work, lost]).then(() => {})
+        }
+        return work.then(() => {})
+    }
+
+    /**
+     * Track an in-flight paced simulation render so readPixels() and
+     * waitForIdle() wait until all pending simulation steps and draw passes
+     * have completed.
+     * @param {Promise<void>|null} promise
+     * @returns {Promise<void>|null}
+     */
+    trackPendingFrameWork(promise) {
+        if (!promise || typeof promise.then !== 'function') return promise
+        const pending = (this._pendingFrameWork ??= new Set())
+        pending.add(promise)
+        promise.finally(() => {
+            pending.delete(promise)
+        })
+        return promise
+    }
+
+    /**
+     * Wait until any pending paced simulation work on this backend settles.
+     * @returns {Promise<void>}
+     */
+    async waitForPendingFrameWork() {
+        while (this._pendingFrameWork?.size > 0) {
+            await Promise.allSettled([...this._pendingFrameWork])
+        }
+    }
+
+    /**
+     * Resolve once all pending paced simulation work and submitted queue work
+     * have retired.
      * @returns {Promise<void>}
      */
     async waitForIdle() {
+        if (this._pendingFrameWork?.size > 0) {
+            await this.waitForPendingFrameWork()
+        }
         if (!this.queue) return
         await this.queue.onSubmittedWorkDone()
     }
@@ -5427,6 +5475,7 @@ export class WebGPUBackend extends Backend {
             buffer?.destroy?.()
         }
         this.activeUniformBuffers = []
+        this._pendingFrameWork?.clear()
 
         if (this.context?.unconfigure) {
             try {
@@ -5812,6 +5861,9 @@ export class WebGPUBackend extends Backend {
      * @returns {Promise<{width: number, height: number, data: Uint8Array}>}
      */
     async readPixels(textureId) {
+        if (this._pendingFrameWork?.size > 0) {
+            await this.waitForPendingFrameWork()
+        }
         const tex = this.textures.get(textureId)
         if (!tex) {
             throw new Error(`Texture ${textureId} not found`)

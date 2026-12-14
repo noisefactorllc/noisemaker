@@ -545,6 +545,8 @@ export class CanvasRenderer {
         this._isDisposed = false
         this._lifecycleGeneration = 0
         this._lastBackendInvalidationGeneration = -1
+        this._simRenderQueue = null
+        this._renderLoopGeneration = 0
 
         // Set up canvas dimension observation for auto-resize
         this._setupCanvasObserver()
@@ -1295,6 +1297,8 @@ export class CanvasRenderer {
      */
     async renderCubemap(config) {
         if (!this._pipeline) return []
+        if (this._simRenderQueue) await this._waitForSimRenderQueue()
+        if (!this._pipeline) return []
         // A scene export checks its camera once it holds the export guard
         // (_renderSceneCubemap), so a refused or reentrant call never touches
         // the camera of an export in flight.
@@ -1516,6 +1520,7 @@ export class CanvasRenderer {
         }
         if (this._isRunning) return
         this._isRunning = true
+        this._renderLoopGeneration++
         this._pipeline?.setLoopRunning?.(true)
         this._lastFrameTime = performance.now()
         this._animationFrameId = requestAnimationFrame(this._boundRenderLoop)
@@ -1526,6 +1531,7 @@ export class CanvasRenderer {
      */
     stop() {
         this._isRunning = false
+        this._renderLoopGeneration++
         this._pipeline?.setLoopRunning?.(false)
         if (this._animationFrameId !== null) {
             cancelAnimationFrame(this._animationFrameId)
@@ -1541,6 +1547,137 @@ export class CanvasRenderer {
     syncTime(normalizedTime) {
         if (this._pipeline) {
             this._pipeline.syncTime(normalizedTime)
+        }
+    }
+
+    /** @private Wait for any in-flight paced WebGPU simulation render to settle. */
+    async _waitForSimRenderQueue() {
+        while (this._simRenderQueue) {
+            const pending = this._simRenderQueue
+            try {
+                await pending
+            } catch {
+                // Render errors are reported through _onError on the render path.
+            }
+            if (this._simRenderQueue === pending) break
+        }
+    }
+
+    /** @private Register a paced WebGPU render promise on the renderer and backend. */
+    _trackSimRender(promise, backend) {
+        const tracked = promise.finally(() => {
+            if (this._simRenderQueue === tracked) this._simRenderQueue = null
+        })
+        this._simRenderQueue = tracked
+        backend?.trackPendingFrameWork?.(tracked)
+        return tracked
+    }
+
+    /** @private Serialize a WebGPU simulation render behind any in-flight frame. */
+    _enqueueSimRender(fn) {
+        const prev = this._simRenderQueue
+        const backend = this._pipeline?.backend
+        const next = (async () => {
+            if (prev) {
+                try {
+                    await prev
+                } catch {
+                    // Prior frame error already handled.
+                }
+            }
+            if (this._isDisposed || this._isContextLost) return
+            return await fn()
+        })()
+        return this._trackSimRender(next, backend)
+    }
+
+    /** @private Core body of render(), synchronous for single-step and WebGL2 frames. */
+    async _renderFrameBody(normalizedTime, { queued = false } = {}) {
+        const pipeline = this._pipeline
+        // A tiled render draws a window of a provider overlay traced from the
+        // full image. Wait for a pending trace so that the single render after
+        // setTileRegion draws the tile's overlay, as the tiled-rendering
+        // contract states. With no pending trace this awaits nothing.
+        if (this._tileRegion && pipeline?.whenAsyncInitsSettled) await pipeline.whenAsyncInitsSettled()
+        const simulationScene = this._isScene && pipeline?.hasSimulation && !this._isContextLost
+        // The scene renders at its chain's place in the program: the chains
+        // before it render first, so it reads this frame of what they write.
+        // A render that starts while a scene render is in flight reuses that
+        // render, as the live loop does, and renders its frame whole after it.
+        const splitScene = this._isScene && pipeline && !pipeline.hasSimulation && !this._isContextLost && !this._sceneRenderPending
+        if (this._isScene) this._beginSceneFrameView(!this._sceneRenderPending)
+        let split = null
+        let pacedSceneSteps = false
+        if (simulationScene || splitScene) {
+            try {
+                if (simulationScene) {
+                    const paced = pipeline.usesPacedWebGPUSteps?.()
+                        ? pipeline.advancePaced?.(normalizedTime)
+                        : null
+                    if (paced) {
+                        pacedSceneSteps = true
+                        await (queued ? paced : this._trackSimRender(paced, pipeline.backend))
+                        if (this._isDisposed || this._isContextLost || this._pipeline !== pipeline) return
+                    } else if (!pipeline.usesPacedWebGPUSteps?.()) {
+                        pipeline.advance(normalizedTime)
+                    }
+                    pipeline.endSceneSplit()
+                } else {
+                    split = pipeline.renderBeforeScene(normalizedTime)
+                }
+            } catch (err) {
+                console.error('Render error:', err)
+                if (this._onError) this._onError(err)
+                return
+            }
+        }
+
+        if (this._isScene) {
+            await this._renderScene(normalizedTime * this._loopDuration * 1000, normalizedTime)
+        }
+        // A split that will not finish here gives its surfaces their
+        // frame-start bindings back: the context was lost, or the pipeline was
+        // replaced, during the scene render.
+        if (split && (this._isContextLost || this._pipeline !== pipeline)) pipeline.cancelSceneSplit(split)
+
+        if (this._pipeline && !this._isContextLost && !this._isDisposed) {
+            try {
+                if (this._isScene) this._presentSceneView()
+                // A split that ended before its scene image landed renders
+                // whole instead, so the frame is still drawn and presented.
+                if (simulationScene && this._pipeline === pipeline) {
+                    this._pipeline.draw()
+                    if (pacedSceneSteps && pipeline.backend?.waitForSubmittedWork) {
+                        const drain = pipeline.backend.waitForSubmittedWork()
+                        await (queued ? drain : this._trackSimRender(drain, pipeline.backend))
+                    }
+                } else if (!(split && this._pipeline === pipeline && pipeline.renderAfterScene(split))) {
+                    const activePipeline = this._pipeline
+                    if (activePipeline.usesPacedWebGPUSteps?.()) {
+                        const paced = activePipeline.renderPaced(normalizedTime)
+                        if (paced) {
+                            const finish = (async () => {
+                                await paced
+                                if (this._pipeline === activePipeline && !this._isContextLost && !this._isDisposed) {
+                                    this._lastPassCount = activePipeline.lastPassCount
+                                    this._frameCount++
+                                }
+                            })()
+                            await (queued ? finish : this._trackSimRender(finish, activePipeline.backend))
+                            return
+                        }
+                    } else {
+                        activePipeline.render(normalizedTime)
+                    }
+                }
+                this._lastPassCount = this._pipeline.lastPassCount
+                this._frameCount++
+            } catch (err) {
+                console.error('Render error:', err)
+                if (this._onError) {
+                    this._onError(err)
+                }
+            }
         }
     }
 
@@ -1572,59 +1709,10 @@ export class CanvasRenderer {
             if (this._onError) this._onError(refusal)
             return
         }
-        const pipeline = this._pipeline
-        // A tiled render draws a window of a provider overlay traced from the
-        // full image. Wait for a pending trace so that the single render after
-        // setTileRegion draws the tile's overlay, as the tiled-rendering
-        // contract states. With no pending trace this awaits nothing.
-        if (this._tileRegion && pipeline?.whenAsyncInitsSettled) await pipeline.whenAsyncInitsSettled()
-        const simulationScene = this._isScene && pipeline?.hasSimulation && !this._isContextLost
-        // The scene renders at its chain's place in the program: the chains
-        // before it render first, so it reads this frame of what they write.
-        // A render that starts while a scene render is in flight reuses that
-        // render, as the live loop does, and renders its frame whole after it.
-        const splitScene = this._isScene && pipeline && !pipeline.hasSimulation && !this._isContextLost && !this._sceneRenderPending
-        if (this._isScene) this._beginSceneFrameView(!this._sceneRenderPending)
-        let split = null
-        if (simulationScene || splitScene) {
-            try {
-                if (simulationScene) {
-                    pipeline.advance(normalizedTime)
-                    pipeline.endSceneSplit()
-                } else {
-                    split = pipeline.renderBeforeScene(normalizedTime)
-                }
-            } catch (err) {
-                console.error('Render error:', err)
-                if (this._onError) this._onError(err)
-                return
-            }
+        if (this._simRenderQueue) {
+            return this._enqueueSimRender(() => this._renderFrameBody(normalizedTime, { queued: true }))
         }
-
-        if (this._isScene) {
-            await this._renderScene(normalizedTime * this._loopDuration * 1000, normalizedTime)
-        }
-        // A split that will not finish here gives its surfaces their
-        // frame-start bindings back: the context was lost, or the pipeline was
-        // replaced, during the scene render.
-        if (split && (this._isContextLost || this._pipeline !== pipeline)) pipeline.cancelSceneSplit(split)
-
-        if (this._pipeline && !this._isContextLost) {
-            try {
-                if (this._isScene) this._presentSceneView()
-                // A split that ended before its scene image landed renders
-                // whole instead, so the frame is still drawn and presented.
-                if (simulationScene && this._pipeline === pipeline) this._pipeline.draw()
-                else if (!(split && this._pipeline === pipeline && pipeline.renderAfterScene(split))) this._pipeline.render(normalizedTime)
-                this._lastPassCount = this._pipeline.lastPassCount
-                this._frameCount++
-            } catch (err) {
-                console.error('Render error:', err)
-                if (this._onError) {
-                    this._onError(err)
-                }
-            }
-        }
+        return this._renderFrameBody(normalizedTime)
     }
 
     /**
@@ -1864,7 +1952,7 @@ export class CanvasRenderer {
         const report = () => {
             if (this._frameCount !== before && this._onFrame) this._onFrame(this._frameCount)
         }
-        if (isScene) return rendered.then(report)
+        if (isScene || this._simRenderQueue) return rendered.then(report)
         report()
     }
 
@@ -1872,133 +1960,196 @@ export class CanvasRenderer {
     async _renderLoop(time) {
         if (!this._isRunning) return
 
-        this._animationFrameId = requestAnimationFrame(this._boundRenderLoop)
-
-        const elapsedSeconds = (time - this._loopStartTime) / 1000
-        const normalizedTime = (elapsedSeconds % this._loopDuration) / this._loopDuration
-
-        // Scene programs draw into SCENE_COLOR_TEXTURE after the chains before
-        // the scene, so the pipeline's blit picks the result up this frame.
-        //
-        // A render already in flight is deliberately NOT awaited here. One can
-        // span many frames — SceneRenderer.render() recompiles shaders when the
-        // light count changes — and blocking every rAF frame on it would stall
-        // the whole canvas for that duration. Skipping to the pipeline blits
-        // the last completed scene texture instead, and the in-flight render
-        // lands on whichever frame it finishes in. Single-shot render() keeps
-        // the strict await: a capture must see the frame it asked for.
-        // Same _isScene gate as render(): a 2D frame has no scene to wait for,
-        // and awaiting anyway moves every draw out of the rAF callback and into
-        // a microtask after it.
-        const deferRender = this._pipeline && this._pipeline.shouldDeferRender?.()
-        // A frame that draws from the camera checks it first: a program with
-        // no scene, or a scene frame that starts a render. A refused frame
-        // does no work and keeps the last image; the loop stays alive and
-        // reports once for each run of refused frames.
-        if (!deferRender && this._pipeline && (!this._isScene || !this._sceneRenderPending)) {
-            const refusal = this._preflightCamera(normalizedTime)
-            if (refusal) {
-                if (!this._cameraRefusing) {
-                    this._cameraRefusing = true
-                    console.error('Render loop error:', refusal)
-                    if (this._onError) this._onError(refusal)
-                }
-                return
-            }
-            this._cameraRefusing = false
-        }
-        // A scene program with simulation state advances the simulation before
-        // the scene render, so the scene samples this render's state.
-        const pipeline = this._pipeline
-        const simulationScene = !deferRender && this._isScene && pipeline?.hasSimulation
-        let advanced = false
-        // A frame that starts a scene render renders the chains before the
-        // scene first, as render() does. A frame that composites the last
-        // completed scene image, while a render is in flight, renders whole.
-        // A frame that renders whole while this one waits for its scene ends
-        // this frame's split (Pipeline.render()); this frame then renders
-        // whole too when its scene image lands.
-        let split = null
-        if (!deferRender && this._isScene && !this._sceneRenderPending) {
-            this._beginSceneFrameView(true)
-            try {
-                if (simulationScene) {
-                    pipeline.advance(normalizedTime)
-                    pipeline.endSceneSplit()
-                    advanced = true
-                } else if (pipeline) {
-                    split = pipeline.renderBeforeScene(normalizedTime)
-                }
-            } catch (err) {
-                console.error('Render loop error:', err)
-                if (this._onError) this._onError(err)
-                return
-            }
-            await this._renderScene(time, normalizedTime)
-            // Teardown, a lost context or a replaced pipeline can land while
-            // the scene render is in flight. A split frame that will not
-            // finish gives its surfaces their frame-start bindings back.
-            if (split && (!this._isRunning || this._isContextLost || this._pipeline !== pipeline)) {
-                pipeline.cancelSceneSplit(split)
-            }
-            if (!this._isRunning) return
+        const loopGeneration = this._renderLoopGeneration
+        const pacedWebGPU = Boolean(this._pipeline?.usesPacedWebGPUSteps?.())
+        if (!pacedWebGPU) {
+            this._animationFrameId = requestAnimationFrame(this._boundRenderLoop)
+        } else {
+            this._animationFrameId = null
         }
 
-        if (deferRender) {
-            // An output sink is behind (for example an encoder backlog). Skip
-            // this draw so the sink's GPU work can complete; time still advances.
-            this._deferredFrameCount++
-        } else if (this._pipeline) {
-            try {
-                const renderStart = performance.now()
-                // The passes composite the last completed scene image: this
-                // frame's, or, while a render is in flight, the one before.
-                if (this._isScene) this._presentSceneView()
-                if (simulationScene && this._pipeline === pipeline) {
-                    if (!advanced) pipeline.advance(normalizedTime)
-                    pipeline.draw()
-                } else if (!(split && this._pipeline === pipeline && pipeline.renderAfterScene(split))) {
-                    this._pipeline.render(normalizedTime)
-                }
-                const renderEnd = performance.now()
+        const runLoopTick = async () => {
+            if (!this._isRunning || this._isDisposed || this._renderLoopGeneration !== loopGeneration) return
+            const elapsedSeconds = (time - this._loopStartTime) / 1000
+            const normalizedTime = (elapsedSeconds % this._loopDuration) / this._loopDuration
 
-                // Track frame time for jitter measurement
-                const frameTime = renderEnd - renderStart
-                this._frameTimeBuffer[this._frameTimeIndex] = frameTime
-                this._frameTimeIndex = (this._frameTimeIndex + 1) % this._frameTimeBufferSize
-                if (this._frameTimeCount < this._frameTimeBufferSize) {
-                    this._frameTimeCount++
+            // Scene programs draw into SCENE_COLOR_TEXTURE after the chains before
+            // the scene, so the pipeline's blit picks the result up this frame.
+            //
+            // A render already in flight is deliberately NOT awaited here. One can
+            // span many frames — SceneRenderer.render() recompiles shaders when the
+            // light count changes — and blocking every rAF frame on it would stall
+            // the whole canvas for that duration. Skipping to the pipeline blits
+            // the last completed scene texture instead, and the in-flight render
+            // lands on whichever frame it finishes in. Single-shot render() keeps
+            // the strict await: a capture must see the frame it asked for.
+            // Same _isScene gate as render(): a 2D frame has no scene to wait for,
+            // and awaiting anyway moves every draw out of the rAF callback and into
+            // a microtask after it.
+            const deferRender = this._pipeline && this._pipeline.shouldDeferRender?.()
+            // A frame that draws from the camera checks it first: a program with
+            // no scene, or a scene frame that starts a render. A refused frame
+            // does no work and keeps the last image; the loop stays alive and
+            // reports once for each run of refused frames.
+            if (!deferRender && this._pipeline && (!this._isScene || !this._sceneRenderPending)) {
+                const refusal = this._preflightCamera(normalizedTime)
+                if (refusal) {
+                    if (!this._cameraRefusing) {
+                        this._cameraRefusing = true
+                        console.error('Render loop error:', refusal)
+                        if (this._onError) this._onError(refusal)
+                    }
+                    return
                 }
-                this._lastRenderTime = frameTime
-                this._lastPassCount = this._pipeline.lastPassCount
-
-                this._frameCount++
-
-                if (this._onFrame) {
-                    this._onFrame(this._frameCount)
+                this._cameraRefusing = false
+            }
+            // A scene program with simulation state advances the simulation before
+            // the scene render, so the scene samples this render's state.
+            const pipeline = this._pipeline
+            const simulationScene = !deferRender && this._isScene && pipeline?.hasSimulation
+            let advanced = false
+            // A frame that starts a scene render renders the chains before the
+            // scene first, as render() does. A frame that composites the last
+            // completed scene image, while a render is in flight, renders whole.
+            // A frame that renders whole while this one waits for its scene ends
+            // this frame's split (Pipeline.render()); this frame then renders
+            // whole too when its scene image lands.
+            let split = null
+            if (!deferRender && this._isScene && !this._sceneRenderPending) {
+                this._beginSceneFrameView(true)
+                try {
+                    if (simulationScene) {
+                        if (pipeline.usesPacedWebGPUSteps?.()) {
+                            const paced = pipeline.advancePaced(normalizedTime)
+                            if (paced) {
+                                await paced
+                                if (!this._isRunning || this._isDisposed || this._isContextLost || this._pipeline !== pipeline) return
+                            }
+                        } else {
+                            pipeline.advance(normalizedTime)
+                        }
+                        pipeline.endSceneSplit()
+                        advanced = true
+                    } else if (pipeline) {
+                        split = pipeline.renderBeforeScene(normalizedTime)
+                    }
+                } catch (err) {
+                    console.error('Render loop error:', err)
+                    if (this._onError) this._onError(err)
+                    return
                 }
-            } catch (err) {
-                console.error('Render loop error:', err)
-                if (this._onError) {
-                    this._onError(err)
+                await this._renderScene(time, normalizedTime)
+                // Teardown, a lost context or a replaced pipeline can land while
+                // the scene render is in flight. A split frame that will not
+                // finish gives its surfaces their frame-start bindings back.
+                if (split && (!this._isRunning || this._isContextLost || this._pipeline !== pipeline)) {
+                    pipeline.cancelSceneSplit(split)
+                }
+                if (!this._isRunning) return
+            }
+
+            if (deferRender) {
+                // An output sink is behind (for example an encoder backlog). Skip
+                // this draw so the sink's GPU work can complete; time still advances.
+                this._deferredFrameCount++
+            } else if (this._pipeline) {
+                try {
+                    const renderStart = performance.now()
+                    const activePipeline = this._pipeline
+                    let waitedOnGpu = false
+                    // The passes composite the last completed scene image: this
+                    // frame's, or, while a render is in flight, the one before.
+                    if (this._isScene) this._presentSceneView()
+                    if (simulationScene && activePipeline === pipeline) {
+                        if (!advanced) {
+                            if (pipeline.usesPacedWebGPUSteps?.()) {
+                                const paced = pipeline.advancePaced(normalizedTime)
+                                if (paced) {
+                                    await paced
+                                    if (!this._isRunning || this._isDisposed || this._isContextLost || this._pipeline !== pipeline) return
+                                }
+                            } else {
+                                pipeline.advance(normalizedTime)
+                            }
+                        }
+                        pipeline.draw()
+                    } else if (!(split && activePipeline === pipeline && pipeline.renderAfterScene(split))) {
+                        if (activePipeline.usesPacedWebGPUSteps?.()) {
+                            const paced = activePipeline.renderPaced(normalizedTime)
+                            if (paced) {
+                                await paced
+                                waitedOnGpu = true
+                                if (this._isDisposed || this._isContextLost || this._pipeline !== activePipeline) return
+                            }
+                        } else {
+                            activePipeline.render(normalizedTime)
+                        }
+                    }
+                    const renderEnd = performance.now()
+
+                    // Track frame time for jitter measurement
+                    const frameTime = renderEnd - renderStart
+                    this._frameTimeBuffer[this._frameTimeIndex] = frameTime
+                    this._frameTimeIndex = (this._frameTimeIndex + 1) % this._frameTimeBufferSize
+                    if (this._frameTimeCount < this._frameTimeBufferSize) {
+                        this._frameTimeCount++
+                    }
+                    this._lastRenderTime = frameTime
+                    this._lastPassCount = activePipeline.lastPassCount
+
+                    this._frameCount++
+
+                    if (this._onFrame) {
+                        this._onFrame(this._frameCount)
+                    }
+
+                    // On WebGPU simulations, wait for this frame's submitted GPU
+                    // work to finish before scheduling the next animation frame so
+                    // heavy simulations never pile up in the GPU command queue.
+                    if (pacedWebGPU && !waitedOnGpu && activePipeline.backend?.waitForSubmittedWork) {
+                        await activePipeline.backend.waitForSubmittedWork()
+                    }
+                } catch (err) {
+                    console.error('Render loop error:', err)
+                    if (this._onError) {
+                        this._onError(err)
+                    }
                 }
             }
+
+            // FPS measurement
+            this._fpsFrameCount++
+            const fpsElapsed = time - this._fpsLastUpdateTime
+            if (fpsElapsed >= 1000) {
+                this._currentFPS = Math.round((this._fpsFrameCount * 1000) / fpsElapsed)
+                this._fpsFrameCount = 0
+                this._fpsLastUpdateTime = time
+
+                if (this._onFPS) {
+                    this._onFPS(this._currentFPS)
+                }
+            }
+
+            this._lastFrameTime = time
         }
 
-        // FPS measurement
-        this._fpsFrameCount++
-        const fpsElapsed = time - this._fpsLastUpdateTime
-        if (fpsElapsed >= 1000) {
-            this._currentFPS = Math.round((this._fpsFrameCount * 1000) / fpsElapsed)
-            this._fpsFrameCount = 0
-            this._fpsLastUpdateTime = time
+        if (!pacedWebGPU) {
+            return runLoopTick()
+        }
 
-            if (this._onFPS) {
-                this._onFPS(this._currentFPS)
+        try {
+            await this._enqueueSimRender(runLoopTick)
+        } finally {
+            if (
+                this._isRunning &&
+                !this._isDisposed &&
+                !this._isContextLost &&
+                this._renderLoopGeneration === loopGeneration &&
+                this._animationFrameId === null
+            ) {
+                this._animationFrameId = requestAnimationFrame(this._boundRenderLoop)
             }
         }
-
-        this._lastFrameTime = time
     }
 
     // =========================================================================
@@ -2111,6 +2262,9 @@ export class CanvasRenderer {
     async dispose(options = {}) {
         const { loseContext = false, resetCanvas = false } = (options && typeof options === 'object') ? options : {}
         this._isDisposed = true
+        this._renderLoopGeneration++
+        this._simRenderQueue = null
+        this._pipeline?.backend?._pendingFrameWork?.clear?.()
         this._clearContextRecovery()
         this._advanceLifecycle({ backendLost: loseContext || resetCanvas })
 
@@ -2227,6 +2381,11 @@ export class CanvasRenderer {
         const recovering = this._isContextLost
         if (recovering && !await this._replaceLostContext(lifecycleGeneration)) {
             return null
+        }
+
+        if (this._simRenderQueue) {
+            await this._waitForSimRenderQueue()
+            if (!this._isLifecycleCurrent(lifecycleGeneration)) return null
         }
 
         this._currentDsl = dsl
