@@ -20863,28 +20863,26 @@ async function renderEffectFrame(session, effectId, options = {}) {
         const renderer = window[globals.canvasRenderer];
         if (!renderer) return withRequested({ status: "error", backend: backendName, error: `No renderer on ${backendName}` });
         const canvas = renderer.canvas;
-        if (time3 !== null && typeof renderer.render === "function") renderer.render(time3);
+        if (time3 !== null && typeof renderer.render === "function") await renderer.render(time3);
         let pixels2 = null;
         let width = canvas.width, height = canvas.height;
         let topDown = false;
         const gl = backend?.gl;
         const surf = pipeline.graph?.renderSurface;
         if (surf && backend?.readPixels && backend?.textures) {
-          const candidates = [];
-          const frameRead = pipeline.frameReadTextures?.get?.(surf);
-          if (frameRead) candidates.push(frameRead);
-          candidates.push("global_" + surf + "_read");
+          const fallbacks = ["global_" + surf + "_read"];
           try {
             const nodes = [];
             for (const k of backend.textures.keys()) if (/node_\d+_out/.test(k)) nodes.push(k);
             nodes.sort((a, c) => parseInt(a.match(/node_(\d+)/)[1], 10) - parseInt(c.match(/node_(\d+)/)[1], 10));
-            if (nodes.length) candidates.push(nodes[nodes.length - 1]);
+            if (nodes.length) fallbacks.push(nodes[nodes.length - 1]);
           } catch (e) {
           }
-          if (time3 !== null && typeof renderer.render === "function") renderer.render(time3);
           for (let attempt = 0; attempt < 6 && !pixels2; attempt++) {
-            if (attempt > 0 && time3 !== null && typeof renderer.render === "function") renderer.render(time3);
+            if (time3 !== null && typeof renderer.render === "function") await renderer.render(time3);
             await backend.device?.queue?.onSubmittedWorkDone?.();
+            const frameRead = pipeline.frameReadTextures?.get?.(surf);
+            const candidates = frameRead ? [frameRead, ...fallbacks] : fallbacks;
             for (const id of candidates) {
               try {
                 const px = await backend.readPixels(id);
@@ -21260,8 +21258,8 @@ async function testNoPassthrough(session, effectId) {
           let inputFrame = null;
           let outputFrame = null;
           for (let attempt = 0; attempt < 6 && (!inputFrame || !outputFrame); attempt++) {
-            renderer.render(t);
-            renderer.render(t);
+            await renderer.render(t);
+            await renderer.render(t);
             inputFrame = await readInput(inputId);
             outputFrame = await readOutput();
             if ((!inputFrame || !outputFrame) && attempt < 5) await new Promise((res) => setTimeout(res, 80));
@@ -21539,7 +21537,7 @@ async function captureSurface(session, seed, frames2) {
       return null;
     };
     const loop = typeof r.loopDuration === "number" && r.loopDuration > 0 ? r.loopDuration : 10;
-    for (let i2 = 0; i2 < frames3; i2++) r.render(i2 / (60 * loop));
+    for (let i2 = 0; i2 < frames3; i2++) await r.render(i2 / (60 * loop));
     await b.device?.queue?.onSubmittedWorkDone?.();
     let px = null;
     for (let attempt = 0; attempt < 6 && !px; attempt++) {
@@ -21814,7 +21812,7 @@ async function testUniformResponsiveness(session, effectId) {
       const CAPTURE_TIMES = [0, 0.37];
       async function captureMetrics(time3) {
         if (!renderer) return null;
-        renderer.render(time3);
+        await renderer.render(time3);
         const read = await readFrame();
         if (!read) return null;
         const { pixels, width, height } = read;
@@ -21869,7 +21867,7 @@ async function testUniformResponsiveness(session, effectId) {
         for (const [uniform, value] of applied) apply(uniform, value);
         await settle2();
         const loop = typeof renderer.loopDuration === "number" && renderer.loopDuration > 0 ? renderer.loopDuration : 10;
-        for (let i2 = 0; i2 < 60; i2++) renderer.render(i2 / (60 * loop));
+        for (let i2 = 0; i2 < 60; i2++) await renderer.render(i2 / (60 * loop));
         if (w[globals.setPausedTime]) w[globals.setPausedTime](0);
         else if (typeof renderer.syncTime === "function") renderer.syncTime(0);
       }
