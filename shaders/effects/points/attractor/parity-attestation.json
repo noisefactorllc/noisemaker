@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "points/attractor",
-  "sourceHash": "e7da135be081da3f461e86965e849ac970dc6775573b4d02f735ad791e60d53c",
+  "sourceHash": "bef5dc72c0097e69daf46d64fdea2fdf7e7904fc52da044d9ad23a31df17f4df",
   "caseHash": "cb6555a4d0bad9aa31576a140d76137175a94ce0c4ec8b48800481bbe8d72cdf",
   "resolution": [
     64,
