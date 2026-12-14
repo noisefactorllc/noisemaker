@@ -13,7 +13,7 @@ and WebGPU backends and must not be cited as evidence for an external port.
 
 Source snapshots used for this contract:
 
-- Noisemaker: `70f83c893c80ce800b952e168acddff8469688fe`.
+- Noisemaker: `34b6d413f95e955d6d2fecdca9342a862c18f67a`.
 - Shade MCP: `5fdbd18368002545dbaea41950f97b1b65e7752c`.
 - Shade MCP protocol: server name `shade-mcp`, server version `0.7.1`. Its
   lockfile pins `@modelcontextprotocol/sdk` 1.32.2; the `npx` install below
@@ -27,11 +27,11 @@ Source snapshots used for this contract:
   `5fdbd18368002545dbaea41950f97b1b65e7752c`. Every statement about the
   configured server (its version `0.7.1`, its 24 tools, and the validation
   transcript below) describes that commit and no other. The vendored harness
-  is the independent delivery path: release v0.7.4 is delivered to
-  `vendor/shade-mcp/` (tag `v0.7.4` resolves to
-  `4bedce2fa609d24bfa8118320a6da175ae97bce8`). The v0.7.4 delta against
-  v0.7.1 is two source changes, and both statements below describe that tag
-  target commit. The version 2
+  is the independent delivery path: release v0.7.5 is delivered to
+  `vendor/shade-mcp/` (tag `v0.7.5` resolves to
+  `8f7ac085f88fc142b8ffc1a388e369c7773fcd9c`). The v0.7.5 delta against
+  v0.7.1 is the two source changes that follow and the browser readback
+  change, and each statement describes its own tag target commit. The version 2
   package reader's
   field list (v0.7.2) now also preserves `outputTex`, `outputXyz`,
   `outputVel`, and `outputRgba` in the `EffectDefinition` that
@@ -43,16 +43,15 @@ Source snapshots used for this contract:
   `gl`; the raw default-framebuffer fallback still always flips. The
   repository's backends declare no `readbackOrder`, so this changes no
   behavior through this repository's viewer. `ai/` stays byte-identical
-  across all four releases. The pinned v0.7.1 server is unchanged.
-  Past the v0.7.4 tag target, the audited Shade MCP source at `8f7ac085`
-  changes delivered runtime code. The range from the v0.7.4 tag target
-  `4bedce2` to `8f7ac085` holds two commits. `a724f15` removes the dispatch
-  to the archived shade repository from the trigger-downstream workflow.
-  `8f7ac08` makes the browser capture verbs await every redraw they issue
-  before the readback, and select the readback candidate again after each
-  redraw. It sets `package.json` to version `0.7.5`, and no release tag names
-  that commit: the pinned commit and the vendored harness both carry the
-  earlier readback, which selects its candidate before the redraw.
+  across all five releases. The pinned v0.7.1 server is unchanged.
+  The v0.7.5 tag target `8f7ac085` holds two commits past `4bedce2`.
+  `a724f15` removes the dispatch to the archived shade repository from the
+  trigger-downstream workflow. `8f7ac08` makes the browser capture verbs
+  await every redraw they issue before the readback, and select the readback
+  candidate again after each redraw; that change is in the delivered
+  `analysis/index.js` and `harness/index.js` bundles. The pinned v0.7.1
+  server keeps the earlier readback, which selects its candidate before the
+  redraw.
   The v0.7.4 delta against the v0.7.3 tag target `12626d9` holds seven
   commits. `52fd46a` raises `cross-spawn` to `7.1.2` in the lockfile.
   `51ec83c` changes the `S005` row and the `STARTER` rule in
@@ -64,16 +63,11 @@ Source snapshots used for this contract:
   `5c392d0` raises the `playwright`, `vitest` and `@types/node` ranges, and
   `6cc3338` raises `@anthropic-ai/sdk` to `^1.17.0` and `openai` to
   `^7.71.0`. `4bedce2` refreshes the `src/knowledge/shader-craft/` guidance
-  files. A build of `8f7ac085` reproduces the vendored `ai/` and `formats/`
-  subtrees byte for byte and changes `analysis/index.js` and
-  `harness/index.js` with their source maps, only in the awaited redraws and
-  the re-selected readback candidate, because both bundles embed the browser
-  capture verbs.
+  files. A build of `8f7ac085` reproduces the delivered `ai/`, `analysis/`,
+  `formats/` and `harness/` subtrees byte for byte.
   The vendored delivery holds no knowledge files, and this repository's DSL
   still reports a starter in a non-head position as `S005`, which the pinned
-  server's rule already reports. Delivery of that browser change needs a
-  release that names `8f7ac08`; `a724f15` alone needs no new release or pin
-  move.
+  server's rule already reports.
 
 Primary source roots:
 
@@ -5347,7 +5341,7 @@ One configured-pin session returned server `shade-mcp` version `0.7.1` and
 listed 24 tools. The session ran at the pinned release v0.7.1 (commit
 `5fdbd18368002545dbaea41950f97b1b65e7752c`), so its version and tool list
 describe that commit; the vendored harness statements earlier in this contract
-describe release v0.7.4 (commit `4bedce2`). The worked calls ran in that
+describe release v0.7.5 (commit `8f7ac085`). The worked calls ran in that
 session, none returning MCP
 `isError`; the passthrough call returned the expected domain status `skipped`
 (`outcome:"skipped"`) because this is a source effect. On hosts where the

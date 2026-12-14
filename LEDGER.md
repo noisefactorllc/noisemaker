@@ -1064,6 +1064,29 @@ work, verify it, then update the checkpoint and append a log line.
   not retroactively certify these added delivery checks.
 - **Log:**
   - 2026-12-14 — candidate pair: Noisemaker
+    `34b6d413f95e955d6d2fecdca9342a862c18f67a` and Shade MCP
+    `8f7ac085f88fc142b8ffc1a388e369c7773fcd9c`. The four identities. The
+    Noisemaker source is `34b6d41`. The Shade source is `8f7ac08`. The
+    configured immutable pin stays `5fdbd18` (release v0.7.1). The vendor
+    delivery is now release v0.7.5 (tag target `8f7ac085`), landed as
+    `34b6d41`; its `ai/`, `analysis/`, `formats/` and `harness/` subtrees
+    are byte-identical to a build of `8f7ac085`. The delivered
+    `analysis/index.js` and `harness/index.js` await each timed redraw and
+    re-select the readback candidate after it, and the pinned v0.7.1 server
+    keeps the earlier readback. Updated the delivery paragraph, the snapshot
+    block's Noisemaker source and the validation-transcript note to name
+    v0.7.5, its tag target and the audited source; the checkpoint keeps the
+    last completed pair until this candidate's CI passes. Audited
+    Noisemaker drift `c525f99..09281e53` is unchanged from the entry below.
+    A session against the delivered harness through this repository's viewer
+    returned `renderEffectFrame` `ok` at time 0.25 on WebGL2 and WebGPU with
+    mean_rgb 0.5418658088235294, byte-stable on a repeat capture.
+    Verified: Shade `npm run typecheck` exited 0, `npm run build` exited 0,
+    the three changed Shade test files passed 34 tests, the contract test
+    modules selected by the changed paths exited 0 on this commit, and
+    `npm run lint` exited 0. Exact-source CI passed for `8f79356`, and the
+    upstream v0.7.5 release and quality runs passed.
+  - 2026-12-14 — candidate pair: Noisemaker
     `09281e533b0f7164ee8aa524cae93109b68e0646` and Shade MCP
     `8f7ac085f88fc142b8ffc1a388e369c7773fcd9c`. The four identities. The
     Noisemaker source is `09281e53`. The Shade source is `8f7ac08`. The
