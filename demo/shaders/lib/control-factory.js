@@ -222,12 +222,13 @@ export class ControlFactory {
         if (options.className) colorInput.className = options.className
 
         // Convert array to hex
+        const toHexChannel = (value) => {
+            const clamped = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0
+            return Math.round(clamped * 255).toString(16).padStart(2, '0')
+        }
         const toHex = (arr) => {
             if (!Array.isArray(arr)) return '#000000'
-            const r = Math.round((arr[0] || 0) * 255).toString(16).padStart(2, '0')
-            const g = Math.round((arr[1] || 0) * 255).toString(16).padStart(2, '0')
-            const b = Math.round((arr[2] || 0) * 255).toString(16).padStart(2, '0')
-            return `#${r}${g}${b}`
+            return `#${toHexChannel(arr[0])}${toHexChannel(arr[1])}${toHexChannel(arr[2])}`
         }
 
         colorInput.value = toHex(options.value)

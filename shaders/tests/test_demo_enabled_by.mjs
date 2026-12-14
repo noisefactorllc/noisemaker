@@ -112,9 +112,25 @@ assert.equal(enabled({ and: [shared, shared] }, { a: 1 }), true, 'shared DAG sub
 
         const c1 = cf.createColorPicker({ value: [0, 0.5, 1] })
         assert.equal(c1.element.value, '#0080ff')
+        assert.equal(cf.createColorPicker({ value: [2, -1, Infinity] }).element.value, '#ff0000')
+        assert.equal(cf.createColorPicker({ value: [-Infinity, NaN, 1.5] }).element.value, '#0000ff')
+        assert.equal(cf.createColorPicker({ value: [Object.create(null), Symbol('g'), 1n] }).element.value, '#000000')
+        assert.equal(cf.createColorPicker({ value: null }).element.value, '#000000')
+        c1.setValue([2, -1, Infinity])
+        assert.equal(c1.element.value, '#ff0000')
+        c1.setValue([-Infinity, NaN, 0.5])
+        assert.equal(c1.element.value, '#000080')
 
         const h1 = hcf.createColorPicker({ value: [0, 0.5, 1] })
         assert.equal(h1.element.value, '#0080ff')
+        assert.equal(hcf.createColorPicker({ value: [2, -1, Infinity] }).element.value, '#ff0000')
+        assert.equal(hcf.createColorPicker({ value: [-Infinity, NaN, 1.5] }).element.value, '#0000ff')
+        assert.equal(hcf.createColorPicker({ value: [Object.create(null), Symbol('g'), 1n] }).element.value, '#000000')
+        assert.equal(hcf.createColorPicker({ value: null }).element.value, '#000000')
+        h1.setValue([2, -1, Infinity])
+        assert.equal(h1.element.value, '#ff0000')
+        h1.setValue([-Infinity, NaN, 0.5])
+        assert.equal(h1.element.value, '#000080')
 
         const cycA = { label: 'loop' }
         cycA.self = cycA
