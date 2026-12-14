@@ -994,6 +994,7 @@ export function legacy150OverwrittenEmitters(ast) {
             const base = call.name.includes('.') ? call.name.split('.').pop() : call.name
             if (base === 'pointsEmit') {
                 const arg = call.kwargs?.stateSize
+                const isFunctionSource = arg?.type === 'Func'
                 let writtenToken = null
                 if (arg?.type === 'Ident') writtenToken = arg.name
                 else if (arg?.type === 'Number') writtenToken = String(arg.value)
@@ -1005,9 +1006,10 @@ export function legacy150OverwrittenEmitters(ast) {
                     line: call.loc?.line,
                     writtenToken,
                     writtenValue,
-                    overwrittenTo: null,
-                    clobberedBy: null,
-                    writtenBy: null,
+                    isFunctionSource,
+                    overwrittenTo: isFunctionSource ? 256 : null,
+                    clobberedBy: isFunctionSource ? 'pointsEmit' : null,
+                    writtenBy: isFunctionSource ? 'pointsEmit' : null,
                 }
                 clobbered = null
             } else if (currentEmit) {
@@ -1020,7 +1022,7 @@ export function legacy150OverwrittenEmitters(ast) {
                     currentEmit.writtenBy = base
                 }
             }
-            if (currentEmit && currentEmit.overwrittenTo !== null && currentEmit.writtenValue !== currentEmit.overwrittenTo) {
+            if (currentEmit && currentEmit.overwrittenTo !== null && (currentEmit.isFunctionSource || currentEmit.writtenValue !== currentEmit.overwrittenTo)) {
                 overwritten.set(currentEmit.line, currentEmit)
             }
         }

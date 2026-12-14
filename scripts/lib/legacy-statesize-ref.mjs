@@ -100,13 +100,16 @@ function lineColToOffset(text, line, col) {
 }
 
 function parseStateSizeArg(arg) {
+    if (arg?.type === 'Func') {
+        return { token: null, value: null, isFunctionSource: true }
+    }
     let token = null
     if (arg?.type === 'Ident') token = arg.name
     else if (arg?.type === 'Number') token = String(arg.value)
     if (token !== null && Object.hasOwn(STATE_SIZE_VALUE_BY_TOKEN, token)) {
-        return { token, value: STATE_SIZE_VALUE_BY_TOKEN[token] }
+        return { token, value: STATE_SIZE_VALUE_BY_TOKEN[token], isFunctionSource: false }
     }
-    return { token, value: null }
+    return { token, value: null, isFunctionSource: false }
 }
 
 /**
@@ -127,6 +130,7 @@ export function findParticleEmitterSegments(ast) {
                     emitterLine: call.loc?.line ?? null,
                     writtenToken: parsed.token,
                     writtenValue: parsed.value ?? 256,
+                    isFunctionSource: parsed.isFunctionSource,
                     call,
                     downstreamCalls: [],
                 }
@@ -227,15 +231,21 @@ export function applyLegacy1xReferenceStateSize(dsl, { emitterLines = null } = {
             })
             segmentEdits++
         }
-        if (allowedLines && segmentEdits === 0) {
+        if (allowedLines && segmentEdits === 0 && !segment.isFunctionSource) {
             throw new Error(
                 `pointsEmit on line ${segment.emitterLine} (stateSize=${segment.writtenValue}) has no clobbering downstream 1.x behavior to match`,
             )
         }
     }
 
+    const formatEmitter = (s) => ({
+        line: s.emitterLine,
+        stateSize: s.writtenValue,
+        ...(s.isFunctionSource ? { isFunctionSource: true } : {}),
+    })
+
     if (edits.length === 0) {
-        return { dsl, edits: [], emitters: segments.map((s) => ({ line: s.emitterLine, stateSize: s.writtenValue })) }
+        return { dsl, edits: [], emitters: segments.map(formatEmitter) }
     }
 
     edits.sort((a, b) => b.offset - a.offset)
@@ -252,7 +262,7 @@ export function applyLegacy1xReferenceStateSize(dsl, { emitterLines = null } = {
     return {
         dsl: out,
         edits: edits.reverse(),
-        emitters: segments.map((s) => ({ line: s.emitterLine, stateSize: s.writtenValue })),
+        emitters: segments.map(formatEmitter),
     }
 }
 
@@ -528,6 +538,7 @@ export function auditInheritedParticleStateSize({
     for (let i = 0; i < segments.length; i++) {
         const seg = segments[i]
         const expectedSize = expectedEmitters[i].stateSize
+        const expectedUniform = expectedEmitters[i].isFunctionSource === true ? '__function__' : expectedSize
         const scopedParam = `stateSize_${seg.emitterNodeId}`
 
         // Verify emitter owns its authored stateSize
@@ -535,11 +546,11 @@ export function auditInheritedParticleStateSize({
             if (ep.inheritsStateSize === true) {
                 problems.push(`emitter ${ep.id} (${seg.emitterNodeId}) must not set inheritsStateSize=true`)
             }
-            if (ep.uniforms?.stateSize !== expectedSize) {
-                problems.push(`emitter ${ep.id}: uniforms.stateSize=${ep.uniforms?.stateSize}, expected ${expectedSize}`)
+            if (ep.uniforms?.stateSize !== expectedUniform) {
+                problems.push(`emitter ${ep.id}: uniforms.stateSize=${ep.uniforms?.stateSize}, expected ${expectedUniform}`)
             }
-            if (ep.uniforms?.[scopedParam] !== expectedSize) {
-                problems.push(`emitter ${ep.id}: uniforms.${scopedParam}=${ep.uniforms?.[scopedParam]}, expected ${expectedSize}`)
+            if (ep.uniforms?.[scopedParam] !== expectedUniform) {
+                problems.push(`emitter ${ep.id}: uniforms.${scopedParam}=${ep.uniforms?.[scopedParam]}, expected ${expectedUniform}`)
             }
         }
 
@@ -553,11 +564,11 @@ export function auditInheritedParticleStateSize({
             if (requireInheritsFlag && dp.inheritsStateSize !== true) {
                 problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): inheritsStateSize=${dp.inheritsStateSize}, expected true`)
             }
-            if (dp.uniforms?.stateSize !== expectedSize) {
-                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): uniforms.stateSize=${dp.uniforms?.stateSize}, expected ${expectedSize}`)
+            if (dp.uniforms?.stateSize !== expectedUniform) {
+                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): uniforms.stateSize=${dp.uniforms?.stateSize}, expected ${expectedUniform}`)
             }
-            if (dp.uniforms?.[scopedParam] !== expectedSize) {
-                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): uniforms.${scopedParam}=${dp.uniforms?.[scopedParam]}, expected ${expectedSize}`)
+            if (dp.uniforms?.[scopedParam] !== expectedUniform) {
+                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): uniforms.${scopedParam}=${dp.uniforms?.[scopedParam]}, expected ${expectedUniform}`)
             }
         }
 

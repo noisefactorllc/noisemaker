@@ -206,7 +206,9 @@ try {
                 emitterLines: entry.stateSizeInputs.map(item => item.line),
             })
             assert.deepEqual(
-                validateLegacy1xReferenceStateSize(dsl1x, rewritten.dsl),
+                validateLegacy1xReferenceStateSize(dsl1x, rewritten.dsl, {
+                    requireChange: rewritten.edits.length > 0 || !rewritten.emitters.some(item => item.isFunctionSource),
+                }),
                 [],
                 `${entry.ids[0].id}: invalid isolated 1.5.0 reference stateSize rewrite`,
             )
@@ -938,6 +940,8 @@ try {
                             for (const [k, v] of Object.entries(u || {})) {
                                 if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string' || v === null) {
                                     out[k] = v
+                                } else if (v && typeof v === 'object' && typeof v.fn === 'function') {
+                                    out[k] = '__function__'
                                 }
                             }
                             return out

@@ -988,3 +988,82 @@ test('validateLegacy1xReferenceStateSize fails closed on every unauthorized rewr
     const fromProblems = validateLegacy1xReferenceStateSize(fromOrig, fromSwap)
     assert.ok(fromProblems.some((m) => m.includes('differs from originalDsl outside allowed matching downstream stateSize kwargs')), fromProblems.join('; '))
 })
+
+test('applyLegacy1xReferenceStateSize and auditInheritedParticleStateSize handle function-valued stateSize emitters', () => {
+    const dsl = [
+        'search synth, points, render',
+        'noise(seed: 1).pointsEmit(stateSize: () => 128).physarum().pointsRender().write(o0)',
+        'render(o0)',
+    ].join('\n')
+    const res = applyLegacy1xReferenceStateSize(dsl, { emitterLines: [2] })
+    assert.equal(res.dsl, dsl)
+    assert.deepEqual(res.edits, [])
+    assert.deepEqual(res.emitters, [{ line: 2, stateSize: 256, isFunctionSource: true }])
+    assert.deepEqual(validateLegacy1xReferenceStateSize(dsl, res.dsl, { requireChange: false }), [])
+
+    const snapshot = {
+        passes: [
+            {
+                id: 'node_1_pass_0',
+                nodeId: 'node_1',
+                stateId: 'node_1',
+                effectKey: 'render/pointsEmit',
+                effectFunc: 'pointsEmit',
+                inheritsStateSize: false,
+                uniforms: { stateSize: '__function__', stateSize_node_1: '__function__' },
+                inputs: {},
+                outputs: { xyz: 'global_xyz_node_1' },
+            },
+            {
+                id: 'node_2_pass_0',
+                nodeId: 'node_2',
+                stateId: 'node_2',
+                effectKey: 'points/physarum',
+                effectFunc: 'physarum',
+                inheritsStateSize: true,
+                uniforms: { stateSize: '__function__', stateSize_node_1: '__function__' },
+                inputs: { xyzTex: 'global_xyz_node_1' },
+                outputs: { baseColor: 'global_physarum_base_color_node_1' },
+            },
+            {
+                id: 'node_3_pass_0',
+                nodeId: 'node_3',
+                stateId: 'node_3',
+                effectKey: 'render/pointsRender',
+                effectFunc: 'pointsRender',
+                inheritsStateSize: true,
+                uniforms: { stateSize: '__function__', stateSize_node_1: '__function__' },
+                inputs: { xyzTex: 'global_xyz_node_1' },
+                outputs: {},
+            },
+        ],
+        textures: {
+            global_xyz_node_1: { width: { param: 'stateSize_node_1', default: 256 }, height: { param: 'stateSize_node_1', default: 256 } },
+            global_physarum_base_color_node_1: { width: { param: 'stateSize_node_1', default: 256 }, height: { param: 'stateSize_node_1', default: 256 } },
+        },
+        backendTextures: {
+            global_xyz_node_1: { width: 256, height: 256 },
+            global_physarum_base_color_node_1: { width: 256, height: 256 },
+        },
+        surfaces: {},
+        frameReadTextures: {},
+        activeDefs: {
+            'render/pointsEmit': { func: 'pointsEmit', textures: { global_xyz: { width: { param: 'stateSize', default: 256 }, height: { param: 'stateSize', default: 256 } } } },
+            'points/physarum': { func: 'physarum', textures: { global_physarum_base_color: { width: { param: 'stateSize', default: 256 }, height: { param: 'stateSize', default: 256 } } } },
+            'render/pointsRender': { func: 'pointsRender', textures: {} },
+        },
+        expectedEmitters: res.emitters,
+        requireInheritsFlag: true,
+    }
+    const okAudit = auditInheritedParticleStateSize(snapshot)
+    assert.equal(okAudit.ok, true, okAudit.problems.join('; '))
+
+    // Numeric uniform or mismatched GPU texture dimension fails closed
+    const badUniform = structuredClone(snapshot)
+    badUniform.passes[0].uniforms.stateSize = 128
+    assert.equal(auditInheritedParticleStateSize(badUniform).ok, false)
+
+    const badTex = structuredClone(snapshot)
+    badTex.backendTextures.global_xyz_node_1 = { width: 128, height: 128 }
+    assert.equal(auditInheritedParticleStateSize(badTex).ok, false)
+})

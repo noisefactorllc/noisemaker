@@ -6632,6 +6632,16 @@
           "line": 10,
           "mode": "flat"
         }
+      ],
+      "stateSizeInputs": [
+        {
+          "effect": "render/pointsEmit",
+          "param": "stateSize",
+          "line": 8,
+          "source": "() => 128",
+          "value": "x256",
+          "reason": "1.5.0 split-brain overwrite: function-valued stateSize () => 128 leaves 256x256 textures while 2.x resolves it at allocation; write x256 on both sides of check (b) so 1.5.0 and 2.x run with one consistent stateSize while check (c) verifies shaders 1 keeps 1.5.0 behavior"
+        }
       ]
     },
     {

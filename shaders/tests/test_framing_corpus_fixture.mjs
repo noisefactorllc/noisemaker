@@ -789,6 +789,7 @@ test('stateSizeInputs aligns only 1.5.0-split-brain pointsEmit stateSize to x256
         'port/noisemaker-for-godot/parity/programs/life.dsl',
         'port/noisemaker-for-threejs/parity/corpus/4mbX9w.dsl',
         'port/noisemaker-for-threejs/parity/corpus/p_ULPA.dsl',
+        'port/noisemaker-for-threejs/parity/programs/agent_base_color.dsl',
     ].sort()
     const actualCases = fixture.cases
         .filter(entry => entry.stateSizeInputs !== undefined)
@@ -828,7 +829,7 @@ test('stateSizeInputs aligns only 1.5.0-split-brain pointsEmit stateSize to x256
                     diffs.push({
                         prevKey: rawToks[i - 2]?.lexeme,
                         prevColon: rawToks[i - 1]?.type,
-                        from: rawToks[i].lexeme,
+                        from: before.slice(rawToks[i].position.start, rawToks[i].position.end),
                         to: alignedToks[i].lexeme,
                     })
                 }
@@ -852,17 +853,27 @@ test('stateSizeInputs aligns only 1.5.0-split-brain pointsEmit stateSize to x256
         const legacyRef = applyLegacy1xReferenceStateSize(raw, {
             emitterLines: entry.stateSizeInputs.map(item => item.line),
         })
-        assert.ok(legacyRef.edits.length > 0, `${id}: expected isolated 1.5.0 reference downstream stateSize edit(s)`)
-        assert.deepEqual(validateLegacy1xReferenceStateSize(raw, legacyRef.dsl), [], `${id}: isolated 1.5.0 reference rewrite validates`)
+        const hasFunctionEmitter = legacyRef.emitters.some(item => item.isFunctionSource)
+        if (hasFunctionEmitter) {
+            assert.equal(legacyRef.edits.length, 0, `${id}: function-valued stateSize with non-clobbering downstream needs no 1.5.0 edit`)
+            assert.deepEqual(validateLegacy1xReferenceStateSize(raw, legacyRef.dsl, { requireChange: false }), [], `${id}: unmodified 1.5.0 reference validates`)
+        } else {
+            assert.ok(legacyRef.edits.length > 0, `${id}: expected isolated 1.5.0 reference downstream stateSize edit(s)`)
+            assert.deepEqual(validateLegacy1xReferenceStateSize(raw, legacyRef.dsl), [], `${id}: isolated 1.5.0 reference rewrite validates`)
+        }
         assert.ok(legacyRef.dsl.includes(`stateSize: ${entry.stateSizeInputs[0].source}`), `${id}: 1.5.0 reference keeps written emitter stateSize`)
     }
 
-    // Negative check 1: omitting a 1.5.0-overwritten case fails.
+    // Negative check 1: omitting a 1.5.0-overwritten case (literal or function-valued) fails.
     const omitted = structuredClone(fixture.cases)
     delete omitted.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').stateSizeInputs
     assert.ok(stateSizeInputProblems(omitted, readCase).some(p => p.includes('missing stateSizeInputs')))
 
-    // Negative check 2: wrong value or wrong source fails.
+    const omittedFunc = structuredClone(fixture.cases)
+    delete omittedFunc.find(e => e.ids[0].id === 'port/noisemaker-for-threejs/parity/programs/agent_base_color.dsl').stateSizeInputs
+    assert.ok(stateSizeInputProblems(omittedFunc, readCase).some(p => p.includes('agent_base_color.dsl: missing stateSizeInputs')))
+
+    // Negative check 2: wrong value or wrong source (literal or function-valued) fails.
     const wrongVal = structuredClone(fixture.cases)
     wrongVal.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').stateSizeInputs[0].value = 'x512'
     assert.ok(stateSizeInputProblems(wrongVal, readCase).some(p => p.includes('does not match 1.5.0 overwritten value "x256"')))
@@ -870,6 +881,16 @@ test('stateSizeInputs aligns only 1.5.0-split-brain pointsEmit stateSize to x256
     const wrongSrc = structuredClone(fixture.cases)
     wrongSrc.find(e => e.ids[0].id === 'noisedeck/curated/blaster:--PYCg').stateSizeInputs[0].source = 'x128'
     assert.ok(stateSizeInputProblems(wrongSrc, readCase).some(p => p.includes('does not match program "x64"')))
+
+    const wrongFuncSrc = structuredClone(fixture.cases)
+    const wrongFuncCase = wrongFuncSrc.find(e => e.ids[0].id === 'port/noisemaker-for-threejs/parity/programs/agent_base_color.dsl')
+    wrongFuncCase.stateSizeInputs[0].source = '() => 64'
+    assert.ok(stateSizeInputProblems(wrongFuncSrc, readCase).some(p => p.includes('does not match program "() => 128"')))
+    assert.throws(() => applyStateSizeInputs(readCase(wrongFuncCase.file), wrongFuncCase.stateSizeInputs), /does not match program "\(\) => 128"/)
+
+    const wrongFuncVal = structuredClone(fixture.cases)
+    wrongFuncVal.find(e => e.ids[0].id === 'port/noisemaker-for-threejs/parity/programs/agent_base_color.dsl').stateSizeInputs[0].value = 'x128'
+    assert.ok(stateSizeInputProblems(wrongFuncVal, readCase).some(p => p.includes('does not match 1.5.0 overwritten value "x256"')))
 
     // Negative check 3: non-overwritten emitter (7zjzXA has flow -> pointsRender without pointsBillboardRender,
     // and rQL4dQ's second emitter feeds heightGrid -> pointsBillboardRender) fails.
