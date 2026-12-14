@@ -547,6 +547,8 @@ export class CanvasRenderer {
         this._lastBackendInvalidationGeneration = -1
         this._simRenderQueue = null
         this._renderLoopGeneration = 0
+        this._loopSimPending = null
+        this._loopGpuInFlight = []
 
         // Set up canvas dimension observation for auto-resize
         this._setupCanvasObserver()
@@ -1532,6 +1534,7 @@ export class CanvasRenderer {
     stop() {
         this._isRunning = false
         this._renderLoopGeneration++
+        this._loopSimPending = null
         this._pipeline?.setLoopRunning?.(false)
         if (this._animationFrameId !== null) {
             cancelAnimationFrame(this._animationFrameId)
@@ -1552,15 +1555,34 @@ export class CanvasRenderer {
 
     /** @private Wait for any in-flight paced WebGPU simulation render to settle. */
     async _waitForSimRenderQueue() {
-        while (this._simRenderQueue) {
+        while (this._simRenderQueue || this._loopGpuInFlight?.length > 0) {
             const pending = this._simRenderQueue
-            try {
-                await pending
-            } catch {
-                // Render errors are reported through _onError on the render path.
+            if (pending) {
+                try {
+                    await pending
+                } catch {
+                    // Render errors are reported through _onError on the render path.
+                }
+                if (this._simRenderQueue === pending && !(this._loopGpuInFlight?.length > 0)) break
+                continue
             }
-            if (this._simRenderQueue === pending) break
+            await Promise.allSettled([...this._loopGpuInFlight])
         }
+    }
+
+    /** @private Track a single-step live-loop WebGPU submission without blocking vsync. */
+    _trackLoopGpuWork(promise, backend) {
+        if (!promise || typeof promise.then !== 'function') return promise
+        const inFlight = (this._loopGpuInFlight ??= [])
+        const tracked = promise.catch(() => {})
+        const cleanup = () => {
+            const idx = inFlight.indexOf(tracked)
+            if (idx !== -1) inFlight.splice(idx, 1)
+        }
+        inFlight.push(tracked)
+        tracked.then(cleanup, cleanup)
+        backend?.trackPendingFrameWork?.(tracked)
+        return tracked
     }
 
     /** @private Register a paced WebGPU render promise on the renderer and backend. */
@@ -1576,6 +1598,7 @@ export class CanvasRenderer {
     /** @private Serialize a WebGPU simulation render behind any in-flight frame. */
     _enqueueSimRender(fn) {
         const prev = this._simRenderQueue
+        const prevLoopGpu = this._loopGpuInFlight?.length > 0 ? [...this._loopGpuInFlight] : null
         const backend = this._pipeline?.backend
         const next = (async () => {
             if (prev) {
@@ -1584,6 +1607,9 @@ export class CanvasRenderer {
                 } catch {
                     // Prior frame error already handled.
                 }
+            }
+            if (prevLoopGpu) {
+                await Promise.allSettled(prevLoopGpu)
             }
             if (this._isDisposed || this._isContextLost) return
             return await fn()
@@ -1709,7 +1735,11 @@ export class CanvasRenderer {
             if (this._onError) this._onError(refusal)
             return
         }
-        if (this._simRenderQueue) {
+        if (
+            this._simRenderQueue ||
+            this._loopGpuInFlight?.length > 0 ||
+            (this._tileRegion && this._pipeline?.usesPacedWebGPUSteps?.())
+        ) {
             return this._enqueueSimRender(() => this._renderFrameBody(normalizedTime, { queued: true }))
         }
         return this._renderFrameBody(normalizedTime)
@@ -1961,14 +1991,22 @@ export class CanvasRenderer {
         if (!this._isRunning) return
 
         const loopGeneration = this._renderLoopGeneration
+        // Schedule the next animation frame upfront so WebGPU simulation loops
+        // stay phase-locked to vsync instead of missing the compositor commit
+        // cutoff while waiting for GPU queue completion.
+        this._animationFrameId = requestAnimationFrame(this._boundRenderLoop)
+
         const pacedWebGPU = Boolean(this._pipeline?.usesPacedWebGPUSteps?.())
-        if (!pacedWebGPU) {
-            this._animationFrameId = requestAnimationFrame(this._boundRenderLoop)
-        } else {
-            this._animationFrameId = null
+        if (pacedWebGPU && this._loopSimPending) return
+
+        const pendingToken = {}
+        const clearLoopPending = () => {
+            if (this._loopSimPending === pendingToken) {
+                this._loopSimPending = null
+            }
         }
 
-        const runLoopTick = async () => {
+        const runLoopTick = async ({ queued = false } = {}) => {
             if (!this._isRunning || this._isDisposed || this._renderLoopGeneration !== loopGeneration) return
             const elapsedSeconds = (time - this._loopStartTime) / 1000
             const normalizedTime = (elapsedSeconds % this._loopDuration) / this._loopDuration
@@ -2022,7 +2060,8 @@ export class CanvasRenderer {
                         if (pipeline.usesPacedWebGPUSteps?.()) {
                             const paced = pipeline.advancePaced(normalizedTime)
                             if (paced) {
-                                await paced
+                                this._loopSimPending = pendingToken
+                                await (queued ? paced : this._trackSimRender(paced, pipeline.backend))
                                 if (!this._isRunning || this._isDisposed || this._isContextLost || this._pipeline !== pipeline) return
                             }
                         } else {
@@ -2056,7 +2095,6 @@ export class CanvasRenderer {
                 try {
                     const renderStart = performance.now()
                     const activePipeline = this._pipeline
-                    let waitedOnGpu = false
                     // The passes composite the last completed scene image: this
                     // frame's, or, while a render is in flight, the one before.
                     if (this._isScene) this._presentSceneView()
@@ -2065,7 +2103,8 @@ export class CanvasRenderer {
                             if (pipeline.usesPacedWebGPUSteps?.()) {
                                 const paced = pipeline.advancePaced(normalizedTime)
                                 if (paced) {
-                                    await paced
+                                    this._loopSimPending = pendingToken
+                                    await (queued ? paced : this._trackSimRender(paced, pipeline.backend))
                                     if (!this._isRunning || this._isDisposed || this._isContextLost || this._pipeline !== pipeline) return
                                 }
                             } else {
@@ -2075,10 +2114,13 @@ export class CanvasRenderer {
                         pipeline.draw()
                     } else if (!(split && activePipeline === pipeline && pipeline.renderAfterScene(split))) {
                         if (activePipeline.usesPacedWebGPUSteps?.()) {
-                            const paced = activePipeline.renderPaced(normalizedTime)
+                            // Live loop tracks post-draw GPU completion in _loopGpuInFlight
+                            // instead of blocking the next vsync on a final queue drain,
+                            // allowing short multi-step catch-ups to recover back to 60Hz.
+                            const paced = activePipeline.renderPaced(normalizedTime, undefined, { drainAfterDraw: false })
                             if (paced) {
-                                await paced
-                                waitedOnGpu = true
+                                this._loopSimPending = pendingToken
+                                await (queued ? paced : this._trackSimRender(paced, activePipeline.backend))
                                 if (this._isDisposed || this._isContextLost || this._pipeline !== activePipeline) return
                             }
                         } else {
@@ -2099,15 +2141,17 @@ export class CanvasRenderer {
 
                     this._frameCount++
 
-                    if (this._onFrame) {
-                        this._onFrame(this._frameCount)
+                    // On WebGPU simulations, track up to two in-flight single-step
+                    // submissions so 60Hz rendering stays pipelined without GPU
+                    // bubbles while heavy workloads never pile up unboundedly.
+                    // Register before _onFrame so a synchronous stop()+render()
+                    // or readPixels() inside onFrame waits on this submission.
+                    if (pacedWebGPU && activePipeline.backend?.waitForSubmittedWork) {
+                        this._trackLoopGpuWork(activePipeline.backend.waitForSubmittedWork(), activePipeline.backend)
                     }
 
-                    // On WebGPU simulations, wait for this frame's submitted GPU
-                    // work to finish before scheduling the next animation frame so
-                    // heavy simulations never pile up in the GPU command queue.
-                    if (pacedWebGPU && !waitedOnGpu && activePipeline.backend?.waitForSubmittedWork) {
-                        await activePipeline.backend.waitForSubmittedWork()
+                    if (this._onFrame) {
+                        this._onFrame(this._frameCount)
                     }
                 } catch (err) {
                     console.error('Render loop error:', err)
@@ -2134,21 +2178,45 @@ export class CanvasRenderer {
         }
 
         if (!pacedWebGPU) {
-            return runLoopTick()
+            return runLoopTick({ queued: false })
+        }
+
+        if (this._simRenderQueue || this._isScene) {
+            this._loopSimPending = pendingToken
+            try {
+                await this._enqueueSimRender(() => runLoopTick({ queued: true }))
+            } finally {
+                clearLoopPending()
+            }
+            return
+        }
+
+        const maxLoopInFlight = 2
+        if ((this._loopGpuInFlight?.length ?? 0) >= maxLoopInFlight) {
+            this._loopSimPending = pendingToken
+            try {
+                while ((this._loopGpuInFlight?.length ?? 0) >= maxLoopInFlight) {
+                    const oldest = this._loopGpuInFlight[0]
+                    await oldest
+                    if (!this._isRunning || this._isDisposed || this._isContextLost || this._renderLoopGeneration !== loopGeneration) {
+                        return
+                    }
+                }
+                if (this._simRenderQueue) {
+                    await this._enqueueSimRender(() => runLoopTick({ queued: true }))
+                    return
+                }
+                await runLoopTick({ queued: false })
+            } finally {
+                clearLoopPending()
+            }
+            return
         }
 
         try {
-            await this._enqueueSimRender(runLoopTick)
+            await runLoopTick({ queued: false })
         } finally {
-            if (
-                this._isRunning &&
-                !this._isDisposed &&
-                !this._isContextLost &&
-                this._renderLoopGeneration === loopGeneration &&
-                this._animationFrameId === null
-            ) {
-                this._animationFrameId = requestAnimationFrame(this._boundRenderLoop)
-            }
+            clearLoopPending()
         }
     }
 
@@ -2263,6 +2331,8 @@ export class CanvasRenderer {
         const { loseContext = false, resetCanvas = false } = (options && typeof options === 'object') ? options : {}
         this._isDisposed = true
         this._renderLoopGeneration++
+        this._loopSimPending = null
+        this._loopGpuInFlight = []
         this._simRenderQueue = null
         this._pipeline?.backend?._pendingFrameWork?.clear?.()
         this._clearContextRecovery()

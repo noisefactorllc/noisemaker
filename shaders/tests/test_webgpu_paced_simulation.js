@@ -206,6 +206,8 @@ function createStubCanvasRenderer(pipeline) {
     renderer._lifecycleGeneration = 0
     renderer._simRenderQueue = null
     renderer._renderLoopGeneration = 0
+    renderer._loopSimPending = null
+    renderer._loopGpuInFlight = []
     renderer._animationFrameId = null
     renderer._preflightCamera = () => null
     renderer._onError = null
@@ -372,7 +374,7 @@ test('Backpressure serializes 4 overlapping WebGPU simulation renders without cl
 })
 
 test('start()/stop()/start() while a WebGPU simulation loop frame is in flight never creates duplicate rAF loops', async () => {
-    const { pipeline, workGates } = createSimPipeline({ webgpu: true })
+    const { pipeline, events, workGates } = createSimPipeline({ webgpu: true })
     const renderer = createStubCanvasRenderer(pipeline)
     const origRAF = globalThis.requestAnimationFrame
     const origCAF = globalThis.cancelAnimationFrame
@@ -392,33 +394,50 @@ test('start()/stop()/start() while a WebGPU simulation loop frame is in flight n
 
         // Start loop generation 1 and fire its first rAF
         renderer.start()
+        const gen1Initial = scheduled.pop()
         const firstLoop = renderer._renderLoop(0)
-        await Promise.resolve()
-        assert.equal(workGates.length, 1, 'generation 1 frame should be awaiting GPU completion')
+        assert.equal(events.filter(e => e.kind === 'present').length, 1, 'generation 1 frame submits synchronously on fast path')
+        assert.equal(workGates.length, 1, 'generation 1 frame tracks GPU completion')
+        assert.equal(scheduled.filter(e => !e.cancelled).length, 1, 'generation 1 schedules next rAF upfront')
 
         // Stop and immediately start generation 2 while generation 1 is still on GPU
         renderer.stop()
+        assert.equal(scheduled.filter(e => !e.cancelled).length, 0, 'stop() cancels the pending rAF')
         renderer.start()
-        const activeAfterRestart = scheduled.filter(e => !e.cancelled)
-        assert.equal(activeAfterRestart.length, 2, 'start() schedules one rAF for generation 2')
+        const gen2Initial = scheduled.filter(e => !e.cancelled)
+        assert.equal(gen2Initial.length, 1, 'start() schedules exactly one rAF for generation 2')
+        gen2Initial[0].cancelled = true // simulate browser consuming gen 2 rAF callback
 
-        // Fire generation 2's rAF (sets _animationFrameId = null and queues behind generation 1)
-        const secondLoop = renderer._renderLoop(16)
+        // Fire generation 2's rAF while generation 1's GPU work is still pending (1 in flight < 2, so gen 2 pipelines cleanly)
+        const secondLoop = renderer._renderLoop(16.67)
         await Promise.resolve()
+        assert.equal(events.filter(e => e.kind === 'present').length, 2, 'generation 2 submits within the 2-frame in-flight bound')
+        assert.equal(scheduled.filter(e => !e.cancelled).length, 1, 'generation 2 keeps exactly one active rAF')
 
-        // Release generation 1's GPU gate: generation 1 MUST NOT schedule an extra rAF!
+        // Release generation 1's GPU gate: generation 1 MUST NOT schedule an extra rAF
         const scheduledBeforeGen1Done = scheduled.length
         workGates.shift().resolve()
         await firstLoop
-        assert.equal(scheduled.length, scheduledBeforeGen1Done, 'stale loop generation must never schedule a second rAF loop')
+        assert.equal(scheduled.length, scheduledBeforeGen1Done, 'completing generation 1 must never schedule a second rAF loop')
+        assert.equal(scheduled.filter(e => !e.cancelled).length, 1, 'still exactly one active rAF after generation 1 settles')
 
-        // Release generation 2's GPU gate: generation 2 schedules exactly one next rAF
-        while (workGates.length > 0) {
-            workGates.shift().resolve()
-            for (let t = 0; t < 4; t++) await Promise.resolve()
+        // Release generation 2's GPU gate
+        let gen2Done = false
+        secondLoop.then(() => { gen2Done = true })
+        let safety = 0
+        while (!gen2Done && safety++ < 40) {
+            if (workGates.length > 0) workGates.shift().resolve()
+            await new Promise(resolve => setImmediate(resolve))
         }
         await secondLoop
-        assert.equal(scheduled.length, scheduledBeforeGen1Done + 1, 'current loop generation schedules exactly one next rAF')
+        while (workGates.length > 0) {
+            workGates.shift().resolve()
+            await new Promise(resolve => setImmediate(resolve))
+        }
+        assert.equal(events.filter(e => e.kind === 'present').length, 2, 'generation 2 presents once')
+        assert.equal(scheduled.length, scheduledBeforeGen1Done, 'no duplicate rAF scheduled on completion')
+        assert.equal(renderer._loopGpuInFlight.length, 0, 'all in-flight GPU work drained')
+        assert.ok(gen1Initial, 'gen1 rAF handle captured')
     } finally {
         globalThis.requestAnimationFrame = origRAF
         globalThis.cancelAnimationFrame = origCAF
@@ -459,50 +478,233 @@ test('Backpressure serializes overlapping WebGPU simulation renders without skip
     assert.equal(renderer._frameCount, 3)
 })
 
-test('WebGPU _renderLoop waits for GPU completion before scheduling the next rAF and serializes stop()+render()', async () => {
+test('WebGPU _renderLoop schedules rAF upfront, bounds in-flight work to 2 via single-waiter guard, and serializes stop()+render()', async () => {
     const { pipeline, events, workGates } = createSimPipeline({ webgpu: true })
     const renderer = createStubCanvasRenderer(pipeline)
     const origRAF = globalThis.requestAnimationFrame
+    const origCAF = globalThis.cancelAnimationFrame
     let rafCount = 0
+    let cancelCount = 0
     globalThis.requestAnimationFrame = () => ++rafCount
+    globalThis.cancelAnimationFrame = () => { cancelCount++ }
 
     try {
         renderer._isRunning = true
         renderer._boundRenderLoop = () => {}
         pipeline.setLoopRunning(true)
 
-        // Start rAF 1 (single-step start at t=0)
-        const loopPromise = renderer._renderLoop(0)
-        await Promise.resolve()
+        // rAF 1 (fast path, single-step at t=0): schedules next rAF upfront and submits synchronously
+        const loop1 = renderer._renderLoop(0)
+        assert.equal(rafCount, 1, 'next rAF must be scheduled upfront to preserve vsync lock')
+        assert.equal(events.filter(e => e.kind === 'present').length, 1, 'frame 1 submits synchronously inside rAF')
+        assert.equal(workGates.length, 1, 'live loop tracks onSubmittedWorkDone on WebGPU simulation')
+        assert.equal(renderer._loopGpuInFlight.length, 1, 'frame 1 tracked in _loopGpuInFlight')
+        await loop1
 
-        // rAF 1 submitted step 0 synchronously and is now waiting on GPU work; next rAF must NOT be scheduled yet!
-        assert.equal(rafCount, 0, 'next rAF must wait until WebGPU simulation frame finishes on GPU')
-        assert.equal(workGates.length, 1, 'live loop must await onSubmittedWorkDone on WebGPU simulation')
+        // rAF 2 arrives while frame 1 is still on GPU -> pipelines frame 2 synchronously (depth = 2)
+        const loop2 = renderer._renderLoop(16.67)
+        assert.equal(rafCount, 2)
+        assert.equal(events.filter(e => e.kind === 'present').length, 2, 'frame 2 pipelines synchronously while frame 1 finishes on GPU')
+        assert.equal(workGates.length, 2)
+        assert.equal(renderer._loopGpuInFlight.length, 2)
+        await loop2
 
-        // Now simulate stop() + render(0.137) arriving while rAF 1 is still on GPU
-        renderer._isRunning = false
-        pipeline.setLoopRunning(false)
+        // Slow GPU (2 frames in flight = full): vsync 3 queues ONE waiter and vsyncs 4 & 5 are skipped
+        const loop3 = renderer._renderLoop(33.34)
+        const token3 = renderer._loopSimPending
+        assert.notEqual(token3, null, 'vsync 3 at full depth claims single-waiter token')
+        const loop4 = renderer._renderLoop(50.01)
+        const loop5 = renderer._renderLoop(66.67)
+        await Promise.all([loop4, loop5])
+        assert.equal(renderer._loopSimPending, token3, 'skipped vsyncs leave single-waiter token intact')
+        assert.equal(events.filter(e => e.kind === 'present').length, 2, 'no 3rd frame submits while 2 frames are in flight')
+        assert.equal(workGates.length, 2, 'skipped vsyncs must not submit GPU work or pile up waiters')
+
+        // Release frame 1's GPU gate -> depth drops 2->1 -> vsync 3 submits frame 3 (depth back to 2) and clears token
+        workGates.shift().resolve()
+        await loop3
+        await new Promise(resolve => setImmediate(resolve))
+        assert.equal(events.filter(e => e.kind === 'present').length, 3, 'queued waiter submits frame 3 once oldest frame retires')
+        assert.equal(renderer._loopSimPending, null, 'waiter token clears after frame 3 submits')
+        assert.equal(renderer._loopGpuInFlight.length, 2, 'frames 2 and 3 remain in flight (max depth 2)')
+        assert.equal(workGates.length, 2)
+
+        // Back-to-back full depth: vsync 6 claims a NEW token while frames 2 & 3 are on GPU; vsync 7 is skipped
+        const loop6 = renderer._renderLoop(50.01)
+        const token6 = renderer._loopSimPending
+        assert.notEqual(token6, null, 'vsync 6 claims a fresh waiter token at full depth')
+        const loop7 = renderer._renderLoop(66.67)
+        await loop7
+        assert.equal(renderer._loopSimPending, token6, 'skipped vsync 7 leaves vsync 6 token intact')
+        assert.equal(events.filter(e => e.kind === 'present').length, 3)
+
+        // Release frame 2's GPU gate -> loop6 submits frame 4 (frames 3 and 4 in flight)
+        workGates.shift().resolve()
+        await loop6
+        await new Promise(resolve => setImmediate(resolve))
+        assert.equal(events.filter(e => e.kind === 'present').length, 4, 'vsync 6 submits frame 4 once frame 2 retires')
+        assert.equal(renderer._loopGpuInFlight.length, 2, 'frames 3 and 4 are now in flight')
+        assert.equal(workGates.length, 2)
+
+        // Now stop() + explicit render(0.137) while frames 3 & 4 are still on GPU
+        renderer.stop()
+        assert.ok(cancelCount >= 1, 'stop() cancels pending rAF')
+        const rafsAtStop = rafCount
         const followUp = renderer.render(0.137)
         await Promise.resolve()
+        assert.equal(events.filter(e => e.kind === 'present').length, 4, 'follow-up render must wait for all in-flight live-loop GPU work')
 
-        // followUp must NOT have started its pass while rAF 1's GPU gate is still pending
-        assert.equal(events.filter(e => e.kind === 'present').length, 1, 'follow-up render must wait for in-flight live-loop GPU work')
-
-        // Release rAF 1's GPU gate
+        // Release frame 3 only: followUp must STILL wait for frame 4!
         workGates.shift().resolve()
-        await loopPromise
-        assert.equal(rafCount, 0, 'stopped loop must not schedule another rAF')
+        await new Promise(resolve => setImmediate(resolve))
+        assert.equal(events.filter(e => e.kind === 'present').length, 4, 'follow-up render must wait until frame 4 also retires')
 
-        // Release any follow-up gates and await followUp
-        while (workGates.length > 0) {
-            workGates.shift().resolve()
-            await Promise.resolve()
+        // Release frame 4 and any follow-up paced gates
+        let followDone = false
+        followUp.then(() => { followDone = true })
+        let safety = 0
+        while (!followDone && safety++ < 60) {
+            if (workGates.length > 0) workGates.shift().resolve()
+            await new Promise(resolve => setImmediate(resolve))
         }
         await followUp
+        assert.equal(rafCount, rafsAtStop, 'stopped loop must not schedule another rAF')
+        assert.equal(events.filter(e => e.kind === 'present').length, 5, 'follow-up render completes and presents after all in-flight loop frames drain')
+        assert.equal(renderer._simRenderQueue, null)
+        assert.equal(renderer._loopSimPending, null)
+        assert.equal(renderer._loopGpuInFlight.length, 0)
 
-        assert.equal(events.filter(e => e.kind === 'present').length, 2, 'follow-up render must complete and present after live-loop frame drains')
-        assert.equal(renderer._frameCount, 2)
+        // Multi-step 2-step catch-up in _renderLoop does not hold _loopSimPending across post-draw GPU drain,
+        // allowing immediate 60Hz recovery while still tracking the draw submission in _loopGpuInFlight.
+        renderer.start()
+        const catchupPromise = renderer._renderLoop(0.137 * 10000 + 33.34)
+        await catchupPromise
+        assert.equal(renderer._loopSimPending, null, '2-step catch-up clears single-waiter token once draw() submits')
+        assert.equal(renderer._loopGpuInFlight.length, 1, '2-step catch-up tracks post-draw GPU completion in _loopGpuInFlight')
+        assert.equal(events.filter(e => e.kind === 'present').length, 6, '2-step catch-up presented')
+        renderer.stop()
+        while (workGates.length > 0) {
+            workGates.shift().resolve()
+            await new Promise(resolve => setImmediate(resolve))
+        }
+        assert.equal(renderer._loopGpuInFlight.length, 0)
     } finally {
         globalThis.requestAnimationFrame = origRAF
+        globalThis.cancelAnimationFrame = origCAF
     }
+})
+
+test('WebGPUBackend.trackPendingFrameWork cleans up rejected paced work without unhandled rejections', async () => {
+    const unhandled = []
+    const onUnhandled = (reason) => { unhandled.push(reason) }
+    process.on('unhandledRejection', onUnhandled)
+
+    try {
+        const { pipeline, backend, workGates } = createSimPipeline({ webgpu: true })
+        const renderer = createStubCanvasRenderer(pipeline)
+
+        // Direct rejected promise tracked on backend (caller handles the returned promise)
+        const boom = new Error('simulated paced failure')
+        const direct = deferred()
+        const tracked = backend.trackPendingFrameWork(direct.promise)
+        assert.equal(backend._pendingFrameWork.size, 1)
+        const handled = tracked.catch(err => err)
+        direct.reject(boom)
+        assert.equal(await handled, boom)
+        await new Promise(resolve => setImmediate(resolve))
+        assert.equal(backend._pendingFrameWork.size, 0, 'rejected work must be removed from _pendingFrameWork')
+        assert.deepEqual(unhandled, [], 'trackPendingFrameWork must never create an unhandled derived rejection')
+
+        // Direct failing multi-step Pipeline.renderPaced() call (host catches rejection)
+        renderer.render(0)
+        const origExecutePass = backend.executePass
+        let stepCount = 0
+        backend.executePass = (pass, state) => {
+            if (pass.id === 'sim_step' && ++stepCount === 2) {
+                throw new Error('step 2 gpu error')
+            }
+            return origExecutePass(pass, state)
+        }
+        const directPaced = pipeline.renderPaced(3 / 600)
+        assert.ok(directPaced, 'multi-step renderPaced should return a promise')
+        let directCaught = null
+        let directDone = false
+        directPaced.catch(err => { directCaught = err }).finally(() => { directDone = true })
+        let directSafety = 0
+        while (!directDone && directSafety++ < 40) {
+            if (workGates.length > 0) workGates.shift().resolve()
+            await new Promise(resolve => setImmediate(resolve))
+        }
+        assert.equal(directDone, true)
+        assert.match(directCaught?.message ?? '', /step 2 gpu error/)
+        await new Promise(resolve => setImmediate(resolve))
+        assert.equal(backend._pendingFrameWork.size, 0, 'failed renderPaced must not leak in _pendingFrameWork')
+        assert.deepEqual(unhandled, [], 'failed renderPaced must not emit unhandledRejection')
+
+        // Failing multi-step paced render through CanvasRenderer.render()
+        stepCount = 0
+        const errors = []
+        renderer._onError = (err) => errors.push(err)
+
+        const renderPromise = renderer.render(6 / 600)
+        let done = false
+        renderPromise.finally(() => { done = true })
+        let safety = 0
+        while (!done && safety++ < 40) {
+            if (workGates.length > 0) workGates.shift().resolve()
+            await new Promise(resolve => setImmediate(resolve))
+        }
+        await renderPromise
+        await new Promise(resolve => setImmediate(resolve))
+
+        assert.equal(errors.length, 1, 'render error should be forwarded to _onError')
+        assert.match(errors[0].message, /step 2 gpu error/)
+        assert.equal(backend._pendingFrameWork.size, 0, 'failed paced render must not leak in _pendingFrameWork')
+        assert.equal(renderer._simRenderQueue, null, 'failed paced render must clear _simRenderQueue')
+        assert.deepEqual(unhandled, [], 'failed paced render must not emit unhandledRejection')
+    } finally {
+        process.off('unhandledRejection', onUnhandled)
+    }
+})
+
+test('Tiled WebGPU simulation render serializes overlapping calls across whenAsyncInitsSettled()', async () => {
+    const { pipeline, events, workGates } = createSimPipeline({ webgpu: true })
+    const renderer = createStubCanvasRenderer(pipeline)
+
+    renderer.render(0)
+    events.length = 0
+
+    const initGate1 = deferred()
+    let initCalls = 0
+    pipeline.whenAsyncInitsSettled = () => {
+        initCalls++
+        return initCalls === 1 ? initGate1.promise : Promise.resolve()
+    }
+    renderer._tileRegion = { x: 0, y: 0, width: 4, height: 4 }
+
+    // Start tiled multi-step render 1 while asyncInit is still settling, then overlap render 2 immediately
+    const p1 = renderer.render(2 / 600)
+    assert.notEqual(renderer._simRenderQueue, null, 'tiled paced WebGPU render must claim _simRenderQueue before awaiting whenAsyncInitsSettled()')
+    const p2 = renderer.render(4 / 600)
+
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(initCalls, 1, 'overlapping tiled render must wait in queue rather than entering whenAsyncInitsSettled() concurrently')
+    assert.equal(events.filter(e => e.kind === 'pass').length, 0, 'neither render may run passes before render 1 asyncInit settles')
+
+    initGate1.resolve()
+    let allDone = false
+    const settled = Promise.all([p1, p2]).then(() => { allDone = true })
+    let safety = 0
+    while (!allDone && safety++ < 100) {
+        if (workGates.length > 0) workGates.shift().resolve()
+        await new Promise(resolve => setImmediate(resolve))
+    }
+    assert.equal(allDone, true, 'both overlapping tiled renders should complete')
+    await settled
+
+    const simSteps = events.filter(e => e.kind === 'pass' && e.id === 'sim_step').map(e => e.frame)
+    assert.deepEqual(simSteps, [1, 2, 3, 4], 'overlapping tiled renders must run steps in strict FIFO order')
+    assert.equal(events.filter(e => e.kind === 'present').length, 2, 'both overlapping tiled renders must present')
+    assert.equal(initCalls, 2, 'render 2 must run its own whenAsyncInitsSettled() after render 1 completes')
+    assert.equal(renderer._simRenderQueue, null)
 })

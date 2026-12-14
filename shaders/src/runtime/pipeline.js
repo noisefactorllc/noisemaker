@@ -4157,11 +4157,19 @@ export class Pipeline {
     async _runPacedSteps(plan) {
         const steps = plan.result.steps
         const graph = this.graph
+        const maxInFlight = 2
+        const inFlight = []
         let frameOpenOnBackend = false
         try {
-            // Drain any previously submitted GPU work so step 0 starts on an idle queue.
-            await this.backend.waitForSubmittedWork()
+            // For deeper catch-up bursts, start on an idle queue so total
+            // in-flight work stays strictly bounded at maxInFlight steps.
+            if (steps.length > maxInFlight) {
+                await this.backend.waitForSubmittedWork()
+            }
             for (let index = 0; index < steps.length; index++) {
+                if (inFlight.length >= maxInFlight) {
+                    await inFlight.shift()
+                }
                 if (this._disposed || this.backend?.isContextLost || this.graph !== graph) {
                     this._frameOpen = false
                     this._writtenSurfaces = null
@@ -4174,7 +4182,9 @@ export class Pipeline {
                 if (index < steps.length - 1) {
                     this.backend.endFrame()
                     frameOpenOnBackend = false
-                    await this.backend.waitForSubmittedWork()
+                    const done = this.backend.waitForSubmittedWork()
+                    done.catch(() => {})
+                    inFlight.push(done)
                 } else {
                     this._runSimulationDrawPasses(plan)
                 }
@@ -4203,9 +4213,11 @@ export class Pipeline {
      * steps complete. Returns `null` when completed synchronously.
      * @param {number} [time=0]
      * @param {number} [presentationTimestamp]
+     * @param {object} [options]
+     * @param {boolean} [options.drainAfterDraw=true] - Await final queue completion after draw()
      * @returns {Promise<void>|null}
      */
-    renderPaced(time = 0, presentationTimestamp) {
+    renderPaced(time = 0, presentationTimestamp, { drainAfterDraw = true } = {}) {
         if (this._disposed || this.isCompiling) return null
         this.cancelSceneSplit()
         if (!this.hasSimulation) {
@@ -4223,7 +4235,9 @@ export class Pipeline {
             await paced
             if (this._disposed || backend?.isContextLost || this.graph !== graph) return
             this.draw(presentationTimestamp)
-            await backend.waitForSubmittedWork()
+            if (drainAfterDraw) {
+                await backend.waitForSubmittedWork()
+            }
         })()
         backend?.trackPendingFrameWork?.(done)
         return done

@@ -5213,9 +5213,10 @@ export class WebGPUBackend extends Backend {
         if (!promise || typeof promise.then !== 'function') return promise
         const pending = (this._pendingFrameWork ??= new Set())
         pending.add(promise)
-        promise.finally(() => {
+        const cleanup = () => {
             pending.delete(promise)
-        })
+        }
+        promise.then(cleanup, cleanup)
         return promise
     }
 
