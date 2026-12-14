@@ -24,10 +24,9 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 
     if (uniforms.antialias != 0) {
         let fw = fwidth(color.rgb);
-        color = vec4<f32>(
-            smoothstep(threshold - fw * 0.5, threshold + fw * 0.5, color.rgb),
-            color.a
-        );
+        let hard = step(vec3<f32>(threshold), color.rgb);
+        let soft = smoothstep(threshold - fw * 0.5, threshold + fw * 0.5, color.rgb);
+        color = vec4<f32>(select(hard, soft, fw > vec3<f32>(0.0)), color.a);
     } else {
         color = vec4<f32>(step(vec3<f32>(threshold), color.rgb), color.a);
     }

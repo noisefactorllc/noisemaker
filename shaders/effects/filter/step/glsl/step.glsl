@@ -23,7 +23,9 @@ void main() {
 
     if (antialias) {
         vec3 fw = fwidth(color.rgb);
-        color.rgb = smoothstep(threshold - fw * 0.5, threshold + fw * 0.5, color.rgb);
+        vec3 hard = step(vec3(threshold), color.rgb);
+        vec3 soft = smoothstep(threshold - fw * 0.5, threshold + fw * 0.5, color.rgb);
+        color.rgb = mix(hard, soft, greaterThan(fw, vec3(0.0)));
     } else {
         color.rgb = step(threshold, color.rgb);
     }
