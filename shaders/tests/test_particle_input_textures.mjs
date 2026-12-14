@@ -6,7 +6,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
-import { compileGraph, registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums } from '../src/index.js'
+import { compile, compileGraph, unparse, getEffect, registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums } from '../src/index.js'
 import { analyzeLiveness } from '../src/runtime/resources.js'
 import { checkCatalogParticles, checkDownstreamParticleStateSize, checkPointsEmitDefinition } from '../../scripts/check-w25-particles.mjs'
 
@@ -286,6 +286,66 @@ test('behavior-side override stays local and does not clobber emitter surfaces f
     assert.equal(flockInherited.inputs.diffuseTex, 'global_o1')
     assert.equal(flockInherited.uniforms.diffuseActive, 1)
 })
+
+function particleMaps(source) {
+    const graph = compileGraph(source)
+    return ['flow', 'hydraulic'].map(effect => {
+        const pass = graph.passes.find(p => p.effectFunc === effect && p.program.endsWith('_agent'))
+        return [pass.inputs.heightTex, pass.inputs.diffuseTex, pass.uniforms.fieldActive, pass.uniforms.diffuseActive]
+    })
+}
+
+function particleProgram(flow, part = '') {
+    return [
+        'search synth, render, points',
+        part,
+        'noise(seed: 1).write(o1)',
+        'noise(seed: 2).write(o2)',
+        'noise(seed: 3).pointsEmit(heightTex: read(o1), diffuseTex: read(o1))',
+        `  .${flow}.hydraulic().pointsRender().write(o0)`,
+        'render(o0)'
+    ].join('\n')
+}
+
+const emitterMaps = ['global_o1', 'global_o1', 1, 1]
+const mapCases = [
+    { arg: '', input: 'global_o1', active: 1 },
+    { arg: 'read(o2)', input: 'global_o2', active: 1 },
+    { arg: 'none', input: 'none', active: 0 }
+]
+for (const height of mapCases) {
+    for (const diffuse of mapCases) {
+        const args = [height.arg && `heightTex: ${height.arg}`, diffuse.arg && `diffuseTex: ${diffuse.arg}`]
+            .filter(Boolean).join(', ')
+        test(`particle map round trip keeps flow(${args}) local to the behavior`, () => {
+            const source = particleProgram(`flow(${args})`)
+            const expected = [[height.input, diffuse.input, height.active, diffuse.active], emitterMaps]
+            assert.deepEqual(particleMaps(source), expected)
+            const saved = unparse(compile(source))
+            assert.deepEqual(particleMaps(saved), expected)
+        })
+    }
+}
+
+test('copying the schema defaults during a save leaves omitted particle maps inherited', () => {
+    const compiled = compile(particleProgram('flow()'))
+    const index = compiled.plans.flatMap(p => p.chain).findIndex(step => step.op === 'points.flow')
+    assert.ok(index >= 0)
+    const saved = unparse(compiled, { [index]: { heightTex: 'none', diffuseTex: 'none' } }, { getEffectDef: getEffect })
+    assert.deepEqual(particleMaps(saved), [emitterMaps, emitterMaps])
+})
+
+for (const inPart of [false, true]) {
+    test(`particle map edit to none survives saving ${inPart ? 'a part' : 'a chain'}`, () => {
+        const flow = 'flow(heightTex: read(o2), diffuseTex: read(o2))'
+        const source = inPart ? particleProgram('use(move)', `part move {\n    .${flow}\n}`) : particleProgram(flow)
+        const compiled = compile(source)
+        const index = compiled.plans.flatMap(p => p.chain).findIndex(step => step.op === 'points.flow')
+        assert.ok(index >= 0)
+        const saved = unparse(compiled, { [index]: { heightTex: 'none' } }, { getEffectDef: getEffect })
+        assert.deepEqual(particleMaps(saved), [['none', 'global_o2', 0, 1], emitterMaps])
+    })
+}
 
 test('inline emitter surface subchains stay live through downstream consumers and never become emitter state', () => {
     const graph = compileGraph(

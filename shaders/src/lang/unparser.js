@@ -1018,6 +1018,16 @@ function elementIdValue(value) {
     return undefined
 }
 
+// Particle behaviors inherit an omitted map from pointsEmit. A written none
+// blocks inheritance. Hosts can also echo the validator's default for an
+// omitted map, so keep none only when authored or replacing another value.
+function keepParticleMapNone(step, key, formatted) {
+    if (formatted !== 'none' || !step?.op?.startsWith('points.')) return false
+    if (key !== 'heightTex' && key !== 'diffuseTex') return false
+    const original = ownProp(step.args, key)
+    return ownProp(step.rawKwargs, key) !== undefined || (original?.name ?? original) !== 'none'
+}
+
 /**
  * Unparse a Call node
  * @param {object} call - Call AST node
@@ -1107,11 +1117,7 @@ function unparseCall(call, options = {}) {
                 const formattedValue = formatArgument(value, spec, sourceForm)
                 const formattedDefault = formatValue(defaultSpec.default, spec, options)
 
-                // For surface params, 'none' must always be explicit when set
-                // (so the expander binds the blank texture) — unless the default IS 'none'
-                const isExplicitNone = spec?.type === 'surface' && formattedValue === 'none' && formattedDefault !== 'none'
-
-                if (formattedValue === formattedDefault && !isExplicitNone) {
+                if (formattedValue === formattedDefault && !keepParticleMapNone(call.step, key, formattedValue)) {
                     continue
                 }
             }
@@ -1690,8 +1696,7 @@ function buildSourceCallEdits(compiled, overrides, options) {
 
             if (defaultSpec && defaultSpec.default !== undefined && !keepExplicit) {
                 const formattedDefault = formatValue(defaultSpec.default, spec, options)
-                const isExplicitNone = spec?.type === 'surface' && formatted === 'none' && formattedDefault !== 'none'
-                if (formatted === formattedDefault && !isExplicitNone) {
+                if (formatted === formattedDefault && !keepParticleMapNone(step, key, formatted)) {
                     delete nextKwargs[key]
                     continue
                 }
@@ -2150,6 +2155,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
 
             const call = {
                 name: callName,
+                step,
                 kwargs: {},
                 args: []
             }
