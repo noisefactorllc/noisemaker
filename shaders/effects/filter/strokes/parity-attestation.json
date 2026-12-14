@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4083,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3834
+      "uniqueColors": 3828
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4083,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3834
+      "uniqueColors": 3828
     }
   },
   "execution": {
