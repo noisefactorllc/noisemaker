@@ -182,3 +182,61 @@ for (const mutation of ['unknown effect', 'duplicate effect', 'unexplained commi
         assert.throws(() => assertManifestCompatibility(candidate, reference, options))
     })
 }
+
+function manifestFieldFixture() {
+    const { candidate, reference, options } = manifestFixture()
+    candidate['points/example'] = structuredClone(reference['points/example'])
+    candidate['points/example'].starter = true
+    options.migrations = [{
+        effectId: 'points/example',
+        commit: 'a'.repeat(40),
+        reason: 'Accepted field migration',
+        removed: {},
+        added: {},
+        fields: { starter: { from: false, to: true } }
+    }]
+    return { candidate, reference, options }
+}
+
+test('an exact recorded manifest field migration passes and leaves every other field compared', () => {
+    const { candidate, reference, options } = manifestFieldFixture()
+    assert.doesNotThrow(() => assertManifestCompatibility(candidate, reference, options))
+    candidate['points/example'].hasTex = true
+    assert.throws(() => assertManifestCompatibility(candidate, reference, options))
+})
+
+test('a manifest field migration rejects a from value that does not match the reference', () => {
+    const { candidate, reference, options } = manifestFieldFixture()
+    options.migrations[0].fields.starter.from = true
+    assert.throws(() => assertManifestCompatibility(candidate, reference, options), /from and to must differ/)
+    candidate['points/example'].starter = false
+    candidate['points/example'].description = 'Updated'
+    options.migrations[0].fields = { description: { from: 'Stale', to: 'Updated' } }
+    assert.throws(() => assertManifestCompatibility(candidate, reference, options), /reference value differs/)
+})
+
+test('a manifest field migration rejects a to value that does not match the candidate', () => {
+    const { candidate, reference, options } = manifestFieldFixture()
+    candidate['points/example'].starter = false
+    assert.throws(() => assertManifestCompatibility(candidate, reference, options), /candidate value differs/)
+})
+
+for (const mutation of ['non-object fields', 'backend key in fields', 'missing to', 'extra field key', 'absent in reference', 'absent in candidate', 'unexplained commit']) {
+    test(`an invalid manifest field migration fails: ${mutation}`, () => {
+        const { candidate, reference, options } = manifestFieldFixture()
+        const migration = options.migrations[0]
+        if (mutation === 'non-object fields') migration.fields = []
+        if (mutation === 'backend key in fields') migration.fields = { glsl: { from: {}, to: { extra: 'combined' } } }
+        if (mutation === 'missing to') migration.fields = { starter: { from: false } }
+        if (mutation === 'extra field key') migration.fields = { starter: { from: false, to: true, extra: 1 } }
+        if (mutation === 'absent in reference') {
+            migration.fields = { hasTex: { from: false, to: true } }
+            candidate['points/example'].hasTex = true
+        }
+        if (mutation === 'absent in candidate') {
+            delete candidate['points/example'].starter
+        }
+        if (mutation === 'unexplained commit') migration.commit = 'b'.repeat(40)
+        assert.throws(() => assertManifestCompatibility(candidate, reference, options))
+    })
+}

@@ -59,10 +59,26 @@ function validateBackendMap(map, context, kind) {
     }
 }
 
+function validateFieldsMap(fields, context) {
+    assert.ok(fields && typeof fields === 'object' && !Array.isArray(fields), `${context}: fields must be an object`)
+    for (const [field, spec] of Object.entries(fields)) {
+        assert.ok(!MANIFEST_SHADER_BACKENDS.has(field), `${context}: shader backend ${field} belongs in removed/added, not fields`)
+        assert.ok(spec && typeof spec === 'object' && !Array.isArray(spec), `${context}: fields.${field} must be an object`)
+        const keys = Object.keys(spec)
+        assert.ok(
+            keys.length === 2 &&
+            Object.prototype.hasOwnProperty.call(spec, 'from') &&
+            Object.prototype.hasOwnProperty.call(spec, 'to'),
+            `${context}: fields.${field} must declare only from and to`
+        )
+        assert.notDeepEqual(spec.from, spec.to, `${context}: fields.${field} from and to must differ`)
+    }
+}
+
 /**
  * Compare delivered manifest entries after explicitly recorded commit-linked
- * shader-pass manifest migrations. Any unrecorded difference in any field or
- * effect fails the check.
+ * shader-pass and field manifest migrations. Any unrecorded difference in any
+ * field or effect fails the check.
  */
 export function assertManifestCompatibility(candidate, reference, { compared, migrations, explainedDifferences, label = 'effects/manifest.json' }) {
     const pickCompared = manifest => Object.fromEntries(Object.entries(manifest).filter(([id]) => compared.has(id)))
@@ -71,7 +87,7 @@ export function assertManifestCompatibility(candidate, reference, { compared, mi
     const effects = new Set()
     assert.ok(Array.isArray(migrations), 'manifest migrations must be an explicit list')
     for (const migration of migrations) {
-        const { effectId, commit, reason, removed, added } = migration
+        const { effectId, commit, reason, removed = {}, added = {}, fields = {} } = migration
         const context = `${label}: ${effectId}`
         assert.ok(compared.has(effectId), `${context}: migration must name a compared effect`)
         assert.ok(!effects.has(effectId), `${context}: duplicate effect migration`)
@@ -82,6 +98,7 @@ export function assertManifestCompatibility(candidate, reference, { compared, mi
             `${context}: migration commit must explain this effect's change in the catalog baseline`)
         validateBackendMap(removed, context, 'removed')
         validateBackendMap(added, context, 'added')
+        validateFieldsMap(fields, context)
         let changeCount = 0
         for (const backend of MANIFEST_SHADER_BACKENDS) {
             const removedEntries = removed[backend] ?? {}
@@ -115,7 +132,26 @@ export function assertManifestCompatibility(candidate, reference, { compared, mi
             }
             expected[effectId][backend] = sortObjectKeys(expectedBackend)
         }
-        assert.ok(changeCount > 0, `${context}: migration needs at least one removed or added shader entry`)
+        const fieldEntries = Object.entries(fields)
+        if (fieldEntries.length > 0) {
+            const expectedEntry = expected[effectId]
+            const actualEntry = actual[effectId]
+            assert.ok(expectedEntry && typeof expectedEntry === 'object', `${context}: reference lacks manifest entry`)
+            assert.ok(actualEntry && typeof actualEntry === 'object', `${context}: candidate lacks manifest entry`)
+            for (const [field, { from, to }] of fieldEntries) {
+                changeCount += 1
+                assert.ok(Object.prototype.hasOwnProperty.call(expectedEntry, field),
+                    `${context}: migrated field ${field} is absent from the reference`)
+                assert.deepEqual(expectedEntry[field], from,
+                    `${context}: migrated field ${field} reference value differs from migration record`)
+                assert.ok(Object.prototype.hasOwnProperty.call(actualEntry, field),
+                    `${context}: migrated field ${field} is absent from the candidate`)
+                assert.deepEqual(actualEntry[field], to,
+                    `${context}: migrated field ${field} candidate value differs from migration record`)
+                expectedEntry[field] = structuredClone(to)
+            }
+        }
+        assert.ok(changeCount > 0, `${context}: migration needs at least one removed, added, or field change`)
     }
     assert.deepEqual(actual, expected, label)
 }

@@ -77,6 +77,19 @@
                     "strayHair": 1
                 }
             }
+        },
+        {
+            "effectId": "mixer/channelCombine",
+            "commit": "4d3f03240b334ae7d0db222f693be74dea24831b",
+            "reason": "The effect reads no chain input, so its definition declares it a starter.",
+            "removed": {},
+            "added": {},
+            "fields": {
+                "starter": {
+                    "from": false,
+                    "to": true
+                }
+            }
         }
     ]
 }
