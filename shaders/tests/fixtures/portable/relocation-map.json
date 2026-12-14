@@ -318,6 +318,9 @@
         "shaders/tests/test_artistic_effect_release.mjs": {
             "role": "generated-module"
         },
+        "shaders/tests/test_audio.js": {
+            "role": "generated-module"
+        },
         "shaders/tests/test_canvas_apply_step_params.js": {
             "role": "generated-module"
         },
