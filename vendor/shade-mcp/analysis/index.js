@@ -20264,28 +20264,26 @@ async function renderEffectFrame(session, effectId, options = {}) {
         const renderer = window[globals.canvasRenderer];
         if (!renderer) return withRequested({ status: "error", backend: backendName, error: `No renderer on ${backendName}` });
         const canvas = renderer.canvas;
-        if (time3 !== null && typeof renderer.render === "function") renderer.render(time3);
+        if (time3 !== null && typeof renderer.render === "function") await renderer.render(time3);
         let pixels2 = null;
         let width = canvas.width, height = canvas.height;
         let topDown = false;
         const gl = backend?.gl;
         const surf = pipeline.graph?.renderSurface;
         if (surf && backend?.readPixels && backend?.textures) {
-          const candidates = [];
-          const frameRead = pipeline.frameReadTextures?.get?.(surf);
-          if (frameRead) candidates.push(frameRead);
-          candidates.push("global_" + surf + "_read");
+          const fallbacks = ["global_" + surf + "_read"];
           try {
             const nodes = [];
             for (const k of backend.textures.keys()) if (/node_\d+_out/.test(k)) nodes.push(k);
             nodes.sort((a, c) => parseInt(a.match(/node_(\d+)/)[1], 10) - parseInt(c.match(/node_(\d+)/)[1], 10));
-            if (nodes.length) candidates.push(nodes[nodes.length - 1]);
+            if (nodes.length) fallbacks.push(nodes[nodes.length - 1]);
           } catch (e) {
           }
-          if (time3 !== null && typeof renderer.render === "function") renderer.render(time3);
           for (let attempt = 0; attempt < 6 && !pixels2; attempt++) {
-            if (attempt > 0 && time3 !== null && typeof renderer.render === "function") renderer.render(time3);
+            if (time3 !== null && typeof renderer.render === "function") await renderer.render(time3);
             await backend.device?.queue?.onSubmittedWorkDone?.();
+            const frameRead = pipeline.frameReadTextures?.get?.(surf);
+            const candidates = frameRead ? [frameRead, ...fallbacks] : fallbacks;
             for (const id of candidates) {
               try {
                 const px = await backend.readPixels(id);

@@ -26,8 +26,8 @@ Source snapshots used for this contract:
   immutable package pin (`d2108cbb9e16a4a1bba1826647eafdfcdba92bba`), which
   is release v0.7.2; tag `v0.7.2` resolves to the Shade MCP snapshot
   above. The vendored harness ships independently. The harness from release
-  v0.7.4 is delivered to `vendor/shade-mcp/` (tag `v0.7.4` resolves to
-  `4bedce2fa609d24bfa8118320a6da175ae97bce8`). The version 2 package reader's
+  v0.7.5 is delivered to `vendor/shade-mcp/` (tag `v0.7.5` resolves to
+  `8f7ac085f88fc142b8ffc1a388e369c7773fcd9c`). The version 2 package reader's
   field list (v0.7.2) now also preserves `outputTex`, `outputXyz`,
   `outputVel`, and `outputRgba` in the `EffectDefinition` that
   `formats/index.js`, `formats/types.d.ts`, and the harness build, with
@@ -39,13 +39,16 @@ Source snapshots used for this contract:
   C1 backends on this branch declare top-down `readbackOrder`, so the
   harness uses those rows as returned. The configured server remains
   pinned to v0.7.2.
-- A build of the audited Shade MCP source at
-  `a724f158f8818bd9053bbfc3b43aa1bbcedec137` reproduces the vendored
-  `ai/`, `analysis/`, `formats/`, and `harness/` subtrees byte for byte.
-  The v0.7.4 knowledge changes cover inline starters and shader guidance.
-  The vendored delivery excludes those knowledge files. The subsequent
-  source change removes a downstream workflow dispatch and leaves the
-  delivered runtime unchanged.
+- The v0.7.5 tag target `8f7ac085f88fc142b8ffc1a388e369c7773fcd9c` holds two
+  commits past `4bedce2`: `a724f15` removes the dispatch to the archived
+  shade repository from the trigger-downstream workflow, and `8f7ac08` makes
+  the browser capture verbs await every redraw they issue before the
+  readback and select the readback candidate again after each redraw; that
+  change is in the delivered `analysis/index.js` and `harness/index.js`
+  bundles. A build of `8f7ac085` reproduces the delivered `ai/`,
+  `analysis/`, `formats/`, and `harness/` subtrees byte for byte. The
+  vendored delivery excludes knowledge files, and the pinned v0.7.2 server
+  keeps the earlier readback, which selects its candidate before the redraw.
 
 Primary source roots:
 
@@ -5446,7 +5449,7 @@ program expansion.
 
 The transcript records a session with `shade-mcp` version `0.7.1` at
 `5fdbd18368002545dbaea41950f97b1b65e7752c`. It predates the current
-v0.7.2 pin and the v0.7.4 vendored delivery. The session listed 24 tools.
+v0.7.2 pin and the v0.7.5 vendored delivery. The session listed 24 tools.
 The worked calls ran in that session, none returning MCP
 `isError`; the passthrough call returned the expected domain status `skipped`
 (`outcome:"skipped"`) because this is a source effect. On hosts where the
