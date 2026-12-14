@@ -3661,8 +3661,12 @@ release reads a version 2 Portable package `definition.json` (see
 `analyzeEffect`). The 0.7.1 release makes `analyzeEffect` return every field
 of the loaded definition and makes `checkEffectStructure` accept indexed global
 names. The 0.7.2 release preserves `outputTex`, `outputXyz`, `outputVel`, and
-`outputRgba` when it reads a version 2 package, and the 0.7.3 release makes
-the browser capture verbs follow a backend's declared `readbackOrder`.
+`outputRgba` when it reads a version 2 package, the 0.7.3 release makes
+the browser capture verbs follow a backend's declared `readbackOrder`, and
+the 0.7.5 release makes them await each timed redraw before the readback
+and re-select the readback candidate after each redraw. That awaited redraw
+is in the delivered `analysis/index.js` and `harness/index.js` bundles; the
+pinned v0.7.1 server keeps the earlier readback.
 Knowledge-search, library-search, and shader-check results are source
 guidance, not a rendered-loop validation result.
 

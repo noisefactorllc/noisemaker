@@ -4083,12 +4083,7 @@ The tracked AI contracts were independently audited against that source revision
         "revision": "e67a3b474a750c1f187c9b60d9da7a8964f060f9"
       }
     ],
-    "verified_at": "2026-10-25T21:02:48.946Z",
-    "audit": {
-      "job_id": "11d484a0-9f4e-4e6e-b1ac-6e8b9f978bd9",
-      "review_id": "44e0a078-6136-448e-a0fc-c8e3cb4897e9",
-      "reviewer_session_id": "20261025_210119_0a5d5b"
-    }
+    "verified_at": "2026-10-25T21:02:48.946Z"
   }
 }
 ```
