@@ -3355,6 +3355,7 @@
     "filter/wobble",
     "filter/zoomBlur",
     "mixer/cellSplit",
+    "mixer/channelCombine",
     "mixer/focusBlur",
     "mixer/uvRemap",
     "synth/cell",
