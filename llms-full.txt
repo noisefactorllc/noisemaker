@@ -25,10 +25,9 @@ Source snapshots used for this contract:
 - The repository config runs the Shade MCP server through `npx -y` from an
   immutable package pin (`d2108cbb9e16a4a1bba1826647eafdfcdba92bba`), which
   is release v0.7.2; tag `v0.7.2` resolves to the Shade MCP snapshot
-  above. The vendored harness is the independent delivery path: release
-  v0.7.3 is delivered to `vendor/shade-mcp/` (tag `v0.7.3` resolves to
-  `12626d903aa6a3b4b9579a800583701718894574`). The delivered v0.7.3 delta
-  against v0.7.1 is two source changes. The version 2 package reader's
+  above. The vendored harness ships independently. The harness from release
+  v0.7.4 is delivered to `vendor/shade-mcp/` (tag `v0.7.4` resolves to
+  `4bedce2fa609d24bfa8118320a6da175ae97bce8`). The version 2 package reader's
   field list (v0.7.2) now also preserves `outputTex`, `outputXyz`,
   `outputVel`, and `outputRgba` in the `EffectDefinition` that
   `formats/index.js`, `formats/types.d.ts`, and the harness build, with
@@ -38,8 +37,15 @@ Source snapshots used for this contract:
   unrecognized value keeps the previous rule, which flips a backend without
   `gl`; the raw default-framebuffer fallback still always flips. The
   C1 backends on this branch declare top-down `readbackOrder`, so the
-  harness uses those rows as returned. `ai/` stays byte-identical across
-  all three releases. The configured server remains pinned to v0.7.2.
+  harness uses those rows as returned. The configured server remains
+  pinned to v0.7.2.
+- A build of the audited Shade MCP source at
+  `a724f158f8818bd9053bbfc3b43aa1bbcedec137` reproduces the vendored
+  `ai/`, `analysis/`, `formats/`, and `harness/` subtrees byte for byte.
+  The v0.7.4 knowledge changes cover inline starters and shader guidance.
+  The vendored delivery excludes those knowledge files. The subsequent
+  source change removes a downstream workflow dispatch and leaves the
+  delivered runtime unchanged.
 
 Primary source roots:
 
@@ -5438,8 +5444,10 @@ program expansion.
 
 <!-- WORKED:MCP-REQUESTS -->
 
-One configured-pin session returned server `shade-mcp` version `0.7.1` and
-listed 24 tools. The worked calls ran in that session, none returning MCP
+The transcript records a session with `shade-mcp` version `0.7.1` at
+`5fdbd18368002545dbaea41950f97b1b65e7752c`. It predates the current
+v0.7.2 pin and the v0.7.4 vendored delivery. The session listed 24 tools.
+The worked calls ran in that session, none returning MCP
 `isError`; the passthrough call returned the expected domain status `skipped`
 (`outcome:"skipped"`) because this is a source effect. On hosts where the
 parity verb's browser cannot obtain a WebGPU adapter, its WebGPU leg fails
