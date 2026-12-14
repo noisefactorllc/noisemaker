@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { mergeIntoEnums } from '../src/lang/enums.js'
 import { CanvasRenderer, isStarterEffect } from '../src/renderer/canvas.js'
 import { compileGraph } from '../src/runtime/compiler.js'
+import { compile as compileDsl } from '../src/lang/index.js'
+import { unparse } from '../src/lang/unparser.js'
 
 globalThis.fetch = async url => {
     const file = fileURLToPath(url)
@@ -51,6 +53,57 @@ for (const [id, { instance }] of effects) {
         assert.ok(compile(instance.defaultProgram).passes.length > 0)
     })
 }
+
+// A starter can bind the upstream image to the first omitted surface.
+// Compare every pass input because one missing argument can move another map.
+for (const [id, { instance, namespace }] of effects) {
+    for (const [key, spec] of Object.entries(instance.globals || {})) {
+        if (spec.type !== 'surface' || spec.default !== 'none') continue
+        test(`${id} round-trips explicit and omitted ${key} after an upstream image`, () => {
+            const search = namespace === 'synth' ? 'synth' : `synth, ${namespace}`
+            const program = arg => `search ${search}\nnoise(seed: 3).${instance.func}(${arg}).write(o0)\nrender(o0)`
+            const bindings = source => {
+                const { passes } = compile(source)
+                assert.ok(passes.some(pass => pass.effectFunc === instance.func), id)
+                return passes.map(pass => pass.inputs)
+            }
+            const explicit = program(`${key}: none`)
+            const omitted = program('')
+            const saved = unparse(compileDsl(explicit))
+            const inherited = unparse(compileDsl(omitted))
+            assert.deepEqual(bindings(saved), bindings(explicit))
+            assert.deepEqual(bindings(inherited), bindings(omitted))
+            assert.ok(!inherited.includes(`${key}: none`))
+        })
+    }
+}
+
+test('consecutive explicit none bindings leave the chain image for the next surface', () => {
+    const source = 'search synth, mixer\nnoise().channelCombine(rTex: none, gTex: none).write(o0)\nrender(o0)'
+    const saved = unparse(compileDsl(source))
+    assert.match(saved, /rTex: none/)
+    assert.match(saved, /gTex: none/)
+    const pass = compile(saved).passes.find(p => p.effectFunc === 'channelCombine')
+    assert.deepEqual([pass.inputs.rTex, pass.inputs.gTex, pass.inputs.bTex], ['none', 'none', 'node_0_out'])
+})
+
+test('a part keeps a surface cleared by an edit when its starter follows an image', () => {
+    const source = `search synth, mixer
+part combine {
+    .channelCombine(rTex: read(o1))
+}
+noise(seed: 1).write(o1)
+noise(seed: 3).use(combine).write(o0)
+render(o0)`
+    const compiled = compileDsl(source)
+    const index = compiled.plans.flatMap(plan => plan.chain).findIndex(step => step.op === 'mixer.channelCombine')
+    assert.ok(index >= 0)
+    const saved = unparse(compiled, { [index]: { rTex: 'none' } })
+    assert.match(saved, /rTex: none/)
+    const pass = compile(saved).passes.find(p => p.effectFunc === 'channelCombine')
+    assert.equal(pass.inputs.rTex, 'none')
+    assert.equal(pass.inputs.gTex, 'node_2_out')
+})
 
 // Reuse written surfaces when a starter accepts more layers than there are
 // output buffers. The upstream image must never replace an authored binding.

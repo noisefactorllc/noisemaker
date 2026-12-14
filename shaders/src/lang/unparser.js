@@ -8,6 +8,7 @@
 import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
+import { getEffect } from '../runtime/registry.js'
 import { argValueKey } from './argValues.js'
 import { owningPart, partInstanceCount } from './seeding.js'
 
@@ -1018,14 +1019,17 @@ function elementIdValue(value) {
     return undefined
 }
 
-// Particle behaviors inherit an omitted map from pointsEmit. A written none
-// blocks inheritance. Hosts can also echo the validator's default for an
-// omitted map, so keep none only when authored or replacing another value.
-function keepParticleMapNone(step, key, formatted) {
-    if (formatted !== 'none' || !step?.op?.startsWith('points.')) return false
-    if (key !== 'heightTex' && key !== 'diffuseTex') return false
+// Omitting a surface can bind the chain image or inherit an emitter map.
+// Keep an authored or edited none, but not an echo of an omitted default.
+function keepSurfaceNone(step, key, spec, formatted, effectDef) {
+    if (formatted !== 'none' || spec.type !== 'surface' || step?.from == null) return false
     const original = ownProp(step.args, key)
-    return ownProp(step.rawKwargs, key) !== undefined || (original?.name ?? original) !== 'none'
+    const authored = step.authoredInputs?.includes(key) || ownProp(step.rawKwargs, key) !== undefined
+    if (!authored && (original?.name ?? original) === 'none') return false
+    if (step.inlineStarter) return true
+    const definition = effectDef ?? getEffect(step.op)
+    return definition?.cooperatingGroups?.some(({ group, role }) =>
+        group === 'particles' && role === 'reader-writer')
 }
 
 /**
@@ -1117,7 +1121,7 @@ function unparseCall(call, options = {}) {
                 const formattedValue = formatArgument(value, spec, sourceForm)
                 const formattedDefault = formatValue(defaultSpec.default, spec, options)
 
-                if (formattedValue === formattedDefault && !keepParticleMapNone(call.step, key, formattedValue)) {
+                if (formattedValue === formattedDefault && !keepSurfaceNone(call.step, key, defaultSpec, formattedValue, call.effectDef)) {
                     continue
                 }
             }
@@ -1696,7 +1700,7 @@ function buildSourceCallEdits(compiled, overrides, options) {
 
             if (defaultSpec && defaultSpec.default !== undefined && !keepExplicit) {
                 const formattedDefault = formatValue(defaultSpec.default, spec, options)
-                if (formatted === formattedDefault && !keepParticleMapNone(step, key, formatted)) {
+                if (formatted === formattedDefault && !keepSurfaceNone(step, key, defaultSpec, formatted, effectDef)) {
                     delete nextKwargs[key]
                     continue
                 }
@@ -2156,6 +2160,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
             const call = {
                 name: callName,
                 step,
+                effectDef,
                 kwargs: {},
                 args: []
             }

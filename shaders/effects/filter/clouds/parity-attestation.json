@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/clouds",
-  "sourceHash": "aea715b86fab6fd86244334b5839a5ce53b5a0b402e05a68879be4365340ccd6",
+  "sourceHash": "e2a0f03092cc57ad29a677055a7b40b758bc8a996d499c836ef851a567a683cf",
   "caseHash": "9a5120ec7136b997a3cd16e62c16f248d524000d68b6a9cab17591c8e0614625",
   "resolution": [
     64,
