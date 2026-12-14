@@ -1064,6 +1064,34 @@ work, verify it, then update the checkpoint and append a log line.
   not retroactively certify these added delivery checks.
 - **Log:**
   - 2026-12-14 — candidate pair: Noisemaker
+    `09281e533b0f7164ee8aa524cae93109b68e0646` and Shade MCP
+    `8f7ac085f88fc142b8ffc1a388e369c7773fcd9c`. The four identities. The
+    Noisemaker source is `09281e53`. The Shade source is `8f7ac08`. The
+    configured immutable pin stays `5fdbd18` (release v0.7.1). The vendor
+    delivery stays release v0.7.4 (tag target `4bedce2`). Audited Shade
+    drift `a724f15..8f7ac08` awaits every browser capture redraw before its
+    readback and re-selects the readback candidate after each redraw, with
+    its tests and `package.json` at 0.7.5. A build of `8f7ac08` reproduces
+    the vendored `ai/` and `formats/` subtrees and changes
+    `analysis/index.js` and `harness/index.js`, so both delivery paths carry
+    the earlier readback and a release that names `8f7ac08` is needed
+    before the pair includes that fix. Corrected the delivery paragraph to
+    name `8f7ac08`, its two-commit range and that build result. Audited
+    Noisemaker drift `c525f99..09281e53` is the prior contract commit and a
+    `black` requirement raise in `pyproject.toml`, with no browser runtime
+    change. Noisemaker `render()` awaits scene draws and runs 2D draws
+    synchronously, so awaiting it in the Shade verbs changes no capture
+    through this repository. Verified: Shade `npm run typecheck` exited 0,
+    the three changed Shade test files passed 34 tests with exit 0, and
+    `npm run build` exited 0. One stdio session at the pin returned
+    `shade-mcp` 0.7.1, protocol `2025-06-18` and 24 tools,
+    `checkEffectStructure` `ok` for `classicNoisedeck/cellNoise`, and
+    `renderEffectFrame` at time 0.25 returned mean_rgb 0.5418658088235294 on
+    WebGL2 and WebGPU; a build of `8f7ac08` returned the same values on both
+    backends through this repository's viewer. Unverified here: exact-source
+    CI for this Noisemaker commit is pending, and the Shade change awaits its
+    release. The checkpoints stay at the last completed pair.
+  - 2026-12-14 — candidate pair: Noisemaker
     `c525f9913b2b19a40b26d0575eaeae069221d82d` and Shade MCP
     `a724f158f8818bd9053bbfc3b43aa1bbcedec137`. The four identities. The
     Noisemaker source is `c525f99`. The Shade source is `a724f15`. The

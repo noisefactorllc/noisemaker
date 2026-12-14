@@ -44,10 +44,15 @@ Source snapshots used for this contract:
   repository's backends declare no `readbackOrder`, so this changes no
   behavior through this repository's viewer. `ai/` stays byte-identical
   across all four releases. The pinned v0.7.1 server is unchanged.
-  Past the v0.7.4 tag target, the audited Shade MCP source at `a724f158`
-  changes no delivered runtime module. The range from the v0.7.4 tag target
-  `4bedce2` to `a724f158` holds one commit: `a724f15` removes the dispatch
+  Past the v0.7.4 tag target, the audited Shade MCP source at `8f7ac085`
+  changes delivered runtime code. The range from the v0.7.4 tag target
+  `4bedce2` to `8f7ac085` holds two commits. `a724f15` removes the dispatch
   to the archived shade repository from the trigger-downstream workflow.
+  `8f7ac08` makes the browser capture verbs await every redraw they issue
+  before the readback, and select the readback candidate again after each
+  redraw. It sets `package.json` to version `0.7.5`, and no release tag names
+  that commit: the pinned commit and the vendored harness both carry the
+  earlier readback, which selects its candidate before the redraw.
   The v0.7.4 delta against the v0.7.3 tag target `12626d9` holds seven
   commits. `52fd46a` raises `cross-spawn` to `7.1.2` in the lockfile.
   `51ec83c` changes the `S005` row and the `STARTER` rule in
@@ -59,11 +64,16 @@ Source snapshots used for this contract:
   `5c392d0` raises the `playwright`, `vitest` and `@types/node` ranges, and
   `6cc3338` raises `@anthropic-ai/sdk` to `^1.17.0` and `openai` to
   `^7.71.0`. `4bedce2` refreshes the `src/knowledge/shader-craft/` guidance
-  files. A build of `a724f158` reproduces the vendored `ai/`, `analysis/`,
-  `formats/` and `harness/` subtrees byte for byte. The vendored delivery
-  holds no knowledge files, and this repository's DSL still reports a
-  starter in a non-head position as `S005`. The pinned server's rule stays
-  correct here, so that source delta needs no new release or pin move.
+  files. A build of `8f7ac085` reproduces the vendored `ai/` and `formats/`
+  subtrees byte for byte and changes `analysis/index.js` and
+  `harness/index.js` with their source maps, only in the awaited redraws and
+  the re-selected readback candidate, because both bundles embed the browser
+  capture verbs.
+  The vendored delivery holds no knowledge files, and this repository's DSL
+  still reports a starter in a non-head position as `S005`, which the pinned
+  server's rule already reports. Delivery of that browser change needs a
+  release that names `8f7ac08`; `a724f15` alone needs no new release or pin
+  move.
 
 Primary source roots:
 
