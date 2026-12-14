@@ -87,7 +87,7 @@ export function assertManifestCompatibility(candidate, reference, { compared, mi
     const effects = new Set()
     assert.ok(Array.isArray(migrations), 'manifest migrations must be an explicit list')
     for (const migration of migrations) {
-        const { effectId, commit, reason, removed = {}, added = {}, fields = {} } = migration
+        const { effectId, commit, reason, removed, added, fields = {} } = migration
         const context = `${label}: ${effectId}`
         assert.ok(compared.has(effectId), `${context}: migration must name a compared effect`)
         assert.ok(!effects.has(effectId), `${context}: duplicate effect migration`)

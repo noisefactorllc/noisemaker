@@ -221,7 +221,7 @@ test('a manifest field migration rejects a to value that does not match the cand
     assert.throws(() => assertManifestCompatibility(candidate, reference, options), /candidate value differs/)
 })
 
-for (const mutation of ['non-object fields', 'backend key in fields', 'missing to', 'extra field key', 'absent in reference', 'absent in candidate', 'unexplained commit']) {
+for (const mutation of ['non-object fields', 'backend key in fields', 'missing to', 'extra field key', 'absent in reference', 'absent in candidate', 'unexplained commit', 'missing removed', 'missing added']) {
     test(`an invalid manifest field migration fails: ${mutation}`, () => {
         const { candidate, reference, options } = manifestFieldFixture()
         const migration = options.migrations[0]
@@ -237,6 +237,8 @@ for (const mutation of ['non-object fields', 'backend key in fields', 'missing t
             delete candidate['points/example'].starter
         }
         if (mutation === 'unexplained commit') migration.commit = 'b'.repeat(40)
+        if (mutation === 'missing removed') delete migration.removed
+        if (mutation === 'missing added') delete migration.added
         assert.throws(() => assertManifestCompatibility(candidate, reference, options))
     })
 }
