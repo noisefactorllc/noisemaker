@@ -250,7 +250,7 @@ test('the saved two-effect fixture renders identically after browser import and 
                     }
                     await renderer.compile(workspace.composition.dsl);
                     renderer.stop();
-                    renderer.render(0.25);
+                    await renderer.render(0.25);
                     const pixels = await renderer.pipeline.backend.readPixels(renderer.pipeline.surfaces.get('o0').read);
                     return Array.from(pixels.data);
                 } finally { await renderer.dispose(); canvas.remove(); }

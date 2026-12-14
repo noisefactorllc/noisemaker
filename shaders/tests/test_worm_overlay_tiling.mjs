@@ -84,7 +84,7 @@ window.checkCubemap = async (d, size) => {
     const diffs = [];
     for (let face = 0; face < 6; face++) {
         r.pipeline.setUniform('cubeBasis', CUBE_FACE_BASES[face]);
-        r.render(0);
+        await r.render(0);
         const q = r.pipeline?.backend?.device?.queue; if (q?.onSubmittedWorkDone) await q.onSubmittedWorkDone();
         const surf = r.pipeline.surfaces.get('o0');
         const straight = await r.pipeline.backend.readPixels(surf.read);

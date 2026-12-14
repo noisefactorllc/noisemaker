@@ -31,7 +31,7 @@ window.capture = async (edge, blend) => {
     context.putImageData(pixels,0,0);
     const pass = renderer.pipeline.graph.passes.find(p=>p.effectFunc==='media');
     renderer.updateTextureFromSource('imageTex_step_'+pass.stepIndex, source, {flipY:false});
-    renderer.render(0); renderer.render(0);
+    await renderer.render(0); await renderer.render(0);
     await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone();
     return {backend:renderer.pipeline.backend.getName(), png:renderer.canvas.toDataURL()};
 };
@@ -49,7 +49,7 @@ window.captureScaled = async (extra) => {
     const pass=renderer.pipeline.graph.passes.find(p=>p.effectFunc==='media');
     renderer.updateTextureFromSource('imageTex_step_'+pass.stepIndex,source,{flipY:false});
     renderer.applyStepParameterValues({['step_'+pass.stepIndex]:{imageSize:[64,64]}});
-    renderer.render(0);
+    await renderer.render(0);
     await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone();
 };
 window.captureScaledTile = async (offset, extra) => {
@@ -61,7 +61,7 @@ window.captureScaledTile = async (offset, extra) => {
     renderer.updateTextureFromSource('imageTex_step_'+pass.stepIndex,window.mediaSource,{flipY:false});
     renderer.applyStepParameterValues({['step_'+pass.stepIndex]:{imageSize:[64,64]}});
     renderer.setTileRegion({offset,fullResolution:[256,256]});
-    renderer.render(0);renderer.render(0);
+    await renderer.render(0);await renderer.render(0);
     await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone();
 };
 </script>`)

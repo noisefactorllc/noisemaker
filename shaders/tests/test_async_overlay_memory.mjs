@@ -219,7 +219,7 @@ window.runCase = async () => {
         }
     }
 
-    renderer.render(0)
+    await renderer.render(0)
     await new Promise(resolve => requestAnimationFrame(resolve))
     return { backendName, rafFrames }
 }
@@ -306,7 +306,7 @@ const px = new Uint8Array(4)
 window.compileAndRender = async (dsl) => {
     await renderer.compile(dsl)
     renderer.stop()
-    renderer.render(0)
+    await renderer.render(0)
     const gl = renderer.pipeline.backend.gl
     if (gl) {
         gl.finish()

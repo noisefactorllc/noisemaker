@@ -179,9 +179,11 @@ For Host Developers
   too.
 - **The view globals.** Every effect pass receives the camera's matrices and
   values (:ref:`shader-camera`).
-- **Rendering a scene program.** ``CanvasRenderer.render()`` returns a promise
-  for a scene program. Await it before reading the frame. A program without a
-  scene renders before ``render()`` returns, as before.
+- **Rendering asynchronously.** ``CanvasRenderer.render()`` returns a promise
+  that completes asynchronously for scene programs and paced WebGPU simulations
+  (multi-step catch-up, tiled simulation renders, or renders queued behind
+  in-flight paced work). Await it before reading the frame. Other 2D programs
+  still submit before ``render()`` returns.
 - **The scene's place in each frame.** The chains before the scene render
   first, then the scene, then the rest of the frame. A scene that read a
   surface written earlier in the program read its previous frame in 1.x, and

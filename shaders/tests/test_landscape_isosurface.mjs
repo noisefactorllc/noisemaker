@@ -48,7 +48,7 @@ try {
             const dsl = `search synth, synth3d, filter3d, render\n${source}.renderLandscape3d(viewMode: ${view}, bgAlpha: 0${camera}${filtering ? `, filtering: ${filtering}` : ''}${extra}).write(o0)\nrender(o0)`
             const result = await page.evaluate(async dsl => {
                 try { await r.compile(dsl) } catch (error) { throw new Error(JSON.stringify(error)) }
-                r.stop(); r.render(0); r.render(0)
+                r.stop(); await r.render(0); await r.render(0)
                 await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
                 const pass = r.pipeline.graph.passes.find(p => p.effectFunc === 'renderLandscape3d')
                 const program = r.pipeline.backend.programs.get(pass.program)

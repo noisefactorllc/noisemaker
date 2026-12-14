@@ -115,7 +115,7 @@ window.backendName = () => renderer.pipeline?.backend?.getName?.() || 'unknown';
 window.compileDsl = async (dsl) => {
     await renderer.compile(dsl);
     renderer.stop();
-    renderer.render(0);
+    await renderer.render(0);
     await new Promise((resolve) => requestAnimationFrame(resolve));
     return window.backendName();
 };
@@ -138,7 +138,7 @@ window.uploadMedia = () => {
 };
 
 window.renderFrame = async () => {
-    renderer.render(0);
+    await renderer.render(0);
     await new Promise((resolve) => requestAnimationFrame(resolve));
 };
 </script>`, { waitUntil: 'load' })

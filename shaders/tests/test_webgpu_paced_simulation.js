@@ -708,3 +708,29 @@ test('Tiled WebGPU simulation render serializes overlapping calls across whenAsy
     assert.equal(initCalls, 2, 'render 2 must run its own whenAsyncInitsSettled() after render 1 completes')
     assert.equal(renderer._simRenderQueue, null)
 })
+
+test('renderCubemap waits for in-flight single-step live-loop WebGPU work before exporting', async () => {
+    const { pipeline, backend, workGates } = createSimPipeline({ webgpu: true })
+    const renderer = createStubCanvasRenderer(pipeline)
+
+    const inFlight = deferred()
+    renderer._trackLoopGpuWork(inFlight.promise, backend)
+    assert.equal(renderer._loopGpuInFlight.length, 1)
+
+    let cubemapCalls = 0
+    pipeline.renderCubemap = async () => {
+        cubemapCalls++
+        return ['face0']
+    }
+
+    const exportPromise = renderer.renderCubemap({ size: 64 })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(cubemapCalls, 0, 'renderCubemap must wait for _loopGpuInFlight to drain before running')
+
+    inFlight.resolve()
+    const faces = await exportPromise
+    assert.equal(cubemapCalls, 1, 'renderCubemap runs once _loopGpuInFlight settles')
+    assert.deepEqual(faces, ['face0'])
+    assert.equal(renderer._loopGpuInFlight.length, 0)
+    assert.equal(workGates.length, 0)
+})

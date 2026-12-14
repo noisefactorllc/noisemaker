@@ -101,7 +101,7 @@ await renderer.loadEffects(['synth/solid','synth3d/noise3d','synth3d/cellularAut
 window.capture = async (dsl, frames) => {
     await renderer.compile(dsl);
     renderer.stop();
-    for (let i = 0; i < frames; i++) renderer.render(0);
+    for (let i = 0; i < frames; i++) await renderer.render(0);
     await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone();
     return {backend:renderer.pipeline.backend.getName(), png:renderer.canvas.toDataURL()};
 };

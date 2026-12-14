@@ -1299,7 +1299,7 @@ export class CanvasRenderer {
      */
     async renderCubemap(config) {
         if (!this._pipeline) return []
-        if (this._simRenderQueue) await this._waitForSimRenderQueue()
+        if (this._simRenderQueue || this._loopGpuInFlight?.length > 0) await this._waitForSimRenderQueue()
         if (!this._pipeline) return []
         // A scene export checks its camera once it holds the export guard
         // (_renderSceneCubemap), so a refused or reentrant call never touches
@@ -1708,8 +1708,15 @@ export class CanvasRenderer {
     }
 
     /**
-     * Render a single frame at a specific time
+     * Render a single frame at a specific time.
+     * For 2D programs without a scene, tiled WebGPU simulation, in-flight
+     * paced work, or multi-step WebGPU simulation catch-up, the frame submits
+     * before returning. For scene programs, tiled renders of WebGPU
+     * simulations, or WebGPU simulations with multi-step catch-up or in-flight
+     * paced work, steps and draw complete asynchronously; callers whose
+     * readback follows render() must await the returned promise.
      * @param {number} normalizedTime - Time value 0-1
+     * @returns {Promise<void>}
      */
     async render(normalizedTime) {
         // Scene programs draw into SCENE_COLOR_TEXTURE at the scene chain's
@@ -1718,11 +1725,11 @@ export class CanvasRenderer {
         // Awaited, so a single-shot render + readback sees the scene it just
         // asked for rather than the previous frame's.
         //
-        // Gated on _isScene rather than awaiting unconditionally: a program
-        // with no scene has nothing to wait for, and awaiting anyway pushes
-        // the pipeline past a microtask. render() is synchronous for 2D
-        // programs and hosts call it that way — set a uniform, render, read
-        // the canvas back — so the readback would see the previous frame.
+        // Non-paced 2D renders avoid awaiting unconditionally so single-step
+        // and non-simulation frames submit before render() returns. Paced
+        // WebGPU simulations in multi-step catch-up, tiled simulation renders,
+        // and renders queued behind in-flight paced work complete
+        // asynchronously, so callers that read back must await render().
         // A scene program with simulation state advances the simulation
         // first, so the scene samples this render's state, then draws.
         //
@@ -2453,7 +2460,7 @@ export class CanvasRenderer {
             return null
         }
 
-        if (this._simRenderQueue) {
+        if (this._simRenderQueue || this._loopGpuInFlight?.length > 0) {
             await this._waitForSimRenderQueue()
             if (!this._isLifecycleCurrent(lifecycleGeneration)) return null
         }

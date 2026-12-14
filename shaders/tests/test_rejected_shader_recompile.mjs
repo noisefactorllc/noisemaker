@@ -79,7 +79,7 @@ window.compileDsl = async (dsl, shaderOverrides) => {
 };
 window.renderFrames = async (count) => {
     for (let i = 0; i < count; i++) {
-        renderer.render(i / 60);
+        await renderer.render(i / 60);
         await frame();
     }
 };

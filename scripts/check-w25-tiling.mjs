@@ -286,8 +286,8 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
                         }
                     }
                     window.__readSurface = async (renderer) => {
-                        renderer.render(0)
-                        renderer.render(0)
+                        await renderer.render(0)
+                        await renderer.render(0)
                         await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone?.()
                         const surf = renderer.pipeline.surfaces.get('o0')
                         const pixels = await renderer.pipeline.backend.readPixels(surf.read)

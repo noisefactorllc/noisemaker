@@ -43,7 +43,7 @@ async function renderBands(browser, baseUrl, backend, axis, wrap) {
 read(o1).uvRemap(uvTex: read(o2), wrap: ${wrap}).write(o0)
 render(o0)`)
             renderer.stop()
-            renderer.render(0)
+            await renderer.render(0)
 
             const { surfaces, backend: gpu } = renderer.pipeline
             function upload(name, rgba) {
@@ -70,7 +70,7 @@ render(o0)`)
             })
             // Without a Y flip, source row zero is the bottom of the texture.
             upload('o2', (x, y) => (axis === 'U' ? x : y) < 64 ? [255, 0, 0, 255] : [0, 0, 255, 255])
-            for (let i = 0; i < 4; i++) renderer.render(0)
+            for (let i = 0; i < 4; i++) await renderer.render(0)
             await gpu.device?.queue.onSubmittedWorkDone()
             const { data, width } = await gpu.readPixels(surfaces.get('o0').read)
             const row = [16, 48, 80, 112].map(x => {

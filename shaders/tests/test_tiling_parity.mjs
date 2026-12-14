@@ -126,7 +126,7 @@ await r.loadManifest();
 await r.loadEffects(['synth/testPattern','synth/noise','filter/blur','mixer/blendMode','filter/scatter','filter/relief','filter/spinBlur','filter/craquelure','filter/extrude','filter/hatch','filter/lensFlare','filter/oilPaint','filter/patchwork','filter/pondRipples','filter/stamp','filter/stipple','filter/strokes','filter/watercolor','filter/emboss','filter/text','synth/remap']);
 window.computeProgramOverlap=(dsl,opts)=>computeProgramOverlap(dsl,opts);
 window.computeClampedTileLayout=computeClampedTileLayout;
-window.renderDsl=async(dsl,region,shaderOverrides)=>{await r.compile(dsl,shaderOverrides?{shaderOverrides}:undefined);if(region)r.setTileRegion(region);else r.clearTileRegion();r.render(0);r.render(0);const q=r.pipeline?.backend?.device?.queue;if(q?.onSubmittedWorkDone)await q.onSubmittedWorkDone();return r.pipeline.backend.getName();};
+window.renderDsl=async(dsl,region,shaderOverrides)=>{await r.compile(dsl,shaderOverrides?{shaderOverrides}:undefined);if(region)r.setTileRegion(region);else r.clearTileRegion();await r.render(0);await r.render(0);const q=r.pipeline?.backend?.device?.queue;if(q?.onSubmittedWorkDone)await q.onSubmittedWorkDone();return r.pipeline.backend.getName();};
 window.renderTextDsl=async(dsl,region)=>{
   await r.compile(dsl);
   const pass=r.pipeline?.graph?.passes?.find(p=>p.effectFunc==='text');
@@ -134,7 +134,7 @@ window.renderTextDsl=async(dsl,region)=>{
   const texId=pass.inputs?.textTex;
   if(!/^textTex_step_\\d+$/.test(texId))throw new Error('invalid text texture id: '+texId);
   if(region)r.setTileRegion(region);else r.clearTileRegion();
-  r.render(0);
+  await r.render(0);
   const source=document.createElement('canvas');source.width=${FULL};source.height=${FULL};
   const ctx=source.getContext('2d');
   ctx.fillStyle='#ff0000';ctx.fillRect(0,0,${FULL / 4},source.height);
@@ -142,7 +142,7 @@ window.renderTextDsl=async(dsl,region)=>{
   ctx.fillStyle='#0000ff';ctx.fillRect(${FULL * 3 / 4},0,${FULL / 4},source.height);
   const upload=r.updateTextureFromSource(texId,source,{flipY:true});
   if(upload?.width!==source.width||upload?.height!==source.height)throw new Error('text texture upload failed');
-  r.render(0);r.render(0);
+  await r.render(0);await r.render(0);
   const q=r.pipeline?.backend?.device?.queue;if(q?.onSubmittedWorkDone)await q.onSubmittedWorkDone();
   return {backend:r.pipeline.backend.getName(),upload,texId};
 };

@@ -91,7 +91,7 @@ export async function createAgreementPage(browser, baseUrl, backend) {
                     const debug = gl.getExtension('WEBGL_debug_renderer_info')
                     gpu = { renderer: gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER), vendor: gl.getParameter(debug ? debug.UNMASKED_VENDOR_WEBGL : gl.VENDOR) }
                 }
-                r.render(0)
+                await r.render(0)
                 const uploaded = new Set()
                 for (const pass of r.pipeline.graph.passes) {
                     if (uploaded.has(pass.stepIndex)) continue
@@ -124,9 +124,9 @@ export async function createAgreementPage(browser, baseUrl, backend) {
                     }
                 }
                 await r.pipeline.whenAsyncInitsSettled()
-                r.render(0)
+                await r.render(0)
                 await r.pipeline.whenAsyncInitsSettled()
-                r.render(0)
+                await r.render(0)
                 await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
                 if (agreementErrors.length) throw new Error(agreementErrors.join('\n'))
                 return gpu

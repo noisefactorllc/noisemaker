@@ -116,8 +116,8 @@ try {
                     return renderer
                 }
                 const read = async renderer => {
-                    renderer.render(0)
-                    renderer.render(0)
+                    await renderer.render(0)
+                    await renderer.render(0)
                     await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone?.()
                     const pixels = await renderer.pipeline.backend.readPixels(renderer.pipeline.surfaces.get('o0').read)
                     return { width: pixels.width, height: pixels.height, data: Array.from(pixels.data),

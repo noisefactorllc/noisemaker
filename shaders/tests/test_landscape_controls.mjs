@@ -113,7 +113,7 @@ try {
             const frame = await page.evaluate(async () => {
                 const r = window.auditRenderer || window.__noisemakerCanvasRenderer
                 await r._compileQueue
-                r.stop(); r.resize(256, 256); r.render(0); r.render(0)
+                r.stop(); r.resize(256, 256); await r.render(0); await r.render(0)
                 const frame = await r.pipeline.backend.readPixels(r.pipeline.surfaces.get('o0').read)
                 let bytes = ''
                 for (let i = 0; i < frame.data.length; i += 16384) bytes += String.fromCharCode(...frame.data.subarray(i, i + 16384))

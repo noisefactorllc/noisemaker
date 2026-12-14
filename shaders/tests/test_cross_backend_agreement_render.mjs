@@ -38,10 +38,10 @@ try {
         assert.ok(compareFrames(plain.frame, changed.frame).fractionAbove2 > 0.01, `text fixture must respond to ${parameter}`)
     }
     const media = await gpu.render('search synth\nmedia().write(o0)\nrender(o0)', 'synth/media')
-    await gpu.page.evaluate(() => {
+    await gpu.page.evaluate(async () => {
         const r = window.agreementRenderer
         r.applyStepParameterValues({ step_0: { imageSize: [1024, 1024] } })
-        r.render(0)
+        await r.render(0)
     })
     const wrongSize = PNG.sync.read(await gpu.page.locator('canvas').screenshot())
     assert.ok(compareFrames(media.frame, wrongSize).fractionAbove2 > 0.01, 'media fixture dimensions must affect the presented image')
@@ -51,10 +51,10 @@ try {
         const litRows = new Set()
         for (let i = 0; i < active.frame.data.length; i += 4) if (active.frame.data[i + 1] > 128) litRows.add(Math.floor(i / 4 / 96))
         assert.ok(litRows.size > 48, `${name} fixture must vary across samples`)
-        await gpu.page.evaluate(() => {
+        await gpu.page.evaluate(async () => {
             const r = window.agreementRenderer
             r.setAudioState()
-            r.render(0)
+            await r.render(0)
         })
         const silent = PNG.sync.read(await gpu.page.locator('canvas').screenshot())
         assert.ok(compareFrames(active.frame, silent).fractionAbove2 > 0.01, `${name} must consume a non-silent fixture`)
@@ -69,7 +69,7 @@ try {
         r.setMidiState()
         await r.compile(dsl)
         r.stop()
-        for (let i = 0; i < 3; i++) r.render(0)
+        for (let i = 0; i < 3; i++) await r.render(0)
     }, rollDsl)
     const noNotes = PNG.sync.read(await gl.page.locator('canvas').screenshot())
     assert.ok(compareFrames(notes.frame, noNotes).differingPixels > 0, 'MIDI fixture must reach the presented roll')

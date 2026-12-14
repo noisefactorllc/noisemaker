@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "render/pointsEmit",
-  "sourceHash": "ce70c247b91ae6a87f1673dd89676a9191441df648f0a58d9d8d1a29547f4e62",
+  "sourceHash": "bb07cb9ffe2c44af92f08029f3894eefcb742bc120eb01c8992b2e3715114ec5",
   "caseHash": "ef0356bbbf2083c57a361be75ac710ea350d43655850045794374032913edc7f",
   "resolution": [
     64,

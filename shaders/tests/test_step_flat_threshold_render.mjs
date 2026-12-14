@@ -108,7 +108,7 @@ async function renderCase(browser, baseUrl, backendName, dsl, fixture) {
             await renderer.loadEffects(['filter/step'])
             await renderer.compile(program)
             renderer.stop()
-            renderer.render(0)
+            await renderer.render(0)
 
             const canvas = document.createElement('canvas')
             canvas.width = input.width
@@ -123,7 +123,7 @@ async function renderCase(browser, baseUrl, backendName, dsl, fixture) {
                 renderer.updateTextureFromSource(id, canvas, { flipY: false })
             }
             for (let i = 0; i < 4; i++) {
-                renderer.render(0)
+                await renderer.render(0)
             }
             if (renderer.pipeline.backend.device?.queue) {
                 await renderer.pipeline.backend.device.queue.onSubmittedWorkDone()

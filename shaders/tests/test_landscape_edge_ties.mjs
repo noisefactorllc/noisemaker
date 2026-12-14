@@ -104,14 +104,14 @@ async function openRenderer(backend, { width, height }) {
     const showCliff = async ({ dsl, fill }) => {
         const name = await page.evaluate(async ({ dsl, fill }) => {
             const r = tieRenderer
-            await r.compile(dsl); r.stop(); r.render(0)
+            await r.compile(dsl); r.stop(); await r.render(0)
             const source = document.createElement('canvas'); source.width = 16; source.height = 16
             const ctx = source.getContext('2d')
             ctx.fillStyle = 'black'; ctx.fillRect(0, 0, 16, 16)
             ctx.fillStyle = 'white'; ctx.fillRect(...fill)
             const surface = r.pipeline.surfaces.get('o1')
             for (const id of [surface.read, surface.write]) r.updateTextureFromSource(id, source, { flipY: false })
-            r.render(0); r.render(0)
+            await r.render(0); await r.render(0)
             await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
             return r.pipeline.backend.getName().toLowerCase()
         }, { dsl, fill })
@@ -154,7 +154,7 @@ try {
         const whole = await openRenderer(backend, measured)
         const name = await whole.page.evaluate(async dsl => {
             const r = tieRenderer
-            await r.compile(dsl); r.stop(); r.render(0); r.render(0); r.render(0)
+            await r.compile(dsl); r.stop(); await r.render(0); await r.render(0); await r.render(0)
             await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
             return r.pipeline.backend.getName().toLowerCase()
         }, measured.dsl)
@@ -200,7 +200,7 @@ try {
                 const r = tieRenderer
                 const step = r.pipeline.graph.passes.find(p => p.effectFunc === 'renderLandscape3d').stepIndex
                 r.applyStepParameterValues({ [`step_${step}`]: { panY: Math.fround(panY) } })
-                r.render(0); r.render(0)
+                await r.render(0); await r.render(0)
                 await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
             }, panY)
             sweepFrames[backend].push({ panY, frame: await whole.shown() })
@@ -211,7 +211,7 @@ try {
         const portrait = await openRenderer(backend, portraitMeasured)
         const portraitBackend = await portrait.page.evaluate(async dsl => {
             const r = tieRenderer
-            await r.compile(dsl); r.stop(); r.render(0); r.render(0); r.render(0)
+            await r.compile(dsl); r.stop(); await r.render(0); await r.render(0); await r.render(0)
             await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
             return r.pipeline.backend.getName().toLowerCase()
         }, portraitMeasured.dsl)
@@ -223,7 +223,7 @@ try {
         const untiled = await openRenderer(backend, portraitTiled)
         const untiledBackend = await untiled.page.evaluate(async dsl => {
             const r = tieRenderer
-            await r.compile(dsl); r.stop(); r.render(0); r.render(0)
+            await r.compile(dsl); r.stop(); await r.render(0); await r.render(0)
             await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
             return r.pipeline.backend.getName().toLowerCase()
         }, portraitTiled.dsl)
@@ -245,7 +245,7 @@ try {
             await tiled.page.evaluate(async ({ offset, fullResolution }) => {
                 const r = tieRenderer
                 r.setTileRegion({ offset, fullResolution, renderScale: 1 })
-                r.render(0); r.render(0)
+                await r.render(0); await r.render(0)
                 await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
             }, { offset, fullResolution: [portraitTiled.width, portraitTiled.height] })
             const tileFrame = await tiled.shown()

@@ -50,7 +50,7 @@ render(o0)`
                     }
                     return execute.call(this, pass, state)
                 }
-                try { r.render(time) } finally { b.executePass = execute }
+                try { await r.render(time) } finally { b.executePass = execute }
                 await b.device?.queue.onSubmittedWorkDone()
                 const pixels = await b.readPixels(p.surfaces.get('o0').read)
                 return { backend: b.getName().toLowerCase(), executed, pixels: Array.from(pixels.data),

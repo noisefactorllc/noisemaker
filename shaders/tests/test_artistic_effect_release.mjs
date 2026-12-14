@@ -193,7 +193,7 @@ import { CanvasRenderer } from '${baseUrl}/shaders/src/index.js';
 const renderer = new CanvasRenderer({canvas:document.getElementById('canvas'),width:${width},height:${height},basePath:'${baseUrl}/shaders',preferWebGPU:${preferWebGPU}});
 await renderer.loadManifest();
 await renderer.loadEffects(${JSON.stringify(['synth/testPattern', ...effectIds])});
-window.renderDsl=async(dsl)=>{await renderer.compile(dsl);renderer.stop();renderer.clearTileRegion();renderer.render(0.37);renderer.render(0.37);const queue=renderer.pipeline?.backend?.device?.queue;if(queue?.onSubmittedWorkDone)await queue.onSubmittedWorkDone();await new Promise(resolve=>requestAnimationFrame(resolve));return renderer.pipeline.backend.getName();};
+window.renderDsl=async(dsl)=>{await renderer.compile(dsl);renderer.stop();renderer.clearTileRegion();await renderer.render(0.37);await renderer.render(0.37);const queue=renderer.pipeline?.backend?.device?.queue;if(queue?.onSubmittedWorkDone)await queue.onSubmittedWorkDone();await new Promise(resolve=>requestAnimationFrame(resolve));return renderer.pipeline.backend.getName();};
 </script>`, { waitUntil: 'load' })
     await page.waitForFunction(() => typeof window.renderDsl === 'function')
     return { page, errors }

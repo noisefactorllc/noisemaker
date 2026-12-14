@@ -107,7 +107,7 @@ await renderer.loadManifest();
 await renderer.loadEffects(['synth/solid','mixer/blendMode','filter/adjust','filter/grade']);
 window.capture = async ({dsl, effect}) => {
     await renderer.compile('search synth, mixer, filter\\n' + dsl + '\\nrender(o0)');
-    renderer.render(0); renderer.render(0);
+    await renderer.render(0); await renderer.render(0);
     await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone();
     const pipeline = renderer.pipeline, backend = pipeline.backend;
     const png = renderer.canvas.toDataURL();

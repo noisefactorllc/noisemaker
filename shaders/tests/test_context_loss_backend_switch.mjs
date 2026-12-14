@@ -119,7 +119,7 @@ async function singleShotRender(page) {
     await page.evaluate(async () => {
         const r = window.__noisemakerCanvasRenderer
         r.stop()
-        r.render(0.25)
+        await r.render(0.25)
         await new Promise(resolve => requestAnimationFrame(resolve))
         const queue = r._pipeline?.backend?.device?.queue
         if (queue?.onSubmittedWorkDone) await queue.onSubmittedWorkDone()
@@ -173,7 +173,7 @@ async function documentedFrame(page) {
         const r = window.__doc.renderer
         const wasRunning = r.isRunning
         r.stop()
-        r.render(0.25)
+        await r.render(0.25)
         await new Promise(resolve => requestAnimationFrame(resolve))
         const queue = r.pipeline?.backend?.device?.queue
         if (queue?.onSubmittedWorkDone) await queue.onSubmittedWorkDone()

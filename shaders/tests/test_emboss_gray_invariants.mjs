@@ -222,8 +222,8 @@ await renderer.loadEffects(['synth/solid', 'synth/testPattern', 'filter/emboss']
 window.renderTestDsl = async (source, tileRegion) => {
     await renderer.compile(source);
     if (tileRegion) renderer.setTileRegion(tileRegion);
-    renderer.render(0);
-    renderer.render(0);
+    await renderer.render(0);
+    await renderer.render(0);
     await new Promise((resolve) => requestAnimationFrame(resolve));
     return renderer.pipeline?.backend?.getName?.() || 'unknown';
 };

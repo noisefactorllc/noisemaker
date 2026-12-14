@@ -24,7 +24,7 @@ try {
         await page.waitForFunction(() => window.__noisemakerCanvasRenderer?.pipeline?.graph?.passes.some(p => p.effectFunc === 'heightGrid') &&
             document.querySelector('[data-param-key="viewMode"]'), null, { timeout: 60000 })
         await page.locator('#pause-play-btn').click()
-        await page.evaluate(() => { __noisemakerSetPausedTime(0); __noisemakerCanvasRenderer.resize(256, 256); __noisemakerCanvasRenderer.render(0) })
+        await page.evaluate(async () => { __noisemakerSetPausedTime(0); __noisemakerCanvasRenderer.resize(256, 256); await __noisemakerCanvasRenderer.render(0) })
         const actualBackend = await page.evaluate(() => __noisemakerCanvasRenderer.pipeline.backend.getName().toLowerCase())
         assert.equal(actualBackend, backend, 'the actual requested backend must be active')
         const picker = page.locator('#effect-select')
@@ -81,7 +81,7 @@ try {
         async function frame(name) {
             const raw = await page.evaluate(async () => {
                 const r = __noisemakerCanvasRenderer
-                r.render(0)
+                await r.render(0)
                 await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
                 if (r.pipeline.backend.gl && (r.pipeline.backend.gl.isContextLost() || r.pipeline.backend.gl.getError() !== 0)) throw new Error('WebGL error')
                 const output = await r.pipeline.backend.readPixels(r.pipeline.surfaces.get('o0').read)

@@ -150,7 +150,7 @@ export function startPackageRealm({ renderer, ui, compileDsl, setPaused, setPaus
             await compileDsl(dsl)
             globals = definition.globals ?? {}
             applyEdits(edits)
-            renderer.render(0)
+            await renderer.render(0)
             setPaused(false)
             post({ type: 'accepted', revision: next, func, backend: renderer.backend })
         } catch (error) {

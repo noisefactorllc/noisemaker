@@ -214,7 +214,7 @@ window.renderSpawnpointWgslChunk = async function renderSpawnpointWgslChunk(fram
         for (let i = 0; i < frames; i++) {
             const frame = window.spawnpointWgslFrame++;
             const seconds = frame / 60;
-            renderer.render((seconds % 10) / 10);
+            await renderer.render((seconds % 10) / 10);
             await pipeline.backend?.waitForIdle?.();
         }
         await new Promise((resolve) => requestAnimationFrame(resolve));

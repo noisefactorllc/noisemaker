@@ -111,7 +111,7 @@ try {
                     r.updateTextureFromSource('imageTex_step_' + media.stepIndex, src, { flipY: false })
                     r.applyStepParameterValues({ ['step_' + media.stepIndex]: { imageSize: [64, 64] } })
                 }
-                r.render(time)
+                await r.render(time)
                 await b.device?.queue.onSubmittedWorkDone()
                 if (b.gl && (b.gl.isContextLost() || b.gl.getError() !== b.gl.NO_ERROR)) gpuErrors.push('WebGL error')
                 return b.getName().toLowerCase()
@@ -271,15 +271,15 @@ try {
             if (renderer === 'pointsRender') {
                 // Use the public matte control after compiling the usual transparent fixture.
                 await capture('matte-initial', params, center, { renderer })
-                await page.evaluate(() => {
+                await page.evaluate(async () => {
                     const r = renderers[0], step = r.pipeline.graph.passes.find(p => p.effectFunc === 'pointsRender').stepIndex
-                    r.applyStepParameterValues({ [`step_${step}`]: { matteOpacity: 1 } }); r.render(0)
+                    r.applyStepParameterValues({ [`step_${step}`]: { matteOpacity: 1 } }); await r.render(0)
                 })
                 const pixels = PNG.sync.read(await page.locator('#actual').screenshot({ omitBackground: true })).data
                 assert.deepEqual(sample(pixels, 10, 10), [32, 64, 128, 255])
-                await page.evaluate(() => {
+                await page.evaluate(async () => {
                     const r = renderers[0], step = r.pipeline.graph.passes.find(p => p.effectFunc === 'pointsRender').stepIndex
-                    r.applyStepParameterValues({ [`step_${step}`]: { matteOpacity: 0 } }); r.render(0)
+                    r.applyStepParameterValues({ [`step_${step}`]: { matteOpacity: 0 } }); await r.render(0)
                 })
                 const clear = PNG.sync.read(await page.locator('#actual').screenshot({ omitBackground: true })).data
                 assert.deepEqual(sample(clear, 10, 10), [0, 0, 0, 0])
@@ -313,12 +313,12 @@ try {
                 // explicit target size before the live renderer's first frame.
                 reference.resize(renderer === 'pointsRender' ? 256 : 512, renderer === 'pointsRender' ? 256 : 512)
                 for (const size of [64, 128, 256, 64]) {
-                    r.applyStepParameterValues({ [`step_${step}`]: { stateSize: size } }); r.render(0)
+                    r.applyStepParameterValues({ [`step_${step}`]: { stateSize: size } }); await r.render(0)
                     await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
                     const pixels = await r.pipeline.backend.readPixels(r.pipeline.surfaces.get('o0').read)
                     out.push([...pixels.data].filter((v, i) => i % 4 === 3 && v > 0).length)
                     await reference.compile(`search synth, render\nsolid(color: #ffffff).pointsEmit(stateSize: x${size}, layout: grid, resetState: true).${renderer}(viewMode: flat, density: 100, intensity: 0, inputIntensity: 0, ${specific}).write(o0)\nrender(o0)`)
-                    reference.stop(); watch(reference); reference.render(0)
+                    reference.stop(); watch(reference); await reference.render(0)
                     const fresh = await reference.pipeline.backend.readPixels(reference.pipeline.surfaces.get('o0').read)
                     freshMatches.push(pixels.data.length === fresh.data.length && pixels.data.every((v, i) => v === fresh.data[i]))
                     const examples = []
@@ -345,7 +345,7 @@ solid(color: #ff0000).pointsEmit(stateSize: x64, layout: grid, resetState: true)
 solid(color: #0000ff).pointsEmit(stateSize: x128, layout: grid, resetState: true)
  .pointsBillboardRender(viewMode: perspective, translation: [0.25, 0, 0], blendMode: additive, density: 100, pointSize: 2, intensity: 0, inputIntensity: 0).write(o1)
 render(o0)`)
-            r.stop(); watch(r); r.render(0)
+            r.stop(); watch(r); await r.render(0)
             const p = r.pipeline, b = p.backend
             const otherStep = p.graph.passes.filter(pass => pass.effectFunc === 'pointsBillboardRender').at(-1).stepIndex
             const textureIds = [...new Set(p.graph.passes.filter(pass => pass.stepIndex === otherStep).flatMap(pass => Object.values(pass.inputs)))]
@@ -357,7 +357,7 @@ render(o0)`)
             const emitter = p.graph.passes.find(pass => pass.effectFunc === 'pointsEmit').stepIndex
             const renderer = p.graph.passes.find(pass => pass.effectFunc === 'pointsBillboardRender').stepIndex
             r.applyStepParameterValues({ [`step_${emitter}`]: { stateSize: 128 }, [`step_${renderer}`]: { translation: [0.3, 0, 0], rotation: [17.188734, 45.836624, 0], blendMode: 0 } })
-            r.render(0)
+            await r.render(0)
             const after = await image('o1'), changed = await image('o0')
             return { before, after, original, changed, sizesBefore, sizesAfter: dimensions() }
         })

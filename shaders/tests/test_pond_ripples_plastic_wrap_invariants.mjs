@@ -207,7 +207,7 @@ await renderer.loadEffects(['synth/testPattern', 'filter/pondRipples', 'filter/p
 window.renderDsl = async (source, tileRegion) => {
   await renderer.compile(source);
   if (tileRegion) renderer.setTileRegion(tileRegion);
-  renderer.render(0); renderer.render(0);
+  await renderer.render(0); await renderer.render(0);
   await new Promise(resolve => requestAnimationFrame(resolve));
   return renderer.pipeline?.backend?.getName?.() || 'unknown';
 };

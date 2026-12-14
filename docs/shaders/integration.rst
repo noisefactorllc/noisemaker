@@ -323,7 +323,7 @@ element's size wins; a diagnostic warns when it differs from the options.
     await renderer.compile(dsl)            // Compile DSL string into a shader pipeline
     renderer.start()                       // Start the render loop
     renderer.stop()                        // Stop the render loop
-    renderer.render(0.5)                   // Render a single frame (time 0-1); await it for a scene program
+    await renderer.render(0.5)             // Render a single frame (time 0-1); await before readback (async for scenes and paced WebGPU simulations)
     renderer.stepFrame()                   // Advance one frame when the loop is stopped
     renderer.softwareRendering             // { mode, active, report }
 

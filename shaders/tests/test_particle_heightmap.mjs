@@ -82,7 +82,7 @@ try {
                     r.updateTextureFromSource('imageTex_step_' + media.stepIndex, source, { flipY: false })
                     r.applyStepParameterValues({ ['step_' + media.stepIndex]: { imageSize: [64, 64] } })
                 }
-                r.render(0)
+                await r.render(0)
                 await r.pipeline.backend.waitForIdle?.()
                 const p = r.pipeline
                 const outputId = p.surfaces.get('o0').read
@@ -190,30 +190,30 @@ render(o0)`
             for (let i = 0; i < rgba.values.length; i += 4) assert.deepEqual(rgba.values.slice(i, i + 4), [0, 0, 128, 128], 'diffuse blue and alpha must be retained')
             const velocity = await page.evaluate(() => window.readState('outVel'))
             for (let i = 0; i < velocity.values.length; i += 4) assert.deepEqual(velocity.values.slice(i, i + 3), [0, 0, 0], 'heightGrid must clear particle motion')
-            await page.evaluate(() => {
+            await page.evaluate(async () => {
                 const pass = window.r.pipeline.graph.passes.find(p => p.effectFunc === 'solid')
                 window.r.applyStepParameterValues({ ['step_' + pass.stepIndex]: { color: [0, 1, 0] } })
-                window.r.render(0.5)
+                await window.r.render(0.5)
             })
             const animated = await page.evaluate(() => window.readState('outXYZ'))
             assert.ok(Math.abs(animated.values[1] - 5.152) < 0.00001, 'height input must resample after a parameter update')
             assert.deepEqual(await page.evaluate(() => window.readState('outRGBA')), rgba,
                 'changing height must leave every diffuse texel unchanged')
-            await page.evaluate(() => {
+            await page.evaluate(async () => {
                 const r = window.r
                 const diffuse = r.pipeline.graph.passes.filter(p => p.effectFunc === 'solid')[1]
                 const grid = r.pipeline.graph.passes.find(p => p.effectFunc === 'heightGrid')
                 r.applyStepParameterValues({ [`step_${diffuse.stepIndex}`]: { color: [1, 0, 0], alpha: 1 } })
-                r.render(0.5)
+                await r.render(0.5)
                 window.gridStep = grid.stepIndex
             })
             assert.deepEqual(await page.evaluate(() => window.readState('outXYZ')), animated,
                 'changing diffuse must leave every particle position unchanged')
             const recolored = await page.evaluate(() => window.readState('outRGBA'))
             for (let i = 0; i < recolored.values.length; i += 4) assert.deepEqual(recolored.values.slice(i, i + 4), [255, 0, 0, 255])
-            await page.evaluate(() => {
+            await page.evaluate(async () => {
                 r.applyStepParameterValues({ [`step_${window.gridStep}`]: { gridScale: 40, heightOffset: 3 } })
-                r.render(0.5)
+                await r.render(0.5)
             })
             const adjusted = await page.evaluate(() => window.readState('outXYZ'))
             for (let i = 0; i < adjusted.values.length; i += 4) {
@@ -259,7 +259,7 @@ render(o0)`
                 const r = window.r
                 const pass = r.pipeline.graph.passes.find(p => p.effectFunc === 'pointsBillboardRender')
                 r.applyStepParameterValues({ ['step_' + pass.stepIndex]: { aperture: 20 } })
-                r.render(0)
+                await r.render(0)
                 await r.pipeline.backend.waitForIdle?.()
             })
             const liveTexture = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
@@ -268,11 +268,11 @@ render(o0)`
             const softTexture = await frame('texture-stripe-defocus', textureDsl)
             assert.deepEqual(liveTexture, softTexture, 'live focus update must match a fresh compile')
             assert.ok(softTexture.some((v, i) => i % 4 === 3 && v > 0), 'defocus must retain texture content between integration sample sites')
-            await page.evaluate(() => {
+            await page.evaluate(async () => {
                 const r = window.r
                 const pass = r.pipeline.graph.passes.find(p => p.effectFunc === 'pointsBillboardRender')
                 r.applyStepParameterValues({ ['step_' + pass.stepIndex]: { aperture: 0 } })
-                r.render(0)
+                await r.render(0)
             })
             const refocused = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
             assert.deepEqual(refocused, sharpTexture, 'turning off aperture must clear the coarse blur immediately')
@@ -329,11 +329,11 @@ render(o0)`
             let previousMass = alphaMass(trailStart)
             assert.ok(previousMass > 1000, 'the defocused trail fixture must carry visible energy')
             for (let frameIndex = 0; frameIndex < 2; frameIndex++) {
-                await page.evaluate(() => {
+                await page.evaluate(async () => {
                     const r = window.r
                     const pass = r.pipeline.graph.passes.find(p => p.effectFunc === 'pointsBillboardRender')
                     r.applyStepParameterValues({ ['step_' + pass.stepIndex]: { translation: [0, 0, 5] } })
-                    r.render(0)
+                    await r.render(0)
                 })
                 const fadedTrail = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
                 const mass = alphaMass(fadedTrail)

@@ -246,7 +246,7 @@ await renderer.loadEffects(['filter/median']);
 window.renderDsl = async (dsl) => {
     await renderer.compile(dsl);
     renderer.stop();
-    renderer.render(0);
+    await renderer.render(0);
     const queue = renderer.pipeline?.backend?.device?.queue;
     if (queue?.onSubmittedWorkDone) await queue.onSubmittedWorkDone();
     await new Promise(resolve => requestAnimationFrame(resolve));

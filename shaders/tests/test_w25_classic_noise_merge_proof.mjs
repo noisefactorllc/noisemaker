@@ -299,8 +299,8 @@ async function renderBatch(serverUrl, backend, effectsToLoad, items, routeOverla
                 throw new Error(`${item.id}: ${e instanceof Error ? e.message : JSON.stringify(e)}`)
             }
             renderer.stop()
-            renderer.render(item.time ?? 0)
-            renderer.render(item.time ?? 0)
+            await renderer.render(item.time ?? 0)
+            await renderer.render(item.time ?? 0)
             await renderer.pipeline.backend.device?.queue.onSubmittedWorkDone()
             out.push({
                 id: item.id,

@@ -56,7 +56,7 @@ window.upload = (id, fill) => {
     renderer.updateTextureFromSource(id, source, {flipY:false});
 };
 window.draw = async () => {
-    renderer.render(0); renderer.render(0);
+    await renderer.render(0); await renderer.render(0);
     await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone();
 };
 window.ready = true;

@@ -941,9 +941,9 @@ Two rules:
   changing those means recompiling the program.
 
 A scene render is asynchronous. ``renderer.render(t)`` for a single frame must
-be awaited for a scene program (for a 2D program the frame is drawn before it
-returns). Errors thrown while drawing a scene reach the ``onError`` callback,
-not the returned promise.
+be awaited before readback for a scene program and for paced WebGPU simulations
+(other 2D renders submit before returning). Errors thrown while drawing a scene
+reach the ``onError`` callback, not the returned promise.
 
 .. _shader-scene-tiled-export:
 

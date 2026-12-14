@@ -73,7 +73,7 @@ window.compileDsl = async (dsl) => {
 window.loadCube = async () => renderer.loadOBJFromURL('${baseUrl}/share/meshes/cube.obj', 'mesh0');
 window.renderFrames = async (count) => {
     for (let i = 0; i < count; i++) {
-        renderer.render(i / 60);
+        await renderer.render(i / 60);
         await frame();
     }
 };

@@ -86,7 +86,7 @@ async function runBackend(browser, baseUrl, backendName) {
             await renderer.loadEffects(['filter/normalMap'])
             await renderer.compile(program)
             renderer.stop()
-            renderer.render(0)
+            await renderer.render(0)
 
             const fixtureCanvas = document.createElement('canvas')
             fixtureCanvas.width = width
@@ -109,7 +109,7 @@ async function runBackend(browser, baseUrl, backendName) {
                 renderer.updateTextureFromSource(id, fixtureCanvas, { flipY: false })
             }
             for (let i = 0; i < 4; i++) {
-                renderer.render(0)
+                await renderer.render(0)
             }
             await renderer.pipeline.backend.device?.queue.onSubmittedWorkDone()
             const outSurface = renderer.pipeline.surfaces.get('o0')

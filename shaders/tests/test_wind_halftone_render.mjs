@@ -167,7 +167,7 @@ await renderer.loadEffects(['synth/solid','filter/wind','filter/halftone']);
 window.renderDsl = async (dsl, region) => {
   await renderer.compile(dsl);
   if (region) renderer.setTileRegion(region); else renderer.clearTileRegion();
-  renderer.stop(); renderer.render(0); renderer.render(0);
+  renderer.stop(); await renderer.render(0); await renderer.render(0);
   const queue=renderer.pipeline?.backend?.device?.queue; if(queue?.onSubmittedWorkDone) await queue.onSubmittedWorkDone();
   return renderer.pipeline?.backend?.getName?.() || 'unknown';
 };

@@ -51,8 +51,8 @@ try {
                 const name = await page.evaluate(async dsl => {
                     await renderer.compile(dsl)
                     renderer.stop()
-                    renderer.render(0)
-                    renderer.render(0)
+                    await renderer.render(0)
+                    await renderer.render(0)
                     await renderer.pipeline.backend.device?.queue.onSubmittedWorkDone()
                     return renderer.pipeline.backend.getName().toLowerCase()
                 }, dsl)

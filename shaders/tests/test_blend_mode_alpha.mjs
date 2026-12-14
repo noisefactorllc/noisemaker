@@ -87,7 +87,7 @@ await renderer.loadManifest();
 await renderer.loadEffects(['synth/solid','mixer/blendMode']);
 window.renderDsl = async dsl => {
     await renderer.compile(dsl);
-    renderer.render(0); renderer.render(0);
+    await renderer.render(0); await renderer.render(0);
     const queue = renderer.pipeline?.backend?.device?.queue;
     if(queue?.onSubmittedWorkDone) await queue.onSubmittedWorkDone();
     return {backend:renderer.pipeline.backend.getName(),png:renderer.canvas.toDataURL('image/png')};

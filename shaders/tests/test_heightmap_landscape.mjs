@@ -51,7 +51,7 @@ async function runBackend(preferWebGPU) {
             return page.evaluate(async ({ program, inputs }) => {
                 await renderer.compile(program)
                 renderer.stop()
-                renderer.render(0)
+                await renderer.render(0)
                 for (const [name, fixture] of Object.entries(inputs)) {
                     const canvas = document.createElement('canvas')
                     canvas.width = fixture.width
@@ -60,8 +60,8 @@ async function runBackend(preferWebGPU) {
                     const surface = renderer.pipeline.surfaces.get(name)
                     for (const id of [surface.read, surface.write]) renderer.updateTextureFromSource(id, canvas, { flipY: false })
                 }
-                renderer.render(0)
-                renderer.render(0)
+                await renderer.render(0)
+                await renderer.render(0)
                 await renderer.pipeline.backend.device?.queue.onSubmittedWorkDone()
                 return renderer.pipeline.backend.getName()
             }, { program, inputs })
@@ -121,7 +121,7 @@ render(o0)`)
             renderer.setUniform('volumeSize', 32)
             const state = new ProgramState({ renderer })
             state.fromDsl(mixedDsl)
-            renderer.render(0)
+            await renderer.render(0)
             await renderer.pipeline.backend.waitForIdle?.()
             return ['node_0_volumeCache', 'node_0_geoBuffer', 'global_xyz_node_4_read', 'global_xyz_node_7_read']
                 .map(id => {
@@ -135,10 +135,10 @@ render(o0)`)
         console.log(`PASS mixed landscape/particle ProgramState initialization preserves displayed pixels (${backend})`)
         await compile(dsl, { o1: height, o2: texel })
 
-        await page.evaluate(() => {
+        await page.evaluate(async () => {
             const step = renderer.pipeline.graph.passes.find(p => p.effectFunc === 'heightmap3d').stepIndex
             renderer.applyStepParameterValues({ [`step_${step}`]: { heightScale: 0.5, baseHeight: 0.25 } })
-            renderer.render(0)
+            await renderer.render(0)
         })
         const adjusted = await readOutput('heightmap3d', 'color')
         assert.equal(voxel(adjusted, 1, 3, 9)[3], 255, 'base height must fill four voxels in a black height column')
@@ -159,11 +159,11 @@ render(o0)`)
         assert.equal(await page.evaluate(() => renderer.pipeline.graph.passes.find(p => p.effectFunc === 'renderLandscape3d').uniforms.volumeSize), 16, 'read3d must restore the producer volume size')
         assertPixelsEqual(PNG.sync.read(await page.locator('canvas').screenshot()).data, screenshot.data, 'write3d/read3d must retain volume size, color and geometry')
 
-        await page.evaluate(() => {
+        await page.evaluate(async () => {
             const step = renderer.pipeline.graph.passes.find(p => p.effectFunc === 'heightmap3d').stepIndex
             renderer.applyStepParameterValues({ [`step_${step}`]: { volumeSize: 32 } })
-            renderer.render(0)
-            renderer.render(0)
+            await renderer.render(0)
+            await renderer.render(0)
         })
         const resizedExport = await readSurface('vol0')
         assert.deepEqual([resizedExport.width, resizedExport.height], [32, 1024], 'live size changes must resize the exported atlas')
@@ -176,11 +176,11 @@ render(o0)`)
 read3d(vol0, geo0).palette3d().write3d(vol0, geo0)
 read3d(vol0, geo0).renderLandscape3d`)
         await compile(rewriteDsl, { o1: height, o2: texel })
-        await page.evaluate(() => {
+        await page.evaluate(async () => {
             const step = renderer.pipeline.graph.passes.find(p => p.effectFunc === 'heightmap3d').stepIndex
             renderer.applyStepParameterValues({ [`step_${step}`]: { volumeSize: 32 } })
-            renderer.render(0)
-            renderer.render(0)
+            await renderer.render(0)
+            await renderer.render(0)
         })
         const rewrittenVolume = await readSurface('vol0')
         assert.deepEqual([rewrittenVolume.width, rewrittenVolume.height], [32, 1024], 'same-surface filters must preserve live atlas sizing')
@@ -197,7 +197,7 @@ render(o0)`, { o1: height, o2: texel })
         // The readers read surfaces that later chains write, so this program
         // holds simulation state: each relay hop is one step of the fixed-step
         // clock, and renders at one time do not step. Five grid steps settle it.
-        await page.evaluate(() => { for (let i = 0; i < 5; i++) renderer.render(i / 600) })
+        await page.evaluate(async () => { for (let i = 0; i < 5; i++) await renderer.render(i / 600) })
         assertPixelsEqual(PNG.sync.read(await page.locator('canvas').screenshot()).data, screenshot.data, 'previous-frame readers and volume relays must preserve the same voxel layout')
 
         await compile(dsl, { o1: { width: 1, height: 1, data: [0, 0, 0, 255] }, o2: texel })
@@ -287,7 +287,7 @@ async function runFrameShapes(preferWebGPU) {
                 const name = await page.evaluate(async program => {
                     await renderer.compile(program)
                     renderer.stop()
-                    for (let i = 0; i < 3; i++) renderer.render(0)
+                    for (let i = 0; i < 3; i++) await renderer.render(0)
                     await renderer.pipeline.backend.device?.queue.onSubmittedWorkDone()
                     return renderer.pipeline.backend.getName().toLowerCase()
                 }, program)

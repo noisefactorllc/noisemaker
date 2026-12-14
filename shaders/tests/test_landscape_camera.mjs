@@ -126,7 +126,7 @@ try {
         async function frame(name, dsl, singleVoxel = false) {
             const actualBackend = await page.evaluate(async ({ dsl, singleVoxel }) => {
                 const r = cameraRenderer
-                await r.compile(dsl); r.stop(); r.render(0)
+                await r.compile(dsl); r.stop(); await r.render(0)
                 if (singleVoxel) {
                     // On this 160 by 128 frame the terrain is 16 columns wide and 12 deep, centered
                     // in the volume. Texture row 10, counted from the image's bottom row, is the row
@@ -136,7 +136,7 @@ try {
                     const surface = r.pipeline.surfaces.get('o1')
                     for (const id of [surface.read, surface.write]) r.updateTextureFromSource(id, source, { flipY: false })
                 }
-                r.render(0); r.render(0)
+                await r.render(0); await r.render(0)
                 await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
                 const pass = r.pipeline.graph.passes.find(p => p.effectFunc === 'renderLandscape3d')
                 const program = r.pipeline.backend.programs.get(pass.program)
@@ -212,11 +212,11 @@ try {
             const terrain = await frame('lit-terrain', terrainDsl)
             assert.ok(new Set(Array.from({ length: width * height }, (_, i) => terrain.subarray(i * 4, i * 4 + 3).join(','))).size > 20,
                 'the lit terrain must contain varying face colors')
-            await page.evaluate(() => {
+            await page.evaluate(async () => {
                 const r = cameraRenderer
                 const step = r.pipeline.graph.passes.find(p => p.effectFunc === 'renderLandscape3d').stepIndex
                 r.applyStepParameterValues({ [`step_${step}`]: { translation: [0.3, 0.3, 3], zoom: 1.2 } })
-                r.render(0)
+                await r.render(0)
             })
             const liveCamera = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
             const freshCamera = await frame('updated-camera', terrainDsl.replace('translation: vec3(0, 0.3, 3), zoom: 0.8', 'translation: vec3(0.3, 0.3, 3), zoom: 1.2'))
@@ -226,7 +226,7 @@ try {
             // projections, so the orthographic view keeps them.
             await page.evaluate(async dsl => {
                 const r = cameraRenderer
-                await r.compile(dsl); r.stop(); r.render(0); r.render(0)
+                await r.compile(dsl); r.stop(); await r.render(0); await r.render(0)
                 await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
             }, terrainDsl.replace('viewMode: perspective', 'viewMode: ortho').replace('translation: vec3(0, 0.3, 3)', 'translation: vec3(0.3, 0.3, 3)'))
             const liveOrtho = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
@@ -309,7 +309,7 @@ try {
                 // can cover the canvas in an element screenshot.
                 const frame = await editor.evaluate(async () => {
                     const r = window.__noisemakerCanvasRenderer
-                    r.stop(); r.render(0); r.render(0)
+                    r.stop(); await r.render(0); await r.render(0)
                     const pixels = await r.pipeline.backend.readPixels(r.pipeline.surfaces.get('o0').read)
                     // Encode bytes without millions of individual protocol values.
                     let bytes = ''

@@ -55,7 +55,7 @@ await renderer.loadEffects(['synth/solid', 'mixer/composite']);
 window.capture = async (dsl) => {
     await renderer.compile(dsl);
     renderer.stop();
-    renderer.render(0);
+    await renderer.render(0);
     await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone();
     return { backend: renderer.pipeline.backend.getName(), png: renderer.canvas.toDataURL('image/png') };
 };

@@ -278,9 +278,9 @@ function applyInputs(frame) {
 // reader of the MIDI state sees it, through one MIDI state for every input
 // and at the fixed time 0, so a note's age reads the same on every run.
 (${feedMidiInputs.toString()})(renderer, ${JSON.stringify((parityCase.midiInputs || []).map((midiInput) => midiNoteOnMessages([midiInput])))});
-// A scene program renders asynchronously, so a timed case awaits each frame
-// before its inputs. An untimed case renders as it did before.
-if (timeline) await renderer.render(times[0]); else renderer.render(times[0]);
+// Scene programs and paced WebGPU simulations render asynchronously, so
+// every case awaits each frame before its inputs and readback.
+await renderer.render(times[0]);
 applyInputs(frames[0]);
 for (const mesh of ${JSON.stringify(parityCase.meshInputs || [])}) {
     const loaded = await renderer.loadOBJFromURL('${baseUrl}/' + mesh.path, mesh.mesh);
@@ -298,13 +298,8 @@ const settleMs = ${JSON.stringify(parityCase.settleMs || 0)};
 const surface = renderer.pipeline.surfaces.get(${JSON.stringify(parityCase.surface || 'o0')});
 const candidates = [surface?.read, surface?.write].filter(Boolean);
 async function readBest() {
-    if (timeline) {
-        await renderer.render(captureTime);
-        await renderer.render(captureTime);
-    } else {
-        renderer.render(captureTime);
-        renderer.render(captureTime);
-    }
+    await renderer.render(captureTime);
+    await renderer.render(captureTime);
     await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone?.();
     let capture = null;
     for (const id of candidates) {

@@ -9,9 +9,11 @@ asynchronous GPU-to-CPU path for recording, streaming, or analysis.
 A :ref:`scene() <shader-scene>` program presents through the same path: the
 scene is drawn into its own texture ahead of the pipeline's frame, blitted
 into the surface its ``.write(oN)`` names, and whatever ``render(oN)`` selects
-is what sinks and the export queue receive. One difference: a single-frame
-``renderer.render(t)`` must be awaited for a scene program, because the scene
-draw is asynchronous.
+is what sinks and the export queue receive. A single-frame
+``renderer.render(t)`` must be awaited before reading back a scene program or a
+paced WebGPU simulation (multi-step catch-up, tiled simulation renders, or a
+render queued behind in-flight paced work), because those renders complete
+asynchronously.
 
 Both APIs require an active compiled pipeline. They belong to that concrete
 pipeline. A successful in-place recompile preserves its registered sinks;

@@ -82,7 +82,7 @@ async function firstFrame(testCase) {
             try { await renderer.compile(testCase.dsl) }
             catch (e) { throw new Error(e instanceof Error ? e.message : JSON.stringify(e)) }
             renderer.stop()
-            renderer.render(0)
+            await renderer.render(0)
             const gl = renderer.pipeline.backend.gl
             const pixels = new Uint8Array(size * size * 4)
             gl.bindFramebuffer(gl.FRAMEBUFFER, null)

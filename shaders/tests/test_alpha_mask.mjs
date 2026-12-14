@@ -109,7 +109,7 @@ window.capture = async ({dsl, textureInputs = []}) => {
         source.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(fixture.data), fixture.width, fixture.height), 0, 0);
         renderer.updateTextureFromSource(id, source, {flipY: false});
     }
-    renderer.render(0); renderer.render(0);
+    await renderer.render(0); await renderer.render(0);
     await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone();
     return {backend:renderer.pipeline.backend.getName(), png:renderer.canvas.toDataURL()};
 };

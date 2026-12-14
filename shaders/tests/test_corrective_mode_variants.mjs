@@ -96,7 +96,7 @@ import { CanvasRenderer } from '${baseUrl}/shaders/src/index.js';
 const renderer = new CanvasRenderer({canvas:document.getElementById('canvas'),width:${width},height:${height},basePath:'${baseUrl}/shaders',preferWebGPU:${preferWebGPU}});
 await renderer.loadManifest();
 await renderer.loadEffects(['synth/testPattern','synth/solid','filter/texture','filter/strokes','filter/mosaicTiles','filter/stipple']);
-window.renderDsl=async(dsl,region)=>{await renderer.compile(dsl);if(region)renderer.setTileRegion(region);else renderer.clearTileRegion();renderer.render(0);renderer.render(0);const queue=renderer.pipeline?.backend?.device?.queue;if(queue?.onSubmittedWorkDone)await queue.onSubmittedWorkDone();return renderer.pipeline.backend.getName();};
+window.renderDsl=async(dsl,region)=>{await renderer.compile(dsl);if(region)renderer.setTileRegion(region);else renderer.clearTileRegion();await renderer.render(0);await renderer.render(0);const queue=renderer.pipeline?.backend?.device?.queue;if(queue?.onSubmittedWorkDone)await queue.onSubmittedWorkDone();return renderer.pipeline.backend.getName();};
 </script>`, { waitUntil: 'load' })
     await page.waitForFunction(() => typeof window.renderDsl === 'function')
     return { page, errors }

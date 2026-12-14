@@ -64,7 +64,7 @@ try {
                     if (pass.inputs.xyzTex) pass.inputs.xyzTex = 'depth_fixture_xyz'
                     if (pass.inputs.rgbaTex) pass.inputs.rgbaTex = 'depth_fixture_rgba'
                 }
-                r.render(0)
+                await r.render(0)
                 await b.device?.queue.onSubmittedWorkDone()
                 const raw = await b.readPixels(r.pipeline.surfaces.get('o0').read)
                 const center = (sample[1] * raw.width + sample[0]) * 4
@@ -153,7 +153,7 @@ try {
                 for (const pass of r.pipeline.graph.passes) {
                     if (pass.effectFunc === 'pointsBillboardRender' && pass.inputs.xyzTex) pass.inputs.xyzTex = 'depth_fixture_xyz'
                 }
-                r.render(0)
+                await r.render(0)
                 const deposit = r.pipeline.graph.passes.find(pass => pass.effectFunc === 'pointsBillboardRender' && pass.drawMode === 'billboards')
                 const tex = b.textures.get(deposit.inputs.orderTex)
                 if (tex.width !== stateSize || tex.height !== stateSize) return { width: tex.width, height: tex.height, invalid: 1, count }
@@ -208,7 +208,7 @@ solid().pointsEmit(stateSize: x64, layout: center)
   .pointsEmit(stateSize: x128, layout: center)
   .pointsBillboardRender(viewMode: perspective, blendMode: alpha, density: 0).write(o0)
 render(o0)`)
-            r.stop(); r.render(0)
+            r.stop(); await r.render(0)
             await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
             return r.pipeline.graph.passes.filter(pass => pass.effectFunc === 'pointsBillboardRender' &&
                 pass.drawMode === 'billboards' && Array.isArray(pass.blend) && !r.pipeline.shouldSkipPass(pass)).map(pass => {

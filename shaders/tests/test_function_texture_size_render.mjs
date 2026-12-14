@@ -149,7 +149,7 @@ async function renderProgram(browser, baseUrl, backendName, spec, dsl) {
             await renderer.compile(program)
             renderer.stop()
             for (let i = 0; i < cfg.frames; i++) {
-                renderer.render(i * cfg.timeStep)
+                await renderer.render(i * cfg.timeStep)
             }
             if (renderer.pipeline.backend.device?.queue) {
                 await renderer.pipeline.backend.device.queue.onSubmittedWorkDone()

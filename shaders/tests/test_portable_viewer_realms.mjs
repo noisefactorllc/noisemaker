@@ -63,7 +63,7 @@ async function centerPixel(page) {
     return page.evaluate(async () => {
         const renderer = window.__portableCanvasRenderer
         renderer.stop()
-        renderer.render(0)
+        await renderer.render(0)
         const pipeline = renderer.pipeline
         const frame = await pipeline.backend.readPixels(pipeline.surfaces.get('o0').read)
         const index = (Math.floor(frame.height / 2) * frame.width + Math.floor(frame.width / 2)) * 4
@@ -366,9 +366,9 @@ test('a capture of the canvas shows the canvas, not a notice the demo draws over
     await page.goto(`${origin}${VIEWER_PATH}?package=/examples/portableBlock3d/`)
     await waitForStatus(page, /^Loaded: user\.portableBlock3d/, 'success')
     // Hold one frame, so the canvas does not change between the captures.
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
         window.__portableCanvasRenderer.stop()
-        window.__portableCanvasRenderer.render(0)
+        await window.__portableCanvasRenderer.render(0)
     })
     const realm = await realmOf(page)
     await realm.waitForFunction(() => !document.querySelector('.hf-toast-container .hf-toast'), null, { timeout: 15000 })

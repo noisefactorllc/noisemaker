@@ -59,7 +59,7 @@ window.renderDsl = async dsl => {
     // rethrow as Error so the detail survives page.evaluate.
     try { await renderer.compile(dsl); }
     catch (e) { throw new Error(e instanceof Error ? e.message : JSON.stringify(e)); }
-    renderer.render(0); renderer.render(0);
+    await renderer.render(0); await renderer.render(0);
     const queue = renderer.pipeline?.backend?.device?.queue;
     if (queue?.onSubmittedWorkDone) await queue.onSubmittedWorkDone();
     return {backend:renderer.pipeline.backend.getName(),png:canvas.toDataURL('image/png')};

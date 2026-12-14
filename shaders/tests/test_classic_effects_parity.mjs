@@ -99,8 +99,8 @@ async function openBackend(backend) {
             const { canvas, renderer } = renderers.get(key)
             await renderer.compile(dsl)
             renderer.stop()
-            renderer.render(0)
-            renderer.render(0)
+            await renderer.render(0)
+            await renderer.render(0)
             await renderer.pipeline.backend.device?.queue.onSubmittedWorkDone()
             return { name: renderer.pipeline.backend.getName(), png: canvas.toDataURL('image/png') }
         }

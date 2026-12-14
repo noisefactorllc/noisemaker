@@ -163,8 +163,8 @@ await renderer.loadEffects(['synth/testPattern', 'filter/simpleAberration']);
 
 window.renderTestDsl = async (dsl) => {
     await renderer.compile(dsl);
-    renderer.render(0);
-    renderer.render(0);
+    await renderer.render(0);
+    await renderer.render(0);
     await new Promise((resolve) => requestAnimationFrame(resolve));
     return {
         backend: renderer.pipeline?.backend?.getName?.() || 'unknown',

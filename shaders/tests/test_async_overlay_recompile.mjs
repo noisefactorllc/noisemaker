@@ -109,12 +109,12 @@ await renderer.loadEffects(['synth/solid', 'filter/fibers']);
 window.compileDsl = async (dsl) => {
     await renderer.compile(dsl);
     renderer.stop();
-    renderer.render(0);
+    await renderer.render(0);
     await new Promise((resolve) => requestAnimationFrame(resolve));
     return renderer.pipeline?.backend?.getName?.() || 'unknown';
 };
 window.renderFrame = async () => {
-    renderer.render(0);
+    await renderer.render(0);
     await new Promise((resolve) => requestAnimationFrame(resolve));
 };
 window.applyFibersParams = (params) => {

@@ -69,8 +69,8 @@ try {
                 }
                 // The frame and the generator's volume atlas outputs.
                 const capture = async (renderer, generator) => {
-                    renderer.render(0)
-                    renderer.render(0)
+                    await renderer.render(0)
+                    await renderer.render(0)
                     await renderer.pipeline.backend.device?.queue.onSubmittedWorkDone()
                     const pass = renderer.pipeline.graph.passes.find(p => p.effectFunc === generator)
                     const volumes = {}

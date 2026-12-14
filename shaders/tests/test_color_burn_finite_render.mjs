@@ -215,7 +215,7 @@ async function runBackend(browser, baseUrl, backendName) {
             const p = renderer.pipeline
             if (typeof p.clearSurfaces === 'function') p.clearSurfaces()
             for (let f = 0; f < frames; f++) {
-                renderer.render(time)
+                await renderer.render(time)
             }
             if (p.backend.device?.queue) {
                 await p.backend.device.queue.onSubmittedWorkDone()

@@ -44,7 +44,7 @@ try {
                     const step = r.pipeline.graph.passes.find(pass => pass.effectFunc === 'pointsBillboardRender').stepIndex
                     r.applyStepParameterValues({ [`step_${step}`]: values })
                 }
-                r.render(time)
+                await r.render(time)
                 const p = r.pipeline
                 await p.backend.device?.queue.onSubmittedWorkDone()
                 const raw = await p.backend.readPixels(p.surfaces.get(surface).read)

@@ -75,7 +75,7 @@ async function run() {
                 const method = gl ? 'drawArrays' : 'draw'
                 const draw = target[method]
                 target[method] = function(...args) { draws.push(gl ? args[2] : args[0]); return draw.apply(this, args) }
-                try { renderer.render(0) } finally { target[method] = draw }
+                try { await renderer.render(0) } finally { target[method] = draw }
                 const vertexCount = Math.max(...draws)
                 const particleCount = vertexCount / 6
                 if (particleCount !== 65536) throw new Error(`Expected 65536 submitted billboards, got ${particleCount}`)
@@ -115,13 +115,13 @@ async function run() {
                         if (parameters.animatedCamera) apply({
                             rotation: [degrees(0.55 + 0.2 * Math.sin(frame * 0.06)), degrees(0.5 * Math.sin(frame * 0.08)), 0]
                         })
-                        renderer.render((frame % 100) / 100)
+                        return renderer.render((frame % 100) / 100)
                     }
                     if (!parameters.animated) apply(parameters)
-                    for (let frame = 0; frame < 8; frame++) renderFrame(frame)
+                    for (let frame = 0; frame < 8; frame++) await renderFrame(frame)
                     await idle()
                     const start = performance.now()
-                    for (let frame = 0; frame < 60; frame++) renderFrame(frame)
+                    for (let frame = 0; frame < 60; frame++) await renderFrame(frame)
                     await idle()
                     const throughputMs = (performance.now() - start) / 60
                     const intervals = await new Promise(resolve => {
