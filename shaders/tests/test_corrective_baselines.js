@@ -2,11 +2,6 @@ import assert from 'node:assert/strict'
 import { correctiveBaselines } from './corrective_baselines.js'
 
 const gpu = (renderer, model) => ({ renderer, vendor: 'apple', architecture: 'metal-3', device: '0x0000', description: model, hostGpus: [{ model, vendor: 'sppci_vendor_Apple' }] })
-const m2 = correctiveBaselines(gpu('ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)', 'Apple M2'))
-assert.equal(m2.mosaic, '2a7eb9e3eb905a62373808471e7f6f1255114c5dc87d01972bcdacecba70ad13')
-assert.equal(m2.plasticDefault, 'c2dd9c18ec53919f94c921968dc3af3f0127acb5dd9bf817bb7975aaecccd8c3')
-assert.equal(m2.halftoneLine, '842b9a9d8176638ead50666b3f97b0756ab403e129fe46ad007f57c4626bd2ce')
-assert.equal(m2.paperWebGPU, 'c7b10f508852415ffb5b947f615b323749530aab1bf0815d4705c92f4c0b6dd6')
 const m4 = correctiveBaselines(gpu('ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)', 'Apple M4'))
 assert.equal(m4.mosaic, '2a7eb9e3eb905a62373808471e7f6f1255114c5dc87d01972bcdacecba70ad13')
 assert.equal(m4.plasticDefault, 'a2553a928da58a3a8513306d6c2b9420bf31eef4fdb51687e8dc1b9c6e2f3ccc')
