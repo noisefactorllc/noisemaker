@@ -1772,7 +1772,7 @@ work, verify it, then update the checkpoint and append a log line.
     `llms-full.txt` matched its published bytes with SHA-256
     `77d1df94a1189aa070e294cc31bbfac21261d69f7807c5a904440df082cf4aec`.
     The checkpoint now matches the audited runtime snapshots above.
-  - 2026-10-15 — completed delivery pair for work queue item 1116. Audited the
+  - 2026-10-15 — completed delivery pair. Audited the
     complete Noisemaker range `b319e794..7e6c6130` and Shade MCP range
     `f36a5f62..830603b5`. The source identities are Noisemaker
     `7e6c613079b8074a7f9b0f0f7b3c7d8d87123f17` and Shade MCP
@@ -1821,7 +1821,7 @@ work, verify it, then update the checkpoint and append a log line.
     SHA-256 from `/1.0.295/`, `/1.0/`, and `/1/`. The complete pair is now
     delivered. This ledger-only commit advances the checkpoint to the two
     source SHAs in the contract snapshot block.
-  - 2026-10-03 — completed compatibility pass (work queue item 794): audited
+  - 2026-10-03 — completed compatibility pass: audited
     Noisemaker `5ff0445939d0238c51f0ab93a30baa238a6509ec..bed7da28c32063b5837d4050843fed60847b602a`
     and the trigger range `d143cb51..058d15dc`; Shade MCP remained at
     `8e0c80a436fbe1ead57bdde3ff3b9f605d34f342`. The changed browser
@@ -1847,7 +1847,7 @@ work, verify it, then update the checkpoint and append a log line.
     backends with nonblank frames. The worked render returned 90x90 and
     warned that the requested 256x256 resolution was not honored. The
     worked benchmark reached 60.76 FPS at the measured 90x90 resolution.
-  - 2026-10-03 — completed compatibility pass (work queue item 774):
+  - 2026-10-03 — completed compatibility pass:
     audited both complete checkpoint ranges and the trigger ranges through
     Noisemaker source `5ff0445939d0238c51f0ab93a30baa238a6509ec` and
     Shade MCP source `8e0c80a436fbe1ead57bdde3ff3b9f605d34f342`.
@@ -1885,7 +1885,7 @@ work, verify it, then update the checkpoint and append a log line.
     checked separately after publication. The contract removes resolved
     GAP-010, GAP-011, GAP-012, GAP-019, GAP-021, GAP-024, and GAP-029;
     GAP-015, GAP-017, and GAP-020 remain open.
-  - 2026-10-03 — delivery-blocked compatibility pass (work queue item 744):
+  - 2026-10-03 — delivery-blocked compatibility pass:
     audited noisemaker `e9a357401f281405b5bf46e324238a3e160f1cd9..378c8bf80e5f61efeeaa479b0187ef92a242ff03`
     and shade-mcp `6a7e2540b211efd2bd2f5be40aa8c2f1c0b0476d..0d7c071a0cd03adece1e5c3b7e19e15de3db30b8`.
     The Noisemaker changes include own-choice validation, uniform aliases,
@@ -1912,7 +1912,7 @@ work, verify it, then update the checkpoint and append a log line.
   - 2026-10-02 — compatibility pass auditing noisemaker
     `e9a357401f281405b5bf46e324238a3e160f1cd9..1fd893483c83f7602416cf8e9c48c9605a8f202c`
     and shade-mcp `6a7e2540b211efd2bd2f5be40aa8c2f1c0b0476d..bdf186638b26fad4811b7d21aec25b3571f15040`
-    (work queue item 743; both ranges diffed from the local checkouts against this
+    (both ranges diffed from the local checkouts against this
     checkpoint rather than trusted). The noisemaker range's watched-roots drift
     is empty — its commits are this ledger's and the gap register's own
     documentation (`f8d5940`..`1fd8934`, including the register's rework into
@@ -2109,7 +2109,7 @@ work, verify it, then update the checkpoint and append a log line.
   - 2026-10-01 — compatibility pass auditing noisemaker
     `e24c844f8dada85551ab084f41db8944fbc176c8..cb22a05eff9afed99fcf22a482b944c26f43e814`
     and shade-mcp `79c2e011a2a8088bf88462aae93ea7e2e135de10..687dbbd7d37a1220067ef08dacc350abfe62ebd5`
-    (work queue item 723, job `ledger-llms-contract`; both trigger ranges were diffed from the
+    (both trigger ranges were diffed from the
     local checkouts against this checkpoint rather than trusted. Noisemaker's forced start
     `e24c844` is a linear ancestor: its watched-root commits `dd4606e`/`a0e9bbf`/`e24c844`
     (GAP-007) and `ed47815` (GAP-010), the ledger's own documentation commits through
@@ -2184,7 +2184,7 @@ work, verify it, then update the checkpoint and append a log line.
   - 2026-10-01 — compatibility pass auditing noisemaker
     `4f5e0d28bdc155700393c314e9a5aafcc4da91fd..ed478159e5a31870c318be05ff755e533c754126`
     and shade-mcp `153eebd3b08c849a3fbf20d43527ae48a9dff746..79c2e011a2a8088bf88462aae93ea7e2e135de10`
-    (work queue item 699, job `ledger-llms-contract`; both trigger ranges were
+    (both trigger ranges were
     diffed from the local checkouts against this checkpoint rather than trusted —
     noisemaker's force-flagged deliveries resolve to the linear watched-root
     drift `c2a19c7`→`dd4606e`→`a0e9bbf`→`e24c844` (GAP-007) and
@@ -2310,7 +2310,7 @@ work, verify it, then update the checkpoint and append a log line.
   - 2026-09-29 — compatibility pass auditing noisemaker
     `73c15be00d6888f4b5d2835d8e242ee9e840df45..682739066d3b74962febbdcdae85b5aa4d2e19f3`
     and shade-mcp `00340b148e109464b1a87d89ff29fc7622d384c9..07af4ffa392197748216f3a0beaebee365d44292`
-    (work queue item 662, job `ledger-llms-contract`; both triggers were
+    (both triggers were
     force-pushed/non-contiguous, so both ranges were diffed from the local
     checkouts against this checkpoint rather than trusting the queue ranges —
     noisemaker's observed deliveries `3e21906..a505910`, `a505910..6827390` plus
@@ -2467,7 +2467,7 @@ work, verify it, then update the checkpoint and append a log line.
     before readback after `setPausedTime(time)`, so a nonzero requested time
     draws the time-0 frame there too; no caller currently requests a nonzero
     time through it.
-    Pass completion follow-up (work queue item 673): the entry's described ranges
+    Pass completion follow-up: the entry's described ranges
     were re-diffed locally and extend exactly through noisemaker
     `4f5e0d28bdc155700393c314e9a5aafcc4da91fd` (`c4606d1`→`4d47b3f`→`4f5e0d2`,
     linear) and shade-mcp `153eebd3b08c849a3fbf20d43527ae48a9dff746`; both
@@ -2614,8 +2614,8 @@ work, verify it, then update the checkpoint and append a log line.
     `llms-full.txt` (GAP-029 row narrowed with the upstream evidence and the
     recorded limitation) and advanced this checkpoint together.
   - 2026-09-28 — caught up through noisemaker `73c15be00d6888f4b5d2835d8e242ee9e840df45`
-    / shade-mcp `00340b148e109464b1a87d89ff29fc7622d384c9` (work queue item 658, job
-    `ledger-llms-contract`): audited watched source roots across noisemaker range
+    / shade-mcp `00340b148e109464b1a87d89ff29fc7622d384c9`: audited watched source
+    roots across noisemaker range
     `296e0138c4744ed485b2e95de3eeb466c17629ee..73c15be00d6888f4b5d2835d8e242ee9e840df45`.
     The trigger's forced start `a912749` is the prior entry's audited range start
     (its delivery ranges `04e8582..c28e8fd`, `c28e8fdb..7aff843`, `7aff843..73c15be`
@@ -2711,7 +2711,7 @@ work, verify it, then update the checkpoint and append a log line.
     extended across `296e013..73c15be`, and the 2026-09-28 re-capture evidence)
     and advanced this checkpoint together.
   - 2026-09-27 — caught up through noisemaker `296e0138c4744ed485b2e95de3eeb466c17629ee`
-    / shade-mcp `00340b1` (work queue item 644, job `ledger-llms-contract`): audited
+    / shade-mcp `00340b1`: audited
     watched source roots across noisemaker range
     `93229933b102ba82e713402be19db57207698850..296e0138c4744ed485b2e95de3eeb466c17629ee`.
     The trigger's forced start `12b4d74` is the prior entry's audited range start
@@ -2792,8 +2792,8 @@ work, verify it, then update the checkpoint and append a log line.
     Shade-repository items, and GAP-013 stays closed on immutable pinning — no
     newer Shade release exists).
   - 2026-09-27 — caught up through noisemaker `93229933b102ba82e713402be19db57207698850`
-    / shade-mcp `00340b148e109464b1a87d89ff29fc7622d384c9` (work queue item 631, job
-    `ledger-llms-contract`): audited watched source roots across noisemaker range
+    / shade-mcp `00340b148e109464b1a87d89ff29fc7622d384c9`: audited watched source
+    roots across noisemaker range
     `12b4d74fb4f28d5f00bb1dde107fa8673814d8b9..93229933b102ba82e713402be19db57207698850`
     — linear, two commits: `8fe3cca` (documentation-only: post-publication
     deployed-contract evidence and the open-gap enumeration corrected to 13) and
@@ -2865,7 +2865,7 @@ work, verify it, then update the checkpoint and append a log line.
     repository-side at `9322993`; the upstream Shade definition parser remains a
     Shade-repository item).
   - 2026-09-27 — caught up through noisemaker `12b4d74fb4f28d5f00bb1dde107fa8673814d8b9`
-    / shade-mcp `00340b1` (work queue item 619, job `ledger-llms-contract`): audited
+    / shade-mcp `00340b1`: audited
     watched source roots across noisemaker range
     `7443f6e6180300a45c5b97608459e5094504659d..12b4d74fb4f28d5f00bb1dde107fa8673814d8b9`.
     The trigger's three observed delivery ranges (`132d1bf..c2252f0`,
@@ -2952,8 +2952,8 @@ work, verify it, then update the checkpoint and append a log line.
     re-capture date, open-gap enumeration corrected to the 13 register rows
     still open — GAP-009's closed row was wrongly still enumerated — and the
     post-publication deployed-contract evidence) and advanced this checkpoint together.
-  - 2026-09-27 — caught up through noisemaker `7443f6e6` / shade-mcp `00340b1`
-    (work queue item 610, job `ledger-llms-contract`): audited watched source roots
+  - 2026-09-27 — caught up through noisemaker `7443f6e6` / shade-mcp `00340b1`:
+    audited watched source roots
     across noisemaker range
     `9f85687d1bafc445dcd38e28cf5f0c6dfba562f8..7443f6e6180300a45c5b97608459e5094504659d`.
     The trigger's forced start `403c2a4` is the prior entry's source tip and
@@ -3033,8 +3033,8 @@ work, verify it, then update the checkpoint and append a log line.
     upstream Shade tools' returned objects remain Shade-repository items). Updated
     `llms-full.txt` (snapshot block, worked-instance note extended across
     `9f85687d..7443f6e`) and advanced this checkpoint together.
-  - 2026-09-26 — caught up through noisemaker `9f85687d` / shade-mcp `00340b1`
-    (work queue item 605, job `ledger-llms-contract`): audited watched source roots
+  - 2026-09-26 — caught up through noisemaker `9f85687d` / shade-mcp `00340b1`:
+    audited watched source roots
     across noisemaker range `0ac5250052e2b2e683f086959451c3bad8369a68..9f85687d1bafc445dcd38e28cf5f0c6dfba562f8`,
     which covers the trigger's forced start `403c2a4bf2cb56307448ea2fc1d6fa3cd74b7d6e`
     — `403c2a4` is the prior entry's source tip and `0ac5250` is the
@@ -3094,8 +3094,8 @@ work, verify it, then update the checkpoint and append a log line.
     Shade tool's outer status remains a Shade-repository item). Updated
     `llms-full.txt` (snapshot block, worked-instance note extended across
     `403c2a4..9f85687`) and advanced this checkpoint together.
-  - 2026-09-26 — caught up through noisemaker `403c2a4` / shade-mcp `00340b1`
-    (work queue item 601, job `ledger-llms-contract`): audited watched source roots
+  - 2026-09-26 — caught up through noisemaker `403c2a4` / shade-mcp `00340b1`:
+    audited watched source roots
     across noisemaker range `a651c075..403c2a4` (covering the trigger's
     `8eeb7b5a..403c2a4` delivery; `8eeb7b5` is a linear ancestor of the prior
     checkpoint `a651c075`, verified with `git merge-base --is-ancestor`, so the
@@ -3176,9 +3176,8 @@ work, verify it, then update the checkpoint and append a log line.
     Updated `llms-full.txt` (snapshot block, Compatibility-and-mutation
     section, Diagnose rejection strings, matrix cell, GAP-008 row,
     worked-instance note) and advanced this checkpoint together.
-  - 2026-09-26 — caught up through noisemaker `a651c075` / shade-mcp `00340b1`
-    (work queue item #570, job `ledger-llms-contract`): audited watched source roots
-    across noisemaker range `5e52a2a2..a651c075`, which closes work queue item #570's
+  - 2026-09-26 — caught up through noisemaker `a651c075` / shade-mcp `00340b1`:
+    audited watched source roots across noisemaker range `5e52a2a2..a651c075`, which closes the
     three observed delivery ranges (`27590caa..8eeb7b5a`, `428ea29b..9574362`,
     `9574362..6a0af04`) — the trigger's forced start `4891b995` is a linear
     ancestor of `27590caa`, so trigger range `4891b995..8eeb7b5a` and this
@@ -3238,7 +3237,7 @@ work, verify it, then update the checkpoint and append a log line.
     open-gap count corrected to 16; advanced this checkpoint together.
   - 2026-09-25 — caught up through noisemaker `5e52a2a2` / shade-mcp `00340b1`:
     audited watched source roots across noisemaker range `69d83b80..5e52a2a2`
-    (covering work queue item #551 trigger `4891b995..2f47612c` through HEAD).
+    (covering trigger `4891b995..2f47612c` through HEAD).
     Commits `a021a283`, `62eb56fa`, and `2f47612c` implemented GAP-004 authorable
     mipmaps/persistent/3D filter texture policies across WebGL2 and WebGPU
     backends, compiler, and pipeline. Commit `85ded3a6` closed GAP-004 with
@@ -3267,7 +3266,7 @@ work, verify it, then update the checkpoint and append a log line.
     advanced `LEDGER.md` checkpoint together.
   - 2026-09-25 — caught up through noisemaker `69d83b80` / shade-mcp `00340b1`:
     audited watched source roots across noisemaker range `5f4b7c43..69d83b80`
-    (covering work queue item #535 trigger `4891b995..9d3474df` through HEAD).
+    (covering trigger `4891b995..9d3474df` through HEAD).
     Commits `ba87ffae` and `9d3474df` implemented GAP-003 runtime effect definition
     validation contract (`validateEffectDefinition` in `shaders/src/runtime/effect-validator.js`)
     with an explicit-denominator 210/210 corpus gate wired into test suites.
@@ -3294,7 +3293,7 @@ work, verify it, then update the checkpoint and append a log line.
     Updated `llms-full.txt` snapshot block and advanced `LEDGER.md` checkpoint together.
   - 2026-09-25 — caught up through noisemaker `5f4b7c43` / shade-mcp `00340b1`:
     audited watched source roots across noisemaker range `60b90af3..5f4b7c43`
-    (covering work queue item #516 trigger `4891b995..240740dd` through HEAD).
+    (covering trigger `4891b995..240740dd` through HEAD).
     Commit `66b2c721` implemented GAP-027 subchain-argument validation contract
     (P008 unknown/discarded key, P009 duplicate key, P010 missing comma separator,
     and `subchainArguments: 'strict'` opt-in rejection). Commit `240740dd`
@@ -3319,7 +3318,7 @@ work, verify it, then update the checkpoint and append a log line.
     Updated `llms-full.txt` snapshot block and advanced `LEDGER.md` checkpoint together.
   - 2026-09-24 — caught up through noisemaker `60b90af3` / shade-mcp `00340b1`:
     audited watched source roots across noisemaker range `13853dff..60b90af3`
-    (covering work queue item #497 triggers `5b81e04f..4891b995` through HEAD).
+    (covering triggers `5b81e04f..4891b995` through HEAD).
     Commit `4891b995` exposed structured call-form and expectation diagnostics
     (P007/P001), closing GAP-002 parser throw sites. Commit `9fa1a221` derived
     parser diagnostic coordinates from source positions. Commit `fca611fd`
@@ -3346,7 +3345,7 @@ work, verify it, then update the checkpoint and append a log line.
     Updated `llms-full.txt` snapshot block and advanced `LEDGER.md` checkpoint together.
   - 2026-09-24 — caught up through noisemaker `13853dff` / shade-mcp `00340b1`:
     audited watched source roots across noisemaker range `823bbff1..13853dff`
-    (covering work queue item #475 triggers `5b81e04f..13fa8b54` through HEAD).
+    (covering triggers `5b81e04f..13fa8b54` through HEAD).
     Commit `13fa8b54` narrowed GAP-002 by exposing structured parser diagnostics (P006)
     for explicit subchain validation sites (non-string arguments, missing body dot,
     empty body), preserving permissive argument keys/separators/duplicates and shared-expectation
@@ -3374,7 +3373,7 @@ work, verify it, then update the checkpoint and append a log line.
     and advanced `LEDGER.md` checkpoint together.
   - 2026-09-24 — caught up through noisemaker `823bbff1` / shade-mcp `00340b1`:
     audited watched source roots across noisemaker range `7a54ab38..823bbff1`
-    (covering work queue item #453 triggers `5b81e04f..c9ee8a04` through HEAD).
+    (covering triggers `5b81e04f..c9ee8a04` through HEAD).
     Commit `c9ee8a04` advanced AI development contract checkpoint for GAP-002 (P005).
     Commits `285e50f5` (site header strip program pixel density/AA ink), `65ff358f`
     (active-framework-gap docs reconciliation for GAP-002), and `823bbff1`
@@ -3399,7 +3398,7 @@ work, verify it, then update the checkpoint and append a log line.
     checkpoint together.
   - 2026-09-23 — caught up through noisemaker `7a54ab38` / shade-mcp `00340b1`:
     audited watched source roots across noisemaker range `e11f0767..7a54ab38`
-    (covering work queue item #434 triggers `e32a5a4a..5b81e04f` through HEAD).
+    (covering triggers `e32a5a4a..5b81e04f` through HEAD).
     Commit `9b88e567` optimized `classicNoisedeck/glitch` by guarding glitch, scanline,
     and snow work when amounts are zero and attested WebGL2/WebGPU pixel parity.
     Commit `5b81e04f` implemented output sink deferral via optional `deferRender()`
@@ -3428,7 +3427,7 @@ work, verify it, then update the checkpoint and append a log line.
     checkpoint together.
   - 2026-09-23 — caught up through noisemaker `e11f0767` / shade-mcp `00340b1`:
     audited watched source roots across noisemaker range `9e188535..e11f0767`
-    (covering work queue item #415 trigger `44bc4ed4..e11f0767`).
+    (covering trigger `44bc4ed4..e11f0767`).
     Commits `e32a5a4a`, `731b76e4`, `0766743e`, and `32f818e7` narrowed GAP-002 by
     exposing structured parser diagnostics for automation arguments (P003) and
     search directives (P004) with token coordinates and null spans while retaining
@@ -3451,7 +3450,7 @@ work, verify it, then update the checkpoint and append a log line.
     `llms-full.txt` snapshot block and `LEDGER.md` checkpoint together.
   - 2026-09-22 — caught up through noisemaker `9e188535` / shade-mcp `00340b1`:
     audited watched source roots across noisemaker range `ad60cc9b..9e188535`
-    (covering work queue item #395 trigger `e5bd2013..44bc4ed4` through HEAD).
+    (covering trigger `e5bd2013..44bc4ed4` through HEAD).
     Commits `36a519a2`, `31ab014f`, and `ae4e3302` added pruned isosurface mode
     to `renderLandscape3d` with coordinate fixes. Commits `44bc4ed4` and `dd38fdd2`
     narrowed GAP-002 by exposing structured parser expectation diagnostics
@@ -3472,7 +3471,7 @@ work, verify it, then update the checkpoint and append a log line.
     checkpoint together.
   - 2026-09-22 — caught up through noisemaker `ad60cc9b` / shade-mcp `00340b1`:
     audited watched source roots across noisemaker range `e5bd2013..ad60cc9b`
-    (covering work queue item #375 trigger `e5bd2013..643b2be1` through HEAD).
+    (covering trigger `e5bd2013..643b2be1` through HEAD).
     Commit `643b2be1` narrowed GAP-002 by attaching structured JSON-safe
     `error.diagnostic` (L001-L004) to thrown `SyntaxError` on DSL lexer failures
     in `shaders/src/lang/lexer.js` and `diagnostics.js`, preserving legacy error
@@ -3657,7 +3656,7 @@ work, verify it, then update the checkpoint and append a log line.
     Opened GAP-030 because MRT adaptation mutates graph formats without
     invalidating same-size reused backend textures. Reproduced the worked source
     graph and device-limit regression gates. Shade MCP did not move in this
-    work queue range, so its handshake, 18 tool schemas, historical browser
+    source range, so its handshake, 18 tool schemas, historical browser
     transcript, and MCP-side gaps remain pinned unchanged.
   - 2026-08-14 — caught up through noisemaker `f6b22ab3` / shade-mcp
     `ac4c6ba1`: verified that no Noisemaker watched source root changed,
@@ -3721,12 +3720,7 @@ The tracked AI contracts were independently audited against that source revision
         "revision": "e67a3b474a750c1f187c9b60d9da7a8964f060f9"
       }
     ],
-    "verified_at": "2026-10-25T21:02:48.946Z",
-    "audit": {
-      "job_id": "11d484a0-9f4e-4e6e-b1ac-6e8b9f978bd9",
-      "review_id": "44e0a078-6136-448e-a0fc-c8e3cb4897e9",
-      "reviewer_session_id": "20261025_210119_0a5d5b"
-    }
+    "verified_at": "2026-10-25T21:02:48.946Z"
   }
 }
 ```

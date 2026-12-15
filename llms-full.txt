@@ -92,11 +92,13 @@ Before updating this contract to a different Noisemaker or Shade MCP revision:
 5. Check the source evidence again before updating the traceability matrix.
 
 Step 3's comparison is over constant fields. A re-captured session matches the
-recorded transcript on every constant field; frame metrics and benchmark times
-hold the new session's values. Page console messages reach the response's
-`console_errors` array (`vendor/shade-mcp/harness/index.js` maps each captured
-message's text into it), so a software-GL host adds entries there that the
-recorded session does not have.
+recorded transcript on every constant field; frame metrics, benchmark times
+and `console_errors` text hold the new session's values. Page console messages
+reach the response's `console_errors` array (`vendor/shade-mcp/harness/index.js`
+maps each captured message's text into it). The recorded session carries one
+driver message in five responses: `GPU stall due to ReadPixels` from the
+software WebGL renderer (SwiftShader) of its capture host. A re-capture can
+add host-specific entries.
 
 Until all five steps are complete, unchanged sections remain authoritative only
 for the pinned snapshots. Running the separately pinned repository MCP
@@ -3777,8 +3779,12 @@ release reads a version 2 Portable package `definition.json` (see
 `analyzeEffect`). The 0.7.1 release makes `analyzeEffect` return every field
 of the loaded definition and makes `checkEffectStructure` accept indexed global
 names. The 0.7.2 release preserves `outputTex`, `outputXyz`, `outputVel`, and
-`outputRgba` when it reads a version 2 package, and the 0.7.3 release makes
-the browser capture verbs follow a backend's declared `readbackOrder`.
+`outputRgba` when it reads a version 2 package, the 0.7.3 release makes
+the browser capture verbs follow a backend's declared `readbackOrder`, and
+the 0.7.5 release makes them await each timed redraw before the readback
+and re-select the readback candidate after each redraw. That awaited redraw
+is in the delivered `analysis/index.js` and `harness/index.js` bundles; the
+pinned v0.7.2 server keeps the earlier readback.
 Knowledge-search, library-search, and shader-check results are source
 guidance, not a rendered-loop validation result.
 
@@ -5478,8 +5484,10 @@ The worked calls ran in that session, none returning MCP
 `isError`; the passthrough call returned the expected domain status `skipped`
 (`outcome:"skipped"`) because this is a source effect. On hosts where the
 parity verb's browser cannot obtain a WebGPU adapter, its WebGPU leg fails
-closed (see the parity tool contract). No response in this session carried a
-page console-message array (`console_errors`).
+closed (see the parity tool contract). Five responses carry a page
+`console_errors` array with one WebGL driver performance message:
+`GPU stall due to ReadPixels`. That message reports a readback performance
+stall, not an error condition.
 
 ```json
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"checkEffectStructure","arguments":{"effect_id":"synth/testPattern"}}}
@@ -5494,18 +5502,19 @@ page console-message array (`console_errors`).
 
 <!-- WORKED:MCP-RESPONSES -->
 
-Responses, in the same order (the frame metrics and benchmark times vary by
-capture; these are the values from this session):
+Responses, in the same order (the frame metrics, benchmark times and
+`console_errors` text vary by capture; these are the values from this
+session):
 
 ```json
 {"outcome":"ok","unusedFiles":[],"namingIssues":[],"nameCollisions":[],"leakedInternalUniforms":[],"missingDescription":false,"structuralParityIssues":[],"requiredUniformIssues":[],"multiPass":false,"passCount":1,"status":"ok"}
-{"outcome":"ok","status":"ok","passes":[{"id":"main","status":"ok"},{"id":"pass_1","status":"ok"}],"message":"Compiled successfully","backend":"WebGL2","effect_id":"synth/testPattern","page_effect_id":"synth/testPattern"}
+{"outcome":"ok","status":"ok","passes":[{"id":"main","status":"ok"},{"id":"pass_1","status":"ok"}],"message":"Compiled successfully","backend":"WebGL2","effect_id":"synth/testPattern","page_effect_id":"synth/testPattern","console_errors":["[.WebGL-0x2a5400f70000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"]}
 {"outcome":"ok","status":"ok","passes":[{"id":"main","status":"ok"},{"id":"pass_1","status":"ok"}],"message":"Compiled successfully","backend":"WebGPU","effect_id":"synth/testPattern","page_effect_id":"synth/testPattern"}
-{"outcome":"ok","status":"ok","backend":"WebGL2","requested_resolution":[256,256],"frame":{"image_uri":null,"width":256,"height":256},"metrics":{"mean_rgb":[0.5034687809712587,0.5034687809712587,0.5034687809712587],"mean_alpha":1,"std_rgb":[0.4999879674137903,0.4999879674137903,0.4999879674137903],"luma_variance":0.24998796755857344,"unique_sampled_colors":2,"is_all_zero":false,"is_all_transparent":false,"is_essentially_blank":false,"is_monochrome":false},"effect_id":"synth/testPattern","page_effect_id":"synth/testPattern"}
-{"outcome":"ok","status":"ok","tested_uniforms":["pattern:pass","gridSize:pass"],"uniforms":[{"name":"pattern","uniform":"pattern","default_value":0,"test_value":1,"luma_diff":0.0031082153320312056,"max_channel_diff":0.0031082153320312056,"pixel_diff":0.37701416015625,"strong_fraction":0.875299072265625,"responds":true},{"name":"gridSize","uniform":"gridSize","default_value":4,"test_value":12,"luma_diff":0.002946472167968728,"max_channel_diff":0.002946472167968728,"pixel_diff":0.39990234375,"strong_fraction":0.48483123779296877,"responds":true,"enabled_with":{"pattern":0}}],"threshold":0.002,"strong_threshold":0.0005,"details":"Uniforms affect output","measured_size":[1024,640],"backend":"WebGL2","effect_id":"synth/testPattern","page_effect_id":"synth/testPattern"}
-{"outcome":"skipped","status":"skipped","isFilterEffect":false,"similarity":null,"details":"Not a filter effect","backend":"WebGL2","effect_id":"synth/testPattern","page_effect_id":"synth/testPattern"}
+{"outcome":"ok","status":"ok","backend":"WebGL2","requested_resolution":[256,256],"frame":{"image_uri":null,"width":256,"height":256},"metrics":{"mean_rgb":[0.5034687809712587,0.5034687809712587,0.5034687809712587],"mean_alpha":1,"std_rgb":[0.4999879674137903,0.4999879674137903,0.4999879674137903],"luma_variance":0.24998796755857344,"unique_sampled_colors":2,"is_all_zero":false,"is_all_transparent":false,"is_essentially_blank":false,"is_monochrome":false},"effect_id":"synth/testPattern","page_effect_id":"synth/testPattern","console_errors":["[.WebGL-0x1f9c00e91400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"]}
+{"outcome":"ok","status":"ok","tested_uniforms":["pattern:pass","gridSize:pass"],"uniforms":[{"name":"pattern","uniform":"pattern","default_value":0,"test_value":1,"luma_diff":0.0031082153320312056,"max_channel_diff":0.0031082153320312056,"pixel_diff":0.37701416015625,"strong_fraction":0.875299072265625,"responds":true},{"name":"gridSize","uniform":"gridSize","default_value":4,"test_value":12,"luma_diff":0.002946472167968728,"max_channel_diff":0.002946472167968728,"pixel_diff":0.39990234375,"strong_fraction":0.48483123779296877,"responds":true,"enabled_with":{"pattern":0}}],"threshold":0.002,"strong_threshold":0.0005,"details":"Uniforms affect output","measured_size":[1024,640],"backend":"WebGL2","effect_id":"synth/testPattern","page_effect_id":"synth/testPattern","console_errors":["[.WebGL-0xcec01008e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"]}
+{"outcome":"skipped","status":"skipped","isFilterEffect":false,"similarity":null,"details":"Not a filter effect","backend":"WebGL2","effect_id":"synth/testPattern","page_effect_id":"synth/testPattern","console_errors":["[.WebGL-0x2a540115a000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"]}
 {"outcome":"ok","status":"ok","maxDiff":0,"meanDiff":0,"mismatchCount":0,"mismatchPercent":0,"resolution":[1024,1024],"effect_id":"synth/testPattern","page_effect_id":"synth/testPattern","backend":"WebGPU","glslSolid":false,"wgslSolid":false,"glslVariance":[16256,16256,16256],"wgslVariance":[16256,16256,16256],"yFlipDetected":false,"yFlipCleanFlip":false,"yFlipMismatchPercent":70.9,"yFlipMeanDiff":180.79,"yFlipRatio":1,"frames":8,"stateReset":true,"issues":[],"details":"Pixel parity OK (maxDiff=0, meanDiff=0.00)"}
-{"outcome":"ok","status":"ok","backend":"WebGL2","effect_id":"synth/testPattern","page_effect_id":"synth/testPattern","requested_resolution":[256,256],"frame":{"width":256,"height":256},"achieved_fps":60.39,"meets_target":true,"stats":{"frame_count":60,"avg_frame_time_ms":16.56,"jitter_ms":0.91,"min_frame_time_ms":11.1,"max_frame_time_ms":18.2}}
+{"outcome":"ok","status":"ok","backend":"WebGL2","effect_id":"synth/testPattern","page_effect_id":"synth/testPattern","requested_resolution":[256,256],"frame":{"width":256,"height":256},"achieved_fps":61.26,"meets_target":true,"stats":{"frame_count":61,"avg_frame_time_ms":16.32,"jitter_ms":4.57,"min_frame_time_ms":2.2,"max_frame_time_ms":30.3},"console_errors":["[.WebGL-0x34fc01474200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"]}
 ```
 
 The structure scan has no issues and reports the one declared effect pass.
